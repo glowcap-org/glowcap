@@ -248,9 +248,13 @@ export function DmArchiveHistory(
 		useLateRefusal((why) => historyShareRefused(conv.id, why)),
 		open,
 	);
+	const reopen = () => {
+		hand.clear();
+		setOpen(true);
+	};
 	return (
 		<>
-			<ArchiveDoor waiting={shares.length} onOpen={(from) => openModalFrom(from, () => setOpen(true))} />
+			<ArchiveDoor waiting={shares.length} onOpen={(from) => openModalFrom(from, reopen)} />
 			<Submodal
 				title={archiveHistoryTitle}
 				titleId="convcardArchiveCardTitle"
@@ -337,6 +341,10 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		useLateRefusal((why) => historyShareRefused(peer.trim(), why)),
 		open,
 	);
+	const reopen = () => {
+		hand.clear();
+		setOpen(true);
+	};
 	// The name is finished the way the rail finishes a member's name.
 	const peerField = useRef<HTMLInputElement>(null);
 	const peerWrap = useRef<HTMLDivElement>(null);
@@ -356,7 +364,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	});
 	return (
 		<>
-			<ArchiveDoor waiting={0} onOpen={(from) => openModalFrom(from, () => setOpen(true))} />
+			<ArchiveDoor waiting={0} onOpen={(from) => openModalFrom(from, reopen)} />
 			<Submodal
 				title={archiveHistoryTitle}
 				titleId="convcardRoomArchiveCardTitle"

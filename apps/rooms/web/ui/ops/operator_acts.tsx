@@ -34,7 +34,8 @@ export interface OperatorActs {
 	 * has gone, a notice says it by the `label` pressed and what it was `about`.
 	 * One that only reads passes no label, and its refusal goes with the row. */
 	run(key: string, request: () => Promise<string>, label?: string, about?: string): void;
-	/** The row's question, drawn only while that row is the one asking. */
+	/** The row's question, drawn only while that row is the one asking. It
+	 * stands beside a refusal until it is answered or put away. */
 	confirm(key: string, say: string, label: string, request: () => Promise<string>, about?: string): ReactNode;
 	/** The verbs a section calls, so a section file needs no hook of its own. */
 	readonly session: RoomsSessionController;
@@ -51,6 +52,17 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const notice = useLateRefusal((why) => why);
 	/** The acts in flight whose rows have been put away. */
 	const putAway = useRef(new Set<string>());
+	const dropWhy = (keys: readonly string[]) =>
+		setWhy((prior) => {
+			const next = { ...prior };
+			for (const key of keys) delete next[key];
+			return next;
+		});
+	/** Open or close a row's question, which puts away its last refusal. */
+	const ask = (key: string, asked: boolean) => {
+		dropWhy([key]);
+		setConfirming(asked ? key : null);
+	};
 	const run: OperatorActs["run"] = (key, request, label, about) => {
 		if (selection == null || running.current.has(key) || sweeping) return;
 		// Whether this act is the commitment of a question already open on its
@@ -60,11 +72,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 		const commitsQuestion = confirming === key;
 		running.current.add(key);
 		setBusy((prior) => new Set(prior).add(key));
-		setWhy((prior) => {
-			const next = { ...prior };
-			delete next[key];
-			return next;
-		});
+		dropWhy([key]);
 		void (async () => {
 			const refused = await actionRefusal(() => session.runOperatorInventoryAction(selection, request));
 			running.current.delete(key);
@@ -73,9 +81,11 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				next.delete(key);
 				return next;
 			});
-			if (commitsQuestion) setConfirming((current) => current === key ? null : current);
 			const gone = putAway.current.delete(key);
-			if (refused === "") return;
+			if (refused === "") {
+				if (commitsQuestion) setConfirming((current) => current === key ? null : current);
+				return;
+			}
 			const said = (why: string) => pressRefused(label ?? "", why, about);
 			if (gone) {
 				if (label != null) notice(said(refused));
@@ -93,11 +103,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 		dismiss: (keys) => {
 			for (const key of keys) if (running.current.has(key)) putAway.current.add(key);
 			if (confirming !== null && keys.includes(confirming)) setConfirming(null);
-			setWhy((prior) => {
-				const next = { ...prior };
-				for (const key of keys) delete next[key];
-				return next;
-			});
+			dropWhy(keys);
 		},
 		run,
 		session,
@@ -107,7 +113,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				disabled={confirming === key || sweeping}
 				aria-label={ariaLabel}
 				onClick={() => {
-					if (!sweeping) setConfirming(key);
+					if (!sweeping) ask(key, true);
 				}}
 			>
 				{label}
@@ -121,7 +127,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 					keep={sessionConfirmKeep}
 					commit={label}
 					busy={busy.has(key)}
-					onKeep={() => setConfirming(null)}
+					onKeep={() => ask(key, false)}
 					onCommit={() => run(key, request, label, about)}
 				/>
 			),

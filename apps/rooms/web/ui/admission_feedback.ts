@@ -181,16 +181,10 @@ export function standingRefusedJoin(
 	return standingRefusedJoins(state).find((join) => refusedJoinKey(join.directory, join.room) === key);
 }
 
-/** A join kept from before says why it was refused last. With `asked`, a retry
- * asks for that from now on, because it is what the reader asked for last. */
-export function refusedAgain(
-	projection: PageProjection,
-	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
-): void {
-	const kept = standingRefusedJoin(projection.get(), directory, room);
-	if (kept == null) return;
-	if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
-	else fileRefusedJoin(projection, { ...kept, text });
+/** A join kept from before gives way to this one, so a retry asks for what the
+ * reader asked for last. */
+export function refusedAgain(projection: PageProjection, join: Omit<RefusedJoin, "heldNick">): void {
+	if (standingRefusedJoin(projection.get(), join.directory, join.room) != null) keepRefusedJoin(projection, join);
 }
 
 /** A join landed, so nothing said of that room stands. A wait the whole

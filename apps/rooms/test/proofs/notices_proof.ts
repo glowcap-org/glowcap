@@ -6,7 +6,7 @@ import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { PhonePage } from "../page/phone_join_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
-import { coveredRefusals } from "../page/covered_refusals.ts";
+import { coveredRefusals, putAwayRefusals } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin, roomRefused } from "../../lib/text/admission.ts";
@@ -49,13 +49,14 @@ import {
 	standingWhyLabel,
 } from "../../lib/text/conversation.ts";
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
+import { scenarioDeadline } from "../support/deadline.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
 declare const notices: NoticesPage;
 declare const phone: PhonePage;
 
-const deadline = setTimeout(() => fail("notices proof timed out after 120s"), 120_000);
+const deadline = scenarioDeadline("notices");
 const out = await Deno.makeTempDir({ prefix: "rooms-notices-" });
 let browser: Browser | null = null;
 let front: Deno.HttpServer | null = null;
@@ -109,7 +110,10 @@ try {
 	await page.clock.install();
 	await page.goto(`http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/`);
 	await page.waitForSelector("#act").catch((error) => fail(`the page did not draw: ${errors.join("; ") || error}`));
-	const show = (patch: Parameters<NoticesPage["show"]>[0]) => page.evaluate((patch) => notices.show(patch), patch);
+	const show = (patch: Parameters<NoticesPage["show"]>[0]) => {
+		deadline.at(`showing ${JSON.stringify(patch)}`);
+		return page.evaluate((patch) => notices.show(patch), patch);
+	};
 	const refuseActs = () => page.evaluate(() => notices.refuseActs("the route broke"));
 	const texts = () => page.locator(".toast-text").allInnerTexts();
 	const raised = (text: string) =>
@@ -355,6 +359,7 @@ try {
 	await leftSaves(page, show, gone);
 	await gone();
 	await coveredRefusals(page, show, gone);
+	await putAwayRefusals(page, show, gone);
 	// A member's own row says why they were not removed. Once the row goes, a
 	// notice does, and a member who comes back brings no old refusal.
 	for (const left of ["nothing", "row", "list"] as const) {
@@ -623,7 +628,7 @@ try {
 	if (errors.length !== 0) fail(`the page threw: ${errors.join("; ")}`);
 	console.log("PASS: late refusals become notices, hidden notices wait, and a refused join retries and dismisses");
 } finally {
-	clearTimeout(deadline);
+	deadline.clear();
 	await browser?.close();
 	await front?.shutdown();
 	await Deno.remove(out, { recursive: true });

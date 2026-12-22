@@ -1,7 +1,17 @@
-// A way back into a conversation, refused while the phone's rooms list covers it.
+// Refusals whose place on screen is covered, or put away and opened again.
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
-import { composerJoinRefused, directReconnectRefused } from "../../lib/text/controls.ts";
+import { archiveDoorOpen } from "../../lib/text/archive.ts";
+import {
+	archiveHistoryTitle,
+	archiveShareWith,
+	composerJoinRefused,
+	directReconnectRefused,
+	historyShareRefused,
+	modalClose,
+} from "../../lib/text/controls.ts";
+import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";
 
 declare const notices: NoticesPage;
@@ -34,5 +44,52 @@ export async function coveredRefusals(
 			await show({ rejoin: "gone" });
 			await gone();
 		}
+	}
+}
+
+/** A refusal goes with the question or the card it was drawn on. */
+export async function putAwayRefusals(
+	page: Page,
+	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,
+	gone: () => Promise<void>,
+) {
+	// An operator's refused question stands with its reason until it is put away.
+	await show({ late: "operator" });
+	const row = page.locator("#late");
+	const ask = row.getByRole("button", { name: operatorRemoveAsk, exact: true });
+	const commit = row.getByRole("button", { name: operatorLinkRemove, exact: true });
+	await ask.click();
+	await commit.click();
+	await page.evaluate((why) => notices.refuseActs(why), WHY);
+	await row.getByText(WHY).waitFor();
+	if (!await commit.isVisible()) fail("a refused operator act closed its question");
+	await row.getByRole("button", { name: sessionConfirmKeep, exact: true }).click();
+	await commit.waitFor({ state: "detached" });
+	if (await row.getByText(WHY).count() > 0) fail("a refusal outlived the operator question it answered");
+	await show({ late: null });
+	// A history hand-over refused behind its closed card is not on the next one.
+	for (const place of ["room", "direct"]) {
+		await show({ acts: true });
+		const doors = page.getByRole("button", { name: archiveDoorOpen });
+		const door = place === "room"
+			? doors.first()
+			: page.locator("#direct").getByRole("button", { name: archiveDoorOpen });
+		const card = page.getByRole("dialog", { name: archiveHistoryTitle });
+		await door.click();
+		await card.waitFor();
+		if (place === "room") {
+			await page.getByLabel(archiveShareWith).fill("bo");
+			await page.getByLabel(archiveShareWith).press("Enter");
+		} else await page.click("#convcardShareArchive");
+		await card.getByRole("button", { name: modalClose }).first().click();
+		await card.waitFor({ state: "detached" });
+		await page.evaluate((why) => notices.refuseActs(why), WHY);
+		const said = historyShareRefused(place === "room" ? "bo" : "cy", WHY);
+		await page.locator(".toast-text", { hasText: said }).waitFor();
+		await gone();
+		await door.click();
+		await card.waitFor();
+		if (await card.getByText(WHY).count() > 0) fail(`the ${place}'s history card opened with an old refusal`);
+		await show({ acts: false });
 	}
 }

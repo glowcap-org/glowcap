@@ -412,6 +412,21 @@ Deno.test("a retry asks for the room as it was asked for last", async () => {
 		assertEquals(created, [OPEN_ROOM_POLICY.visibility, ...asked], `${first}, then refused by the ${second}`);
 	}
 });
+Deno.test("a room asked for as private and then as open is retried as open", async () => {
+	using f = fixture();
+	const { projection } = f.page;
+	const created: string[] = [];
+	f.session.actions.createRoom = (_directory, _room, policy) => {
+		created.push(policy.visibility);
+		return Promise.reject(new Error("the route broke"));
+	};
+	await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+	await f.controller.pickRoom(f.id, "plans");
+	const [kept, ...others] = standingRefusedJoins(projection.get());
+	assertEquals(others, []);
+	await f.controller.retryJoin(kept);
+	assertEquals(created, ["secret", OPEN_ROOM_POLICY.visibility, OPEN_ROOM_POLICY.visibility]);
+});
 Deno.test("a refused link is answered by the same link, whatever name or door it is given", async () => {
 	for (const way of ["card", "command"]) {
 		using f = fixture();
