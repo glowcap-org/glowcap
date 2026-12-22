@@ -1,6 +1,6 @@
 //! A registration replaces desired state under the controller's deployment
-//! lock. It never changes a live resource. Repeating an accepted submission
-//! after losing the reply is safe.
+//! lock. It retires obsolete invitation sockets before saving the target.
+//! Repeating an accepted submission after losing the reply is safe.
 use super::{Baseline, Result, baseline::Member, reset};
 #[cfg(test)]
 use crate::deployment::operation;
@@ -60,6 +60,7 @@ impl Registration {
 				}) {
 				return Err("Finish the reset before marking another bot for removal.".into());
 			}
+			super::admissions::prepare(root, &self.target)?;
 			self.target.save(root)?;
 		}
 		Ok(

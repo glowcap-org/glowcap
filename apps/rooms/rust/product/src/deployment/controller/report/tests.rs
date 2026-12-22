@@ -179,7 +179,9 @@ fn removal_is_visible_but_never_offered_or_applied() -> Result<()> {
 	assert_eq!(view["converged"], false);
 	assert_eq!(view["offers"], json!({"owner": true}));
 	assert_eq!(view["conditions"]["remove/old"]["status"], "failed");
-	assert!(view["failure"].as_str().unwrap().contains("configure --remove old"));
+	let failure = view["failure"].as_str().unwrap();
+	assert!(failure.contains("configure --release old"));
+	assert!(failure.contains("configure --remove old"));
 	assert!(!report.blocks_execution());
 	report.observe(&Step::Owner, &Observation::new(None, None));
 	report.removal(name, Ok(()));

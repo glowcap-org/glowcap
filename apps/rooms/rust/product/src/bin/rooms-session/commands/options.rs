@@ -123,17 +123,19 @@ impl Options {
 		use crate::deployment::{CommandLine, HostAction, HostRequest, Registration};
 		let maintenance = self.get("maintenance-lock").map(std::path::Path::new);
 		let json = self.get("json").is_some();
-		let mut modes = ["watch", "status", "request", "admit", "register", "reset", "remove"]
-			.into_iter()
-			.filter_map(|key| self.get(key).map(|value| (key, value)));
+		let mut modes = [
+			"watch", "status", "request", "admit", "register", "reset", "remove", "release",
+		]
+		.into_iter()
+		.filter_map(|key| self.get(key).map(|value| (key, value)));
 		let mode = modes.next();
 		if modes.next().is_some() || mode.is_some() && (self.get("node").is_some() || self.get("apply").is_some()) {
 			return Err(Failure::invalid(
-				"choose one of --watch, --status, --request, --admit, --register, --remove, --reset or a plan",
+				"choose one of --watch, --status, --request, --admit, --register, --release, --remove, --reset or a plan",
 			));
 		}
-		if self.get("confirm").is_some() && !matches!(mode, Some(("reset" | "remove", _))) {
-			return Err(Failure::invalid("--confirm requires --reset or --remove"));
+		if self.get("confirm").is_some() && !matches!(mode, Some(("reset" | "release" | "remove", _))) {
+			return Err(Failure::invalid("--confirm requires --reset, --release or --remove"));
 		}
 		if self.get("if-current").is_some() && !matches!(mode, Some(("register", _))) {
 			return Err(Failure::invalid("--if-current requires --register"));
@@ -144,7 +146,8 @@ impl Options {
 			Some(("admit", bot)) => return Ok(CommandLine::Admit(bot)),
 			Some(("status", _)) => return Ok(CommandLine::Status),
 			Some(("request", request)) => return Ok(CommandLine::Request(request)),
-			Some(("remove", name)) => HostAction::Remove {
+			Some((mode @ ("remove" | "release"), name)) => HostAction::Remove {
+				release: mode == "release",
 				name: name.to_owned(),
 				confirm: self.get("confirm").map(str::to_owned),
 			},

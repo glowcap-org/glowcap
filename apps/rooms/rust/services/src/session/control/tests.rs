@@ -16,6 +16,7 @@ async fn an_issue_in_progress_holds_access_commands_and_leaves_the_feed_availabl
 	for body in [
 		r#"{"verb":"access-list"}"#,
 		r#"{"verb":"access-change","id":"bot","change":"pause"}"#,
+		r#"{"verb":"access-revoke-entry","id":"bot","entry":{"slot":1,"generation":9}}"#,
 		r#"{"verb":"access-forget","id":"bot"}"#,
 		r#"{"verb":"access-share","id":"bot"}"#,
 	] {

@@ -310,7 +310,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   approval between changes and review what remains after a restart. The host can register a new
   target against the version it reviewed and delegate invitations for named
   bots in one room through a local socket. To [retire one bot](../apps/rooms/web/deploy/configure.md#permanently-remove-a-bot),
-  the host previews and confirms deletion of that bot’s private files and volumes.
+  the host can have its session leave rooms and revoke access it issued before deleting
+  its private files and volumes. Retained projects and [whole backups](../apps/rooms/web/deploy/backup.md#delete-one-backup)
+  each require their own confirmation.
   A separate host-only reset
   previews the data it will remove and rebuilds from the saved target.
 

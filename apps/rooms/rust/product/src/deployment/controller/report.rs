@@ -94,7 +94,9 @@ impl Report {
 		match status {
 			Ok(()) => self.observe(&Step::Remove(name), &Observation::new(None, None)),
 			Err(reason) => {
-				let action = format!("On the host, preview with configure --remove {name}.");
+				let action = format!(
+					"On the host, preview room departures and grant revocations with configure --release {name} while the session is running. Preview local deletion with configure --remove {name}."
+				);
 				self.fail(false, &Step::Remove(name), &reason, &action);
 			}
 		}

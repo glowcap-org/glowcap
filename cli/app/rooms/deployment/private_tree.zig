@@ -8,7 +8,7 @@ const log = @import("../../../operability/log.zig");
 const Dir = std.Io.Dir;
 
 /// `sticky` means only an entry's owner, or the directory's, may remove the entry.
-pub const Identity = struct { mount: u64, owner: u32, sticky: bool = false };
+pub const Identity = struct { mount: u64, owner: u32, sticky: bool = false, shared_write: bool = false };
 
 /// Reads which mount a directory is on and who owns it. The walk takes it as
 /// a parameter so a test can place a folder on another mount.
@@ -23,12 +23,12 @@ fn identity(dir: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
             const linux = std.os.linux;
             var stat: linux.Statx = undefined;
             if (linux.statx(dir.handle, path, linux.AT.SYMLINK_NOFOLLOW, .{ .MNT_ID = true, .UID = true, .MODE = true }, &stat) != 0 or !stat.mask.MNT_ID or !stat.mask.UID or !stat.mask.MODE) return error.UnverifiedMount;
-            return .{ .mount = stat.mnt_id, .owner = stat.uid, .sticky = stat.mode & linux.S.ISVTX != 0 };
+            return .{ .mount = stat.mnt_id, .owner = stat.uid, .shared_write = stat.mode & 0o022 != 0, .sticky = stat.mode & linux.S.ISVTX != 0 };
         },
         .macos => {
             var stat: std.c.Stat = undefined;
             if (std.c.fstatat(dir.handle, path, &stat, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.UnverifiedMount;
-            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid, .sticky = stat.mode & std.c.S.ISVTX != 0 };
+            return .{ .mount = @as(u32, @bitCast(stat.dev)), .owner = stat.uid, .shared_write = stat.mode & 0o022 != 0, .sticky = stat.mode & std.c.S.ISVTX != 0 };
         },
         else => return error.UnverifiedMount,
     }
@@ -39,6 +39,14 @@ fn controllerId() u32 {
         .linux => std.os.linux.geteuid(),
         else => std.c.geteuid(),
     };
+}
+
+/// An external backup has no deployment owner record. Only trust trees
+/// the caller owns and other users cannot modify.
+pub fn trustedMount(dir: Dir, path: [:0]const u8) !u64 {
+    const found = try identity(dir, path);
+    if (found.owner != controllerId() or found.shared_write) return error.UntrustedBackup;
+    return found.mount;
 }
 
 /// Whether the controller can read, search and write the directory.
@@ -77,8 +85,18 @@ fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const
 /// controller owns writable, and this walk proves none of them is foreign.
 /// The log names the folder that refuses, for the host operator.
 fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
+    return inspectTree(read, state, member, "bots", {});
+}
+
+/// Retained copies need the same directory checks and a review of each file.
+pub fn retained(state: Config, copy: Config, parent: [:0]const u8, review: anytype) !void {
+    return inspectTree(identity, state, copy, parent, review);
+}
+
+fn inspectTree(comptime read: Reader, state: Config, member: Config, parent: [:0]const u8, review: anytype) !void {
+    const archive = @TypeOf(review) != void;
     const expected = (try read(state.dir, ".")).mount;
-    if ((try read(state.dir, "bots")).mount != expected) return error.ForeignMount;
+    if ((try read(state.dir, parent)).mount != expected) return error.ForeignMount;
     const controller = controllerId();
     try inspectDirectory(read, member.dir, member.io, ".", expected, controller);
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
@@ -88,6 +106,11 @@ fn walkTree(comptime read: Reader, state: Config, member: Config) !void {
     defer while (walker.stack.items.len > 0) walker.leave(state.io);
     while (try walker.next(state.io)) |entry| {
         if (entry.kind == .unknown) return refused(state, member, entry.path, error.UnverifiedMount);
+        if (archive) {
+            if (entry.kind != .directory and entry.kind != .file) return error.UnsafeArchiveEntry;
+            if (entry.kind == .file and (try read(entry.dir, entry.basename)).mount != expected) return error.ForeignMount;
+            try review.record(entry);
+        }
         if (entry.kind != .directory) continue;
         inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller) catch |err| switch (err) {
             inline error.ForeignMount, error.UnverifiedMount, error.Unremovable => |named| return refused(state, member, entry.path, named),

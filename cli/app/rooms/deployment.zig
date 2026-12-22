@@ -35,7 +35,8 @@ pub const command: types.Command = .{ .name = "deployment", .short_help = "Run R
         .{ .name = "status", .short_help = "Inspect the sessions and agents of the named bots", .flags = &.{dir}, .positionals = optional_bot_keys, .run = run(.{ .bots = .status }) },
         .{ .name = "down", .short_help = "Stop the named bots and their sessions, retaining their identities and state", .flags = &.{dir}, .positionals = bot_keys, .run = run(.{ .bots = .down }) },
     } },
-    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "remove", .kind = .string_flag, .help = "Preview permanent removal of one bot marked removed in the saved target" }, .{ .long = "reset", .help = "Preview replacement of all Rooms identities and data from the saved target" }, .{ .long = "confirm", .kind = .string_flag, .help = "Confirm --reset or --remove with the digest returned by its preview" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Show the last controller report. Add --json for conditions, offers and receipts" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, memberships, access or a room/NAME, bot/KEY, session/KEY, seat/KEY/ROOM, control/BOT/SESSION or operation/SESSION/CAPABILITY" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
+    .{ .name = "configure", .short_help = "Compare the running deployment with baseline.json and optionally apply it", .flags = &.{ .{ .long = "dir", .kind = .string_flag, .help = "Deployment directory (required)" }, .{ .long = "json", .help = "Print the reconciliation report as JSON" }, .{ .long = "admit", .kind = .string_flag, .help = "Request membership for an approved bot using a room grant directory" }, .{ .long = "release", .kind = .string_flag, .help = "Review leaving rooms and revoking grants issued by a removed bot’s live session" }, .{ .long = "remove", .kind = .string_flag, .help = "Preview permanent removal of one bot marked removed in the saved target" }, .{ .long = "reset", .help = "Preview replacement of all Rooms identities and data from the saved target" }, .{ .long = "confirm", .kind = .string_flag, .help = "Confirm --reset, --release or --remove with the digest returned by its preview" }, .{ .long = "register", .kind = .string_flag, .help = "Register desired state from a JSON file without applying it" }, .{ .long = "if-current", .kind = .string_flag, .help = "Expected saved generation, or absent for first registration" }, .{ .long = "maintenance-lock", .kind = .string_flag, .help = "Coordinate the controller with host maintenance" }, .{ .long = "status", .help = "Show the last controller report. Add --json for conditions, offers and receipts" }, .{ .long = "request", .kind = .string_flag, .help = "Send a revision-bound JSON request to the controller" }, .{ .long = "watch", .help = "Publish status and serve operator requests until stopped" }, .{ .long = "node", .kind = .string_flag, .help = "Select owner, rooms, bots, memberships, access or a room/NAME, bot/KEY, session/KEY, seat/KEY/ROOM, control/BOT/SESSION or operation/SESSION/CAPABILITY" }, .{ .long = "apply", .help = "Apply the requested changes" } }, .run = @import("session.zig").front("rooms-session", "--dir must name the Rooms deployment", "configure") },
+    .{ .name = "retire-copy", .short_help = "Preview or permanently erase one retained project or whole backup", .flags = &.{ dir, .{ .long = "project", .kind = .string_flag, .help = "Full Compose project ID under retained/" }, .{ .long = "backup", .kind = .string_flag, .help = "Absolute path of one rooms-backup.XXXXXXXX directory" }, .{ .long = "confirm", .kind = .string_flag, .help = "Digest from this project's preview" }, .{ .long = "json", .help = "Print the preview or deletion result as JSON" } }, .run = run(.retire_copy) },
     .{ .name = "retire", .hidden_from_help = true, .short_help = "Inspect or retire a member under the controller's writer lease", .flags = &.{ dir, .{ .long = "generation", .kind = .string_flag, .help = "Saved target generation" }, .{ .long = "confirm", .kind = .string_flag, .help = "Reviewed inventory digest" } }, .positionals = &.{bot_key}, .run = run(.retire) },
     .{ .name = "inventory", .short_help = "Print the Compose reset inventory or check removed keys as JSON", .flags = &.{ dir, .{ .long = "removed", .kind = .string_flag, .repeatable = true, .help = "Check one bot key for remaining resources (repeatable)" } }, .run = run(.inventory) },
     .{ .name = "backup-plan", .short_help = "List the selected services and mounts to archive before stopping the deployment", .flags = &.{ dir, .{ .long = "unstarted", .kind = .string_flag, .repeatable = true, .help = "Member whose agent has never started. Require its session store" }, .{ .long = "files-only", .kind = .string_flag, .repeatable = true, .help = "Member prepared only on disk. Its session and agent have never started" } }, .run = run(.backup_plan) },
@@ -53,6 +54,7 @@ const Verb = union(enum) {
     bots: members.Verb,
     inventory,
     retire,
+    retire_copy,
     backup_plan,
     up,
     doctor,
@@ -68,7 +70,7 @@ const Verb = union(enum) {
     fn starts(verb: Verb) bool {
         return switch (verb) {
             .up, .reset => true,
-            .inventory, .retire, .backup_plan, .doctor, .status, .links, .logs, .trace, .down, .restart, .bots => false,
+            .inventory, .retire, .retire_copy, .backup_plan, .doctor, .status, .links, .logs, .trace, .down, .restart, .bots => false,
         };
     }
     /// A member owns its own writer lock. Reading the selected base under a
@@ -77,7 +79,7 @@ const Verb = union(enum) {
     /// deployment while the controller deletes a member.
     fn lock(verb: Verb) Io.File.Lock {
         return switch (verb) {
-            .up, .down, .restart, .reset, .retire => .exclusive,
+            .up, .down, .restart, .reset, .retire, .retire_copy => .exclusive,
             .backup_plan => .shared,
             .bots => |member| if (member.mutating() or member == .drive or member == .session) .shared else .none,
             else => .none,
@@ -210,7 +212,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
 
     // Named commands call Docker only for the operation they perform. File-only
     // initialization can run offline and status needs one daemon snapshot.
-    if (comptime verb != .bots) try checkDocker(docker, verb == .doctor);
+    if (comptime verb != .bots and verb != .retire_copy) try checkDocker(docker, verb == .doctor);
     if (verb == .doctor) return;
     const directory = if (starts)
         try Io.Dir.cwd().createDirPathOpen(ctx.io, absolute_dir, .{ .permissions = .fromMode(0o700) })
@@ -229,6 +231,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
     var lock = try acquire(state, mode);
     defer if (lock) |*guard| guard.deinit();
     if (mode != .none and verb != .backup_plan) try state.requireWritable();
+    if (comptime verb == .retire_copy) return @import("deployment/retained.zig").run(state, parsed);
     const rebuilding = starts and try state.exists(config.rebuilding);
     if (rebuilding) {
         // The controller keeps its lease through up after teardown. Another
@@ -306,7 +309,7 @@ fn perform(ctx: *Ctx, parsed: *types.Parsed, comptime verb: Verb) !void {
             return std.process.replace(ctx.io, .{ .argv = try docker.args(try docker.composeArgs(operands)), .environ_map = &environ });
         },
         .reset => try operations.reset(docker, unit, parsed.flagBool("yes")),
-        .inventory, .retire, .backup_plan, .bots, .doctor => unreachable, // answered above, before any configuration exists
+        .inventory, .retire, .retire_copy, .backup_plan, .bots, .doctor => unreachable, // answered above, before any configuration exists
     }
 }
 

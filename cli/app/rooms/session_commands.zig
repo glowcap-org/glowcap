@@ -59,7 +59,7 @@ const access_commands = [_]types.Command{
     .{ .name = "list", .short_help = "Show each access with its id, rights, and whether it is active, paused, or revoked, and each id whose issue did not finish", .flags = &.{dir}, .run = run("access-list") },
     .{ .name = "pause", .short_help = "Stop an access from working until you resume it", .flags = &.{ dir, access_id }, .run = run("access-pause") },
     .{ .name = "resume", .short_help = "Let a paused access work again", .flags = &.{ dir, access_id }, .run = run("access-resume") },
-    .{ .name = "revoke", .short_help = "End an access for good", .flags = &.{ dir, access_id }, .run = run("access-revoke") },
+    .{ .name = "revoke", .short_help = "End an access for good", .flags = &.{ dir, access_id, value("if-entry", "Revoke only the locally issued SLOT:GENERATION shown by session access list") }, .run = run("access-revoke") },
     .{ .name = "forget", .short_help = "Drop a revoked access from the list", .flags = &.{ dir, access_id }, .run = run("access-forget") },
     .{ .name = "share-management", .short_help = "Print the link that lets a browser or another person pause, resume, or revoke one access", .flags = &.{ dir, access_id }, .run = run("access-share-management") },
 };

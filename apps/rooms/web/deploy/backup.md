@@ -221,3 +221,23 @@ the backup restored. Start the intended members and check their health.
 glowcap apps rooms deployment bots up --dir "$restored_config" scout editor
 glowcap apps rooms deployment bots status --dir "$restored_config"
 ```
+
+## Delete one backup
+
+Removing a bot leaves backups alone. To erase a whole backup, use its absolute path in `backup` and run the preview from the deployment directory. Check that nobody is writing to the backup or restoring from it.
+
+```sh
+glowcap apps rooms deployment retire-copy --dir "$PWD" --backup "$backup"
+```
+
+Check the path, file count and size. Confirmation permanently deletes the configuration, credentials and volume archives for **every member in that backup**. Rooms checks the directory layout and file metadata without opening the tar archives. Verify which deployment the backup belongs to before you confirm.
+
+Use a directory named like `rooms-backup.abcXYZ12` outside the deployment. It must contain only `mounts`, `config.tgz` and a `volumes` directory with the volume archives. Move any extra files you want to keep, including `rooms-image.tar`, to another private directory. Rooms refuses links and nested mounts. Your account must own the parent directory and the entire backup, with no write access for other users.
+
+Put the digest from the preview in `digest` and run the command again.
+
+```sh
+glowcap apps rooms deployment retire-copy --dir "$PWD" --backup "$backup" --confirm "$digest"
+```
+
+If deletion stops partway through, repeat the preview with the original path. Rooms finds the renamed directory and shows what remains. Review it before confirming again.

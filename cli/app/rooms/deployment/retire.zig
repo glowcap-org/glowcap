@@ -54,6 +54,7 @@ const Plan = struct {
     inode: u64,
     project: []const u8,
     retired: bool,
+    outstanding: ?[64]u8,
     home: ?u64,
     instructions: ?u64,
     projects: ?u64,
@@ -84,6 +85,16 @@ fn idle(state: Config, docker: Docker, member: Config, name: []const u8) !bool {
         .idle => return true,
         .stopped => return false,
     }
+}
+
+// A local-only deletion may abandon an unconfirmed departure. Require
+// review of that exact record without printing its private seat identity.
+fn outstanding(member: Config) !?[64]u8 {
+    const kind = try deletion.kind(member, "release.json") orelse return null;
+    if (kind != .file) return error.CustomMember;
+    var hash: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(try member.read("release.json") orelse return error.MemberChanged, &hash, .{});
+    return std.fmt.bytesToHex(hash, .lower);
 }
 
 fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const u8, detached: bool) !?Plan {
@@ -117,6 +128,7 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
         .inode = @intCast((try member.dir.statFile(state.io, ".", .{})).inode),
         .project = project,
         .retired = retired,
+        .outstanding = try outstanding(member),
         .home = try directoryId(member, "agent-home"),
         .instructions = try directoryId(member, "instructions"),
         .projects = try directoryId(member, "projects"),
@@ -154,7 +166,7 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
         const summary = try gpa.print("{s} {s}\nProject: {s}\nAgent container: {s}\nSession container: {s}\n" ++
             "Delete {s} including agent sign-in, local credentials and instructions.{s}\n" ++
             "Delete private volumes: {s}\nTransfer room management and review outstanding grants first. " ++
-            "Backups, remote memberships and other sessions are unchanged.\nConfirm with --remove {s} --confirm {s}", .{
+            "Local deletion leaves backups and remote memberships alone. {s}\nConfirm with --remove {s} --confirm {s}", .{
             if (plan.retired) "Finish removing" else "Stop and permanently remove",
             name,
             if (plan.project.len == 0) "already removed" else plan.project,
@@ -163,6 +175,7 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
             plan.directory,
             edits,
             volumes,
+            if (plan.outstanding != null) "A departure is unconfirmed. Confirming discards its receipt and may leave the bot in the room. Retry --release first." else "Use --release first to leave rooms and revoke issued access.",
             name,
             digest,
         });

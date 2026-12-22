@@ -101,7 +101,7 @@ pub fn check(state: Config, member: Config, caller: enum { admin, host }) !Grant
         if (entry.kind == .directory and (eql(u8, entry.name, "agent-home") or eql(u8, entry.name, "instructions"))) continue;
         if (caller == .host) {
             if (entry.kind == .directory and eql(u8, entry.name, "projects")) continue;
-            if (entry.kind == .file and (eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml"))) continue;
+            if (entry.kind == .file and (eql(u8, entry.name, "release.json") or eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml"))) continue;
         }
         const outside: Grant = .{ .not_granted = .{ .reason = .foreign_entry, .entry = try member.gpa.dupe(u8, entry.name) } };
         if (entry.kind != .file) return outside;
@@ -269,7 +269,7 @@ fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
 /// Remove `root/stage`. Its `project-id` is the record that resumes a
 /// deletion, so it goes after everything else and before the directory.
 /// A stage that is already gone is removed.
-fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
+pub fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
     {
         const writable = tree.usable(root, io, stage) catch |err| switch (err) {
             error.FileNotFound => return,

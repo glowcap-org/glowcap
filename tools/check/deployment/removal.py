@@ -1,9 +1,12 @@
 """The installed controller previews and confirms a single host removal under its writer lease."""
 
 import json
+import select
+import subprocess
+from contextlib import contextmanager
 
 
-def configured_removal(deploy):
+def configured_removal(deploy, *, release=False):
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "iris", "wren")
     bots = deploy.workspace / "bots"
@@ -34,12 +37,24 @@ def configured_removal(deploy):
     target.write_text(json.dumps(dict(owner="pat", bots={"iris": {"state": "removed"}})))
     saved = configure("--register", target, "--if-current", "absent")
     configure("--remove", "wren", ok=False)
+    configure("--release", "wren", ok=False)
+    deploy.call("configure", "--release", "iris", "--remove", "iris", ok=False)
+    if release:
+        live_release(deploy, configure)
+        return
     preview = configure("--remove", "iris")
     assert preview["removal"]["project"] == project, preview
     assert sorted(preview["removal"]["storage"]["present"]) == sorted(volumes), preview
     assert preview["removal"]["services"] == {"bot": "a" * 64, "session": "b" * 64}
     assert preview["removal"]["workspaces"][0]["name"] == "one"
     token = preview["confirm"]
+    journal = iris / "release.json"
+    journal.write_text("{}")
+    configure("--remove", "iris", "--confirm", token, ok=False)
+    interrupted = configure("--remove", "iris")
+    assert "unconfirmed" in interrupted["summary"]
+    journal.unlink()
+    configure("--remove", "iris", "--confirm", interrupted["confirm"], ok=False)
     deploy.call("retire", "iris", "--generation", saved["generation"], "--confirm", token, ok=False)
 
     # A replacement agent, a copied project, a busy agent and another checkout must all block deletion.
@@ -96,3 +111,181 @@ def configured_removal(deploy):
     orphan = configure("--remove", "iris", ok=False)
     assert json.loads(deploy.call("inventory", "--removed", "iris").stdout)["iris"]["reason"]
     assert "confirm" not in orphan and json.loads(scenario.read_text())["removed"] == case["removed"]
+    retained_copy(deploy)
+    external_backup(deploy)
+
+
+def retained_copy(deploy):
+    """Retained files are reviewed independently of the current bot or Docker."""
+    log = deploy.log.read_bytes()
+    retained = deploy.workspace / "retained"
+    project = "glowcap-member-wren-" + "d" * 32
+    copy = retained / project
+    edits = copy / "projects" / "desk" / "edits"
+    edits.parent.mkdir(parents=True)
+    edits.write_text("private changes")
+    neighbor = retained / ("glowcap-member-wren-" + "e" * 32)
+    neighbor.mkdir()
+    live = deploy.workspace / "bots" / "wren" / "project-id"
+    identity = live.read_bytes()
+
+    def retire(*args, ok=True):
+        return deploy.call("retire-copy", "--project", project, "--json", *args, ok=ok)
+
+    for bad in ("wren", "../" + project, project + "/.."):
+        deploy.call("retire-copy", "--project", bad, ok=False)
+    for marker in ("reset-pending.json", "reset-rebuild.json"):
+        path = deploy.workspace / "console" / marker
+        path.write_text("{}")
+        retire(ok=False)
+        path.unlink()
+    extra = copy / "unrecognized"
+    extra.touch()
+    retire(ok=False)
+    extra.unlink()
+    extra = edits.parent / "link"
+    extra.symlink_to(live)
+    retire(ok=False)
+    extra.unlink()
+    extra.hardlink_to(edits)
+    retire(ok=False)
+    extra.unlink()
+    preview = json.loads(retire().stdout)
+    assert preview["files"] == 1 and preview["bytes"] == len("private changes")
+    edits.write_text("new work")
+    retire("--confirm", preview["confirm"], ok=False)
+    token = json.loads(retire().stdout)["confirm"]
+
+    # Simulate a crash after the rename, before the first file was erased.
+    staged = retained / (".deleting-" + project)
+    copy.rename(staged)
+    retire("--confirm", token, ok=False)
+    copy.mkdir()
+    retire(ok=False)
+    copy.rmdir()
+    retry = json.loads(retire().stdout)
+    assert retry["staged"] and retry["confirm"] != token
+    assert json.loads(retire("--confirm", retry["confirm"]).stdout)["removed"] == project
+    assert not staged.exists() and not copy.exists()
+    assert "confirm" not in json.loads(retire().stdout)
+    assert live.read_bytes() == identity and neighbor.is_dir()
+    assert deploy.log.read_bytes() == log
+
+
+def external_backup(deploy):
+    """Only the whole backup explicitly selected by the host can be retired."""
+    log = deploy.log.read_bytes()
+    folder = deploy.scratch.resolve() / "private backups"
+    folder.mkdir(mode=0o700)
+    backup = folder / "rooms-backup.abcXYZ12"
+    backup.mkdir(mode=0o700)
+    mounts = backup / "mounts"
+    mounts.write_text("volume\t@base\tdirectory:/state\tdirectory-state\trooms_directory-state\n")
+    config = backup / "config.tgz"
+    config.write_text("config")
+    neighbor = folder / "rooms-backup.abcXYZ13"
+    neighbor.mkdir()
+
+    def retire(*args, path=backup, ok=True):
+        return deploy.call("retire-copy", "--backup", path, "--json", *args, ok=ok)
+
+    retire(ok=False)
+    volumes = backup / "volumes"
+    volumes.mkdir(mode=0o700)
+    volume = volumes / "rooms_directory-state.tgz"
+    volume.write_text("data")
+    for item in (mounts, config, volume):
+        item.chmod(0o600)
+    retire(path=backup.name, ok=False)
+    retire(path=folder, ok=False)
+    retire(path=deploy.workspace / backup.name, ok=False)
+    retire(path=f"{folder}//{backup.name}", ok=False)
+    for item in (folder, backup, volumes, volume):
+        mode = item.stat().st_mode
+        item.chmod(mode | 0o020)
+        retire(ok=False)
+        item.chmod(mode)
+    retire(path=neighbor / ".." / backup.name, ok=False)
+    alias = deploy.scratch / "alias"
+    alias.symlink_to(folder)
+    retire(path=alias / backup.name, ok=False)
+    link = volumes / "link.tgz"
+    link.symlink_to(mounts)
+    retire(ok=False)
+    link.unlink()
+    extra = backup / "personal"
+    extra.touch()
+    retire(ok=False)
+    extra.unlink()
+    review = json.loads(retire().stdout)
+    assert review["backup"] == str(backup) and review["files"] == 3
+    config.write_text("replacement")
+    retire("--confirm", review["confirm"], ok=False)
+    assert config.exists() and volume.exists()
+    token = json.loads(retire().stdout)["confirm"]
+    assert json.loads(retire("--confirm", token).stdout)["removed"] == str(backup)
+    assert neighbor.exists() and not backup.exists()
+    assert deploy.log.read_bytes() == log
+
+
+def live_release(deploy, configure):
+    """Only Docker is simulated. The session, directory, membership and grant are real."""
+    binary = str(deploy.binary)
+    rooms = [binary, "apps", "rooms"]
+    state = deploy.scratch / "session"
+    ready = deploy.scratch / "ready"
+    env = dict(deploy.env, GLOWCAP_ROOMS_PRIVATE_STARTUP="1")
+
+    @contextmanager
+    def serve(*args):
+        command = [*rooms, *args]
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as child:
+            try:
+                assert select.select([child.stdout], [], [], 15)[0], "Rooms startup timed out"
+                line = child.stdout.readline().strip()
+                assert line, "Rooms startup failed"
+                yield line
+            finally:
+                child.terminate()
+                try:
+                    child.wait(5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+
+    def session(*args, directory=state):
+        command = [*rooms, "session", *args, f"--dir={directory}"]
+        result = subprocess.run(command, env=env, check=True, timeout=15, capture_output=True)
+        return json.loads(result.stdout)
+
+    manager = deploy.scratch / "manager"
+    with (
+        serve("directory", "serve", "--transport=tcp", "--port=0") as announcement,
+        serve("session", "serve", f"--dir={manager}", "--transport=tcp", "--port=0", "--dial-transports=tcp"),
+        serve(
+            "session",
+            "serve",
+            "--transport=iroh",
+            "--reachability=direct",
+            f"--dir={state}",
+            f"--readiness-file={ready}",
+            "--dial-transports=tcp",
+        ),
+    ):
+        port = int(announcement.removeprefix("ROOMS-SERVER-LISTENING "))
+        session("join", f"--locator=127.0.0.1:{port}", "--nick=pat", "--room=orchard", directory=manager)
+        session("join", f"--locator=127.0.0.1:{port}", "--nick=iris", "--room=orchard")
+        session("access", "issue", "--id=agent", "--label=bot", "--rights=collaborator")
+        deploy.env.update(RELEASE_SESSION=str(state), RELEASE_READY=str(ready), RELEASE_CLI=binary)
+        preview = configure("--release", "iris")
+        assert preview["release"]["rooms"] == ["orchard"], preview
+        assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
+        assert "ocapn://" not in json.dumps(preview)
+        session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
+        configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
+        current = configure("--release", "iris")
+        assert current["release"]["rooms"] == ["orchard"]
+        assert configure("--release", "iris", "--confirm", current["confirm"])["released"] == "iris"
+        assert configure("--release", "iris")["released"] == "iris"
+        assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
+        for key in ("RELEASE_SESSION", "RELEASE_READY", "RELEASE_CLI"):
+            del deploy.env[key]

@@ -20,6 +20,17 @@ if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
     storage = case.get('storage', {}).get(str(case.get('current')))
+    if 'RELEASE_SESSION' in os.environ:
+        if a[:2] == ['ps','--no-trunc']:
+            for cid, project, directory, service in case['containers']:
+                print(json.dumps([cid, 'running', 'healthy', directory, project, service]))
+            sys.exit(0)
+        if a[:2] == ['exec', 'b'*64]:
+            cmd = [os.environ['RELEASE_CLI'], *a[3:]]
+            for i, arg in enumerate(cmd):
+                if arg == '--file=/run/rooms-session/use.sturdyref': cmd[i] = '--file=' + os.environ['RELEASE_READY']
+                if arg == '--dir=/session-state': cmd[i] = '--dir=' + os.environ['RELEASE_SESSION']
+            os.execv(cmd[0], cmd)
     removed = case.setdefault('removed', [])
     if a[:4] == ['ps', '--all', '--no-trunc', '--format'] and 'containers' in case:
         if case['running']['iris']:

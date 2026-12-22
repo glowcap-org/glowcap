@@ -1,6 +1,7 @@
 //! One writer. Each call borrows authority for that observation only.
 mod admission;
 mod report;
+mod retirement;
 mod run;
 mod transport;
 
@@ -108,8 +109,8 @@ impl Controller {
 		}
 		let maintenance = maintenance.or(requested);
 		let caller = match &request.action {
-			HostAction::Remove { name, confirm } => {
-				let result = host::remove(root, maintenance, name, confirm.as_deref()).await;
+			HostAction::Remove { name, confirm, release } => {
+				let result = retirement::run(root, maintenance, name, confirm.as_deref(), *release).await;
 				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
 			}
 			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
