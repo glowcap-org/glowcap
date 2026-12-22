@@ -1,6 +1,6 @@
 //! A room is selected under the home directory. An existing membership is
 //! authoritative only after the seat answers for that exact room.
-use super::{actions::Management, *};
+use super::*;
 use rooms_application::content::session::custody::{RoomInbox, RoomSeat};
 use rooms_glowcap::client::{Error, workspace::Snapshot};
 use std::collections::BTreeMap;

@@ -7,17 +7,6 @@ use std::{
 	os::unix::net::{UnixDatagram, UnixListener, UnixStream},
 };
 
-pub(super) fn retire_view(root: &Path) -> Result<()> {
-	use std::fs;
-	let view = root.join("console/view");
-	match fs::remove_file(view.join("status.json")) {
-		Ok(()) => fs::File::open(view)?.sync_all()?,
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-		Err(e) => return Err(e.into()),
-	}
-	Ok(())
-}
-
 pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 	let progress = reset::Progress::read(root)?;
 	if progress == reset::Progress::Interrupted {

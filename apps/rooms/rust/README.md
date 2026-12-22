@@ -153,23 +153,28 @@ rooms-rust-browser-test` runs them in Wasm. The
 
 ## Restoring a deployment
 
-Suppose an operator wants to start a bot that has lost its seat in a private
-room. The [saved target](product/src/deployment/intent.rs) says which rooms
-the bot belongs to. The [plan](product/src/deployment/resources.rs) groups the
-session and seats under the bot. Starting it requires verifying every seat.
-If the room itself needs repair, the operator reviews that change separately.
+Suppose Scout needs a seat in a private room before it can start. The
+[saved target](product/src/deployment/baseline/mod.rs) names the room and
+the bot. The [schedule](product/src/deployment/baseline/schedule.rs) puts
+Scout’s session and the room ahead of that seat, and the seat ahead of the
+agent. If the room itself needs repair, the operator approves that separately.
 
-The [controller](product/src/deployment/controller.rs) serializes requests from
-the host, operator page and room grants. Each [run](product/src/deployment/run.rs)
-reads the live deployment and checks what the caller can change. The
-[writer](product/src/deployment/live/pass.rs) checks each resource again
-against the approved plan before acting, then verifies the result. The
-[report](product/src/deployment/report.rs) shows progress. The identities
-and input fingerprints behind an approval stay in the controller.
+The [controller](product/src/deployment/controller/mod.rs) accepts requests
+from the host, directory operators and holders of room grants. A room grant
+can add a named candidate to that room and restore its seat. Starting the
+agent requires a separate approval.
 
-A room grant can add one named bot to the saved membership list and restore
-that seat. It can’t start the bot. An ordinary apply leaves unrelated state
-alone. Only the host can confirm a [reset](product/src/deployment/reset.rs).
+During a [run](product/src/deployment/controller/run/execute.rs), independent
+checks can overlap. Each [live observation](product/src/deployment/live/resource.rs)
+pairs a proposed change with the handle that can perform it. The controller
+checks that proposal against the approval, applies one change at a time and
+reads back the result before a dependent step can use it.
+
+The [host](product/src/deployment/host/mod.rs) holds the deployment lock
+across those changes, including child CLI commands. It keeps profile contents
+and checkout credentials out of the [operator report](product/src/deployment/controller/report.rs).
+An ordinary apply leaves unrelated state alone. Only the host can confirm
+a [reset](product/src/deployment/host/reset/mod.rs).
 
 ## Building and checking
 

@@ -1,8 +1,6 @@
 //! Private action identities never cross the view boundary. A revision and
 //! scope select an immutable set. Display text is not an authorization input.
-use super::*;
 use rooms_application::content::session::workspace;
-use std::collections::BTreeMap;
 
 /// A workspace conversation and a directory publication have distinct
 /// authorities even if the two identifiers happen to have the same text.
@@ -97,17 +95,10 @@ impl Observation {
 		Self { identity, changes }
 	}
 }
-pub type Plan = BTreeMap<Step, Observation>;
-pub fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
-	current.iter().all(|(key, now)| {
-		let Some(before) = review.get(key) else { return false };
-		before.covers(now) && (now.changes.is_empty() || key.selected(node))
-	})
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use serde_json::json;
 	#[test]
 	fn approval_never_reinterprets_a_conversation_as_a_listing() {
 		let id = json!("same");
@@ -123,26 +114,5 @@ mod tests {
 		let reviewed = action(Management::Recover(serde_json::from_value(id.clone()).unwrap()));
 		assert!(!reviewed.covers(&action(Management::Join(serde_json::from_value(id).unwrap()))));
 		assert!(!reviewed.covers(&action(Management::Create)));
-	}
-
-	#[test]
-	fn approval_binds_resource_identity_and_parameters_even_with_identical_copy() {
-		let observe = |id: &str, digest| {
-			Plan::from([(
-				Step::Agent("a".into()),
-				Observation::new(Some(id.into()), vec![Change::Control(Some([digest; 32]))]),
-			)])
-		};
-		let original = observe("first", 1);
-		assert!(approved(&original, &original, "bots"));
-		assert!(!approved(&original, &original, "rooms"));
-		assert!(!approved(&original, &observe("second", 1), "bots"));
-		assert!(!approved(&original, &observe("first", 2), "bots"));
-		let mut expanded = original.clone();
-		expanded.insert(
-			Step::Owner,
-			Observation::new(None, vec![Change::Register("pat".into())]),
-		);
-		assert!(!approved(&expanded, &expanded, "bot/a"));
 	}
 }

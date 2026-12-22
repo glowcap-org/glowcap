@@ -1,7 +1,54 @@
 //! Host effects. Only this adapter invokes Docker and the installed product CLI.
-use super::*;
-use std::{fs::File, process::Stdio};
+mod checkout;
+pub(super) mod inputs;
+mod registration;
+pub(super) mod reset;
+pub(crate) use registration::Registration;
+
+use super::{Fault, Result, baseline, operation};
+use baseline::{Baseline, profile};
+use serde_json::{Value, json};
+use std::{
+	fs::File,
+	path::{Path, PathBuf},
+	process::Stdio,
+	time::Duration,
+};
+
 use tokio::{io::AsyncReadExt, process::Command};
+
+/// A missing directory can be initialized. An existing entry must be
+/// a directory in its own right, including when its parent was just created.
+fn directory(path: &Path) -> Result<()> {
+	match path.symlink_metadata() {
+		Ok(meta) if meta.is_dir() => Ok(()),
+		Ok(_) => Err("expected an unlinked deployment directory".into()),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+		Err(e) => Err(e.into()),
+	}
+}
+pub(super) fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<std::fs::File>, std::fs::File)> {
+	let guard = maintenance
+		.map(|p| -> Result<_> {
+			let file = std::fs::File::open(p)?;
+			file.try_lock().map_err(|_| "Host maintenance in progress")?;
+			Ok(file)
+		})
+		.transpose()?;
+	let lock = std::fs::File::open(root)?;
+	lock.try_lock().map_err(|_| "another configuration is in progress")?;
+	Ok((guard, lock))
+}
+pub(super) fn retire_view(root: &Path) -> Result<()> {
+	use std::fs;
+	let view = root.join("console/view");
+	match fs::remove_file(view.join("status.json")) {
+		Ok(()) => fs::File::open(view)?.sync_all()?,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+		Err(e) => return Err(e.into()),
+	}
+	Ok(())
+}
 
 /// Docker can report data supplied by an agent container. Bound the
 /// response before parsing and never forward private diagnostics.
@@ -101,7 +148,6 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-
 	#[tokio::test]
 	async fn a_response_past_the_bound_fails_instead_of_returning_a_prefix() -> Result<()> {
 		let result = run(Command::new("head").args(["-c", "4194305", "/dev/zero"]), true, 10).await;

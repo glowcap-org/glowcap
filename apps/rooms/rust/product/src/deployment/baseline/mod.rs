@@ -1,7 +1,11 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
-use super::*;
+pub(super) mod profile;
+pub(super) mod schedule;
+use super::Result;
 use rooms_application::room::policy::RoomPolicy;
-use std::collections::BTreeMap;
+pub(super) use schedule::{Scope, Step};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -151,6 +155,7 @@ impl Baseline {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use serde_json::json;
 	fn baseline() -> Baseline {
 		serde_json::from_value(json!({"owner":"pat","bots":{"other":{"state":"stopped"},"one":{"nickname":"prior","state":"running","harness":"claude","permission":"safe"},"two":{"state":"running","harness":"pi","permission":"full"}},"rooms":[
  {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}]}))
@@ -163,15 +168,24 @@ mod tests {
 			let schedule = cfg.schedule(Scope::host(scope)).unwrap();
 			let mut ready = BTreeSet::new();
 			for layer in &schedule.layers {
-				for entry in layer {
-					assert!(entry.needs.iter().all(|key| ready.contains(key)), "{}", entry.key);
-					if matches!(entry.resource, resources::Resource::Stop(_)) {
+				for step in layer {
+					assert_eq!(
+						step.blocked_by(&schedule.dependencies, |key| ready.contains(key)),
+						None,
+						"{step}"
+					);
+					if matches!(step, Step::Stop(_)) {
 						assert!(scope.is_none());
-						assert!(schedule.dependencies.keys().eq(entry.needs.iter()));
+						for key in schedule.dependencies.keys() {
+							assert_eq!(
+								step.blocked_by(&schedule.dependencies, |k| k != key).as_ref(),
+								Some(key)
+							);
+						}
 					}
 				}
-				for entry in layer {
-					assert!(ready.insert(entry.key.clone()));
+				for step in layer {
+					assert!(ready.insert(step.clone()));
 				}
 			}
 			assert_eq!(ready.contains(&Step::Stop("other".into())), scope.is_none());
@@ -190,7 +204,7 @@ mod tests {
 				.layers
 				.into_iter()
 				.flatten()
-				.map(|r| r.key.to_string())
+				.map(|r| r.to_string())
 				.collect::<Vec<_>>()
 		};
 		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);

@@ -30,10 +30,9 @@ impl Processes {
 		self.0.is_some()
 	}
 	pub async fn find(&self, path: &Path, kind: &str) -> Result<Option<String>> {
-		if matches!(kind, "bot" | "member-session")
-			&& (path.is_symlink() || path.parent().is_some_and(Path::is_symlink))
-		{
-			return Err("expected a private member directory".into());
+		if matches!(kind, "bot" | "member-session") {
+			directory(path.parent().ok_or("missing member directory")?)?;
+			directory(path)?;
 		}
 		if !path.try_exists()? {
 			return Ok(None);
@@ -135,9 +134,9 @@ mod tests {
 		assert_eq!(selected(&inventory, &path, "bot")?, Some(id));
 		assert_eq!(selected(&inventory, &path, "member-session")?, None);
 		assert!(selected(&parse(&format!("{row}\n{row}"), &root)?, &path, "bot").is_err());
-		let reviewed = Observation::new(member_project(&path)?, vec![]);
+		let reviewed = member_project(&path)?;
 		std::fs::write(path.join("project-id"), "c".repeat(32))?;
-		assert!(!reviewed.covers(&Observation::new(member_project(&path)?, vec![])));
+		assert_ne!(reviewed, member_project(&path)?);
 		assert!(selected(&inventory, &path, "bot").is_err());
 		std::fs::remove_dir_all(root)?;
 		Ok(())

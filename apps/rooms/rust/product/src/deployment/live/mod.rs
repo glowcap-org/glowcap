@@ -2,11 +2,15 @@
 mod capabilities;
 mod creation;
 mod members;
-mod pass;
+mod observation;
+mod resource;
 mod rooms;
-use super::*;
+use super::baseline::{Baseline, Room, profile, schedule};
+use super::{Fault, Result, host, operation};
 use glowcap::{CaptpVersion, ConnectOptions, Runtime};
-use host::{Processes, docker};
+use host::{Processes, docker, inputs};
+pub(super) use observation::{Change, Management, Observation};
+pub(super) use resource::{Batch, Handles};
 use rooms_application::{
 	content::session::{
 		custody::{Coordinate, FieldKey, Role},
@@ -17,7 +21,10 @@ use rooms_application::{
 use rooms_glowcap::client::workspace::{Command, EffectStatus, Import, ResultImport};
 use rooms_glowcap::client::{Client, workspace::Workspace};
 use rooms_platform::HostPlatform;
-use run::{Approved, Run};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, path::Path, time::Duration};
+
 type Space = Workspace<HostPlatform>;
 
 async fn attach(rt: &Runtime, container: &str) -> Result<Space> {

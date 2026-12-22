@@ -48,7 +48,7 @@ impl Grant {
 			.find(|name| name.as_str() == candidate.as_ref() && self.allowed.contains(name))
 			.ok_or("admission revoked")?;
 		if !room.members.includes(bot)
-			&& let intent::Members::Named(names) = &mut room.members
+			&& let baseline::Members::Named(names) = &mut room.members
 		{
 			names.push(bot.clone());
 			// The controller compiles the selected seat once after this update.
@@ -166,7 +166,7 @@ mod tests {
 				.layers
 				.iter()
 				.flatten()
-				.map(|e| e.key.to_string())
+				.map(|e| e.to_string())
 				.collect::<Vec<_>>(),
 			["owner", "room/work", "session/desk", "seat/desk/work"]
 		);

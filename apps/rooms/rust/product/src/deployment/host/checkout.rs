@@ -24,7 +24,7 @@ impl Bot {
 			commit,
 		}))
 	}
-	pub(super) async fn workspace(&self, root: &Path, member: &Path) -> Result<Option<Checkout>> {
+	pub async fn workspace(&self, root: &Path, member: &Path) -> Result<Option<Checkout>> {
 		let Some(project) = &self.project else { return Ok(None) };
 		let projects = std::path::absolute(member.join("projects"))?;
 		let path = projects.join(project);
@@ -41,13 +41,13 @@ impl Bot {
 		self.checkout(root).await
 	}
 }
-pub(super) struct Checkout {
+pub struct Checkout {
 	source: PathBuf,
-	pub(super) project: String,
-	pub(super) commit: String,
+	pub project: String,
+	pub commit: String,
 }
 impl Checkout {
-	pub(super) async fn install(self, member: &Path) -> Result<()> {
+	pub async fn install(self, member: &Path) -> Result<()> {
 		let projects = std::path::absolute(member.join("projects"))?;
 		let path = projects.join(&self.project);
 		if projects.is_symlink() || path.try_exists()? || path.is_symlink() {

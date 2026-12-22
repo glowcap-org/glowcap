@@ -2,20 +2,21 @@
 //! against the running agent. Host-only file contents stay out of reports.
 use super::*;
 use crate::permission::Permission;
+use serde_json::{Value, json};
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Bot {
+pub struct Bot {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	nickname: Option<String>,
 	harness: String,
 	permission: Permission,
-	pub(super) project: Option<String>,
+	pub project: Option<String>,
 }
 
 // A deployment may adopt a hand-configured member. Do not discard private
 // settings or credentials when taking ownership of the generated file.
-pub(super) fn check_environment(bytes: &[u8]) -> Result<()> {
+pub fn check_environment(bytes: &[u8]) -> Result<()> {
 	for line in std::str::from_utf8(bytes)?.lines().map(str::trim) {
 		if line.is_empty() || line.starts_with('#') {
 			continue;
@@ -71,7 +72,7 @@ impl Bot {
 	pub fn nickname<'a>(&'a self, key: &'a str) -> &'a str {
 		self.nickname.as_deref().unwrap_or(key)
 	}
-	pub(super) fn validate(&self) -> Result<()> {
+	pub fn validate(&self) -> Result<()> {
 		match (self.harness.as_str(), self.permission.as_str()) {
 			("claude", "safe") | ("claude" | "codex" | "pi", "full") => {}
 			_ => return Err("choose safe or full for Claude and full for Codex or Pi".into()),
@@ -89,31 +90,36 @@ impl Bot {
 		Ok(())
 	}
 
-	pub(super) fn files(&self) -> Vec<(&'static str, Vec<u8>)> {
+	pub fn files(&self) -> Vec<(&'static str, Vec<u8>)> {
 		// The generated overlay is last in Compose precedence. An earlier
 		// override's environment cannot silently supersede bot.env.
-		let mut settings = std::collections::BTreeMap::from([
-			("HARNESS", self.harness.clone()),
-			("PERMISSION", self.permission.as_str().into()),
-			("SESSION_SCOPE", "bot".into()),
-			("EXTENSIONS", "none".into()),
-			("WATCH_DETAIL", "outline".into()),
-		]);
+		let workdir = self.project.as_ref().map(|_| self.workdir());
+		// Keep bot.env deterministic without building a second settings map.
+		let settings = [
+			("EXTENSIONS", Some("none")),
+			("HARNESS", Some(self.harness.as_str())),
+			("PERMISSION", Some(self.permission.as_str())),
+			("SESSION_SCOPE", Some("bot")),
+			("WATCH_DETAIL", Some("outline")),
+			("WORKDIR", workdir.as_deref()),
+		];
 		let mut compose = json!({"services":{"bot":{}}});
-		if let Some(project) = &self.project {
-			let target = self.workdir();
-			settings.insert("WORKDIR", target.clone());
+		if let (Some(project), Some(target)) = (&self.project, &workdir) {
 			compose["services"]["bot"]["volumes"] = json!([{"type":"bind","source":format!("./projects/{project}"),"target":target,"bind":{"create_host_path":false}}]);
 		} else {
 			// Omitting WORKDIR would reuse the path saved by the previous
 			// process, even after its project mount has been removed.
 			compose["services"]["bot"]["command"] = json!(["--dir=/bot-state", "--no-workdir"]);
 		}
-		let mut env = String::new();
+		let mut env = String::with_capacity(256);
 		for (field, value) in settings {
+			let Some(value) = value else { continue };
 			let key = format!("GLOWCAP_ROOMS_BOT_{field}");
-			env.push_str(&format!("{key}={value}\n"));
-			compose["services"]["bot"]["environment"][key] = Value::String(value);
+			env.push_str(&key);
+			env.push('=');
+			env.push_str(value);
+			env.push('\n');
+			compose["services"]["bot"]["environment"][key] = Value::from(value);
 		}
 		vec![
 			("bot.env", env.into_bytes()),

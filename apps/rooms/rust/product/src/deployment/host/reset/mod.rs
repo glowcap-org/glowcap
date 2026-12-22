@@ -1,11 +1,15 @@
 //! Host-only rebuild. The preview and confirmation both take the Compose
 //! writer lease. No global prune, prefix matching or recursive host deletion.
 mod archive;
-use super::host::docker;
+use super as host;
 use super::*;
 use rooms_platform::storage;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	fs,
+};
 
 #[derive(Deserialize, serde::Serialize)]
 struct Mount {
@@ -38,9 +42,10 @@ struct Receipt {
 	members: BTreeMap<String, archive::Member>,
 	homes: BTreeMap<String, archive::Identity>,
 }
-pub(super) struct Inventory<'a> {
+pub struct Inventory<'a> {
 	writer: &'a host::Writer<'a>,
 	selection: Selection,
+	inputs: inputs::Inputs,
 	recovery: Receipt,
 	receipts: RoomRecords,
 	image: String,
@@ -49,15 +54,15 @@ pub(super) struct Inventory<'a> {
 pub fn pending(root: &Path) -> PathBuf {
 	root.join("console/reset-pending.json")
 }
-pub(super) fn rebuilding(root: &Path) -> PathBuf {
+pub fn rebuilding(root: &Path) -> PathBuf {
 	root.join("console/reset-rebuild.json")
 }
-pub(super) const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
-pub(super) const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
+pub const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
+pub const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
 /// The on-disk transition is authoritative even if teardown failed between
 /// the rename and the directory sync, or the host never received its reply.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Progress {
+pub enum Progress {
 	Idle,
 	Interrupted,
 	Rebuilding,
@@ -85,18 +90,12 @@ impl Progress {
 		report["converged"] = json!(false);
 	}
 }
-pub(super) fn finish_rebuild(root: &Path) -> Result<()> {
+pub fn finish_rebuild(root: &Path) -> Result<()> {
 	// Retire the old projection before clearing the durable marker.
 	// A one-shot controller has no watch cycle to replace it.
-	transport::retire_view(root)?;
+	host::retire_view(root)?;
 	fs::remove_file(rebuilding(root))?;
 	fs::File::open(root.join("console"))?.sync_all()?;
-	Ok(())
-}
-fn directory(path: &Path) -> Result<()> {
-	if path.is_symlink() || path.try_exists()? && !path.is_dir() {
-		return Err("reset requires private, unlinked deployment directories".into());
-	}
 	Ok(())
 }
 // Bind deletion to the files in the preview without reading their recovery keys.
@@ -232,7 +231,7 @@ impl Selection {
 	}
 }
 impl<'a> Inventory<'a> {
-	pub async fn read(writer: &'a host::Writer<'a>, cfg: &Baseline, inputs: &mut inputs::Inputs) -> Result<Self> {
+	pub async fn read(writer: &'a host::Writer<'a>, cfg: &Baseline) -> Result<Self> {
 		let root = writer.root;
 		let selected = fs::read_to_string(root.join("image"))?;
 		let image = docker(&["image", "inspect", "--format", "{{.Id}}", selected.trim()]).await?;
@@ -248,22 +247,16 @@ impl<'a> Inventory<'a> {
 			.transpose()?
 			.unwrap_or_default();
 		recovery.plan(root, cfg, &selection.projects)?;
-		for member in cfg.bots.values().filter_map(intent::Member::running) {
-			if let Some(c) = member.checkout(root).await?
-				&& let Some(previous) = inputs.commits.insert(c.project, c.commit.clone())
-				&& previous != c.commit
-			{
-				return Err("Project changed during reset review".into());
-			}
-		}
+		let inputs = inputs::Inputs::for_reset(root, cfg).await?;
 		recovery.volumes = selection.check(root, &recovery.volumes).await?;
 		let receipts = receipts(root)?;
 		let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&(
 			"rooms-reset-v1",
 			storage::read(&root.join("console/reset-id"), 64)?,
 			root,
-			&inputs.version,
-			&inputs.commits,
+			cfg,
+			inputs::implementation()?,
+			&inputs,
 			&image,
 			&selection,
 			&recovery,
@@ -271,6 +264,7 @@ impl<'a> Inventory<'a> {
 		))?));
 		Ok(Self {
 			writer,
+			inputs,
 			selection,
 			recovery,
 			receipts,
@@ -324,7 +318,7 @@ impl<'a> Inventory<'a> {
 			"reuseAgentHomes": homes, "target": cfg, "generation": cfg.generation()?
 		}))
 	}
-	pub async fn teardown(self, confirm: &str) -> Result<String> {
+	pub async fn rebuild(self, confirm: &str) -> Result<inputs::Inputs> {
 		let root = self.writer.root;
 		if confirm != self.digest {
 			return Err("reset preview changed. Run --reset again and review the new inventory".into());
@@ -366,7 +360,8 @@ impl<'a> Inventory<'a> {
 		// never leave the next host wondering whether to repeat deletion.
 		fs::rename(pending(root), rebuilding(root))?;
 		fs::File::open(root.join("console"))?.sync_all()?;
-		Ok(self.image)
+		self.writer.cli(&["up"], &["--image", &self.image]).await?;
+		Ok(self.inputs)
 	}
 }
 #[cfg(test)]

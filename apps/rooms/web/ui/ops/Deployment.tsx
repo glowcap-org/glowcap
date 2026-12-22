@@ -163,7 +163,9 @@ export function Deployment({ selection }: { selection: string }) {
 						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
 					</>
 				)}
-				{pending && !stale && <p role="status">{copy.waiting}</p>}
+				{pending && !stale && (pending.withdrawing || !report?.active) && (
+					<p role="status">{pending.withdrawing ? copy.withdrawing : copy.waiting}</p>
+				)}
 				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}
 			</section>
 			{report?.target &&

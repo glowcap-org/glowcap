@@ -5,12 +5,14 @@ export const deployment = {
 	directory: "Operator",
 	withdraw: "Withdraw approval",
 	stopping: (target: string) =>
-		"Restoring " + target + ". Withdrawing approval stops the next change. The current one can finish.",
+		"Approval covers " + target +
+		". You can withdraw it before the next change. Work already in progress can finish.",
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
 	host: "Ask the host administrator to review and apply this stop.",
-	waiting: "Request sent. Waiting for the host to check again.",
+	waiting: "Waiting for the host to accept the request.",
+	withdrawing: "Waiting for the host to confirm withdrawal.",
 	unknown: "No acknowledgment. Check the next report before retrying.",
 	lost: "The directory couldn’t return a report. Any results below are from the last check.",
 	loading: "Reading deployment…",

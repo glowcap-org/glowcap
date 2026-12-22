@@ -1,16 +1,29 @@
 //! One request holds the deployment lease from target selection through
 //! verification. Only a successful survey can produce an approved plan.
+mod execute;
 use super::{
-	Baseline, Change, Observation, Result, Scope, Step, actions, admission, controller, host, inputs, live, lock,
-	operation, report, reset, resources,
+	Baseline, Change, Controller, Observation, Result, Scope, Step, admission, host, inputs, live, operation, report,
+	reset, schedule,
 };
-use controller::Controller;
+
 use glowcap::{PendingWork, Runtime, RuntimeConfig, iroh};
 use live::Deployment;
 use report::{Publication, Report};
 use reset::Progress;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+	collections::BTreeMap,
+	path::Path,
+	time::{Duration, Instant},
+};
+
+pub(super) type Plan = BTreeMap<Step, Observation>;
+fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
+	current.iter().all(|(key, now)| {
+		let Some(before) = review.get(key) else { return false };
+		before.covers(now) && (now.changes.is_empty() || key.selected(node))
+	})
+}
 
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
@@ -31,11 +44,11 @@ pub(super) enum Caller<'a> {
 #[derive(Default)]
 pub(super) struct Offer {
 	revision: String,
-	version: [u8; 32],
-	actions: actions::Plan,
+	generation: String,
+	actions: Plan,
 	pub grants: Vec<admission::Grant>,
 }
-pub(super) struct Approved(actions::Plan);
+struct Approved(Plan);
 impl Approved {
 	pub fn covers(&self, key: &Step, live: &Observation) -> bool {
 		self.0.get(key).is_some_and(|before| before.covers(live))
@@ -44,14 +57,16 @@ impl Approved {
 pub(super) struct Run<'a> {
 	caller: Caller<'a>,
 	controller: &'a Controller,
+	last_progress: Option<Instant>,
 	offer: Offer,
 	pub report: Report,
 }
 impl<'a> Run<'a> {
-	pub fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
+	pub(super) fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
 		Ok(Self {
 			caller,
 			controller,
+			last_progress: None,
 			offer: Offer {
 				revision: operation()?,
 				..Offer::default()
@@ -59,30 +74,34 @@ impl<'a> Run<'a> {
 			report: Report::default(),
 		})
 	}
-	pub fn target(
-		&mut self,
-		root: &Path,
-		cfg: &Baseline,
-		dependencies: resources::Dependencies,
-	) -> Result<inputs::Inputs> {
+	pub(super) fn target(&mut self, cfg: &Baseline, dependencies: schedule::Dependencies) -> Result<()> {
 		let generation = self.report.target(cfg, dependencies)?;
-		let inputs = inputs::Inputs::capture(root, cfg, generation, matches!(self.caller, Caller::Reset(_)))?;
+
 		if let Caller::Operator { before, .. } = self.caller
-			&& before.version != inputs.version
+			&& before.generation != generation
 		{
 			return Err("deployment inputs changed since review".into());
 		}
 		if matches!(self.caller, Caller::Observe | Caller::Host { .. }) {
 			self.offer.grants = admission::declarations(cfg, generation);
 		}
-		self.offer.version = inputs.version;
-		Ok(inputs)
+		self.offer.generation = generation.to_owned();
+		Ok(())
 	}
-	pub fn observe(&mut self, key: &Step, obs: Observation) {
+	fn ready(&mut self, key: &Step) -> bool {
+		if let Some(prerequisite) =
+			key.blocked_by(&self.report.dependencies, |dep| self.offer.actions.contains_key(dep))
+		{
+			self.report.skip(key, &prerequisite);
+			return false;
+		}
+		true
+	}
+	pub(super) fn observe(&mut self, key: &Step, obs: Observation) {
 		self.report.observe(key, &obs);
 		self.offer.actions.insert(key.clone(), obs);
 	}
-	pub fn admission(&self) -> bool {
+	fn admission(&self) -> bool {
 		matches!(self.caller, Caller::Admission { .. })
 	}
 	fn approve(&mut self) -> Option<Approved> {
@@ -96,7 +115,7 @@ impl<'a> Run<'a> {
 			Caller::Admission { seat, .. } => actions
 				.iter()
 				.all(|(k, v)| v.changes.is_empty() || k == seat && v.changes == [Change::Seat]),
-			Caller::Operator { before, node } => actions::approved(&before.actions, actions, node),
+			Caller::Operator { before, node } => approved(&before.actions, actions, node),
 		};
 		if !authorized {
 			self.report.block(
@@ -110,22 +129,47 @@ impl<'a> Run<'a> {
 		}
 		Some(Approved(std::mem::take(&mut self.offer.actions)))
 	}
-	pub fn before(&mut self, key: &Step) -> Result<()> {
-		if let Caller::Operator { before, node } = self.caller {
-			self.report.working(key)?;
-			let mut view = self.report.view(
-				&self.offer.revision,
-				Publication::Applying {
-					request: &before.revision,
-					node,
-				},
-			);
-			self.controller.publish(&mut view)?;
-			self.controller.boundary(&self.offer.revision)?;
-		}
-		Ok(())
+	/// Publish the first check immediately. Subsequent reads share a
+	/// progress update, but every mutation has its own withdrawal boundary.
+	pub(super) fn checking(&mut self) -> Result<()> {
+		self.progress(None)
 	}
-	pub fn finish(self, root: &Path) -> Result<(Value, Offer)> {
+	/// A withdrawn approval stops the run, not the resource. Keep the last
+	/// observation visible even if publishing progress or reading the queue fails.
+	pub(super) fn proceed(&mut self, key: &Step, observed: &Observation) -> bool {
+		let change = (!observed.changes.is_empty()).then_some(key);
+		if let Err(error) = self.progress(change) {
+			self.report.observe(key, observed);
+			self.report
+				.fail(false, &Step::Deployment, &error, "Review the latest plan.");
+			return false;
+		}
+		true
+	}
+	fn progress(&mut self, change: Option<&Step>) -> Result<()> {
+		let Caller::Operator { before, node } = self.caller else {
+			return Ok(());
+		};
+		if let Some(key) = change {
+			self.report.working(key)?;
+		} else if self
+			.last_progress
+			.is_some_and(|at| at.elapsed() < Duration::from_secs(3))
+		{
+			return Ok(());
+		}
+		let mut view = self.report.view(
+			&self.offer.revision,
+			Publication::Active {
+				request: &before.revision,
+				node,
+			},
+		);
+		self.controller.publish(&mut view)?;
+		self.last_progress = Some(Instant::now());
+		self.controller.boundary(&self.offer.revision)
+	}
+	pub(super) fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let publication = match self.caller {
 			Caller::Observe => Publication::Review,
 			Caller::Operator { .. } => Publication::Closed,
@@ -145,7 +189,7 @@ impl<'a> Run<'a> {
 		Ok((report, self.offer))
 	}
 	async fn execute(&mut self, root: &Path, maintenance: Option<&Path>) -> Result<Option<Value>> {
-		let _locks = lock(root, maintenance)?;
+		let _locks = host::lock(root, maintenance)?;
 		let progress = Progress::read(root)?;
 		match (progress, &self.caller) {
 			(Progress::Rebuilding, Caller::Reset(_)) => return Err(reset::REBUILD.into()),
@@ -166,17 +210,18 @@ impl<'a> Run<'a> {
 			Caller::Host { node, .. } => Scope::host(node),
 			Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let resources::Schedule { layers, dependencies } = cfg.schedule(scope)?;
-		let mut inputs = self.target(root, &cfg, dependencies)?;
-		if let (Caller::Reset(confirm), Some(lease)) = (&self.caller, writer.as_ref()) {
-			let inventory = reset::Inventory::read(lease, &cfg, &mut inputs).await?;
-			if let Some(digest) = confirm {
-				let image = inventory.teardown(digest).await?;
-				lease.cli(&["up"], &["--image", &image]).await?;
-			} else {
+		let schedule::Schedule { layers, dependencies } = cfg.schedule(scope)?;
+		self.target(&cfg, dependencies)?;
+		let inputs = if let Caller::Reset(confirm) = self.caller {
+			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
+			let inventory = reset::Inventory::read(lease, &cfg).await?;
+			let Some(digest) = confirm else {
 				return Ok(Some(inventory.preview(&cfg)?));
-			}
-		}
+			};
+			inventory.rebuild(digest).await?
+		} else {
+			inputs::Inputs::default()
+		};
 		let provider = iroh::provider(rooms_platform::serving::iroh_config(iroh::Reachability::Discovery));
 		let host = glowcap::Host::with_options(rooms_glowcap::host_options())?;
 		let rt = Runtime::open(RuntimeConfig::providers([provider]).adopt_host(&host)).await?;
@@ -186,12 +231,12 @@ impl<'a> Run<'a> {
 			inputs: &inputs,
 			rt: &rt,
 		};
-		let result = deployment.survey(&layers, self).await;
+		let result = self.survey(&deployment, &layers).await;
 		if result.is_ok()
 			&& let Some(lease) = &writer
 			&& let Some(approved) = self.approve()
 		{
-			deployment.apply(lease, &layers, self, approved).await;
+			self.apply(&deployment, lease, &layers, approved).await;
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;
@@ -223,7 +268,11 @@ pub(super) async fn once(
 			false,
 			&Step::Deployment,
 			&e,
-			"Check the configuration and deployment directory.",
+			if matches!(run.caller, Caller::Operator { .. }) {
+				"Review the latest plan."
+			} else {
+				"Check the configuration and deployment directory."
+			},
 		),
 	}
 	run.finish(root)
@@ -236,7 +285,7 @@ mod tests {
 
 	#[test]
 	fn a_review_cannot_grow_during_execution() -> Result<()> {
-		let controller = Controller::fixture(Default::default(), UnixDatagram::unbound()?);
+		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);
 		let mut survey = Run::new(&controller, Caller::Observe)?;
 		let start = || Observation::new(None, vec![Change::Start]);
 		survey.observe(&Step::Agent("desk".into()), start());
@@ -271,7 +320,7 @@ mod tests {
 
 	#[test]
 	fn a_room_grant_can_only_approve_its_own_seat() -> Result<()> {
-		let controller = Controller::fixture(Default::default(), UnixDatagram::unbound()?);
+		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);
 		let cfg: Baseline = serde_json::from_value(
 			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
 		)?;
@@ -293,5 +342,25 @@ mod tests {
 			assert_eq!(run.approve().is_some(), allowed);
 		}
 		Ok(())
+	}
+	#[test]
+	fn approval_binds_resource_identity_and_parameters_even_with_identical_copy() {
+		let observe = |id: &str, digest| {
+			Plan::from([(
+				Step::Agent("a".into()),
+				Observation::new(Some(id.into()), vec![Change::Control(Some([digest; 32]))]),
+			)])
+		};
+		let original = observe("first", 1);
+		assert!(approved(&original, &original, "bots"));
+		assert!(!approved(&original, &original, "rooms"));
+		assert!(!approved(&original, &observe("second", 1), "bots"));
+		assert!(!approved(&original, &observe("first", 2), "bots"));
+		let mut expanded = original.clone();
+		expanded.insert(
+			Step::Owner,
+			Observation::new(None, vec![Change::Register("pat".into())]),
+		);
+		assert!(!approved(&expanded, &expanded, "bot/a"));
 	}
 }

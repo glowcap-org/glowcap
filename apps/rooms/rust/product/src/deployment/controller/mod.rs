@@ -1,20 +1,31 @@
 //! One writer. Each call borrows authority for that observation only.
-#[cfg(test)]
-use super::run::Run;
-use super::run::{Caller, once};
-use super::*;
+mod admission;
+mod report;
+mod run;
+mod transport;
+
+use super::{CommandLine, HostAction, HostRequest, Result, baseline, host, live, operation};
+use baseline::{Baseline, Scope, Step, schedule};
+use host::{inputs, reset};
+use live::{Change, Observation};
 use rooms_application::server::operations::operator::deployment::{Action, MAX_VIEW, Request};
 use rooms_platform::storage;
+#[cfg(test)]
+use run::Run;
+use run::{Caller, once};
+use serde_json::{Value, json};
 use std::{
 	fs,
 	os::unix::{
 		fs::PermissionsExt,
 		net::{UnixDatagram, UnixListener},
 	},
+	path::{Path, PathBuf},
+	time::Duration,
 	time::SystemTime,
 };
 
-pub(super) struct Controller {
+struct Controller {
 	path: PathBuf,
 	socket: UnixDatagram,
 	receipts: std::collections::VecDeque<Value>,
@@ -71,7 +82,7 @@ impl Controller {
 		for _ in 0..32 {
 			match self.receive() {
 				Ok(Some(req)) if req.revision == revision && req.work == Action::Withdraw => {
-					return Err("approval withdrawn".into());
+					return Err("Approval withdrawn. No further changes will start".into());
 				}
 				Ok(_) => {}
 				Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
@@ -95,7 +106,7 @@ impl Controller {
 				node: node.as_deref(),
 			},
 			HostAction::Register(registration) => {
-				let result = lock(root, maintenance).and_then(|_locks| registration.commit(root));
+				let result = host::lock(root, maintenance).and_then(|_locks| registration.commit(root));
 				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
 			}
 		};
@@ -204,7 +215,23 @@ impl Controller {
 		}
 	}
 }
-pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<HostRequest>) -> Result<Value> {
+pub(crate) async fn run(root: &Path, command: CommandLine<'_>) -> Result<Value> {
+	match command {
+		CommandLine::Admit(bot) => admission::request(root, bot),
+		CommandLine::Status => transport::control(root, None),
+		CommandLine::Request(input) => transport::control(root, Some(input)),
+		CommandLine::Watch { maintenance } => serve(root, maintenance, None).await,
+		CommandLine::Host { request, json } => {
+			let result = serve(root, None, Some(request)).await?;
+			if !json {
+				report::print(&result);
+			}
+			Ok(result)
+		}
+	}
+}
+
+async fn serve(root: &Path, maintenance: Option<&Path>, local: Option<HostRequest>) -> Result<Value> {
 	let console = root.join("console");
 	let view = console.join("view");
 	for dir in [&console, &view] {
@@ -225,15 +252,11 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 	fs::set_permissions(&view, fs::Permissions::from_mode(0o711))?;
 	let (listener, socket) = transport::bind(&console)?;
 
-	let mut controller = Controller {
-		path: view.join("status.json"),
-		socket,
-		receipts: Default::default(),
-	};
+	let mut controller = Controller::new(view.join("status.json"), socket);
 	if let Some(request) = local {
 		// No watcher will replace a stale offer after a one-shot mutation.
 		if request.action.mutates() {
-			transport::retire_view(root)?;
+			host::retire_view(root)?;
 		}
 		return controller.host(root, maintenance, request).await;
 	}
@@ -253,9 +276,8 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 	}
 }
 
-#[cfg(test)]
 impl Controller {
-	pub(super) fn fixture(path: PathBuf, socket: UnixDatagram) -> Self {
+	fn new(path: PathBuf, socket: UnixDatagram) -> Self {
 		Self {
 			path,
 			socket,
@@ -265,149 +287,4 @@ impl Controller {
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn reset_failure_and_status_agree_on_the_next_host_action() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
-		fs::create_dir_all(root.join("console/view"))?;
-		let controller = Controller::fixture(root.join("console/view/status.json"), UnixDatagram::unbound()?);
-		fs::write(reset::pending(&root), "{}")?;
-		for message in [reset::INTERRUPTED, reset::REBUILD] {
-			let mut run = Run::new(&controller, Caller::Reset(Some("confirmed")))?;
-			run.report.block(&Step::Deployment, "Host operation failed".into());
-			let (reply, _) = run.finish(&root)?;
-			assert_eq!(reply["summary"], message);
-			assert_eq!(transport::control(&root, None)?["summary"], message);
-			assert_eq!(reply["failure"], "Host operation failed");
-			assert_eq!(reply["converged"], false);
-			if message == reset::INTERRUPTED {
-				fs::rename(reset::pending(&root), reset::rebuilding(&root))?;
-			}
-		}
-		fs::remove_dir_all(root)?;
-		Ok(())
-	}
-	#[test]
-	fn withdrawal_is_scoped_to_the_current_approval() -> Result<()> {
-		let (socket, sender) = UnixDatagram::pair()?;
-		socket.set_nonblocking(true)?;
-		let controller = Controller::fixture(PathBuf::new(), socket);
-		let revision = operation()?;
-		let withdraw = |id: &str| {
-			sender.send(
-				json!({"revision":id,"work":{"action":"withdraw"}})
-					.to_string()
-					.as_bytes(),
-			)
-		};
-		withdraw(&operation()?)?;
-		controller.boundary(&revision)?;
-		withdraw(&revision)?;
-		assert!(controller.boundary(&revision).is_err());
-		controller.boundary(&operation()?)?;
-		Ok(())
-	}
-	#[test]
-	fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
-		let root = std::env::temp_dir().join(operation()?);
-		fs::create_dir(&root)?;
-		let mut controller = Controller::fixture(root.join("status.json"), UnixDatagram::unbound()?);
-		let cfg: Baseline = serde_json::from_value(
-			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
-		)?;
-		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
-		let seat = grant.seat("desk")?;
-		let mut admission = Run::new(
-			&controller,
-			Caller::Admission {
-				grant: &grant,
-				seat: &seat,
-			},
-		)?;
-		admission.report.fail(
-			true,
-			&Step::Seat("desk".into(), "work".into()),
-			&Fault::from(std::io::Error::other("/host/path refused")),
-			"Check the seat.",
-		);
-		admission.report.fail(
-			false,
-			&Step::Room("work".into()),
-			&Fault::from("no confirmed seat in work"),
-			"Check the room.",
-		);
-		admission.report.fail(
-			false,
-			&Step::Agent("desk".into()),
-			&Fault::from(format!("expected a private directory at {}", root.display())),
-			"Check the bot.",
-		);
-		let (failed, _) = admission.finish(&root)?;
-		assert!(!failed.to_string().contains(root.to_str().unwrap()));
-		assert_eq!(failed["conditions"]["seat/desk/work"]["status"], "unknown");
-		// Only a sentence this module wrote reaches the page, whatever the other error says.
-		assert!(!failed.to_string().contains("/host/path"));
-		assert!(failed.to_string().contains("no confirmed seat in work"));
-		let mut next = Run::new(&controller, Caller::Observe)?;
-		next.target(&root, &cfg, cfg.schedule(Scope::All)?.dependencies)?;
-		next.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
-		let policy = Observation::new(
-			Some("room".into()),
-			vec![Change::Policy {
-				from: "open".into(),
-				to: "private".into(),
-			}],
-		);
-		next.observe(&Step::Room("work".into()), policy.clone());
-		let (mut report, offer) = next.finish(&root)?;
-		let req = Request {
-			revision: report["revision"].as_str().unwrap().into(),
-			work: Action::Approve {
-				node: "room/work".into(),
-			},
-		};
-		assert!(req.allowed(&report));
-
-		// The directory can withdraw only the run it actually sees. Even
-		// the compact view must carry the selected row and review identity.
-		controller.socket.set_nonblocking(true)?;
-		let mut applying = Run::new(
-			&controller,
-			Caller::Operator {
-				before: &offer,
-				node: "room/work",
-			},
-		)?;
-		applying.observe(&Step::Room("work".into()), policy);
-		applying.before(&Step::Room("work".into()))?;
-		let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
-		let withdraw = Request {
-			revision: active["revision"].as_str().unwrap().into(),
-			work: Action::Withdraw,
-		};
-		assert!(withdraw.allowed(&active));
-		assert!(!withdraw.allowed(&report));
-		assert!(!req.allowed(&active));
-		active["summary"] = json!("x".repeat(MAX_VIEW));
-		controller.publish(&mut active)?;
-		assert!(withdraw.allowed(&active));
-		assert_eq!(active["active"], json!({"request":req.revision,"node":"room/work"}));
-
-		for i in 0..10 {
-			controller.remember(&i.to_string(), "room/work", &json!({"converged":true}));
-		}
-		let mut pause = json!({"target":null,"active":null});
-		controller.publish(&mut pause)?;
-		assert_eq!(pause["receipts"][0]["request"], "9");
-		report["summary"] = json!("x".repeat(MAX_VIEW));
-		controller.publish(&mut report)?;
-		assert!(!req.allowed(&report));
-		assert_eq!(report["receipts"].as_array().unwrap().len(), 8);
-		assert_eq!(report["receipts"][7]["request"], "2");
-		assert!(fs::metadata(&controller.path)?.len() < MAX_VIEW as u64);
-		fs::remove_dir_all(root)?;
-		Ok(())
-	}
-}
+mod tests;
