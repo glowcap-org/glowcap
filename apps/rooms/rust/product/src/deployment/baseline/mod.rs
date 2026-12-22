@@ -71,11 +71,23 @@ pub(super) struct Room {
 	#[serde(default = "shared")]
 	pub(super) manager: String,
 	pub(super) name: String,
-	pub(super) policy: String,
+	#[serde(with = "preset")]
+	pub(super) policy: RoomPolicy,
 	#[serde(default)]
 	pub(super) members: Members,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(super) admit: Vec<String>,
+}
+// Baselines use the preset name. The Rooms wire format uses three modes.
+mod preset {
+	use super::*;
+	pub fn serialize<S: serde::Serializer>(policy: &RoomPolicy, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+		serializer.serialize_str(policy.preset())
+	}
+	pub fn deserialize<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<RoomPolicy, D::Error> {
+		let name = String::deserialize(input)?;
+		RoomPolicy::from_preset(&name).ok_or_else(|| serde::de::Error::custom("unknown room policy"))
+	}
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
@@ -179,9 +191,8 @@ impl Baseline {
 				|| room.name.encode_utf16().count() > 32
 				|| room.name.chars().any(char::is_control)
 				|| !rooms.insert(&room.name)
-				|| RoomPolicy::from_preset(&room.policy).is_none()
 			{
-				return Err("invalid room, repeated room or unknown policy".into());
+				return Err("invalid or repeated room".into());
 			}
 			if !session(&room.manager) {
 				return Err("a room manager must be a configured session".into());
@@ -212,6 +223,17 @@ mod tests {
 		serde_json::from_value(json!({"owner":"pat","bots":{"other":{"state":"stopped"},"one":{"nickname":"prior","state":"running","harness":"claude","permission":"safe"},"two":{"state":"running","harness":"pi","permission":"full"}},"rooms":[
  {"name":"a","policy":"private","members":"all"},{"name":"b","policy":"open","members":["two"]}]}))
 		.unwrap()
+	}
+	#[test]
+	fn saved_policies_keep_their_preset_names() {
+		let mut target = serde_json::to_value(baseline()).unwrap();
+		for name in ["private", "open", "moderated"] {
+			target["rooms"][0]["policy"] = json!(name);
+			let cfg: Baseline = serde_json::from_value(target.clone()).unwrap();
+			assert_eq!(serde_json::to_value(cfg).unwrap(), target);
+		}
+		target["rooms"][0]["policy"] = json!("custom");
+		assert!(serde_json::from_value::<Baseline>(target).is_err());
 	}
 	#[test]
 	fn every_prerequisite_is_in_an_earlier_stage() {

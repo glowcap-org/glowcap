@@ -57,40 +57,29 @@ impl Run<'_> {
 			if !self.proceed(key, &read.observation) {
 				return;
 			}
-			if read.observation.changes.is_empty() {
+			if read.observation.change().is_none() {
 				self.report.observe(key, &live.install(read));
 				continue;
 			}
-			if let Err(e) = read.perform(writer, deployment, &live).await {
-				self.report.fail(true, key, &e, key.remedy());
-				return;
-			}
-			match key.read(deployment, &live, admission).await {
-				Ok(after) if after.observation.changes.is_empty() => {
-					self.report.observe(key, &live.install(after));
-				}
-				Ok(after)
-					if matches!(key, Step::Room(_))
-						&& matches!(after.observation.changes.as_slice(), [Change::Policy { .. }]) =>
-				{
-					self.report.block(
-						key,
-						"Management is restored. Review the remaining policy change before applying it.".into(),
-					);
-					return;
-				}
-				Ok(_) => {
-					self.report.block(
-						key,
-						"The change could not be verified. Check the resource before trying again.".into(),
-					);
-					return;
-				}
+			let before = match read.perform(writer, deployment, &live).await {
+				Ok(before) => before,
 				Err(e) => {
 					self.report.fail(true, key, &e, key.remedy());
 					return;
 				}
+			};
+			let after = match key.read(deployment, &live, admission).await {
+				Ok(after) => after,
+				Err(e) => {
+					self.report.fail(true, key, &e, key.remedy());
+					return;
+				}
+			};
+			if let Err(reason) = before.verify(&after.observation) {
+				self.report.block(key, reason.into());
+				return;
 			}
+			self.report.observe(key, &live.install(after));
 		}
 	}
 }

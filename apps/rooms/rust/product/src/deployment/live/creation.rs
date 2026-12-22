@@ -43,7 +43,7 @@ pub(super) async fn open(root: &Path, w: &Space, base: u64, dir: &str, room: &Ro
 		},
 	};
 	let session = w.durable_name().await?;
-	let modes = RoomPolicy::from_preset(&room.policy).ok_or("unknown policy")?.modes();
+	let modes = room.policy.modes();
 	let mut receipt = None;
 	if let Some(old) = item.pending.as_ref().filter(|old| old.session == session) {
 		if old.args[0] != dir || old.args[1] != room.name || old.args[5] != item.recovery {
@@ -119,6 +119,7 @@ fn an_unsent_open_request_cannot_run_under_private_approval() {
 		base: 1,
 		args: ["dir", "name", "listed", "open", "open", "key"].map(str::to_owned),
 	};
+	use rooms_application::room::policy::RoomPolicy;
 	let private = RoomPolicy::Private.modes();
 	assert!(needs_request(Some(&old), "session", private, false));
 	assert!(!needs_request(Some(&old), "session", private, true));

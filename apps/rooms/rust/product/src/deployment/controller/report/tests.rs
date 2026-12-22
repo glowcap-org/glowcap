@@ -1,6 +1,7 @@
 use super::super::{Change, Scope, live::Management, run::Plan};
 use super::*;
 use crate::deployment::baseline::SHARED;
+use rooms_application::room::policy::RoomPolicy;
 #[test]
 fn the_page_reads_the_controller_projection() -> Result<()> {
 	let expected: Value = serde_json::from_str(include_str!("../../../../../../test/operator/deployment.json"))?;
@@ -13,11 +14,11 @@ fn the_page_reads_the_controller_projection() -> Result<()> {
 		&Step::Agent("desk".into()),
 		&Step::Operation(SHARED.into(), "diagnostics".into()),
 	] {
-		report.observe(key, &Observation::new(None, vec![]));
+		report.observe(key, &Observation::new(None, None));
 	}
 	report.observe(
 		&Step::Control("desk".into(), SHARED.into()),
-		&Observation::new(None, vec![Change::Control(Some([1; 32]))]),
+		&Observation::new(None, Some(Change::Control(Some([1; 32])))),
 	);
 	report.fail(
 		true,
@@ -27,7 +28,7 @@ fn the_page_reads_the_controller_projection() -> Result<()> {
 	);
 	report.observe(
 		&Step::Seat("desk".into(), "desk".into()),
-		&Observation::new(None, vec![Change::Seat]),
+		&Observation::new(None, Some(Change::Seat)),
 	);
 	let view = report.view("review", Publication::Review);
 	for (key, value) in expected.as_object().unwrap() {
@@ -44,24 +45,22 @@ fn a_new_manager_can_prepare_its_session_before_the_room_or_agent() -> Result<()
 	}))?;
 	let mut report = Report::default();
 	report.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
-	report.observe(&Step::Owner, &Observation::new(None, vec![]));
+	report.observe(&Step::Owner, &Observation::new(None, None));
 	let session = Step::Session("desk".into());
 	let room = Step::Room("work".into());
-	let pending = |change| Observation::new(None, vec![change]);
-	report.observe(
-		&session,
-		&pending(Change::Prepare {
-			previous: None,
-			files: vec!["bot.env"],
-			contents: [0; 32],
-			project: None,
-			agent: None,
-		}),
-	);
+	let pending = |change| Observation::new(None, Some(change));
+	let prepare = pending(Change::Prepare {
+		previous: None,
+		files: vec!["bot.env"],
+		contents: [0; 32],
+		project: None,
+		agent: None,
+	});
+	report.observe(&session, &prepare);
 	report.observe(
 		&room,
 		&pending(Change::Manage {
-			policy: "private".into(),
+			policy: RoomPolicy::Private,
 			source: Management::Create,
 		}),
 	);
@@ -69,11 +68,18 @@ fn a_new_manager_can_prepare_its_session_before_the_room_or_agent() -> Result<()
 	let (rows, offers) = report.rows(true);
 	assert_eq!(rows["room/work"]["needs"], json!(["session/desk"]));
 	assert_eq!(offers, json!({"session/desk":true}));
-	let current = Observation::new(None, vec![]);
+	let current = Observation::new(None, None);
 	report.observe(&session, &current);
 	assert_eq!(report.rows(true).1, json!({"room/work":true,"rooms":true}));
 	report.observe(&room, &current);
 	assert_eq!(report.rows(true).1, json!({"bot/desk":true,"bots":true}));
+
+	// An existing room still depends on the session that manages it.
+	report.observe(&session, &prepare);
+	let (rows, offers) = report.rows(true);
+	assert_eq!(rows["room/work"]["status"], "waiting");
+	assert_eq!(rows["room/work"]["needs"], json!(["session/desk"]));
+	assert_eq!(offers, json!({"session/desk":true}));
 
 	// If a whole chain is skipped, the operator can still follow it
 	// back to the first failure without an empty blocked row.
@@ -104,7 +110,7 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 		.layers
 		.iter()
 		.flatten()
-		.map(|entry| (entry.clone(), Observation::new(None, vec![])))
+		.map(|entry| (entry.clone(), Observation::new(None, None)))
 		.collect();
 	let project = |plan: &Plan| {
 		let mut report = Report::default();
@@ -114,11 +120,11 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 		}
 		report.rows(true)
 	};
-	let change = |c| Observation::new(None, vec![c]);
+	let change = |c| Observation::new(None, Some(c));
 	plan.insert(
 		Step::Room("work".into()),
 		change(Change::Manage {
-			policy: "private".into(),
+			policy: RoomPolicy::Private,
 			source: Management::Create,
 		}),
 	);
@@ -136,7 +142,7 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 	assert_eq!(partial["bot/desk"]["status"], "unchecked");
 	assert_eq!(partial["bot/desk"]["needs"], json!([]));
 	assert_eq!(project(&plan).1, json!({"bot/other":true}));
-	plan.insert(Step::Room("work".into()), Observation::new(None, vec![]));
+	plan.insert(Step::Room("work".into()), Observation::new(None, None));
 	assert_eq!(
 		project(&plan).1,
 		json!({"bots":true,"bot/desk":true,"bot/other":true,"memberships":true,"seat/desk/work":true})

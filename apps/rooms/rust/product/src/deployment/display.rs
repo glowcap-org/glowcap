@@ -211,7 +211,9 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 				memberships(&mut out, width, rows, (key, row), cached.is_some())?;
 			}
 			let row = batch[0].1;
-			if row["status"] != "pending" || (cached.is_none() && !row["access"].is_string()) {
+			if !matches!(row["status"].as_str(), Some("pending" | "waiting"))
+				|| (cached.is_none() && !row["access"].is_string())
+			{
 				let steps = messages(row);
 				let individual = &steps[..steps.len() - common.len()];
 				if batch.len() > 1 && batch.len() < items.len() && !individual.is_empty() {

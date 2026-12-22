@@ -3,6 +3,7 @@ export const states = {
 	failed: "blocked",
 	unknown: "blocked",
 	working: "reconciling",
+	waiting: "waiting",
 	unchecked: "unchecked",
 	pending: "modified",
 	current: "reconciled",

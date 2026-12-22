@@ -90,6 +90,10 @@ impl Report {
 			}
 		}
 		row.add(self.conditions.get(key), None);
+		// A good local check cannot attest to an unmet prerequisite.
+		if !row.needs.is_empty() {
+			row.status = row.status.max(State::Waiting);
+		}
 		row
 	}
 
@@ -120,7 +124,7 @@ fn offers(rows: &BTreeMap<&Step, Row<'_>>) -> Value {
 	let mut offers = BTreeMap::new();
 	let mut blocked = vec![];
 	for (&key, row) in rows {
-		if !row.needs.is_empty() || !matches!(row.status, State::Current | State::Pending) {
+		if !matches!(row.status, State::Current | State::Pending) {
 			blocked.push(key);
 		} else if row.status == State::Pending {
 			offers.insert(key, true);

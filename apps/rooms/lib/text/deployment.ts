@@ -54,6 +54,7 @@ export const deployment = {
 	stop: "Keep this bot offline. Applying this setting preserves its data.",
 	states: {
 		blocked: "Blocked",
+		waiting: "Waiting",
 		modified: "Modified",
 		reconciled: "Reconciled",
 		unchecked: "Unchecked",

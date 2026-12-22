@@ -52,7 +52,7 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 		"seat/desk/desk",
 		"stop/off",
 	]);
-	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "modified", "modified", "modified", "unchecked"]);
+	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "waiting", "waiting", "waiting", "unchecked"]);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };

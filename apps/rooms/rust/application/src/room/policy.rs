@@ -41,6 +41,13 @@ impl RoomPolicy {
 			_ => None,
 		}
 	}
+	pub const fn preset(self) -> &'static str {
+		match self {
+			Self::Open => "open",
+			Self::Moderated => "moderated",
+			Self::Private => "private",
+		}
+	}
 	pub fn parse(modes: &[&str]) -> Option<Self> {
 		match modes {
 			["listed", "open", "open"] => Some(Self::Open),

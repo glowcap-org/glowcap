@@ -1,5 +1,6 @@
 use super::*;
 use crate::deployment::Fault;
+use rooms_application::room::policy::RoomPolicy;
 
 #[test]
 fn reset_failure_and_status_agree_on_the_next_host_action() -> Result<()> {
@@ -44,7 +45,7 @@ fn withdrawal_during_checks_leaves_the_first_change_pending() -> Result<()> {
 	sender.send(&serde_json::to_vec(
 		&json!({"revision":checking["revision"],"work":{"action":"withdraw"}}),
 	)?)?;
-	let change = Observation::new(None, vec![Change::Register("pat".into())]);
+	let change = Observation::new(None, Some(Change::Register("pat".into())));
 	run.observe(&Step::Owner, change.clone());
 	assert!(!run.proceed(&Step::Owner, &change));
 	let (report, _) = run.finish(&root)?;
@@ -118,13 +119,13 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert!(failed.to_string().contains("no confirmed seat in work"));
 	let mut next = Run::new(&controller, Caller::Observe)?;
 	next.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
-	next.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
+	next.observe(&Step::Owner, Observation::new(Some("session".into()), None));
 	let policy = Observation::new(
 		Some("room".into()),
-		vec![Change::Policy {
-			from: "open".into(),
-			to: "private".into(),
-		}],
+		Some(Change::Policy {
+			from: RoomPolicy::Open,
+			to: RoomPolicy::Private,
+		}),
 	);
 	next.observe(&Step::Room("work".into()), policy.clone());
 	let (mut report, offer) = next.finish(&root)?;
@@ -152,7 +153,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert!(!req.allowed(&checking));
 	assert!(checking["summary"].as_str().unwrap().starts_with("Checking"));
 	let key = Step::Room("work".into());
-	applying.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
+	applying.observe(&Step::Owner, Observation::new(Some("session".into()), None));
 	applying.observe(&key, policy.clone());
 	assert!(applying.proceed(&key, &policy));
 	let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
@@ -169,7 +170,7 @@ fn an_uncertain_seat_never_owns_the_next_operator_plan() -> Result<()> {
 	assert!(withdraw.allowed(&active));
 	assert_eq!(active["active"], json!({"request":req.revision,"node":"room/work"}));
 
-	applying.observe(&key, Observation::new(Some("room".into()), vec![]));
+	applying.observe(&key, Observation::new(Some("room".into()), None));
 	let (result, _) = applying.finish(&root)?;
 	controller.publish_repair(&req.revision, "room/work", result)?;
 	let repaired: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
@@ -216,7 +217,7 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 			},
 		)?;
 		run.target(&cfg, cfg.schedule(&Scope::parse("owner").unwrap())?.dependencies)?;
-		run.observe(&Step::Owner, Observation::new(None, vec![]));
+		run.observe(&Step::Owner, Observation::new(None, None));
 		let (report, _) = run.finish(&root)?;
 		assert_eq!(report["node"], "owner");
 		assert_eq!(report["converged"], true);

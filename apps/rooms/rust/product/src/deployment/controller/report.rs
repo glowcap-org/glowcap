@@ -13,6 +13,7 @@ enum State {
 	#[default]
 	Current,
 	Pending,
+	Waiting,
 	Unchecked,
 	Working,
 	Skipped,
@@ -46,15 +47,13 @@ impl Report {
 		Ok(self.generation.insert(cfg.generation()?))
 	}
 	pub fn observe(&mut self, key: &Step, obs: &Observation) {
-		let status = if obs.changes.is_empty() {
-			State::Current
-		} else {
-			State::Pending
-		};
-		let mut messages = Vec::with_capacity(obs.changes.len());
-		for change in &obs.changes {
+		let mut messages = Vec::new();
+		let status = if let Some(change) = obs.change() {
 			change.describe(&mut messages);
-		}
+			State::Pending
+		} else {
+			State::Current
+		};
 		self.conditions.insert(key.clone(), Condition { status, messages });
 	}
 	fn stop(&mut self, key: &Step, status: State, message: String) {
