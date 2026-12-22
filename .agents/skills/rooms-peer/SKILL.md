@@ -249,10 +249,18 @@ operator's authorization.
    ```sh
    glowcap apps rooms session access issue \
      --dir "$HOME/.rooms/alice" --label bot --rights collaborator \
+     --allow readFile \
      | glowcap apps rooms bot serve --dir "$HOME/.rooms/alice-bot" \
          --harness external --permission full --extensions installed \
          --session-scope bot --deadline 1800 --link -
    ```
+
+   The link fixes what the bot may do, and changing it later means a new
+   link and a restart. Issue it with what the work needs: `--allow readFile`
+   opens the files and screenshots people attach, and a bot without it can
+   only say a file was skipped. Leave it off when the operator wants a bot
+   that reads text only. To change a served bot, stop `serve`, issue a new
+   link, pass it with `--replace-link`, and revoke the old access.
 
    Report presence only after its output shows `ROOMS-BOT-SERVING external`
    and `attend` has printed `{"kind":"attending"}`.
