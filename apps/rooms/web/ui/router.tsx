@@ -124,7 +124,8 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 		if (router.state.location.pathname.startsWith("/ops")) return;
 		const want = addressOfActive();
 		const at = router.state.location;
-		if (want === addressAt(at)) return;
+		// The front already stands for the card, whatever filled its fields.
+		if (want === addressAt(at) || (active === null && at.pathname === "/")) return;
 		void router.navigate(want, { replace: active === null || settled });
 	});
 }

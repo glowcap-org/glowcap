@@ -24,7 +24,7 @@ import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useCommitments, useLeavePage } from "../commitment.tsx";
+import { useLeavePage } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -68,6 +68,7 @@ import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
 import { standsIn } from "../ops/address.ts";
+import { pagePath } from "../page_base.ts";
 import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
@@ -136,7 +137,6 @@ function SidebarPane(
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
 	const projection = useRoomsProjection();
-	const commitments = useCommitments();
 	const leavePage = useLeavePage();
 	const navigate = useNavigate();
 	/** Move to a conversation, asking first what the page would drop. The one
@@ -383,12 +383,12 @@ function SidebarPane(
 						aria-label={frontPage}
 						onClick={(press) => {
 							if (!landsHere(press)) return;
-							// Asked about, the link is followed once it is answered.
-							const asks = commitments.holds({ leaving: "page" });
-							if (asks) press.preventDefault();
+							press.preventDefault();
+							// The address moves first. Closing the room first would write the
+							// front over the room's own entry, and Back would skip it.
 							leavePage(() => {
+								void navigate("/", { replace: pagePath() === "/" });
 								browser.showJoinCard();
-								if (asks) return navigate("/");
 							});
 						}}
 					>

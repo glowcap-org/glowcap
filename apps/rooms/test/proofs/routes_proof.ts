@@ -259,12 +259,20 @@ try {
 	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();
 	if (await tab.locator("#settingsUnsavedKeep").count() > 0) fail("the open room's own row asked");
 	// Answered, the front page link is a step of its own that Back returns over.
+	// The card it shows still holds the link that opened this tab, and the front
+	// keeps its own address over it.
 	await tab.click(".wordmark-link");
 	await tab.click("#settingsUnsavedDiscard").catch(() => fail("the front page link dropped an away reason unasked"));
+	await tab.waitForSelector("#joinForm");
 	await tab.waitForFunction(() => location.pathname === "/")
 		.catch(async () => fail(`the front page link stood at ${await addressOf(tab)}`));
 	await tab.evaluate(() => history.back());
 	await inRoom(SECOND).catch(async () => fail(`Back from the front page stood at ${await addressOf(tab)}`));
+	// With nothing typed it is the same step.
+	await tab.click(".wordmark-link");
+	await tab.waitForSelector("#joinForm");
+	await tab.evaluate(() => history.back());
+	await inRoom(SECOND).catch(async () => fail(`Back over an unasked front page stood at ${await addressOf(tab)}`));
 	await tab.click(header.reach[0]);
 	await tab.fill(REASON, words);
 	await tab.keyboard.press("Escape");
@@ -337,7 +345,8 @@ try {
 	await inRoom(FIRST).catch(async () => fail(`staying in Settings moved the page to ${await addressOf(tab)}`));
 	await openPrivate();
 	await tab.click("#settingsUnsavedDiscard");
-	await inRoom(PRIVATE);
+	await tab.waitForFunction((name) => document.title.includes(name), PRIVATE, { timeout: 10_000 })
+		.catch(async () => fail(`discarding in Settings left "${await showing(tab)}" open`));
 	await tab.waitForSelector("#convcardClose");
 	await closeCards();
 	// Its key is the whole authority to it, so nothing resembling one may be

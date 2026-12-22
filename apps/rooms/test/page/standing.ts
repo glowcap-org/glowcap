@@ -420,3 +420,19 @@ export async function run(
 			.catch(() => fail("coming back did not clear the direct row's away"));
 	}
 }
+
+/** Closing the directory card asks about a reason typed in its standing menu,
+ * which is open when this starts and closed when it ends. */
+export async function proveCardKeepsReason(tab: Page): Promise<void> {
+	const reason = tab.locator(".standing-menu .standing-why input");
+	await reason.fill("back at noon");
+	await tab.locator("#dircardClose").dispatchEvent("click");
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("closing the directory card dropped an away reason unasked"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await reason.count() === 0) await tab.click("#dircardStanding");
+	if (await reason.inputValue() !== "back at noon") fail("staying on the directory card lost the away reason");
+	await reason.fill("");
+	await tab.keyboard.press("Escape");
+	await tab.waitForSelector(".menu-layer .standing-menu", { state: "detached", timeout: 5_000 });
+}

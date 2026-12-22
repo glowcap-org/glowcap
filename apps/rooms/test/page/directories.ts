@@ -13,6 +13,7 @@ import { proveDirectoryCommands } from "./directory_commands.ts";
 import { run as dirColorsRun } from "./dir_colors.ts";
 import { run as filteringRun } from "./filtering.ts";
 import { run as leavingRun } from "./leaving.ts";
+import { proveCardKeepsReason } from "./standing.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 
 export async function run(
@@ -423,8 +424,7 @@ export async function run(
 	} else if (standingMenu.scrolls) {
 		fail(`opening where you are here made the directory card scroll: ${JSON.stringify(standingMenu)}`);
 	}
-	await tab.keyboard.press("Escape");
-	await tab.waitForSelector(".menu-layer .standing-menu", { state: "detached", timeout: 5_000 });
+	await proveCardKeepsReason(tab);
 	await tab.keyboard.press("Escape");
 	await tab.waitForSelector("#dircardTitle", { state: "detached", timeout: 10_000 });
 	await namedRoomRow(tab, "elsewhere").locator(".room-open").click();
