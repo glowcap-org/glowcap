@@ -26,13 +26,14 @@ import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { accessChangeRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { serverNeedAddress, serverNeedLink } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../async_action.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 
 /** The row's one-line account of what its access allows, when this viewer knows. */
@@ -64,6 +65,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	// Each row's last refused press, which its row shows by the rule
 	// `rowRefused` keeps.
 	const [refusals, setRefusals] = useState<RowRefusals>(new Map());
+	const sayLate = useSayLate(open);
 	/** Run `press` on `control`'s row through the owner, keeping its answer. A
 	 * fault the owner reported ends the row's action, which leaves it usable. */
 	const pressOn = async (signal: AbortSignal, control: HeldControl, press: () => Promise<unknown>) => {
@@ -71,6 +73,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		setRefusals((prior) => rowPressed(prior, management, control, null));
 		const refusal = await management.answer(control, press);
 		if (!signal.aborted) setRefusals((prior) => rowPressed(prior, management, control, refusal));
+		sayLate(refusal?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
 	};
 	const saveAction = useAsyncAction((signal, control: HeldControl) =>
 		pressOn(signal, control, () => management.save(control))

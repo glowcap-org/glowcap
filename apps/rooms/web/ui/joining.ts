@@ -10,6 +10,8 @@ import { LocalRefusal } from "../../lib/text/failure.ts";
 import * as z from "zod/mini";
 import { type DirId, dirId, dirMarkIn, type DirView, liveRoomNames } from "./directory.ts";
 import type { JoinNickTarget } from "./join_nick.ts";
+import type { RefusedJoin } from "./admission_feedback.ts";
+import { refusedRoomLink } from "../../lib/text/admission.ts";
 import { directoryName } from "./text.ts";
 import { noDirectoryName } from "../../lib/text/directory.ts";
 import { applicationModule, inspectCapability, inspectDirectory } from "./application.ts";
@@ -120,6 +122,13 @@ export function typedRoomLink(address: string, room: string): { link: string; la
 	if (looksLikeRoomLink(loc)) return { link: loc, label: room };
 	if (looksLikeRoomLink(roomLink)) return { link: roomLink, label: "" };
 	return null;
+}
+
+/** What a refused join is called: the name its link was given, if any. */
+export function refusedJoinName({ room, asked }: RefusedJoin): string {
+	if (asked === null || !("destination" in asked)) return room;
+	const linked = typedRoomLink(asked.destination.address, asked.destination.room);
+	return linked === null ? room : linked.label.trim() || refusedRoomLink;
 }
 
 /** What a submitted join names as its room: the label typed alongside a

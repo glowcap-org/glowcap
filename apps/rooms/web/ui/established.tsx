@@ -5,7 +5,7 @@
 
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { CapabilitySetProvider } from "./settings/CapabilitySetModel.tsx";
-import { CommitmentPrompt, CommitmentProvider } from "./commitment.tsx";
+import { CommitmentPrompt, CommitmentProvider, LeavePrompt } from "./commitment.tsx";
 import { RoomsSessionProvider } from "./controller/session.ts";
 import { bindRoomsRouting, RoomsRouter } from "./router.tsx";
 import type { RoomsSessionController } from "./controller/session.ts";
@@ -28,6 +28,7 @@ export function EstablishedSession(
 					</ErrorBoundary>
 				</CapabilitySetProvider>
 				<CommitmentPrompt />
+				<LeavePrompt />
 			</CommitmentProvider>
 		</RoomsSessionProvider>
 	);

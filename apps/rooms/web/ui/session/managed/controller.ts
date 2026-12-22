@@ -14,6 +14,7 @@ import { relayAway } from "../../store/projection.ts";
 import {
 	askedRoom,
 	planJoinDestination,
+	refusedJoinName,
 	type RoomDestination,
 	roomLinkDestination,
 	typedRoomLink,
@@ -37,6 +38,7 @@ import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
 	admissionRefusal,
+	type AskedRoom,
 	dropRefusedJoin,
 	dropRefusedJoins,
 	keepRefusedJoin,
@@ -44,6 +46,7 @@ import {
 	type RefusedJoin,
 	rememberJoinRefusal,
 	retryRefused,
+	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
 import { ResultExpired, standsAfterCommit } from "./operation.ts";
@@ -221,23 +224,35 @@ export function createManagedController(
 			if (error instanceof DOMException && error.name === "AbortError") return;
 			failure(error, resume);
 		});
-	// A room asked for by name is refused on the sidebar's row, which offers it
-	// again. A room to make is kept there whatever refused it, unless it may have
-	// been made. A notice says the rest, and what the sidebar cannot while hidden.
+	// A refused join is said on the sidebar's row, which offers it again. A
+	// notice says what that row cannot: with the sidebar hidden, with nothing
+	// kept to retry, or with a held room of that name standing in its place.
+	const saysRefused = (directory: string, room: string, name: string, text: string): void => {
+		const state = projection.get();
+		if (store.railShown(state) && standingRefusedJoin(state, directory, room) != null) return;
+		store.toast(projection, "failure", roomRefused(name, text));
+	};
+	// Settles to whether the room opened. A room to make is kept to retry
+	// whatever refused it, unless it may have been made: asking again could make
+	// a second one.
 	const enterRoom = (
 		work: Promise<unknown>,
-		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room" | "asked">,
+		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room"> & { asked: AskedRoom | null },
 		resume: Resume,
-	): Promise<void> =>
-		work.then(() => undefined, (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return;
+	): Promise<boolean> =>
+		work.then(() => true, (error: unknown) => {
+			if (error instanceof DOMException && error.name === "AbortError") return false;
 			const text = explained(error, resume);
-			if (text == null) return;
-			const waits = admissionRefusal(error) != null;
-			const keeps = asked != null && !standsAfterCommit(error) && !(error instanceof ResultExpired);
-			if (!waits && keeps) keepRefusedJoin(projection, { directory, room, asked, text });
-			if ((waits || keeps) && store.railShown(projection.get())) return;
-			store.toast(projection, "failure", roomRefused(room, text));
+			if (text == null) return false;
+			if (asked != null && (standsAfterCommit(error) || error instanceof ResultExpired)) {
+				dropRefusedJoin(projection, directory, room);
+			} else if (admissionRefusal(error) == null) {
+				const kept = standingRefusedJoin(projection.get(), directory, room);
+				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
+				else if (kept != null) retryRefused(projection, kept, text);
+			}
+			saysRefused(directory, room, room, text);
+			return false;
 		});
 	// A verb whose control says its own refusal settles to it, or to nothing
 	// when the work landed or the page asked for a server instead.
@@ -358,14 +373,14 @@ export function createManagedController(
 			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
 			return row != null && row.type !== "directory"
 				? act(select(row.persistId), resume)
-				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
+				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume).then(() => undefined);
 		},
 		openManagedRoom: (id, name, policy) =>
 			enterRoom(
 				make(id, name, policy),
 				{ directory: id, room: name, asked: { policy } },
 				madeAt(id, name, policy),
-			),
+			).then(() => undefined),
 		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
@@ -470,32 +485,37 @@ export function createManagedController(
 		retryJoin: async (join) => {
 			const { room, asked } = join;
 			const at = dirId(join.directory);
-			const again = async (): Promise<string> => {
-				if (asked == null) {
-					return await answered(pick(at, room), () => roomAddress(room, { directory: dirAddressOf(at) }));
-				}
-				if ("policy" in asked) {
-					return await answered(make(at, room, asked.policy), madeAt(at, room, asked.policy));
-				}
-				// A blank address meant home when it was asked. The retry goes to the
-				// directory that refused it, whichever is home now.
-				const { destination } = asked;
-				// A nickname the reader changed since is the one they go by there.
-				const now = nickHeld(projection, at);
-				const nick: JoinNicknameIntent = now === "" || now === join.heldNick
-					? asked.nick
-					: { kind: "exact", name: now };
-				const moved = destination.address === "" && destinationOf("").id !== at;
-				const outcome = await controller.join(
-					moved ? { ...destination, address: dirAddressOf(at) } : destination,
-					nick,
+			if (asked == null) {
+				const resume = () => roomAddress(room, { directory: dirAddressOf(at) });
+				return await enterRoom(pick(at, room), { directory: at, room, asked }, resume);
+			}
+			if ("policy" in asked) {
+				const { policy } = asked;
+				return await enterRoom(
+					make(at, room, policy),
+					{ directory: at, room, asked },
+					madeAt(at, room, policy),
 				);
-				if (!outcome.ok) return outcome.text;
-				store.joinSpent(projection, destination);
-				return "";
-			};
-			const why = await again();
-			if (why !== "") retryRefused(projection, join, why);
+			}
+			// A blank address meant home when it was asked. The retry goes to the
+			// directory that refused it, whichever is home now.
+			const { destination } = asked;
+			// A nickname the reader changed since is the one they go by there.
+			const now = nickHeld(projection, at);
+			const nick: JoinNicknameIntent = now === "" || now === join.heldNick
+				? asked.nick
+				: { kind: "exact", name: now };
+			const moved = destination.address === "" && destinationOf("").id !== at;
+			const outcome = await controller.join(
+				moved ? { ...destination, address: dirAddressOf(at) } : destination,
+				nick,
+			);
+			if (outcome.ok) store.joinSpent(projection, destination);
+			else if (outcome.text !== "") {
+				retryRefused(projection, join, outcome.text);
+				saysRefused(at, room, refusedJoinName(join), outcome.text);
+			}
+			return outcome.ok;
 		},
 		reachDirectory: async (address, nick, { home = false, signal } = {}) => {
 			if (signal?.aborted) return "";

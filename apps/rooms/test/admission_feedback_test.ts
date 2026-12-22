@@ -29,6 +29,7 @@ const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
 const { privateRoomPolicy } = await import("../web/ui/room_policy.ts");
 const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
+const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { refusedRoomLink } = await import("../lib/text/admission.ts");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 
@@ -150,7 +151,11 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 			createElement(
 				RoomsProjectionProvider,
 				{ value: projection },
-				createElement(RoomsSessionProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
+				createElement(
+					RoomsSessionProvider,
+					{ value: {} as never },
+					createElement(RoomsBrowserProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
+				),
 			),
 		);
 	};
@@ -333,7 +338,11 @@ Deno.test("a refused link is called by the name it was given", () => {
 				createElement(
 					RoomsSessionProvider,
 					{ value: {} as never },
-					createElement(JoinRefusal, { onCard: null }),
+					createElement(
+						RoomsBrowserProvider,
+						{ value: {} as never },
+						createElement(JoinRefusal, { onCard: null }),
+					),
 				),
 			),
 		);

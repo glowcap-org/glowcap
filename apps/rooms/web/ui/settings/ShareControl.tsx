@@ -6,10 +6,12 @@ import { managedAccessText as text, narrowerPending } from "../../../lib/text/ma
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import type { ManagementPowers } from "../session/managed/access_powers.ts";
-import { type DescribedControl, publishesHere } from "../session/managed/held_control.ts";
+import { controlName, type DescribedControl, publishesHere } from "../session/managed/held_control.ts";
 import { pressRefused } from "../session/managed/access_card.ts";
 import type { PressRefusal } from "../session/managed/press_answer.ts";
 import { useAsyncAction } from "../async_action.ts";
+import { useSayLate } from "../late_refusal.ts";
+import { accessChangeRefused } from "../../../lib/text/controls.ts";
 import { useServerGate } from "../hooks.ts";
 import { serverNeedLink } from "../../../lib/text/session.ts";
 import { Button } from "../Button.tsx";
@@ -73,10 +75,12 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 		if (!signal.aborted) setRefusal(refused);
 	});
 	const said = pressRefused(refusal, management, control);
+	const sayLate = useSayLate();
 	const giveUp = useAsyncAction(async (signal) => {
 		setRefusal(null);
 		const refused = await management.answer(control, () => management.giveUpNarrower(control));
 		if (!signal.aborted) setRefusal(refused);
+		sayLate(refused?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
 	});
 	const locked = share.busy || giveUp.busy || link !== "" || pending != null;
 	const check = (key: keyof typeof picks, allowed: boolean, children: ReactNode) => (

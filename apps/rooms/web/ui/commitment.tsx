@@ -9,7 +9,7 @@
 
 import { invariant } from "../../lib/invariant.ts";
 import { discardChangesTitle } from "../../lib/text/controls.ts";
-import { unsavedDiscard, unsavedKeep, unsavedLead } from "../../lib/text/page.ts";
+import { unsavedDiscard, unsavedKeep, unsavedLead, unsavedPageLead } from "../../lib/text/page.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import {
 	createContext,
@@ -27,6 +27,9 @@ import { ModalHead } from "./ModalHead.tsx";
 import { useHeldModal, useModalDialog } from "./modal.ts";
 import { Said } from "./Said.tsx";
 import { coveringReload } from "./boot.ts";
+import { reloadLosesWork } from "./build_reload.ts";
+import { useRoomsProjection } from "./hooks.ts";
+import { useManagedSession } from "./session/managed/context.tsx";
 import { ModalCard } from "./ModalCard.tsx";
 import type { UnsavedForms } from "./unsaved_forms.ts";
 
@@ -68,6 +71,12 @@ interface CommitmentBoundary {
 	readonly pending: boolean;
 	readonly busy: boolean;
 	readonly error: string;
+	/** What the question says would be lost. */
+	readonly lead: string;
+	/** Whether a form holds unsaved text that unloading the page would drop. */
+	readonly unsaved: () => boolean;
+	/** Whether the page is unloading for an action already answered for. */
+	readonly unloading: () => boolean;
 	register(key: string, token: symbol, group: ChangeGroup): void;
 	unregister(key: string, token: symbol): void;
 	/** Say whether the form `token` names holds unsaved changes. */
@@ -99,6 +108,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const [pending, setPending] = useState<PendingCommitment | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const [lead, setLead] = useState(unsavedLead);
 	const register = useCallback((key: string, token: symbol, group: ChangeGroup) => {
 		const held = groups.current.get(key);
 		if (held?.token === token) return;
@@ -126,6 +136,9 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		},
 		busy,
 		error,
+		lead,
+		unsaved: () => unsavedForms.any,
+		unloading: () => allowUnload.current || coveringReload(),
 		register,
 		unregister,
 		mark: unsavedForms.mark,
@@ -148,14 +161,15 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			}
 			const dirty = selected.filter(([, group]) => group.dirty());
 			const request = { proceed, selection };
-			const reloadLoses = selection.losesOnReload != null &&
-				(selection.losesOnReload() || unsavedForms.anyBut(selection.except ?? []));
-			if (dirty.length === 0 && !reloadLoses) {
+			const edited = dirty.length > 0 ||
+				(selection.losesOnReload != null && unsavedForms.anyBut(selection.except ?? []));
+			if (!edited && selection.losesOnReload?.() !== true) {
 				void run(proceed);
 				return;
 			}
 			pendingRef.current = request;
 			setError("");
+			setLead(edited ? unsavedLead : unsavedPageLead);
 			setPending(request);
 		},
 		keep: () => {
@@ -182,19 +196,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				setBusy(false);
 			}
 		},
-	}), [busy, error, pending, register, unregister, unsavedForms]);
-
-	useEffect(() => {
-		const beforeUnload = (event: BeforeUnloadEvent) => {
-			if (
-				allowUnload.current || coveringReload() || !unsavedForms.any
-			) return;
-			event.preventDefault();
-			event.returnValue = "";
-		};
-		addEventListener("beforeunload", beforeUnload);
-		return () => removeEventListener("beforeunload", beforeUnload);
-	}, [unsavedForms]);
+	}), [busy, error, lead, pending, register, unregister, unsavedForms]);
 
 	return <CommitmentContext.Provider value={boundary}>{children}</CommitmentContext.Provider>;
 }
@@ -309,6 +311,25 @@ export function useCloseForm(key: string, close: () => void): () => void {
 	return () => boundary == null ? close() : boundary.request(close, { only: [key] });
 }
 
+/** Asks before the reader closes or reloads the page over work it alone holds:
+ * an unsaved form, or what a reload it started itself would wait for. */
+export function LeavePrompt() {
+	const commitments = useCommitments();
+	const projection = useRoomsProjection();
+	const managedSession = useManagedSession();
+	useEffect(() => {
+		const beforeUnload = (event: BeforeUnloadEvent) => {
+			if (commitments.unloading()) return;
+			if (!commitments.unsaved() && !reloadLosesWork({ projection, managedSession })) return;
+			event.preventDefault();
+			event.returnValue = "";
+		};
+		addEventListener("beforeunload", beforeUnload);
+		return () => removeEventListener("beforeunload", beforeUnload);
+	}, [commitments, projection, managedSession]);
+	return null;
+}
+
 /** Rooms' conventional rendering of the headless commitment question. It is
  * mounted beside the application rather than inside the surface it guards, so
  * it stacks over either a page or any depth of modal form. */
@@ -329,7 +350,7 @@ export function CommitmentPrompt() {
 						closeRef={close}
 						onClose={commitments.keep}
 					/>
-					<p className="lead" id="settingsUnsavedMessage">{unsavedLead}</p>
+					<p className="lead" id="settingsUnsavedMessage">{commitments.lead}</p>
 					{commitments.error !== "" && <Said kind="failure">{commitments.error}</Said>}
 					<div className="actions">
 						<Button

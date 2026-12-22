@@ -1,4 +1,4 @@
-import { dismissJoinRefusal, refusedRoomLink, retryJoin } from "../../../lib/text/admission.ts";
+import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
 import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
@@ -6,6 +6,7 @@ import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import {
 	dismissRefusedJoin,
@@ -14,7 +15,7 @@ import {
 	type RefusedJoin,
 	standingRefusedJoins,
 } from "../admission_feedback.ts";
-import { typedRoomLink } from "../joining.ts";
+import { refusedJoinName } from "../joining.ts";
 import { Said } from "../Said.tsx";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
@@ -23,6 +24,7 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	const conversations = useRoomsState((state) => state.convs);
 	const projection = useRoomsProjection();
 	const session = useRoomsSession();
+	const browser = useRoomsBrowser();
 	const row = useRef<HTMLLIElement>(null);
 	const dismissed = useRef(false);
 	// The room a retry is opening takes a row of its own while it is joined.
@@ -50,7 +52,8 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 			onRetry={async () => {
 				setRetrying(entry);
 				try {
-					await session.retryJoin(entry);
+					// Operations is left only for a room that opened.
+					if (await session.retryJoin(entry)) await browser.showActiveConversation(Promise.resolve());
 				} finally {
 					setRetrying(null);
 				}
@@ -61,13 +64,6 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 			}}
 		/>
 	);
-}
-
-/** What a refused join is called: the name its link was given, if any. */
-function refusedName({ room, asked }: RefusedJoin): string {
-	if (asked === null || !("destination" in asked)) return room;
-	const linked = typedRoomLink(asked.destination.address, asked.destination.room);
-	return linked === null ? room : linked.label.trim() || refusedRoomLink;
 }
 
 /** One refused join. It holds its own retry, so another room's refusal taking
@@ -81,7 +77,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 	const retry = useAsyncAction(onRetry);
 	const waits = joinRefusalKeys(join.directory, join.room);
 	const cooldown = useActionCooldown(waits);
-	const name = refusedName(join);
+	const name = refusedJoinName(join);
 	return (
 		<li className="join-refusal-row" ref={row}>
 			<div className="join-refusal-head">

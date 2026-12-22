@@ -5,6 +5,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { fakeHandle } from "../support/managed_link.ts";
+import { ResultExpired } from "../../web/ui/session/managed/operation.ts";
 import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
@@ -540,6 +541,61 @@ Deno.test("a refused /leave keeps the join refused there", async () => {
 		f.controller.send();
 		await settled();
 		assertEquals(projection.get().refusedJoins.size, 0);
+	} finally {
+		f.close();
+	}
+});
+Deno.test("a private room refused under a held room's name says so in a notice", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	projection.set({ mobile: false, railOpen: true });
+	store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
+	f.page.managedSession!.actions.createRoom = () => Promise.reject(new Error("the route broke"));
+	try {
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		assertEquals(standingRefusedJoins(projection.get()).length, 0);
+		assertEquals(projection.get().toasts.map((toast) => toast.text.includes("plans")), [true]);
+	} finally {
+		f.close();
+	}
+});
+Deno.test("a retry refused with the sidebar hidden is said in a notice", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	projection.set({ mobile: false, railOpen: true });
+	f.page.managedSession!.actions.createRoom = () => Promise.reject(new Error("the route broke"));
+	f.page.managedSession!.actions.roomLink = () => Promise.reject(new Error("the route broke"));
+	try {
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		const asked = { destination: { room: "atlas", address: LINK }, nick: { kind: "exact" as const, name: "ada" } };
+		rememberJoinRefusal(projection, roomLinkDestination(LINK, "")!.directory, LINK, limitedJoin(1), asked);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		assertEquals(projection.get().toasts.length, 0, "the sidebar says them while it is shown");
+		projection.set({ railOpen: false });
+		for (const refused of standingRefusedJoins(projection.get())) {
+			assertEquals(await f.controller.retryJoin(refused), false);
+		}
+		const said = projection.get().toasts.map((toast) => toast.text);
+		assertEquals(said.length, 2);
+		assert(said.some((text) => text.includes("plans")) && said.some((text) => text.includes("atlas")), said.join());
+		assertEquals(standingRefusedJoins(projection.get()).length, 2, "both are still offered");
+	} finally {
+		f.close();
+	}
+});
+Deno.test("a retry that may have made its private room is not offered again", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const { actions } = f.page.managedSession!;
+	projection.set({ mobile: false, railOpen: true });
+	actions.createRoom = () => Promise.reject(new Error("the route broke"));
+	try {
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		const [refused] = standingRefusedJoins(projection.get());
+		actions.createRoom = () => Promise.reject(new ResultExpired());
+		assertEquals(await f.controller.retryJoin(refused), false);
+		assertEquals(projection.get().refusedJoins.size, 0);
+		assertEquals(projection.get().toasts.length, 1);
 	} finally {
 		f.close();
 	}

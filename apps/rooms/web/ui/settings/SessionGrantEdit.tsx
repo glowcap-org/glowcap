@@ -33,6 +33,8 @@ import { ShareControl } from "./ShareControl.tsx";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
+import { useSayLate } from "../late_refusal.ts";
+import { accessChangeRefused } from "../../../lib/text/controls.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import {
 	ActiveRow,
@@ -108,6 +110,9 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	// The last refused press, which the card shows by the rule `pressRefused`
 	// keeps.
 	const [refusal, setRefusal] = useState<PressRefusal | null>(null);
+	const sayLate = useSayLate(open);
+	const refusedLate = (refusal: PressRefusal | null) =>
+		sayLate(refusal?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
 	const [revoke, setRevoke] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [removed, setRemoved] = useState(false);
@@ -128,6 +133,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	const remove = useAsyncAction(async (signal) => {
 		setRefusal(null);
 		const refusal = await management.answer(control, gestures.remove);
+		refusedLate(refusal);
 		if (signal.aborted) return;
 		if (refusal != null) {
 			setRefusal(refusal);
@@ -158,7 +164,9 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		setRunning(on);
 		setRefusal(null);
 		try {
-			setRefusal(await management.answer(control, gesture));
+			const refusal = await management.answer(control, gesture);
+			setRefusal(refusal);
+			refusedLate(refusal);
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
 		} finally {

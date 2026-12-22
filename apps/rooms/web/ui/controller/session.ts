@@ -71,8 +71,9 @@ export interface RoomsDirectoryController {
 	 * none, and then answers as nothing happened: the ask is the answer, and
 	 * the act picks up after the reload a chosen server takes. */
 	join(destination: RoomDestination, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<JoinOutcome>;
-	/** Ask again for a refused join, exactly as it was asked. */
-	retryJoin(join: RefusedJoin): Promise<void>;
+	/** Ask again for a refused join, exactly as it was asked. Settles to whether
+	 * it landed, having said why when it was refused. */
+	retryJoin(join: RefusedJoin): Promise<boolean>;
 	/** Reach a directory without entering a room in it, so a card can offer its
 	 * listing before asking which room. An empty address names this page's own.
 	 * Answers the refusal, or the empty string when the directory is reached

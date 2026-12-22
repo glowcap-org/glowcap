@@ -159,6 +159,16 @@ export function standingRefusedJoins(
 	return [...refusedJoins].filter(([key]) => !held.has(key)).map(([, join]) => join);
 }
 
+/** The refused join to `room` still to be answered, if there is one. */
+export function standingRefusedJoin(
+	state: Pick<State, "refusedJoins" | "convs">,
+	directory: string,
+	room: string,
+): RefusedJoin | undefined {
+	const key = refusedJoinKey(directory, room);
+	return standingRefusedJoins(state).find((join) => refusedJoinKey(join.directory, join.room) === key);
+}
+
 /** What a retry of `join` was told, unless the retry filed its own answer. */
 export function retryRefused(projection: PageProjection, join: RefusedJoin, text: string): void {
 	if (projection.get().refusedJoins.get(refusedJoinKey(join.directory, join.room)) !== join) return;

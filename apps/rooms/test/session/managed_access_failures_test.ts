@@ -135,6 +135,7 @@ async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edi
 	const { ModalProvider } = await import("../../web/ui/modal.ts");
 	const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
 	const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
+	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 	const { RoomsPage } = await import("../../web/ui/page.ts");
 	const controller = createRoomsBrowserController(
 		new RoomsPage(),
@@ -144,22 +145,26 @@ async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edi
 	);
 	return renderToStaticMarkup(
 		h(
-			RoomsBrowserProvider,
-			{ value: controller },
+			RoomsProjectionProvider,
+			{ value: new RoomsPage().projection },
 			h(
-				ModalProvider,
-				null,
+				RoomsBrowserProvider,
+				{ value: controller },
 				h(
-					CommitmentProvider,
-					{ unsavedForms: new UnsavedForms() },
+					ModalProvider,
+					null,
 					h(
-						ManagedSessionProvider,
-						{ value: f.session },
-						h(kind === "issue" ? SessionIssueModal : SessionGrantEditModal, {
-							control: f.control,
-							open: true,
-							onClose() {},
-						}),
+						CommitmentProvider,
+						{ unsavedForms: new UnsavedForms() },
+						h(
+							ManagedSessionProvider,
+							{ value: f.session },
+							h(kind === "issue" ? SessionIssueModal : SessionGrantEditModal, {
+								control: f.control,
+								open: true,
+								onClose() {},
+							}),
+						),
 					),
 				),
 			),

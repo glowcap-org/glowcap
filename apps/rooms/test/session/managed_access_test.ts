@@ -13,6 +13,7 @@ import { fixture } from "../support/managed_controller.ts";
 import { editSaid, fakeHandle, noCeilings } from "../support/managed_link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { PageProjection } from "../../web/ui/store/projection.ts";
 import { ManagedAccess } from "../../web/ui/session/managed/access.ts";
 import { issuedRowId, keepsRevocation, knownLabel } from "../../web/ui/session/managed/held_control.ts";
 import {
@@ -114,27 +115,33 @@ for (const kind of intentKinds) {
 				committed: { label: "Previously known", permissions: [] },
 				edit,
 			};
-			const html = renderToStaticMarkup(createElement(
-				RoomsBrowserProvider,
-				{ value: fakeHandle<RoomsBrowserController>({}) },
+			const html = renderToStaticMarkup(
 				createElement(
-					ModalProvider,
-					null,
+					RoomsProjectionProvider,
+					{ value: new PageProjection() },
 					createElement(
-						CommitmentProvider,
-						{ unsavedForms: new UnsavedForms() },
+						RoomsBrowserProvider,
+						{ value: fakeHandle<RoomsBrowserController>({}) },
 						createElement(
-							ManagedSessionProvider,
-							{
-								value: fakeHandle<ManagedRoomsSession>({
-									management: fakeHandle<ManagedAccess>({ removal: () => null }),
-								}),
-							},
-							createElement(SessionGrantEditModal, { control, open: true, onClose() {} }),
+							ModalProvider,
+							null,
+							createElement(
+								CommitmentProvider,
+								{ unsavedForms: new UnsavedForms() },
+								createElement(
+									ManagedSessionProvider,
+									{
+										value: fakeHandle<ManagedRoomsSession>({
+											management: fakeHandle<ManagedAccess>({ removal: () => null }),
+										}),
+									},
+									createElement(SessionGrantEditModal, { control, open: true, onClose() {} }),
+								),
+							),
 						),
 					),
 				),
-			));
+			);
 			assert(html.includes("original diagnostic"), "revocation hid the original refusal");
 			const label = phase === "conflict" ? text.discard : text.recoverEdit;
 			const button = html.match(new RegExp(`<button([^>]*)>${label}</button>`));

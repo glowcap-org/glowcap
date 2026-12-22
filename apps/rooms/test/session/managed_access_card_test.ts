@@ -18,6 +18,7 @@ const { ModalProvider } = await import("../../web/ui/modal.ts");
 const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
 const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
+const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 
 /** The markup of the Manage card a door opened on the access held as `id`. */
 function manageCard(f: Page, id: string): string {
@@ -29,18 +30,22 @@ function manageCard(f: Page, id: string): string {
 	);
 	return renderToStaticMarkup(
 		h(
-			RoomsBrowserProvider,
-			{ value: controller },
+			RoomsProjectionProvider,
+			{ value: new RoomsPage().projection },
 			h(
-				ModalProvider,
-				null,
+				RoomsBrowserProvider,
+				{ value: controller },
 				h(
-					CommitmentProvider,
-					{ unsavedForms: new UnsavedForms() },
+					ModalProvider,
+					null,
 					h(
-						ManagedSessionProvider,
-						{ value: f.session },
-						h(HeldCard, { door: { kind: "manage", id }, open: true, onClose() {}, onGone() {} }),
+						CommitmentProvider,
+						{ unsavedForms: new UnsavedForms() },
+						h(
+							ManagedSessionProvider,
+							{ value: f.session },
+							h(HeldCard, { door: { kind: "manage", id }, open: true, onClose() {}, onGone() {} }),
+						),
 					),
 				),
 			),
