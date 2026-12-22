@@ -3,6 +3,7 @@
 //! greeting that opens an adapter's session, and what the plug shows the
 //! agent and replies to its commands.
 
+use crate::bot::harness::FailureKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
@@ -20,6 +21,9 @@ pub(super) const TOO_LONG: &str =
 	"the text is longer than one command carries. Send less, or send a file with bot send";
 /// The refusal of a line that is no command.
 pub(super) const NO_COMMAND: &str = "the bot takes a step, a thought, an answer, or a failure";
+/// The kinds of failure an agent can report, which
+/// `an_agent_reports_each_kind_the_refusal_names` holds.
+pub(super) const NO_KIND: &str = "--kind takes sign-in, usage-limit, declined, outage, or crash";
 /// Why a command that must name a turn and names none is refused.
 pub(super) const NO_ID: &str = "--id names no turn. Use the id the prompt named";
 /// The longest line the socket's holder reads: a full command with every
@@ -56,7 +60,7 @@ impl Verb {
 		match self {
 			Self::Step => &["id", "title", "text", "failed"],
 			Self::Thought | Self::Answer => &["id", "text"],
-			Self::Fail => &["text", "unbegun"],
+			Self::Fail => &["text", "unbegun", "kind"],
 		}
 	}
 }
@@ -90,6 +94,10 @@ pub(super) enum Command {
 		/// Whether it also ends a turn the agent has not begun.
 		#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 		unbegun: bool,
+		/// How the agent failed, when it knows. A failure that names none
+		/// is a crash.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		kind: Option<FailureKind>,
 	},
 }
 

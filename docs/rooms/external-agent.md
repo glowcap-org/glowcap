@@ -130,6 +130,16 @@ The bot then sends the request once more with the time that is left,
 After a second failure it posts that it could not answer. `--text`
 records why in `bot.log`, and the conversation never sees it.
 
+When the agent knows why it failed, `--kind` says so. It takes `sign-in`,
+`usage-limit`, `declined`, `outage`, or `crash`, the same
+[kinds of failure](bot.md#when-something-goes-wrong) as any other agent.
+The bot posts that kind’s line and `status` gives its next step. Only a
+crash or an outage is asked again, so a usage limit is not sent the same
+request twice. In Claude Code, the `StopFailure` hook’s input names the
+error in its `error` field: map `rate_limit` and `billing_error` to
+`usage-limit`, `authentication_failed` to `sign-in`, `server_error` to
+`outage`, and `invalid_request` to `declined`.
+
 Some stops run no command: an agent you interrupt by hand, or one that
 dies while `attend` writes to a file and lives on. That turn waits for
 the reply deadline, so keep `--deadline` no longer than a person should

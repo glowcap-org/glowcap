@@ -281,3 +281,32 @@ fn a_failure_ends_a_follow_up_with_the_turn_it_joined_and_an_unbegun_turn_when_t
 		true
 	);
 }
+
+#[test]
+fn an_agent_reports_each_kind_the_refusal_names() {
+	use crate::bot::harness::acp::refusal_kind;
+	let mut plug = connected();
+	for (request, name) in ["sign-in", "usage-limit", "declined", "outage", "crash"]
+		.into_iter()
+		.enumerate()
+	{
+		assert!(wire::NO_KIND.contains(name), "{name}");
+		let kind: FailureKind = serde_json::from_value(name.into()).unwrap();
+		plug.prompt(request as u64 + 1, "go");
+		let line = json!({"request": request, "verb": "fail", "unbegun": true, "kind": name});
+		let out = plug.read(&line.to_string());
+		let [Event::Idle(Stop::Failed(refusal))] = &out.events[..] else {
+			panic!("expected a failed turn for {name}, got {:?}", out.events)
+		};
+		assert_eq!(refusal_kind(refusal), kind);
+	}
+	// The bot finds this one itself, and the refusal leaves the turn open.
+	plug.prompt(9, "go");
+	let own = plug.read(r#"{"request":9,"verb":"fail","unbegun":true,"kind":"unsupported-session-scope"}"#);
+	assert_eq!(result(&own)["invalid"], wire::NO_KIND);
+	assert!(own.events.is_empty());
+	assert_eq!(
+		result(&plug.read(r#"{"request":10,"verb":"fail","unbegun":true}"#))["taken"],
+		true
+	);
+}

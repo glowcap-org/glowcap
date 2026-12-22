@@ -72,6 +72,7 @@ fn fail(text: &str) -> Command {
 	Command::Fail {
 		text: text.into(),
 		unbegun: false,
+		kind: None,
 	}
 }
 

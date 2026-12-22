@@ -1,7 +1,7 @@
 //! A bot whose agent is already running. The agent attends the bot, takes a
 //! turn's prompt, shows a step, and answers, and an answer for a turn that
-//! is over changes nothing. An agent that stops short fails its turn, and
-//! an agent whose bot dies is told to stop.
+//! is over changes nothing. An agent that stops short fails its turn, in
+//! the way it names, and an agent whose bot dies is told to stop.
 use super::captp::World;
 use super::rig::{Rig, WAIT};
 use serde_json::{Value, json};
@@ -239,6 +239,38 @@ fn an_agent_that_stops_short_is_asked_once_more_and_takes_the_next_turn() {
 		world.rig.run("fail", json!({})).1,
 		"an agent that attended and left has no turn to fail"
 	);
+	world.stopped(bot);
+}
+
+#[test]
+fn an_agent_that_names_its_failure_is_not_asked_again() {
+	let world = World::new("bot-external-kind");
+	let attending = Attending::start(&world.rig.dir);
+	attending.next("attending");
+	let bot = world.rig.serve_linked(
+		&world.fixture.peers[0].link,
+		json!({"harness": ["external"], "permission": ["full"], "session-scope": ["bot"]}),
+	);
+	assert!(
+		!world.rig.run("fail", json!({"kind": ["unsupported-session-scope"]})).1,
+		"a kind only the bot finds was taken"
+	);
+	world.dm("what broke?");
+	attending.next("prompt");
+	let limited = json!({"unbegun": [], "kind": ["usage-limit"], "text": ["429 from the provider"]});
+	assert!(world.rig.run("fail", limited).1);
+	let line = "I could not answer that: the agent hit a usage limit.";
+	world.await_line("direct", line);
+	assert_eq!(world.rig.status()["status"]["unanswered"]["kind"], "usage-limit");
+	assert!(world.rig.log().contains("429 from the provider"), "{}", world.rig.log());
+
+	// The next prompt is the next message, so the failed one was not sent again.
+	world.dm("and now?");
+	let next = attending.next("prompt");
+	assert!(next["text"].as_str().unwrap().contains("and now?"), "{next}");
+	assert!(!next["text"].as_str().unwrap().contains("what broke?"), "{next}");
+	assert_eq!(world.count("direct", line), 1);
+	drop(attending);
 	world.stopped(bot);
 }
 

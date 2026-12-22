@@ -269,7 +269,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
         .{ .verb = "attend", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "step", .flags = &.{ "dir", "id", "title", "text", "failed" }, .positionals = 0 },
         .{ .verb = "thought", .flags = &.{ "dir", "id", "text" }, .positionals = 0 },
-        .{ .verb = "fail", .flags = &.{ "dir", "text", "unbegun" }, .positionals = 0 },
+        .{ .verb = "fail", .flags = &.{ "dir", "text", "unbegun", "kind" }, .positionals = 0 },
         .{ .verb = "answer", .flags = &.{ "dir", "id", "text" }, .positionals = 0 },
         .{ .verb = "mcp", .flags = &.{}, .positionals = 0 },
         .{ .verb = "say", .flags = &.{ "turn", "text", "conversation", "dm", "operation", "base" }, .positionals = 0 },

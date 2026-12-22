@@ -224,7 +224,10 @@ operator's authorization.
 1. Set your harness to run `glowcap apps rooms bot fail --dir <bot directory>`
    when your turn ends (in Claude Code, the `Stop` hook), and the same
    command with `--unbegun` when your turn fails with an error (the
-   `StopFailure` hook). Neither needs `--id`. Make both run only in this
+   `StopFailure` hook). When the harness names the error, add `--kind`
+   with `sign-in`, `usage-limit`, `declined`, or `outage`, so the bot posts
+   that reason and does not ask again after a usage limit. Neither needs
+   `--id`. Make both run only in this
    session, because another session that runs them fails your turns. Then
    attend, as the long-running command your harness wakes on, under the
    same rules as `listen`: one process, never a second one.

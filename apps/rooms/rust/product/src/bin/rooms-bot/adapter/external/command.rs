@@ -3,11 +3,14 @@
 //! what the plug did with it.
 
 use super::{
-	socket_of,
-	wire::{Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
+	socket_of, stopped,
+	wire::{
+		Command, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, NO_KIND, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line,
+	},
 };
 use crate::bot::{
 	error::{Declined, Error},
+	harness::FailureKind,
 	request::Request,
 	store,
 };
@@ -42,6 +45,18 @@ fn text(request: &Request) -> Result<String, Error> {
 	}
 }
 
+/// The kind `--kind` names, which is one an agent can report.
+fn kind(request: &Request) -> Result<Option<FailureKind>, Error> {
+	let Some(name) = request.single("kind")? else {
+		return Ok(None);
+	};
+	serde_json::from_value::<FailureKind>(name.into())
+		.ok()
+		.filter(|kind| stopped(Some(*kind), "").is_some())
+		.map(Some)
+		.ok_or_else(|| Error::Usage(NO_KIND.into()))
+}
+
 /// Send the agent's command and report what the plug did with it. A
 /// failure succeeds when no turn is left to fail, so an agent can run it
 /// whenever it stops.
@@ -70,6 +85,7 @@ pub fn send(verb: Verb, request: &Request) -> Result<(), Error> {
 		Verb::Fail => Command::Fail {
 			text: text(request)?,
 			unbegun: request.named.contains_key("unbegun"),
+			kind: kind(request)?,
 		},
 	};
 	if command.too_long() {

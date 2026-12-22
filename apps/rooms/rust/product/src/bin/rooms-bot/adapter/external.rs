@@ -30,7 +30,7 @@ use super::{
 	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
 use crate::bot::harness::{
-	Asked, Extensions, Permission, Skipped,
+	Asked, Extensions, FailureKind, Permission, Skipped,
 	acp::rpc::{self, Refusal},
 	lines,
 };
@@ -38,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 pub use wire::Verb;
-use wire::{Command, NO_COMMAND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
+use wire::{Command, NO_COMMAND, NO_KIND, Outcome, PROMPT, Reply, STOP, TOO_LONG, turn_of};
 
 /// Why the plug cannot hold a safe run.
 pub const UNCONFINED: &str =
@@ -116,6 +116,22 @@ pub struct External {
 	turn: Option<Turn>,
 	/// How many steps and thoughts the plug has named.
 	updates: u64,
+}
+
+/// The refusal that fails a turn the way its agent says it stopped, in the
+/// words [`refusal_kind`](crate::bot::harness::acp::refusal_kind) reads
+/// back as `kind`. An agent that names no kind crashed. Every other kind is
+/// the bot's own to find, so an agent cannot report it.
+fn stopped(kind: Option<FailureKind>, why: &str) -> Option<Refusal> {
+	let internal = |class: &str| Refusal::new(rpc::INTERNAL_ERROR, why).of_kind(class);
+	Some(match kind {
+		None | Some(FailureKind::Crash) => Refusal::new(rpc::INTERNAL_ERROR, why),
+		Some(FailureKind::SignIn) => Refusal::new(rpc::AUTH_REQUIRED, why),
+		Some(FailureKind::UsageLimit) => internal("usage_limit"),
+		Some(FailureKind::Outage) => internal("provider_error"),
+		Some(FailureKind::Declined) => internal("policy"),
+		Some(_) => return None,
+	})
 }
 
 impl External {
@@ -224,12 +240,13 @@ impl External {
 					Event::Idle(Stop::EndTurn),
 				]
 			}
-			Command::Fail { text, unbegun } => {
+			Command::Fail { text, unbegun, kind } => {
+				let why = if text.trim().is_empty() { STOPPED_SHORT } else { &text };
+				let refusal = stopped(kind, why).ok_or_else(|| invalid(NO_KIND))?;
 				if self.turn.take_if(|turn| turn.begun || unbegun).is_none() {
 					return Err(Outcome::Over);
 				}
-				let why = if text.trim().is_empty() { STOPPED_SHORT } else { &text };
-				vec![Event::Idle(Stop::Failed(Refusal::new(rpc::INTERNAL_ERROR, why)))]
+				vec![Event::Idle(Stop::Failed(refusal))]
 			}
 		})
 	}
