@@ -97,11 +97,11 @@ impl Observation {
 		Self { identity, changes }
 	}
 }
-pub type Plan = BTreeMap<String, Observation>;
+pub type Plan = BTreeMap<Step, Observation>;
 pub fn approved(review: &Plan, current: &Plan, node: &str) -> bool {
 	current.iter().all(|(key, now)| {
 		let Some(before) = review.get(key) else { return false };
-		before.covers(now) && (now.changes.is_empty() || intent::contains(node, &resources::group(key)))
+		before.covers(now) && (now.changes.is_empty() || key.selected(node))
 	})
 }
 
@@ -129,7 +129,7 @@ mod tests {
 	fn approval_binds_resource_identity_and_parameters_even_with_identical_copy() {
 		let observe = |id: &str, digest| {
 			Plan::from([(
-				"bot/a".into(),
+				Step::Agent("a".into()),
 				Observation::new(Some(id.into()), vec![Change::Control(Some([digest; 32]))]),
 			)])
 		};
@@ -140,7 +140,7 @@ mod tests {
 		assert!(!approved(&original, &observe("first", 2), "bots"));
 		let mut expanded = original.clone();
 		expanded.insert(
-			"owner".into(),
+			Step::Owner,
 			Observation::new(None, vec![Change::Register("pat".into())]),
 		);
 		assert!(!approved(&expanded, &expanded, "bot/a"));

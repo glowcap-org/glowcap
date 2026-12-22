@@ -42,7 +42,7 @@ pub(super) struct Inventory<'a> {
 	writer: &'a host::Writer<'a>,
 	selection: Selection,
 	recovery: Receipt,
-	receipts: Vec<PathBuf>,
+	receipts: RoomRecords,
 	image: String,
 	digest: String,
 }
@@ -54,15 +54,41 @@ pub(super) fn rebuilding(root: &Path) -> PathBuf {
 }
 pub(super) const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
 pub(super) const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
+/// The on-disk transition is authoritative even if teardown failed between
+/// the rename and the directory sync, or the host never received its reply.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Progress {
+	Idle,
+	Interrupted,
+	Rebuilding,
+}
+impl Progress {
+	pub fn read(root: &Path) -> Result<Self> {
+		Ok(if pending(root).try_exists()? {
+			Self::Interrupted
+		} else if rebuilding(root).try_exists()? {
+			Self::Rebuilding
+		} else {
+			Self::Idle
+		})
+	}
+	pub fn describe(self, report: &mut Value) {
+		match self {
+			Self::Idle => return,
+			Self::Interrupted => report["summary"] = json!(INTERRUPTED),
+			Self::Rebuilding => {
+				report["summary"] = json!(REBUILD);
+				report["reset"] = json!(true);
+				report["rebuilding"] = json!(true);
+			}
+		}
+		report["converged"] = json!(false);
+	}
+}
 pub(super) fn finish_rebuild(root: &Path) -> Result<()> {
 	// Retire the old projection before clearing the durable marker.
 	// A one-shot controller has no watch cycle to replace it.
-	let view = root.join("console/view");
-	match fs::remove_file(view.join("status.json")) {
-		Ok(()) => fs::File::open(view)?.sync_all()?,
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-		Err(e) => return Err(e.into()),
-	}
+	transport::retire_view(root)?;
 	fs::remove_file(rebuilding(root))?;
 	fs::File::open(root.join("console"))?.sync_all()?;
 	Ok(())
@@ -73,22 +99,53 @@ fn directory(path: &Path) -> Result<()> {
 	}
 	Ok(())
 }
-fn receipts(root: &Path) -> Result<Vec<PathBuf>> {
+// Bind deletion to the files in the preview without reading their recovery keys.
+#[derive(PartialEq, Eq, serde::Serialize)]
+struct Record {
+	device: u64,
+	inode: u64,
+	changed: (i64, i64),
+}
+type RoomRecords = BTreeMap<PathBuf, Record>;
+
+fn receipts(root: &Path) -> Result<RoomRecords> {
+	use std::os::unix::fs::MetadataExt;
+
 	let dir = root.join("baseline-rooms");
 	directory(&dir)?;
-	let mut paths = vec![];
+	let mut records = RoomRecords::new();
 	if dir.try_exists()? {
 		for entry in fs::read_dir(dir)? {
 			let entry = entry?;
-			let name = entry.file_name();
-			if !entry.file_type()?.is_file() || !name.as_encoded_bytes().iter().all(u8::is_ascii_hexdigit) {
+			let meta = entry.metadata()?;
+			if !meta.is_file() || !entry.file_name().as_encoded_bytes().iter().all(u8::is_ascii_hexdigit) {
 				return Err("inspect unexpected entries under baseline-rooms before reset".into());
 			}
-			paths.push(entry.path());
+			records.insert(
+				entry.path(),
+				Record {
+					device: meta.dev(),
+					inode: meta.ino(),
+					changed: (meta.ctime(), meta.ctime_nsec()),
+				},
+			);
 		}
 	}
-	paths.sort();
-	Ok(paths)
+	Ok(records)
+}
+fn remove_receipts(root: &Path, approved: RoomRecords) -> Result<()> {
+	if receipts(root)? != approved {
+		return Err("room recovery records changed during reset".into());
+	}
+	for path in approved.into_keys() {
+		fs::remove_file(path)?;
+	}
+	// An earlier attempt may have removed the last file without syncing.
+	let dir = root.join("baseline-rooms");
+	if dir.try_exists()? {
+		fs::File::open(dir)?.sync_all()?;
+	}
+	Ok(())
 }
 async fn inspect_volume(mount: &Mount, project: &str) -> Result<String> {
 	let name = mount.name.as_str();
@@ -303,9 +360,7 @@ impl<'a> Inventory<'a> {
 				})?;
 			}
 		}
-		for path in self.receipts {
-			fs::remove_file(path)?
-		}
+		remove_receipts(root, self.receipts)?;
 		self.recovery.archive(root)?;
 		// Commit the transition in one rename. A crash before startup must
 		// never leave the next host wondering whether to repeat deletion.
@@ -421,7 +476,16 @@ mod tests {
 		let dir = root.join("baseline-rooms");
 		fs::create_dir_all(&dir)?;
 		fs::write(dir.join("6162"), "private")?;
-		assert_eq!(receipts(&root)?, [dir.join("6162")]);
+		let preview = receipts(&root)?;
+		assert_eq!(preview.len(), 1);
+		fs::write(dir.join("6163"), "replacement")?;
+		fs::rename(dir.join("6163"), dir.join("6162"))?;
+		assert!(remove_receipts(&root, preview).is_err());
+		assert_eq!(fs::read_to_string(dir.join("6162"))?, "replacement");
+		remove_receipts(&root, receipts(&root)?)?;
+		assert!(!dir.join("6162").exists());
+		remove_receipts(&root, receipts(&root)?)?;
+		fs::write(dir.join("6162"), "private")?;
 		symlink("6162", dir.join("6163"))?;
 		assert!(receipts(&root).is_err());
 		fs::remove_dir_all(root)?;

@@ -1,5 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { branches, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
+import { advance, branches, fresh, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
@@ -20,7 +20,7 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	assertEquals(bot.detail.includes("Private working copy of desk"), true);
 	assertEquals(bot.messages, ["#desk: Grant membership"]);
 	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), ["owner", "room/desk", "bot/desk", "stop/off"]);
-	assertEquals(tree.map((g) => g.state), ["Reconciled", "Blocked", "Modified", "Unchecked"]);
+	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "modified", "unchecked"]);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
@@ -61,4 +61,32 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
+});
+
+Deno.test("a broken review cannot silently resume but a submitted repair can still be confirmed", () => {
+	const request = "a".repeat(32);
+	const node = "owner";
+	const report = {
+		revision: request,
+		summary: "",
+		updated: 100_000,
+		target: null,
+		active: null,
+		conditions: {},
+		offers: { [node]: true as const },
+	};
+	const pending = { request, node };
+	const review = { review: pending };
+	assertEquals(fresh(report, 189_999), true);
+	assertEquals(fresh(report, 190_000), false);
+	assertEquals(fresh(report, 10_000), false);
+	assertEquals(advance(review, report, false), review);
+	const expired = advance(review, report, true);
+	assertEquals(typeof expired, "string");
+	assertEquals(advance(review, { ...report, offers: {} }, false), expired);
+	assertEquals(advance(review, { ...report, revision: "b".repeat(32) }, false), expired);
+	assertEquals(advance(expired, report, false), expired);
+	assertEquals(advance(pending, report, true), pending);
+	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
+	assertEquals(advance(pending, verified, false), "The host verified the requested changes.");
 });

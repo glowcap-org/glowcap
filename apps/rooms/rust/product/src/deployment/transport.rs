@@ -7,9 +7,26 @@ use std::{
 	os::unix::net::{UnixDatagram, UnixListener, UnixStream},
 };
 
+pub(super) fn retire_view(root: &Path) -> Result<()> {
+	use std::fs;
+	let view = root.join("console/view");
+	match fs::remove_file(view.join("status.json")) {
+		Ok(()) => fs::File::open(view)?.sync_all()?,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+		Err(e) => return Err(e.into()),
+	}
+	Ok(())
+}
+
 pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
-	if body.is_none() && reset::pending(root).try_exists()? {
-		return Ok(json!({"ok":true,"converged":false,"summary":reset::INTERRUPTED}));
+	let progress = reset::Progress::read(root)?;
+	if progress == reset::Progress::Interrupted {
+		if body.is_some() {
+			return Err(reset::INTERRUPTED.into());
+		}
+		let mut report = json!({"ok":true});
+		progress.describe(&mut report);
+		return Ok(report);
 	}
 	let view = root.join("console/view");
 	let bytes = rooms_platform::storage::read(
@@ -18,10 +35,12 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 	)?;
 	let report: Option<Value> = bytes.as_deref().map(serde_json::from_slice).transpose()?;
 	if body.is_none()
-		&& reset::rebuilding(root).try_exists()?
+		&& progress == reset::Progress::Rebuilding
 		&& !report.as_ref().is_some_and(|r| r["rebuilding"] == true)
 	{
-		return Ok(json!({"ok":true,"reset":true,"rebuilding":true,"converged":false,"summary":reset::REBUILD}));
+		let mut report = json!({"ok":true});
+		progress.describe(&mut report);
+		return Ok(report);
 	}
 	if body.is_none() && report.is_none() && root.join("console/reset-id").try_exists()? {
 		return Ok(

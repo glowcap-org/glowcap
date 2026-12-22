@@ -148,14 +148,6 @@ impl Baseline {
 		Ok(())
 	}
 }
-pub(super) fn contains(node: &str, target: &str) -> bool {
-	match node {
-		"rooms" => target.starts_with("room/"),
-		"bots" => target.starts_with("bot/"),
-		"owner" => target == node,
-		_ => (node.starts_with("room/") || node.starts_with("bot/")) && target == node,
-	}
-}
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -168,7 +160,7 @@ mod tests {
 	fn every_prerequisite_is_in_an_earlier_stage() {
 		let cfg = baseline();
 		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
-			let schedule = cfg.schedule(scope).unwrap();
+			let schedule = cfg.schedule(Scope::host(scope)).unwrap();
 			let mut ready = BTreeSet::new();
 			for layer in &schedule.layers {
 				for entry in layer {
@@ -182,16 +174,24 @@ mod tests {
 					assert!(ready.insert(entry.key.clone()));
 				}
 			}
-			assert_eq!(ready.contains("stop/other"), scope.is_none());
+			assert_eq!(ready.contains(&Step::Stop("other".into())), scope.is_none());
 		}
 	}
 	#[test]
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
-			let schedule = cfg.schedule(Some(node)).unwrap();
-			assert_eq!(schedule.dependencies["bot/two"], ["owner", "room/a", "room/b"]);
-			schedule.layers.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>()
+			let schedule = cfg.schedule(Scope::host(Some(node))).unwrap();
+			assert_eq!(
+				schedule.dependencies[&Step::Agent("two".into())],
+				[Step::Owner, Step::Room("a".into()), Step::Room("b".into())]
+			);
+			schedule
+				.layers
+				.into_iter()
+				.flatten()
+				.map(|r| r.key.to_string())
+				.collect::<Vec<_>>()
 		};
 		assert_eq!(keys("seat/two/b"), ["owner", "room/b", "session/two", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
@@ -214,8 +214,9 @@ mod tests {
 				"bot/two"
 			]
 		);
+		assert!(cfg.schedule(Scope::Row("seat/two/b")).is_err());
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
-			assert!(cfg.schedule(Some(bad)).is_err());
+			assert!(cfg.schedule(Scope::Row(bad)).is_err());
 		}
 	}
 	#[test]

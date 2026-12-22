@@ -101,6 +101,19 @@ impl Controller {
 		};
 		Ok(once(maintenance, root, self, caller).await?.0)
 	}
+	fn pause(&self, resetting: bool) -> Result<()> {
+		let mut notice = json!({
+			"revision":operation()?, "target":null, "conditions":{}, "offers":{},
+			"active":null,
+			"summary":"The host is updating this deployment. Repairs are paused until the next check."
+		});
+		// A replacement directory must not inherit the previous epoch's receipts.
+		if resetting {
+			self.write_view(&mut notice)
+		} else {
+			self.publish(&mut notice)
+		}
+	}
 	async fn serve_host(
 		&mut self,
 		root: &Path,
@@ -112,18 +125,8 @@ impl Controller {
 			return Ok(());
 		};
 		let resetting = matches!(&request.action, HostAction::Reset { confirm: Some(_) });
-		if resetting || matches!(&request.action, HostAction::Plan { apply: true, .. }) {
-			let mut notice = json!({
-				"revision":operation()?, "target":null, "conditions":{}, "offers":{},
-				"active":null,
-				"summary":"The host is updating this deployment. Repairs are paused until the next check."
-			});
-			// A replacement directory must not inherit the previous epoch's receipts.
-			if resetting {
-				self.write_view(&mut notice)?;
-			} else {
-				self.publish(&mut notice)?;
-			}
+		if request.action.mutates() {
+			self.pause(resetting)?;
 		}
 		let response = self.host(root, maintenance, request).await?;
 		if resetting && (response["reset"] == true || reset::pending(root).try_exists()?) {
@@ -163,6 +166,7 @@ impl Controller {
 						);
 						continue;
 					};
+					self.pause(false)?;
 					let (result, _) = once(
 						maintenance,
 						root,
@@ -227,6 +231,10 @@ pub(super) async fn run(root: &Path, maintenance: Option<&Path>, local: Option<H
 		receipts: Default::default(),
 	};
 	if let Some(request) = local {
+		// No watcher will replace a stale offer after a one-shot mutation.
+		if request.action.mutates() {
+			transport::retire_view(root)?;
+		}
 		return controller.host(root, maintenance, request).await;
 	}
 	let mut grants = vec![];
@@ -261,6 +269,27 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn reset_failure_and_status_agree_on_the_next_host_action() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		fs::create_dir_all(root.join("console/view"))?;
+		let controller = Controller::fixture(root.join("console/view/status.json"), UnixDatagram::unbound()?);
+		fs::write(reset::pending(&root), "{}")?;
+		for message in [reset::INTERRUPTED, reset::REBUILD] {
+			let mut run = Run::new(&controller, Caller::Reset(Some("confirmed")))?;
+			run.report.block(&Step::Deployment, "Host operation failed".into());
+			let (reply, _) = run.finish(&root)?;
+			assert_eq!(reply["summary"], message);
+			assert_eq!(transport::control(&root, None)?["summary"], message);
+			assert_eq!(reply["failure"], "Host operation failed");
+			assert_eq!(reply["converged"], false);
+			if message == reset::INTERRUPTED {
+				fs::rename(reset::pending(&root), reset::rebuilding(&root))?;
+			}
+		}
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
 	fn withdrawal_is_scoped_to_the_current_approval() -> Result<()> {
 		let (socket, sender) = UnixDatagram::pair()?;
 		socket.set_nonblocking(true)?;
@@ -289,28 +318,29 @@ mod tests {
 			json!({"owner":"pat","rooms":[{"name":"work","policy":"private","admit":["desk"]}],"bots":{"desk":{"state":"running","harness":"claude","permission":"safe"}}}),
 		)?;
 		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
+		let seat = grant.seat("desk")?;
 		let mut admission = Run::new(
 			&controller,
 			Caller::Admission {
 				grant: &grant,
-				seat: "seat/desk/work",
+				seat: &seat,
 			},
 		)?;
 		admission.report.fail(
 			true,
-			"seat/desk/work",
+			&Step::Seat("desk".into(), "work".into()),
 			&Fault::from(std::io::Error::other("/host/path refused")),
 			"Check the seat.",
 		);
 		admission.report.fail(
 			false,
-			"room/work",
+			&Step::Room("work".into()),
 			&Fault::from("no confirmed seat in work"),
 			"Check the room.",
 		);
 		admission.report.fail(
 			false,
-			"bot/desk",
+			&Step::Agent("desk".into()),
 			&Fault::from(format!("expected a private directory at {}", root.display())),
 			"Check the bot.",
 		);
@@ -321,8 +351,8 @@ mod tests {
 		assert!(!failed.to_string().contains("/host/path"));
 		assert!(failed.to_string().contains("no confirmed seat in work"));
 		let mut next = Run::new(&controller, Caller::Observe)?;
-		next.target(&root, &cfg, cfg.schedule(None)?.dependencies)?;
-		next.observe("owner", Observation::new(Some("session".into()), vec![]));
+		next.target(&root, &cfg, cfg.schedule(Scope::All)?.dependencies)?;
+		next.observe(&Step::Owner, Observation::new(Some("session".into()), vec![]));
 		let policy = Observation::new(
 			Some("room".into()),
 			vec![Change::Policy {
@@ -330,7 +360,7 @@ mod tests {
 				to: "private".into(),
 			}],
 		);
-		next.observe("room/work", policy.clone());
+		next.observe(&Step::Room("work".into()), policy.clone());
 		let (mut report, offer) = next.finish(&root)?;
 		let req = Request {
 			revision: report["revision"].as_str().unwrap().into(),
@@ -350,8 +380,8 @@ mod tests {
 				node: "room/work",
 			},
 		)?;
-		applying.observe("room/work", policy);
-		applying.before("room/work")?;
+		applying.observe(&Step::Room("work".into()), policy);
+		applying.before(&Step::Room("work".into()))?;
 		let mut active: Value = serde_json::from_slice(&fs::read(&controller.path)?)?;
 		let withdraw = Request {
 			revision: active["revision"].as_str().unwrap().into(),

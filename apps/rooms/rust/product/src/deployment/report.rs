@@ -1,6 +1,6 @@
 //! One condition per resource, replaced on observation. A pending action
 //! has a private identity. Only its human description enters a report.
-use super::{Baseline, Change, Fault, Observation, Result, intent, resources};
+use super::{Baseline, Change, Fault, Observation, Result, Step, resources};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 /// The longest cause a condition shows.
@@ -34,7 +34,7 @@ pub(super) struct Report {
 	target: Value,
 	dependencies: resources::Dependencies,
 	generation: Option<String>,
-	conditions: BTreeMap<String, Condition>,
+	conditions: BTreeMap<Step, Condition>,
 	pub failed: bool,
 }
 impl Report {
@@ -43,34 +43,34 @@ impl Report {
 		self.dependencies = dependencies;
 		Ok(self.generation.insert(cfg.generation()?))
 	}
-	pub fn observe(&mut self, key: &str, obs: &Observation) {
+	pub fn observe(&mut self, key: &Step, obs: &Observation) {
 		let status = if obs.changes.is_empty() {
 			State::Current
 		} else {
 			State::Pending
 		};
 		self.conditions.insert(
-			key.into(),
+			key.clone(),
 			Condition {
 				status,
 				messages: obs.changes.iter().map(Change::message).collect(),
 			},
 		);
 	}
-	pub fn skip(&mut self, key: &str, prerequisite: &str) {
+	pub fn skip(&mut self, key: &Step, prerequisite: &Step) {
 		self.failed = true;
 		self.conditions.insert(
-			key.into(),
+			key.clone(),
 			Condition {
 				status: State::Skipped,
 				messages: vec![format!("Requires {prerequisite}")],
 			},
 		);
 	}
-	pub fn block(&mut self, key: &str, reason: String) {
+	pub fn block(&mut self, key: &Step, reason: String) {
 		self.failed = true;
 		self.conditions.insert(
-			key.into(),
+			key.clone(),
 			Condition {
 				status: State::Failed,
 				messages: vec![reason],
@@ -79,7 +79,7 @@ impl Report {
 	}
 	/// Record why `key` stopped. The page shows a sentence this module wrote.
 	/// Any other cause goes to the controller's output, which the page names.
-	pub fn fail(&mut self, uncertain: bool, key: &str, error: &Fault, action: &str) {
+	pub fn fail(&mut self, uncertain: bool, key: &Step, error: &Fault, action: &str) {
 		self.failed = true;
 		let fits = |sentence: &&str| sentence.len() <= MAX_SHOWN && !sentence.chars().any(char::is_control);
 		let safe = error.shown().filter(fits).unwrap_or_else(|| {
@@ -87,14 +87,14 @@ impl Report {
 			"Request refused. The deployment controller's output has the cause"
 		});
 		self.conditions.insert(
-			key.into(),
+			key.clone(),
 			Condition {
 				status: if uncertain { State::Unknown } else { State::Failed },
 				messages: vec![format!("{}. {action}", safe.trim_end_matches('.'))],
 			},
 		);
 	}
-	pub fn working(&mut self, key: &str) -> Result<()> {
+	pub fn working(&mut self, key: &Step) -> Result<()> {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
@@ -106,7 +106,7 @@ impl Report {
 			Publication::Applying { request, node } => json!({"request":request,"node":node}),
 			_ => Value::Null,
 		};
-		let review = matches!(publication, Publication::Review) && !self.conditions.contains_key("deployment");
+		let review = matches!(publication, Publication::Review) && !self.conditions.contains_key(&Step::Deployment);
 		let (conditions, offers) = if matches!(publication, Publication::Detail) {
 			(json!(self.conditions), json!({}))
 		} else {
@@ -145,7 +145,7 @@ impl Report {
 struct Row<'a> {
 	status: State,
 	messages: Vec<std::borrow::Cow<'a, str>>,
-	needs: Vec<&'a str>,
+	needs: Vec<&'a Step>,
 	rooms: Vec<&'a str>,
 }
 impl<'a> Row<'a> {
@@ -171,13 +171,12 @@ impl<'a> Row<'a> {
 impl Report {
 	fn rows(&self, review: bool) -> (Value, Value) {
 		let mut rows = BTreeMap::new();
-		let mut offers = serde_json::Map::new();
+		let mut offers = BTreeMap::new();
 		let mut blocked = vec![];
 		for (key, deps) in &self.dependencies {
 			let mut row = Row::default();
-			let bot = key.strip_prefix("bot/");
-			if let Some(name) = bot {
-				row.add(self.conditions.get(&format!("session/{name}")), None);
+			if let Step::Agent(name) = key {
+				row.add(self.conditions.get(&Step::Session(name.clone())), None);
 			}
 			for dep in deps {
 				if !self
@@ -185,32 +184,31 @@ impl Report {
 					.get(dep)
 					.is_some_and(|c| matches!(c.status, State::Current | State::Skipped))
 				{
-					row.needs.push(dep.as_str());
+					row.needs.push(dep);
 				}
-				if let (Some(name), Some(room)) = (bot, dep.strip_prefix("room/")) {
+				if let (Step::Agent(name), Step::Room(room)) = (key, dep) {
 					row.rooms.push(room);
-					row.add(self.conditions.get(&format!("seat/{name}/{room}")), Some(room));
+					row.add(self.conditions.get(&Step::Seat(name.clone(), room.clone())), Some(room));
 				}
 			}
 			row.add(self.conditions.get(key), None);
 			if !row.needs.is_empty() || !matches!(row.status, State::Current | State::Pending) {
 				blocked.push(key);
 			} else if review && row.status == State::Pending {
-				offers.insert(key.clone(), Value::Bool(true));
+				offers.insert(key, true);
 			}
 			rows.insert(key, row);
 		}
+		let mut published = json!(offers);
 		for section in ["rooms", "bots"] {
-			if !blocked.iter().any(|key| intent::contains(section, key))
-				&& offers.keys().any(|key| intent::contains(section, key))
-			{
-				offers.insert(section.into(), Value::Bool(true));
+			if !blocked.iter().any(|key| key.selected(section)) && offers.keys().any(|key| key.selected(section)) {
+				published[section] = Value::Bool(true);
 			}
 		}
 		for (key, condition) in &self.conditions {
-			if key == "deployment" || key.starts_with("stop/") {
+			if matches!(key, Step::Deployment | Step::Stop(_)) {
 				let mut row = Row::default();
-				if key.starts_with("stop/") && condition.status == State::Skipped {
+				if matches!(key, Step::Stop(_)) && condition.status == State::Skipped {
 					row.messages
 						.push("Verify the running members before stopping this bot.".into());
 				}
@@ -218,7 +216,7 @@ impl Report {
 				rows.insert(key, row);
 			}
 		}
-		(json!(rows), Value::Object(offers))
+		(json!(rows), published)
 	}
 }
 pub(super) fn print(report: &Value) {
@@ -242,24 +240,30 @@ pub(super) fn print(report: &Value) {
 
 #[cfg(test)]
 mod tests {
-	use super::super::actions::{Management, Plan};
+	use super::super::{
+		Scope,
+		actions::{Management, Plan},
+	};
 	use super::*;
 	#[test]
 	fn the_page_reads_the_controller_projection() -> Result<()> {
 		let expected: Value = serde_json::from_str(include_str!("../../../../test/operator/deployment.json"))?;
 		let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
 		let mut report = Report::default();
-		report.target(&cfg, cfg.schedule(None)?.dependencies)?;
-		for key in ["owner", "session/desk", "bot/desk"] {
+		report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+		for key in [&Step::Owner, &Step::Session("desk".into()), &Step::Agent("desk".into())] {
 			report.observe(key, &Observation::new(None, vec![]));
 		}
 		report.fail(
 			true,
-			"room/desk",
+			&Step::Room("desk".into()),
 			&Fault::from("Room creation unconfirmed"),
 			"Check the room.",
 		);
-		report.observe("seat/desk/desk", &Observation::new(None, vec![Change::Seat]));
+		report.observe(
+			&Step::Seat("desk".into(), "desk".into()),
+			&Observation::new(None, vec![Change::Seat]),
+		);
 		let view = report.view("review", Publication::Review);
 		for (key, value) in expected.as_object().unwrap() {
 			assert_eq!(view[key], *value, "{key}");
@@ -278,7 +282,7 @@ mod tests {
 			}
 		}))
 		.unwrap();
-		let schedule = cfg.schedule(None).unwrap();
+		let schedule = cfg.schedule(Scope::All).unwrap();
 		let mut plan: Plan = schedule
 			.layers
 			.iter()
@@ -295,14 +299,14 @@ mod tests {
 		};
 		let change = |c| Observation::new(None, vec![c]);
 		plan.insert(
-			"room/work".into(),
+			Step::Room("work".into()),
 			change(Change::Manage {
 				policy: "private".into(),
 				source: Management::Create,
 			}),
 		);
-		plan.insert("seat/desk/work".into(), change(Change::Seat));
-		plan.insert("bot/other".into(), change(Change::Start));
+		plan.insert(Step::Seat("desk".into(), "work".into()), change(Change::Seat));
+		plan.insert(Step::Agent("other".into()), change(Change::Start));
 		assert_eq!(
 			project(&plan).1,
 			json!({"rooms":true,"room/work":true,"bot/other":true})
@@ -310,16 +314,16 @@ mod tests {
 		let (rows, _) = project(&plan);
 		assert_eq!(rows["bot/desk"]["needs"], json!(["room/work"]));
 		assert_eq!(rows["bot/desk"]["messages"], json!(["#work: Grant membership"]));
-		plan.remove("room/work");
+		plan.remove(&Step::Room("work".into()));
 		assert_eq!(project(&plan).1, json!({"bot/other":true}));
-		plan.insert("room/work".into(), Observation::new(None, vec![]));
+		plan.insert(Step::Room("work".into()), Observation::new(None, vec![]));
 		assert_eq!(project(&plan).1, json!({"bots":true,"bot/desk":true,"bot/other":true}));
-		for key in ["session/desk", "seat/desk/work"] {
-			let check = plan.remove(key).unwrap();
+		for key in [Step::Session("desk".into()), Step::Seat("desk".into(), "work".into())] {
+			let check = plan.remove(&key).unwrap();
 			let (rows, offers) = project(&plan);
 			assert_eq!(rows["bot/desk"]["status"], "unchecked");
 			assert_eq!(offers, json!({"bot/other":true}));
-			plan.insert(key.into(), check);
+			plan.insert(key, check);
 		}
 	}
 }

@@ -1,22 +1,32 @@
 //! One request holds the deployment lease from target selection through
 //! verification. Only a successful survey can produce an approved plan.
 use super::{
-	Baseline, Change, Observation, Result, actions, admission, controller, host, inputs, live, lock, operation, report,
-	reset, resources,
+	Baseline, Change, Observation, Result, Scope, Step, actions, admission, controller, host, inputs, live, lock,
+	operation, report, reset, resources,
 };
 use controller::Controller;
 use glowcap::{PendingWork, Runtime, RuntimeConfig, iroh};
 use live::Deployment;
 use report::{Publication, Report};
+use reset::Progress;
 use serde_json::{Value, json};
 use std::path::Path;
 
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
-	Host { apply: bool, node: Option<&'a str> },
+	Host {
+		apply: bool,
+		node: Option<&'a str>,
+	},
 	Observe,
-	Operator { before: &'a Offer, node: &'a str },
-	Admission { grant: &'a admission::Grant, seat: &'a str },
+	Operator {
+		before: &'a Offer,
+		node: &'a str,
+	},
+	Admission {
+		grant: &'a admission::Grant,
+		seat: &'a Step,
+	},
 }
 #[derive(Default)]
 pub(super) struct Offer {
@@ -27,18 +37,12 @@ pub(super) struct Offer {
 }
 pub(super) struct Approved(actions::Plan);
 impl Approved {
-	pub fn covers(&self, key: &str, live: &Observation) -> bool {
+	pub fn covers(&self, key: &Step, live: &Observation) -> bool {
 		self.0.get(key).is_some_and(|before| before.covers(live))
 	}
 }
-enum Reset {
-	None,
-	Rebuilding,
-	Verified,
-}
 pub(super) struct Run<'a> {
 	caller: Caller<'a>,
-	reset: Reset,
 	controller: &'a Controller,
 	offer: Offer,
 	pub report: Report,
@@ -47,7 +51,6 @@ impl<'a> Run<'a> {
 	pub fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
 		Ok(Self {
 			caller,
-			reset: Reset::None,
 			controller,
 			offer: Offer {
 				revision: operation()?,
@@ -75,9 +78,9 @@ impl<'a> Run<'a> {
 		self.offer.version = inputs.version;
 		Ok(inputs)
 	}
-	pub fn observe(&mut self, key: &str, obs: Observation) {
+	pub fn observe(&mut self, key: &Step, obs: Observation) {
 		self.report.observe(key, &obs);
-		self.offer.actions.insert(key.into(), obs);
+		self.offer.actions.insert(key.clone(), obs);
 	}
 	pub fn admission(&self) -> bool {
 		matches!(self.caller, Caller::Admission { .. })
@@ -97,7 +100,7 @@ impl<'a> Run<'a> {
 		};
 		if !authorized {
 			self.report.block(
-				"deployment",
+				&Step::Deployment,
 				"The plan changed or a prerequisite needs separate approval.".into(),
 			);
 			return None;
@@ -107,7 +110,7 @@ impl<'a> Run<'a> {
 		}
 		Some(Approved(std::mem::take(&mut self.offer.actions)))
 	}
-	pub fn before(&mut self, key: &str) -> Result<()> {
+	pub fn before(&mut self, key: &Step) -> Result<()> {
 		if let Caller::Operator { before, node } = self.caller {
 			self.report.working(key)?;
 			let mut view = self.report.view(
@@ -132,31 +135,23 @@ impl<'a> Run<'a> {
 		if matches!(self.caller, Caller::Host { .. }) {
 			report["admissionDirectories"] = admission::paths(root, &self.offer.grants)?
 		}
-		match self.reset {
-			Reset::None => {}
-			Reset::Rebuilding => {
-				report["reset"] = json!(true);
-				report["rebuilding"] = json!(true);
-				report["summary"] = json!(reset::REBUILD);
-			}
-			Reset::Verified => {
-				report["reset"] = json!(true);
-				report["rebuilding"] = json!(false);
-				report["summary"] = json!("Rooms data was reset and the configuration verified.");
-			}
+		if matches!(self.caller, Caller::Reset(Some(_))) && self.report.converged() {
+			report["reset"] = json!(true);
+			report["rebuilding"] = json!(false);
+			report["summary"] = json!("Rooms data was reset and the configuration verified.");
+		} else if !matches!(self.caller, Caller::Operator { .. } | Caller::Admission { .. }) {
+			Progress::read(root)?.describe(&mut report);
 		}
 		Ok((report, self.offer))
 	}
 	async fn execute(&mut self, root: &Path, maintenance: Option<&Path>) -> Result<Option<Value>> {
 		let _locks = lock(root, maintenance)?;
-		if !matches!(self.caller, Caller::Reset(_)) && reset::pending(root).try_exists()? {
-			return Err(reset::INTERRUPTED.into());
-		}
-		if reset::rebuilding(root).try_exists()? {
-			self.reset = Reset::Rebuilding;
-			if matches!(self.caller, Caller::Reset(_)) {
-				return Err(reset::REBUILD.into());
-			}
+		let progress = Progress::read(root)?;
+		match (progress, &self.caller) {
+			(Progress::Rebuilding, Caller::Reset(_)) => return Err(reset::REBUILD.into()),
+			(Progress::Interrupted, Caller::Reset(_)) => {}
+			(Progress::Interrupted, _) => return Err(reset::INTERRUPTED.into()),
+			_ => {}
 		}
 		// All writers use the same Compose lease, including a registration
 		// made through a room grant. A watch or plain preview takes no lease.
@@ -165,23 +160,18 @@ impl<'a> Run<'a> {
 			_ => Some(host::Writer::acquire(root)?),
 		};
 		let mut cfg = Baseline::saved(root)?.ok_or("missing baseline.json")?;
-		let node = match self.caller {
-			Caller::Admission { grant, seat } => {
-				grant.register(root, &mut cfg, seat)?;
-				Some(seat)
-			}
-			Caller::Operator { node, .. } => Some(node),
-			Caller::Host { node, .. } => node,
-			Caller::Observe | Caller::Reset(_) => None,
+		let scope = match self.caller {
+			Caller::Admission { grant, seat } => grant.register(root, &mut cfg, seat)?,
+			Caller::Operator { node, .. } => Scope::Row(node),
+			Caller::Host { node, .. } => Scope::host(node),
+			Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let resources::Schedule { layers, dependencies } = cfg.schedule(node)?;
+		let resources::Schedule { layers, dependencies } = cfg.schedule(scope)?;
 		let mut inputs = self.target(root, &cfg, dependencies)?;
 		if let (Caller::Reset(confirm), Some(lease)) = (&self.caller, writer.as_ref()) {
 			let inventory = reset::Inventory::read(lease, &cfg, &mut inputs).await?;
 			if let Some(digest) = confirm {
 				let image = inventory.teardown(digest).await?;
-				// The old data is gone even if starting the replacement fails.
-				self.reset = Reset::Rebuilding;
 				lease.cli(&["up"], &["--image", &image]).await?;
 			} else {
 				return Ok(Some(inventory.preview(&cfg)?));
@@ -205,23 +195,16 @@ impl<'a> Run<'a> {
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;
-		if matches!(self.reset, Reset::Rebuilding)
-			&& matches!(
-				self.caller,
-				Caller::Reset(Some(_))
-					| Caller::Host {
-						apply: true,
-						node: None
-					}
-			)
-			&& self.report.converged()
-		{
+		let completes_reset = match self.caller {
+			Caller::Reset(Some(_)) => true,
+			Caller::Host {
+				apply: true,
+				node: None,
+			} => progress == Progress::Rebuilding,
+			_ => false,
+		};
+		if completes_reset && self.report.converged() {
 			reset::finish_rebuild(root)?;
-			self.reset = if matches!(self.caller, Caller::Reset(_)) {
-				Reset::Verified
-			} else {
-				Reset::None
-			};
 		}
 		Ok(None)
 	}
@@ -238,7 +221,7 @@ pub(super) async fn once(
 		Ok(None) => {}
 		Err(e) => run.report.fail(
 			false,
-			"deployment",
+			&Step::Deployment,
 			&e,
 			"Check the configuration and deployment directory.",
 		),
@@ -256,25 +239,33 @@ mod tests {
 		let controller = Controller::fixture(Default::default(), UnixDatagram::unbound()?);
 		let mut survey = Run::new(&controller, Caller::Observe)?;
 		let start = || Observation::new(None, vec![Change::Start]);
-		survey.observe("bot/desk", start());
+		survey.observe(&Step::Agent("desk".into()), start());
 		assert!(survey.approve().is_none());
 		let caller = || Caller::Operator {
 			before: &survey.offer,
 			node: "bot/desk",
 		};
 		let mut repair = Run::new(&controller, caller())?;
-		repair.observe("bot/desk", start());
-		repair.observe("owner", Observation::new(None, vec![Change::Register("pat".into())]));
+		repair.observe(&Step::Agent("desk".into()), start());
+		repair.observe(
+			&Step::Owner,
+			Observation::new(None, vec![Change::Register("pat".into())]),
+		);
 		assert!(repair.approve().is_none());
 
 		let mut repair = Run::new(&controller, caller())?;
-		repair.observe("bot/desk", start());
+		repair.observe(&Step::Agent("desk".into()), start());
 		let approved = repair.approve().unwrap();
-		repair.report.observe("bot/desk", &Observation::new(None, vec![]));
+		repair
+			.report
+			.observe(&Step::Agent("desk".into()), &Observation::new(None, vec![]));
 		assert!(repair.report.converged());
-		assert!(approved.covers("bot/desk", &start()));
-		assert!(!approved.covers("owner", &start()));
-		assert!(!approved.covers("bot/desk", &Observation::new(None, vec![Change::Control(None)])));
+		assert!(approved.covers(&Step::Agent("desk".into()), &start()));
+		assert!(!approved.covers(&Step::Owner, &start()));
+		assert!(!approved.covers(
+			&Step::Agent("desk".into()),
+			&Observation::new(None, vec![Change::Control(None)])
+		));
 		Ok(())
 	}
 
@@ -287,9 +278,9 @@ mod tests {
 		let grant = admission::declarations(&cfg, &cfg.generation()?).pop().unwrap();
 		let seat = grant.seat("desk")?;
 		for (key, change, allowed) in [
-			(seat.as_str(), Change::Seat, true),
-			("seat/desk/other", Change::Seat, false),
-			("bot/desk", Change::Start, false),
+			(Step::Seat("desk".into(), "work".into()), Change::Seat, true),
+			(Step::Seat("desk".into(), "other".into()), Change::Seat, false),
+			(Step::Agent("desk".into()), Change::Start, false),
 		] {
 			let mut run = Run::new(
 				&controller,
@@ -298,7 +289,7 @@ mod tests {
 					seat: &seat,
 				},
 			)?;
-			run.observe(key, Observation::new(None, vec![change]));
+			run.observe(&key, Observation::new(None, vec![change]));
 			assert_eq!(run.approve().is_some(), allowed);
 		}
 		Ok(())

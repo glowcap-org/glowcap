@@ -557,10 +557,10 @@
 .deployment summary span {
 	margin-inline-start: var(--gap-row);
 }
-.deployment [data-state="Blocked"] {
+.deployment [data-state="blocked"] {
 	color: var(--danger);
 }
-.deployment [data-state="Modified"] {
+.deployment [data-state="modified"] {
 	color: var(--accent);
 }
 .deployment pre {

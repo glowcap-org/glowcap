@@ -1,13 +1,13 @@
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 // The directory is remote. Only a complete report describes a saved target.
 const states = {
-	failed: copy.states.blocked,
-	unknown: copy.states.blocked,
-	working: copy.states.reconciling,
-	unchecked: copy.states.unchecked,
-	pending: copy.states.modified,
-	current: copy.states.reconciled,
-};
+	failed: "blocked",
+	unknown: "blocked",
+	working: "reconciling",
+	unchecked: "unchecked",
+	pending: "modified",
+	current: "reconciled",
+} as const;
 type Condition = { status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
 type Conditions = Record<string, Condition>;
 type Room = { admit?: string[]; name: string; policy: string; members: string[] | "all" };
@@ -173,8 +173,8 @@ export function branches(cfg: Target, conditions: Conditions) {
 				needs: check?.needs.map((key) => key === "owner" ? cfg.owner : resource(key)) ?? [],
 			};
 		});
-		const state = Object.values(states).find((label) => rows.some((row) => row.state === label));
-		const changes = rows.filter((row) => row.state === copy.states.modified);
+		const state = Object.values(states).find((key) => rows.some((row) => row.state === key)) ?? "unchecked";
+		const changes = rows.filter((row) => row.state === "modified");
 		return { ...group, rows, state, changes };
 	});
 }
@@ -186,7 +186,25 @@ export function resource(key: string) {
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }
-export type Pending = Approval & { withdrawing?: boolean };
+type Pending = Approval & { withdrawing?: boolean };
+export type Interaction = string | { review: Approval } | Pending;
+export const reportLifetime = 90_000;
+export function fresh(report: Report, now: number) {
+	return Math.abs(now - report.updated) < reportLifetime;
+}
+
+/** A review belongs to a single uninterrupted offer. A submitted request
+ * survives a disconnect until the controller reports its outcome. */
+export function advance(current: Interaction, report: Report | null | undefined, stale: boolean): Interaction {
+	if (typeof current === "string") return current;
+	if ("review" in current) {
+		const { request, node } = current.review;
+		return !stale && report?.revision === request && report.offers[node] ? current : copy.expired;
+	}
+	if (report === undefined) return current;
+	return report === null ? copy.unconfirmed : receipt(current, report) ?? current;
+}
+
 export function receipt(pending: Pending, report: Report) {
 	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
 	const ack = report.receipts?.find(matches);

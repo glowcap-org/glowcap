@@ -22,6 +22,7 @@ mod run;
 mod transport;
 use actions::{Change, Observation};
 use intent::{Baseline, Room};
+use resources::{Scope, Step};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -47,6 +48,15 @@ pub(crate) enum HostAction {
 	Plan { apply: bool, node: Option<String> },
 	Reset { confirm: Option<String> },
 	Register(Box<registration::Registration>),
+}
+impl HostAction {
+	fn mutates(&self) -> bool {
+		match self {
+			Self::Register(_) => true,
+			Self::Plan { apply, .. } => *apply,
+			Self::Reset { confirm } => confirm.is_some(),
+		}
+	}
 }
 pub(crate) enum CommandLine<'a> {
 	Watch { maintenance: Option<&'a Path> },

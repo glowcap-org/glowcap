@@ -22,19 +22,19 @@ impl Grant {
 		let digest = Sha256::digest(serde_json::to_vec(&(&epoch, &self.room, &self.allowed))?);
 		Ok(format!("grant-{}", rooms_application::fields::lower_hex(&digest[..12])))
 	}
-	fn key(&self, bot: &str) -> String {
-		format!("seat/{bot}/{}", self.room)
-	}
-	pub fn seat(&self, bot: &str) -> Result<String> {
+	pub fn seat(&self, bot: &str) -> Result<Step> {
 		if !self.allowed.iter().any(|b| b == bot) {
 			return Err("not a candidate".into());
 		}
-		Ok(self.key(bot))
+		Ok(Step::Seat(bot.into(), self.room.as_str().into()))
 	}
-	pub fn register(&self, root: &Path, cfg: &mut Baseline, node: &str) -> Result<()> {
+	pub fn register<'a>(&self, root: &Path, cfg: &mut Baseline, seat: &'a Step) -> Result<Scope<'a>> {
+		let Step::Seat(candidate, room_name) = seat else {
+			return Err("not a seat".into());
+		};
 		// The socket can outlive a plan. Check the current declaration again
 		// inside the deployment lock, including the principal and exact room.
-		if cfg.generation()? != self.generation {
+		if room_name.as_ref() != self.room || cfg.generation()? != self.generation {
 			return Err("admission grant changed".into());
 		}
 		let room = cfg
@@ -45,7 +45,7 @@ impl Grant {
 		let bot = room
 			.admit
 			.iter()
-			.find(|name| self.key(name) == node && self.allowed.contains(name))
+			.find(|name| name.as_str() == candidate.as_ref() && self.allowed.contains(name))
 			.ok_or("admission revoked")?;
 		if !room.members.includes(bot)
 			&& let intent::Members::Named(names) = &mut room.members
@@ -55,7 +55,7 @@ impl Grant {
 			cfg.validate()?;
 			cfg.save(root)?;
 		}
-		Ok(())
+		Ok(Scope::Seat(candidate, room_name))
 	}
 }
 
@@ -150,19 +150,23 @@ mod tests {
 			generation: cfg.generation()?,
 		};
 		assert!(grant.seat("another").is_err());
-		assert!(grant.register(&root, &mut cfg, "seat/desk/other").is_err());
-		assert!(grant.register(&root, &mut cfg, "bot/desk").is_err());
-		let key = grant.key("desk");
-		grant.register(&root, &mut cfg, &key)?;
+		assert!(
+			grant
+				.register(&root, &mut cfg, &Step::Seat("desk".into(), "other".into()))
+				.is_err()
+		);
+		assert!(grant.register(&root, &mut cfg, &Step::Agent("desk".into())).is_err());
+		let key = grant.seat("desk")?;
+		let selected = grant.register(&root, &mut cfg, &key)?;
 		let saved = Baseline::saved(&root)?.unwrap();
 		assert!(!saved.rooms[1].members.includes("desk"));
-		let schedule = saved.schedule(Some(&key))?;
+		let schedule = saved.schedule(selected)?;
 		assert_eq!(
 			schedule
 				.layers
 				.iter()
 				.flatten()
-				.map(|e| e.key.as_str())
+				.map(|e| e.key.to_string())
 				.collect::<Vec<_>>(),
 			["owner", "room/work", "session/desk", "seat/desk/work"]
 		);
