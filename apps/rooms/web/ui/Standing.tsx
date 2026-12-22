@@ -48,6 +48,7 @@ export function StandingMenu(
 		pending = false,
 		up,
 		id,
+		card = null,
 		face,
 		faceClass,
 		label,
@@ -67,6 +68,8 @@ export function StandingMenu(
 		/** Contextual acts that belong to the trigger rather than to standing. The
 		 * rail footer uses these for its directory-scoped identity grants. */
 		actions?: readonly { label: string; disabled?: boolean; onPick(): void }[];
+		/** The card this stands on, whose closing asks about a typed reason. */
+		card?: string | null;
 		/** Draw the standing as a fact without offering mutation. */
 		disabled?: boolean;
 		/** A change to this standing is still in flight where it is kept, so
@@ -93,7 +96,7 @@ export function StandingMenu(
 		await onSay(next);
 	}, (why) => standingRefused(about, why));
 	// A closed menu keeps what was typed in it, and moving the page drops that.
-	useChangeGroup(null, {
+	useChangeGroup(card, {
 		dirty: reason.trim() !== "",
 		discard: () => {
 			setOpen(false);

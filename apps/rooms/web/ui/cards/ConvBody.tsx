@@ -180,6 +180,7 @@ function RoomCardBody(
 							<span>{memberStanding}</span>
 							<StandingMenu
 								id="convcardStanding"
+								card="conversation-standing"
 								own={conv.standing}
 								effective={standing}
 								follows={follows}

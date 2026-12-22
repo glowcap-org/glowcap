@@ -218,7 +218,7 @@ as well, so it asks with `"everything"`. A command typed in the message field, s
 does a tab whose session is open in another one, which follows the room picked there.
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
-back, and a link to a different room replaces it.
+back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.
 
 A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
 as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.

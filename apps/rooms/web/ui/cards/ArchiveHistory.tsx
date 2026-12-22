@@ -344,7 +344,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 		(why) => historyShareRefused(peer.trim(), why),
 		open,
 	);
-	useChangeGroup(null, {
+	useChangeGroup("conversation-archive-share", {
 		// A name the history already went to is nothing unsaved.
 		dirty: peer !== "" && peer.trim() !== shared,
 		discard: () => {

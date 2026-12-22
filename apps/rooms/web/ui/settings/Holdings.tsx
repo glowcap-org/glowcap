@@ -14,6 +14,8 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { RoomConv } from "../conversation.ts";
+import { opsAddressOf } from "../ops/address.ts";
+import { pagePath } from "../page_base.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { ArchiveHolding } from "./History.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
@@ -104,6 +106,11 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 	const [opening, setOpening] = useState<string | null>(null);
 	const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
 	const openRoomControls = (room: RoomConv) => {
+		// An Operations page stays under the card, and so does the room it is about.
+		const stays = room.key === activeRef.current || opsAddressOf(pagePath()).on;
+		commitments.request(() => reachRoomControls(room), stays ? {} : { leaving: "everything" });
+	};
+	const reachRoomControls = (room: RoomConv) => {
 		if (openingRef.current !== null) return;
 		openingRef.current = room.key;
 		setOpening(room.key);

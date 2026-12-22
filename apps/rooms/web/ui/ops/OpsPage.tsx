@@ -164,7 +164,10 @@ function OpsNav(
 					to={opsAddress(pane)}
 					aria-current={pane !== selected ? undefined : below ? "true" : "page"}
 					onClick={(press) => {
-						if ((pane === selected && !below) || !landsHere(press) || !commitments.holds({ leaving: "page" })) return;
+						if (
+							(pane === selected && !below) || !landsHere(press) ||
+							!commitments.holds({ leaving: "page" })
+						) return;
 						press.preventDefault();
 						commitments.request(() => navigate(opsAddress(pane)), { leaving: "page" });
 					}}

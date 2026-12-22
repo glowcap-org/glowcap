@@ -43,6 +43,7 @@ import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
 import { memberProfileText } from "../../lib/text/conversation.ts";
+import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const FIRST = "arrivals";
@@ -50,10 +51,20 @@ const SECOND = "departures";
 const PRIVATE = "backroom";
 /** The fields a move of the page drops, each with the presses that reach it. */
 const REASON = ".standing-why input";
-const DROPPED = [
-	{ what: "a moderator link", field: "#convcardStewardTake", reach: ["#roomAbout", "#convcardCapabilitiesTab"] },
-	{ what: "an archive peer", field: "#convcardArchivePeer", reach: ["#roomAbout", "#convcardArchiveOpen"] },
-	{ what: "an away reason on the card", field: REASON, reach: ["#roomAbout", "#convcardStanding"] },
+const DROPPED: { what: string; field: string; reach: string[]; card?: true }[] = [
+	{
+		what: "a moderator link",
+		field: "#convcardStewardTake",
+		reach: ["#roomAbout", "#convcardCapabilitiesTab"],
+		card: true,
+	},
+	{
+		what: "an archive peer",
+		field: "#convcardArchivePeer",
+		reach: ["#roomAbout", "#convcardArchiveOpen"],
+		card: true,
+	},
+	{ what: "an away reason on the card", field: REASON, reach: ["#roomAbout", "#convcardStanding"], card: true },
 	{ what: "an away reason in the header", field: REASON, reach: ["#roomStanding"] },
 ];
 const NICK_CHOICE = "nick-choice";
@@ -185,7 +196,7 @@ try {
 			await tab.waitForFunction((had) => document.querySelectorAll("dialog[open]").length < had, cards);
 		}
 	};
-	for (const { what, field, reach } of DROPPED) {
+	for (const { what, field, reach, card } of DROPPED) {
 		for (const press of reach) await tab.click(press);
 		await tab.fill(field, words);
 		await tab.evaluate(() => history.back());
@@ -194,6 +205,13 @@ try {
 		await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
 		await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
 		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${what}`);
+		// Closing the card they stand on drops them too.
+		if (card) {
+			await tab.locator("#convcardClose").dispatchEvent("click");
+			await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+				.catch(() => fail(`closing the card did not ask before dropping ${what}`));
+			await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+		}
 		await tab.evaluate(() => history.back());
 		await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
 			.catch(() => fail("a second back did not ask again"));
@@ -235,9 +253,23 @@ try {
 	await tab.fill(REASON, words);
 	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
 	await tab.click("#settingsUnsavedKeep").catch(() => fail("a room in the sidebar dropped an away reason unasked"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
 	await inRoom(SECOND);
+	// The row of the room on the page goes nowhere, so it asks nothing.
+	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();
+	if (await tab.locator("#settingsUnsavedKeep").count() > 0) fail("the open room's own row asked");
+	// Answered, the front page link is a step of its own that Back returns over.
+	await tab.click(".wordmark-link");
+	await tab.click("#settingsUnsavedDiscard").catch(() => fail("the front page link dropped an away reason unasked"));
+	await tab.waitForFunction(() => location.pathname === "/")
+		.catch(async () => fail(`the front page link stood at ${await addressOf(tab)}`));
+	await tab.evaluate(() => history.back());
+	await inRoom(SECOND).catch(async () => fail(`Back from the front page stood at ${await addressOf(tab)}`));
 	await tab.click(header.reach[0]);
-	if (await tab.inputValue(REASON) !== words) fail("staying lost the away reason");
+	await tab.fill(REASON, words);
+	await tab.keyboard.press("Escape");
+	await tab.click(header.reach[0]);
+	if (await tab.inputValue(REASON) !== words) fail("closing the menu lost the away reason");
 	await tab.fill(REASON, "");
 	await tab.keyboard.press("Escape");
 	for (const press of archive.reach) await tab.click(press);
@@ -285,6 +317,29 @@ try {
 		{ timeout: 15_000 },
 	).catch(async () => fail(`a private room's address is ${await addressOf(tab)}`));
 	const privateAddress = await addressOf(tab);
+	// Settings opens a saved room's controls over that room, so it asks before
+	// it leaves this one.
+	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
+	await inRoom(FIRST);
+	await tab.click(header.reach[0]);
+	await tab.fill(REASON, words);
+	await tab.keyboard.press("Escape");
+	const openPrivate = async () => {
+		await tab.locator("#holdingsPanel li", { hasText: PRIVATE })
+			.getByRole("button", { name: holdingsOpenRoomControls }).click();
+	};
+	await tab.click("#settingsBtn");
+	await tab.click("#holdingsTab");
+	await openPrivate();
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("opening a room from Settings dropped an away reason unasked"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	await inRoom(FIRST).catch(async () => fail(`staying in Settings moved the page to ${await addressOf(tab)}`));
+	await openPrivate();
+	await tab.click("#settingsUnsavedDiscard");
+	await inRoom(PRIVATE);
+	await tab.waitForSelector("#convcardClose");
+	await closeCards();
 	// Its key is the whole authority to it, so nothing resembling one may be
 	// in the address a reader could paste anywhere.
 	const key = await tab.evaluate(() => {

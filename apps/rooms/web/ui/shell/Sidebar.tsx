@@ -18,7 +18,7 @@
 // as a third heading with nothing under it. What it never does is move a row: it
 // hides and shows, and the order underneath is the reader's.
 
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
@@ -67,6 +67,7 @@ import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
+import { standsIn } from "../ops/address.ts";
 import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
@@ -137,8 +138,12 @@ function SidebarPane(
 	const projection = useRoomsProjection();
 	const commitments = useCommitments();
 	const leavePage = useLeavePage();
-	/** Open a conversation from this rail, asking first what the page would drop. */
-	const show = (open: () => Promise<boolean | void>) => leavePage(() => void browser.showActiveConversation(open()));
+	const navigate = useNavigate();
+	/** Move to a conversation, asking first what the page would drop. The one
+	 * already on the page drops nothing. */
+	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
+	const show = (key: string, open: () => Promise<boolean | void>) =>
+		void goTo(key, () => void browser.showActiveConversation(open()));
 	const about = (dir: DirId) => leavePage(() => browser.showDirectory(dir));
 	/** Open the join card on what was pressed. The address, not the identity: an
 	 * act's address is something to dial, and an identity is what is left after
@@ -200,7 +205,7 @@ function SidebarPane(
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
 		if (!leavingDrops(projection.get(), key)) return await go();
-		leavePage(async () => {
+		await goTo(key, async () => {
 			await browser.showActiveConversation(rooms.showConv(key));
 			if (projection.get().activeKey === key) browser.aboutConversation("about", true);
 		});
@@ -378,9 +383,13 @@ function SidebarPane(
 						aria-label={frontPage}
 						onClick={(press) => {
 							if (!landsHere(press)) return;
-							// Asked about, the link waits for the answer too.
-							if (commitments.holds({ leaving: "page" })) press.preventDefault();
-							leavePage(browser.showJoinCard);
+							// Asked about, the link is followed once it is answered.
+							const asks = commitments.holds({ leaving: "page" });
+							if (asks) press.preventDefault();
+							leavePage(() => {
+								browser.showJoinCard();
+								if (asks) return navigate("/");
+							});
 						}}
 					>
 						<Wordmark />
@@ -435,7 +444,7 @@ function SidebarPane(
 									reach(conv.dir, conv.id);
 									return;
 								}
-								show(() => rooms.pickRoom(conv.dir, conv.id, conv.key));
+								show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
 							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
 							onAbout={about}
@@ -463,7 +472,7 @@ function SidebarPane(
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
 						onSelect={(key) => {
-							show(() => rooms.showConv(key));
+							show(key, () => rooms.showConv(key));
 						}}
 						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
 						onAbout={about}
