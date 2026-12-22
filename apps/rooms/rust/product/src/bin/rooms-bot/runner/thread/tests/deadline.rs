@@ -16,22 +16,31 @@ async fn a_turn_past_its_deadline_ends_the_process() {
 	assert!(!dirs.recorded());
 }
 
-/// A thread whose holder had read the agent's `answer` when the deadline's
-/// cancel reached it: the answer comes first, then the word that a working
+/// A thread whose holder had read the agent's last step and its `answer`
+/// when the deadline's cancel reached it. One that `settles` then says how
+/// many lines said to it the agent took. One that does not says a working
 /// agent is not cancelled.
-fn crossing(answer: &'static str) -> Live {
+fn crossing(answer: &'static str, settles: bool) -> Live {
 	let (commands, mut commanded) = mpsc::unbounded_channel();
 	let (told, events) = Publisher::channel();
 	let (_, reported) = watch::channel(Reported::default());
 	let (ending, ended) = watch::channel(());
 	let task = tokio::spawn(async move {
 		let _ending = ending;
+		let mut said = 0;
 		while let Some(command) = commanded.recv().await {
 			match command {
+				Command::Say(_) => said += 1,
 				Command::Cancel { only_waiting: true } => {
-					told.tell(Event::Signals(vec![Signal::Final(answer.into())], None))
+					let step = Signal::Step(Step::of(Act::Prose("late".into())));
+					told.tell(Event::Signals(vec![step, Signal::Final(answer.into())], None))
 						.await;
-					told.tell(Event::Uncancellable).await;
+					told.tell(if settles {
+						Event::Settled { ready: true, said }
+					} else {
+						Event::Uncancellable
+					})
+					.await;
 				}
 				Command::End => break,
 				_ => {}
@@ -47,12 +56,30 @@ fn crossing(answer: &'static str) -> Live {
 	}
 }
 
+/// The turn of a `crossing` thread that a follow-up was said to, with how
+/// many steps it showed.
+async fn followed_up(settles: bool) -> (Ran, Option<Live>, usize) {
+	let (say, said) = mpsc::channel(1);
+	say.try_send("and one more thing".into()).unwrap();
+	let (_keep, mut shutdown) = watch::channel(false);
+	let mut steps = 0;
+	let mut sink = |_| steps += 1;
+	let hearing = Hearing {
+		told: Told::new(said, None),
+		deadline: Duration::from_millis(50),
+		shutdown: &mut shutdown,
+		sink: &mut sink,
+	};
+	let (ran, live) = turn::turn(crossing("crossed", settles), Fold::new(), None, hearing).await;
+	(ran, live, steps)
+}
+
 /// An agent can finish as the deadline passes, so its answer and the cancel
 /// cross. The answer the holder read before it took the cancel is the turn's.
 #[tokio::test]
 async fn an_answer_that_crosses_the_deadlines_cancel_is_returned() {
 	let (ran, live) = hear(None, Duration::from_millis(50), async |hearing| {
-		turn::turn(crossing("crossed"), Fold::new(), None, hearing).await
+		turn::turn(crossing("crossed", false), Fold::new(), None, hearing).await
 	})
 	.await;
 	assert_eq!(answer(&ran), "crossed");
@@ -60,32 +87,22 @@ async fn an_answer_that_crosses_the_deadlines_cancel_is_returned() {
 }
 
 /// A line said to the turn and never taken leaves it unanswered, so an
-/// answer that crosses the deadline's cancel is not the turn's.
+/// answer that crosses the deadline's cancel is not the turn's. The step
+/// that crossed with it is still shown.
 #[tokio::test]
 async fn an_answer_that_crosses_a_turn_cut_short_is_not_returned() {
-	let (say, said) = mpsc::channel(1);
-	say.try_send("and one more thing".into()).unwrap();
-	let (_keep, mut shutdown) = watch::channel(false);
-	let mut sink = |_| {};
-	let hearing = Hearing {
-		told: Told::new(said, None),
-		deadline: Duration::from_millis(50),
-		shutdown: &mut shutdown,
-		sink: &mut sink,
-	};
-	let (ran, live) = turn::turn(crossing("crossed"), Fold::new(), None, hearing).await;
+	let (ran, live, steps) = followed_up(false).await;
 	assert_eq!(ran.finish, Finish::TimedOut);
+	assert_eq!(steps, 1);
 	assert!(live.is_none());
 }
 
+/// The thread's last word can say the agent took the follow-up, and then
+/// the answer that crossed the cancel answers everything said.
 #[tokio::test]
-async fn a_turn_at_its_deadline_with_an_answer_returns_it() {
-	let dirs = Dirs::new("bot-thread-deadline-answered");
-	let (_, live) = first(&dirs, "one").await;
-	let (ran, _) = hear(None, Duration::from_millis(500), async |hearing| {
-		resume(live.unwrap(), "held".into(), hearing).await
-	})
-	.await
-	.unwrap();
-	assert!(answer(&ran).ends_with(" held"), "{:?}", ran.finish);
+async fn an_answer_that_crosses_with_its_follow_up_taken_is_returned() {
+	let (ran, live, steps) = followed_up(true).await;
+	assert_eq!(answer(&ran), "crossed");
+	assert_eq!(steps, 1);
+	live.unwrap().close().await;
 }
