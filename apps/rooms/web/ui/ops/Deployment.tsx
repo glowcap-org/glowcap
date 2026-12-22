@@ -105,7 +105,8 @@ export function Deployment({ selection }: { selection: string }) {
 		}
 		// A receipt or a withdrawal can arrive before the original call returns.
 		if (reason) setInteraction((current) => current === sent ? reason : current);
-		sayLate(reason, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, resource(approval.node)));
+		const about = resource(approval.node, report.target, report.conditions);
+		sayLate(reason, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
