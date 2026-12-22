@@ -5,6 +5,7 @@ import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { SessionConv } from "../../conversation.ts";
+import type { PageProjection } from "../../store/projection.ts";
 import { ResultAcquisitionError, ResultExpired } from "./operation.ts";
 import { type CompletedLine, degradedCompletion } from "./completed_line.ts";
 
@@ -27,6 +28,31 @@ export function sayAgain(again: SendAgain): string[] {
  * session holds that receipt, the change is picked back up or let go first. */
 export function sendsAgain(item: { state?: string; again?: SendAgain; operation?: string }): boolean {
 	return item.state === "unconfirmed" && item.again != null && item.operation == null;
+}
+
+/** Confirm a line whose send reported a failure that says it was delivered.
+ * Says whether it did. */
+export function delivered(error: unknown, confirm: (completed?: CompletedLine) => void): boolean {
+	if (error instanceof ResultAcquisitionError) confirm(degradedCompletion(error));
+	else if (error instanceof ResultExpired) confirm();
+	else return false;
+	return true;
+}
+
+/** Settle line `id` as sent when the room's own copy already named it, whatever
+ * its send met. `held` is the change whose receipt the session still holds.
+ * Says whether it had. */
+export function landed(projection: PageProjection, key: string, id: number, held: string | undefined): boolean {
+	const line = store.historyOf(projection, key).find((line) => line.id === id);
+	if (line?.kind !== "chat" || (line.lineId == null && line.history == null)) return false;
+	store.updateItem(projection, key, id, {
+		state: undefined,
+		awaitingReceipt: undefined,
+		retryable: held != null,
+		operation: held,
+		unsent: undefined,
+	});
+	return true;
 }
 
 /** Send a line of `row` that can be (`sendsAgain`) again. The line shows as
@@ -59,22 +85,14 @@ export async function sendAgain(
 			},
 		);
 	} catch (error) {
-		if (error instanceof ResultAcquisitionError) {
-			confirm(degradedCompletion(error));
-		} else if (error instanceof ResultExpired) {
-			confirm();
-		} else {
-			// A receipt the session still holds settles the line. The room's copy
-			// may have settled it already, whatever this send met.
-			const held = session.pending.includes(operation);
-			const line = store.historyOf(projection, key).find((line) => line.id === id);
-			const landed = line?.kind === "chat" && (line.lineId != null || line.history != null);
+		// A receipt the session still holds settles the line.
+		const held = session.pending.includes(operation) ? operation : undefined;
+		if (!delivered(error, confirm) && !landed(projection, key, id, held)) {
 			store.updateItem(projection, key, id, {
-				state: landed ? undefined : "unconfirmed",
+				state: "unconfirmed",
 				awaitingReceipt: undefined,
-				operation: held ? operation : undefined,
-				retryable: held,
-				...(landed ? { unsent: undefined } : {}),
+				operation: held,
+				retryable: held != null,
 			});
 		}
 		throw error;

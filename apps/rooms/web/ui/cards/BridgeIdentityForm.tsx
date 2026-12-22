@@ -58,6 +58,7 @@ export function BridgeIdentityForm(
 			<p className="hint" id="convcardBridgeState">{form.said}</p>
 			<BridgeFormView
 				form={form}
+				seat={conv.seat?.key}
 				idPrefix="convcardBridge"
 				connected={connected}
 				standingIssue={fetchWhy !== "" ? fetchWhy : conv.bridgeIssue}

@@ -7,6 +7,7 @@
 // read.
 
 import { useState } from "react";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
@@ -91,7 +92,7 @@ export function Foot(
 					if (releasing.has(grant.id)) return;
 					setReleasing((prior) => new Set(prior).add(grant.id));
 					void rooms.releaseNick(grant.id).then((why) => {
-						if (why !== "") browser.toast("failure", why);
+						if (why !== "") browser.toast("failure", pressRefused(footReleaseName(grant.nick, where), why));
 						else browser.toast("success", footReleasedName(grant.nick, where));
 					}).finally(() =>
 						setReleasing((prior) => {

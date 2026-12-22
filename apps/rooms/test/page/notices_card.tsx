@@ -1,13 +1,14 @@
 // A room's card for the notices proof: its real tabs, with a Close that asks
 // the forms on it first, as the page's own does.
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import type { Conv } from "../../web/ui/conversation.ts";
+import type { Conv, RoomConv } from "../../web/ui/conversation.ts";
 import type { DirId } from "../../web/ui/directory.ts";
+import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
@@ -52,6 +53,63 @@ function LinksTab() {
 			</button>
 			{shown && <CapabilitySetForm />}
 		</div>
+	);
+}
+
+/** A member's own bridge identity on a room's card, while their seat ends and
+ * another begins. */
+export function SeatedCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+	const [forms] = useState(() => new UnsavedForms());
+	const [key] = useState(() => {
+		store.patchDir(projection, directory, { nick: "ada" });
+		return store.ensureRoom(projection, directory, "bridged", { persistId: "bridged", policy: OPEN_ROOM_POLICY })
+			.key;
+	});
+	const reseat = (seat: string) => {
+		store.setRoomMembership(projection, key, "joined", "", seat);
+		const held = { network: "libera", state: "rooms", nick: "ada", badge: "IRC", said: "" } as const;
+		const here = new Map([["ada", { online: true, away: "", seat: held }]]);
+		projection.set({ members: new Map(projection.get().members).set(key, here) });
+	};
+	useEffect(() => reseat("one"), []);
+	const conv = useRoomsState((state) => state.convs.get(key)) as RoomConv | undefined;
+	const dir = useRoomsState((state) => state.dirs.get(directory));
+	const seated = useRef(false);
+	if (conv?.seat == null && !seated.current) return null;
+	seated.current = true;
+	return (
+		<MemoryRouter>
+			<ManagedSessionProvider value={managed}>
+				<CommitmentProvider unsavedForms={forms}>
+					<div id="seated">
+						<button
+							type="button"
+							id="seatEnd"
+							onClick={() => store.setRoomMembership(projection, key, "unavailable", "ended")}
+						>
+							End
+						</button>
+						<button type="button" id="seatNext" onClick={() => reseat("two")}>Next</button>
+						<ConvBody
+							conv={conv!}
+							archiveShares={[]}
+							dir={dir ?? null}
+							directory="directory"
+							named="#bridged"
+							standing=""
+							follows="you"
+							asking={false}
+							setAsking={() => {}}
+							askingLeave={false}
+							initialPane="bridge"
+							request={0}
+							administeredBridge={null}
+							canInteract
+						/>
+					</div>
+				</CommitmentProvider>
+			</ManagedSessionProvider>
+		</MemoryRouter>
 	);
 }
 

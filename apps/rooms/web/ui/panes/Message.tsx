@@ -24,7 +24,7 @@ import {
 	messageSendingLong,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, canRetry, type ChatItem, holdsUnsent, isUnsent } from "../conversation.ts";
+import { type BridgeFacts, canRetry, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
 import type { SendControlPolicy } from "../send_controls.ts";
 import type { Group } from "../log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
@@ -72,7 +72,7 @@ function LineMenu(
 	// Changing and taking back are the reference this tab holds, not authorship.
 	const held = item.held === true && !item.withdrawn && item.withdrawal == null && item.pendingEdit == null;
 
-	const unsent = holdsUnsent(item);
+	const unsent = discardable(item);
 
 	if (!words && !held && !unsent && item.mine) return null;
 	// The exact minute this line landed rides the same reveal as the mark: the

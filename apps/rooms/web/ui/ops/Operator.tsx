@@ -209,6 +209,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 											operatorLinkRemoveEffect,
 											operatorLinkRemove,
 											() => session.revokeRoomLink(row.name),
+											row.label || operatorPrivateRoom,
 										)}
 										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 									</li>
@@ -265,6 +266,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 												operatorNickRemoveEffect,
 												operatorNickRemove,
 												() => session.revokeNick(row.nick, row.sessionId),
+												row.nick,
 											)}
 											{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 										</li>
@@ -378,7 +380,13 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 										{row.members.length > 0 && (
 											<p className="entry-meta">{operatorRoomWith(row.members)}</p>
 										)}
-										{acts.confirm(key, effect, action, () => session.removeOperatorRoom(row.id))}
+										{acts.confirm(
+											key,
+											effect,
+											action,
+											() => session.removeOperatorRoom(row.id),
+											row.name || operatorUnnamedPrivateRoom,
+										)}
 										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 									</li>
 								);

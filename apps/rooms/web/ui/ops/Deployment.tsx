@@ -2,6 +2,8 @@ import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useRoomsSession } from "../controller/session.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { Plan, Settings } from "./deployment/Plan.tsx";
@@ -13,6 +15,7 @@ export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
 	const [lost, setLost] = useState(false);
+	const sayLate = useSayLate();
 	const [interaction, setInteraction] = useState<Interaction>("");
 	const pending = typeof interaction !== "string" && "request" in interaction ? interaction : undefined;
 	const review = typeof interaction !== "string" && "review" in interaction ? interaction.review : undefined;
@@ -102,6 +105,7 @@ export function Deployment({ selection }: { selection: string }) {
 		}
 		// A receipt or a withdrawal can arrive before the original call returns.
 		if (reason) setInteraction((current) => current === sent ? reason : current);
+		sayLate(reason, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, resource(approval.node)));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));

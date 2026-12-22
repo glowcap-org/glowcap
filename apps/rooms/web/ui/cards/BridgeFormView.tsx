@@ -31,13 +31,14 @@ import {
 	refreshBridgeAnswers,
 	refreshBridgeToggles,
 	sameBridgeEntries,
+	withoutBridgeSecrets,
 } from "../bridge_form.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
 import { useUnsavedForm } from "../commitment.tsx";
 import { useSayLate } from "../late_refusal.ts";
-import { bridgeActRefused } from "../../../lib/text/controls.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 
 const SECRET_PROMISE = secretPromise;
 
@@ -100,8 +101,11 @@ function LeafField(
  * An action declaring `confirm` opens its second step before it runs, whatever
  * its tone: the declaration decides, not the button that carried it. */
 export function BridgeFormView(
-	{ form, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", onAct }: {
+	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", onAct }: {
 		form: BridgeForm;
+		/** The seat a member's own form speaks for. Secrets typed for one seat are
+		 * dropped when it changes or ends, and the other entries stay. */
+		seat?: string;
 		idPrefix: string;
 		connected: boolean;
 		/** Clear the fields after an action that succeeds, for a form that opens
@@ -169,6 +173,12 @@ export function BridgeFormView(
 		setToggles((current) => refreshBridgeToggles(previous, form, current));
 	}, [form]);
 
+	const [typedFor, setTypedFor] = useState(seat);
+	if (typedFor !== seat) {
+		setTypedFor(seat);
+		setValues(withoutBridgeSecrets(form, values));
+	}
+
 	const off = !connected || working !== null;
 	const requiredMissing = bridgeFormFields(form).some((field) => {
 		if (field.kind === "toggle" || !field.required) return false;
@@ -188,20 +198,17 @@ export function BridgeFormView(
 			return;
 		}
 		// Only the primary action sends the entries. Any other leaves them, saved
-		// or not, as they stand.
+		// or not, as they stand. No secret outlasts either.
 		const submits = action.tone === "primary";
-		const sent = { ...values };
-		if (submits) {
-			for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete sent[field.id];
-			setValues(sent);
-		}
+		const sent = withoutBridgeSecrets(form, values);
+		setValues(sent);
 		const asked = seeded.current;
 		setWorking(action.id);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
 			.catch(refusalText)
 			.then((refused) => {
-				sayLate(refused, (why) => bridgeActRefused(action.label, why));
+				sayLate(refused, (why) => pressRefused(action.label, why));
 				if (request.current !== own) return;
 				setWhy(refused);
 				if (refused !== "" || !submits) return;

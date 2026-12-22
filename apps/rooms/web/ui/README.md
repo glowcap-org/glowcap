@@ -390,8 +390,8 @@ holds its composer, and the line queued behind the one that met it, until it run
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
 sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
-discard. A line is **Not sent** as well when the draft write ahead of it ends without a sure answer
-(`test/session/managed_composer/unsent.ts`).
+discard. A line whose words went back can be discarded too. A line is **Not sent** as well when the draft write ahead of
+it ends without a sure answer (`test/session/managed_composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. The room matches a plain message by the name of its first

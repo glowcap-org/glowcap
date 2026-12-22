@@ -9,6 +9,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
+import { actionRefusal } from "../../async_action.ts";
 import { dirAddress } from "../../page_bootstrap.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
@@ -399,22 +400,8 @@ export function createManagedController(
 				? answered(run("leaveConversation", row.persistId))
 				: Promise.resolve("");
 		},
-		releaseNick: async (id) => {
-			try {
-				await run("chooseDirectoryNickname", id, "", "exact");
-				return "";
-			} catch (error) {
-				return refusalText(error);
-			}
-		},
-		chooseHomeDirectory: async (id) => {
-			try {
-				await run("chooseHomeDirectory", id ?? "");
-				return "";
-			} catch (error) {
-				return refusalText(error);
-			}
-		},
+		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
+		chooseHomeDirectory: (id) => actionRefusal(() => run("chooseHomeDirectory", id ?? "").then(() => "")),
 		dirAddress: dirAddressOf,
 		directoryId,
 		join: (destination: RoomDestination, nick, signal) => {

@@ -8,6 +8,9 @@ import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DmConv } from "../../web/ui/conversation.ts";
+import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
+import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
 import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
 import { type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
@@ -30,7 +33,8 @@ export type LateControl =
 	| "peering"
 	| "accessRow"
 	| "accessCard"
-	| "share";
+	| "share"
+	| "operator";
 
 const form: BridgeForm = {
 	scope: "libera",
@@ -48,6 +52,19 @@ const held = (powers: ManagementView): DescribedControl => ({
 });
 const revoked = held({ available: false });
 const reachable = held({ available: true });
+
+/** One operator row, which asks before it acts. */
+function OperatorRow({ request }: { request: () => Promise<string> }) {
+	const acts = useOperatorActs("first");
+	return (
+		<>
+			{acts.asker("link", operatorRemoveAsk)}
+			{acts.confirm("link", operatorLinkRemoveEffect, operatorLinkRemove, request, "plans")}
+			{acts.why.link}
+			<button type="button" id="putAway" onClick={() => acts.dismiss(["link"])}>Put away</button>
+		</>
+	);
+}
 
 export function LateControls({ shown, projection, direct, ask }: {
 	shown: LateControl;
@@ -126,6 +143,11 @@ export function LateControls({ shown, projection, direct, ask }: {
 		accessRow: () => <SessionAccessModal open onClose={nothing} />,
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		share: () => <ShareControl control={reachable} />,
+		operator: () => (
+			<OperatorActivityProvider>
+				<OperatorRow request={() => ask().then(() => "")} />
+			</OperatorActivityProvider>
+		),
 	};
 	return (
 		<MemoryRouter>

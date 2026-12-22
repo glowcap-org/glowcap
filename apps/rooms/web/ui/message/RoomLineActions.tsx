@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { MAX_ROOM_AUDIENCE } from "../../../lib/application_data.ts";
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import { memberAbout, roomAudienceText } from "../../../lib/text/conversation.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -82,7 +83,7 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 				close();
 				trigger.current?.focus();
 				void session.setRoomAudience(convKey, names).catch((cause) =>
-					browser.toast("failure", refusalText(cause))
+					browser.toast("failure", pressRefused(roomAudienceText.keep(names), refusalText(cause)))
 				);
 			}}
 		>

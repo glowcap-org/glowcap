@@ -12,6 +12,13 @@ export interface BridgeEntries {
 	readonly toggles: ReadonlySet<string>;
 }
 
+/** `values` with every secret `form` asks for taken out. */
+export function withoutBridgeSecrets(form: BridgeForm, values: Record<string, string>): Record<string, string> {
+	const kept = { ...values };
+	for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete kept[field.id];
+	return kept;
+}
+
 /** The entries a form opens with: what the bridge already knows. */
 export function declaredBridgeEntries(form: BridgeForm): BridgeEntries {
 	const values: BridgeAnswers = {};

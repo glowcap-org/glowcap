@@ -303,6 +303,11 @@ export function roomCalled(id: string, held: boolean): string {
 	return held ? id : "#" + id;
 }
 
+/** How a conversation is named where it may or may not be a room. */
+export function convCalled(conv: Conv): string {
+	return conv.type === "room" ? roomCalled(conv.id, conv.held) : conv.id;
+}
+
 /** Why the conversation card copies the directory's locator rather than one of
  * its own.
  *

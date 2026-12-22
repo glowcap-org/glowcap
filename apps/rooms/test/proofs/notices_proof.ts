@@ -10,7 +10,6 @@ import {
 	accessChangeRefused,
 	archiveHistoryTitle,
 	archiveShareWith,
-	bridgeActRefused,
 	closeDmRefused,
 	composerJoinRefused,
 	historyShareRefused,
@@ -21,6 +20,7 @@ import {
 	messageRetry,
 	messageSendAgain,
 	operationsLinksRefused,
+	pressRefused,
 	profileRefused,
 	publishRefused,
 	roomAccessRefused,
@@ -28,6 +28,7 @@ import {
 	standingRefused,
 } from "../../lib/text/controls.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { peeringPublish } from "../../lib/text/ops.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
@@ -276,6 +277,38 @@ try {
 		if (await page.evaluate(() => notices.left) !== 2) fail(`${next} after a confirmed leave`);
 		await show({ card: false });
 	}
+	// An operator's card that closes over its act leaves the refusal to a notice.
+	await show({ late: "operator" });
+	await page.click(`#late button:text-is("${operatorRemoveAsk}")`);
+	await page.click(`#late button:text-is("${operatorLinkRemove}")`);
+	await page.click("#putAway");
+	await page.mouse.move(1200, 700);
+	await refuseActs();
+	await raised(pressRefused(operatorLinkRemove, "", "plans").trim());
+	await show({ late: null });
+	await gone();
+	// A bridge identity being filled in outlives the seat it was opened for. Its
+	// password does not, and no act leaves one behind.
+	await show({ seated: true });
+	const nick = page.getByLabel("Nick", { exact: true });
+	const password = page.locator("#seated input[type=password]");
+	const typed = async (when: string, held: string) => {
+		const at = [await nick.inputValue(), await password.inputValue()];
+		if (at.join() !== `typed-nick,${held}`) fail(`${when} the bridge form held ${JSON.stringify(at)}`);
+	};
+	await nick.fill("typed-nick").catch(() => fail(`the bridge form did not draw: ${errors.join("; ")}`));
+	await password.fill("secret");
+	await page.click("#seatEnd");
+	await typed("once the seat ended,", "");
+	await page.click("#seatNext");
+	await password.and(page.locator(":enabled")).waitFor();
+	await typed("in the next seat,", "");
+	await password.fill("secret");
+	await page.locator("#seated").getByRole("button", { name: "Check" }).click();
+	await typed("after another act,", "");
+	await refuseActs();
+	await show({ seated: false });
+	await gone();
 	// A refused rejoin is said under the field, and in a notice as well once the
 	// rooms list covers it.
 	for (const state of ["shown", "hidden"] as const) {
@@ -336,13 +369,17 @@ try {
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
 	const late: Record<LateControl, readonly [presses: readonly string[], said: string]> = {
+		operator: [
+			[`#late button:text-is("${operatorRemoveAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
+			pressRefused(operatorLinkRemove, "", "plans"),
+		],
 		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],
 		direct: [[".dms .room-leave"], closeDmRefused("cy", "")],
 		profile: [
 			[`text="${memberProfileText.add}"`, `text="${memberProfileText.save}"`],
 			profileRefused("lobby", ""),
 		],
-		bridge: [[`text="Link to IRC"`], bridgeActRefused("Link to IRC", "")],
+		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
 		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("plans", "")],
 		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
@@ -362,6 +399,18 @@ try {
 		await raised(refused.trim());
 		await gone();
 	}
+	// A notice opened in full goes, and closing it leaves the keyboard where it was.
+	await show({ surface: "shown" });
+	await page.focus("#act");
+	await page.evaluate(() => notices.raise("A long reason. ".repeat(40)));
+	await page.locator(".toast-more").focus();
+	await page.keyboard.press("Enter");
+	await page.locator("dialog[open]").waitFor();
+	await page.keyboard.press("Escape");
+	await page.locator("dialog[open]").waitFor({ state: "detached" });
+	const back = await page.evaluate(() => document.activeElement?.id);
+	if (back !== "act") fail(`closing a notice's detail left the keyboard on ${JSON.stringify(back)}`);
+	await show({ surface: "gone" });
 	// A wait is counted from its own start, however long its place has been up.
 	const first = await page.evaluate(() =>
 		new Promise<string>((drawn) => {
@@ -398,6 +447,16 @@ try {
 		const seen = await page.evaluate(() => notices.shows);
 		if (seen !== shows) fail(`a retry that ${opened ? "opened" : "failed"} left Operations ${seen} times`);
 	}
+	// A wait bars the retry and leaves the keyboard on it. The browser drops the
+	// keyboard from a disabled button only at its next frame, so ask for both.
+	const again = row.getByRole("button", { name: retryJoin });
+	await again.focus();
+	await page.evaluate(() => notices.waitJoin());
+	await row.locator('button[aria-disabled="true"]').waitFor().catch(() => fail("a wait left the retry open"));
+	const kept = await again.evaluate((button: HTMLButtonElement) =>
+		document.activeElement === button && !button.disabled
+	);
+	if (!kept) fail("a wait took the keyboard off the retry");
 	await row.getByRole("button", { name: dismissJoinRefusal("plans") }).click();
 	await row.waitFor({ state: "detached" });
 	// On a phone the list covers the card that asks, so the list or a notice
@@ -433,10 +492,13 @@ try {
 	const name = desk.locator("#joinForm input[name=room]");
 	await name.fill("plans").catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
 	await name.press("Enter");
+	await desk.evaluate(() => document.querySelector<HTMLFormElement>("#joinForm")?.requestSubmit());
 	await desk.locator("#joinForm .join-fields[inert]").waitFor();
 	await desk.evaluate(() => phone.land());
 	await desk.locator("#joinForm").waitFor({ state: "detached" });
 	await desk.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+	const joins = await desk.evaluate(() => phone.joins);
+	if (joins !== 1) fail(`pressing Enter twice asked for ${joins} rooms`);
 	const blamed = await desk.locator(".toast-text").allInnerTexts();
 	if (blamed.length > 0) fail(`a room that opened was called refused: ${JSON.stringify(blamed)}`);
 	await desk.close();

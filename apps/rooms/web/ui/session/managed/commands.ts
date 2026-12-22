@@ -14,7 +14,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
-import { directoryName, roomCalled } from "../../text.ts";
+import { convCalled, directoryName, roomCalled } from "../../text.ts";
 import {
 	inviteWithoutTheRoom,
 	KICK_WITHOUT_MODERATOR,
@@ -169,7 +169,7 @@ export function managedCommandPowers(
 			}
 			return await leaving(
 				store.leavingDrops(projection.get(), row.key),
-				row.type === "room" ? roomCalled(row.id, row.held) : row.id,
+				convCalled(row),
 				() => browser.aboutConversation("about", true),
 				() => session.actions.run("leaveConversation", [row.persistId]),
 			);

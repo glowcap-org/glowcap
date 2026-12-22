@@ -3,7 +3,7 @@
 import { admissionRefusal, clearRefusal, failureNow, remaining, rememberRefusal } from "../../admission_feedback.ts";
 import { messageRefusedIn } from "../../../../lib/text/conversation.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
-import { roomCalled } from "../../text.ts";
+import { convCalled } from "../../text.ts";
 import type { Conv } from "../../conversation.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import * as store from "../../store.ts";
@@ -34,7 +34,7 @@ export function sendRefusals(projection: PageProjection) {
 	function notice(row: Conv | null, error: unknown): void {
 		const why = refusalText(error);
 		if (row == null || seen(row)) return void store.toast(projection, "failure", why);
-		const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
+		const where = convCalled(row);
 		store.toast(projection, "failure", messageRefusedIn(where, why));
 	}
 	return {

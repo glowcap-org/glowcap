@@ -24,7 +24,7 @@ import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
-import { directoryName, roomCalled } from "../text.ts";
+import { convCalled, directoryName } from "../text.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
@@ -219,7 +219,7 @@ function ConvDialog(
 	const requestClose = () => commitments.request(() => browser.closeAboutConversation());
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
-	const named = conv.type === "room" ? roomCalled(conv.id, conv.held) : conv.id;
+	const named = convCalled(conv);
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="convcardTitle">
 			{

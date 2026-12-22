@@ -32,6 +32,15 @@ export function holdsUnsent(item: { unsent?: unknown; operation?: string; state?
 	return item.unsent != null && item.operation == null && isUnsent(item.state);
 }
 
+/** Whether a line that was not sent can be dropped from the log: one held
+ * here, or one whose words went back to the composer. */
+export function discardable(
+	item: { unsent?: unknown; operation?: string; state?: SendState; retryable?: boolean },
+): boolean {
+	return holdsUnsent(item) ||
+		(item.state === "failed" && item.unsent == null && item.operation == null && item.retryable === false);
+}
+
 export interface AttachmentView {
 	id: number;
 	name: string;

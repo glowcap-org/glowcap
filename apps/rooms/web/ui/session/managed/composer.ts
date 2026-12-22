@@ -21,12 +21,12 @@ import { type ChatItem, type Conv, holdsUnsent, isSessionConv, type SessionConv 
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import { ResultAcquisitionError, ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
-import { type CompletedLine, degradedCompletion, settleLineAcquisition } from "./completed_line.ts";
+import { ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
+import { type CompletedLine, settleLineAcquisition } from "./completed_line.ts";
 import { gaveUp } from "./openings.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 import { retainedChanges } from "./retained.ts";
-import { sendAgain, sendsAgain } from "./send_again.ts";
+import { delivered, landed, sendAgain, sendsAgain } from "./send_again.ts";
 import { lineSays, saidOnLine, sendRefusals } from "./send_refusals.ts";
 import { showOwnDraft } from "./own_draft.ts";
 import { keptFiles, uploadLine } from "./upload.ts";
@@ -398,13 +398,10 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		cleared?: Draft,
 		ready?: () => Promise<void>,
 	): Promise<void> {
-		const shown = () => {
-			const line = store.historyOf(projection, row.key).find((line) => line.id === id);
-			return line?.kind === "chat" ? line : undefined;
-		};
+		const shown = store.historyOf(projection, row.key).find((line) => line.id === id);
 		/** The name of an earlier send of this line nobody has an answer to. It
 		 * may have arrived, whatever becomes of this one. */
-		const inDoubt = shown()?.correlation;
+		const inDoubt = shown?.kind === "chat" ? shown.correlation : undefined;
 		const encodedPlace = place == null ? "" : encodePlace(place);
 		let confirmed = false;
 		/** The send's own change, once the gesture has named it. */
@@ -429,34 +426,15 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		 * in doubt, shows as unconfirmed, because it may have arrived. */
 		const settleSendFailure = (error: unknown) => {
 			if (confirmed) return;
-			if (error instanceof ResultAcquisitionError) {
-				confirm(degradedCompletion(error));
-				return;
-			}
 			// Only the send's own verdict speaks for the line: the draft's
 			// write ahead of it is a change of its own.
-			if (error instanceof ResultExpired && sent != null) {
-				confirm();
-				return;
-			}
+			if (sent != null && delivered(error, confirm)) return;
 			// Presentation is not delivery evidence. A retained receipt
 			// keeps its original source and cannot authorize a fresh blind
 			// send.
 			const unconfirmed = error instanceof TerminalObservationError || retained.has(draft) ||
 				LocalRefusal.is(error, "receipt-lost") || inDoubt != null;
-			const line = shown();
-			const landed = line?.lineId != null || line?.history != null;
-			if (unconfirmed && landed) {
-				// The room's copy already named this line, so it went through.
-				store.updateItem(projection, row.key, id, {
-					state: undefined,
-					awaitingReceipt: undefined,
-					retryable: retained.has(draft),
-					operation: retained.get(draft),
-					unsent: undefined,
-				});
-				return;
-			}
+			if (unconfirmed && landed(projection, row.key, id, retained.get(draft))) return;
 			// A line that may have arrived keeps its words and files, beside the
 			// warning that sending it again may repeat it. Any other goes back to
 			// the composer, unless words typed since hold it.

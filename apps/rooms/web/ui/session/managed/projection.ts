@@ -31,7 +31,7 @@ import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
 import { unsentGone } from "../../../../lib/text/conversation.ts";
-import { roomCalled } from "../../text.ts";
+import { convCalled } from "../../text.ts";
 import { applyTyping } from "../../typing.ts";
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
@@ -90,7 +90,7 @@ export class ManagedProjection {
 	#sayUnsentGone(row: SessionConv): void {
 		const projection = this.#page.projection;
 		if (!store.holdsUnsentIn(projection.get(), row.key)) return;
-		const where = row.type === "room" ? roomCalled(row.id, row.held) : row.id;
+		const where = convCalled(row);
 		store.toast(projection, "failure", unsentGone(where));
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {

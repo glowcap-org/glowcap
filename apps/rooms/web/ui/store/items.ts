@@ -9,8 +9,8 @@ import {
 	type AttachmentView,
 	CAUGHT_UP,
 	type ChatItem,
+	discardable,
 	type HistoryCoordinate,
-	holdsUnsent,
 	type Item,
 	NO_HISTORY,
 	type SendState,
@@ -614,11 +614,10 @@ export function foldLine(projection: PageProjection, key: string, into: Item, me
 	projection.letLinesGo(key, [into]);
 }
 
-/** Drop a line that was never sent and holds the only copy of what it was to
- * send. Says whether line `id` was one. */
+/** Drop a line that was never sent. Says whether line `id` was one. */
 export function discardUnsent(projection: PageProjection, key: string, id: number): boolean {
 	const gone = historyOf(projection, key).find((item) => item.id === id);
-	if (gone?.kind !== "chat" || !holdsUnsent(gone)) return false;
+	if (gone?.kind !== "chat" || !discardable(gone)) return false;
 	const left = historyOf(projection, key).filter((item) => item !== gone);
 	writeHistory(projection, key, left, repairUnreadAfterDrop(unreadOf(projection, key), left, [gone]));
 	projection.letLinesGo(key, [gone]);

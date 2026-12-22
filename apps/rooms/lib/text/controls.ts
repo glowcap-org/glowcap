@@ -97,9 +97,11 @@ export const roomAccessRefused = (room: string, why: string): string => couldnt(
 export const kickRefused = (name: string, room: string, why: string): string =>
 	couldnt(`remove ${name} from ${room}`, why);
 export const unbridgeRefused = (room: string, why: string): string => couldnt(`unbridge ${room}`, why);
-export function bridgeActRefused(action: string, why: string): string {
-	return `“${action}” didn’t go through. ${why}`;
+/** The button `action` names, and what it was pressed for when that is not in its name. */
+export function pressRefused(action: string, why: string, about = ""): string {
+	return `“${action}”${about === "" ? "" : ` for ${about}`} didn’t go through. ${why}`;
 }
+export const workspaceDeleteRefused = (why: string): string => couldnt("delete that saved workspace", why);
 export const gatewayRemoveRefused = (channel: string, connection: string, why: string): string =>
 	couldnt(`remove ${channel} from ${connection}`, why);
 export const gatewayCloseRefused = (connection: string, why: string): string => couldnt(`close ${connection}`, why);

@@ -111,7 +111,7 @@ export function OperatorRoomLinksCard(
 										<CopyField text={part.link} label={part.copy} />
 										<p className="hint">{part.held}</p>
 										<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
-										{acts.confirm(key, part.effect, part.revoke, part.drop)}
+										{acts.confirm(key, part.effect, part.revoke, part.drop, title)}
 									</>
 								)
 								: (
@@ -121,7 +121,7 @@ export function OperatorRoomLinksCard(
 											<Button
 												busy={acts.busy(key)}
 												disabled={acts.locked}
-												onClick={() => acts.run(key, part.give)}
+												onClick={() => acts.run(key, part.give, part.issue, title)}
 											>
 												{acts.busy(key) ? operatorIssuing : part.issue}
 											</Button>
@@ -149,6 +149,7 @@ export function OperatorRoomLinksCard(
 							operatorForgetRoomEffect,
 							operatorForgetRoom,
 							() => session.forgetRoom(row.name),
+							title,
 						)}
 						{acts.why[forgetKey] != null && <Said kind="failure">{acts.why[forgetKey]}</Said>}
 					</div>

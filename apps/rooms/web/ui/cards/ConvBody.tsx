@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../Menu.tsx";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
@@ -125,18 +125,32 @@ function RoomCardBody(
 	const roomAvailable = conv.membership === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
 	// The roster can arrive before the workspace installs the seat that
-	// authorizes a form read. A new seat must discard the old form's secrets.
-	const ownSeat = canInteract && conv.seat != null && dir != null ? roster.get(dir.nick)?.seat : undefined;
+	// authorizes a form read.
+	const seated = canInteract && conv.seat != null && dir != null ? roster.get(dir.nick) : undefined;
 	const bridgeOrigin = bridgedOrigin(dir ?? undefined, conv.publicationId);
 	const publication = roomPublication(dir ?? undefined, conv.publicationId);
 	const authoritySource = conv.publicationId === undefined ? "local" : publication?.kind ?? "unknown";
+	const [chosen, setChosen] = useState<RoomPane>(initialPane);
+	// A form being filled in stays up while the room is out of reach, until the
+	// reader is seated again and the roster says whether it still applies.
+	const lastSeat = useRef<{ key: string; seat: NonNullable<typeof seated>["seat"]; stateKey: string }>(null);
+	if (seated !== undefined) {
+		const { seat } = seated;
+		lastSeat.current = {
+			key: conv.key,
+			seat,
+			stateKey: `${conv.seat?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
+		};
+	}
+	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)
+		? lastSeat.current?.seat
+		: undefined;
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
 		...(ownSeat !== undefined ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
 		...(canInteract ? [CAPABILITIES_TAB] : []),
 		...(canInteract && canModerate ? [MODERATION_TAB] : []),
 	];
-	const [chosen, setChosen] = useState<RoomPane>(initialPane);
 	const pane = !canInteract
 		? "about"
 		: chosen === "moderation" && !canModerate
@@ -213,10 +227,10 @@ function RoomCardBody(
 				>
 					<SurfaceScope hidden={pane !== "bridge"} returnTo="convcardBridgeTab">
 						<BridgeIdentityForm
-							key={conv.seat?.key}
+							key={conv.key}
 							conv={conv}
-							connected={roomAvailable}
-							stateKey={`${ownSeat.state}\u0000${ownSeat.nick}`}
+							connected={roomAvailable && seated !== undefined}
+							stateKey={lastSeat.current?.stateKey ?? ""}
 						/>
 					</SurfaceScope>
 				</div>

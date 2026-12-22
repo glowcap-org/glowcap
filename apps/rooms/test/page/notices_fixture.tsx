@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { ActionFeedback } from "../../web/ui/ActionFeedback.tsx";
-import { keepRefusedJoin, rememberRefusal } from "../../web/ui/admission_feedback.ts";
+import { keepRefusedJoin, rememberJoinRefusal, rememberRefusal } from "../../web/ui/admission_feedback.ts";
 import { loadApplication } from "../../web/ui/application.ts";
 import { useAsyncAction } from "../../web/ui/async_action.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
@@ -27,12 +27,15 @@ import { dirId } from "../../web/ui/directory.ts";
 import * as store from "../../web/ui/store.ts";
 import { toast } from "../../web/ui/store/chrome.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
+import { ErrorDetail } from "../../web/ui/panes/ErrorDetail.tsx";
+import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 import { Toasts } from "../../web/ui/Toast.tsx";
+import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
-import { LinksCard, Rejoin, RoomCard } from "./notices_card.tsx";
+import { LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
 /** What is on the page. Each part is put on fresh, or taken off. */
 interface View {
@@ -49,6 +52,8 @@ interface View {
 	card: boolean;
 	/** A moderator's list, and whether the member it offers to remove is there. */
 	moderation: "listed" | "gone" | null;
+	/** A room card, open on the reader's own bridge identity. */
+	seated: boolean;
 	/** An operations links tab. */
 	links: boolean;
 	/** The composer's way back into a room. */
@@ -74,6 +79,8 @@ export interface NoticesPage {
 	/** Refuse an act whose reason has been on the page all along with a wait. */
 	wait(seconds: number): void;
 	keepJoin(): void;
+	/** The directory asks the join kept to wait. */
+	waitJoin(): void;
 	/** Settle the retry under way to whether its room opened. */
 	retried(opened: boolean): void;
 	/** How many times the card left its room. */
@@ -85,6 +92,19 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
+const identity: BridgeForm = {
+	scope: "libera",
+	title: "Your identity",
+	said: "Rooms only.",
+	fields: [
+		{ kind: "text", id: "nick", label: "Nick", required: true },
+		{ kind: "secret", id: "password", label: "Password", required: false },
+	],
+	actions: [
+		{ id: "link", label: "Link", busyLabel: "Linking", tone: "primary", remembered: true },
+		{ id: "check", label: "Check", busyLabel: "Checking", tone: "quiet", remembered: false },
+	],
+};
 let show: NoticesPage["show"] = () => {};
 let answer: NoticesPage["answer"] = () => {};
 let asked: PromiseWithResolvers<void>[] = [];
@@ -102,6 +122,10 @@ let retry = Promise.withResolvers<boolean>();
 const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
 	leaveDirectory: ask,
+	bridgeForm: () => Promise.resolve(structuredClone(identity)),
+	submitBridgeForm: () => answered(ask()),
+	operatorActivity: createOperatorActivity(),
+	runOperatorInventoryAction: (_selection, request) => request(),
 	publishPeeredRoom: () => answered(ask()),
 	recoverRoom: () => answered(ask()),
 	dirAddress: () => "directory",
@@ -119,6 +143,8 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 	toast: (kind, text) => toast(projection, kind, text),
+	showError: (detail) => store.showErrorDetail(projection, detail),
+	closeError: () => store.closeErrorDetail(projection),
 	showActiveConversation: async (selection) => {
 		if (await selection !== false) page.shows++;
 	},
@@ -224,11 +250,13 @@ function Page() {
 		acts: false,
 		unsent: null,
 		card: false,
+		seated: false,
 		moderation: null,
 		links: false,
 		rejoin: "gone",
 		late: null,
 	});
+	const detail = useRoomsState((held) => held.errorDetail);
 	show = (patch) => flushSync(() => setView((held) => ({ ...held, ...patch })));
 	return (
 		<>
@@ -249,11 +277,13 @@ function Page() {
 			</div>
 			{view.moderation != null && <Moderation listed={view.moderation === "listed"} />}
 			{view.card && <RoomCard projection={projection} directory={directory} />}
+			{view.seated && <SeatedCard projection={projection} directory={directory} />}
 			{view.unsent != null && <Unsent state={view.unsent} />}
 			<OpsHead cap="listeners">Listeners</OpsHead>
 			<ul>
 				<JoinRefusal onCard={null} />
 			</ul>
+			<ErrorDetail title={detail?.title ?? null} text={detail?.text ?? null} />
 			<Toasts toasts={useRoomsState((held) => held.toasts)} />
 		</>
 	);
@@ -281,6 +311,13 @@ const page: NoticesPage = {
 		),
 	keepJoin: () =>
 		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
+	waitJoin: () =>
+		void rememberJoinRefusal(
+			projection,
+			"directory",
+			"plans",
+			new RoomsError("rate-limited", "retry-after-ms=5000; scope=join; owner=session"),
+		),
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
 	pressed: [],

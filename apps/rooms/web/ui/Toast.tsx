@@ -41,7 +41,7 @@ const kindIcon: Record<ToastKind, IconName> = {
 /** The notice itself, without the stack or the timer. The catalog draws this
  * in place. The live stack wraps it with a slot that can leave. */
 export function ToastCard(
-	{ kind, text, raised, onDismiss, onExpand }: {
+	{ kind, text, raised, onDismiss, onExpand, cameFrom }: {
 		kind: ToastKind;
 		text: string;
 		/** Changes with each repeat, which draws the words anew, so they are read
@@ -51,6 +51,9 @@ export function ToastCard(
 		/** Take this notice off before the error card opens, so the stack is not
 		 * portaled into the card that just took its words. */
 		onExpand?: () => void;
+		/** Where the keyboard was before it came to this notice, if it can go
+		 * back. The notice goes as its detail opens. */
+		cameFrom?: () => HTMLElement | null;
 	},
 ) {
 	const browser = useRoomsBrowser();
@@ -68,7 +71,7 @@ export function ToastCard(
 						className="toast-text toast-more"
 						aria-haspopup="dialog"
 						onClick={(event) =>
-							openModalFrom(event.currentTarget, () => {
+							openModalFrom(cameFrom?.() ?? event.currentTarget, () => {
 								onExpand?.();
 								browser.showError({ title: errorDetailTitle(kind), text });
 							})}
@@ -250,6 +253,15 @@ function ToastSlot(
 		return () => clearTimeout(fallback);
 	}, [leaving, notice.id, notice.raised, onGone]);
 
+	const cameFrom = () => {
+		const origin = focusOrigin.current;
+		return slot.current?.contains(document.activeElement) && origin?.isConnected &&
+				origin.closest("dialog[open]") === slot.current.closest("dialog[open]") &&
+				!origin.closest("[inert]") && origin.checkVisibility({ visibilityProperty: true }) &&
+				!origin.matches(":disabled")
+			? origin
+			: null;
+	};
 	return (
 		<div
 			ref={slot}
@@ -273,17 +285,10 @@ function ToastSlot(
 					text={notice.text}
 					raised={notice.raised}
 					onDismiss={() => {
-						const origin = focusOrigin.current;
-						if (
-							slot.current?.contains(document.activeElement) && origin?.isConnected &&
-							origin.closest("dialog[open]") === slot.current.closest("dialog[open]") &&
-							!origin.closest("[inert]") && origin.checkVisibility({ visibilityProperty: true }) &&
-							!origin.matches(":disabled")
-						) {
-							origin.focus({ preventScroll: true });
-						}
+						cameFrom()?.focus({ preventScroll: true });
 						onDismiss(notice.id, notice.raised);
 					}}
+					cameFrom={cameFrom}
 					onExpand={() => store.dismissToast(projection, notice.id)}
 				/>
 			</div>

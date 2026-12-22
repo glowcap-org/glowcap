@@ -92,10 +92,16 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 			</div>
 			{/* One reason through the wait and after it, so it is announced once. */}
 			<RefusalSaid text={join.text} seconds={cooldown} timed />
+			{
+				/* Barred through a wait without `disabled`, which would drop the
+			    keyboard of a reader whose retry met it. */
+			}
 			<Button
-				disabled={cooldown > 0}
+				aria-disabled={cooldown > 0 || undefined}
 				busy={retry.busy}
-				onClick={() => void retry.run()}
+				onClick={() => {
+					if (cooldown === 0) void retry.run();
+				}}
 			>
 				{retryJoin}
 			</Button>

@@ -11,6 +11,7 @@ import {
 	TerminalObservationError,
 } from "../../../web/ui/session/managed/operation.ts";
 import type { CommandPowers } from "../../../web/ui/commands.ts";
+import { discardable } from "../../../web/ui/conversation.ts";
 import { editLine } from "../../../web/ui/session/managed/edit.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
 import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
@@ -44,6 +45,19 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 		});
 	}
 }
+
+Deno.test("a refused line whose words went back to the composer can be put away", async () => {
+	using f = fixture();
+	f.submit("first");
+	f.completion.reject(new Error("the room refused it"));
+	await settled();
+	assertEquals(store.draftFor(f.page.projection, f.first.key).text, "first");
+	const [line] = lines(f);
+	assertEquals([line.state, line.unsent, discardable(line)], ["failed", undefined, true]);
+	f.actions.withdraw(f.first.key, line.id);
+	assertEquals(lines(f), []);
+	assertEquals(store.draftFor(f.page.projection, f.first.key).text, "first", "the words stay");
+});
 
 for (
 	const [kind, refusal] of [["refused", () => new Error("the room refused it")], ["told to wait", limited]] as const

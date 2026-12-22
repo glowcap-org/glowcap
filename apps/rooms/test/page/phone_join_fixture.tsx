@@ -23,6 +23,8 @@ import * as store from "../../web/ui/store.ts";
 export interface PhonePage {
 	/** What the page was asked to do to the room it holds, in order. */
 	asked: string[];
+	/** How many times the page asked for the room. */
+	joins: number;
 	/** Refuse another room's reconnect with a wait, then open the one asked for. */
 	land(): void;
 }
@@ -35,8 +37,10 @@ const kind = new URLSearchParams(location.search).get("kind");
 const lands = kind === "lands";
 const limited = () => new RoomsError("rate-limited", "retry-after-ms=60000; scope=join; owner=directory");
 const opening = Promise.withResolvers<string>();
-const answer = () =>
-	lands ? opening.promise : Promise.reject(kind === "wait" ? limited() : new Error("the route broke"));
+const answer = () => {
+	phone.joins++;
+	return lands ? opening.promise : Promise.reject(kind === "wait" ? limited() : new Error("the route broke"));
+};
 session.actions.publicRoom = answer;
 session.actions.createRoom = answer;
 if (lands) {
@@ -60,6 +64,7 @@ store.deliver(projection, held.key, {
 projection.set({ mobile: !lands, listScreen: !lands, homeDirectory: f.id, activeKey: null });
 const phone: PhonePage = {
 	asked: [],
+	joins: 0,
 	land: () => {
 		rememberJoinRefusal(projection, f.id, "annex", limited());
 		opening.resolve("room");

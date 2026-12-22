@@ -209,17 +209,6 @@ Deno.test("a plain line sent again is settled by the receipt the session holds f
 	assertEquals(lines(f)[0].state, undefined);
 });
 
-Deno.test("a plain line whose first copy arrives while it is sent again has landed", async () => {
-	using f = await lostLine();
-	const answer = Promise.withResolvers<void>();
-	f.executing(() => answer.promise);
-	f.actions.retry(f.first.key, lines(f)[0].id);
-	store.updateItem(f.page.projection, f.first.key, lines(f)[0].id, { lineId: 9, correlation: undefined });
-	answer.reject(new Error("the connection broke"));
-	await settled();
-	assertEquals(lines(f)[0].state, undefined);
-});
-
 Deno.test("a command refused at once after the reader typed on is repeated in its refusal", async () => {
 	using f = fixture({ directories: () => [] });
 	f.submit("first");

@@ -9,6 +9,7 @@ import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
 import { Said } from "../Said.tsx";
+import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import {
 	resumeWorkspace,
@@ -92,7 +93,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						if (deleted) setChosen((prior) => prior === id ? null : prior);
 						else if (waited.current) {
 							if (showing.current) setRefused(refusal);
-							else browser.toast("failure", refusal);
+							else browser.toast("failure", workspaceDeleteRefused(refusal));
 						}
 						setDeleting(false);
 						setBlocked(false);
