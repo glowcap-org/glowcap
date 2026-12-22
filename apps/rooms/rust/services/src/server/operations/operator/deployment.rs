@@ -1,0 +1,60 @@
+//! The host mounts its view read-only and a separate, single-slot inbox.
+//! No Docker socket, deployment files or bot credentials enter the directory.
+use glowcap::Argument;
+use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request};
+use rooms_platform::storage;
+use std::{
+	cell::RefCell,
+	path::PathBuf,
+	time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub(super) struct Console {
+	root: Option<PathBuf>,
+	cached: RefCell<Option<(Instant, String)>>,
+}
+impl Console {
+	pub(super) fn configured() -> Self {
+		Self {
+			root: std::env::var_os("GLOWCAP_ROOMS_DEPLOYMENT").map(PathBuf::from),
+			cached: RefCell::default(),
+		}
+	}
+	pub(super) fn snapshot(&self) -> Result<Argument, String> {
+		let Some(root) = &self.root else {
+			return Ok("null".into());
+		};
+		let mut cached = self.cached.borrow_mut();
+		if let Some((time, value)) = &*cached
+			&& time.elapsed() < Duration::from_millis(500)
+		{
+			return Ok(value.clone().into());
+		}
+		let value = storage::read(&root.join("view/status.json"), MAX_VIEW)
+			.map_err(|_| "deployment report unavailable")?
+			.map(String::from_utf8)
+			.transpose()
+			.map_err(|_| "invalid deployment report")?
+			.unwrap_or_else(|| "null".into());
+		*cached = Some((Instant::now(), value.clone()));
+		Ok(value.into())
+	}
+	pub(super) fn request(&self, input: String) -> Result<Argument, String> {
+		let root = self.root.as_ref().ok_or("deployment controller not configured")?;
+		let request = Request::parse(&input).ok_or("invalid deployment request")?;
+		let current = self.snapshot()?;
+		let view: serde_json::Value =
+			serde_json::from_str(current.as_str().ok_or("missing report")?).map_err(|_| "invalid deployment report")?;
+		if view["revision"] != request.revision || view["accepting"] != true {
+			return Err("refresh the deployment plan first".into());
+		}
+		let inbox = root.join("inbox");
+		if inbox.join("request").try_exists().map_err(|_| "cannot read inbox")? {
+			return Err("a deployment request is pending".into());
+		}
+		storage::atomic::replace_at(&inbox, "request", [input.as_bytes()])
+			.map_err(|_| "deployment request not confirmed")?;
+		Ok(Argument::Void)
+	}
+}

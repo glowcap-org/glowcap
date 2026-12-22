@@ -143,11 +143,16 @@ pub const Client = struct {
     }
 
     pub fn composeArgs(self: Client, operands: []const []const u8) ![]const []const u8 {
+        const console = try std.Io.Dir.path.join(self.gpa, &.{ self.workspace, "console.yml" });
+        const mounted = if (Io.Dir.cwd().statFile(self.io, console, .{})) |_| true else |err| switch (err) {
+            error.FileNotFound => false,
+            else => return err,
+        };
         return std.mem.concat(self.gpa, []const u8, &.{ &.{
             "compose",                                                                               "--project-directory",                                                   self.workspace,
             "-f",                                                                                    try std.Io.Dir.path.join(self.gpa, &.{ self.workspace, "compose.yml" }), "-f",
             try std.Io.Dir.path.join(self.gpa, &.{ self.workspace, "docker-compose.override.yml" }),
-        }, operands });
+        }, if (mounted) &.{ "-f", console } else &.{}, operands });
     }
 };
 

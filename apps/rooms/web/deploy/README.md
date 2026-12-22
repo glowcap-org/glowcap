@@ -12,6 +12,8 @@ sources:
 `glowcap apps rooms deployment` runs three things under Docker Compose: the web page, the directory (the server that
 lists and hosts rooms), and one shared session. The shared session lets several people or devices use the same Rooms workspace through access links.
 People who open the page can also keep separate sessions in their own browsers.
+
+To keep a set of rooms and bots in place, [save a deployment configuration](configure.md).
 `up` always starts the shared session.
 
 Docker keeps the services running after the terminal closes and restarts them after a host reboot. The directory and

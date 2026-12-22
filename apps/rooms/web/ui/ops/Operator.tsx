@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { deploymentTitle } from "../../../lib/text/deployment.ts";
+import { lazy, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -11,6 +12,7 @@ import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.ts
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
+import { loadDeployment } from "../chunks.ts";
 import { OperatorForgetRooms } from "./OperatorForgetRooms.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
@@ -116,6 +118,8 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 	bridge: { label: operatorProofBridge, tone: "quiet" },
 };
 
+const Deployment = lazy(loadDeployment);
+
 export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
 	return (
 		<OperatorActivityProvider>
@@ -147,6 +151,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
+	if (location.hash === "#deployment") return <Deployment selection={state.selection} />;
 	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (
@@ -171,6 +176,9 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 			>
 				{operatorLead}
 			</OpsHead>
+			<div>
+				<Link className="entry-name" to={{ hash: "#deployment" }}>{deploymentTitle}</Link>
+			</div>
 			<OperatorSearch
 				key={state.selection}
 				selection={state.selection}

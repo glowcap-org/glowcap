@@ -14,6 +14,7 @@ Releases before 0.1.7 are in the
 ### Added
 
 - A coding agent that is already running can [answer for a Rooms bot](docs/rooms/external-agent.md). Run `bot attend` in the agent, start the bot with `--harness external`, and reply with `bot step` and `bot answer`. `bot thought` shows the agent's reasoning on the card, and `bot fail` reports that the agent stopped without answering, so the bot asks again before the deadline. The agent is told to stop when the bot gives up on its turn.
+- Rooms operators can [review a deployment plan](apps/rooms/web/deploy/configure.md) and restore a room or bot from its saved settings.
 - In a Rooms DM, you can [prepare a bot session](docs/rooms/bot.md) and choose the model and reasoning effort before the first message when the agent offers those settings.
 - Zig, C, Rust, TypeScript, Python and Racket can [track the freshness of a view](docs/loam/access-observation.md#following-a-snapshot). Rebuild the Host archive with the bindings.
 - Rooms verifies workspace updates for the page, membership and discovery. Retry now works on a quiet workspace. The page clears withdrawn data and keeps pending join retries when access pauses.

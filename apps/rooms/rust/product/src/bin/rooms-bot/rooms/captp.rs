@@ -1,12 +1,5 @@
-//! The CapTP implementation of [`Rooms`]: an attached view over a session
-//! capability the operator was granted. The bot is its own Host with its own
-//! identity, so the session can be on another machine and the access can be
-//! paused or revoked without touching the session's owner.
-//!
-//! The mapping is one view call to one method, named in `map`. The only
-//! state kept here is the connection. A call that finds the connection gone
-//! drops it, and the next call dials again, so reattaching is driven by the
-//! engine's own backoff.
+//! The bot attaches with a revocable session grant. On loss it drops the
+//! connection and redials on the next read under the engine's backoff.
 mod command;
 mod dial;
 mod direct_events;
@@ -399,6 +392,11 @@ impl Rooms for Attached {
 			.await
 	}
 
+	fn operator_connection(&self) -> Option<u64> {
+		let held = self.connection.borrow();
+		let live = held.as_ref()?;
+		live.nickname.get().map(|_| live.number)
+	}
 	fn operator_nick(&self) -> Option<String> {
 		self.connection.borrow().as_ref()?.nickname.get().cloned()
 	}

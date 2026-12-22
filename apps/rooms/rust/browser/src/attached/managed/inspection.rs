@@ -212,6 +212,13 @@ impl RoomsManagedOperationsReader {
 			)
 		})
 	}
+	#[wasm_bindgen(js_name = deploymentSnapshot)]
+	pub fn deployment_snapshot(&self) -> js_sys::Promise {
+		let reader = self.reader.clone();
+		self.driver.submit(0, move |_| async move {
+			json(&reader.deployment_snapshot().await.map_err(RuntimeError::from)?)
+		})
+	}
 	#[wasm_bindgen(js_name = operatorSnapshot)]
 	pub fn operator_snapshot(&self, query: js_sys::JsString, kind: Option<js_sys::JsString>) -> js_sys::Promise {
 		let input = (|| Ok((scalar(query, MAX_QUERY)?, reference_kind(kind)?)))();
