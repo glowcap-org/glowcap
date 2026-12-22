@@ -130,9 +130,9 @@ impl Report {
 		view
 	}
 }
-/// Public rows fold internal session and membership checks into the bot
-/// they belong to. Offers and the explanation for a blocked row come from
-/// this same snapshot. A partial observation can never claim a healthy bot.
+/// A bot summarizes its session and membership checks. Each also has a row of
+/// its own so an operator can prepare a room manager before starting the bot.
+/// Each offer and its prerequisites come from the same observation.
 #[derive(Default, serde::Serialize)]
 struct Row<'a> {
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -197,9 +197,6 @@ impl Report {
 		let mut offers = BTreeMap::new();
 		let mut blocked = vec![];
 		for (key, deps) in &self.dependencies {
-			if matches!(key, Step::Session(_)) {
-				continue;
-			}
 			let mut row = Row {
 				access: self.access(key),
 				..Row::default()
@@ -293,6 +290,47 @@ mod tests {
 		for (key, value) in expected.as_object().unwrap() {
 			assert_eq!(view[key], *value, "{key}");
 		}
+		Ok(())
+	}
+
+	#[test]
+	fn a_new_manager_can_prepare_its_session_before_the_room_or_agent() -> Result<()> {
+		let cfg: Baseline = serde_json::from_value(json!({
+			"owner":"pat", "rooms":[{"name":"work","manager":"desk","policy":"private"}],
+			"bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}
+		}))?;
+		let mut report = Report::default();
+		report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
+		report.observe(&Step::Owner, &Observation::new(None, vec![]));
+		let session = Step::Session("desk".into());
+		let room = Step::Room("work".into());
+		let pending = |change| Observation::new(None, vec![change]);
+		report.observe(
+			&session,
+			&pending(Change::Prepare {
+				previous: None,
+				files: vec!["bot.env"],
+				contents: [0; 32],
+				project: None,
+				agent: None,
+			}),
+		);
+		report.observe(
+			&room,
+			&pending(Change::Manage {
+				policy: "private".into(),
+				source: Management::Create,
+			}),
+		);
+		report.observe(&Step::Agent("desk".into()), &pending(Change::Start));
+		let (rows, offers) = report.rows(true);
+		assert_eq!(rows["room/work"]["needs"], json!(["session/desk"]));
+		assert_eq!(offers, json!({"session/desk":true}));
+		let current = Observation::new(None, vec![]);
+		report.observe(&session, &current);
+		assert_eq!(report.rows(true).1, json!({"room/work":true,"rooms":true}));
+		report.observe(&room, &current);
+		assert_eq!(report.rows(true).1, json!({"bot/desk":true,"bots":true}));
 		Ok(())
 	}
 

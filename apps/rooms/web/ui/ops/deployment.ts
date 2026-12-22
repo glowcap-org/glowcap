@@ -102,16 +102,19 @@ function complete(value: unknown): value is Report {
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
 		const { conditions, target } = value;
+		const running = Object.keys(target.bots).filter((key) => target.bots[key].state === "running");
 		if (
 			!conditions.owner ||
 			!target.operations.every((op) => conditions[`operation/${op.session}/${op.capability}`]?.access) ||
 			!target.rooms.every((r) =>
 				conditions["room/" + r.name] &&
-				(r.members === "all" || !r.members.includes("@shared") || conditions["seat/@shared/" + r.name]?.access)
+				(r.members === "all" ? running : r.members).every((key) =>
+					key === r.manager || conditions[`seat/${key}/${r.name}`]?.access
+				)
 			) ||
 			!Object.entries(target.bots).every(([name, bot]) =>
 				bot.state === "stopped" ||
-				conditions["bot/" + name] &&
+				conditions["session/" + name] && conditions["bot/" + name] &&
 					bot.operators.every((session) => conditions[`control/${name}/${session}`]?.access)
 			)
 		) return false;
@@ -119,12 +122,7 @@ function complete(value: unknown): value is Report {
 	return true;
 }
 
-function groups(cfg: Target, conditions: Conditions) {
-	const label = (key: string) => {
-		if (key === "@shared") return cfg.owner;
-		const bot = cfg.bots[key];
-		return bot?.state === "running" ? bot.nickname ?? key : key;
-	};
+function groups(cfg: Target, conditions: Conditions, label: (key: string) => string) {
 	return [
 		{
 			key: "shared",
@@ -134,6 +132,16 @@ function groups(cfg: Target, conditions: Conditions) {
 				title: cfg.owner,
 				detail: copy.session,
 			}],
+		},
+		{
+			key: "sessions",
+			title: copy.sessions,
+			rows: Object.keys(cfg.bots).flatMap((name) => {
+				const key = "session/" + name;
+				const check = conditions[key];
+				if (!check || (check.status === "current" && !check.needs.length)) return [];
+				return [{ key, title: copy.botSession(label(name)), detail: copy.prepare }];
+			}),
 		},
 		{
 			key: "rooms",
@@ -146,9 +154,7 @@ function groups(cfg: Target, conditions: Conditions) {
 					copy.managed + label(r.manager),
 					...(r.members === "all" ? [copy.all] : r.members.map(label)),
 					...(r.admit ? [copy.admission(r.admit.map(label))] : []),
-				].join(
-					", ",
-				),
+				].join(", "),
 			})),
 		},
 		{
@@ -198,14 +204,25 @@ function groups(cfg: Target, conditions: Conditions) {
 	].filter((group) => group.rows.length);
 }
 export function branches(cfg: Target, conditions: Conditions) {
-	return groups(cfg, conditions).map((group) => {
+	const label = (key: string) => {
+		if (key === "@shared") return cfg.owner;
+		const bot = cfg.bots[key];
+		return bot?.state === "running" ? bot.nickname ?? key : key;
+	};
+	const need = (key: string) => {
+		if (key === "owner") return cfg.owner;
+		if (key.startsWith("session/")) return copy.botSession(label(key.slice(8)));
+		if (key.startsWith("bot/")) return label(key.slice(4));
+		return resource(key);
+	};
+	return groups(cfg, conditions, label).map((group) => {
 		const rows = group.rows.map((row) => {
 			const check = conditions[row.key];
 			return {
 				...row,
 				state: states[check?.status ?? "unchecked"],
 				messages: check?.messages ?? [],
-				needs: check?.needs.map((key) => key === "owner" ? cfg.owner : resource(key)) ?? [],
+				needs: check?.needs.map(need) ?? [],
 			};
 		});
 		const state = Object.values(states).find((key) => rows.some((row) => row.state === key)) ?? "unchecked";
@@ -220,6 +237,7 @@ export function resource(key: string) {
 	if (key === "bots") return copy.bots;
 	if (key === "access") return copy.access;
 	if (key === "memberships") return copy.memberships;
+	if (key.startsWith("session/")) return copy.botSession(key.slice(8));
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }

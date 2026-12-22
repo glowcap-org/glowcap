@@ -28,6 +28,10 @@ export const deployment = {
 		`Restore the saved settings for ${name}? Messages and unrelated memberships stay in place.`,
 	needs: (names: string[]) => `Check and restore these first: ${names.join(", ")}.`,
 	shared: "Shared session",
+	sessions: "Bot sessions needing attention",
+	botSession: (name: string) => `Session for ${name}`,
+	prepare:
+		"Preparing a session can stop the bot to update its files. Use Bots to start it after its rooms are ready.",
 	rooms: "Rooms",
 	bots: "Bots",
 	stopped: "Stopped",

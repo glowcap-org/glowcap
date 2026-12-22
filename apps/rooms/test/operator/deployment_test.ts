@@ -16,9 +16,19 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const tree = branches(report.target, report.conditions);
 	const bot = tree[2].rows[0];
 	assertEquals(tree[3].rows.map((r) => r.title), ["pat receives directory diagnostics", "pat operates scout"]);
-	const missing = { ...report.conditions };
-	delete missing["control/desk/@shared"];
-	assertEquals(parseReport({ ...report, conditions: missing }), undefined);
+	for (const key of ["control/desk/@shared", "seat/desk/desk", "session/desk"]) {
+		const missing = { ...report.conditions };
+		delete missing[key];
+		assertEquals(parseReport({ ...report, conditions: missing }), undefined);
+	}
+	const preparing = branches(report.target, {
+		...report.conditions,
+		"session/desk": { ...report.conditions["session/desk"], status: "pending" },
+		"seat/desk/desk": { ...report.conditions["seat/desk/desk"], needs: ["session/desk"] },
+	});
+	const rows = preparing.flatMap((group) => group.rows);
+	assertEquals(rows.find((row) => row.key === "session/desk")?.title, "Session for scout");
+	assertEquals(rows.find((row) => row.key === "seat/desk/desk")?.needs, ["Session for scout"]);
 	assertEquals(bot.title, "scout");
 	assertEquals(bot.detail.includes("Default model local/example"), true);
 	assertEquals(bot.detail.includes("Default effort high"), true);

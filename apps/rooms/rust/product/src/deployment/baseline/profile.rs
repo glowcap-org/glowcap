@@ -73,18 +73,19 @@ impl Bot {
 	}
 	pub fn verify(&self, report: &Value) -> Result<()> {
 		self.preflight(report)?;
-		let live = &report["status"];
 		let saved = &report["agent"];
-		if [("model", &self.model), ("effort", &self.effort)]
-			.iter()
-			.any(|(key, expected)| {
-				[live, saved]
-					.into_iter()
-					.any(|report| report[*key].as_str() != expected.as_deref())
-			})
-			|| live["harness"] != self.harness
-			|| live["permission"] != self.permission.as_str()
-			|| saved["permission"] != self.permission.as_str()
+		let setting = |value: &Value, expected: &Option<String>| match expected {
+			Some(id) => value == id,
+			None => value.is_null(),
+		};
+		let matches = |source: &Value| {
+			source["harness"] == self.harness
+				&& source["permission"] == self.permission.as_str()
+				&& setting(&source["model"], &self.model)
+				&& setting(&source["effort"], &self.effort)
+		};
+		if !matches(saved)
+			|| !matches(&report["status"])
 			|| saved["session_scope"] != "bot"
 			|| saved["extensions"] != "none"
 			|| saved["watch_detail"] != "outline"
@@ -242,7 +243,13 @@ mod tests {
 	}
 	#[test]
 	fn a_saved_permission_does_not_prove_the_running_permission() {
-		let mut report = json!({"status":{"harness":"claude","permission":"full"},"agent":{"permission":"safe","session_scope":"bot","extensions":"none","watch_detail":"outline","workdir":"/workspace/repo"}});
+		let mut report = json!({
+			"status":{"harness":"claude","permission":"full"},
+			"agent":{
+				"harness":"claude","permission":"safe","session_scope":"bot",
+				"extensions":"none","watch_detail":"outline","workdir":"/workspace/repo"
+			}
+		});
 		assert!(bot("repo").verify(&report).is_err());
 		let mut full = bot("repo");
 		full.permission = Permission::Full;
@@ -254,6 +261,17 @@ mod tests {
 		assert!(full.preflight(&report).is_err());
 		report["status"]["permission"] = json!("full");
 		assert!(full.verify(&report).is_ok());
+		for source in ["agent", "status"] {
+			for (key, value) in [
+				("harness", json!("pi")),
+				("model", json!(false)),
+				("effort", json!("low")),
+			] {
+				let mut drift = report.clone();
+				drift[source][key] = value;
+				assert!(full.verify(&drift).is_err(), "{source}.{key}");
+			}
+		}
 		assert!(bot("repo").preflight(&report).is_ok());
 	}
 }

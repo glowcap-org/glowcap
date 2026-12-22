@@ -104,6 +104,10 @@ Check each recipient in the first report. To inspect one assignment, pass its ke
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
 
+If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
+
+On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` handles all three steps together.
+
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
 Review the whole plan before applying it. For example, if Scout needs a seat in a missing room, the host command for Scout can create the room and register the shared session too.

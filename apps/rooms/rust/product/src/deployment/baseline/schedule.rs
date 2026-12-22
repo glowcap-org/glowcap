@@ -42,17 +42,12 @@ pub enum Scope<'a> {
 }
 impl<'a> Scope<'a> {
 	pub fn host(node: Option<&'a str>) -> Self {
-		match node {
-			None => Self::All,
-			Some(node) => match node.strip_prefix("seat/").and_then(|s| s.split_once('/')) {
-				Some((bot, room)) => Self::Seat(bot, room),
-				None => Self::Row(node),
-			},
-		}
+		node.map_or(Self::All, Self::Row)
 	}
 }
 impl Step {
 	pub fn selected(&self, scope: &str) -> bool {
+		let bot = |name: &str| scope == "bots" || scope.strip_prefix("bot/") == Some(name);
 		match self {
 			Self::Owner => scope == "owner",
 			Self::Operation(session, cap) => {
@@ -67,9 +62,10 @@ impl Step {
 			Self::Seat(name, room) => {
 				scope == "memberships"
 					|| scope.strip_prefix("seat/").and_then(|path| path.split_once('/')) == Some((name, room))
-					|| name.as_ref() != SHARED && (scope == "bots" || scope.strip_prefix("bot/") == Some(name))
+					|| name.as_ref() != SHARED && bot(name)
 			}
-			Self::Session(name) | Self::Agent(name) => scope == "bots" || scope.strip_prefix("bot/") == Some(name),
+			Self::Session(name) => scope.strip_prefix("session/") == Some(name) || bot(name),
+			Self::Agent(name) => bot(name),
 			Self::Deployment | Self::Stop(_) => false,
 		}
 	}
@@ -241,6 +237,7 @@ mod tests {
 				.map(|key| key.to_string())
 				.collect::<Vec<_>>()
 		};
+		assert_eq!(keys("session/desk"), ["owner", "session/desk"]);
 		assert_eq!(keys("room/work"), ["owner", "session/desk", "room/work"]);
 		assert_eq!(
 			keys("seat/@shared/work"),

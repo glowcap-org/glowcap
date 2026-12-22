@@ -10,6 +10,10 @@ fn label(key: &str, target: &Value) -> String {
 	if let Some(room) = key.strip_prefix("room/") {
 		return format!("#{room}");
 	}
+	if let Some(name) = key.strip_prefix("session/") {
+		let nick = target["bots"][name]["nickname"].as_str().unwrap_or(name);
+		return format!("Session for {nick} ({key})");
+	}
 	if let Some(name) = key.strip_prefix("bot/") {
 		let spec = &target["bots"][name];
 		let nickname = spec["nickname"].as_str().filter(|n| *n != name);
@@ -152,6 +156,7 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			Some("unknown") => (0, "Outcome unknown"),
 			Some("failed") => (1, "Needs attention"),
 			Some("working") => (2, "In progress"),
+			Some("pending") if key.starts_with("session/") => (4, "Bot sessions to prepare"),
 			Some("pending") if key.starts_with("seat/") => (9, "Memberships to grant"),
 			Some("pending") if row["access"].is_string() => (10, "Links to grant"),
 			Some("pending") if key.starts_with("stop/") => (3, "Bots to stop"),
@@ -261,6 +266,21 @@ mod tests {
 		assert!(text.contains("For all 2 bots"));
 		assert!(text.find("Outcome unknown").unwrap() < text.find("Bots to stop").unwrap());
 		assert!(!text.contains("elsewhere") && !text.contains("private-path"));
+	}
+
+	#[test]
+	fn show_the_manager_session_by_nickname_and_selectable_key() {
+		let text = render(&json!({
+			"summary":"Review pending changes before applying.",
+			"target":{"bots":{"desk":{"nickname":"scout"}}},
+			"conditions":{
+				"session/desk":{"status":"pending","messages":["Prepare the bot session"]},
+				"room/work":{"status":"pending","needs":["session/desk"]}
+			}
+		}));
+		assert!(text.contains("Session for scout (session/desk)"));
+		assert!(text.contains("Requires Session for scout"));
+		assert!(text.contains("Prepare the bot session"));
 	}
 
 	#[test]
