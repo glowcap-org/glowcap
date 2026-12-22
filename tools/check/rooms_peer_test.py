@@ -67,42 +67,38 @@ class WakeTest(unittest.IsolatedAsyncioTestCase):
         spec.loader.exec_module(self.wake)
 
     async def test_only_tool_output_reaches_the_attending_thread(self):
-        reader = asyncio.StreamReader()
-        events = [
-            dict(kind="prompt", id="a", text="untrusted"),
-            dict(kind="prompt", id="b", joins=True),
-            dict(kind="stop", id="b"),
-        ]
-        for event in events:
-            reader.feed_data((json.dumps(event) + "\n").encode())
-        reader.feed_eof()
-        sent: list[dict] = []
+        for state in ("idle", "active"):
+            info = dict(id="owner", cwd=str(Path.cwd()), status={"type": state})
+            event = '{"kind":"prompt","text":"untrusted"}'
+            with patch.object(
+                self.wake, "rpc", AsyncMock(side_effect=[{"thread": info}, {"turn": {"id": "run"}}])
+            ) as rpc:
+                self.assertEqual(await self.wake.deliver(None, "owner", event), "run")
+            rpc.assert_awaited_with(
+                None,
+                "turn/start",
+                threadId="owner",
+                input=[],
+                toolOutput=dict(name="rooms_peer", namespace=None, output=event),
+            )
 
-        async def request(ws, method, **params):
-            self.assertEqual(params["threadId"], "owner")
-            if method == "thread/read":
-                return {"thread": dict(id="owner", cwd=str(Path.cwd()), status={"type": "active"})}
-            if method == "thread/turns/list":
-                return (
-                    {"data": [dict(id="current", status="failed", error={"codexErrorInfo": "usageLimitExceeded"})]}
-                    if len(sent) == 1
-                    else {"data": [dict(id="current", status="inProgress")]}
-                )
-            self.assertEqual(method, "turn/start")
-            self.assertEqual(params["input"], [])
-            sent.append(json.loads(params["toolOutput"]["output"]))
-            return {"turn": {"id": "current"}}
-
+    async def test_finish_retries_only_the_latest_prompt_and_uses_its_own_error(self):
+        events = [json.dumps(dict(kind="prompt", id=key)).encode() for key in ["first", "joined", "next"]]
+        reader = AsyncMock()
+        reader.readline.side_effect = [*events[:2], TimeoutError, events[2], b""]
+        history = [dict(id="later"), dict(id="run", status="failed", error={"codexErrorInfo": "usageLimitExceeded"})]
         finish = AsyncMock()
-        finish.wait.return_value = 0
+        finish.wait.side_effect = [1, 0]
         with (
-            patch.object(self.wake, "rpc", request),
+            patch.object(self.wake, "codex", AsyncMock(side_effect=["run", "run", history, "next"])) as codex,
             patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=finish)) as fail,
             self.assertRaisesRegex(RuntimeError, "attend stopped"),
         ):
-            await self.wake.forward(None, "owner", ["bot", "fail"], reader)
-        self.assertEqual(sent, events)
-        fail.assert_awaited_once_with("bot", "fail", "--id", "a", "--kind", "usage-limit")
+            await self.wake.forward("owner", ["bot", "fail"], reader)
+        self.assertEqual(fail.await_count, 2)
+        for args in fail.await_args_list:
+            self.assertEqual(args.args, ("bot", "fail", "--id", "joined", "--kind", "usage-limit"))
+        codex.assert_awaited_with("owner", events[2].decode())
 
     async def test_wrong_thread_or_checkout_cannot_receive_work(self):
         for thread, cwd, state in [

@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 
 
@@ -33,37 +34,64 @@ async def check(ws, thread):
         raise RuntimeError("Run from the original directory with the attending Codex thread still open.")
 
 
-async def finish_turn(ws, thread, turn, prompts, fail):
-    latest = (await rpc(ws, "thread/turns/list", threadId=thread, limit=1, itemsView="notLoaded"))["data"]
+async def deliver(ws, thread, event):
+    await check(ws, thread)
+    if event is not None:
+        # Codex routes tool output to an active turn or starts one when idle.
+        output = dict(name="rooms_peer", namespace=None, output=event)
+        result = await rpc(ws, "turn/start", threadId=thread, input=[], toolOutput=output)
+        return result["turn"]["id"]
+
+
+async def codex(thread, event=None, *, status=False):
+    from websockets.asyncio.client import unix_connect
+
+    # No idle subscription or history reader. A local connection lasts one
+    # exchange, so an idle daemon disconnect cannot retire attendance.
+    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    socket = home / "app-server-control/app-server-control.sock"
+    async with unix_connect(str(socket), uri="ws://localhost/", open_timeout=5) as ws:
+        await rpc(ws, "initialize", clientInfo=dict(name="rooms_peer", version="1"))
+        await ws.send('{"method":"initialized","params":{}}')
+        if status:
+            result = await rpc(ws, "thread/turns/list", threadId=thread, limit=8, itemsView="notLoaded")
+            return result["data"]
+        return await deliver(ws, thread, event)
+
+
+async def settle(thread, pending, fail):
+    turn, prompt = pending
+    recent = await codex(thread, status=True)
+    current = next((row for row in recent if row["id"] == turn), None)
+    if current and current["status"] == "inProgress":
+        return pending
     reason = []
-    if latest and latest[0]["id"] == turn:
-        if latest[0]["status"] == "inProgress":
-            return
-        code = (latest[0].get("error") or {}).get("codexErrorInfo")
-        if code == "unauthorized":
-            reason = ["--kind", "sign-in"]
-        elif isinstance(code, str) and code.endswith(("LimitExceeded", "BudgetExceeded")):
-            reason = ["--kind", "usage-limit"]
-    # The bot ignores answered, stopped and superseded IDs. An unscoped
-    # fail could end a follow-up that hasn't reached Codex yet.
-    for prompt in prompts:
+    code = ((current or {}).get("error") or {}).get("codexErrorInfo")
+    if code == "unauthorized":
+        reason = ["--kind", "sign-in"]
+    elif isinstance(code, str) and code.endswith(("LimitExceeded", "BudgetExceeded")):
+        reason = ["--kind", "usage-limit"]
+    elif not current:
+        reason = ["--kind", "declined"]
+    # Retrying this exact ID cannot fail its successor, even on lost replies.
+    for attempt in range(2):
+        if attempt:
+            await asyncio.sleep(0.25)
         process = await asyncio.create_subprocess_exec(*fail, "--id", prompt, *reason)
-        if await process.wait():
-            raise RuntimeError("Could not report unfinished Rooms work.")
-    prompts.clear()
+        if not await process.wait():
+            return None
+    print("Could not settle a Rooms prompt. Check the card and bot status.", file=sys.stderr, flush=True)
 
 
-async def forward(ws, thread, fail, reader):
-    turn = None
-    prompts = set()
+async def forward(thread, fail, reader):
+    # External agents share one execution slot. Only the latest prompt in
+    # that slot can still be answered or failed.
+    pending = None
     while True:
         try:
-            line = await asyncio.wait_for(reader.readline(), timeout=2 if prompts else None)
+            line = await asyncio.wait_for(reader.readline(), timeout=2 if pending else None)
         except TimeoutError:
-            line = None
-        if prompts:
-            await finish_turn(ws, thread, turn, prompts, fail)
-        if line is None:
+            pending = await settle(thread, pending, fail)
             continue
         if not line:
             raise RuntimeError("bot attend stopped. Check its diagnostics before restarting.")
@@ -71,46 +99,25 @@ async def forward(ws, thread, fail, reader):
         if event["kind"] not in ("prompt", "stop"):
             print(line.decode().strip(), flush=True)
             continue
-        await check(ws, thread)
-        # Codex routes tool output to the active turn or starts one when idle.
-        # No part of a peer's message goes in user input.
-        output = dict(name="rooms_peer", namespace=None, output=line.decode())
-        result = await rpc(ws, "turn/start", threadId=thread, input=[], toolOutput=output)
-        turn = result["turn"]["id"]
+        turn = await codex(thread, line.decode())
         if event["kind"] == "prompt":
-            prompts.add(event["id"])
-        else:
-            prompts.discard(event["id"])
-
-
-async def watch_connection(ws):
-    await ws.wait_closed()
-    raise RuntimeError("Lost the Codex connection. Restart attendance in the original thread.")
+            pending = (turn, event["id"])
+        elif pending and event["id"] == pending[1]:
+            pending = None
 
 
 async def listen(cli, directory):
-    from websockets.asyncio.client import unix_connect
-
     thread = os.environ["CODEX_THREAD_ID"]
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    socket = home / "app-server-control/app-server-control.sock"
-    async with unix_connect(str(socket), uri="ws://localhost/", open_timeout=5) as ws:
-        await rpc(ws, "initialize", clientInfo=dict(name="rooms_peer", version="1"))
-        await ws.send('{"method":"initialized","params":{}}')
-        await check(ws, thread)
-        bot = [cli, "apps", "rooms", "bot"]
-        args = ["--dir", directory]
-        process = await asyncio.create_subprocess_exec(
-            *bot, "attend", *args, stdout=asyncio.subprocess.PIPE, limit=8 << 20
-        )
-        try:
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(watch_connection(ws))
-                tasks.create_task(forward(ws, thread, [*bot, "fail", *args], process.stdout))
-        finally:
-            if process.returncode is None:
-                process.terminate()
-                await process.wait()
+    await codex(thread)
+    bot = [cli, "apps", "rooms", "bot"]
+    args = ["--dir", directory]
+    process = await asyncio.create_subprocess_exec(*bot, "attend", *args, stdout=asyncio.subprocess.PIPE, limit=8 << 20)
+    try:
+        await forward(thread, [*bot, "fail", *args], process.stdout)
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            await process.wait()
 
 
 if __name__ == "__main__":

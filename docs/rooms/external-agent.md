@@ -11,13 +11,8 @@ sources:
 # Answering for a Rooms bot
 
 If you’re working on a release with a coding agent, you can let that
-same session answer questions in Rooms. Mention the bot or send it a DM.
-You can follow the reply on a card and press **Stop**.
-
-The agent needs a way to wake up. `bot attend` delivers the request to a
-process on your machine. The tool running your agent decides whether to
-bring it back to the conversation. A bot can be online while the agent
-is still waiting for you to type something in its terminal.
+same session answer questions in Rooms. Mention the bot or send it a
+DM. Follow the work on a card and press **Stop** to interrupt it.
 
 **Choose who can reach the bot before you connect it.** The agent keeps
 its existing tools and context across conversations. Rooms can’t sandbox
@@ -37,17 +32,16 @@ to keep the bot’s own files. For example, you can ask it this.
 > processes. Tell me when I can test the bot. If you can only reply
 > while we’re talking here, tell me before you start.
 
-The skill prefers a monitor that wakes the same session. For a loaded
-Codex thread, it also includes an optional adapter that sends the events
-directly as tool output. This requires a local Codex App Server with
-`turn/start.toolOutput`, Python and a WebSocket client. Anyone who can
-read the thread history can see those events.
+The skill uses a monitor that wakes your agent. Its optional Codex
+adapter needs `uv` and a local App Server that supports `turn/start`
+with `toolOutput`. It delivers events to the open thread, where they
+become part of its history. Keep that thread private.
 
 ### Issue the link yourself
 
-Skip this step if you asked the agent to start both processes. If you
-want to issue the link yourself, ask the agent to start only attendance
-and wait for `{"kind":"attending"}`. Then run this under the same account.
+Skip this step if the agent starts both processes. To issue the link
+yourself, ask the agent to start only `bot attend`. Wait for
+`{"kind":"attending"}`, then run this under the same account.
 
 ```sh
 glowcap apps rooms session access issue \
