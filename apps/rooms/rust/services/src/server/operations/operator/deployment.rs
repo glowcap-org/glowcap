@@ -1,4 +1,4 @@
-//! The host mounts its view read-only and a separate, single-slot inbox.
+//! A read-only mount carries the status file and a request socket.
 //! No Docker socket, deployment files or bot credentials enter the directory.
 use glowcap::Argument;
 use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request};
@@ -49,12 +49,17 @@ impl Console {
 		if view["revision"] != request.revision || view["accepting"] != true {
 			return Err("refresh the deployment plan first".into());
 		}
-		let inbox = root.join("inbox");
-		if inbox.join("request").try_exists().map_err(|_| "cannot read inbox")? {
-			return Err("a deployment request is pending".into());
+		#[cfg(unix)]
+		{
+			let send = || -> std::io::Result<usize> {
+				let socket = std::os::unix::net::UnixDatagram::unbound()?;
+				socket.set_nonblocking(true)?;
+				socket.send_to(input.as_bytes(), root.join("view/request.sock"))
+			};
+			send().map_err(|_| "deployment controller unavailable or busy")?;
+			Ok(Argument::Void)
 		}
-		storage::atomic::replace_at(&inbox, "request", [input.as_bytes()])
-			.map_err(|_| "deployment request not confirmed")?;
-		Ok(Argument::Void)
+		#[cfg(not(unix))]
+		Err("deployment requests require a Unix host".into())
 	}
 }

@@ -214,18 +214,31 @@ impl Deployment<'_> {
 		}
 		let apply = phase == Phase::Apply;
 		if snap.intent.directories.is_empty() {
-			report.change(phase, name, "register shared session with this exact name");
+			report.change(phase, "owner", "register shared session with this exact name");
 			if !apply {
 				if self.cfg.operations {
-					report.change(phase, name, "grant directory operations after registration");
+					report.change(phase, "owner", "grant directory operations after registration");
 				}
 				return Ok(None);
 			}
-			docker(&["exec",&session,"/runtime/bin/glowcap","apps","rooms","session","join","--dir=/session-state","--home-locator=http://directory:8080/locator",&format!("--nick={name}"),"--exact-nick"]).await.map_err(|_|format!("Registration of {name} was not confirmed. Inspect Directory → Names for an existing holder before releasing a name"))?;
+			let join = [
+				"exec",
+				&session,
+				"/runtime/bin/glowcap",
+				"apps",
+				"rooms",
+				"session",
+				"join",
+				"--dir=/session-state",
+				"--home-locator=http://directory:8080/locator",
+				&format!("--nick={name}"),
+				"--exact-nick",
+			];
+			docker(&join).await.map_err(|_| registration_failure(name))?;
 		} else {
 			let d = home(&snap.intent)?;
 			if d.nick.text().as_str() != Some(name) {
-				report.change(phase, name, "rename the shared session");
+				report.change(phase, "owner", "rename the shared session");
 				if apply {
 					rooms::send(
 						&w,
@@ -247,16 +260,16 @@ impl Deployment<'_> {
 			if local {
 				report.event(
 					phase,
-					name,
+					"owner",
 					"local",
 					"Trace is available on the host with deployment trace",
 				);
 			}
 			for id in missing {
-				report.change(phase, name, &format!("grant {id}"));
+				report.change(phase, "owner", &format!("grant {id}"));
 			}
 		}
-		report.event(phase, name, "ready", "registered");
+		report.event(phase, "owner", "ready", "registered");
 		Ok(Some(w))
 	}
 	async fn member(
@@ -315,7 +328,7 @@ impl Deployment<'_> {
 	async fn pass(&self, phase: Phase, report: &mut Report) {
 		let apply = phase == Phase::Apply;
 		let cfg = self.cfg;
-		let owner = &cfg.owner;
+		let owner = "owner";
 		report.event(phase, owner, "checking", "shared session and directory access");
 		let shared = match bounded(self.owner(phase, report)).await {
 			Ok(w) => w,
@@ -423,6 +436,10 @@ async fn directory(w: &Space) -> Result<String> {
 		.ok_or("missing directory identity")?
 		.into())
 }
+fn registration_failure(name: &str) -> String {
+	format!("Registration of {name} is unconfirmed. Check the connection and Operator → Nicknames for a prior holder")
+}
+
 async fn registered(w: &Space, name: &str) -> Result<()> {
 	let snap = w.snapshot().await?;
 	if home(&snap.intent)?
@@ -431,7 +448,7 @@ async fn registered(w: &Space, name: &str) -> Result<()> {
 		.and_then(|n| n.text().as_str())
 		!= Some(name)
 	{
-		return Err(format!("No confirmed registration for {name}. Check Directory → Names for a prior holder and verify the session is connected").into());
+		return Err(registration_failure(name).into());
 	}
 	Ok(())
 }
@@ -531,6 +548,19 @@ mod tests {
  {"name":"a","policy":"private","members":["one","two"]},{"name":"b","policy":"open","members":["two"]}],
  "rename":[{"from":"prior","to":"one"}],"retire":["other"]}))
 		.unwrap()
+	}
+	#[test]
+	fn branch_scopes_exclude_retirements_and_unrelated_members() {
+		let rooms = controller::select(baseline(), Some("rooms")).unwrap();
+		assert!(rooms.retire.is_empty() && rooms.bots.is_empty() && rooms.rename.is_empty());
+		assert_eq!(rooms.rooms.len(), 2);
+		assert!(rooms.rooms.iter().all(|r| r.members.is_empty()));
+		let mut cfg = baseline();
+		cfg.rooms[1].members.clear();
+		let bots = controller::select(cfg, Some("bots")).unwrap();
+		assert!(bots.retire.is_empty());
+		assert_eq!(bots.rooms.len(), 1);
+		assert_eq!(bots.bots, ["one", "two"]);
 	}
 	#[test]
 	fn selecting_a_bot_never_stops_another_member_or_writes_an_unrelated_room() {

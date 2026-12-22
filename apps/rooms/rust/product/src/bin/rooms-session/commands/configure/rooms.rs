@@ -290,8 +290,13 @@ pub(super) async fn target(
 		return Err("entrance does not match the managed seat".into());
 	}
 	let policy = RoomPolicy::from_preset(&desired.policy).ok_or("invalid policy")?;
-	if client.room_policy(&reference).await? != policy {
-		changes.push(format!("set #{name} {}", desired.policy));
+	let current_policy = client.room_policy(&reference).await?;
+	if current_policy != policy {
+		let current = ["private", "moderated", "open"]
+			.into_iter()
+			.find(|p| RoomPolicy::from_preset(p) == Some(current_policy))
+			.unwrap_or("custom");
+		changes.push(format!("Change #{name} from {current} to {}", desired.policy));
 		if apply {
 			let snapshot = w.snapshot().await?;
 			let selected = room(&snapshot.intent, name)?.ok_or("room disappeared")?;

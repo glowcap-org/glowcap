@@ -12,6 +12,7 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
+import { useLocation } from "react-router";
 import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
@@ -61,6 +62,8 @@ export function OperatorPane(
 		if (operatorHeld) prefetch(loadOperatorBody);
 		else if (inspectHeld) prefetch(loadDiagnosticsPane);
 	}, [operatorHeld, inspectHeld]);
+	const location = useLocation();
+	const deployment = operatorHeld && location.hash === "#deployment";
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
 	const crash = operatorHeld ? opsOperatorPane : opsInspectPane;
 	return (
@@ -71,7 +74,7 @@ export function OperatorPane(
 						? (operator === null ? <OperatorInventoryPending /> : (
 							<>
 								<OperatorBody state={operator} />
-								{inspectHeld && rows != null && (
+								{!deployment && inspectHeld && rows != null && (
 									<InspectSection
 										id="operatorWorkBudgets"
 										{...inspectAdmission}
@@ -87,7 +90,7 @@ export function OperatorPane(
 						: null}
 				</Suspense>
 			</ErrorBoundary>
-			{trouble.length > 0 && (
+			{!deployment && trouble.length > 0 && (
 				<>
 					{
 						/* Failures with no reader-facing surface of their own land here
