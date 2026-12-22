@@ -57,7 +57,15 @@ fn the_socket_is_beside_the_sessions() {
 }
 
 #[test]
-fn a_safe_run_and_a_check_in_are_refused_before_anything_starts() {
+fn a_safe_run_a_bare_agent_and_a_check_in_are_refused_before_anything_starts() {
+	let bare = Options {
+		extensions: Extensions::None,
+		..full()
+	};
+	assert_eq!(
+		External::new(bare).start(&open(None)).unwrap_err().message,
+		LOADS_ITS_OWN
+	);
 	let safe = Options {
 		permission: Permission::Safe,
 		..full()
