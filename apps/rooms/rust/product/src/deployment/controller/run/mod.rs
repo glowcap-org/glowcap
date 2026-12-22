@@ -52,7 +52,21 @@ pub(super) struct Offer {
 struct Approved(Plan);
 impl Approved {
 	pub fn covers(&self, key: &Step, live: &Observation) -> bool {
-		self.0.get(key).is_some_and(|before| before.covers(live))
+		let Some(before) = self.0.get(key) else {
+			return false;
+		};
+		// A new link cannot be known before its agent starts. Only the
+		// verified start in this same plan may supply that link.
+		if before.covers(live) {
+			return true;
+		}
+		let Step::Control(bot, _) = key else { return false };
+		before.changes == [Change::Control(None)]
+			&& matches!(live.changes.as_slice(), [Change::Control(Some(_))])
+			&& self
+				.0
+				.get(&Step::Agent(bot.clone()))
+				.is_some_and(|agent| agent.changes == [Change::Start])
 	}
 }
 pub(super) struct Run<'a> {
@@ -111,6 +125,20 @@ impl<'a> Run<'a> {
 		}
 		let actions = &self.offer.actions;
 		let authorized = match self.caller {
+			Caller::Host {
+				apply: true,
+				node: Some(node),
+				..
+			} => {
+				// Only bot and room repairs can also prepare their upstream
+				// rooms and shared session. A grant never starts its subject.
+				let prepare = matches!(node, "rooms" | "bots") || node.starts_with("bot/") || node.starts_with("room/");
+				actions.iter().all(|(step, obs)| {
+					obs.changes.is_empty()
+						|| step.selected(node)
+						|| prepare && matches!(step, Step::Owner | Step::Room(_))
+				})
+			}
 			Caller::Host { apply: true, .. } | Caller::Reset(Some(_)) => true,
 			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return None,
 			Caller::Admission { seat, .. } => actions
@@ -285,6 +313,40 @@ mod tests {
 	use super::*;
 	use std::os::unix::net::UnixDatagram;
 
+	#[test]
+	fn a_new_link_requires_the_matching_start_and_cannot_replace_a_reviewed_link() {
+		let agent = Step::Agent("desk".into());
+		let control = Step::Control("desk".into(), "@shared".into());
+		let link = |digest| Observation::new(None, vec![Change::Control(digest)]);
+		let mut approved = Approved(Plan::from([(control.clone(), link(None))]));
+		assert!(!approved.covers(&control, &link(Some([1; 32]))));
+		approved.0.insert(agent, Observation::new(None, vec![Change::Start]));
+		assert!(approved.covers(&control, &link(Some([1; 32]))));
+		approved.0.insert(control.clone(), link(Some([1; 32])));
+		assert!(!approved.covers(&control, &link(Some([2; 32]))));
+		assert!(!approved.covers(&Step::Control("desk".into(), "reader".into()), &link(Some([1; 32]))));
+	}
+	#[test]
+	fn a_scoped_grant_cannot_start_an_agent() -> Result<()> {
+		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);
+		for node in ["access", "control/desk/@shared"] {
+			let mut run = Run::new(
+				&controller,
+				Caller::Host {
+					apply: true,
+					node: Some(node),
+					detail: false,
+				},
+			)?;
+			run.observe(&Step::Agent("desk".into()), Observation::new(None, vec![Change::Start]));
+			run.observe(
+				&Step::Control("desk".into(), "@shared".into()),
+				Observation::new(None, vec![Change::Control(None)]),
+			);
+			assert!(run.approve().is_none());
+		}
+		Ok(())
+	}
 	#[test]
 	fn a_review_cannot_grow_during_execution() -> Result<()> {
 		let controller = Controller::new(Default::default(), UnixDatagram::unbound()?);

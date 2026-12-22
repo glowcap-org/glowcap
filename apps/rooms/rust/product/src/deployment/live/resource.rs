@@ -9,29 +9,55 @@ pub struct Handles {
 	rooms: BTreeMap<String, rooms::Target>,
 	sessions: BTreeMap<String, rooms::Member>,
 	processes: Processes,
+	inventory: capabilities::Inventory,
+	agents: BTreeMap<String, Agent>,
 	restarting: BTreeSet<String>,
 }
 // Carry the identity with its live handle. A read result cannot be installed
 // on a different resource or applied with another session's preparation.
+struct Agent {
+	container: String,
+	link: tokio::sync::OnceCell<String>,
+}
+impl Agent {
+	async fn link(&self) -> Result<&str> {
+		Ok(self
+			.link
+			.get_or_try_init(|| async {
+				docker(&["exec", &self.container, "cat", "/bot-state/operator.link"])
+					.await
+					.map_err(|_| Fault::Said("No operator link. Check the agent and its session".into()))
+			})
+			.await?
+			.as_str())
+	}
+}
 enum Observed<'a> {
 	Owner(Shared),
 	Room(&'a Room, Option<rooms::Target>),
 	Session(&'a str, rooms::Member),
 	Prepare(Bot<'a>, Box<members::Session>),
 	Seat(&'a str, &'a str),
-	Agent(Bot<'a>),
+	Agent(&'a str, Option<String>),
+	Operation(&'a str, &'a str),
+	Control(&'a str, &'a str),
 	Stop(&'a str),
 }
 impl Handles {
 	fn shared(&self) -> Result<&Shared> {
 		self.shared.as_ref().ok_or("shared session unavailable".into())
 	}
-	fn joined(&self) -> Option<&Space> {
-		self.shared.as_ref().filter(|s| s.joined).map(|s| &s.space)
+	fn member(&self, key: &str) -> Option<&rooms::Member> {
+		if key == SHARED {
+			self.shared.as_ref().filter(|s| s.joined).map(|s| &s.member)
+		} else {
+			self.sessions.get(key)
+		}
 	}
-	fn owner(&self) -> Result<&Space> {
-		self.joined()
-			.ok_or("shared session has not joined its directory".into())
+	fn recipient(&self, key: &str) -> Result<&Space> {
+		self.member(key)
+			.map(|m| &m.space)
+			.ok_or("recipient session unavailable".into())
 	}
 	pub fn install(&mut self, read: Read<'_>) -> Observation {
 		self.keep(read.output);
@@ -46,10 +72,21 @@ impl Handles {
 			Observed::Session(name, w) => {
 				self.sessions.insert(name.into(), w);
 			}
+			Observed::Agent(name, Some(container)) => {
+				self.agents.insert(
+					name.into(),
+					Agent {
+						container,
+						link: Default::default(),
+					},
+				);
+			}
 			Observed::Prepare(..)
 			| Observed::Room(_, None)
 			| Observed::Seat(..)
-			| Observed::Agent(_)
+			| Observed::Agent(_, None)
+			| Observed::Control(..)
+			| Observed::Operation(..)
 			| Observed::Stop(_) => {}
 		}
 	}
@@ -62,6 +99,8 @@ impl Step {
 			Self::Room(_) => "Check the room identity and manager seat.",
 			Self::Seat(..) => "Check the bot session and room manager.",
 			Self::Session(_) | Self::Agent(_) => "Check the member session and active turns.",
+			Self::Operation(..) => "Check the directory capability and recipient session.",
+			Self::Control(..) => "Check the bot operator link and recipient session.",
 			Self::Stop(_) => "Inspect active work before stopping this bot.",
 		}
 	}
@@ -94,7 +133,7 @@ impl Step {
 					.iter()
 					.find(|row| row.name == name.as_ref())
 					.ok_or("missing room")?;
-				let Some(w) = h.joined() else {
+				let Some(manager) = h.member(&r.manager) else {
 					return Ok((
 						pending(Change::Manage {
 							policy: r.policy.clone(),
@@ -103,7 +142,7 @@ impl Step {
 						Observed::Room(r, None),
 					));
 				};
-				let (target, obs) = bounded(rooms::observe(d.root, d.rt, w, r)).await?;
+				let (target, obs) = bounded(rooms::observe(d.root, d.rt, &manager.space, r)).await?;
 				Ok((obs, Observed::Room(r, target)))
 			}
 			Self::Session(bot) => {
@@ -134,7 +173,7 @@ impl Step {
 				Ok((Observation::new(id, changes), output))
 			}
 			Self::Seat(name, r) => {
-				let missing = match (h.sessions.get(name.as_ref()), h.rooms.get(r.as_ref())) {
+				let missing = match (h.member(name), h.rooms.get(r.as_ref())) {
 					(Some(w), Some(target)) => bounded(w.missing(r, target)).await?,
 					_ => true,
 				};
@@ -157,13 +196,37 @@ impl Step {
 				} else {
 					changes.push(Change::Start)
 				}
-				if d.cfg.operate_bots {
-					match (h.joined(), &agent) {
-						(Some(w), Some(id)) => changes.extend(bounded(capabilities::bot(d.rt, w, id, None)).await?),
-						_ => changes.push(Change::Control(None)),
+				Ok((Observation::new(agent.clone(), changes), Observed::Agent(name, agent)))
+			}
+			Self::Operation(session, id) => {
+				let change =
+					bounded(
+						h.inventory
+							.operation(d.rt, h.shared()?, h.member(session).map(|m| &m.space), id, None),
+					)
+					.await?;
+				Ok((
+					Observation::new(None, change.into_iter().collect()),
+					Observed::Operation(session, id),
+				))
+			}
+			Self::Control(bot, session) => {
+				let change = match h.agents.get(bot.as_ref()) {
+					Some(agent) => {
+						bounded(capabilities::bot(
+							d.rt,
+							h.member(session).map(|m| &m.space),
+							agent.link().await?,
+							None,
+						))
+						.await?
 					}
-				}
-				Ok((Observation::new(agent, changes), Observed::Agent(bot)))
+					None => Some(Change::Control(None)),
+				};
+				Ok((
+					Observation::new(None, change.into_iter().collect()),
+					Observed::Control(bot, session),
+				))
 			}
 			Self::Stop(name) => {
 				let identity = members::running_processes(d.root, name, &h.processes).await?;
@@ -182,33 +245,33 @@ impl Read<'_> {
 		let obs = &self.observation;
 		match self.output {
 			Observed::Owner(w) => bounded(d.update_owner(&w, obs)).await?,
-			Observed::Room(r, _) => bounded(rooms::perform(d.root, h.owner()?, r, obs)).await?,
+			Observed::Room(r, _) => bounded(rooms::perform(d.root, h.recipient(&r.manager)?, r, obs)).await?,
 			Observed::Prepare(bot, prepared) => {
 				members::prepare(writer, bot, &h.shared()?.authority, *prepared).await?
 			}
 			Observed::Seat(name, r) => {
-				let w = h.sessions.get(name).ok_or("session missing")?;
+				let w = h.member(name).ok_or("session missing")?;
 				let target = h.rooms.get(r).ok_or("room missing")?;
 				bounded(rooms::join(d.rt, &w.space, r, target)).await?;
 			}
-			Observed::Agent(Bot { name, spec }) => {
-				if obs.changes.contains(&Change::Start) {
-					writer.bots("up", &[name]).await?;
-				}
-				if let Some(change) = obs.changes.iter().find(|c| matches!(c, Change::Control(_))) {
-					let id = h
-						.processes
-						.find(&d.root.join("bots").join(name), "bot")
-						.await?
-						.ok_or("agent unavailable")?;
-					if obs.identity.is_none() {
-						members::verify_agent(&id, spec).await?;
-					}
-					if obs.identity.as_ref().is_some_and(|prior| prior != &id) {
-						return Err("agent was replaced".into());
-					}
-					bounded(capabilities::bot(d.rt, h.owner()?, &id, Some(change))).await?;
-				}
+			Observed::Agent(name, None) => writer.bots("up", &[name]).await?,
+			Observed::Agent(_, Some(_)) => return Err("agent already started".into()),
+			Observed::Operation(session, id) => {
+				bounded(
+					h.inventory
+						.operation(d.rt, h.shared()?, Some(h.recipient(session)?), id, obs.changes.first()),
+				)
+				.await?;
+			}
+			Observed::Control(bot, session) => {
+				let agent = h.agents.get(bot).ok_or("agent unavailable")?;
+				bounded(capabilities::bot(
+					d.rt,
+					Some(h.recipient(session)?),
+					agent.link().await?,
+					obs.changes.first(),
+				))
+				.await?;
 			}
 			Observed::Stop(name) => writer.bots("down", &[name]).await?,
 			Observed::Session(..) => return Err("session already prepared".into()),
@@ -234,7 +297,9 @@ impl<'a> Batch<'a> {
 					self.outputs.push(Observed::Session(name, client));
 				}
 			}
-			Observed::Owner(_) | Observed::Room(_, Some(_)) | Observed::Session(..) => self.outputs.push(read.output),
+			Observed::Owner(_) | Observed::Room(_, Some(_)) | Observed::Session(..) | Observed::Agent(..) => {
+				self.outputs.push(read.output)
+			}
 			_ => {}
 		}
 		read.observation

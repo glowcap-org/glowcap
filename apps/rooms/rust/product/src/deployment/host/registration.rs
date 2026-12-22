@@ -28,8 +28,13 @@ impl Registration {
 	pub fn commit(&self, root: &Path) -> Result<Value> {
 		self.target.validate()?;
 		let generation = self.target.generation()?;
-		let current = match Baseline::saved(root)? {
-			Some(target) => target.generation()?,
+		// An older or damaged file must never be treated as absent. An
+		// operator can still replace the exact bytes they inspected.
+		let current = match storage::read(&root.join(TARGET), MAX_TARGET)? {
+			Some(bytes) => match serde_json::from_slice::<Baseline>(&bytes) {
+				Ok(target) => target.generation()?,
+				Err(_) => format!("file:{}", rooms_application::fields::lower_hex(&Sha256::digest(&bytes))),
+			},
 			None => "absent".to_owned(),
 		};
 		if current != generation {
@@ -74,6 +79,31 @@ impl Baseline {
 mod tests {
 	use super::*;
 	use crate::deployment::baseline::Member;
+	#[test]
+	fn unreadable_schema_requires_the_reviewed_file_digest() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		std::fs::create_dir(&root)?;
+		let previous = br#"{"owner":"pat","operations":true}"#;
+		let path = root.join(TARGET);
+		std::fs::write(&path, previous)?;
+		let mut request = Registration {
+			expected: "absent".into(),
+			target: serde_json::from_value(json!({"owner":"pat"}))?,
+		};
+		assert!(request.commit(&root).is_err());
+		request.expected = format!(
+			"file:{}",
+			rooms_application::fields::lower_hex(&Sha256::digest(previous))
+		);
+		std::fs::write(&path, b"changed")?;
+		assert!(request.commit(&root).is_err());
+		assert_eq!(std::fs::read(&path)?, b"changed");
+		std::fs::write(&path, previous)?;
+		let reply = request.commit(&root)?;
+		assert_eq!(request.commit(&root)?, reply);
+		std::fs::remove_dir_all(root)?;
+		Ok(())
+	}
 	#[test]
 	fn stale_or_invalid_submissions_leave_the_saved_generation_intact() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);

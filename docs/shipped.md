@@ -305,7 +305,8 @@ so a peer with no listening socket can still reply and take part in a handoff.
   from the deployment’s shared session. An optional planner can propose
   a change for the owner to approve in that conversation.
 - [Restore Rooms settings](../apps/rooms/web/deploy/configure.md) from a host
-  file. Operators can review a repair in the browser or CLI, withdraw
+  file. Choose which session manages each room, receives each directory link
+  or operates a bot. Operators can review a repair in the browser or CLI, withdraw
   approval between changes and review what remains after a restart. The host can register a new
   target against the version it reviewed and delegate invitations for named
   bots in one room through a local socket. A separate host-only reset

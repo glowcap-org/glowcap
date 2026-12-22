@@ -8,13 +8,12 @@ const states = {
 	pending: "modified",
 	current: "reconciled",
 } as const;
-type Condition = { status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
+type Condition = { access?: string; status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
 type Conditions = Record<string, Condition>;
-type Room = { admit?: string[]; name: string; policy: string; members: string[] | "all" };
+type Room = { manager: string; admit?: string[]; name: string; policy: string; members: string[] | "all" };
 type Target = {
 	owner: string;
-	operations: boolean;
-	operate_bots: boolean;
+	operations: { session: string; capability: string }[];
 	bots: Record<
 		string,
 		{ state: "stopped" } | {
@@ -23,6 +22,7 @@ type Target = {
 			harness: string;
 			permission: string;
 			project: string | null;
+			operators: string[];
 		}
 	>;
 	rooms: Room[];
@@ -45,18 +45,21 @@ const text = (value: unknown): value is string => typeof value === "string";
 const names = (value: unknown, max = 64): value is string[] =>
 	Array.isArray(value) && value.length <= max && value.every(text);
 function target(value: unknown): value is Target {
-	return object(value) && text(value.owner) && typeof value.operations === "boolean" &&
-		typeof value.operate_bots === "boolean" && object(value.bots) && !Array.isArray(value.bots) &&
+	return object(value) && text(value.owner) && Array.isArray(value.operations) &&
+		value.operations.length <= 256 &&
+		value.operations.every((op) => object(op) && text(op.session) && text(op.capability)) && object(value.bots) &&
+		!Array.isArray(value.bots) &&
 		Object.keys(value.bots).length <= 64 &&
 		Object.values(value.bots).every((b) =>
 			object(b) &&
 			(b.state === "stopped" ||
 				b.state === "running" && (b.nickname === undefined || text(b.nickname)) && text(b.harness) &&
-					text(b.permission) && (b.project === null || text(b.project)))
+					names(b.operators, 65) && text(b.permission) && (b.project === null || text(b.project)))
 		) && Array.isArray(value.rooms) &&
 		value.rooms.length <= 64 &&
 		value.rooms.every((r) =>
-			object(r) && text(r.name) && text(r.policy) && (r.admit === undefined || names(r.admit)) &&
+			object(r) && text(r.manager) && text(r.name) && text(r.policy) &&
+			(r.admit === undefined || names(r.admit)) &&
 			(r.members === "all" || names(r.members))
 		);
 }
@@ -69,6 +72,13 @@ function approval(value: unknown): value is Approval & Record<string, unknown> {
 	return object(value) && text(value.request) && /^[0-9a-f]{32}$/.test(value.request) && text(value.node) &&
 		value.node.length > 0;
 }
+function isConditions(rows: unknown): rows is Conditions {
+	return object(rows) && !Array.isArray(rows) &&
+		Object.values(rows).every((c) =>
+			object(c) && (c.access === undefined || text(c.access)) && text(c.status) &&
+			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65)
+		);
+}
 function complete(value: unknown): value is Report {
 	if (
 		!object(value) || !text(value.revision) || !/^[0-9a-f]{32}$/.test(value.revision) ||
@@ -76,11 +86,7 @@ function complete(value: unknown): value is Report {
 		!(value.target === null || target(value.target)) ||
 		!object(value.offers) || Array.isArray(value.offers) || !Object.values(value.offers).every((v) => v === true) ||
 		(value.active !== null && (!approval(value.active) || Object.keys(value.offers).length !== 0)) ||
-		!object(value.conditions) || Array.isArray(value.conditions) ||
-		!Object.values(value.conditions).every((c) =>
-			object(c) && text(c.status) && Object.hasOwn(states, c.status) &&
-			names(c.messages, 80) && names(c.rooms) && names(c.needs, 65)
-		)
+		!isConditions(value.conditions)
 	) return false;
 	if (
 		value.receipts !== undefined &&
@@ -94,8 +100,17 @@ function complete(value: unknown): value is Report {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
 		const { conditions, target } = value;
 		if (
-			!conditions.owner || !target.rooms.every((r) => conditions["room/" + r.name]) ||
-			!Object.entries(target.bots).every(([name, bot]) => bot.state === "stopped" || conditions["bot/" + name])
+			!conditions.owner ||
+			!target.operations.every((op) => conditions[`operation/${op.session}/${op.capability}`]?.access) ||
+			!target.rooms.every((r) =>
+				conditions["room/" + r.name] &&
+				(r.members === "all" || !r.members.includes("@shared") || conditions["seat/@shared/" + r.name]?.access)
+			) ||
+			!Object.entries(target.bots).every(([name, bot]) =>
+				bot.state === "stopped" ||
+				conditions["bot/" + name] &&
+					bot.operators.every((session) => conditions[`control/${name}/${session}`]?.access)
+			)
 		) return false;
 	}
 	return true;
@@ -103,6 +118,7 @@ function complete(value: unknown): value is Report {
 
 function groups(cfg: Target, conditions: Conditions) {
 	const label = (key: string) => {
+		if (key === "@shared") return cfg.owner;
 		const bot = cfg.bots[key];
 		return bot?.state === "running" ? bot.nickname ?? key : key;
 	};
@@ -113,7 +129,7 @@ function groups(cfg: Target, conditions: Conditions) {
 			rows: [{
 				key: "owner",
 				title: cfg.owner,
-				detail: cfg.operations ? copy.operations : copy.manager,
+				detail: copy.session,
 			}],
 		},
 		{
@@ -124,7 +140,7 @@ function groups(cfg: Target, conditions: Conditions) {
 				title: "#" + r.name,
 				detail: [
 					r.policy,
-					copy.managed + cfg.owner,
+					copy.managed + label(r.manager),
 					...(r.members === "all" ? [copy.all] : r.members.map(label)),
 					...(r.admit ? [copy.admission(r.admit.map(label))] : []),
 				].join(
@@ -144,12 +160,26 @@ function groups(cfg: Target, conditions: Conditions) {
 					detail: [
 						copy.agent(bot.harness, bot.permission),
 						...(bot.project ? [copy.project(bot.project)] : []),
-						cfg.operate_bots ? copy.operated + cfg.owner : copy.unmanagedControl,
+						...bot.operators.map((key) => copy.operated + label(key)),
 						...(bot.nickname ? [copy.key + name] : []),
 						...(seats.length ? seats : [copy.dm]),
 					].join(", "),
 				};
 			}),
+		},
+		{
+			key: "access",
+			title: copy.access,
+			rows: Object.entries(conditions).flatMap(([key, row]) =>
+				!key.startsWith("seat/") && row.access ? [{ key, title: row.access, detail: key }] : []
+			),
+		},
+		{
+			key: "memberships",
+			title: copy.memberships,
+			rows: Object.entries(conditions).flatMap(([key, row]) =>
+				key.startsWith("seat/") && row.access ? [{ key, title: row.access, detail: key }] : []
+			),
 		},
 		{
 			key: "stopped",
@@ -183,6 +213,8 @@ export function resource(key: string) {
 	if (key === "owner") return copy.shared;
 	if (key === "rooms") return copy.rooms;
 	if (key === "bots") return copy.bots;
+	if (key === "access") return copy.access;
+	if (key === "memberships") return copy.memberships;
 	if (key.startsWith("room/")) return "#" + key.slice(5);
 	return key.replace(/^bot\//, "");
 }

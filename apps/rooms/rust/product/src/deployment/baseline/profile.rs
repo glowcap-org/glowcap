@@ -12,6 +12,8 @@ pub struct Bot {
 	harness: String,
 	permission: Permission,
 	pub project: Option<String>,
+	#[serde(default)]
+	pub operators: Vec<String>,
 }
 
 // A deployment may adopt a hand-configured member. Do not discard private
@@ -136,6 +138,7 @@ mod tests {
 
 	fn bot(project: &str) -> Bot {
 		Bot {
+			operators: vec![],
 			nickname: None,
 			harness: "claude".into(),
 			permission: Permission::Safe,

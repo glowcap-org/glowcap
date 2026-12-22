@@ -78,7 +78,7 @@ impl Change {
 			}
 			Self::Seat => "Grant membership".into(),
 			Self::Start => "Start after checking room memberships".into(),
-			Self::Control(_) => "Let the shared session control every turn".into(),
+			Self::Control(_) => "Save the operator link for all turns".into(),
 			Self::Stop => "Stop the bot and keep its identity and data".into(),
 		};
 		steps.push(message);

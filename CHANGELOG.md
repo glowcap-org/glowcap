@@ -13,6 +13,8 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- Rooms hosts can [assign access to individual sessions](apps/rooms/web/deploy/configure.md#upgrade-a-saved-target). Replace the two deployment switches with directory assignments and each bot’s list of operators before upgrading.
+
 - A coding agent that is already running can [answer for a Rooms bot](docs/rooms/external-agent.md). Run `bot attend` in the agent, start the bot with `--harness external`, and reply with `bot step` and `bot answer`. `bot thought` shows the agent's reasoning on the card, and `bot fail` reports that the agent stopped without answering, so the card stops waiting for the deadline. The agent is told to stop when the bot gives up on its turn.
 - A deployment operator can [post as a bot](apps/rooms/web/deploy/members.md#post-as-a-bot) with a separate link and revoke that link while the agent stays online.
 

@@ -168,7 +168,7 @@ mod tests {
 				.flatten()
 				.map(|e| e.to_string())
 				.collect::<Vec<_>>(),
-			["owner", "room/work", "session/desk", "seat/desk/work"]
+			["owner", "session/desk", "room/work", "seat/desk/work"]
 		);
 		cfg.rooms[0].admit.clear();
 		assert!(grant.register(&root, &mut cfg, &key).is_err());

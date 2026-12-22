@@ -15,12 +15,24 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	assertEquals(parseReport({ ...report, conditions: { owner: review.conditions.owner } }), undefined);
 	const tree = branches(report.target, report.conditions);
 	const bot = tree[2].rows[0];
+	assertEquals(tree[3].rows.map((r) => r.title), ["pat receives directory diagnostics", "pat operates scout"]);
+	const missing = { ...report.conditions };
+	delete missing["control/desk/@shared"];
+	assertEquals(parseReport({ ...report, conditions: missing }), undefined);
 	assertEquals(bot.title, "scout");
 	assertEquals(bot.needs, ["#desk"]);
 	assertEquals(bot.detail.includes("Private working copy of desk"), true);
 	assertEquals(bot.messages, ["#desk: Grant membership"]);
-	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), ["owner", "room/desk", "bot/desk", "stop/off"]);
-	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "modified", "unchecked"]);
+	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), [
+		"owner",
+		"room/desk",
+		"bot/desk",
+		"operation/@shared/diagnostics",
+		"control/desk/@shared",
+		"seat/desk/desk",
+		"stop/off",
+	]);
+	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "modified", "modified", "modified", "unchecked"]);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };

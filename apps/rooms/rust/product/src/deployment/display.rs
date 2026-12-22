@@ -68,25 +68,20 @@ fn access(out: &mut impl Write, width: usize, target: &Value, rows: &Map<String,
 	let status = |key: &str| rows.get(key).and_then(|r| r["status"].as_str()).unwrap_or("unchecked");
 	writeln!(out, "\nSaved configuration")?;
 	line(out, width, 2, &format!("Shared session {owner} ({})", status("owner")))?;
-	if target["operations"] == true {
-		line(out, width, 4, "Directory operations links")?;
-	}
-	if target["operate_bots"] == true {
-		line(
-			out,
-			width,
-			2,
-			&format!("Give {owner} an operator link for each running bot"),
-		)?;
-	}
 	let Some(rooms) = target["rooms"].as_array().filter(|rooms| !rooms.is_empty()) else {
 		return Ok(());
 	};
-	line(out, width, 2, &format!("{owner} joins and manages"))?;
+	line(out, width, 2, "Room managers")?;
 	for room in rooms {
 		if let (Some(name), Some(policy)) = (room["name"].as_str(), room["policy"].as_str()) {
 			let state = status(&format!("room/{name}"));
-			line(out, width, 4, &format!("#{name} ({policy}, {state})"))?;
+			let manager = room["manager"].as_str().unwrap_or(super::baseline::SHARED);
+			let nick = if manager == super::baseline::SHARED {
+				owner
+			} else {
+				target["bots"][manager]["nickname"].as_str().unwrap_or(manager)
+			};
+			line(out, width, 4, &format!("#{name} ({policy}, {state})  {nick}"))?;
 		}
 	}
 	Ok(())
@@ -139,7 +134,9 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 		let group = match row["status"].as_str() {
 			Some("current") => {
 				current += 1;
-				if key.starts_with("bot/") {
+				if row["access"].is_string() {
+					(8, "Current access")
+				} else if key.starts_with("bot/") {
 					(6, "Current bots")
 				} else {
 					continue;
@@ -149,6 +146,8 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			Some("unknown") => (0, "Outcome unknown"),
 			Some("failed") => (1, "Needs attention"),
 			Some("working") => (2, "In progress"),
+			Some("pending") if key.starts_with("seat/") => (9, "Memberships to grant"),
+			Some("pending") if row["access"].is_string() => (10, "Links to grant"),
 			Some("pending") if key.starts_with("stop/") => (3, "Bots to stop"),
 			Some("pending") if key.starts_with("bot/") => (5, "Bots to update"),
 			Some("pending") => (4, "Session and rooms"),
@@ -187,15 +186,18 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			if i > 0 && (cached.is_none() || !pending) {
 				writeln!(out)?;
 			}
-			for (key, _) in batch {
-				line(&mut out, width, 2, &label(key, target))?;
+			for (key, check) in batch {
+				let title = check["access"]
+					.as_str()
+					.map_or_else(|| label(key, target), str::to_owned);
+				line(&mut out, width, 2, &title)?;
 			}
 			let row = batch[0].1;
 			if let Some(rooms) = row["rooms"].as_array().filter(|rooms| !rooms.is_empty()) {
 				let names = rooms.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", #");
 				line(&mut out, width, 4, &format!("Membership in #{names}"))?;
 			}
-			if cached.is_none() || !pending {
+			if !pending || (cached.is_none() && !row["access"].is_string()) {
 				let steps = messages(row);
 				for text in steps[..steps.len() - common.len()].iter().filter_map(Value::as_str) {
 					line(&mut out, width, 4, text)?;
@@ -263,9 +265,9 @@ mod tests {
 		let text = render(&report);
 		assert!(text.contains("Last controller report"));
 		assert!(text.contains("Shared session pat (current)"));
-		assert!(text.contains("Directory operations links"));
-		assert!(text.contains("Give pat an operator link"));
-		assert!(text.contains("pat joins and manages"));
+		assert!(text.contains("pat receives directory diagnostics"));
+		assert!(text.contains("pat operates scout"));
+		assert!(text.contains("Room managers"));
 		assert!(text.contains("#desk (private, unknown)"));
 		assert!(text.contains("Membership in #desk"));
 		assert!(text.contains("Room creation unconfirmed."));
@@ -277,8 +279,7 @@ mod tests {
 	fn current_rooms_and_bots_still_show_their_access() {
 		let mut report: Value =
 			serde_json::from_str(include_str!("../../../../test/operator/deployment.json")).unwrap();
-		report["target"]["operations"] = json!(false);
-		report["target"]["operate_bots"] = json!(false);
+
 		for row in report["conditions"].as_object_mut().unwrap().values_mut() {
 			row["status"] = json!("current");
 			row["messages"] = json!([]);
@@ -289,7 +290,7 @@ mod tests {
 		assert!(text.contains("Current bots (1)"));
 		assert!(text.contains("scout [key desk]") && text.contains("/workspace/desk"));
 		assert!(text.contains("Membership in #desk"));
-		assert!(!text.contains("operations links") && !text.contains("operator link"));
+		assert!(text.contains("Current access (3)"));
 	}
 
 	#[test]

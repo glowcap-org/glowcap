@@ -13,25 +13,47 @@ pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> 
 		uri: Some(link.to_owned()),
 	})
 }
-pub(super) async fn operations(
-	rt: &Runtime,
-	w: &Space,
-	intent: &Intent,
-	dir: &str,
-	approved: Option<&[Change]>,
-) -> Result<Vec<Change>> {
-	let text = docker(&["exec", dir, "/runtime/bin/glowcap", "apps", "rooms", "capabilities"]).await?;
-	let bundle = Draft::parse(&text, true).map_err(|_| "invalid directory capabilities")?;
-	let original = OperationsSelection::from_intent(intent)?;
-	let mut replacement = original.clone();
-
-	let mut missing = vec![];
-	let mut imports = vec![];
-	for (cap, link) in bundle.entries() {
+// One directory read per survey or apply. Nothing here is serialized into
+// a public plan. Approval binds the exact link through its digest.
+#[derive(Default)]
+pub(super) struct Inventory(tokio::sync::OnceCell<Draft>);
+impl Inventory {
+	pub async fn operation(
+		&self,
+		rt: &Runtime,
+		shared: &Shared,
+		recipient: Option<&Space>,
+		id: &str,
+		approved: Option<&Change>,
+	) -> Result<Option<Change>> {
+		let bundle = self
+			.0
+			.get_or_try_init(|| async {
+				let text = docker(&[
+					"exec",
+					&shared.directory,
+					"/runtime/bin/glowcap",
+					"apps",
+					"rooms",
+					"capabilities",
+				])
+				.await?;
+				Draft::parse(&text, true).map_err(|_| Fault::from("invalid directory capabilities"))
+			})
+			.await?;
+		let (cap, link) = bundle
+			.entries()
+			.find(|(cap, _)| cap.id == id)
+			.ok_or_else(|| Fault::Said(format!("The directory does not publish {id}")))?;
 		if cap.kind == Kind::Trace && link.starts_with("ocapn://127.0.0.1%3A") {
-			continue;
+			return Err(Fault::Said("The trace listener is local to the directory".into()));
 		}
-		let id = cap.id;
+		let change = Change::Grant(cap.id, Sha256::digest(link.as_bytes()).into());
+		let Some(w) = recipient else {
+			return Ok(Some(change));
+		};
+		let snap = w.snapshot().await?;
+		let original = OperationsSelection::from_intent(&snap.intent)?;
 		if let Some(c) = original.selected(cap.kind) {
 			let saved = w
 				.custody_recipe(c)
@@ -40,53 +62,55 @@ pub(super) async fn operations(
 			if !rooms_glowcap::routes::same_publication(&saved, link)? {
 				return Err(Fault::Said(format!("different {id} authority already held")));
 			}
-			continue;
+			return Ok(None);
 		}
-		let change = Change::Grant(id, Sha256::digest(link.as_bytes()).into());
-		if approved.is_some_and(|items| !items.contains(&change)) {
-			return Err("operations changed during review".into());
+		if let Some(allowed) = approved {
+			if allowed != &change {
+				return Err("operation changed during review".into());
+			}
+			let mut replacement = original.clone();
+			let coordinate = replacement.select(cap.kind, key()?)?;
+			let authority = import(rt, coordinate, link).await.map_err(|e| e.during(cap.id))?;
+			w.prepare_operations(vec![authority], original, replacement)
+				.await?
+				.submit()
+				.await?;
 		}
-		missing.push(change);
-		if approved.is_none() {
-			continue;
-		}
-		let coordinate = replacement.select(cap.kind, key()?)?;
-		imports.push(import(rt, coordinate, link).await.map_err(|e| e.during(id))?);
+		Ok(Some(change))
 	}
-	if !imports.is_empty() {
-		w.prepare_operations(imports, original, replacement)
-			.await?
-			.submit()
-			.await?;
-	}
-	Ok(missing)
 }
 
 /// Use the same live probe and idempotent custody acquisition as Your bots.
-pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Option<&Change>) -> Result<Option<Change>> {
+pub(super) async fn bot(
+	rt: &Runtime,
+	recipient: Option<&Space>,
+	link: &str,
+	approved: Option<&Change>,
+) -> Result<Option<Change>> {
 	use rooms_application::{agents::bot, live::following::Wanted};
-	let link = docker(&["exec", container, "cat", "/bot-state/operator.link"])
-		.await
-		.map_err(|_| "No operator link. Check that this bot runs a shared agent and has attached to its session")?;
-	let id = workspace::Bot::id_for(&link)?;
+	let change = Change::Control(Some(Sha256::digest(link.as_bytes()).into()));
+	let Some(w) = recipient else {
+		return Ok(Some(change));
+	};
+	let id = workspace::Bot::id_for(link)?;
 	let mut snap = w.snapshot().await?;
 	let saved = snap.intent.bots.as_slice().iter().find(|row| row.id == id);
 	if let Some(row) = saved
-		&& w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link)
+		&& w.custody_recipe(row.coordinate()).await?.as_deref() != Some(link)
 	{
 		return Err("saved operator link differs".into());
 	}
-	let change = Change::Control(Some(Sha256::digest(link.as_bytes()).into()));
+
 	if saved.is_none() {
 		let Some(allowed) = approved else {
 			return Ok(Some(change));
 		};
-		if allowed != &change && *allowed != Change::Control(None) {
+		if allowed != &change {
 			return Err("bot authority changed".into());
 		}
 	}
 	// A saved link can outlive the object that answered it.
-	let wanted = Wanted::new(bot::KIND, &link, "brief").map_err(|_| "invalid operator link")?;
+	let wanted = Wanted::new(bot::KIND, link, "brief").map_err(|_| "invalid operator link")?;
 	let hold = w.live_following(&wanted).await?;
 	if hold.probe().await?.is_some() {
 		return Err("the operator link is not answering".into());
@@ -95,7 +119,7 @@ pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, approved: Opti
 		return Ok(None);
 	}
 	let row = workspace::Bot { id, link: key()? };
-	let authority = import(rt, row.coordinate(), &link).await?;
+	let authority = import(rt, row.coordinate(), link).await?;
 	snap.intent.bots.try_push(row).map_err(|_| "saved bots full")?;
 	w.prepare_acquisition(snap.revision, vec![authority], &[], &snap.intent)?
 		.submit()
