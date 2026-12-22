@@ -32,6 +32,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
+
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.
 - Zig users who registered dials with `driver.core.CrossedHellos` must remove those calls. The Host resolves simultaneous connections through its dial directory. To inspect the pending attempt, call `target.oldestOpening(&host)` on a `driver.core.DialTarget`.
 

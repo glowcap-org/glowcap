@@ -1,6 +1,6 @@
 //! One condition per resource, replaced on observation. A pending action
 //! has a private identity. Only its human description enters a report.
-use super::{Baseline, Change, Observation, Result, Step, schedule};
+use super::{Baseline, Observation, Result, Step, schedule};
 use crate::deployment::Fault;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -50,13 +50,11 @@ impl Report {
 		} else {
 			State::Pending
 		};
-		self.conditions.insert(
-			key.clone(),
-			Condition {
-				status,
-				messages: obs.changes.iter().map(Change::message).collect(),
-			},
-		);
+		let mut messages = Vec::with_capacity(obs.changes.len());
+		for change in &obs.changes {
+			change.describe(&mut messages);
+		}
+		self.conditions.insert(key.clone(), Condition { status, messages });
 	}
 	fn stop(&mut self, key: &Step, status: State, message: String) {
 		self.failed = true;
@@ -210,28 +208,10 @@ impl Report {
 		(json!(rows), published)
 	}
 }
-pub fn print(report: &Value) {
-	if let Some(conditions) = report["conditions"].as_object() {
-		for (key, c) in conditions {
-			let state = c["status"].as_str().unwrap_or_default();
-			let messages = c["messages"]
-				.as_array()
-				.into_iter()
-				.flatten()
-				.filter_map(Value::as_str)
-				.collect::<Vec<_>>()
-				.join(". ");
-			eprintln!("{state:>10}  {key}  {messages}");
-		}
-	}
-	if let Some(summary) = report["summary"].as_str() {
-		eprintln!("{summary}")
-	}
-}
 
 #[cfg(test)]
 mod tests {
-	use super::super::{Scope, live::Management, run::Plan};
+	use super::super::{Change, Scope, live::Management, run::Plan};
 	use super::*;
 	#[test]
 	fn the_page_reads_the_controller_projection() -> Result<()> {

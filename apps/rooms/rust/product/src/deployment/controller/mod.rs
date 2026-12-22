@@ -101,7 +101,8 @@ impl Controller {
 		let maintenance = maintenance.or(requested);
 		let caller = match &request.action {
 			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
-			HostAction::Plan { apply, node } => Caller::Host {
+			HostAction::Plan { apply, node, detail } => Caller::Host {
+				detail: *detail,
 				apply: *apply,
 				node: node.as_deref(),
 			},
@@ -221,13 +222,7 @@ pub(crate) async fn run(root: &Path, command: CommandLine<'_>) -> Result<Value> 
 		CommandLine::Status => transport::control(root, None),
 		CommandLine::Request(input) => transport::control(root, Some(input)),
 		CommandLine::Watch { maintenance } => serve(root, maintenance, None).await,
-		CommandLine::Host { request, json } => {
-			let result = serve(root, None, Some(request)).await?;
-			if !json {
-				report::print(&result);
-			}
-			Ok(result)
-		}
+		CommandLine::Host(request) => serve(root, None, Some(request)).await,
 	}
 }
 

@@ -40,8 +40,8 @@ pub enum Change {
 	Stop,
 }
 impl Change {
-	pub fn message(&self) -> String {
-		match self {
+	pub fn describe(&self, steps: &mut Vec<String>) {
+		let message = match self {
 			Self::Register(name) => format!("Register the shared session as {name}"),
 			Self::RenameOwner { from, to } => format!("Rename the shared session from {from} to {to}"),
 			Self::Grant(id, _) => format!("Grant {id}"),
@@ -50,7 +50,7 @@ impl Change {
 				Management::Recover(_) => "Recover management of the joined room".into(),
 				Management::Join(_) => "Join the listed room and recover management".into(),
 			},
-			Self::Entrance(_) => "Keep the room entrance".into(),
+			Self::Entrance(_) => "Save the link to rejoin this room".into(),
 			Self::Policy { from, to } => format!("Change policy from {from} to {to}"),
 			Self::Prepare {
 				previous,
@@ -59,9 +59,8 @@ impl Change {
 				agent,
 				..
 			} => {
-				let mut steps = vec![];
 				if agent.is_some() && (!files.is_empty() || project.is_some()) {
-					steps.push("Stop the running bot before changing its settings".into());
+					steps.push("Stop the bot before updating it".into());
 				}
 				if let Some(name) = previous {
 					steps.push(format!("Rename from {name}"))
@@ -72,14 +71,17 @@ impl Change {
 				if let Some((project, commit)) = project {
 					steps.push(format!("Check out {project} at {:.12}", commit))
 				}
-				steps.push("Prepare the bot session".into());
-				steps.join(". ")
+				if files.is_empty() && project.is_none() && previous.is_none() {
+					steps.push("Prepare the bot session".into());
+				}
+				return;
 			}
 			Self::Seat => "Grant membership".into(),
-			Self::Start => "Start the agent after verifying its seats".into(),
-			Self::Control(_) => "Give the shared session control of every turn".into(),
-			Self::Stop => "Stop the bot and retain its identity and volumes".into(),
-		}
+			Self::Start => "Start after checking room memberships".into(),
+			Self::Control(_) => "Let the shared session control every turn".into(),
+			Self::Stop => "Stop the bot and keep its identity and data".into(),
+		};
+		steps.push(message);
 	}
 }
 #[derive(Clone, PartialEq, Eq)]

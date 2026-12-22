@@ -86,7 +86,7 @@ async fn start() -> Result<(), Stop> {
 		let [_, body] = args.as_slice() else {
 			return Err("use glowcap apps rooms session for Rooms commands".into());
 		};
-		return Ok(commands::run(body).await?);
+		return commands::run(body).await;
 	}
 	if let [check, flags @ ..] = args.as_slice()
 		&& let Some(path) = check.strip_prefix("--check-ready=")

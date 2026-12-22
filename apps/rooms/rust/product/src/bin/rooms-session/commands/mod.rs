@@ -149,13 +149,15 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 		_ => Err(Failure::invalid("unknown Rooms command")),
 	}
 }
-pub async fn run(body: &str) -> Result<(), String> {
-	let mut print = true;
+pub async fn run(body: &str) -> Result<(), super::Stop> {
+	let mut json_output = true;
 	let result = async {
 		let options = Options::read(body)?;
 		if options.verb == "configure" {
+			json_output = ["json", "request", "admit"]
+				.iter()
+				.any(|flag| options.get(flag).is_some());
 			let command = options.deployment()?;
-			print = command.json();
 			return crate::deployment::run(&options.state, command)
 				.await
 				.map_err(|cause| Failure::invalid(cause.to_string()));
@@ -174,21 +176,29 @@ pub async fn run(body: &str) -> Result<(), String> {
 	.await;
 	match result {
 		Ok(value) => {
-			if print {
+			if json_output {
 				emit(&value).map_err(|error| error.to_string())?;
+			} else {
+				crate::deployment::display::print(&value).map_err(|error| error.to_string())?;
 			}
 			if value["ok"] == true {
-				Ok(())
-			} else {
-				Err(value["summary"]
-					.as_str()
-					.unwrap_or("some team members failed; inspect the member results")
-					.into())
+				return Ok(());
 			}
+			Err(super::Stop {
+				status: 1,
+				text: json_output.then(|| {
+					value["summary"]
+						.as_str()
+						.unwrap_or("Command failed. Check the returned report.")
+						.to_owned()
+				}),
+			})
 		}
 		Err(error) => {
-			emit(&error.response()).map_err(|e| e.to_string())?;
-			Err(error.to_string())
+			if json_output {
+				emit(&error.response()).map_err(|e| e.to_string())?;
+			}
+			Err(error.to_string().into())
 		}
 	}
 }
