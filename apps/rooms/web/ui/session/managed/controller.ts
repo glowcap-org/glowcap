@@ -3,6 +3,7 @@ import { conversationById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
+import { heldNickname } from "../../join_nick.ts";
 import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
@@ -469,8 +470,13 @@ export function createManagedController(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				if (secret && roomMayBeMade(error)) dropRefusedJoin(projection, id, askedRoom(destination));
-				else if (said != null) rememberJoinRefusal(projection, id, askedRoom(destination), error, asked);
+				const room = askedRoom(destination);
+				if (secret && roomMayBeMade(error)) dropRefusedJoin(projection, id, room);
+				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
+					// One kept from before says why it was refused last.
+					const kept = standingRefusedJoin(projection.get(), id, room);
+					if (kept != null) retryRefused(projection, kept, said);
+				}
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,
@@ -499,9 +505,8 @@ export function createManagedController(
 			const { destination } = asked;
 			// A nickname the reader changed since is the one they go by there.
 			const now = nickHeld(projection, at);
-			const nick: JoinNicknameIntent = now === "" || now === join.heldNick
-				? asked.nick
-				: { kind: "exact", name: now };
+			const held = projection.get().dirs.get(at);
+			const nick = held == null || now === "" || now === join.heldNick ? asked.nick : heldNickname(held);
 			const moved = destination.address === "" && destinationOf("").id !== at;
 			const outcome = await controller.join(
 				moved ? { ...destination, address: dirAddressOf(at) } : destination,
@@ -509,7 +514,6 @@ export function createManagedController(
 			);
 			if (outcome.ok) store.joinSpent(projection, destination);
 			else if (outcome.text !== "") {
-				retryRefused(projection, join, outcome.text);
 				saysRefused(at, room, refusedJoinName(join), outcome.text);
 			}
 			return outcome.ok;

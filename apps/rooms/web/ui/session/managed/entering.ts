@@ -2,12 +2,14 @@
 // link. Every way keeps the wait a directory asked for, files the join that
 // met it, and settles what was said of that join once it lands.
 import { type DirId } from "../../directory.ts";
-import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { roomRefused } from "../../../../lib/text/admission.ts";
+import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { askedRoom, roomLinkDestination } from "../../joining.ts";
 import {
 	activeRefusal,
 	type AskedJoin,
 	clearRefusal,
+	dropRefusedJoin,
 	failureNow,
 	joinLanded,
 	joinRefusalKeys,
@@ -16,8 +18,9 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
+import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom, openNewRoom } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom, roomMayBeMade } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -31,17 +34,40 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 	}
 	function make(id: DirId, name: string, policy: RoomPolicy): Promise<void> {
 		return session.openings.run(
-			(opening) => admitted(id, name, opening, { policy }, () => openNewRoom(session, id, name, policy, opening)),
+			(opening) =>
+				admitted(
+					id,
+					name,
+					opening,
+					{ policy },
+					() => openNewRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening)),
+				),
 			{ kind: "room", directory: id, name },
 		);
 	}
+	/** Whoever gave up on a private room has stopped listening for how its
+	 * making ends. One that may exist is said in a notice and not offered again. */
+	const givenUp = (id: DirId, name: string, policy: RoomPolicy, opening: ConversationOpening) => (error: unknown) => {
+		if (opening.signal.aborted && policy.visibility === "secret" && roomMayBeMade(error)) {
+			dropRefusedJoin(projection, id, name);
+			toast(projection, "failure", roomRefused(name, refusalText(error)));
+		}
+		throw error;
+	};
 	const namedRoom = (
 		id: DirId,
 		name: string,
 		policy: RoomPolicy,
 		opening: ConversationOpening,
 		asked: RefusedJoin["asked"],
-	): Promise<void> => admitted(id, name, opening, asked, () => enterNamedRoom(session, id, name, policy, opening));
+	): Promise<void> =>
+		admitted(
+			id,
+			name,
+			opening,
+			asked,
+			() => enterNamedRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening)),
+		);
 	/** Enter a room as its directory admits it: a wait it asked for is kept, and
 	 * a refusal files the join that met it. One the reader gave up on leaves the
 	 * wait and no join to retry. */

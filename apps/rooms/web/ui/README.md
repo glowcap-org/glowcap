@@ -374,9 +374,11 @@ made from the sidebar. A private room that was made, or may have been, is not of
 where to look for it.
 
 It is kept through any other failure, a retry given up for another conversation, and whatever else the directory
-refuses. It goes once the join lands, the reader dismisses it, or they leave that room or its directory, from this tab
-or another. A link names no room until it opens, so one refused stays even once the reader is in its room another way. The sidebar shows the join refused last, and the one before it once that is settled. While the sidebar is
-hidden, or a held room of that name stands in its place, a notice names the room as well.
+refuses. A private room given up on that may have been made is said in a notice instead. It goes once the join lands, the reader dismisses it, or they leave that room or its directory, from this tab
+or another. A link names no room until it opens, so one refused stays even once the reader is in its room another way.
+
+The sidebar shows the join refused last, and the one before it once that is settled. While the join card names that
+room, the card gives the reason instead (`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice names the room as well.
 
 A command's refusal is a line in the conversation it was typed in. It never holds that conversation's messages. Closing
 or reloading the page by hand asks first while a form holds unsaved text, or while the page alone holds picked files,

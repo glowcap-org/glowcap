@@ -67,6 +67,11 @@ export function standsOver(draft: Draft): boolean {
 	return draft.changing != null || asideOf(draft) != null;
 }
 
+/** Whether `draft` stands over the reader's own and holds nothing they wrote. */
+export function untouchedOver(draft: Draft): boolean {
+	return standsOver(draft) && untouched.has(draft);
+}
+
 /** Whether the session keeps drafts of `conv` at `thread`: a conversation's own,
  * and each of a room's threads'. */
 export function sessionKeeps(conv: Conv | null | undefined, thread: string | null | undefined): boolean {

@@ -90,3 +90,30 @@ for (const [why, refusal] of Object.entries(unconfirmed)) {
 		});
 	}
 }
+Deno.test("a private room given up on whose making is never confirmed is not offered again", async () => {
+	const f = fixture();
+	const { projection } = f.page;
+	const session = f.page.managedSession!;
+	projection.set({ mobile: false, railOpen: true });
+	session.actions.createRoom = () => Promise.reject(new Error("the route broke"));
+	const making = Promise.withResolvers<string>();
+	try {
+		await f.controller.openManagedRoom(f.id, "plans", privateRoomPolicy());
+		const [refused] = projection.get().refusedJoins.values();
+		assert(refused != null, "the private room is kept to retry");
+		session.actions.createRoom = () => making.promise;
+		const retried = f.controller.retryJoin(refused);
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		session.openings.dismiss();
+		assertEquals(await retried, false);
+		assertEquals(projection.get().refusedJoins.size, 1, "giving up alone keeps it");
+		making.reject(new LocalRefusal("receipt-lost"));
+		await session.openings.close();
+		assertEquals(projection.get().refusedJoins.size, 0);
+		const said = projection.get().toasts.map((toast) => toast.text).join();
+		assert(said.includes("plans") && said.includes(roomMayExist), said);
+	} finally {
+		await session.openings.close();
+		f.close();
+	}
+});

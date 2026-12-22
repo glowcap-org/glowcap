@@ -310,9 +310,9 @@ Deno.test("a retry keeps a nickname changed since the refusal", async () => {
 	};
 	try {
 		const at = roomLinkDestination(link, "")!.directory;
-		const nickAt = (nick: string) => {
+		const nickAt = (nick: string, requestedNick = nick, requestedAllocation: "exact" | "automatic" = "exact") => {
 			const dirs = new Map(projection.get().dirs);
-			dirs.set(at, { ...dirs.get(f.id)!, id: at, nick });
+			dirs.set(at, { ...dirs.get(f.id)!, id: at, nick, requestedNick, requestedAllocation });
 			projection.set({ dirs });
 		};
 		nickAt("ada");
@@ -324,7 +324,15 @@ Deno.test("a retry keeps a nickname changed since the refusal", async () => {
 		const [second] = projection.get().refusedJoins.values();
 		await settled();
 		await f.controller.retryJoin(second);
-		assertEquals(names, ["bee", "bee", "grace"].map((name) => ({ kind: "exact", name })));
+		// A name the directory assigned stays its to assign.
+		nickAt("river-2", "river", "automatic");
+		const [third] = projection.get().refusedJoins.values();
+		await settled();
+		await f.controller.retryJoin(third);
+		assertEquals(names, [
+			...["bee", "bee", "grace"].map((name) => ({ kind: "exact", name })),
+			{ kind: "automatic", base: "river" },
+		]);
 	} finally {
 		f.close();
 	}

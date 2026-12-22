@@ -5,7 +5,7 @@
 // work after cancellation, so stopping releases the fields immediately without
 // discarding a receipt or selecting a late answer.
 
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
+import { useActionCooldown } from "../ActionFeedback.tsx";
 import { activeRefusal, admissionRefusal, joinRefusalKeys } from "../admission_feedback.ts";
 import { memo, useActionState, useEffect, useRef } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
@@ -46,6 +46,7 @@ import { answerJoinNick, joinNickAvailability, ownJoinNick } from "../join_nick.
 import { NICK_TAKEN, NO_SERVER } from "../../../lib/error_codes.ts";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
 import { JoinAddress } from "./JoinAddress.tsx";
+import { JoinFeedback } from "./JoinFeedback.tsx";
 import { Field } from "../Field.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
@@ -192,13 +193,12 @@ export const JoinCard = memo(function JoinCard(
 	const projection = useRoomsProjection();
 	// Read from the destination a submit would ask for, so a wait filed under it
 	// is found again.
-	const feedbackFor = (address: string, room: string, { fixed }: JoinResolution) => {
+	const refusalTarget = (address: string, room: string, { fixed }: JoinResolution) => {
 		const asked = submittedRoomDestination(address, room, answers.room.from, fixed, roomPreset);
-		const target = joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
-		return joinRefusalKeys(target.directory, target.room);
+		return joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
 	};
-	const joinFeedback = feedbackFor(address, room, resolved);
-	const cooldown = useActionCooldown(joinFeedback);
+	const joinTarget = refusalTarget(address, room, resolved);
+	const cooldown = useActionCooldown(joinRefusalKeys(joinTarget.directory, joinTarget.room));
 	// The card asks one question at a time. A directory the reader named and this
 	// tab has not reached has no listing, so there is nothing here that could
 	// tell one room from another, name a standing, or say whether a name makes a
@@ -291,7 +291,8 @@ export const JoinCard = memo(function JoinCard(
 			);
 			failureField = submitted.act === "connect" ? "address" : "form";
 			if (submitted.act === "connect") {
-				const waits = feedbackFor(typedText, typedRoom, submitted);
+				const { directory, room } = refusalTarget(typedText, typedRoom, submitted);
+				const waits = joinRefusalKeys(directory, room);
 				const waited = activeRefusal(projection.get().actionRefusals, waits);
 				const why = await session.reachDirectory(
 					typedText,
@@ -597,7 +598,7 @@ export const JoinCard = memo(function JoinCard(
 					    started, so wearing another's work would put a stop on the card with
 					    nothing behind it. */
 					}
-					<ActionFeedback action={joinFeedback} />
+					<JoinFeedback target={joinTarget} answered={joining || standingError != null} />
 					<WorkingAction
 						type="submit"
 						id="joinBtn"

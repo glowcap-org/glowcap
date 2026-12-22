@@ -251,3 +251,35 @@ Deno.test("a reload asks for words written over a draft, and not for a line only
 		f.close();
 	}
 });
+
+Deno.test("a command pressed over an edit nobody typed in keeps a draft written in another tab", () => {
+	const f = fixture();
+	try {
+		const line = posted(f, "said earlier", 7);
+		store.startChange(f.page.projection, line, "said earlier");
+		f.shared.set(f.first.persistId, "written in another tab");
+		f.actions.startCommand("/subject hello");
+		assertEquals(f.shared.get(f.first.persistId), "written in another tab");
+		f.actions.resumeDraft();
+		assertEquals(held(f), ["written in another tab", 0, undefined]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a message written over a draft another tab has rewritten is sent", async () => {
+	const f = fixture({ say: () => {} });
+	try {
+		f.actions.setDraft("half written");
+		f.session.drafts.flush = () => Promise.reject(new WorkspaceConflict());
+		f.actions.startCommand("/subject hello");
+		f.actions.setDraft("an ordinary line");
+		f.actions.send();
+		f.completion.resolve();
+		await tick();
+		assertEquals(f.commands.map(([verb, args]) => [verb, args[1]]), [["say", "an ordinary line"]]);
+		assertEquals(held(f), ["half written", 0, undefined]);
+	} finally {
+		f.close();
+	}
+});

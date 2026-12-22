@@ -28,6 +28,7 @@ const { ActionFeedback, useActionCooldown } = await import("../web/ui/ActionFeed
 const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
 const { privateRoomPolicy } = await import("../web/ui/room_policy.ts");
 const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
+const { JoinFeedback } = await import("../web/ui/cards/JoinFeedback.tsx");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
 const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { refusedRoomLink } = await import("../lib/text/admission.ts");
@@ -168,7 +169,17 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 	const after = drawn();
 	assert(after.includes("plans") && after.includes("Retry join"), "the join is still offered");
 	assert(after.includes("rate-limited"), "with why it was refused");
-	assertEquals(drawn({ directory, room: "Plans" }), "", "the join card says its own refusal");
+	assertEquals(drawn({ directory, room: "Plans" }), "", "the join card names that room, so it says why");
+	const onCard = (answered: boolean) =>
+		renderToStaticMarkup(
+			createElement(
+				RoomsProjectionProvider,
+				{ value: projection },
+				createElement(JoinFeedback, { target: { directory, room: "Plans" }, answered }),
+			),
+		);
+	assert(onCard(false).includes("rate-limited"), "the card gives the kept reason");
+	assertEquals(onCard(true), "", "and not while it tries again");
 	assert(drawn({ directory, room: "lobby" }).includes("plans"), "a card asking for another room says nothing of it");
 	projection.set({ convs: new Map([["r", { type: "room", key: "r", dir: directory, id: "plans" } as never]]) });
 	assertEquals(drawn(), "", "a held room says its own standing");
@@ -206,8 +217,10 @@ Deno.test("a directory's wait holds only the row it is said on", () => {
 	rememberJoinRefusal(projection, "directory", "b", limited);
 	projection.api.getInitialState = projection.api.getState;
 	const wait = (room: string) => {
-		const Wait = () =>
-			String(useActionCooldown(joinRefusalKeys("directory", room), { directory: "directory", room }) > 0);
+		const Wait = () => {
+			const left = useActionCooldown(joinRefusalKeys("directory", room), { directory: "directory", room });
+			return left > 0 ? "true" : "false";
+		};
 		return renderToStaticMarkup(
 			createElement(RoomsProjectionProvider, { value: projection }, createElement(Wait)),
 		);

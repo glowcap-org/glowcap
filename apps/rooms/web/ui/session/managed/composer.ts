@@ -452,7 +452,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				});
 			};
 			try {
-				await session.drafts.flush(slot(row, thread));
+				try {
+					await session.drafts.flush(slot(row, thread));
+				} catch (error) {
+					// As above, their own draft holds back nothing written over it.
+					if (!store.standsOver(draft)) throw error;
+				}
 				await gesture(
 					draft,
 					(operation) =>
@@ -572,6 +577,12 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		startCommand: (text) => {
 			const row = store.activeConv(projection);
 			if (row == null) return;
+			// An edit the reader never typed in gives way, and the draft under it
+			// is the one the session keeps by now.
+			if (store.untouchedOver(store.draftFor(projection, row.key))) {
+				store.resumeDraft(projection, row.key);
+				takeUp(row, undefined);
+			}
 			store.startCommand(projection, text, row.key);
 			keep(row, undefined);
 		},
