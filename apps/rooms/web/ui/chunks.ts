@@ -86,6 +86,10 @@ export function loadOperatorBody() {
 	return import("./ops/Operator.tsx").then((m) => ({ default: m.OperatorBody }));
 }
 
+export function loadDeployment() {
+	return import("./ops/Deployment.tsx").then((m) => ({ default: m.Deployment }));
+}
+
 export function loadDiagnosticsPane() {
 	return import("./ops/Diagnostics.tsx").then((m) => ({ default: m.DiagnosticsPane }));
 }

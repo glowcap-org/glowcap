@@ -545,7 +545,13 @@ pub async fn serve<'a, R: Rooms>(
 			Woke::Fetched(fetched) => state.fetched(fetched),
 			Woke::Removed | Woke::Finalized => Ok(()),
 			Woke::CheckIn(check) => checkins::accept(&mut state, check).await,
-			Woke::Read(read) => state.read_done(&mut reads, began, read),
+			Woke::Read(read) => {
+				let result = state.read_done(&mut reads, began, read);
+				if result.is_ok() {
+					env.operator.connected(env.rooms.operator_connection());
+				}
+				result
+			}
 		};
 		if let Err(error) = step {
 			break Err(error);

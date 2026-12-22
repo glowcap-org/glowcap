@@ -1,0 +1,123 @@
+//! Import only the deployment's boot authorities. The timeline listener
+//! binds the directory's loopback device, outside the session's network.
+use super::*;
+use rooms_application::{server::operations::bundle::Draft, session::operations::mutation::Kind};
+use rooms_glowcap::client::workspace::OperationsSelection;
+
+pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> Result<Import> {
+	let reference = tokio::time::timeout(Duration::from_secs(15), rt.host().enliven(link)).await??;
+	Ok(Import {
+		coordinate,
+		reference,
+		uri: Some(link.to_owned()),
+	})
+}
+pub(super) async fn operations(rt: &Runtime, w: &Space, dir: &str, apply: bool) -> Result<(Vec<&'static str>, bool)> {
+	let text = docker(&["exec", dir, "/runtime/bin/glowcap", "apps", "rooms", "capabilities"]).await?;
+	let bundle = Draft::parse(&text, true).map_err(|_| "invalid directory capabilities")?;
+	let original = OperationsSelection::from_intent(&w.snapshot().await?.intent)?;
+	let mut replacement = original.clone();
+	let mut local = false;
+	let mut missing = vec![];
+	let mut imports = vec![];
+	for (id, link) in bundle.entries() {
+		let kind = match id {
+			"operator" => None,
+			"irc" => Some(Kind::IrcGateway),
+			"peering" => Some(Kind::Peering),
+			"listeners" => Some(Kind::Listeners),
+			"diagnostics" => Some(Kind::Diagnostics),
+			"trace" if link.starts_with("ocapn://127.0.0.1%3A") => {
+				local = true;
+				continue;
+			}
+			"trace" => Some(Kind::Trace),
+			_ => return Err("unknown operations capability".into()),
+		};
+		let existing = match kind {
+			None => original
+				.operators
+				.as_slice()
+				.first()
+				.map(|k| Coordinate::new(Role::Operator, *k)),
+			Some(kind) => original
+				.operations
+				.as_slice()
+				.iter()
+				.find(|row| row.kind == kind)
+				.map(|row| row.handle),
+		};
+		if let Some(c) = existing {
+			if w.custody_recipe(c).await?.as_deref() != Some(link) {
+				return Err(format!("different {id} authority already held").into());
+			}
+			continue;
+		}
+		missing.push(id);
+		if !apply {
+			continue;
+		}
+		let coordinate = if let Some(kind) = kind {
+			let handle = Coordinate {
+				role: Role::Operations,
+				key: key()?,
+			};
+			replacement
+				.operations
+				.try_push(workspace::Operations {
+					kind,
+					handle,
+					connection: None,
+				})
+				.map_err(|_| "operations full")?;
+			handle
+		} else {
+			let operator = key()?;
+			replacement.operators.try_push(operator).map_err(|_| "operators full")?;
+			Coordinate::new(Role::Operator, operator)
+		};
+		imports.push(
+			import(rt, coordinate, link)
+				.await
+				.map_err(|e| format!("{id} import: {e}"))?,
+		);
+	}
+	if !imports.is_empty() {
+		w.prepare_operations(imports, original, replacement)
+			.await?
+			.submit()
+			.await?;
+	}
+	Ok((missing, local))
+}
+
+/// Use the same live probe and idempotent custody acquisition as Your bots.
+pub(super) async fn bot(rt: &Runtime, w: &Space, container: &str, apply: bool) -> Result<bool> {
+	use rooms_application::{agents::bot, live::following::Wanted};
+	let link = docker(&["exec", container, "cat", "/bot-state/operator.link"])
+		.await
+		.map_err(|_| "No operator link. Check that this bot runs a shared agent and has attached to its session")?;
+	let id = workspace::Bot::id_for(&link)?;
+	let mut snap = w.snapshot().await?;
+	if let Some(row) = snap.intent.bots.as_slice().iter().find(|row| row.id == id) {
+		if w.custody_recipe(row.coordinate()).await?.as_deref() != Some(&link) {
+			return Err("saved operator link differs".into());
+		}
+		return Ok(false);
+	}
+	if !apply {
+		return Ok(true);
+	}
+	let wanted = Wanted::new(bot::KIND, &link, "brief").map_err(|_| "invalid operator link")?;
+	let hold = w.live_following(&wanted).await?;
+	if hold.probe().await?.is_some() {
+		return Err("the operator link is not answering".into());
+	}
+	let row = workspace::Bot { id, link: key()? };
+	let authority = import(rt, row.coordinate(), &link).await?;
+	snap.intent.bots.try_push(row).map_err(|_| "saved bots full")?;
+	w.prepare_acquisition(snap.revision, vec![authority], &[], &snap.intent)?
+		.submit()
+		.await?;
+	Ok(true)
+}

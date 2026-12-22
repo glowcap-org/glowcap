@@ -235,7 +235,9 @@ pub fn projectIn(state: Config, directory: []const u8, nick: []const u8) ![]cons
     const path = try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-id" });
     const id = try state.read(path) orelse return error.BotNotInitialized;
     if (id.len != 32 or !isHex(id)) return error.InvalidBotProject;
-    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, nick, id });
+    const origin = try state.read(try std.Io.Dir.path.join(state.gpa, &.{ "bots", directory, "project-origin" })) orelse nick;
+    if (!validName(origin)) return error.InvalidBotProject;
+    return state.gpa.print("{s}{s}-{s}", .{ project_prefix, origin, id });
 }
 
 /// Docker reports all service states at one instant. Match its Compose

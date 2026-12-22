@@ -279,6 +279,19 @@ impl<D: Deadline> OperationsReader<D> {
 			)
 			.await
 	}
+	pub async fn deployment_snapshot(&self) -> Result<String, Error> {
+		if self.kind.is_some() {
+			return Err(loam::refusal("not an operator interface").into());
+		}
+		let raw = self
+			.call(rooms_application::server::operations::operator::verbs::DEPLOYMENT, &[])
+			.await?;
+		Ok(raw
+			.as_str()
+			.filter(|s| s.len() <= rooms_application::server::operations::operator::deployment::MAX_VIEW)
+			.ok_or_else(|| loam::refusal("invalid deployment report"))?
+			.into())
+	}
 	pub async fn operator_snapshot(&self, query: &str, kind: Option<ReferenceKind>) -> Result<view::Snapshot, Error> {
 		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
 		if self.kind.is_some() {

@@ -144,6 +144,14 @@ test "Rooms completion follows the installed session and team grammar" {
     for ([_]cli.cmd_completion.Shell{ .bash, .zsh, .fish }) |shell| {
         const script = try cli.cmd_completion.emitAlloc(gpa, &cli.tree.root, shell);
         defer gpa.free(script);
+        const fish = shell == .fish;
+        const child = "; and __fish_seen_subcommand_from ";
+        const json_scopes = if (fish) [_][]const u8{
+            "rooms" ++ child ++ "trace'",
+            "rooms" ++ child ++ "deployment" ++ child ++ "trace'",
+            "rooms" ++ child ++ "deployment" ++ child ++ "configure'",
+        } else [_][]const u8{ "rooms trace\"", "rooms deployment trace\"", "rooms deployment configure\"" };
+        var offered: [json_scopes.len]bool = @splat(false);
         var lines = std.mem.splitScalar(u8, script, '\n');
         while (lines.next()) |line| {
             const owns_rooms = if (shell == .fish)
@@ -151,18 +159,19 @@ test "Rooms completion follows the installed session and team grammar" {
             else
                 std.mem.startsWith(u8, line, "    \"apps rooms");
             if (!owns_rooms) continue;
-            const owns_trace = if (shell == .fish)
-                std.mem.find(u8, line, "and __fish_seen_subcommand_from trace") != null
-            else
-                std.mem.startsWith(u8, line, "    \"apps rooms trace\"") or
-                    std.mem.startsWith(u8, line, "    \"apps rooms deployment trace\"");
-            for ([_][]const u8{ "identity", "plain", "json" }) |flag| {
-                if (owns_trace and std.mem.eql(u8, flag, "json")) continue;
-                const token = try gpa.print("{s}{s}", .{ if (shell == .fish) "-l " else "--", flag });
-                defer gpa.free(token);
-                try std.testing.expect(std.mem.find(u8, line, token) == null);
-            }
+            try std.testing.expect(std.mem.find(u8, line, if (fish) "-l identity" else "--identity") == null);
+            try std.testing.expect(std.mem.find(u8, line, if (fish) "-l plain" else "--plain") == null);
+            if (std.mem.find(u8, line, if (fish) "-l json" else "--json") == null) continue;
+
+            // Only commands with their own JSON output may offer the flag.
+            for (json_scopes, 0..) |scope, i| {
+                if (std.mem.find(u8, line, scope) != null) {
+                    offered[i] = true;
+                    break;
+                }
+            } else return error.UnexpectedRoomsJsonCompletion;
         }
+        for (offered) |present| try std.testing.expect(present);
         for ([_][]const u8{ "session", "team" }) |resource| {
             const path = if (shell == .fish)
                 try gpa.print("__fish_seen_subcommand_from apps; and __fish_seen_subcommand_from rooms; and __fish_seen_subcommand_from {s}", .{resource})

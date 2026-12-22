@@ -2,6 +2,7 @@
 //! bounded pages under one revision, the search that cuts them server-side,
 //! and the acts each row offers. The policy names every act exactly. The
 //! adapter performs it and answers what changed.
+pub mod deployment;
 pub mod inventory;
 pub mod page;
 pub mod revision;
@@ -348,6 +349,8 @@ pub mod verbs {
 		FORGET_ROOM, GIVE_STEWARD, ISSUE_MANAGER, REVOKE_MANAGER, REVOKE_ROOM_LINK, REVOKE_STEWARD, UNREGISTER_ROOM,
 	};
 	pub const SNAPSHOT: &str = "operatorSnapshot";
+	pub const DEPLOYMENT: &str = "deploymentSnapshot";
+	pub const REQUEST_DEPLOYMENT: &str = "requestDeployment";
 	pub const RETIRE_MATCHING: &str = "operatorRetireMatching";
 	pub const PREVIEW_FORGET_ROOMS: &str = "operatorPreviewForgetRooms";
 	pub const FORGET_MATCHING_ROOMS: &str = "operatorForgetMatchingRooms";

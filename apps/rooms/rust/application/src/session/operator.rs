@@ -46,6 +46,11 @@ pub fn mutation(action: &str, args: &[String]) -> Result<Mutation, InvalidAction
 	let invalid = || InvalidAction;
 	let text = |value: &String| value.clone();
 	let (verb, args): (String, Vec<String>) = match (action, args) {
+		(verbs::REQUEST_DEPLOYMENT, [input])
+			if crate::server::operations::operator::deployment::Request::parse(input).is_some() =>
+		{
+			(action.into(), vec![input.clone()])
+		}
 		(authority::REVOKE_ROOM_LINK, [name]) => (action.into(), vec![text(name)]),
 		(verbs::REVOKE_ROOM_AUTHORITY, [kind, token]) if Kind::parse(kind).is_some() => {
 			(action.into(), vec![text(kind), text(token)])
