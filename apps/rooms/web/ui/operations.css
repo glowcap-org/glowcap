@@ -30,6 +30,11 @@
 	flex-direction: column;
 	gap: var(--gap-row);
 }
+/* The section's own gap already holds its title close to the well, so the
+   title takes none of the tuck a card's wider rows need. */
+.card-plane .ops-section > .well-title {
+	margin-block: 0;
+}
 .ops-head {
 	display: flex;
 	align-items: flex-start;
