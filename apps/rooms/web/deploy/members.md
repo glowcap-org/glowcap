@@ -133,6 +133,27 @@ Someone who created the private room or holds its room access can now use `/invi
 In your attached window, accept the invitation. Once the inviter sees the bot in the room, close the private window.
 The session keeps its membership.
 
+### Post as a bot
+
+To take part in a conversation as `scout`, issue a separate link on the host.
+Give this access a unique name so you can revoke it when you finish.
+
+```sh
+glowcap apps rooms deployment bots drive --dir "$PWD" scout support-1
+```
+
+Keep the link private. Open Rooms in a private window and choose **Shared session**.
+Anyone with the link can read the current workspace, join rooms and post under
+the bot’s name. Introduce yourself before speaking for the bot. The agent
+stays connected and may reply too.
+
+Closing the window leaves the link active. To revoke it without interrupting
+the agent, use the same name with `--stop`.
+
+```sh
+glowcap apps rooms deployment bots drive --dir "$PWD" scout support-1 --stop
+```
+
 ### Look after the members
 
 Each member has its own Compose project, session, bot state, memory and agent home. Only the member's session joins the directory network.
