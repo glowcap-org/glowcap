@@ -25,6 +25,7 @@ pub const Verb = enum {
     down,
     logs,
     inspect,
+    drive,
     session,
 
     pub fn mutating(verb: Verb) bool {
@@ -38,13 +39,25 @@ pub const Verb = enum {
 pub fn perform(state: Config, docker: Docker, parsed: *Parsed, verb: Verb) !void {
     if (verb == .admin) return @import("admin.zig").serve(state, docker, if (parsed.repeated.get("room")) |values| values.items else &.{});
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    const names = if (parsed.positionals.len == 0 and verb == .status) try inventory(state, false) else if (verb == .session) parsed.positionals[0..1] else parsed.positionals;
+    const names = if (parsed.positionals.len == 0 and verb == .status) try inventory(state, false) else if (verb == .session or verb == .drive) parsed.positionals[0..1] else parsed.positionals;
     for (names) |nick| {
         if (!validName(nick)) {
             log.err(state.io, "choose a bot nickname of 1 to 32 lowercase letters, digits or hyphens, beginning with a letter or digit. Room-wide mentions are reserved", .{});
             return error.InvalidBotName;
         }
         if ((try seen.getOrPut(state.gpa, nick)).found_existing) return error.DuplicateBotName;
+    }
+    if (verb == .drive) {
+        const nick = names[0];
+        const seat = parsed.positionals[1];
+        if (!validName(seat)) {
+            log.err(state.io, "choose a unique seat of 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit", .{});
+            return error.InvalidBotSeat;
+        }
+        const id = try state.gpa.print("--id=drive-{s}", .{seat});
+        const label = try state.gpa.print("--label=Driving {s} ({s})", .{ nick, seat });
+        const command: []const []const u8 = if (parsed.flagBool("stop")) &.{ "access", "revoke", id } else &.{ "access", "issue", id, label, "--rights=collaborator" };
+        return handle(state, docker, nick, .session, &.{}, null, command);
     }
     if (verb == .status) {
         if (parsed.positionals.len == 0) return showStatus(state, docker, names, try staged(state));
@@ -177,7 +190,7 @@ pub fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms
             try provision(member, compose, nick, rooms, locator);
             if (verb == .up) try compose.run(&.{ "up", "-d", "--wait", "--wait-timeout", "120", "bot" }, 150);
         },
-        .status, .admin => unreachable,
+        .status, .admin, .drive => unreachable,
         .session => {
             // Keep a nested command's positional arguments after its own --.
             // Session ready reads a file and takes no workspace flag.
