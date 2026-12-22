@@ -10,31 +10,30 @@
 	display: flex;
 	align-items: center;
 	gap: var(--topbar-gap);
-	padding: calc(12px + var(--accent-line)) 20px 12px;
+	padding: 12px 20px;
 	border-bottom: 1px solid var(--rule);
 	background: color-mix(in srgb, var(--paper-raised) 70%, transparent);
 	backdrop-filter: blur(var(--frost));
 	-webkit-backdrop-filter: blur(var(--frost));
 }
-/* The accent hairline runs from the reader to where they are. The near stop is the accent, which
-   is the reader and the room throughout this interface, and the far stop is the
-   directory the room is on, which is the same sentence the join card's own
-   stripe speaks about the directory it is about to reach. A room on this page's
-   own directory, and every room at all while the rail is not showing colours,
-   leaves the far stop teal, so the bar reads exactly as it did before and never
-   draws a distinction a reader cannot see anywhere else. A direct line is
-   included, because the rail marks one exactly as it marks a room. */
+/* Where this conversation lives, when that is somewhere else. A room or a
+   direct line on another directory draws a line across the top in that
+   directory's color, the color its sidebar row and its cards wear. One on this
+   page's own directory draws nothing, because there is nothing to tell. */
 .topbar::before {
-	--stripe-end: var(--dir-mark, var(--teal));
 	content: "";
 	position: absolute;
 	inset: 0 0 auto 0;
-	height: var(--accent-line);
+	height: var(--dir-line);
 	/* Paint, not a surface. It lies across the top edge of a bar that holds
 	   controls, and a press landing in its three pixels belongs to whatever is
 	   under them. */
 	pointer-events: none;
-	background: linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end));
+	background: transparent;
+	transition: background-color var(--motion-open) ease;
+}
+.workarea[data-dir]:not([data-dir="home"]) .topbar::before {
+	background: var(--dir-mark);
 }
 .topbar h1 {
 	margin: 0;

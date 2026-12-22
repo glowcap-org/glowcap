@@ -25,36 +25,28 @@
 	justify-content: center;
 	padding: 24px;
 }
-/* Cards share one top stripe: accent into teal. A foreign directory recolors
-   the teal stop, on the join card and on the card about that directory,
-   and accent stays put, so the orange end does not move. Home and Settings
-   keep teal, so those two agree. */
+/* A card about another directory wears that directory's color across its top,
+   the same line the topbar draws for a conversation that lives there. A card
+   about this page's own directory, and every card about none, is plain. */
 .join,
 .modal-card {
-	--card-stripe-to: var(--teal);
-	/* How far the cap reaches into the card. A card that measures its edge
+	--card-stripe-to: transparent;
+	/* How far the line reaches into the card. A card that measures its edge
 	   from the top measures from here. */
-	--card-cap: 5px;
+	--card-cap: var(--dir-line);
 }
-/* The cap, drawn once for both cards.
-   It sits against the padding box, so it starts inside the card's own border,
-   and both cards clip to the radius that border leaves to carve its ends. It
-   paints over the rows rather than beside them: the rows really do pass behind
-   it, giving the card the appearance of scrolling under a cap. There is no band
-   they are fenced out of to arrange it. Nothing is pressable in five pixels of
-   paint, so a press there belongs to whatever is under it. */
+/* It sits against the padding box, so it starts inside the card's own border,
+   and both cards clip to the radius that border leaves to carve its ends. The
+   rows pass behind it, and nothing is pressable in three pixels of paint, so a
+   press there belongs to whatever is under it. */
 .join::before,
 .modal-card::before {
-	--stripe-end: var(--card-stripe-to);
-	--stripe-edge: color-mix(in srgb, var(--rule) 70%, transparent);
 	content: "";
 	position: absolute;
 	inset: 0 0 auto;
 	height: var(--card-cap);
-	background:
-		linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end)) 0 0 / 100% calc(var(--card-cap) - 1px)
-			no-repeat,
-		linear-gradient(var(--stripe-edge), var(--stripe-edge)) 0 calc(var(--card-cap) - 1px) / 100% 1px no-repeat;
+	background: var(--card-stripe-to);
+	transition: background-color var(--motion-open) ease;
 	pointer-events: none;
 	z-index: 1;
 }
@@ -102,8 +94,8 @@
 #joinForm:focus-within {
 	--arrival-opacity: .8;
 }
-:is(.join, .modal-card)[data-dir] {
-	--card-stripe-to: var(--dir-mark, var(--teal));
+:is(.join, .modal-card)[data-dir]:not([data-dir="home"]) {
+	--card-stripe-to: var(--dir-mark);
 }
 .join-body {
 	flex: none;

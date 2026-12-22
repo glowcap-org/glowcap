@@ -76,31 +76,12 @@
 }
 
 @media (max-width: 38rem) {
-  /* The links wrap under the brand on a phone, and the theme switch keeps
-     the brand row's right edge instead of trailing the last link. */
-  .site-header {
-    flex-wrap: wrap;
-    row-gap: 0.6rem;
-  }
-
   .top-nav {
-    flex-basis: 100%;
-    gap: 0.9rem;
-    padding-right: 2.75rem;
-  }
-
-  .theme-toggle {
-    position: absolute;
-    right: var(--header-inset);
-    top: calc(0.7rem + var(--accent-line) - 5px);
+    gap: 0.75rem;
   }
 
   h1 {
     font-size: 2.2rem;
-  }
-
-  .hero h1 {
-    font-size: 2.7rem;
   }
 
   /* A table scrolls inside itself here, so its value columns keep a readable

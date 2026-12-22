@@ -1,12 +1,12 @@
 <extend template="base.shtml">
 <head id="head">
 	<style>
-		/* The opening row: one card per headline figure, each a link to the
-		   section that measures it. */
-		.bench-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; margin: 1.5rem 0 1.25rem; }
-		.prose a.bench-glance-card { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.95rem 1.1rem 1.05rem; color: var(--ink); text-decoration: none; }
-		.bench-glance-card strong { font-size: 1.75rem; line-height: 1.1; font-weight: 600; color: var(--teal-ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-		.bench-glance-card span { font-size: 0.88rem; line-height: 1.4; color: var(--ink-soft); text-wrap: pretty; }
+		/* The opening figures, each a link to the section that measures it. */
+		.bench-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.5rem 2rem; margin: 2rem 0 1.75rem; }
+		.prose a.bench-glance-card { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.75rem 0 0; border-top: 1px solid var(--rule); color: var(--ink); text-decoration: none; }
+		.prose a.bench-glance-card:hover strong { color: var(--accent-ink); }
+		.bench-glance-card strong { font-size: 2.1rem; line-height: 1.1; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+		.bench-glance-card span { font-size: 0.92rem; line-height: 1.4; color: var(--ink-soft); text-wrap: pretty; }
 
 		.bench-stamp { font-size: 0.85rem; color: var(--ink-soft); border-left: 2px solid var(--rule); padding-left: 0.85rem; }
 		.bench-note { font-size: 0.85rem; color: var(--ink-soft); }

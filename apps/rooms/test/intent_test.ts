@@ -456,7 +456,7 @@ Deno.test("the card says what it is for once, and only an address gets to say it
 });
 
 Deno.test("where an address field is aimed is one answer, whoever is drawing it", () => {
-	// The card's stripe, the card's opening line, and the rail panel's line all
+	// The card's top line, the card's opening line, and the rail panel's line all
 	// ask this, and asking it three times is how they came to disagree while the
 	// reader was typing into the one field they all answer to.
 	const away = dirId(AWAY);
@@ -495,9 +495,8 @@ Deno.test("where an address field is aimed is one answer, whoever is drawing it"
 	const stranger = dirId("ocapn://stranger.iroh");
 	assert(aimed("ocapn://stranger.iroh", stranger).name === "stranger", "an address in no hand was not named");
 	// It wears a mark all the same, because everything the card colours reads
-	// the one property that mark sets, and an unmarked card let each of those
-	// choose for itself, the stripe choosing the mark this page's own
-	// directory wears.
+	// the one property that mark sets, and an unmarked card draws no line, the
+	// way a card aimed at this page's own directory does.
 	assert(aimed("ocapn://stranger.iroh", stranger).mark === "unknown", "an unheld directory wore no mark");
 	assert(aimed("not an address", null).name === "that directory", "text that names nowhere claimed a destination");
 });

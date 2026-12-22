@@ -24,8 +24,10 @@ question when it reads the answer.
 
 Visual rules:
 
-- The topbar stripe and the welcome card take their color from the sidebar row that opened the conversation. The
-  sidebar header's teal-to-orange fade never changes, and orange controls stay orange.
+- A conversation on another directory draws a line across the topbar in that directory's color, the color its sidebar
+  row wears. Its cards do the same. A conversation on this page's own directory draws no line.
+- Fills are one flat color. A fade appears only where lines pass out of sight behind something.
+- Labels are sentence case. The wordmark is the one word set in capitals.
 - Wrapped prose never ends with a single word on its last line, and a card heading breaks into even halves.
 - A change moves what it displaces. The rows above a line that lands slide to their new places and the line rises with
   them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its

@@ -358,11 +358,6 @@ export function App() {
 	// and the conversation holds its own scroll writes until the cover goes.
 	const over = mobile && (state.listScreen || rosterSheet);
 	if (over) appClass.push("covered");
-	// With no conversation open the join card is the workarea, and its own top
-	// stripe stands in for the topbar's; the stylesheet reads this to put the
-	// topbar's away rather than draw the same flourish twice on one screen.
-	if (conv === null && !ops.on) appClass.push("joining");
-
 	// The member column is the wide layout's preference, with a room open or
 	// none yet, and a direct line has no roster to show at all. The phone always
 	// leaves the column expanded here and uses the sheet instead, which
@@ -450,16 +445,14 @@ export function App() {
 				   showing no colours at all, so the chat side never draws a
 				   distinction a reader cannot also see beside it.
 
-				   With no conversation open there is no directory to name, which is
-				   the same "unknown" the join card wears when it is aimed at an
-				   address this tab does not hold. Saying so rather than saying
-				   nothing is what lets the bar keep its stripe on the way in. */
+				   Operations and the join card are about no conversation, so the bar
+				   over them names no directory and draws no line. */
 			}
 			<MenuScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 				<div
 					className="workarea"
 					data-dir={ops.on || conv === null
-						? "unknown"
+						? undefined
 						: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
 					inert={mobile && state.listScreen ? true : undefined}
 					onFocusCapture={(event) => {

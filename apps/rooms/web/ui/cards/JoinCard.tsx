@@ -344,8 +344,8 @@ export const JoinCard = memo(function JoinCard(
 			if (halt.current === run) halt.current = null;
 		}
 	}, null);
-	// The card's top stripe stays accent into teal for home, matching Settings,
-	// and swaps only the teal stop for a foreign directory's mark. The rail's
+	// The card draws a line in a foreign directory's mark across its top, and
+	// none for home. The rail's
 	// room panel is aimed by the same field, and asks the same question of the
 	// same answer.
 	const field = useRef<HTMLInputElement>(null);

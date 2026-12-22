@@ -99,10 +99,8 @@
 }
 .help-keys-title {
 	margin: var(--gap-row) 0 0;
-	font-size: var(--type-fine);
+	font-size: var(--type-caption);
 	font-weight: 600;
-	letter-spacing: .1em;
-	text-transform: uppercase;
 	color: var(--ink-soft);
 }
 .help-keys {

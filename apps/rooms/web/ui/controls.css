@@ -129,7 +129,7 @@
 }
 .icon-button[data-variant="solid"][data-tone="accent"] {
 	border-color: transparent;
-	background: linear-gradient(135deg, var(--mine-from), var(--mine-to));
+	background: var(--accent-fill);
 	color: var(--on-accent);
 }
 .icon-button[data-variant="solid"][data-tone="inverse"] {
@@ -147,22 +147,19 @@
    being over the button that opens it.
 
    So a hover is a wash sitting on the surface, which leaves when the pointer
-   does. Held on is a filled chip with a drawn edge and a shadow falling
-   inwards, so it reads as pressed into the bar. A pointer passing over cannot
-   look like that. */
+   does. Held on is a filled chip in the accent's own ink. A pointer passing
+   over cannot look like that. */
 .icon-button:is([aria-pressed="true"], [aria-expanded="true"]:where(.mark-btn)):not([data-variant="solid"]) {
 	color: var(--accent-ink);
-	border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-	background: color-mix(in srgb, var(--accent) 26%, transparent);
-	box-shadow: inset 0 1px 2px var(--shadow-sm-color);
+	border-color: transparent;
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 /* Pointing at a control already held on still answers. It deepens rather than
    washing, because the chip is the state and a lighter film over it would read
    as the state weakening. */
 @media (hover: hover) {
 	.icon-button:is([aria-pressed="true"], [aria-expanded="true"]:where(.mark-btn)):not([data-variant="solid"]):hover:not(:disabled, [aria-disabled="true"]) {
-		background: color-mix(in srgb, var(--accent) 34%, transparent);
-		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 28%, transparent);
 		color: var(--accent-ink);
 	}
 }

@@ -117,19 +117,19 @@ export async function run(
 		fail(`the foot's title does not say which name is on which directory: ${JSON.stringify(identity)}`);
 	}
 
-	// Compare the stripe after each directory color settles. Removing the mark
-	// proves that the rendered stripe depends on the directory the rail names.
+	// Compare the line after each directory color settles. Removing the mark
+	// proves that the drawn line depends on the directory the rail names.
 	const stripe = await tab.evaluate(async () => {
 		const area = document.querySelector(".workarea")!;
 		const here = document.querySelector("#roomList li.here");
 		const bar = document.querySelector(".topbar")!;
 		const painted = async () => {
-			getComputedStyle(bar, "::before").backgroundImage;
+			getComputedStyle(bar, "::before").backgroundColor;
 			const transitions = bar.getAnimations({ subtree: true }).filter((animation) =>
-				animation instanceof CSSTransition && animation.transitionProperty === "--stripe-end"
+				animation instanceof CSSTransition && animation.transitionProperty === "background-color"
 			);
 			await Promise.all(transitions.map((animation) => animation.finished));
-			return getComputedStyle(bar, "::before").backgroundImage;
+			return getComputedStyle(bar, "::before").backgroundColor;
 		};
 		const worn = area.getAttribute("data-dir");
 		const withMark = await painted();
@@ -359,10 +359,9 @@ export async function run(
 			`the card's directory mark is ${marksAgree.card} where the rail draws that directory ${marksAgree.rail}`,
 		);
 	}
-	// The card's top stripe is the same bar Settings wears, with this directory's
-	// colour in the teal stop. Compared to the mark rather than named, because a
-	// bar that stayed teal would still look like a modal and would be about the
-	// wrong directory.
+	// The card's top line wears this directory's colour. Compared to the mark
+	// rather than named, because a line in teal would still look like a mark and
+	// would be about the wrong directory.
 	const stripeAgrees = await tab.evaluate(() => {
 		const card = document.querySelector(".modal-card.dircard");
 		const mark = document.querySelector(".dircard .dircard-mark");
@@ -384,10 +383,10 @@ export async function run(
 	if (stripeAgrees === null) fail("the directory card had no stripe or mark to compare");
 	else if (stripeAgrees.stripe !== stripeAgrees.mark) {
 		fail(
-			`the directory card's top stripe is ${stripeAgrees.stripe} where that directory is ${stripeAgrees.mark}`,
+			`the directory card's top line is ${stripeAgrees.stripe} where that directory is ${stripeAgrees.mark}`,
 		);
 	} else if (stripeAgrees.stripe === stripeAgrees.teal) {
-		fail("the directory card's top stripe stayed teal, the colour of this page's own directory");
+		fail("the directory card's top line is teal, the colour of this page's own directory");
 	}
 	// Where you are here is a hanging menu, not more card. It is drawn at the end
 	// of the document and lifted into the browser's top layer, so it is found by
@@ -471,24 +470,17 @@ export async function run(
 		}
 	}
 
-	// The bar marking the row being read is the row's height less a little at
-	// each end, not a number of its own. A row grows a second line when it has
-	// one to carry, and a fixed bar that reads as half of a short row gets a
-	// third of a tall one; nothing about that looks broken enough to notice
-	// without measuring it.
+	// The row being read is told from the rest by its fill alone, so that fill
+	// has to be painted, and painted differently from a row nobody is reading.
 	const marking = await tab.evaluate(() => {
 		const row = document.querySelector("#roomList li.here");
-		if (row === null) return null;
-		const mark = parseFloat(getComputedStyle(row, "::before").height);
-		return { row: row.getBoundingClientRect().height, mark };
+		const other = document.querySelector("#roomList li:not(.here, :hover)");
+		if (row === null || other === null) return null;
+		return { row: getComputedStyle(row).backgroundColor, other: getComputedStyle(other).backgroundColor };
 	});
-	if (marking === null) fail("no room in the rail was being read, so the mark had no row to be measured against");
-	else if (!(marking.mark > 0) || Math.abs(marking.row - marking.mark - 14) > 1) {
-		fail(
-			`the mark on the row being read is ${marking.mark.toFixed(1)}px on a ${
-				marking.row.toFixed(1)
-			}px row, which is not that row's height less its inset`,
-		);
+	if (marking === null) fail("the rail held no room being read beside one that is not, so no fill to compare");
+	else if (marking.row === marking.other) {
+		fail(`the row being read is filled ${marking.row}, the same as a row nobody is reading`);
 	}
 
 	// One takes the other's place, so they have to occupy the same place, and the

@@ -78,14 +78,14 @@
 }
 .button[data-variant="primary"] {
 	color: var(--on-accent);
-	background: linear-gradient(135deg, var(--mine-from), var(--mine-to));
+	background: var(--accent-fill);
 }
 /* The commitment that takes something away wears the refusal colour, so it
    cannot be mistaken for the ordinary commitment beside it however alike the
-   words are. Same gradient move as the failed bubble, for the same ink. */
+   words are. The failed bubble wears the same fill, for the same ink. */
 .button[data-variant="danger"] {
 	color: var(--on-accent);
-	background: linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 78%, #000));
+	background: var(--danger);
 }
 .button[data-variant="danger"]:focus-visible {
 	outline-color: var(--danger);

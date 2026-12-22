@@ -31,7 +31,7 @@
 	font-weight: 600;
 }
 .mention.you {
-	background: var(--mine-from);
+	background: var(--accent-fill);
 	color: var(--on-accent);
 }
 

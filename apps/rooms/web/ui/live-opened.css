@@ -42,7 +42,7 @@
 	/* The card's chrome, the head that names the object and the bar that
 	   says how it stands, is a shade under the paper the record is read on,
 	   so the record reads as the one thing between them. */
-	--opened-chrome: color-mix(in srgb, var(--paper-raised) 45%, var(--page-foot));
+	--opened-chrome: color-mix(in srgb, var(--paper-raised) 45%, var(--paper));
 }
 .modal > .modal-card.live-opened {
 	max-height: 100%;

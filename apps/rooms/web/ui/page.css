@@ -92,24 +92,15 @@
 	   as a warning, it reads as more accent. */
 	--warn: #9a6b00;
 	--hover: color-mix(in srgb, var(--ink) 6%, transparent);
-	/* Your own messages, the Send button, and the pill that marks a mention of
-	   you all sit on the product's filled amber, so they share one set of
-	   tokens. The pairing itself lives in ui/tokens.css. These names are what
-	   rooms means by it. */
-	--mine-from: var(--accent-fill);
-	--mine-to: var(--accent-fill-deep);
 	/* Your own lines. Not the filled amber above: that is a commitment, the
 	   thing you are about to do, and a line you already sent is history. Filled,
 	   your own words were the loudest thing in the log, and they are the words
 	   you least need to read. So a line of yours is the paper warmed a little
 	   toward the accent, in the page's own ink, and the one filled amber thing
 	   left in the column is Send. The tint is deeper in syrup than on cream
-	   because dark paper takes more colour to show the same warmth, and in
-	   syrup the bloom from --glow-color sits around it, so your lines read as
-	   lit rather than as painted. */
-	--said-from: color-mix(in srgb, var(--accent) 12%, var(--paper-raised));
-	--said-to: color-mix(in srgb, var(--accent) 22%, var(--paper-raised));
-	--said-edge: color-mix(in srgb, var(--accent) 34%, var(--rule));
+	   because dark paper takes more color to show the same warmth. */
+	--said-fill: color-mix(in srgb, var(--accent) 14%, var(--paper-raised));
+	--said-edge: color-mix(in srgb, var(--accent) 26%, var(--rule));
 	--said-ink: var(--ink);
 	/* A card resting on its column, as against --shadow below, which is a menu
 	   floating over the page. The composer is the one card in the conversation
@@ -159,29 +150,6 @@
 	   standing on, and everything here stands on the same paper. */
 	--ring: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 	--ring-danger: 0 0 0 2px color-mix(in srgb, var(--danger) 28%, transparent);
-	/* The light the product is named for. A glowcap makes its own light, and
-	   the interface does too, but only at night and only from two places: the
-	   field with the caret, which is the lantern you hold, and the lines you
-	   have said, which are what it lit. Nothing else glows. A Send button, a
-	   primary button, and the bar on the room being read each took the bloom
-	   for a while, and four lights are a fairground where one is a lantern. In
-	   the light theme the colour is transparent and every shadow that names it
-	   draws nothing, so paper keeps its paper shadows and nothing has to be
-	   written twice. The colour is the token because a shadow list cannot be
-	   switched off with `none` from inside a comma-separated value. A shadow
-	   in a colour nobody can see can. */
-	--glow-color: transparent;
-	/* The field's bloom is the wide one, and wide at full colour was a
-	   floodlight under the conversation. It takes a little over half. The
-	   lines take a share of that again, and are dimmer than it,
-	   because the field with the caret is the lantern and the lines are what
-	   it lit. Equal strengths read as every line emitting on its own, and a
-	   halo around each of them is the fairground this palette keeps warning
-	   about. So the lines come in nearer the paper: less reach, and rather
-	   over half of what the lantern spends. */
-	--glow-tint: color-mix(in srgb, var(--glow-color) 55%, transparent);
-	--glow: 0 0 22px var(--glow-tint);
-	--glow-soft: 0 0 10px color-mix(in srgb, var(--glow-tint) 55%, transparent);
 	/* Two corners rooms adds to the product's chip, control, well, card, and
 	   pill. Inline is a thing set inside a line of text (code, a mention, a
 	   key, a word's focus), smaller than a chip because the line's height is
@@ -353,9 +321,12 @@ pre > code {
 	/* One height for both column headers, the topbar and the sidebar workspace, so
 	   their bottom borders line up across the grid regardless of their very different
 	   content (the topbar sizes to its 36px buttons, the workspace to its 18px title).
-	   It is the topbar's natural height: the 36px buttons plus 12px+12px padding, the
-	   accent line, and the 1px border. Keep in step with --control-h if that changes. */
-	--header-h: 64px;
+	   It clears the topbar's own content: the 36px buttons plus 12px+12px padding
+	   and the 1px border. Keep in step with --control-h if that changes. */
+	--header-h: 61px;
+	/* The line across the top of a conversation or a card that belongs to
+	   another directory, in that directory's color. */
+	--dir-line: 3px;
 	/* What the sticky chrome occupies, which is the header plus
 	   whatever the device keeps above it. Anything that pins below the topbar
 	   reads this rather than restating the sum, because the phone query grows
@@ -477,16 +448,7 @@ pre > code {
 	/* The flat tone the columns read as over the page, for what can only take
 	   a colour, such as the ring a box-shadow draws. */
 	--rail-tone: color-mix(in srgb, var(--paper-raised) var(--rail-solid), var(--paper));
-	/* Mirrors the page ground so the two full-height columns cool with it, at
-	   half the depth: a narrow strip shows a gradient more strongly than the
-	   wide field beside it, because its edges hand the eye a reference, so an
-	   equal journey here read stronger than the page's. */
-	--rail-fill: linear-gradient(180deg, color-mix(in srgb, var(--paper-raised)
-		var(--rail-solid), transparent), color-mix(in srgb, color-mix(in srgb, var(--accent) 5%,
-		var(--paper-raised)) var(--rail-solid), transparent) 55%, color-mix(in srgb,
-		color-mix(in srgb, var(--paper-raised) 92%, var(--raised-foot)) var(--rail-solid),
-		transparent) 78%, color-mix(in srgb, color-mix(in srgb, var(--paper-raised)
-		80%, var(--raised-foot)) var(--rail-solid), transparent) 94%);
+	--rail-fill: color-mix(in srgb, var(--paper-raised) var(--rail-solid), transparent);
 }
 /* "Syrup": the same warmth turned down to a dark roast, and the face this
    app wears. One arm, mirroring ui/tokens.css: a page nobody has stamped and
@@ -517,14 +479,9 @@ pre > code {
 		--shadow-color: light-dark(color-mix(in srgb, var(--ink) 16%, transparent), rgba(0,0,0,.5));
 		--field-fill: light-dark(#fff, var(--paper));
 		--field-lift: light-dark(0 1px 2px var(--shadow-sm-color), none);
-		--glow-color: light-dark(transparent, color-mix(in srgb, var(--accent) 55%, transparent));
-		--said-from: light-dark(
-			color-mix(in srgb, var(--accent) 12%, var(--paper-raised)),
-			color-mix(in srgb, var(--accent) 22%, var(--paper-raised))
-		);
-		--said-to: light-dark(
-			color-mix(in srgb, var(--accent) 22%, var(--paper-raised)),
-			color-mix(in srgb, var(--accent) 32%, var(--paper-raised))
+		--said-fill: light-dark(
+			color-mix(in srgb, var(--accent) 14%, var(--paper-raised)),
+			color-mix(in srgb, var(--accent) 20%, var(--paper-raised))
 		);
 	}
 	:root {

@@ -35,15 +35,11 @@
 	align-items: center;
 	gap: var(--gap-row);
 }
-/* The selected name sits over the rail's gradient and a stronger wash on
-   hover. Mostly page ink keeps it readable on both grounds in both themes.
-   Teal still marks the name, the selection bar and the row's fill. */
+/* The selected name sits over the row's fill and a stronger wash on
+   hover. Mostly page ink keeps it readable on both grounds in both themes. */
 #dmList li.here {
 	background: color-mix(in srgb, var(--teal) 18%, transparent);
 	color: color-mix(in srgb, var(--teal-ink) 30%, var(--ink));
-}
-#dmList li.here::before {
-	background: var(--teal);
 }
 /* A direct line wears a 22px person chip where a room wears a sigil, centred in
    the rail's one mark column. A directory rim sits 3px outside the chip (1px
@@ -58,7 +54,7 @@
 }
 #dmList .rcount {
 	font-size: var(--type-fine);
-	background: var(--mine-from);
+	background: var(--accent-fill);
 	color: var(--on-accent);
 	padding: 1px 7px;
 	border-radius: var(--radius-control);
@@ -93,8 +89,6 @@
 	flex: none;
 	padding-inline: var(--gap-line);
 	font-size: var(--type-fine);
-	letter-spacing: .04em;
-	text-transform: uppercase;
 	color: var(--ink-soft);
 }
 
@@ -256,7 +250,7 @@
 		/* Phone list header. Safe-area lives on the sidebar, not here, so the
 		   two do not count it twice. */
 		min-height: var(--header-h);
-		padding: calc(10px + var(--accent-line)) calc(var(--rail-pad) + var(--row-pad)) 10px;
+		padding: 10px calc(var(--rail-pad) + var(--row-pad));
 	}
 	/* Both lists pad the button, not the row around it. Padding on the row is
 	   space a finger can land in and nothing happens, which is the one place a
@@ -296,7 +290,7 @@
 	.topbar {
 		--topbar-gap: var(--gap-row);
 		/* Height comes from `--header-total`, which this query already grew. */
-		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) calc(var(--rail-pad) +
+		padding: calc(10px + env(safe-area-inset-top)) calc(var(--rail-pad) +
 			var(--row-pad)) 10px;
 	}
 	.app .topbar .rail-toggle-space {

@@ -47,10 +47,8 @@
 	border-radius: var(--radius-pill);
 	background: color-mix(in srgb, var(--rule) 58%, transparent);
 	color: var(--ink-soft);
-	font-size: var(--type-tiny);
-	font-weight: 800;
-	text-transform: uppercase;
-	letter-spacing: .035em;
+	font-size: var(--type-fine);
+	font-weight: 600;
 	white-space: nowrap;
 }
 .irc-connection-status::before {

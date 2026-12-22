@@ -127,6 +127,8 @@ about what pointing at a row promises. */
 	align-items: center;
 	column-gap: var(--gap-row);
 	min-width: 0;
+	/* The name's line, the gap, and a status line, whether or not it has one. */
+	min-height: calc(var(--type-body) * 1.4 + var(--gap-hair) + var(--type-fine) * 1.35 + 12px);
 	/* The row's insets are the button's, because the button is the row. */
 	padding: 6px var(--mark-inset) 6px var(--row-pad);
 	border-radius: var(--radius-control);
@@ -143,9 +145,9 @@ about what pointing at a row promises. */
    held open on every one of them. */
 #members li:has(.dm-btn) .member-face {
 	grid-template-columns: 26px minmax(0, 1fr) minmax(var(--mark-hit), auto);
-} /* The chip wears the presence pip on its corner, ringed by this panel's own
-ground: the flat tone the rail reads as, because the ring is a box-shadow and
-a shadow takes a colour, not a gradient. */
+}
+/* The chip wears the presence pip on its corner, ringed by this panel's own
+   ground at full opacity. */
 #members .avatar-presence {
 	--presence-ring: var(--rail-tone);
 }

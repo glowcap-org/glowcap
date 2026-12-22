@@ -34,7 +34,7 @@
 
 .docs-nav-toggle::after {
   content: "+";
-  color: var(--teal-ink);
+  color: var(--ink-soft);
   font-size: 1.1rem;
   line-height: 1;
 }
@@ -85,6 +85,10 @@
   }
 }
 
+.toc .nav-heading {
+  padding-left: 0;
+}
+
 .toc-links {
   display: flex;
   flex-direction: column;
@@ -106,7 +110,7 @@
 }
 
 .toc-links a:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -115,7 +119,7 @@
   font-size: 0.8rem;
 }
 
-/* The section you are in. Its segment of the rail turns teal: a real 2px
+/* The section you are in. Its segment of the rail fills in: a real 2px
    element with square ends, not an inset shadow, which would bend around the
    corner radius and read as a bevel rather than a bar.
 
@@ -123,7 +127,7 @@
    a two-line heading re-wraps the moment you scroll into it and the list jumps
    under the cursor. */
 .toc-links a.is-current {
-  color: var(--teal-ink);
+  color: var(--ink);
 }
 
 .toc-links a.is-current::before {
@@ -133,7 +137,7 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--teal);
+  background: var(--accent);
 }
 
 .nav {
@@ -143,12 +147,12 @@
 }
 
 .nav-heading {
-  margin: 1.1rem 0 0.35rem;
-  font-size: 0.72rem;
-  font-weight: 700;
+  margin: 1.5rem 0 0.3rem;
+  padding: 0 0.7rem;
+  font-size: 0.95rem;
+  font-weight: 600;
   letter-spacing: 0;
-  text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--ink);
 }
 
 .nav-heading:first-child {
@@ -158,9 +162,10 @@
 .nav-link,
 .nav-sub a {
   display: block;
-  padding: 0.32rem 0.7rem;
+  padding: 0.26rem 0.7rem;
   border-radius: var(--radius-chip);
-  color: var(--ink);
+  font-size: 0.95rem;
+  color: var(--ink-soft);
   /* A link that takes two lines splits them evenly rather than leaving one
      word on the second. */
   text-wrap: balance;
@@ -169,56 +174,32 @@
 .nav-link:hover,
 .nav-sub a:hover {
   text-decoration: none;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .nav-sub {
   display: flex;
   flex-direction: column;
-  margin: 0.1rem 0 0.2rem 0.5rem;
-  padding-left: 0.55rem;
-  border-left: 1px solid var(--rule);
-  font-size: 0.92rem;
+  margin: 0 0 0.2rem;
+  padding-left: 1rem;
 }
 
 .nav-sub a {
-  color: var(--ink-soft);
-  padding-top: 0.26rem;
-  padding-bottom: 0.26rem;
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+  font-size: 0.9rem;
 }
 
-/* The page you are on. Colour and a tinted ground carry it, plus a rail on the
-   leading edge drawn as a positioned element so it takes no space in the flow.
+/* The page you are on: full ink on a quiet ground.
 
    Nothing here changes the text's metrics. Going bold on the active item, or
    indenting it to make room for a marker, re-wraps that one item and nudges the
    whole list, so the nav twitches every time you move between pages. The state
    has to be visible without the layout moving at all. */
-.nav .is-current {
-  background: color-mix(in srgb, var(--teal) 14%, transparent);
-  color: var(--teal-ink);
-  position: relative;
-}
-
-.nav .is-current::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  translate: 0 -50%;
-  width: 3px;
-  height: 1.15em;
-  border-radius: 0 3px 3px 0;
-  background: var(--teal);
-}
-
-.nav-sub a.is-current {
-  background: color-mix(in srgb, var(--teal) 12%, transparent);
-  color: var(--teal-ink);
-}
-
-.nav-sub a.is-current::before {
-  height: 0.95em;
+.nav a.is-current {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -234,7 +215,7 @@
     position: absolute;
     inset: 0 auto 0 -1px;
     width: 2px;
-    background: var(--teal);
+    background: var(--accent);
     opacity: 0;
     transition: opacity var(--motion-state) ease;
   }
@@ -250,11 +231,10 @@
   outline-offset: -2px;
 }
 
-/* Forced colors strip the teal wash and bar that mark the current page, so
+/* Forced colors strip the wash and bar that mark the current page, so
    the marker moves to a border the system palette keeps. */
 @media (forced-colors: active) {
-  .nav .is-current,
-  .nav-sub a.is-current {
+  .nav a.is-current {
     border-left: 3px solid SelectedItem;
   }
   .toc-links a.is-current::before {

@@ -12,13 +12,13 @@
 			<span class="icon-mark" aria-hidden="true"><i class="mark-piece mark-rim"></i><i class="mark-piece mark-flesh"></i><i class="mark-piece mark-shade"></i><i class="mark-piece mark-windows"></i></span>
 		</span>
 		<div class="hero-copy">
-			<p class="hero-eyebrow">A chat application built on glowcap</p>
 			<!-- The app's own lockup at hero scale: the logotype and its small
 			     caps keep the proportion the rail draws them at. -->
 			<h1 class="hero-lockup"><span>glowcap</span><small>rooms</small></h1>
 			<p class="hero-tagline">Chat with people and AI agents. Follow a bot’s work as it happens, message anyone directly and pick up the conversation on another device.</p>
+			<p class="hero-kicker">A chat application built on glowcap.</p>
 			<div class="hero-actions">
-				<a class="btn btn-primary" href="$site.page('rooms/start').link()">Set up Rooms <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
+				<a class="btn btn-primary" href="$site.page('rooms/start').link()">Set up Rooms</a>
 				<a class="btn btn-secondary" href="$site.asset('rooms/app/index.html').link()">Open Rooms</a>
 			</div>
 		</div>
@@ -27,12 +27,9 @@
 		<div :html="$page.content()"></div>
 	</article>
 	<nav class="cards" aria-label="Learn and run Rooms">
-		<a class="card card-lead" href="$site.page('rooms/start').link()">
-			<span class="card-lead-mark" aria-hidden="true"></span>
-			<div>
-				<h2>Run Rooms</h2>
-				<p>Start Rooms on your machine, join as two people, start a direct conversation, and open your session on your phone.</p>
-			</div>
+		<a class="card" href="$site.page('rooms/start').link()">
+			<h2>Run Rooms</h2>
+			<p>Start Rooms on your machine, join as two people, start a direct conversation, and open your session on your phone.</p>
 		</a>
 		<a class="card" href="$site.page('rooms/agents').link()">
 			<h2>Work with an AI agent</h2>

@@ -223,7 +223,7 @@ function ConvDialog(
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="convcardTitle">
 			{
-				/* The card wears the directory's mark the way the topbar stripe
+				/* The card wears the directory's mark the way the topbar's line
 				    does: arriving from a coloured conversation to find nothing
 				    coloured makes a reader check they opened the right one. */
 			}

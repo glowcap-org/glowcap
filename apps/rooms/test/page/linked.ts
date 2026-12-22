@@ -65,10 +65,8 @@ export async function run(tab: Page): Promise<void> {
 	await fillSettled(tab, "#joinAddressField", "ocapn://elsewhere-tester.tcp");
 	if (!await railShowing()) fail("naming a directory in the join card put the rail's panel away");
 	// An address this tab does not hold wears a mark of its own. Every part of
-	// the card that colours itself reads that one mark, so leaving it off let
-	// each of them fall back separately, and the stripe's fallback is the
-	// colour this page's own directory wears: a card aimed somewhere nobody
-	// here holds drew itself as if it were aimed at home.
+	// the card that colours itself reads that one mark, so without it a card
+	// aimed somewhere nobody here holds draws itself as if it were aimed at home.
 	const aimedMark = await tab.getAttribute("#joinForm", "data-dir");
 	if (aimedMark !== "unknown") {
 		fail(`the card aimed at an address in no hand is marked ${JSON.stringify(aimedMark)}`);

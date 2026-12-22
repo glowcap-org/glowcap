@@ -60,20 +60,23 @@ h1, h2, h3, h4 {
 
 /* Display sizes use Plex's semibold weight. Body emphasis keeps the stronger
    bold, so page structure and emphasis remain distinct. */
+/* A heading that links stays a heading. Its underline on hover says it opens. */
+:is(h1, h2, h3, h4) a {
+  color: inherit;
+}
+
 h1 {
-  color: var(--teal-ink);
   font-size: 2.9rem;
   font-weight: 600;
-  margin: 0 0 0.6rem;
-  letter-spacing: 0;
+  margin: 0 0 1rem;
+  letter-spacing: -0.025em;
 }
 
 h2 {
-  color: var(--accent-ink);
-  font-size: 1.5rem;
+  font-size: 1.65rem;
   font-weight: 600;
-  letter-spacing: 0;
-  margin: 2.2rem 0 0.8rem;
+  letter-spacing: -0.015em;
+  margin: 2.75rem 0 0.8rem;
 }
 
 /* Sections are separated by a rule, not by a glyph in front of the heading. A
@@ -100,7 +103,7 @@ p, li {
   text-wrap: pretty;
 }
 
-/* Lists: an accent marker and a little room to breathe, so a bulleted or
+/* Lists: a quiet marker and a little room to breathe, so a bulleted or
    numbered run reads as a tidy list rather than crowded paragraphs. */
 .prose ul,
 .prose ol {
@@ -113,7 +116,7 @@ p, li {
 }
 
 .prose li::marker {
-  color: var(--accent);
+  color: var(--ink-soft);
 }
 
 /* Diagrams. SuperMD renders a captioned image as a figure, and these are the
@@ -253,10 +256,8 @@ p, li {
    stays the page's and the catalog keeps its own rhythm. */
 .prose .objects-tier {
   margin: 1.1rem 0 0.5rem;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.9rem;
+  font-weight: 600;
   color: var(--ink-soft);
 }
 
@@ -302,14 +303,6 @@ p, li {
   font-size: 1.02rem;
   font-weight: 700;
   color: var(--ink);
-}
-
-.prose .object[data-tone="cool"] .object-name {
-  color: var(--teal-ink);
-}
-
-.prose .object[data-tone="warm"] .object-name {
-  color: var(--accent-ink);
 }
 
 .prose .object-from {
@@ -372,8 +365,8 @@ pre {
 .diagram-open,
 .diagram-viewer-close {
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: 0.8rem;
+  font-weight: 500;
   line-height: 1;
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--paper-raised) 85%, transparent);
@@ -505,8 +498,8 @@ pre {
 }
 
 .copy-btn:hover {
-  color: var(--accent-ink);
-  border-color: var(--accent);
+  color: var(--ink);
+  border-color: var(--ink-soft);
 }
 
 .copy-btn.is-done {
@@ -523,12 +516,13 @@ pre code {
   white-space: pre;
 }
 
-/* A short set of links a reader picks one from. Small tiles keep the choice
-   on one screen, two columns wide on a phone, and each tile is a full target.
+/* A short set of links a reader picks one from. Each is as wide as its
+   word, so a set of short names keeps to one line on a desktop, and each tile
+   is a full target.
    Authored as a `link-grid` block around a plain Markdown list. */
 .prose .link-grid ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin: 1.25rem 0;
   padding: 0;
@@ -542,7 +536,7 @@ pre code {
 
 .prose .link-grid a {
   display: block;
-  padding: 0.6rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   background: var(--paper-raised);
   border: 1px solid var(--rule);
   border-radius: var(--radius-control);

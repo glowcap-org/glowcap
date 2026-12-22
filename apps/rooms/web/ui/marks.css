@@ -40,15 +40,13 @@
 	align-items: center;
 }
 
-/* The caption voice: the small tracked capitals a list or section is
-   labeled with. The rails' section heads, the roster's title, and a card
+/* The caption voice: the small semibold line a list or section is labeled
+   with. The rails' section heads, the roster's title, and a card
    section's title outside its well all speak it: a label, not a title
    competing with the names under it. */
 .overline {
-	font-size: var(--type-fine);
+	font-size: var(--type-caption);
 	font-weight: 600;
-	letter-spacing: .1em;
-	text-transform: uppercase;
 	color: var(--ink-soft);
 }
 
@@ -85,23 +83,6 @@
 }
 .bridge-chip[data-network="rooms-failed"] {
 	background: var(--danger);
-}
-
-/* Interpolate the two colors without replacing the ribbon's gradient. */
-@property --stripe-start {
-	syntax: "<color>";
-	inherits: false;
-	initial-value: transparent;
-}
-@property --stripe-end {
-	syntax: "<color>";
-	inherits: false;
-	initial-value: transparent;
-}
-:is(.join, .modal-card, .topbar, .workspace)::before {
-	--stripe-start: var(--accent);
-	--stripe-end: var(--teal);
-	transition: --stripe-start var(--motion-open) ease, --stripe-end var(--motion-open) ease;
 }
 
 /* One mark per held directory, handed out in order by the store. The home

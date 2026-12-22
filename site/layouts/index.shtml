@@ -13,12 +13,11 @@
 			<span class="icon-mark" aria-hidden="true"><i class="mark-piece mark-rim"></i><i class="mark-piece mark-flesh"></i><i class="mark-piece mark-shade"></i><i class="mark-piece mark-windows"></i></span>
 		</span>
 		<div class="hero-copy">
-			<p class="hero-eyebrow">Capability networking and durable state in Zig</p>
 			<h1>glowcap</h1>
 			<p class="hero-tagline">Share one object over the network. You can let someone comment on a document without giving them permission to publish it.</p>
-			<p class="hero-kicker">Alpha software under the Apache 2.0 license</p>
+			<p class="hero-kicker">Capability networking and durable state in Zig. Alpha software under the Apache 2.0 license.</p>
 			<div class="hero-actions">
-				<a class="btn btn-primary" href="$site.page('start').link()">Start building <svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
+				<a class="btn btn-primary" href="$site.page('start').link()">Start building</a>
 				<a class="btn btn-secondary" href="$site.page('why').link()">Why OCapN</a>
 			</div>
 		</div>
@@ -39,7 +38,7 @@
 				<track kind="captions" srclang="en" label="English" src="$site.asset('glowcap-explainer.vtt').link()">
 			</video>
 			<button class="hero-video-play" type="button" aria-describedby="hero-video-caption" hidden>
-				<span class="btn btn-primary hero-video-play-pill"><svg class="btn-arrow" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg> Play</span>
+				<span class="btn btn-primary hero-video-play-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg> Play</span>
 			</button>
 		</div>
 		<figcaption id="hero-video-caption"><i>A walkthrough of glowcap, Rooms, and ocapnviz.</i> No audio.</figcaption>
@@ -107,12 +106,9 @@
 	</script>
 	<div class="prose" :html="$page.content()"></div>
 	<nav class="cards" aria-label="Where to go next">
-		<a class="card card-lead" href="$site.page('rooms').link()">
-			<span class="card-lead-mark" aria-hidden="true"></span>
-			<div>
-				<h2>Chat with people and AI agents</h2>
-				<p>Ask a bot for help, follow its work and talk directly to anyone in the room.</p>
-			</div>
+		<a class="card" href="$site.page('rooms').link()">
+			<h2>Chat with people and AI agents</h2>
+			<p>Ask a bot for help, follow its work and talk directly to anyone in the room.</p>
 		</a>
 		<a class="card" href="$site.page('cli').link()">
 			<h2>Command line</h2>

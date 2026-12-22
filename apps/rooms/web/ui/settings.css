@@ -160,17 +160,7 @@ html:has(.app.covered) {
 	   hold the control, so a card need not promise never to cut anything
 	   off on behalf of whatever somebody put in it. */
 	overflow: hidden;
-	/* The card settles the way the page does: raised paper cooling onto its
-	   gray foot, so a tall dialog quiets toward its base in both themes. It
-	   starts later than the page's settle because the card is short: the same
-	   stops compressed into a few hundred pixels change faster per pixel than
-	   the window's ground, and read harder for it. */
-	background: linear-gradient(
-		180deg,
-		var(--paper-raised) 68%,
-		color-mix(in srgb, var(--paper-raised) 55%, var(--raised-foot)) 86%,
-		var(--raised-foot) 100%
-	);
+	background: var(--paper-raised);
 	box-shadow: var(--shadow);
 	position: relative;
 }
@@ -337,9 +327,8 @@ html:has(.app.covered) {
    would have a reader checking they opened the one they meant.
 
    On the heading rather than as a wash over the panel, and at the size of the
-   words beside it. This is an identity, not a status. The card's top stripe is
-   the bar every modal wears. A foreign directory recolors that bar's teal stop
-   so it agrees with this mark. */
+   words beside it. This is an identity, not a status. A card about a
+   foreign directory draws its top line in the same color. */
 .dircard-mark {
 	display: inline-flex;
 	flex: none;

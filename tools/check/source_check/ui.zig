@@ -537,7 +537,7 @@ pub fn checkUiProductTokens(
     defer gpa.free(tokens);
     const live = try cssWithoutComments(gpa, tokens);
     defer gpa.free(live);
-    const required = [_][]const u8{ "--accent-ink:", "--teal-ink:", "--accent-fill:", "--on-accent:", "--page-bg:", "--accent-line:", "--radius-control:", "--cover:", "--frost:", "--type-ui:" };
+    const required = [_][]const u8{ "--accent-ink:", "--teal-ink:", "--accent-fill:", "--on-accent:", "--page-bg:", "--radius-control:", "--cover:", "--frost:", "--type-ui:" };
     for (required) |needle| {
         if (std.mem.find(u8, live, needle) == null) {
             try appendViolation(gpa, violations, "ui/tokens.css: missing product token `{s}` (absent, or inside a comment so the browser never sees it)", .{needle[0 .. needle.len - 1]});

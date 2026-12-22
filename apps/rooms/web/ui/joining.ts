@@ -228,7 +228,7 @@ export function thisDirectoryAddress(
  * call it.
  *
  * One classification, read by everything that draws the answer. The card's top
- * stripe, the card's opening line, and the rail panel's line are asking the
+ * line, the card's opening line, and the rail panel's line are asking the
  * same question about the same field, and asking it separately is how they came
  * to disagree in front of a reader who was typing into one of them. The answer
  * is by identity, `typedAs` is what the text resolves to, so a hinted route
@@ -274,9 +274,8 @@ export function destination(
 	// The mark the rail is showing for that directory, and `unknown` when the
 	// rail is showing none: past the ramp no directory wears a color of its own,
 	// which puts a field aimed at one in the same position as a field aimed at an
-	// address nobody here holds. Falling through to no mark instead would let the
-	// card's stripe take its own fallback, which is the teal this page's own
-	// directory wears, so a card aimed elsewhere would draw itself as home.
+	// address nobody here holds. A card with no mark draws no line, the way home
+	// does, so a card aimed elsewhere would draw itself as home.
 	if (held != null) {
 		return {
 			mark: dirMarkIn(held.id, context.home, dirs) ?? "unknown",

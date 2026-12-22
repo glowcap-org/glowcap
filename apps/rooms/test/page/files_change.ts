@@ -268,7 +268,7 @@ export async function runChange(
 					tone: action.dataset.tone,
 					color: getComputedStyle(action).color,
 					background: getComputedStyle(action).backgroundColor,
-					bubble: getComputedStyle(bubble).backgroundImage,
+					bubble: getComputedStyle(bubble).backgroundColor,
 				};
 			});
 			fail(

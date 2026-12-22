@@ -27,8 +27,6 @@
 #dmList li {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	/* The row is what the bar marking the one being read is positioned against. */
-	position: relative;
 	/* Rows sit apart rather than stacking flush. Two pixels is enough to read as
 	   separate things once each row can be two lines tall. */
 	margin-bottom: 2px;
@@ -46,26 +44,6 @@
 #roomList li > .action-feedback {
 	grid-column: 1;
 	padding: 0.4rem 0.65rem;
-}
-/* The bar marking the row being read. Its height is the row's, less a little at
-   each end, rather than a number of its own: a row is one line tall until it
-   names its directory and then it is two, and a fixed bar that read as half the
-   height of a short row read as a third of a tall one. Stated once for both
-   lists, each says only what color it is, because two copies of a geometry is
-   how the two rails come to disagree.
-
-   A real bar rather than an inset shadow, which would follow the pill's corner
-   radius and curve, reading as a bevel rather than as a mark. */
-#roomList li.here::before,
-#dmList li.here::before {
-	content: "";
-	position: absolute;
-	pointer-events: none;
-	left: 0;
-	top: 7px;
-	bottom: 7px;
-	width: 3px;
-	border-radius: 0 3px 3px 0;
 }
 /* Scoped by class alone, and it has to stay that way. `all: unset` drops the
    outline with everything else, so the app's focus ring in controls.css only
@@ -146,8 +124,8 @@
    would hold nothing and add its own height to every captioned row. */
 #roomList .hash,
 #dmList .avatar-presence {
-	/* The flat tone the rail reads as: the pip's ring is a box-shadow, and a
-	   shadow takes a colour, not a gradient. */
+	/* The rail's own ground at full opacity, so the pip's ring hides the chip
+	   under it. */
 	--presence-ring: var(--rail-tone);
 }
 #dmList .avatar-chip {
@@ -252,12 +230,12 @@
 /* Every row here is a room you are in, so the rail draws no membership tint:
    with nothing to contrast against, a "you are a member" ground says nothing and
    only costs the row on screen some of its own contrast. One distinction is
-   left, the room you are reading, carried by a bar and a fill together.
+   left, the room you are reading, and one fill carries it.
    Membership is a distinction again in the browse list, where rooms you are not
    in also appear, and it is drawn there.
 
-   Selected names use mostly page ink to clear the rail's tinted gradient and
-   hover wash. The bar and fill keep the room's amber, matching the direct
+   Selected names use mostly page ink to clear the fill and the hover wash
+   over it. The fill keeps the room's amber, matching the direct
    line's treatment in teal. The browser proof checks both appearances. */
 #roomList li.here {
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -288,9 +266,6 @@
 #roomList li.here:hover {
 	background: color-mix(in srgb, var(--accent) 21%, transparent);
 }
-#roomList li.here::before {
-	background: var(--accent);
-}
 /* The sigil is the room row's directory mark: it is the only thing on the row
    not already spoken for, and it costs no width. Quiet when nothing is marked:
    a coloured sigil means "this fact", and with one directory there is no fact.
@@ -307,7 +282,7 @@
 #roomList .hash {
 	color: var(--dir-mark, var(--accent));
 }
-/* Counts sit on a coloured wash over the rail's gradient. Mostly page ink
+/* Counts sit on a coloured wash over the rail. Mostly page ink
    keeps their small text readable, as it does for the selected row's name. */
 #roomList .rcount {
 	font-size: var(--type-tiny);

@@ -270,7 +270,7 @@ function SidebarPane(
 		// away, so it is changed here rather than by sending the reader to the
 		// card to change it: picking writes the card's address exactly as typing
 		// in this field writes the card's room name, and the panel's line, the
-		// card's field and the card's stripe all move together because all three
+		// card's field and the card's line all move together because all three
 		// read that one answer. An address this tab does not hold has nowhere
 		// here to be typed, so that last row hands over the field where it can be.
 		//
