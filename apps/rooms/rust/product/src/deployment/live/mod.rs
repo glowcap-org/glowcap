@@ -11,19 +11,16 @@ use glowcap::{CaptpVersion, ConnectOptions, Runtime};
 use host::{Processes, docker, inputs};
 pub(super) use observation::{Change, Management, Observation};
 pub(super) use resource::{Batch, Handles};
-use rooms_application::{
-	content::session::{
-		custody::{Coordinate, FieldKey, Role},
-		workspace::{self, Conversation, Intent},
-	},
-	room::policy::RoomPolicy,
+use rooms_application::content::session::{
+	custody::{Coordinate, FieldKey, Role},
+	workspace::{self, Conversation, Intent},
 };
 use rooms_glowcap::client::workspace::{Command, EffectStatus, Import, ResultImport};
 use rooms_glowcap::client::{Client, workspace::Workspace};
 use rooms_platform::HostPlatform;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 type Space = Workspace<HostPlatform>;
 
@@ -85,26 +82,19 @@ struct Shared {
 impl Deployment<'_> {
 	async fn owner(&self, processes: &Processes) -> Result<(Shared, Observation)> {
 		let name = &self.cfg.owner;
-		let session = processes
-			.find(self.root, "session")
-			.await?
-			.ok_or("shared session is down")?;
-		let dir = processes
-			.find(self.root, "directory")
-			.await?
-			.ok_or("directory is down")?;
+		let (session, dir) = processes.base(self.root).await?;
 		let w = attach(self.rt, &session).await?;
 		let snap = w.snapshot().await?;
 		let expected = docker(&["exec", &dir, "/runtime/bin/glowcap", "apps", "rooms", "locator"]).await?;
 		let current = rooms_glowcap::routes::Address::directory(&expected)?.ok_or("invalid directory locator")?;
-		let mut changes = vec![];
 		let joined = !snap.intent.directories.is_empty();
-		if !joined {
-			changes.push(Change::Register(name.clone()));
-		} else if let Some(from) = nickname_change(&snap.intent, &current.authority, name)? {
-			changes.push(Change::RenameOwner { from, to: name.clone() });
-		}
-		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), changes);
+		let change = if joined {
+			nickname_change(&snap.intent, &current.authority, name)?
+				.map(|from| Change::RenameOwner { from, to: name.clone() })
+		} else {
+			Some(Change::Register(name.clone()))
+		};
+		let obs = Observation::new(Some(format!("{session}:{dir}:{}", current.authority)), change);
 		Ok((
 			Shared {
 				member: rooms::Member::new(w, &snap.intent, joined && processes.cached())?,
@@ -118,40 +108,30 @@ impl Deployment<'_> {
 	async fn update_owner(&self, shared: &Shared, approved: &Observation) -> Result<()> {
 		let name = &self.cfg.owner;
 		let w = &shared.member.space;
-		let processes = Processes::default();
-		let session = processes
-			.find(self.root, "session")
-			.await?
-			.ok_or("shared session is down")?;
-		let dir = processes
-			.find(self.root, "directory")
-			.await?
-			.ok_or("directory is down")?;
+		let (session, dir) = Processes::default().base(self.root).await?;
 		if approved.identity.as_ref() != Some(&format!("{session}:{dir}:{}", shared.authority)) {
 			return Err("deployment changed".into());
 		}
-		if approved.changes.contains(&Change::Register(name.clone())) {
-			docker(&[
-				"exec",
-				&session,
-				"/runtime/bin/glowcap",
-				"apps",
-				"rooms",
-				"session",
-				"join",
-				"--dir=/session-state",
-				"--home-locator=http://directory:8080/locator",
-				&format!("--nick={name}"),
-				"--exact-nick",
-			])
-			.await
-			.map_err(|_| registration_failure(name))?;
-		} else if let Some(Change::RenameOwner { from, to }) = approved
-			.changes
-			.iter()
-			.find(|c| matches!(c, Change::RenameOwner { .. }))
-		{
-			rename(w, &shared.authority, from, to).await?;
+		match approved.change() {
+			Some(Change::Register(target)) if target == name => {
+				docker(&[
+					"exec",
+					&session,
+					"/runtime/bin/glowcap",
+					"apps",
+					"rooms",
+					"session",
+					"join",
+					"--dir=/session-state",
+					"--home-locator=http://directory:8080/locator",
+					&format!("--nick={name}"),
+					"--exact-nick",
+				])
+				.await
+				.map_err(|_| registration_failure(name))?;
+			}
+			Some(Change::RenameOwner { from, to }) if to == name => rename(w, &shared.authority, from, to).await?,
+			_ => return Err("unexpected shared session change".into()),
 		}
 		let current = w.snapshot().await?;
 		if nickname_change(&current.intent, &shared.authority, name)?.is_some() {

@@ -1,0 +1,163 @@
+import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import { type Conditions, states, type Target } from "./report.ts";
+
+function sessionName(cfg: Target, key: string) {
+	if (key === "@shared") return cfg.owner;
+	const bot = cfg.bots[key];
+	return bot?.state === "running" ? bot.nickname ?? key : key;
+}
+
+type Item = { key: string; title: string; detail?: string; manager?: string; facts?: Record<string, string> };
+
+function profile(name: string, bot: Extract<Target["bots"][string], { state: "running" }>) {
+	const facts: Record<string, string> = {
+		[copy.agent]: bot.harness,
+		[copy.permission]: bot.permission,
+	};
+	if (bot.nickname && bot.nickname !== name) facts[copy.key] = name;
+	if (bot.project) facts[copy.project] = bot.project;
+	if (bot.model) facts[copy.model] = bot.model;
+	if (bot.effort) facts[copy.effort] = bot.effort;
+	return facts;
+}
+
+function groups(cfg: Target, conditions: Conditions): { key: string; title: string; rows: Item[] }[] {
+	const label = (key: string) => sessionName(cfg, key);
+	return [
+		{
+			key: "shared",
+			title: copy.shared,
+			rows: [{
+				key: "owner",
+				title: cfg.owner,
+				detail: copy.session,
+			}],
+		},
+		{
+			key: "sessions",
+			title: copy.sessions,
+			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
+				if (bot.state === "stopped") return [];
+				const key = "session/" + name;
+				const check = conditions[key];
+				if (!check || (check.status === "current" && !check.needs.length)) return [];
+				return [{ key, title: copy.botSession(label(name)), facts: profile(name, bot), detail: copy.prepare }];
+			}),
+		},
+		{
+			key: "rooms",
+			title: copy.rooms,
+			rows: cfg.rooms.map((room) => {
+				const manager = label(room.manager);
+				const facts: Record<string, string> = {
+					[copy.policy]: room.policy,
+					[copy.manager]: manager,
+				};
+				if (room.members === "all") facts[copy.members] = copy.all;
+				else if (room.members.length) facts[copy.members] = room.members.map(label).join(", ");
+				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
+				return { key: "room/" + room.name, title: "#" + room.name, manager, facts };
+			}),
+		},
+		{
+			key: "bots",
+			title: copy.bots,
+			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
+				if (bot.state === "stopped") return [];
+				const key = "bot/" + name;
+				const facts = profile(name, bot);
+				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
+				facts[copy.rooms] = conditions[key].rooms.map((room) => "#" + room).join(", ") || copy.dm;
+				return { key, title: label(name), facts };
+			}),
+		},
+		{
+			key: "access",
+			title: copy.access,
+			rows: Object.entries(conditions).flatMap(([key, row]) =>
+				!key.startsWith("seat/") && row.access
+					? [{
+						key,
+						title: row.access,
+						detail: key.startsWith("control/") ? copy.botControl : copy.operation,
+					}]
+					: []
+			),
+		},
+		{
+			key: "memberships",
+			title: copy.memberships,
+			rows: Object.entries(conditions).flatMap(([key, row]) =>
+				key.startsWith("seat/") && row.access ? [{ key, title: row.access, detail: copy.membership }] : []
+			),
+		},
+		{
+			key: "stopped",
+			title: copy.stopped,
+			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
+				key: "stop/" + name,
+				title: name,
+				detail: copy.stop,
+			})),
+		},
+	].filter((group) => group.rows.length);
+}
+export function branches(cfg: Target, conditions: Conditions) {
+	return groups(cfg, conditions).map((group) => {
+		const rows = group.rows.map((row) => {
+			const check = conditions[row.key];
+			return {
+				...row,
+				state: states[check?.status ?? "unchecked"],
+				messages: check?.messages ?? [],
+				needs: check?.needs.map((key) => resource(key, cfg, conditions)) ?? [],
+			};
+		});
+		const changes = rows.filter((row) => row.state === "modified");
+		const current = rows.filter((row) => row.state === "reconciled").length;
+		return { ...group, rows, changes, current };
+	});
+}
+export function resource(key: string, cfg: Target | null, conditions: Conditions) {
+	const label = (name: string) => cfg ? sessionName(cfg, name) : name;
+	if (conditions[key]?.access) return conditions[key].access;
+	if (key === "owner") return cfg?.owner ?? copy.shared;
+	if (key === "deployment") return copy.title;
+	if (key === "rooms") return copy.rooms;
+	if (key === "bots") return copy.bots;
+	if (key === "access") return copy.access;
+	if (key === "memberships") return copy.memberships;
+	if (key.startsWith("session/")) return copy.botSession(label(key.slice(8)));
+	if (key.startsWith("room/")) return "#" + key.slice(5);
+	return key.startsWith("bot/") ? label(key.slice(4)) : key;
+}
+
+type Branch = ReturnType<typeof branches>[number];
+export type Row = Branch["rows"][number];
+
+// Use the controller's exact keys. A room and a bot can have the same name.
+// Each dependent appears once even when several paths lead to it.
+export function dependencies(groups: Branch[], conditions: Conditions) {
+	const children = new Map<string, Row[]>();
+	for (const group of groups) {
+		for (const row of group.rows) {
+			for (const parent of conditions[row.key]?.needs ?? []) {
+				const list = children.get(parent);
+				if (list) list.push(row);
+				else children.set(parent, [row]);
+			}
+		}
+	}
+	return (root: Row) => {
+		const seen = new Set([root.key]);
+		const result: Row[] = [];
+		for (const key of seen) {
+			for (const row of children.get(key) ?? []) {
+				if (seen.has(row.key)) continue;
+				seen.add(row.key);
+				result.push(row);
+			}
+		}
+		return result;
+	};
+}

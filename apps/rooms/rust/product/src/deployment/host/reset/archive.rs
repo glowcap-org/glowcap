@@ -35,8 +35,15 @@ const PRIVATE_FILES: &[&str] = &[
 	"admin-inbox",
 	"project-id",
 ];
+fn active_home(root: &Path, key: &str) -> Result<Option<Identity>> {
+	let member = root.join("bots").join(key);
+	directory(&member)?;
+	identify(&member.join("agent-home"))
+}
+
 impl Receipt {
 	pub fn plan(&mut self, root: &Path, cfg: &Baseline, projects: &[Project]) -> Result<()> {
+		directory(&root.join("bots"))?;
 		let retained = root.join("retained");
 		let device = match identify(&retained)? {
 			Some(dir) => dir.device,
@@ -66,9 +73,13 @@ impl Receipt {
 			if spec.running().is_none() {
 				continue;
 			}
-			let path = root.join("bots").join(key).join("agent-home");
+			// Once archived, a member can return only the home already
+			// recorded before the move. Never adopt a new one on retry.
+			if self.members.contains_key(key) && !active.contains(key) {
+				continue;
+			}
 			if !self.homes.contains_key(key)
-				&& let Some(found) = identify(&path)?
+				&& let Some(found) = active_home(root, key)?
 			{
 				self.homes.insert(key.clone(), found);
 			}
@@ -93,13 +104,15 @@ impl Receipt {
 			if !finished && self.members.contains_key(key) {
 				continue;
 			}
-			if identify(&root.join("bots").join(key).join("agent-home"))?.as_ref() != Some(expected) {
+			if active_home(root, key)?.as_ref() != Some(expected) {
 				return Err(format!("agent home changed for {key}").into());
 			}
 		}
 		Ok(())
 	}
 	pub fn archive(&self, root: &Path) -> Result<()> {
+		directory(&root.join("bots"))?;
+		directory(&root.join("retained"))?;
 		for (key, member) in &self.members {
 			member.apply(root, key, self.homes.get(key))?;
 		}
@@ -120,6 +133,18 @@ impl Member {
 		if archived.as_ref().or(old.as_ref()) != Some(&self.identity) {
 			return Err(format!("project directory changed for {key}").into());
 		}
+		// Once archived, the only valid active directory is the one
+		// created to return this exact home. A retry may find it empty.
+		if archived.is_some() && old.is_some() {
+			for entry in fs::read_dir(&active)? {
+				if home.is_none() || entry?.file_name() != "agent-home" {
+					return Err(
+						"A different member occupies the sign-in directory. Check the retained project before retrying"
+							.into(),
+					);
+				}
+			}
+		}
 		if let Some(expected) = home {
 			let a = identify(&active.join("agent-home"))?;
 			let b = identify(&dest.join("agent-home"))?;
@@ -135,18 +160,21 @@ impl Member {
 			let retained = root.join("retained");
 			storage::create_directory(&retained)?;
 			fs::rename(&active, &dest)?;
-			fs::File::open(retained)?.sync_all()?;
-			fs::File::open(root.join("bots"))?.sync_all()?;
 		}
+		// A retry may follow a rename whose directory sync failed.
+		fs::File::open(root.join("retained"))?.sync_all()?;
+		fs::File::open(root.join("bots"))?.sync_all()?;
 		for file in PRIVATE_FILES {
 			let path = dest.join(file);
 			if path.try_exists()? {
 				fs::remove_file(path)?
 			}
 		}
-		if home.is_some() && dest.join("agent-home").try_exists()? {
-			storage::create_directory(&active)?;
-			fs::rename(dest.join("agent-home"), active.join("agent-home"))?;
+		if home.is_some() {
+			if dest.join("agent-home").try_exists()? {
+				storage::create_directory(&active)?;
+				fs::rename(dest.join("agent-home"), active.join("agent-home"))?;
+			}
 			fs::File::open(active)?.sync_all()?;
 		}
 		fs::File::open(dest)?.sync_all()?;

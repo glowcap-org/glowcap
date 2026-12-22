@@ -154,6 +154,7 @@ pub(super) async fn start<'a, R: Rooms>(
 		inbox: inbox.as_ref(),
 		state: &state,
 		model: env.config.model.as_deref(),
+		effort: env.config.effort.as_deref(),
 		permission: env.config.permission,
 		extensions: env.config.extensions,
 		check_in: false,

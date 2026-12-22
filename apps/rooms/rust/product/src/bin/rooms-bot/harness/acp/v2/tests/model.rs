@@ -80,3 +80,45 @@ fn a_model_the_session_cannot_run_is_refused_before_the_prompt() {
 		assert_eq!(signals, [Signal::Failure(kind, "no".into())], "{code}");
 	}
 }
+
+#[test]
+fn effort_follows_the_selected_models_menu_and_uses_the_adapters_id() {
+	let (mut run, _) = Run::open(Setup {
+		model: Some("opus".into()),
+		effort: Some("high".into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let (_, lines) = run.respond(1, json!({"sessionId":SESSION,"configOptions":[setting()]}));
+	assert_eq!(lines[0]["params"]["configId"], "model");
+	let effort = json!({"configId":"thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"low","options":[{"value":"high","name":"High"}]});
+	let (_, lines) = run.respond(2, json!({"configOptions":[effort]}));
+	assert_eq!(
+		lines[0]["params"],
+		json!({"sessionId":SESSION,"configId":"thinking","type":"id","value":"high"})
+	);
+	let (_, lines) = run.respond(3, json!({}));
+	assert_eq!(lines[0]["method"], "session/prompt");
+}
+
+#[test]
+fn unavailable_effort_does_not_fall_through_to_a_prompt() {
+	let (mut run, _) = Run::open(Setup {
+		effort: Some("high".into()),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	let (signals, lines) = run.respond(1, json!({"sessionId":SESSION,"configOptions":[setting()]}));
+	assert!(lines.is_empty());
+	assert!(matches!(signals.last(),Some(Signal::Failure(FailureKind::Declined,detail)) if detail.contains("effort")));
+}
+
+#[test]
+fn ambiguous_selection_cannot_change_an_unrelated_option() {
+	let (_, signals, lines) = opened(
+		"opus",
+		json!([setting(),{"configId":"model","category":"mode","type":"select"}]),
+	);
+	assert!(lines.is_empty());
+	assert!(matches!(signals.last(),Some(Signal::Failure(FailureKind::Declined,detail)) if detail.contains("reused")));
+}

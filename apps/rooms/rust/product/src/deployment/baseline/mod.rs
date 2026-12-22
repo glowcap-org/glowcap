@@ -1,9 +1,11 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
 pub(super) mod profile;
 pub(super) mod schedule;
+mod scope;
 use super::Result;
 use rooms_application::room::policy::RoomPolicy;
-pub(super) use schedule::{Scope, Step};
+pub(super) use schedule::Step;
+pub(super) use scope::Scope;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +50,17 @@ pub(super) struct Operation {
 	pub(super) capability: String,
 }
 pub(super) const SHARED: &str = "@shared";
+
+/// Resolve a session key against the target included in this report.
+pub(super) fn session_name<'a>(target: &'a serde_json::Value, key: &'a str) -> &'a str {
+	let name = if key == SHARED {
+		&target["owner"]
+	} else {
+		&target["bots"][key]["nickname"]
+	};
+	name.as_str().unwrap_or(key)
+}
+
 fn shared() -> String {
 	SHARED.to_owned()
 }
@@ -58,11 +71,23 @@ pub(super) struct Room {
 	#[serde(default = "shared")]
 	pub(super) manager: String,
 	pub(super) name: String,
-	pub(super) policy: String,
+	#[serde(with = "preset")]
+	pub(super) policy: RoomPolicy,
 	#[serde(default)]
 	pub(super) members: Members,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(super) admit: Vec<String>,
+}
+// Baselines use the preset name. The Rooms wire format uses three modes.
+mod preset {
+	use super::*;
+	pub fn serialize<S: serde::Serializer>(policy: &RoomPolicy, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+		serializer.serialize_str(policy.preset())
+	}
+	pub fn deserialize<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<RoomPolicy, D::Error> {
+		let name = String::deserialize(input)?;
+		RoomPolicy::from_preset(&name).ok_or_else(|| serde::de::Error::custom("unknown room policy"))
+	}
 }
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
@@ -166,9 +191,8 @@ impl Baseline {
 				|| room.name.encode_utf16().count() > 32
 				|| room.name.chars().any(char::is_control)
 				|| !rooms.insert(&room.name)
-				|| RoomPolicy::from_preset(&room.policy).is_none()
 			{
-				return Err("invalid room, repeated room or unknown policy".into());
+				return Err("invalid or repeated room".into());
 			}
 			if !session(&room.manager) {
 				return Err("a room manager must be a configured session".into());
@@ -201,12 +225,28 @@ mod tests {
 		.unwrap()
 	}
 	#[test]
+	fn saved_policies_keep_their_preset_names() {
+		let mut target = serde_json::to_value(baseline()).unwrap();
+		for name in ["private", "open", "moderated"] {
+			target["rooms"][0]["policy"] = json!(name);
+			let cfg: Baseline = serde_json::from_value(target.clone()).unwrap();
+			assert_eq!(serde_json::to_value(cfg).unwrap(), target);
+		}
+		target["rooms"][0]["policy"] = json!("custom");
+		assert!(serde_json::from_value::<Baseline>(target).is_err());
+	}
+	#[test]
 	fn every_prerequisite_is_in_an_earlier_stage() {
 		let cfg = baseline();
-		for scope in [None, Some("rooms"), Some("bots"), Some("seat/two/b")] {
-			let schedule = cfg.schedule(Scope::host(scope)).unwrap();
+		for scope in [
+			Scope::All,
+			Scope::Rooms,
+			Scope::Bots,
+			Scope::parse("seat/two/b").unwrap(),
+		] {
+			let schedule = cfg.schedule(&scope).unwrap();
 			let mut ready = BTreeSet::new();
-			for layer in &schedule.layers {
+			for layer in schedule.steps.chunk_by(Step::same_layer) {
 				for step in layer {
 					assert_eq!(
 						step.blocked_by(&schedule.dependencies, |key| ready.contains(key)),
@@ -214,7 +254,7 @@ mod tests {
 						"{step}"
 					);
 					if matches!(step, Step::Stop(_)) {
-						assert!(scope.is_none());
+						assert!(matches!(scope, Scope::All));
 						for key in schedule.dependencies.keys() {
 							assert_eq!(
 								step.blocked_by(&schedule.dependencies, |k| k != key).as_ref(),
@@ -227,14 +267,14 @@ mod tests {
 					assert!(ready.insert(step.clone()));
 				}
 			}
-			assert_eq!(ready.contains(&Step::Stop("other".into())), scope.is_none());
+			assert_eq!(ready.contains(&Step::Stop("other".into())), matches!(scope, Scope::All));
 		}
 	}
 	#[test]
 	fn scoped_registration_keeps_only_required_resources() {
 		let cfg = baseline();
 		let keys = |node| {
-			let schedule = cfg.schedule(Scope::host(Some(node))).unwrap();
+			let schedule = cfg.schedule(&Scope::parse(node).unwrap()).unwrap();
 			assert_eq!(
 				schedule.dependencies[&Step::Agent("two".into())],
 				[
@@ -243,12 +283,7 @@ mod tests {
 					Step::Seat("two".into(), "b".into())
 				]
 			);
-			schedule
-				.layers
-				.into_iter()
-				.flatten()
-				.map(|r| r.to_string())
-				.collect::<Vec<_>>()
+			schedule.steps.into_iter().map(|r| r.to_string()).collect::<Vec<_>>()
 		};
 		assert_eq!(keys("seat/two/b"), ["owner", "session/two", "room/b", "seat/two/b"]);
 		assert_eq!(keys("rooms"), ["owner", "room/a", "room/b"]);
@@ -271,9 +306,9 @@ mod tests {
 				"bot/two"
 			]
 		);
-		assert!(cfg.schedule(Scope::Row("seat/two/missing")).is_err());
+		assert!(cfg.schedule(&Scope::parse("seat/two/missing").unwrap()).is_err());
 		for bad in ["bot/../one", "bot/other", "room/missing", "stop/other", ""] {
-			assert!(cfg.schedule(Scope::Row(bad)).is_err());
+			assert!(Scope::parse(bad).and_then(|scope| cfg.schedule(&scope)).is_err());
 		}
 	}
 	#[test]

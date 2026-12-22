@@ -252,15 +252,15 @@ pub(super) async fn observe(
 			None,
 			Observation::new(
 				None,
-				vec![Change::Manage {
-					policy: desired.policy.clone(),
+				Some(Change::Manage {
+					policy: desired.policy,
 					source,
-				}],
+				}),
 			),
 		));
 	}
 	if let Some(row) = current.filter(|r| r.access.is_none()) {
-		return Ok((None, Observation::new(None, vec![Change::Entrance(row.id.clone())])));
+		return Ok((None, Observation::new(None, Some(Change::Entrance(row.id.clone())))));
 	}
 	let snap = seated(w, name, snap).await?;
 	let row = room(&snap.intent, name)?.ok_or("room disappeared")?;
@@ -284,30 +284,22 @@ pub(super) async fn observe(
 	if client.room_manager_identity(&reference).await? != identity {
 		return Err("entrance does not match the managed seat".into());
 	}
-	let policy = RoomPolicy::from_preset(&desired.policy).ok_or("invalid policy")?;
-	let current_policy = client.room_policy(&reference).await?;
-	let mut changes = vec![];
-	if current_policy != policy {
-		let current = ["private", "moderated", "open"]
-			.into_iter()
-			.find(|p| RoomPolicy::from_preset(p) == Some(current_policy))
-			.unwrap_or("custom");
-		changes.push(Change::Policy {
-			from: current.into(),
-			to: desired.policy.clone(),
-		});
-	}
+	let from = client.room_policy(&reference).await?;
+	let change = (from != desired.policy).then_some(Change::Policy {
+		from,
+		to: desired.policy,
+	});
 	Ok((
 		Some(Target {
 			link,
 			identity: identity.clone(),
 		}),
-		Observation::new(Some(identity), changes),
+		Observation::new(Some(identity), change),
 	))
 }
 pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation: &Observation) -> Result<()> {
 	let name = &desired.name;
-	match &observation.changes[0] {
+	match observation.change().ok_or("room already current")? {
 		Change::Manage { source, .. } => {
 			let snap = w.snapshot().await?;
 			let d = home(&snap.intent)?;
@@ -354,8 +346,7 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 			}
 			ensure_entrance(w, name, snap).await?;
 		}
-		Change::Policy { .. } => {
-			let policy = RoomPolicy::from_preset(&desired.policy).ok_or("invalid policy")?;
+		Change::Policy { to, .. } => {
 			let ready = seated(w, name, w.snapshot().await?).await?;
 			let row = room(&ready.intent, name)?.ok_or("room disappeared")?;
 			let seat = Coordinate::new(Role::RoomSeat, row.seat.ok_or("missing seat")?);
@@ -368,7 +359,7 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 			if selected.id != row.id || selected.control != row.control || selected.seat != row.seat {
 				return Err("managed seat changed".into());
 			}
-			let [a, b, c] = policy.modes();
+			let [a, b, c] = to.modes();
 			let cmd = send(
 				w,
 				snapshot.revision,

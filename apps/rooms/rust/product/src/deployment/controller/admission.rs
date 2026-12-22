@@ -28,7 +28,7 @@ impl Grant {
 		}
 		Ok(Step::Seat(bot.into(), self.room.as_str().into()))
 	}
-	pub fn register<'a>(&self, root: &Path, cfg: &mut Baseline, seat: &'a Step) -> Result<Scope<'a>> {
+	pub fn register(&self, root: &Path, cfg: &mut Baseline, seat: &Step) -> Result<Scope> {
 		let Step::Seat(candidate, room_name) = seat else {
 			return Err("not a seat".into());
 		};
@@ -55,7 +55,7 @@ impl Grant {
 			cfg.validate()?;
 			cfg.save(root)?;
 		}
-		Ok(Scope::Seat(candidate, room_name))
+		Ok(Scope::One(seat.clone()))
 	}
 }
 
@@ -160,14 +160,9 @@ mod tests {
 		let selected = grant.register(&root, &mut cfg, &key)?;
 		let saved = Baseline::saved(&root)?.unwrap();
 		assert!(!saved.rooms[1].members.includes("desk"));
-		let schedule = saved.schedule(selected)?;
+		let schedule = saved.schedule(&selected)?;
 		assert_eq!(
-			schedule
-				.layers
-				.iter()
-				.flatten()
-				.map(|e| e.to_string())
-				.collect::<Vec<_>>(),
+			schedule.steps.iter().map(|e| e.to_string()).collect::<Vec<_>>(),
 			["owner", "session/desk", "room/work", "seat/desk/work"]
 		);
 		cfg.rooms[0].admit.clear();

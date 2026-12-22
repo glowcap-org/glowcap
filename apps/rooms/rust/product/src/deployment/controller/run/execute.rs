@@ -3,22 +3,23 @@
 use super::*;
 use futures_util::{StreamExt, stream};
 use live::{Batch, Handles};
-use schedule::Layer;
 
 impl Run<'_> {
-	pub(super) async fn survey(&mut self, deployment: &Deployment<'_>, layers: &[Layer]) -> Result<()> {
+	pub(super) async fn survey(&mut self, deployment: &Deployment<'_>, steps: &[Step]) -> Result<()> {
 		let admission = self.admission();
 		self.checking()?;
 		let mut handles = Handles::snapshot(deployment.root).await?;
-		for layer in layers {
+		for layer in steps.chunk_by(Step::same_layer) {
 			let mut batch = Batch::default();
 			let ready: Vec<_> = layer.iter().filter(|key| self.ready(key)).collect();
+			// The report is keyed by step. A slow read need not hold up
+			// other checks in this layer or delay a withdrawal check.
 			let mut reads = stream::iter(ready)
 				.map(|e| {
 					let h = &handles;
 					async move { (e, e.read(deployment, h, admission).await) }
 				})
-				.buffered(4);
+				.buffer_unordered(4);
 			while let Some((entry, result)) = reads.next().await {
 				self.checking()?;
 				match result {
@@ -37,12 +38,12 @@ impl Run<'_> {
 		&mut self,
 		deployment: &Deployment<'_>,
 		writer: &host::Writer<'_>,
-		layers: &[Layer],
+		steps: &[Step],
 		approved: Approved,
 	) {
 		let admission = self.admission();
 		let mut live = Handles::default();
-		for key in layers.iter().flatten() {
+		for key in steps {
 			let read = match key.read(deployment, &live, admission).await {
 				Ok(read) => read,
 				Err(e) => {
@@ -57,40 +58,29 @@ impl Run<'_> {
 			if !self.proceed(key, &read.observation) {
 				return;
 			}
-			if read.observation.changes.is_empty() {
+			if read.observation.change().is_none() {
 				self.report.observe(key, &live.install(read));
 				continue;
 			}
-			if let Err(e) = read.perform(writer, deployment, &live).await {
-				self.report.fail(true, key, &e, key.remedy());
-				return;
-			}
-			match key.read(deployment, &live, admission).await {
-				Ok(after) if after.observation.changes.is_empty() => {
-					self.report.observe(key, &live.install(after));
-				}
-				Ok(after)
-					if matches!(key, Step::Room(_))
-						&& matches!(after.observation.changes.as_slice(), [Change::Policy { .. }]) =>
-				{
-					self.report.block(
-						key,
-						"Management is restored. Review the remaining policy change before applying it.".into(),
-					);
-					return;
-				}
-				Ok(_) => {
-					self.report.block(
-						key,
-						"The change could not be verified. Check the resource before trying again.".into(),
-					);
-					return;
-				}
+			let before = match read.perform(writer, deployment, &live).await {
+				Ok(before) => before,
 				Err(e) => {
 					self.report.fail(true, key, &e, key.remedy());
 					return;
 				}
+			};
+			let after = match key.read(deployment, &live, admission).await {
+				Ok(after) => after,
+				Err(e) => {
+					self.report.fail(true, key, &e, key.remedy());
+					return;
+				}
+			};
+			if let Err(reason) = before.verify(&after.observation) {
+				self.report.block(key, reason.into());
+				return;
 			}
+			self.report.observe(key, &live.install(after));
 		}
 	}
 }

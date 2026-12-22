@@ -57,7 +57,7 @@ pub fn pending(root: &Path) -> PathBuf {
 pub fn rebuilding(root: &Path) -> PathBuf {
 	root.join("console/reset-rebuild.json")
 }
-pub const INTERRUPTED: &str = "A reset was interrupted. Review a fresh --reset preview before continuing.";
+pub const INTERRUPTED: &str = "Reset is incomplete. Some data may already be gone. If the reset stopped, run configure --reset, review what remains and confirm the new preview.";
 pub const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
 /// The on-disk transition is authoritative even if teardown failed between
 /// the rename and the directory sync, or the host never received its reply.
@@ -422,6 +422,18 @@ mod tests {
 			fs::rename(&path, &kept)?;
 			let mut resumed: Receipt = serde_json::from_slice(&receipt)?;
 			if key == "desk" {
+				// A different project appeared after the archive rename.
+				fs::create_dir(&path)?;
+				fs::write(path.join("bot.env"), "unrelated")?;
+				assert!(resumed.plan(&root, &cfg, &[]).is_err());
+				assert!(resumed.archive(&root).is_err());
+				assert!(!path.join("agent-home").exists());
+				assert_eq!(fs::read_to_string(path.join("bot.env"))?, "unrelated");
+				fs::remove_file(path.join("bot.env"))?;
+				// An empty directory is expected after a crash just before
+				// returning the home.
+				resumed.plan(&root, &cfg, &[])?;
+				fs::remove_dir(&path)?;
 				fs::rename(kept.join("agent-home"), kept.join("original"))?;
 				fs::create_dir(kept.join("agent-home"))?;
 				assert!(resumed.plan(&root, &cfg, &[]).is_err());
@@ -446,6 +458,31 @@ mod tests {
 		Ok(())
 	}
 	#[test]
+	fn resumed_reset_cannot_adopt_a_home_added_after_archiving() -> Result<()> {
+		let root = std::env::temp_dir().join(operation()?);
+		let cfg: Baseline = serde_json::from_value(
+			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
+		)?;
+		let path = root.join("bots/desk");
+		fs::create_dir_all(&path)?;
+		let mut record = Receipt::default();
+		record.plan(
+			&root,
+			&cfg,
+			&[Project {
+				key: "desk".into(),
+				project: "original".into(),
+				volumes: vec![],
+			}],
+		)?;
+		record.archive(&root)?;
+		fs::create_dir_all(path.join("agent-home"))?;
+		assert!(record.plan(&root, &cfg, &[]).is_err());
+		assert!(record.archive(&root).is_err());
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+	#[test]
 	fn a_home_provisioned_before_first_start_belongs_in_the_preview() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);
 		let home = root.join("bots/desk/agent-home");
@@ -453,6 +490,13 @@ mod tests {
 		let cfg: Baseline = serde_json::from_value(
 			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
 		)?;
+		let path = root.join("bots/desk");
+		let moved = root.join("moved");
+		fs::rename(&path, &moved)?;
+		std::os::unix::fs::symlink(&moved, &path)?;
+		assert!(Receipt::default().plan(&root, &cfg, &[]).is_err());
+		fs::remove_file(&path)?;
+		fs::rename(&moved, &path)?;
 		let mut record = Receipt::default();
 		record.plan(&root, &cfg, &[])?;
 		assert!(record.homes.contains_key("desk"));

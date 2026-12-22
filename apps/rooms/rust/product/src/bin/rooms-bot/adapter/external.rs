@@ -52,7 +52,7 @@ pub const ONE_MEMORY: &str = "an external agent answers every conversation from 
 	 tells it to keep them apart. Use --session-scope bot";
 /// Why the plug takes no model.
 pub const OWN_MODEL: &str =
-	"the bot does not start an external agent, so it cannot choose its model. Leave out --model";
+	"the bot does not start an external agent, so it cannot choose its model. Leave out --model and --effort";
 /// Why the plug opens no scheduled check-in.
 pub const NO_CHECK_IN: &str =
 	"An external agent runs no scheduled check-in, because the bot cannot open a fresh session with no tools in it";
@@ -102,7 +102,7 @@ pub fn holds(asked: Requested<'_>) -> Result<(), &'static str> {
 	if !asked.shared_session {
 		return Err(ONE_MEMORY);
 	}
-	if asked.model.is_some() {
+	if asked.model.is_some() || asked.effort.is_some() {
 		return Err(OWN_MODEL);
 	}
 	Ok(())

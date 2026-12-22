@@ -1,9 +1,11 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, branches, fresh, parseReport, receipt } from "../../web/ui/ops/deployment.ts";
+import { advance, fresh, receipt } from "../../web/ui/ops/deployment/interaction.ts";
+import { parseReport } from "../../web/ui/ops/deployment/report.ts";
+import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
-Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {
+function fixture() {
 	const report = parseReport({
 		...review,
 		generation: "b".repeat(64),
@@ -12,16 +14,48 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 		summary: "",
 	});
 	if (!report?.target) throw new Error("missing report");
+	return { ...report, target: report.target };
+}
+Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {
+	const report = fixture();
+	assertEquals(parseReport({ ...report, updated: Number.MAX_SAFE_INTEGER }), undefined);
 	assertEquals(parseReport({ ...report, conditions: { owner: review.conditions.owner } }), undefined);
 	const tree = branches(report.target, report.conditions);
 	const bot = tree[2].rows[0];
+	assertEquals(resource("control/desk/@shared", report.target, report.conditions), "pat operates scout");
+	assertEquals(resource("bot/desk", report.target, report.conditions), "scout");
+	assertEquals(tree[3].current, 1);
 	assertEquals(tree[3].rows.map((r) => r.title), ["pat receives directory diagnostics", "pat operates scout"]);
-	const missing = { ...report.conditions };
-	delete missing["control/desk/@shared"];
-	assertEquals(parseReport({ ...report, conditions: missing }), undefined);
+	for (const key of ["control/desk/@shared", "seat/desk/desk", "session/desk"]) {
+		const missing = { ...report.conditions };
+		delete missing[key];
+		assertEquals(parseReport({ ...report, conditions: missing }), undefined);
+	}
+	const blocked = { ...report.conditions["bot/desk"], status: "pending" };
+	assertEquals(
+		parseReport({
+			...report,
+			conditions: { ...report.conditions, "bot/desk": blocked },
+			offers: { "bot/desk": true },
+		}),
+		undefined,
+	);
+	const preparing = branches(report.target, {
+		...report.conditions,
+		"session/desk": { ...report.conditions["session/desk"], status: "pending" },
+		"seat/desk/desk": { ...report.conditions["seat/desk/desk"], needs: ["session/desk"] },
+	});
+	const rows = preparing.flatMap((group) => group.rows);
+	const session = rows.find((row) => row.key === "session/desk");
+	assertEquals(session?.title, "Session for scout");
+	assertEquals(session?.facts?.Permission, "full");
+	assertEquals(session?.facts?.["Default model"], "local/example");
+	assertEquals(rows.find((row) => row.key === "seat/desk/desk")?.needs, ["Session for scout"]);
 	assertEquals(bot.title, "scout");
+	assertEquals(bot.facts?.["Default model"], "local/example");
+	assertEquals(bot.facts?.["Default effort"], "high");
 	assertEquals(bot.needs, ["#desk"]);
-	assertEquals(bot.detail.includes("Private working copy of desk"), true);
+	assertEquals(bot.facts?.["Working copy"], "desk");
 	assertEquals(bot.messages, ["#desk: Grant membership"]);
 	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), [
 		"owner",
@@ -32,7 +66,24 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 		"seat/desk/desk",
 		"stop/off",
 	]);
-	assertEquals(tree.map((g) => g.state), ["reconciled", "blocked", "modified", "modified", "modified", "unchecked"]);
+	const room = tree[1].rows[0];
+	assertEquals(room.state, "unknown");
+	assertEquals(room.facts?.Manager, "pat");
+	assertEquals(bot.facts?.Operators, "pat");
+	assertEquals(bot.facts?.["Bot key"], "desk");
+});
+Deno.test("impact follows transitive dependencies once even with overlapping paths and cycles", () => {
+	const report = fixture();
+	const tree = branches(report.target, report.conditions);
+	const room = tree[1].rows[0];
+	const bot = tree[2].rows[0];
+	const impacted = dependencies(tree, report.conditions);
+	assertEquals(impacted(room).map((row) => row.key), ["bot/desk", "seat/desk/desk", "control/desk/@shared"]);
+	assertEquals(impacted(bot).map((row) => row.key), ["control/desk/@shared"]);
+	const overlapping = structuredClone(report.conditions);
+	overlapping["control/desk/@shared"].needs.push("room/desk");
+	overlapping["room/desk"].needs.push("control/desk/@shared");
+	assertEquals(dependencies(tree, overlapping)(room).length, 3);
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };

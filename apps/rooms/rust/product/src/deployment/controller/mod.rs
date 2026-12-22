@@ -31,12 +31,19 @@ struct Controller {
 	receipts: std::collections::VecDeque<Value>,
 }
 impl Controller {
-	fn remember(&mut self, revision: &str, node: &str, result: &Value) {
+	/// The receipt covers one approval. Only a full survey can attest to
+	/// the rest of the deployment, which may take time to observe again.
+	fn publish_repair(&mut self, revision: &str, node: &str, mut result: Value) -> Result<()> {
 		const CAPACITY: usize = 8;
+		let verified = result["converged"] == true;
 		self.receipts.truncate(CAPACITY - 1);
-		self.receipts.push_front(
-			json!({"request":revision,"node":node,"verified":result["converged"]==true,"reason":result["failure"]}),
-		);
+		self.receipts
+			.push_front(json!({"request":revision,"node":node,"verified":verified,"reason":result["failure"]}));
+		if verified {
+			result["converged"] = json!(false);
+			result["summary"] = json!("Verified the requested changes. Checking the rest of the deployment.");
+		}
+		self.publish(&mut result)
 	}
 	pub fn publish(&self, report: &mut Value) -> Result<()> {
 		report["receipts"] = json!(self.receipts);
@@ -50,6 +57,7 @@ impl Controller {
 		if bytes.len() > MAX_VIEW {
 			*report = json!({
 				"revision":report["revision"], "updated":report["updated"],
+				"ok":report["ok"], "converged":report["converged"],
 				"active":report["active"], "receipts":report["receipts"],
 				"target":null, "conditions":{}, "offers":{},
 				"summary":"This plan is too large for the operator page. Review and apply it on the host."
@@ -115,7 +123,8 @@ impl Controller {
 	}
 	fn pause(&self, resetting: bool) -> Result<()> {
 		let mut notice = json!({
-			"revision":operation()?, "target":null, "conditions":{}, "offers":{},
+			"revision":operation()?, "ok":true, "converged":false,
+			"target":null, "conditions":{}, "offers":{},
 			"active":null,
 			"summary":"The host is updating this deployment. Repairs are paused until the next check."
 		});
@@ -197,7 +206,7 @@ impl Controller {
 						continue;
 					}
 					let Action::Approve { node } = req.work else { continue };
-					let (mut result, _) = once(
+					let (result, _) = once(
 						maintenance,
 						root,
 						self,
@@ -207,9 +216,7 @@ impl Controller {
 						},
 					)
 					.await?;
-					self.remember(&req.revision, &node, &result);
-					// A full refresh may wait on unrelated resources.
-					self.publish(&mut result)?;
+					self.publish_repair(&req.revision, &node, result)?;
 				}
 			}
 			return Ok(());

@@ -1,0 +1,139 @@
+.deployment {
+	overflow-wrap: anywhere;
+}
+.deployment :is(h2, p) {
+	margin: 0;
+}
+.deployment-head,
+.deployment-line {
+	display: flex;
+	align-items: baseline;
+	gap: var(--gap-row);
+}
+.deployment-head {
+	flex-wrap: wrap;
+}
+.deployment-head h2 {
+	font-size: var(--type-title);
+}
+.deployment-head a::after {
+	content: " /";
+	color: var(--ink-soft);
+}
+.deployment-head time,
+.deployment-line .entry-meta {
+	margin-inline-start: auto;
+	flex-shrink: 0;
+}
+.deployment-status {
+	margin-block-start: calc(-1 * var(--gap-group));
+	align-items: flex-start;
+}
+.deployment-plan,
+.deployment-work {
+	display: grid;
+	gap: var(--gap-section);
+	align-items: start;
+	grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 800px) {
+	.deployment-plan:has(.deployment-work) {
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+	}
+}
+.deployment .well-title {
+	margin: 0;
+}
+.deployment .deployment-task,
+.deployment-change,
+.deployment-review,
+.deployment-setting {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--gap-row);
+}
+.deployment .deployment-task:is([data-state="blocked"], [data-state="unknown"]) {
+	border-inline-start: 3px solid var(--danger);
+}
+.deployment-line [data-state="blocked"],
+.deployment-line [data-state="unknown"] {
+	color: var(--danger);
+}
+.deployment-line [data-state="modified"] {
+	color: var(--accent);
+}
+.deployment-task > .deployment-line strong {
+	font-size: var(--type-title);
+}
+.deployment-change,
+.deployment-setting {
+	border-block-start: 1px solid var(--rule);
+	padding-block: var(--gap-group);
+}
+.deployment-change:last-child {
+	padding-block-end: 0;
+}
+.deployment-change > button,
+.deployment-task > button {
+	justify-self: start;
+}
+.deployment-review {
+	padding-block-start: var(--gap-row);
+	border-block-start: 1px solid var(--rule);
+}
+.deployment-review > div:not(.actions),
+.deployment-setting p {
+	color: var(--ink-soft);
+}
+.deployment .deployment-index {
+	padding-block: 0;
+}
+.deployment-index > details + details {
+	border-block-start: 1px solid var(--rule);
+}
+.deployment summary {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--gap-row);
+	min-block-size: 44px;
+	list-style: none;
+	cursor: pointer;
+}
+.deployment summary::-webkit-details-marker {
+	display: none;
+}
+.deployment summary::before {
+	content: "";
+	inline-size: 0.45rem;
+	block-size: 0.45rem;
+	border-inline-end: 2px solid currentColor;
+	border-block-end: 2px solid currentColor;
+	transform: rotate(-45deg);
+	color: var(--ink-soft);
+}
+.deployment details[open] > summary::before {
+	transform: rotate(45deg);
+}
+.deployment-impact summary,
+.deployment-source summary {
+	color: var(--teal);
+	font-weight: 600;
+}
+.deployment-impact ul {
+	margin: 0;
+	padding-inline-start: 1.25em;
+}
+.deployment-source pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.deployment .button {
+	min-block-size: 44px;
+}
+@container (max-width: 440px) {
+	.deployment-head time {
+		margin-inline-start: 0;
+		flex-basis: 100%;
+	}
+}

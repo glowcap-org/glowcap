@@ -261,7 +261,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
     // for serve, `adapter::external::attend` for an attending agent's verbs,
     // and `act::flags` for the harness verbs. Change both together.
     const expected = [_]struct { verb: []const u8, flags: []const []const u8, positionals: usize }{
-        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "permission", "extensions", "watch-detail", "deadline", "glowcap", "workdir", "session-scope", "conversation-limit", "instructions", "login-service", "no-instructions", "no-workdir" }, .positionals = 0 },
+        .{ .verb = "serve", .flags = &.{ "dir", "link", "replace-link", "harness", "model", "effort", "no-model", "no-effort", "permission", "extensions", "watch-detail", "deadline", "glowcap", "workdir", "session-scope", "conversation-limit", "instructions", "login-service", "no-instructions", "no-workdir" }, .positionals = 0 },
         .{ .verb = "status", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "ready", .flags = &.{"dir"}, .positionals = 0 },
         .{ .verb = "install", .flags = &.{ "dir", "path" }, .positionals = 0 },

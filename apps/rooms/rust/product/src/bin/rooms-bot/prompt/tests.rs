@@ -13,6 +13,7 @@ fn config(glowcap: &str) -> Config {
 	Config {
 		harness: "claude".into(),
 		model: None,
+		effort: None,
 		permission: Permission::Safe,
 		extensions: crate::bot::harness::Extensions::None,
 		watch_detail: rooms_application::live::Detail::Outline,

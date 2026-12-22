@@ -1,7 +1,7 @@
 //! A resumed session takes back the settings a member chose in it. Each
 //! remembered choice waits to be taken back, is held by the session, or
 //! waits for a turn to say the session could not take it back. After the
-//! operator's model and before the first prompt, each waiting choice goes to
+//! operator's defaults and before the first prompt, each waiting choice goes to
 //! the adapter in the order a member last chose it, and each waits for the
 //! answer to the one before, so a setting listed only after an earlier
 //! change is listed by the time its own change goes. The session skips a
@@ -189,18 +189,17 @@ pub(super) struct Restoring {
 
 /// What a change made while the session opens sets.
 enum Putting {
-	/// The operator's model.
-	Model,
+	/// An operator default.
+	Default,
 	/// A member's remembered choice.
 	Chosen(Set),
 }
 
 impl Restoring {
-	/// The settings the session opened with, starting from the operator's
-	/// model.
+	/// Start with the settings the adapter returned when opening the session.
 	pub(super) fn new(opened: &Value) -> Self {
 		Self {
-			putting: Putting::Model,
+			putting: Putting::Default,
 			options: opened.get("configOptions").cloned().unwrap_or(Value::Null),
 		}
 	}
@@ -226,7 +225,7 @@ impl Client {
 	/// The adapter answered the change in flight while the session opens. A
 	/// refusal for a missing sign-in fails the run, whatever the change set,
 	/// and a remembered choice stays stored for the next start. Otherwise a
-	/// model the session cannot run fails the run, and a remembered choice it
+	/// default the session cannot use fails the run, and a remembered choice it
 	/// refuses waits for a turn to tell it.
 	pub(super) fn restored(
 		&mut self,
@@ -236,7 +235,7 @@ impl Client {
 		mut restoring: Restoring,
 		out: &mut Exchanged,
 	) {
-		match (std::mem::replace(&mut restoring.putting, Putting::Model), outcome) {
+		match (std::mem::replace(&mut restoring.putting, Putting::Default), outcome) {
 			(putting, Ok(answer)) => {
 				out.signals.extend(reported::settings(&answer).map(Signal::Thread));
 				out.signals.extend(self.remembered.named(&session.id, &answer));
@@ -278,6 +277,24 @@ impl Client {
 	/// Take back the next remembered choice the session does not already
 	/// hold, or open the session once none is left.
 	pub(super) fn restore(&mut self, session: Session, busy: bool, mut restoring: Restoring, out: &mut Exchanged) {
+		// A model change can replace the entire effort menu. Only read
+		// the next option after the previous change has answered.
+		while let Some((category, name, choice)) = self
+			.setup
+			.model
+			.take()
+			.map(|v| ("model", "model", v))
+			.or_else(|| self.setup.effort.take().map(|v| ("thought_level", "effort", v)))
+		{
+			let value = Value::String(choice);
+			let config = match run::selection(&restoring.options, category, name, &value) {
+				Ok(None) => continue,
+				Ok(Some(config)) => config,
+				Err(detail) => return self.fail(FailureKind::Declined, detail, out),
+			};
+			let params = reported::set_config_option(&session.id, config, &value);
+			return self.choose(session, busy, restoring, params, out);
+		}
 		while let Some(set) = self.remembered.waiting() {
 			let value = reported::value(&set.value);
 			match restoring
@@ -287,21 +304,24 @@ impl Client {
 				Some(false) => self.remembered.now(&set, Phase::Held),
 				Some(true) => {
 					let params = reported::set_config_option(&session.id, &set.id, &value);
-					let (id, line) = self.requests.line("session/set_config_option", params);
-					out.lines.push(line);
 					restoring.putting = Putting::Chosen(set);
-					self.stage = Stage::Choosing {
-						id,
-						session,
-						busy,
-						restoring: Box::new(restoring),
-					};
-					return;
+					return self.choose(session, busy, restoring, params, out);
 				}
 				None => self.unrestored(&restoring, &set),
 			}
 		}
 		self.enter(Open::new(session, busy), out);
+	}
+
+	fn choose(&mut self, session: Session, busy: bool, restoring: Restoring, params: Value, out: &mut Exchanged) {
+		let (id, line) = self.requests.line("session/set_config_option", params);
+		out.lines.push(line);
+		self.stage = Stage::Choosing {
+			id,
+			session,
+			busy,
+			restoring: Box::new(restoring),
+		};
 	}
 
 	/// The session could not take `set` back. The next turn says so in the

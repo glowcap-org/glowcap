@@ -2,7 +2,7 @@
 //! preserves edits and never fetches from a bot-controlled repository.
 use super::*;
 use profile::Bot;
-use std::{fs, process::Stdio};
+use std::fs;
 impl Bot {
 	fn source(root: &Path, project: &str) -> Result<PathBuf> {
 		let source = std::path::absolute(root.join("projects").join(project))?;
@@ -79,40 +79,39 @@ impl Checkout {
 }
 
 async fn head(dir: &Path) -> Result<String> {
-	let output = tokio::time::timeout(
-		Duration::from_secs(10),
-		git_command(dir, &["rev-parse", "--verify", "HEAD^{commit}"])
-			.stdout(Stdio::piped())
-			.output(),
-	)
-	.await??;
-	if !output.status.success() {
+	let mut cmd = git_command(dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
+	let (success, bytes) = run(&mut cmd, true, 10).await?;
+	if !success {
 		return Err("The local project needs a checked-out commit".into());
 	}
-	Ok(std::str::from_utf8(&output.stdout)?.trim().to_owned())
+	Ok(std::str::from_utf8(&bytes)?.trim().to_owned())
 }
 
-fn git_command(dir: &Path, args: &[&str]) -> tokio::process::Command {
-	let mut cmd = tokio::process::Command::new("git");
+fn git_command(dir: &Path, args: &[&str]) -> Command {
+	// The operator may be running from a Git hook or a different checkout.
+	// Never inherit its repository, index, credentials or checkout filters.
+	let mut cmd = Command::new("git");
 	cmd.current_dir(dir)
 		.args(args)
+		.env_clear()
+		.env("GIT_CONFIG_NOSYSTEM", "1")
+		.env("GIT_CONFIG_GLOBAL", "/dev/null")
 		.env("GIT_ALLOW_PROTOCOL", "file")
 		.env("GIT_TERMINAL_PROMPT", "0")
-		.kill_on_drop(true)
-		.stdin(Stdio::null())
-		.stdout(Stdio::null())
-		.stderr(Stdio::null());
+		.stdin(Stdio::null());
+	if let Some(path) = std::env::var_os("PATH") {
+		cmd.env("PATH", path);
+	}
 	cmd
 }
+
 async fn git(dir: &Path, args: &[&str], paths: Option<(&Path, &Path)>) -> Result<()> {
 	let mut cmd = git_command(dir, args);
 	if let Some((source, stage)) = paths {
 		cmd.arg(source).arg(stage);
 	}
-	if !tokio::time::timeout(Duration::from_secs(300), cmd.status())
-		.await??
-		.success()
-	{
+	let (success, _) = run(&mut cmd, false, 300).await?;
+	if !success {
 		return Err("could not prepare the local Git working copy".into());
 	}
 	Ok(())

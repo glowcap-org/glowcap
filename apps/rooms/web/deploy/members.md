@@ -471,4 +471,5 @@ Setup issues each bot an access that can open the files members attach. When a b
 
 2. Move `bots/scout/bot-link` to your backup, then run `glowcap apps rooms deployment bots init --dir "$PWD" --room workshop scout`. It issues a new `deployment-bot` access with `--allow=readFile` and saves its link.
 3. Give the agent read access to the new `bot-link`, as setup step 3 does.
-4. Restart the bot on the new link. In `bots/scout/compose.override.yml`, set `command: ["--dir=/bot-state", "--replace-link"]` on the `bot` service and run `glowcap apps rooms deployment bots up --dir "$PWD" scout`. Once the bot is healthy, remove the `command` line.
+4. In `bots/scout/`, check `workspace.compose.yml` first. If it sets `services.bot.command`, append `"--replace-link"` to that array. Compose reads this file last. Otherwise, add the flag to the bot’s command in `compose.override.yml`, using `command: ["--dir=/bot-state", "--replace-link"]` if there’s no command yet.
+5. Run `glowcap apps rooms deployment bots up --dir "$PWD" scout`. After the bot is healthy, restore the file you edited in step 4. The flag authorizes a single link replacement.

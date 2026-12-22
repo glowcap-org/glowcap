@@ -74,6 +74,12 @@ glowcap apps rooms deployment configure --dir "$PWD" --register target.json --if
 
 If the saved file changes before registration, review it again. Registration leaves running sessions alone.
 
+## Choose a starting model and effort
+
+Add `"model": "provider/id"` or `"effort": "high"` to a running bot’s entry, using values your agent offers. Omit either setting to leave that choice to the agent. Applying a target that removes a default clears the stored override when the bot restarts.
+
+The controller checks what the bot started with. The agent checks which values it supports when a session opens. If the agent refuses a default, correct it and apply the bot’s settings again. A member’s saved choice still takes precedence in that session.
+
 ## Give a bot a working copy
 
 The optional `project` field names a local Git repository under `projects/` beside `baseline.json`. To use an existing repository, link it on the host. For example, from the deployment directory, run the following commands.
@@ -96,7 +102,11 @@ glowcap apps rooms deployment configure --dir "$PWD" --apply
 
 Check each recipient in the first report. To inspect one assignment, pass its key to `--node`. For example, `operation/@shared/diagnostics` selects Pat’s diagnostics link, `control/scout/@shared` selects Pat’s control of Scout and `seat/scout/workshop` selects Scout’s membership. Use `--node memberships` to check seats or `--node access` for directory and bot operator links. A link repair waits for its prerequisites. It cannot start a bot on its own.
 
-A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. The report includes the target and the current condition of each resource. The host keeps the credentials.
+A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. With `--node`, the report names the selection in `node` and `converged` covers just that selection and its prerequisites. Omit `--node` to check the whole deployment.
+
+If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
+
+On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` handles all three steps together.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
@@ -157,7 +167,9 @@ Run `deployment up` again to attach the directories. The container reads the rep
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Operator** and choose **Deployment**. Expand a row to see the saved settings and what changed. Choose **Review changes** on a single item or on a section with several changes. Read the plan, then choose **Restore settings** to apply it. Repairs preserve history and unrelated memberships, but a profile change can restart a bot.
+Under **Operations**, open **Operator** and choose **Deployment**. If the workshop is blocked, expand the list under **#workshop** to see which bots and memberships depend on it. Open **Saved configuration** sections to check the manager, bot settings and intended recipients of each link.
+
+Under **Changes to review**, choose **Review changes** for one item or **Review all** for a group. Check the names and saved settings, then choose **Restore settings**. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
 
 Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 
@@ -190,7 +202,9 @@ glowcap apps rooms deployment configure --dir "$PWD" \
   --request '{"revision":"0123456789abcdef0123456789abcdef","work":{"action":"approve","node":"bot/scout"}}'
 ```
 
-A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
+A successful send means the request reached the socket. In `receipts`, look for an entry whose `request` matches the revision you approved and whose `node` matches your selection. Only `verified: true` confirms the repair. A repair can be verified while `converged` is still false. The controller checks the rest of the deployment before reporting that everything is current.
+
+The controller keeps the last eight results in memory until it restarts or resets the deployment. If yours is missing, check the current plan before sending another request.
 
 While a repair runs, `active.request` identifies the original review and `active.node` names the selected item or section. Check both before withdrawing. Two operators may have selected different items from the same review. To withdraw, use the running report’s `revision` with `{"action":"withdraw"}` as the work.
 

@@ -29,15 +29,27 @@ impl Processes {
 	pub fn cached(&self) -> bool {
 		self.0.is_some()
 	}
-	pub async fn find(&self, path: &Path, kind: &str) -> Result<Option<String>> {
-		if matches!(kind, "bot" | "member-session") {
-			directory(path.parent().ok_or("missing member directory")?)?;
-			directory(path)?;
-		}
+	// Resolve related services from one Docker response. A writer never
+	// reuses that response across checks.
+	pub async fn base(&self, root: &Path) -> Result<(String, String)> {
+		let root = root.canonicalize()?;
+		self.query(&root, |inventory| {
+			let session = selected(inventory, &root, "session")?.ok_or("shared session is down")?;
+			let directory = selected(inventory, &root, "directory")?.ok_or("directory is down")?;
+			Ok((session, directory))
+		})
+		.await
+	}
+	pub async fn member(&self, path: &Path, kind: &'static str) -> Result<Option<String>> {
+		directory(path.parent().ok_or("missing member directory")?)?;
+		directory(path)?;
 		if !path.try_exists()? {
 			return Ok(None);
 		}
 		let path = path.canonicalize()?;
+		self.query(&path, |inventory| selected(inventory, &path, kind)).await
+	}
+	async fn query<T>(&self, path: &Path, select: impl FnOnce(&Inventory) -> Result<T>) -> Result<T> {
 		let fresh;
 		let inventory = match &self.0 {
 			Some(view) => view,
@@ -45,11 +57,11 @@ impl Processes {
 				let filter = format!("label=com.docker.compose.project.working_dir={}", path.display());
 				let mut args = PS.to_vec();
 				args.extend(["--filter", &filter]);
-				fresh = parse(&docker(&args).await?, &path)?;
+				fresh = parse(&docker(&args).await?, path)?;
 				&fresh
 			}
 		};
-		selected(inventory, &path, kind)
+		select(inventory)
 	}
 }
 
@@ -93,7 +105,7 @@ pub(in super::super) fn member_project(path: &Path) -> Result<Option<String>> {
 		.ok_or("invalid member directory")?;
 	Ok(Some(format!("glowcap-member-{name}-{}", std::str::from_utf8(&key)?)))
 }
-fn selected(inventory: &Inventory, path: &Path, kind: &str) -> Result<Option<String>> {
+fn selected(inventory: &Inventory, path: &Path, kind: &'static str) -> Result<Option<String>> {
 	let Some(row) = inventory.get(path).and_then(|rows| rows.get(kind)) else {
 		return Ok(None);
 	};
@@ -101,11 +113,16 @@ fn selected(inventory: &Inventory, path: &Path, kind: &str) -> Result<Option<Str
 	if p.id.len() != 64 || !p.id.bytes().all(|b| b.is_ascii_hexdigit()) {
 		return Err("invalid container identity".into());
 	}
-	if matches!(kind, "bot" | "member-session") && member_project(path)?.as_ref() != Some(&p.project) {
-		return Err("running member belongs to a different Compose project".into());
+	let owned = match kind {
+		"session" | "directory" => p.project == "glowcap-rooms",
+		"bot" | "member-session" => member_project(path)?.as_ref() == Some(&p.project),
+		_ => false,
+	};
+	if !owned {
+		return Err("service belongs to a different Compose project".into());
 	}
 	if !p.healthy {
-		return Err(format!("{kind} is not healthy. Check its health and logs").into());
+		return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
 	}
 	Ok(Some(p.id.clone()))
 }
@@ -113,6 +130,25 @@ fn selected(inventory: &Inventory, path: &Path, kind: &str) -> Result<Option<Str
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[tokio::test]
+	async fn base_requires_both_healthy_services_in_the_rooms_project() -> Result<()> {
+		let root = std::env::temp_dir().canonicalize()?;
+		let row = |kind, project, health| json!(["a".repeat(64), "running", health, root, project, kind]);
+		let session = row("session", "glowcap-rooms", "healthy");
+		let pair =
+			|directory| -> Result<Processes> { Ok(Processes(Some(parse(&format!("{session}\n{directory}"), &root)?))) };
+		let valid = row("directory", "glowcap-rooms", "healthy");
+		assert!(pair(valid)?.base(&root).await.is_ok());
+		let foreign = row("directory", "other", "healthy");
+		assert!(pair(foreign)?.base(&root).await.is_err());
+		let ill = row("directory", "glowcap-rooms", "unhealthy");
+		let error = pair(ill)?.base(&root).await.unwrap_err();
+		assert_eq!(
+			error.shown(),
+			Some("The directory service is unhealthy. Check its logs")
+		);
+		Ok(())
+	}
 	#[test]
 	fn service_identity_includes_project_directory_and_service() -> Result<()> {
 		let root = std::env::temp_dir().join(operation()?);

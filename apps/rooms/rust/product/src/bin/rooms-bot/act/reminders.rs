@@ -115,6 +115,7 @@ mod tests {
 		Config {
 			harness: "codex".into(),
 			model: None,
+			effort: None,
 			permission: Permission::Full,
 			extensions: crate::bot::harness::Extensions::None,
 			watch_detail: rooms_application::live::Detail::Outline,

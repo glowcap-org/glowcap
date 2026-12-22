@@ -43,6 +43,7 @@ pub(super) fn thread(
 		resume: resume.clone(),
 		system: turn.system.to_owned(),
 		model: turn.model.map(str::to_owned),
+		effort: turn.effort.map(str::to_owned),
 		permission: turn.permission,
 		answer_receipts,
 		check_in: turn.check_in,

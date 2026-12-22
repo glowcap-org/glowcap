@@ -28,6 +28,7 @@ pub(super) fn parts(label: &str) -> Parts {
 	let config = Config {
 		harness: "scripted".into(),
 		model: None,
+		effort: None,
 		permission: Permission::Safe,
 		extensions: harness::Extensions::None,
 		watch_detail: rooms_application::live::Detail::Outline,

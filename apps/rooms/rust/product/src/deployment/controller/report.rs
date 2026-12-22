@@ -1,8 +1,8 @@
 //! One condition per resource, replaced on observation. A pending action
 //! has a private identity. Only its human description enters a report.
+mod rows;
 use super::{Baseline, Observation, Result, Step, schedule};
 use crate::deployment::Fault;
-use crate::deployment::baseline::SHARED;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 /// The longest cause a condition shows.
@@ -13,6 +13,7 @@ enum State {
 	#[default]
 	Current,
 	Pending,
+	Waiting,
 	Unchecked,
 	Working,
 	Skipped,
@@ -46,15 +47,13 @@ impl Report {
 		Ok(self.generation.insert(cfg.generation()?))
 	}
 	pub fn observe(&mut self, key: &Step, obs: &Observation) {
-		let status = if obs.changes.is_empty() {
-			State::Current
-		} else {
-			State::Pending
-		};
-		let mut messages = Vec::with_capacity(obs.changes.len());
-		for change in &obs.changes {
+		let mut messages = Vec::new();
+		let status = if let Some(change) = obs.change() {
 			change.describe(&mut messages);
-		}
+			State::Pending
+		} else {
+			State::Current
+		};
 		self.conditions.insert(key.clone(), Condition { status, messages });
 	}
 	fn stop(&mut self, key: &Step, status: State, message: String) {
@@ -130,231 +129,6 @@ impl Report {
 		view
 	}
 }
-/// Public rows fold internal session and membership checks into the bot
-/// they belong to. Offers and the explanation for a blocked row come from
-/// this same snapshot. A partial observation can never claim a healthy bot.
-#[derive(Default, serde::Serialize)]
-struct Row<'a> {
-	#[serde(skip_serializing_if = "Option::is_none")]
-	access: Option<String>,
-	status: State,
-	messages: Vec<std::borrow::Cow<'a, str>>,
-	needs: Vec<Step>,
-	rooms: Vec<&'a str>,
-}
-impl<'a> Row<'a> {
-	fn add(&mut self, check: Option<&'a Condition>, room: Option<&str>) {
-		let Some(check) = check else {
-			self.status = self.status.max(State::Unchecked);
-			return;
-		};
-		// The host diagnostic keeps the exact step. For a public row the
-		// failing step or the unmet prerequisite already explains the block.
-		if check.status == State::Skipped {
-			self.status = self.status.max(State::Failed);
-			return;
-		}
-		self.status = self.status.max(check.status);
-		self.messages.extend(check.messages.iter().map(|message| match room {
-			Some(name) => format!("#{name}: {message}").into(),
-			None => message.as_str().into(),
-		}));
-	}
-}
-
-impl Report {
-	fn session_name<'a>(&'a self, session: &'a str) -> &'a str {
-		if session == SHARED {
-			self.target["owner"].as_str().unwrap_or(session)
-		} else {
-			self.target["bots"][session]["nickname"].as_str().unwrap_or(session)
-		}
-	}
-	fn access(&self, key: &Step) -> Option<String> {
-		Some(match key {
-			Step::Operation(session, id) => format!("{} receives directory {id}", self.session_name(session)),
-			Step::Control(bot, session) => {
-				format!("{} operates {}", self.session_name(session), self.session_name(bot))
-			}
-			Step::Seat(session, room) => {
-				format!("{} joins #{room}", self.session_name(session))
-			}
-			_ => return None,
-		})
-	}
-	// A verified agent can still have pending profile or membership
-	// work. An operator approving only its link cannot approve those
-	// changes by implication. Dependencies always point to earlier layers.
-	fn ready(&self, key: &Step) -> bool {
-		self.conditions.get(key).is_some_and(|row| row.status == State::Current)
-			&& self
-				.dependencies
-				.get(key)
-				.is_some_and(|deps| deps.iter().all(|dep| self.ready(dep)))
-	}
-	fn rows(&self, review: bool) -> (Value, Value) {
-		let mut rows = BTreeMap::new();
-		let mut offers = BTreeMap::new();
-		let mut blocked = vec![];
-		for (key, deps) in &self.dependencies {
-			if matches!(key, Step::Session(_)) {
-				continue;
-			}
-			let mut row = Row {
-				access: self.access(key),
-				..Row::default()
-			};
-			for dep in deps {
-				let required = match (key, dep) {
-					(Step::Agent(_), Step::Session(_)) => {
-						row.add(self.conditions.get(dep), None);
-						Step::Owner
-					}
-					(Step::Agent(_), Step::Seat(_, room)) => {
-						row.rooms.push(room);
-						row.add(self.conditions.get(dep), Some(room));
-						Step::Room(room.clone())
-					}
-					(Step::Agent(_), Step::Room(room)) => {
-						row.rooms.push(room);
-						dep.clone()
-					}
-					_ => dep.clone(),
-				};
-				match self.conditions.get(&required).map(|c| c.status) {
-					None => row.status = row.status.max(State::Unchecked),
-					Some(State::Skipped) => {}
-					Some(State::Current) if self.ready(&required) => {}
-					Some(_) => row.needs.push(required),
-				}
-			}
-			row.add(self.conditions.get(key), None);
-			if !row.needs.is_empty() || !matches!(row.status, State::Current | State::Pending) {
-				blocked.push(key);
-			} else if review && row.status == State::Pending {
-				offers.insert(key, true);
-			}
-			rows.insert(key, row);
-		}
-		let mut published = json!(offers);
-		for section in ["rooms", "bots", "access", "memberships"] {
-			if !blocked.iter().any(|key| key.selected(section)) && offers.keys().any(|key| key.selected(section)) {
-				published[section] = Value::Bool(true);
-			}
-		}
-		for (key, condition) in &self.conditions {
-			if matches!(key, Step::Deployment | Step::Stop(_)) {
-				let mut row = Row::default();
-				if matches!(key, Step::Stop(_)) && condition.status == State::Skipped {
-					row.messages
-						.push("Verify the running members before stopping this bot.".into());
-				}
-				row.add(Some(condition), None);
-				rows.insert(key, row);
-			}
-		}
-		(json!(rows), published)
-	}
-}
 
 #[cfg(test)]
-mod tests {
-	use super::super::{Change, Scope, live::Management, run::Plan};
-	use super::*;
-	#[test]
-	fn the_page_reads_the_controller_projection() -> Result<()> {
-		let expected: Value = serde_json::from_str(include_str!("../../../../../test/operator/deployment.json"))?;
-		let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
-		let mut report = Report::default();
-		report.target(&cfg, cfg.schedule(Scope::All)?.dependencies)?;
-		for key in [
-			&Step::Owner,
-			&Step::Session("desk".into()),
-			&Step::Agent("desk".into()),
-			&Step::Operation(SHARED.into(), "diagnostics".into()),
-		] {
-			report.observe(key, &Observation::new(None, vec![]));
-		}
-		report.observe(
-			&Step::Control("desk".into(), SHARED.into()),
-			&Observation::new(None, vec![Change::Control(Some([1; 32]))]),
-		);
-		report.fail(
-			true,
-			&Step::Room("desk".into()),
-			&Fault::from("Room creation unconfirmed"),
-			"Check the room.",
-		);
-		report.observe(
-			&Step::Seat("desk".into(), "desk".into()),
-			&Observation::new(None, vec![Change::Seat]),
-		);
-		let view = report.view("review", Publication::Review);
-		for (key, value) in expected.as_object().unwrap() {
-			assert_eq!(view[key], *value, "{key}");
-		}
-		Ok(())
-	}
-
-	#[test]
-	fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
-		let cfg: Baseline = serde_json::from_value(json!({
-			"owner": "pat",
-			"rooms": [{"name":"work","policy":"private","members":["desk"]}],
-			"bots": {
-				"desk": {"state":"running","harness":"pi","permission":"full"},
-				"other": {"state":"running","harness":"pi","permission":"full"}
-			}
-		}))
-		.unwrap();
-		let schedule = cfg.schedule(Scope::All).unwrap();
-		let mut plan: Plan = schedule
-			.layers
-			.iter()
-			.flatten()
-			.map(|entry| (entry.clone(), Observation::new(None, vec![])))
-			.collect();
-		let project = |plan: &Plan| {
-			let mut report = Report::default();
-			report.target(&cfg, schedule.dependencies.clone()).unwrap();
-			for (key, obs) in plan {
-				report.observe(key, obs);
-			}
-			report.rows(true)
-		};
-		let change = |c| Observation::new(None, vec![c]);
-		plan.insert(
-			Step::Room("work".into()),
-			change(Change::Manage {
-				policy: "private".into(),
-				source: Management::Create,
-			}),
-		);
-		plan.insert(Step::Seat("desk".into(), "work".into()), change(Change::Seat));
-		plan.insert(Step::Agent("other".into()), change(Change::Start));
-		assert_eq!(
-			project(&plan).1,
-			json!({"rooms":true,"room/work":true,"bot/other":true})
-		);
-		let (rows, _) = project(&plan);
-		assert_eq!(rows["bot/desk"]["needs"], json!(["room/work"]));
-		assert_eq!(rows["bot/desk"]["messages"], json!(["#work: Grant membership"]));
-		plan.remove(&Step::Room("work".into()));
-		let (partial, _) = project(&plan);
-		assert_eq!(partial["bot/desk"]["status"], "unchecked");
-		assert_eq!(partial["bot/desk"]["needs"], json!([]));
-		assert_eq!(project(&plan).1, json!({"bot/other":true}));
-		plan.insert(Step::Room("work".into()), Observation::new(None, vec![]));
-		assert_eq!(
-			project(&plan).1,
-			json!({"bots":true,"bot/desk":true,"bot/other":true,"memberships":true,"seat/desk/work":true})
-		);
-		for key in [Step::Session("desk".into()), Step::Seat("desk".into(), "work".into())] {
-			let check = plan.remove(&key).unwrap();
-			let (rows, offers) = project(&plan);
-			assert_eq!(rows["bot/desk"]["status"], "unchecked");
-			assert_eq!(offers, json!({"bot/other":true}));
-			plan.insert(key, check);
-		}
-	}
-}
+mod tests;

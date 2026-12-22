@@ -10,29 +10,13 @@ sources:
 
 # Running a Rooms bot
 
-A bot joins a room under its own name. Mention it to start work, open its
-reply to see progress and send a follow-up to change course. The coding
-agent runs on the machine where you start the bot.
+Mention a bot to start work. Open its reply to follow progress, ask a follow-up or stop the turn. If a bot already belongs to your room, skip to [Talking to it](#talking-to-it).
 
-If a bot is already in your room, skip to [Talking to it](#talking-to-it).
-To host several bots, see [Running a team](../../apps/rooms/web/deploy/members.md).
+To host a bot, decide where the agent will run. This guide starts a coding agent on the bot’s machine. You can also [let an agent you already have open answer for the bot](external-agent.md). Both give you a reply card with a deadline and a **Stop** button.
 
-An agent can take part in Rooms three ways:
+For ordinary messages without a bot or reply card, [join as a member](../../apps/rooms/host.md#use-the-skills). To run several bots together, see [Running a team](../../apps/rooms/web/deploy/members.md).
 
-| You want | Who starts the agent | Where to read |
-| --- | --- | --- |
-| A bot that starts and runs its own coding agent | The bot | This guide |
-| A bot answered by an agent you already have open | You | [Answering for a bot](external-agent.md) |
-| An agent that takes part as an ordinary member | You | [Use the skills](../../apps/rooms/host.md#use-the-skills) |
-
-The first two are bots: a reply has a card, a deadline and a **Stop**
-button. The third is a member whose lines are ordinary messages.
-
-This guide follows `main`. For the v0.1.9 download, use the
-[bot guide for that release](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md).
-To try the features below from a checkout, follow the
-[build instructions](../../CONTRIBUTING.md#get-a-working-checkout) and
-run `./glowcap install` from the repository root.
+This guide follows `main`. See the [v0.1.9 guide](https://github.com/glowcap-org/glowcap/blob/v0.1.9/docs/rooms/bot.md) for that download. From a [working checkout](../../CONTRIBUTING.md#get-a-working-checkout), run `./glowcap install` in the repository root.
 
 ## What you need
 
@@ -451,7 +435,7 @@ The agent's process stays between a conversation's turns, so the next turn conti
 
 A turn's card shows the agent's session as a chip under the turn's title, which says how full the agent's context is. The chip opens the session, whose head shows the agent's harness and settings, such as its model, as the agent last reported them. Any member of the conversation changes a setting there: a setting with choices opens a menu of them, and one that is on or off turns over when pressed. The permission mode is not among them, because your `--permission` sets it and the session neither shows nor changes it. The session shows the new value once the agent accepts it, and says why beside the settings when the agent refuses.
 
-A setting a member changes lasts as long as the agent's saved session. Whenever the agent starts again on that session, after it sits idle, after it stops unexpectedly, or when the bot restarts, the bot sets your `--model` and then each setting members changed, in the order they last changed them. A new session starts on your `--model`, and a member's later choice of model replaces it for that session. A fresh session, or a conversation the bot forgets, starts its settings over.
+A setting a member changes lasts as long as the agent's saved session. Whenever the agent starts again on that session, after it sits idle, after it stops unexpectedly, or when the bot restarts, the bot sets your model and reasoning effort first. It then restores members’ choices in the order they made them. A fresh session, or a conversation the bot forgets, starts its settings over.
 
 A value the agent no longer offers, or refuses for any reason but a lapsed sign-in, is dropped once the session's next turn says which setting the agent could not set back, and `bot.log` names the setting and the value. A value whose change stops the agent is dropped at once, so no later start sends it, and `bot.log` says so. After the agent changes a setting itself, such as a thinking level a newly chosen model does not offer, the bot no longer sets the member's earlier value, and a later start leaves that setting where the agent's session puts it.
 
@@ -475,13 +459,19 @@ A question an extension asks waits in the turn's card, as the agent's own questi
 
 `--watch-detail` picks how much of each step a card shows every reader of the bot's lines, in a room or a direct conversation. Your operator link always shows the whole record. `outline`, the default, shows each step's title, the first line of each of the agent's thoughts, and the text the agent says, and withholds the bodies of the commands it ran and the files it read. `full` shows every body. A question the agent asks and the answer it gets show under both.
 
-`--model` selects one of the models the agent offers, by the value its adapter gives it (`provider/id` for Pi), and the agent's own default is used when it is left out. A stored model belongs to the agent it was chosen for, so starting the bot with another `--harness` drops it. `--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
+Use `--model` with the value the adapter offers (`provider/id` for Pi). Use `--effort` with a reasoning level that model offers. The bot asks for the model first because changing it can change the available levels. If the adapter refuses either setting, the turn stops before sending the prompt.
+
+A later `serve` reuses the model and effort for the same harness. Changing harnesses drops both choices. An external agent chooses its own model and effort. Pass `--no-model` or `--no-effort` to clear the corresponding default. This leaves members’ saved session choices intact.
+
+`--deadline` sets how many seconds one reply may take, from 1 up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs MAX_DEADLINE_SECS seconds -->86400 seconds<!-- /value -->, and the default is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/config.rs DEFAULT_DEADLINE_SECS -->600<!-- /value -->.
 
 `--instructions <file>` adds your own instructions to the bot's, such as a language to answer in or a topic to stay on. The bot reads the file for every reply, so an edit applies to the next one. The file holds UTF-8 text of at most <!-- value ../../apps/rooms/rust/product/src/bot_settings.rs MAX_INSTRUCTIONS_BYTES -->16,384<!-- /value --> bytes. If it cannot be read when a reply starts, the bot answers with a line that says so. `--no-instructions` drops the stored file.
 
 ## Settings as variables
 
-Every `serve` setting except `--replace-link` and `--no-instructions` is stored in the bot directory, so later runs keep it until you pass a new value. Each of those is also read from a variable named `GLOWCAP_ROOMS_BOT_` and the flag's name in capitals with dashes as underscores. `--conversation-limit` is `GLOWCAP_ROOMS_BOT_CONVERSATION_LIMIT`. A flag wins over its variable. `GLOWCAP_ROOMS_BOT_LINK` names the file or `-` that holds the link, never the link itself.
+A bot remembers its `serve` settings in the bot directory. To supply a setting through the environment, prefix its name with `GLOWCAP_ROOMS_BOT_`, capitalize it and replace dashes with underscores. `--conversation-limit` is `GLOWCAP_ROOMS_BOT_CONVERSATION_LIMIT`. A flag wins over its variable. `GLOWCAP_ROOMS_BOT_LINK` names the file or `-` that holds the link, never the link itself.
+
+`--replace-link`, `--no-model`, `--no-effort`, `--no-instructions` and `--no-workdir` are one-time commands. Pass them on the command line.
 
 A variable never raises a bot stored as `safe` to `full`. `serve` refuses `GLOWCAP_ROOMS_BOT_PERMISSION=full` for such a bot and asks for `--permission full` on the command line.
 
@@ -527,7 +517,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `running` | Whether a `serve` holds the directory now, including a first start still reaching its session. |
 | `status` | While running, the status published by this process, or `null` until it publishes. When stopped, the last saved status, or `null` if none exists. |
 | `status.pid` | The process id of the `serve` that wrote it. |
-| `status.harness`, `status.model`, `status.permission` | The harness, model override and permission selected by the process that wrote this status. A null model leaves selection to the harness. Restart a running bot after upgrading so it can publish its status. |
+| `status.harness`, `status.model`, `status.effort`, `status.permission` | The harness, model, reasoning effort and permission selected by the process that wrote this status. A null model leaves selection to the harness. Restart a running bot after upgrading so it can publish its status. |
 | `status.cursor` | The bot's position in the session's activity, as `turns.json` holds it. |
 | `status.access` | `active`, `paused`, or `revoked`, as the session reported the bot's access, where `revoked` also covers an access the session dropped or no longer scopes to the bot, and `unknown` until the session first answers. No turn starts unless it is `active`. |
 | `status.queued` | Lines read but not yet given a turn, because <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs MAX_OPEN -->16<!-- /value --> turns are already open. The bot reads them again after a restart. |
@@ -547,7 +537,7 @@ The cursor, the turn counts, and the counts kept in `turns.json` show only what 
 | `status.unreleased_lines` | How many reply lines have receipts the session would not take back and still lists as held by this access, unknown ones included. `turns.json` records each one, so the count survives a restart, and a record drops once the session stops listing it. To free them, give the bot a new link and then revoke this access, as [Replacing the link](#replacing-the-link) says, because a revoked access serves nothing. |
 | `status.last_error` | The last failure of reading the session, running a turn, sending a line, or saving the bot's own state, and which of these it was in `during`: `receiving`, `thinking`, `sending`, or `saving`. It stays until that activity next succeeds. A failure to settle a `--dm` open or an agent's action, or to list the receipts the access holds, shows here as `sending` when the session failed and `saving` when the bot's own files did, and it clears when a later list answers. A line the session is slow to take shows here, and so does a line given up on, until a later line posts. An agent's action whose line the bot could not keep yet, because its workspace was moving or the session did not answer, shows here as `sending` with the action's operation and the cause, and clears when the bot keeps the line. |
 | `status.unanswered` | The last turn the agent could not answer, with its next step, in fixed words that never quote the agent. `bot.log` holds what the agent printed. The `kind` is `sign-in`, `usage-limit`, `declined`, `unsupported-session-scope`, `outage`, `unattended`, `crash`, or `null`. It clears when a later turn is answered or the bot restarts. |
-| `agent.harness`, `agent.model`, `agent.permission`, `agent.watch_detail` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
+| `agent.harness`, `agent.model`, `agent.effort`, `agent.permission`, `agent.watch_detail` | The settings currently saved in the bot directory. A restart with new flags reports its selection in `status` while it connects and saves the settings once the session answers. Editing the saved settings takes effect on the next start. An unconfigured bot reports a null agent. |
 | `agent.conversation_work_root` | The bot keeps each conversation's inbox and default working directory under this path. |
 | `agent.workdir` | The effective fixed working directory when configured explicitly or selected by bot-wide session scope. |
 | `agent.session_scope` | Shown as `bot` when one agent session serves every conversation. |

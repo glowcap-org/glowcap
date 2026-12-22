@@ -12,6 +12,10 @@ pub struct Bot {
 	harness: String,
 	permission: Permission,
 	pub project: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	model: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	effort: Option<String>,
 	#[serde(default)]
 	pub operators: Vec<String>,
 }
@@ -28,7 +32,16 @@ pub fn check_environment(bytes: &[u8]) -> Result<()> {
 			.and_then(|(k, _)| k.strip_prefix("GLOWCAP_ROOMS_BOT_"));
 		if !matches!(
 			key,
-			Some("HARNESS" | "PERMISSION" | "SESSION_SCOPE" | "EXTENSIONS" | "WATCH_DETAIL" | "WORKDIR")
+			Some(
+				"MODEL"
+					| "EFFORT"
+					| "HARNESS"
+					| "PERMISSION"
+					| "SESSION_SCOPE"
+					| "EXTENSIONS"
+					| "WATCH_DETAIL"
+					| "WORKDIR"
+			)
 		) {
 			return Err("bot.env has additional settings. Move them to the private Compose override before adopting this member".into());
 		}
@@ -60,11 +73,19 @@ impl Bot {
 	}
 	pub fn verify(&self, report: &Value) -> Result<()> {
 		self.preflight(report)?;
-		let live = &report["status"];
 		let saved = &report["agent"];
-		if live["harness"] != self.harness
-			|| live["permission"] != self.permission.as_str()
-			|| saved["permission"] != self.permission.as_str()
+		let setting = |value: &Value, expected: &Option<String>| match expected {
+			Some(id) => value == id,
+			None => value.is_null(),
+		};
+		let matches = |source: &Value| {
+			source["harness"] == self.harness
+				&& source["permission"] == self.permission.as_str()
+				&& setting(&source["model"], &self.model)
+				&& setting(&source["effort"], &self.effort)
+		};
+		if !matches(saved)
+			|| !matches(&report["status"])
 			|| saved["session_scope"] != "bot"
 			|| saved["extensions"] != "none"
 			|| saved["watch_detail"] != "outline"
@@ -81,6 +102,17 @@ impl Bot {
 		match (self.harness.as_str(), self.permission.as_str()) {
 			("claude", "safe") | ("claude" | "codex" | "pi", "full") => {}
 			_ => return Err("choose safe or full for Claude and full for Codex or Pi".into()),
+		}
+		// Values are written to both a Compose environment and an env file.
+		for id in [&self.model, &self.effort].into_iter().flatten() {
+			if id.is_empty()
+				|| id.len() > 256
+				|| !id
+					.bytes()
+					.all(|c| c.is_ascii_alphanumeric() || b"-_./:+[]@".contains(&c))
+			{
+				return Err("use an agent model or effort identifier without whitespace or shell syntax".into());
+			}
 		}
 		if let Some(name) = &self.project
 			&& (name.is_empty()
@@ -103,19 +135,29 @@ impl Bot {
 		let settings = [
 			("EXTENSIONS", Some("none")),
 			("HARNESS", Some(self.harness.as_str())),
+			("MODEL", self.model.as_deref()),
+			("EFFORT", self.effort.as_deref()),
 			("PERMISSION", Some(self.permission.as_str())),
 			("SESSION_SCOPE", Some("bot")),
 			("WATCH_DETAIL", Some("outline")),
 			("WORKDIR", workdir.as_deref()),
 		];
 		let mut compose = json!({"services":{"bot":{}}});
+		let mut command = vec!["--dir=/bot-state"];
+		if self.model.is_none() {
+			command.push("--no-model");
+		}
+		if self.effort.is_none() {
+			command.push("--no-effort");
+		}
 		if let (Some(project), Some(target)) = (&self.project, &workdir) {
 			compose["services"]["bot"]["volumes"] = json!([{"type":"bind","source":format!("./projects/{project}"),"target":target,"bind":{"create_host_path":false}}]);
 		} else {
 			// Omitting WORKDIR would reuse the path saved by the previous
 			// process, even after its project mount has been removed.
-			compose["services"]["bot"]["command"] = json!(["--dir=/bot-state", "--no-workdir"]);
+			command.push("--no-workdir");
 		}
+		compose["services"]["bot"]["command"] = json!(command);
 		let mut env = String::with_capacity(256);
 		for (field, value) in settings {
 			let Some(value) = value else { continue };
@@ -139,6 +181,8 @@ mod tests {
 	fn bot(project: &str) -> Bot {
 		Bot {
 			operators: vec![],
+			model: None,
+			effort: None,
 			nickname: None,
 			harness: "claude".into(),
 			permission: Permission::Safe,
@@ -167,6 +211,25 @@ mod tests {
 		}
 	}
 	#[test]
+	fn agent_options_are_data_in_both_compose_inputs() {
+		let mut spec = bot("repo");
+		for invalid in ["", "$HOME", "a\nb=1", "two words", "value#comment"] {
+			spec.effort = Some(invalid.into());
+			assert!(spec.validate().is_err());
+		}
+		spec.model = Some("local/example[1m]".into());
+		spec.effort = Some("high".into());
+		spec.validate().unwrap();
+		let files = spec.files();
+		check_environment(&files[0].1).unwrap();
+		let overlay: Value = serde_json::from_slice(&files[1].1).unwrap();
+		let service = &overlay["services"]["bot"];
+		assert_eq!(service["command"], json!(["--dir=/bot-state"]));
+		assert_eq!(service["environment"]["GLOWCAP_ROOMS_BOT_MODEL"], "local/example[1m]");
+		assert_eq!(service["environment"]["GLOWCAP_ROOMS_BOT_EFFORT"], "high");
+	}
+
+	#[test]
 	fn removing_a_project_clears_the_stored_workdir() {
 		let mut spec = bot("repo");
 		spec.project = None;
@@ -174,13 +237,19 @@ mod tests {
 		let overlay: Value = serde_json::from_slice(&files[1].1).unwrap();
 		assert_eq!(
 			overlay["services"]["bot"]["command"],
-			json!(["--dir=/bot-state", "--no-workdir"])
+			json!(["--dir=/bot-state", "--no-model", "--no-effort", "--no-workdir"])
 		);
 		assert!(overlay["services"]["bot"]["volumes"].is_null());
 	}
 	#[test]
 	fn a_saved_permission_does_not_prove_the_running_permission() {
-		let mut report = json!({"status":{"harness":"claude","permission":"full"},"agent":{"permission":"safe","session_scope":"bot","extensions":"none","watch_detail":"outline","workdir":"/workspace/repo"}});
+		let mut report = json!({
+			"status":{"harness":"claude","permission":"full"},
+			"agent":{
+				"harness":"claude","permission":"safe","session_scope":"bot",
+				"extensions":"none","watch_detail":"outline","workdir":"/workspace/repo"
+			}
+		});
 		assert!(bot("repo").verify(&report).is_err());
 		let mut full = bot("repo");
 		full.permission = Permission::Full;
@@ -192,6 +261,17 @@ mod tests {
 		assert!(full.preflight(&report).is_err());
 		report["status"]["permission"] = json!("full");
 		assert!(full.verify(&report).is_ok());
+		for source in ["agent", "status"] {
+			for (key, value) in [
+				("harness", json!("pi")),
+				("model", json!(false)),
+				("effort", json!("low")),
+			] {
+				let mut drift = report.clone();
+				drift[source][key] = value;
+				assert!(full.verify(&drift).is_err(), "{source}.{key}");
+			}
+		}
 		assert!(bot("repo").preflight(&report).is_ok());
 	}
 }

@@ -1,0 +1,130 @@
+//! Project private observations into public rows and revision-bound offers.
+use super::*;
+use crate::deployment::baseline::{Scope, session_name};
+
+/// A bot summarizes its session and membership checks. Each also has a row of
+/// its own so an operator can prepare a room manager before starting the bot.
+/// Each offer and its prerequisites come from the same observation.
+#[derive(Default, serde::Serialize)]
+struct Row<'a> {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	access: Option<String>,
+	status: State,
+	messages: Vec<std::borrow::Cow<'a, str>>,
+	needs: Vec<Step>,
+	rooms: Vec<&'a str>,
+}
+impl<'a> Row<'a> {
+	fn add(&mut self, check: Option<&'a Condition>, room: Option<&str>) {
+		let Some(check) = check else {
+			self.status = self.status.max(State::Unchecked);
+			return;
+		};
+		// The host diagnostic keeps the exact step. For a public row the
+		// failing step or the unmet prerequisite already explains the block.
+		if check.status == State::Skipped {
+			self.status = self.status.max(State::Failed);
+			return;
+		}
+		self.status = self.status.max(check.status);
+		self.messages.extend(check.messages.iter().map(|message| match room {
+			Some(name) => format!("#{name}: {message}").into(),
+			None => message.as_str().into(),
+		}));
+	}
+}
+
+impl Report {
+	fn access(&self, key: &Step) -> Option<String> {
+		Some(match key {
+			Step::Operation(session, id) => format!("{} receives directory {id}", session_name(&self.target, session)),
+			Step::Control(bot, session) => {
+				format!(
+					"{} operates {}",
+					session_name(&self.target, session),
+					session_name(&self.target, bot)
+				)
+			}
+			Step::Seat(session, room) => {
+				format!("{} joins #{room}", session_name(&self.target, session))
+			}
+			_ => return None,
+		})
+	}
+	fn row<'a>(&'a self, key: &Step, deps: &'a [Step], prior: &BTreeMap<&Step, Row<'_>>) -> Row<'a> {
+		let mut row = Row {
+			access: self.access(key),
+			..Row::default()
+		};
+		for dep in deps {
+			let required = match (key, dep) {
+				(Step::Agent(_), Step::Session(_)) => {
+					row.add(self.conditions.get(dep), None);
+					Step::Owner
+				}
+				(Step::Agent(_), Step::Seat(_, room)) => {
+					row.rooms.push(room);
+					row.add(self.conditions.get(dep), Some(room));
+					Step::Room(room.clone())
+				}
+				(Step::Agent(_), Step::Room(room)) => {
+					row.rooms.push(room);
+					dep.clone()
+				}
+				_ => dep.clone(),
+			};
+			match prior.get(&required).map(|r| r.status) {
+				None | Some(State::Unchecked) => row.status = row.status.max(State::Unchecked),
+				Some(State::Current) => {}
+				Some(_) => row.needs.push(required),
+			}
+		}
+		row.add(self.conditions.get(key), None);
+		// A good local check cannot attest to an unmet prerequisite.
+		if !row.needs.is_empty() {
+			row.status = row.status.max(State::Waiting);
+		}
+		row
+	}
+
+	pub(super) fn rows(&self, review: bool) -> (Value, Value) {
+		let mut rows = BTreeMap::new();
+		for (key, deps) in &self.dependencies {
+			let row = self.row(key, deps, &rows);
+			rows.insert(key, row);
+		}
+		// Stops and deployment failures are visible but never approvable.
+		let published = if review { offers(&rows) } else { json!({}) };
+		for (key, condition) in &self.conditions {
+			if matches!(key, Step::Deployment | Step::Stop(_)) {
+				let mut row = Row::default();
+				if matches!(key, Step::Stop(_)) && condition.status == State::Skipped {
+					row.messages
+						.push("Verify the running members before stopping this bot.".into());
+				}
+				row.add(Some(condition), None);
+				rows.insert(key, row);
+			}
+		}
+		(json!(rows), published)
+	}
+}
+
+fn offers(rows: &BTreeMap<&Step, Row<'_>>) -> Value {
+	let mut offers = BTreeMap::new();
+	let mut blocked = vec![];
+	for (&key, row) in rows {
+		if !matches!(row.status, State::Current | State::Pending) {
+			blocked.push(key);
+		} else if row.status == State::Pending {
+			offers.insert(key, true);
+		}
+	}
+	let mut published = json!(offers);
+	for (section, scope) in Scope::SECTIONS {
+		if !blocked.iter().any(|key| scope.includes(key)) && offers.keys().any(|key| scope.includes(key)) {
+			published[section] = Value::Bool(true);
+		}
+	}
+	published
+}
