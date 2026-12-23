@@ -196,7 +196,7 @@ A plan can succeed with changes pending. An apply checks the plan again, makes t
 
 If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
 
-On the operator page, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
+On the **Deployment** page under **Operator**, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
@@ -351,7 +351,7 @@ Use `--status` for a short report with the time since the last check. Add `--jso
 glowcap apps rooms deployment configure --dir "$PWD" --status --json
 ```
 
-Check the `format` before using a report. A fresh host plan and the review on the operator page answer different questions.
+Check the `format` before using a report. A fresh host plan and the review on the **Deployment** page answer different questions.
 
 | Command | Format | What the result covers |
 | --- | --- | --- |

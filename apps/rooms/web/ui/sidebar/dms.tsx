@@ -37,14 +37,14 @@ import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, ty
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { Empty, heldBack, nothingMatches, PendingRow, RowClose } from "./rows.tsx";
+import { Empty, heldBack, nothingMatches, PendingRow, RowClose, RowStop } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
 
 type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
 function DmRow(
-	{ conv, unread, online, where, home, phase, here, canInteract, onOpen, onClose, onAbout }: {
+	{ conv, unread, online, where, home, phase, here, stopOpening, canInteract, onOpen, onClose, onAbout }: {
 		conv: DmConv;
 		unread: Unread;
 		online: boolean;
@@ -65,6 +65,8 @@ function DmRow(
 		 * ordinary. */
 		phase: SessionPhase;
 		here: boolean;
+		/** Stops the introduction this row waits on, while one is under way. */
+		stopOpening: (() => void) | null;
 		canInteract: boolean;
 		onOpen: (key: string) => void;
 		onClose: (conv: DmConv) => void | Promise<void>;
@@ -90,7 +92,9 @@ function DmRow(
 	// The close button is on every conversation, not only the one on screen: the
 	// room you are in can be left while you are reading a direct message, and the
 	// reverse has to be true too.
-	const lineMark = conv.line === "closed"
+	const lineMark = stopOpening !== null
+		? null
+		: conv.line === "closed"
 		? <span className="closed-mark">{railClosed}</span>
 		: conv.line === "live"
 		? (
@@ -106,7 +110,8 @@ function DmRow(
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +
-				(conv.line === "closed" ? " closed" : "")}
+				(conv.line === "closed" ? " closed" : "") + (stopOpening === null ? "" : " room-pending")}
+			aria-busy={stopOpening !== null || undefined}
 			data-dir={where.mark}
 		>
 			<button
@@ -148,7 +153,8 @@ function DmRow(
 					{unread.kind === "unread" && <span className="rcount">{unreadCount(unread)}</span>}
 				</span>
 			</button>
-			{(where.name !== null || standing !== "") && (
+			{stopOpening !== null && <span className="rwhere rwhere-status" role="status">{rowOpeningStatus}</span>}
+			{stopOpening === null && (where.name !== null || standing !== "") && (
 				// Beside the row's button rather than inside it, and the same control a
 				// room row carries: a person's directory is as worth asking about as a
 				// room's, and one shape for both means one rule places both. How that
@@ -166,13 +172,9 @@ function DmRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{canInteract && (
-				<RowClose
-					title={dmRemove}
-					said={dmRemoveSaid(conv.id)}
-					closing={closing}
-				/>
-			)}
+			{stopOpening !== null
+				? <RowStop label={rowStopOpening(conv.id)} onCancel={stopOpening} />
+				: canInteract && <RowClose title={dmRemove} said={dmRemoveSaid(conv.id)} closing={closing} />}
 		</li>
 	);
 }
@@ -221,12 +223,12 @@ function DmRows(
 		.sort((a, b) => a.id.localeCompare(b.id));
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;
-	const target = useRoomsState((state) =>
-		state.navigationTarget?.kind === "direct" ? state.navigationTarget.peer : null
-	);
+	const target = useRoomsState((state) => state.navigationTarget?.kind === "direct" ? state.navigationTarget : null);
 	const browser = useRoomsBrowser();
-	const drawn = open.some((conv) => conv.id.toLowerCase() === target?.toLowerCase());
-	const opening = drawn ? null : target;
+	const drawn = open.find((conv) =>
+		conv.dir === target?.directory && conv.id.toLowerCase() === target.peer.toLowerCase()
+	);
+	const opening = drawn === undefined ? target?.peer ?? null : null;
 	if (rows.length === 0 && opening === null) {
 		if (!paused && !inARoom && canInteract) {
 			return (
@@ -270,6 +272,7 @@ function DmRows(
 			home={home}
 			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
 			here={conv.key === activeKey}
+			stopOpening={conv === drawn && conv.line !== "live" ? browser.cancelConversationOpening : null}
 			canInteract={canInteract}
 			onOpen={onOpen}
 			onClose={onClose}

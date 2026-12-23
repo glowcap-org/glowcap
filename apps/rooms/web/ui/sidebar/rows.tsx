@@ -49,6 +49,20 @@ export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean 
 	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
+/** Stops the conversation a row is opening, in the slot its close takes. */
+export function RowStop({ label, onCancel }: { label: string; onCancel: () => void }) {
+	return (
+		<IconButton
+			className="room-leave"
+			icon="close"
+			label={label}
+			size="small"
+			variant="ghost"
+			onClick={onCancel}
+		/>
+	);
+}
+
 /** A conversation on its way, before a lookup or an admission has produced its
  * own row. Both lists draw it, and the reader can stop it from either. */
 export function PendingRow({ name, status, stop, onCancel }: {
@@ -66,14 +80,7 @@ export function PendingRow({ name, status, stop, onCancel }: {
 				<span className="rname" title={name}>{name}</span>
 			</div>
 			<span className="rwhere rwhere-status" role="status">{status}</span>
-			<IconButton
-				className="room-leave"
-				icon="close"
-				label={stop}
-				size="small"
-				variant="ghost"
-				onClick={onCancel}
-			/>
+			<RowStop label={stop} onCancel={onCancel} />
 		</li>
 	);
 }

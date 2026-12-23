@@ -282,7 +282,7 @@ export function createManagedController(
 				const id = await session.actions.direct(at, peer, false, undefined, opening);
 				if (id != null) await opening.select(id);
 			},
-			{ kind: "direct", peer },
+			{ kind: "direct", directory: at, peer },
 			undefined,
 			keepsPage,
 		).then(() => ({ opened: true, said: "" }), (error: unknown) => {

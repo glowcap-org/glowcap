@@ -305,8 +305,8 @@ Two consequences are easy to get wrong:
 
 - **An act that names an empty value still beats a remembered one.** A link to a room in this page's own directory says
   nothing about where. That silence means "here", and it is an answer.
-- **An override belongs to the act it was typed under.** When the reader goes somewhere else, it is dropped, without
-  anything needing to clear it.
+- **An override belongs to the act it was typed under.** A press that names another room drops it, without
+  anything needing to clear it. One that names only a directory keeps it.
 
 `test/intent_test.ts` covers the precedence, and `test/routes_test.ts` covers which act each route files. Other forms
 hold values that belong to one control and are cleared when it closes, so they need no act. A form that starts keeping a

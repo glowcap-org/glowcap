@@ -368,8 +368,8 @@ for (const superseded of ["none", "room", "view"] as const) {
 			const id = await session.actions.direct("directory", "bo", false);
 			assert(id != null, "the direct conversation was acquired");
 			await attempt.select(id);
-		}, { kind: "direct", peer: "bo" });
-		assertEquals(openings.destination, { kind: "direct", peer: "bo" });
+		}, { kind: "direct", directory: "directory", peer: "bo" });
+		assertEquals(openings.destination, { kind: "direct", directory: "directory", peer: "bo" });
 		const outcome = Promise.allSettled([opening]);
 		if (superseded === "room") {
 			openings.dismiss();

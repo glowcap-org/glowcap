@@ -38,6 +38,7 @@ export function Beneath({ whole, view, open, onClose }: {
 		)
 		: (
 			<BeneathObject
+				key={`${view.opened.kind} ${view.opened.number} ${view.publicTurn ?? ""}`}
 				whole={whole}
 				opened={view.opened}
 				turn={view.turn}

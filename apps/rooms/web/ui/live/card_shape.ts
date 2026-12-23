@@ -23,7 +23,9 @@ export function startOffset(was: Omit<Shape, "form">, now: Omit<Shape, "form">, 
 	return was.top - top;
 }
 
-export function useCardShape(card: RefObject<HTMLElement | null>, form: Frame["form"]): void {
+/** Move `card` as `form` changes. A card can be mounted before it opens, so it
+ * is measured as `open` turns too. */
+export function useCardShape(card: RefObject<HTMLElement | null>, form: Frame["form"], open: boolean): void {
 	const stood = useRef<Shape | null>(null);
 	useLayoutEffect(() => {
 		const shell = card.current;
@@ -55,5 +57,5 @@ export function useCardShape(card: RefObject<HTMLElement | null>, form: Frame["f
 			{ width: `${was.width}px`, height: `${was.height}px`, translate: `0 ${startOffset(was, now, centered)}px` },
 			{ width: `${now.width}px`, height: `${now.height}px`, translate: "0 0" },
 		], OPEN);
-	}, [card, form]);
+	}, [card, form, open]);
 }

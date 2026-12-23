@@ -81,7 +81,7 @@ export function OpenedCard(
 	const words = onlyWords(form);
 	const [compact, setCompact] = useState(words);
 	if (form !== "waiting" && compact !== words) setCompact(words);
-	useCardShape(card, form);
+	useCardShape(card, form, open);
 	return (
 		<Submodal
 			title={title}
