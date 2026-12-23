@@ -408,46 +408,6 @@ test "candidate pump carries one candidate above 4 KiB" {
     try std.testing.expectEqual(@as(usize, 1), backend.adopting.count());
 }
 
-test "backend maps failed pre-open WebRTC peer distinctly from clean close" {
-    stub.open_result = webrtc.result.err;
-    stub.freed_peers = 0;
-    defer {
-        stub.open_result = webrtc.result.would_block;
-        stub.freed_peers = 0;
-    }
-
-    var resident: webrtc.Resident = .{ .endpoint = @ptrFromInt(1) };
-    var backend = try webrtc.Backend.initBound(
-        std.testing.allocator,
-        &resident,
-        .{ .ctx = undefined, .sendOffer = ignoreOffer, .sendAnswer = ignoreAnswer, .sendCandidate = ignoreCandidate },
-        1,
-        64,
-    );
-    defer backend.deinit();
-
-    const peer: webrtc.Peer = .{ .peer = @ptrFromInt(105) };
-    _ = try backend.adoptAnswerer(peer);
-    var completions: [1]net.completion.Completion = undefined;
-    _ = try backend.poll(&completions, 0);
-
-    try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
-    try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
-    try std.testing.expectEqual(@as(usize, 1), backend.accept_stash.len);
-    // Fill the remaining seats, claim the first refusal and wrap the tail.
-    // Each subsequent accept must see its own cause in arrival order.
-    const bound = backend.accept_stash.buffer.len;
-    for (1..bound) |_| backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
-    for (0..bound + 1) |i| {
-        try backend.submitAccept(i + 1, webrtc.Backend.listen_fd);
-        try std.testing.expectEqual(1, try backend.peek(&completions));
-        const expected: anyerror = if (i == 0) error.WebRtcChannelFailed else if (i == bound) error.LastArrival else error.TestBacklog;
-        try std.testing.expectEqual(expected, completions[0].failure.?);
-        if (i == 0) backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.LastArrival });
-    }
-    try std.testing.expectEqual(0, backend.accept_stash.len);
-}
-
 test "the backend answers an offer, sends the answer under the exchange fd, and adopts the answerer" {
     stub.set_remote_calls = 0;
     stub.set_remote_result = webrtc.result.ok;
@@ -558,44 +518,6 @@ test "adopted peer reports the signaling-authorized channel key" {
 
     try std.testing.expectEqualSlices(u8, key.asBytes(), &(backend.verifiedChannelKey(fd) orelse return error.MissingChannelKey));
     try std.testing.expectEqual(@as(?[crypto.peer_key_bytes]u8, null), backend.verifiedChannelKey(fd + 1));
-}
-
-test "signal drain failure retires current row and retries the next exactly once" {
-    stub.freed_peers = 0;
-    var resident: webrtc.Resident = .{ .endpoint = @ptrFromInt(1) };
-    var backend = try webrtc.Backend.initBound(
-        std.testing.allocator,
-        &resident,
-        .{ .ctx = undefined, .sendOffer = ignoreOffer, .sendAnswer = ignoreAnswer, .sendCandidate = ignoreCandidate },
-        1,
-        64,
-    );
-    defer backend.deinit();
-
-    try std.testing.expectEqual(128, backend.accept_stash.buffer.len);
-    while (backend.accept_stash.len < backend.accept_stash.buffer.len) {
-        backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
-    }
-    const first_fd: i32 = 41;
-    const first_peer: webrtc.Peer = .{ .peer = @ptrFromInt(101) };
-    try backend.adopting.put(first_fd, .{ .peer = first_peer });
-    try backend.by_id.put(@backingInt(first_peer.id()), first_fd);
-
-    try backend.provideRemoteCandidate(first_fd, "first");
-    try backend.provideRemoteCandidate(42, "second");
-    var completions: [4]net.completion.Completion = undefined;
-    try std.testing.expectError(error.AcceptBacklogFull, backend.poll(&completions, 0));
-
-    try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
-    try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
-    try std.testing.expectEqual(@as(usize, 1), backend.signal_work.items.len);
-    try std.testing.expectEqual(@as(i32, 42), backend.signal_work.items[0].candidate.fd);
-    try std.testing.expectEqual(@as(usize, 255), backend.signal_payloads.free_len);
-
-    _ = try backend.poll(&completions, 0);
-    try std.testing.expectEqual(@as(usize, 0), backend.signal_work.items.len);
-    try std.testing.expectEqual(@as(usize, 256), backend.signal_payloads.free_len);
-    try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
 }
 
 test "a watched descriptor completes once when it reads ready, and a cancel retires a watch" {

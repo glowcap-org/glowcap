@@ -292,6 +292,14 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             takeAccept(self);
         }
 
+        /// The accept completion for one inbound exchange that failed. The
+        /// failure belongs to that arrival alone. The loop reads any other
+        /// accept failure as the listener's own and stops accepting, which
+        /// would let one peer's failed exchange end every later arrival.
+        fn arrivalFailed(user_data: u64, cause: anyerror) net.completion.Completion {
+            return .{ .user_data = user_data, .result = -1, .failure = cause, .failure_origin = .retired_arrival };
+        }
+
         /// Requires one unused ready-queue seat when an accept is stashed.
         pub fn takeAccept(self: *Self) void {
             const ud = self.accept_ud orelse return;
@@ -302,17 +310,13 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
                         var peer = held.peer;
                         std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
                         peer.deinit();
-                        self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = -1, .failure = err });
+                        self.ready.appendAssumeCapacity(arrivalFailed(ud, err));
                         self.accept_ud = null;
                         return;
                     };
                     self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = held.fd });
                 },
-                .failed => |err| self.ready.appendAssumeCapacity(.{
-                    .user_data = ud,
-                    .result = -1,
-                    .failure = err,
-                }),
+                .failed => |err| self.ready.appendAssumeCapacity(arrivalFailed(ud, err)),
             }
             self.accept_ud = null;
         }
@@ -345,7 +349,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// overload, never permission to discard an exchange.
         pub fn queueAcceptFailure(self: *Self, cause: anyerror) !void {
             if (self.accept_ud) |ud| {
-                self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = -1, .failure = cause });
+                self.ready.appendAssumeCapacity(arrivalFailed(ud, cause));
                 self.accept_ud = null;
                 return;
             }

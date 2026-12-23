@@ -242,7 +242,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Searched by: `net/iroh_result_contract_test.zig` and `net/webrtc_signal_contract_test.zig` (every read, write, and packet count from below the named codes to one past the buffer offered, and both ends of the type, for every buffer length up to 8)
 - Refusal proved by:
   - Signaling text: `net/webrtc_internal_test.zig` (an SDP or candidate one byte over `max_signal_bytes` never reaches the library, a generated signal over the cap is not a retryable buffer miss, an offer the library refuses closes its peer, and an ok result whose length passes the buffer offered is refused for every signal verb)
-  - WebRTC accept stash: `net/webrtc_internal_test.zig` (`AcceptBacklogFull` at a full stash retires the adopted peer)
+  - WebRTC accept stash: `net/webrtc_backend_accept_test.zig` (`AcceptBacklogFull` at a full stash retires the adopted peer, and an exchange that fails is reported as that arrival's failure, so the listener keeps accepting)
   - Direct addresses: `net/iroh_resident_internal_test.zig` (`AddressListTooLarge` past `max_direct_address_bytes`)
   - Readiness batch: `net/iroh_resident_internal_test.zig` (one turn drains one bounded batch and leaves the rest with the endpoint)
   - `ReadinessFailed`, `SidecarDrainFailed`, and `IrohSidecarContract`: `net/iroh_result_contract_test.zig` (a count at the buffer offered is taken and one past it faults the connection, on the resident and on the completion backend)
