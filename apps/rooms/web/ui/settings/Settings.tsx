@@ -435,7 +435,7 @@ function SettingsDialog(
 																{choice.value === "fastest" && (
 																	<>
 																		{" "}
-																		<span className="chip choice-mark">
+																		<span className="tag" data-tone="quiet">
 																			{settingsDmDefault}
 																		</span>
 																	</>

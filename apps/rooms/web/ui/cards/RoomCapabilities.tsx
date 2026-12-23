@@ -160,7 +160,7 @@ export function RoomCapabilities(
 		: linkBearer == null
 		? "none"
 		: "held";
-	const notShown = <p className="hint">{linksNotShownHere}</p>;
+	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
 
 	return (
 		<div className="group" role="group" aria-label={roomCapabilitiesTitle}>

@@ -108,14 +108,14 @@ export function OperatorRoomLinksCard(
 								? (
 									<>
 										<CopyField text={part.link} label={part.copy} />
-										<p className="hint">{part.held}</p>
+										<p className="hint guidance">{part.held}</p>
 										<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
 										{acts.confirm(key, part.effect, part.revoke, part.drop, title)}
 									</>
 								)
 								: (
 									<>
-										<p className="hint">{part.none}</p>
+										<p className="hint guidance">{part.none}</p>
 										<div className="actions">
 											<Button
 												busy={acts.busy(key)}

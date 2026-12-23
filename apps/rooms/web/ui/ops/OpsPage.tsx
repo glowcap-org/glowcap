@@ -124,7 +124,7 @@ function GateCard({ pane, caps = pane.caps, canEdit }: {
 						</Button>
 					</div>
 				)
-				: <p className="hint">{opsNeedsAdmin}</p>}
+				: <p className="hint guidance">{opsNeedsAdmin}</p>}
 		</section>
 	);
 }
