@@ -239,24 +239,35 @@ pub fn prepareListenerBatchTarget(
 }
 
 /// Retain one owned projection on a pending answer. Every refusal consumes its
-/// owned field/tag bytes, and the bound is checked before lazy allocation.
+/// owned field/tag bytes, and the bounds are checked before lazy allocation.
+/// The name bytes charge `max_queued_call_bytes` with the queued calls: both
+/// are work a partner parks on an answer it may never resolve, and a name can
+/// be as long as a frame.
 pub fn installProjectionTarget(
     self: *Session,
     target: session.AnswerTarget,
     projection: Projection,
 ) !void {
     errdefer store.deinitProjection(self.allocator, projection);
+    const held = std.math.cast(u32, projection.heldBytes()) orelse return error.QueuedCallBytesExceeded;
+    if (held > self.limits.max_queued_call_bytes -| self.queued_call_bytes)
+        return error.QueuedCallBytesExceeded;
     var payload = try store.preparePendingPayloadTarget(self, target);
     errdefer payload.abandon(self);
     if (payload.payload.projections.items.len >= self.limits.max_listeners_per_target)
         return error.ProjectionCapExceeded;
     try payload.payload.projections.append(self.allocator, projection);
+    self.queued_call_bytes += held;
     payload.commit();
 }
 
 /// Transfer projections already accepted for one exact answer incarnation,
 /// including an incarnation whose public wire name has since been released.
+/// Their charges leave with them: one that anchors on another pending answer
+/// is charged again there.
 pub fn takePayloadProjections(self: *Session, payload: *session.AnswerPayload) ![]Projection {
     if (payload.projections.items.len == 0) return &.{};
-    return payload.projections.toOwnedSlice(self.allocator);
+    const taken = try payload.projections.toOwnedSlice(self.allocator);
+    for (taken) |projection| self.queued_call_bytes -= @intCast(projection.heldBytes());
+    return taken;
 }

@@ -204,9 +204,10 @@ pub const Session = struct {
     /// accounting ends when a settlement moves here. Answer GC, local-promise
     /// retirement, and teardown release the exact charge.
     retained_sent_answer_bytes: usize = 0,
-    /// Owned bytes in pipelined calls queued against pending inbound answers,
-    /// bounded by `limits.max_queued_call_bytes`. A drain or a payload release
-    /// returns each call's exact charge. `u32` like its limit.
+    /// Owned bytes in pipelined calls queued against pending inbound answers
+    /// and in the names of projections waiting on them, bounded by
+    /// `limits.max_queued_call_bytes`. A drain or a payload release returns
+    /// each exact charge. `u32` like its limit.
     queued_call_bytes: u32 = 0,
     import_release_outbox: ?*@import("import_release_outbox.zig").Outbox = null,
     /// Promises the partner relayed under the next profile (ADR-0039), keyed
