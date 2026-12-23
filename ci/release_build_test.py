@@ -200,7 +200,7 @@ class ReleaseBuild(unittest.TestCase):
                 RELEASE["release"],
                 "Require the archives every host reported",
                 "python3 ci/release_build.py stored-hosts artifacts",
-                {"path": "artifacts"},
+                {"pattern": "archives-*", "path": "artifacts"},
             ),
         }
         # Every job that downloads an artifact of the run is held here, so a new reader cannot skip the check.
@@ -213,6 +213,11 @@ class ReleaseBuild(unittest.TestCase):
             and found.get("name") != "Restore this run's prepared release"
         }
         self.assertEqual(downloading, {*checks, "image-sbom"})
+        # An artifact's name becomes a directory under the download path, so no step takes the whole run.
+        for job in {**RELEASE, **HOST}.values():
+            for found in job.get("steps", ()):
+                if found.get("uses", "").startswith("actions/download-artifact@"):
+                    self.assertTrue({"name", "pattern", "artifact-ids"} & set(found["with"]), found)
         for name, (job, label, command, download) in checks.items():
             with self.subTest(job=name):
                 labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in job["steps"]]

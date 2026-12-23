@@ -329,7 +329,7 @@ finished the same way, or by dispatching the publish workflow again at the
 tag, because every registry step skips a version its registry already holds:
 
 ```sh
-gh workflow run publish.yml --ref v0.1.1 -f tag=v0.1.1
+gh workflow run publish.yml --ref v0.1.1
 ```
 
 The Racket catalog has one entry across releases. The publisher serializes
