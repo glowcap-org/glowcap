@@ -385,7 +385,7 @@ export class Session {
 		const ref = await fetchLike(
 			this.#state,
 			swiss,
-			name,
+			"fetch",
 			hostS.glowcap_host_session_fetch,
 			true,
 		);
@@ -409,7 +409,7 @@ export class Session {
 		return await fetchLike(
 			this.#state,
 			encodeWireText(sturdyref),
-			sturdyref,
+			"enliven",
 			hostS.glowcap_host_session_enliven,
 			true,
 		);

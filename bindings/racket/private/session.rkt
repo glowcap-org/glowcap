@@ -400,7 +400,7 @@
   (guard-open 'session-fetch c)
   (drain-gc! c) ; flush any imports reclaimed since the last session op
   (define nb (string->bytes/utf-8 name))
-  (blocking-fetch c 'session-fetch "fetch" name
+  (blocking-fetch c 'session-fetch "fetch"
                   (lambda ()
                     (glowcap_host_session_fetch (session-ptr c) (pin-immobile nb)
                                                 (bytes-length nb)))
@@ -418,7 +418,7 @@
 (define (session-enliven c sturdyref)
   (guard-open 'session-enliven c)
   (define sturdyref-bytes (string->bytes/utf-8 sturdyref))
-  (blocking-fetch c 'session-enliven "enliven" sturdyref
+  (blocking-fetch c 'session-enliven "enliven"
                   (lambda ()
                     (glowcap_host_session_enliven (session-ptr c) (pin-immobile sturdyref-bytes)
                                                (bytes-length sturdyref-bytes)))
@@ -527,7 +527,7 @@
         (check/host rc)
         (when connector (host-register-connector! m connector))
         (adopt-minted-vow! m #f id #f #f))))
-  (await-host-capability m v 'host-enliven (format "enliven ~s" sturdyref)))
+  (await-host-capability m v 'host-enliven "enliven"))
 
 ;; Fetch a named publication at a typed locator. The Host's configured profile
 ;; owns version, codec, route admission, and physical dial selection.
@@ -549,7 +549,7 @@
            (check/host rc)
            (when connector (host-register-connector! m connector))
            (adopt-minted-vow! m #f id #f #f))))))
-  (await-host-capability m v 'host-fetch-at (format "publication ~s" name)))
+  (await-host-capability m v 'host-fetch-at "fetch"))
 
 ;; ── Off-turn settlement: the resolver pair ────────────────────────────────────
 ;; A behavior atomically defers with `host-defer-turn`, parks the resolver for

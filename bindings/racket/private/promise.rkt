@@ -326,7 +326,9 @@
 ;; drops, and the pump drains its SETTLE/FAIL completion off the action queue.
 ;; Classify: only a live Host reference fulfills; a partner break raises
 ;; typed ERR-BROKEN; the disconnect's own break raises typed ERR-CLOSED.
-(define (blocking-fetch c who what label mint! #:track-gc? [track-gc? #f])
+;; `subject` names the operation alone. The name or sturdyref it asked for holds
+;; a swissnum, which is the authority itself and stays out of error text.
+(define (blocking-fetch c who subject mint! #:track-gc? [track-gc? #f])
   (define m (session-host c))
   (define v
     (call-with-host m
@@ -336,7 +338,6 @@
           (check/host rc)
           (adopt-minted-vow!
            m c id (and track-gc? (session-gc-enabled? c)) #f)))))
-  (define subject (format "~a \"~a\"" what label))
   (dynamic-wind void
                 (lambda () (wait-for-vow c v who subject))
                 (lambda () (release-vow! v)))

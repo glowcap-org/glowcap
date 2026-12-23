@@ -57,6 +57,7 @@
 pub mod loam;
 
 mod abi_constants;
+mod redact;
 // The build script's checkout rule, compiled here for its tests.
 #[cfg(test)]
 #[path = "../checkout.rs"]

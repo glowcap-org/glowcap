@@ -239,8 +239,13 @@ export class Listener {
 	readonly serviceId: string;
 	/** The key that restores this exact service, or empty when the service was
 	 * restored rather than minted. Store these bytes and pass them back as
-	 * `NetlayerOptions.serviceKey` for an address that survives a restart. */
-	readonly serviceKey: Uint8Array;
+	 * `NetlayerOptions.serviceKey` for an address that survives a restart.
+	 * The key is an accessor over a private field, so inspecting or logging
+	 * the listener does not print it. */
+	get serviceKey(): Uint8Array {
+		return this.#serviceKey.slice();
+	}
+	readonly #serviceKey: Uint8Array;
 
 	constructor(
 		raw: Ptr,
@@ -250,7 +255,7 @@ export class Listener {
 	) {
 		this.#parent = parent;
 		this.serviceId = serviceId;
-		this.serviceKey = serviceKey;
+		this.#serviceKey = serviceKey;
 		this.#ffi = new FfiHandle(
 			"onion listener",
 			raw,

@@ -66,11 +66,12 @@ _NETLAYER_CONSTRUCTION = object()
 @dataclass(frozen=True)
 class IceServer:
     """One STUN or TURN server. ``username`` and ``credential`` are empty for
-    plain STUN and set together for credentialed TURN."""
+    plain STUN and set together for credentialed TURN. ``repr`` leaves the
+    credential out."""
 
     urls: tuple[str, ...]
     username: str = ""
-    credential: str = ""
+    credential: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -460,9 +461,9 @@ class ListenOptions:
     """Where a listener's Host identity comes from. With neither field the Host
     is new. ``seed`` is a 32-byte Ed25519 secret that restores a Host's key.
     ``host`` shares an existing Host, so its sessions and publications stay.
-    Pass at most one."""
+    Pass at most one. ``repr`` leaves the seed out."""
 
-    seed: bytes | None = None
+    seed: bytes | None = field(default=None, repr=False)
     host: Host | None = None
 
 

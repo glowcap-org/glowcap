@@ -192,6 +192,8 @@ def main() -> int:
     )
     formatted_sturdyref = format_sturdyref(tcp.locator("127.0.0.1", 9045), b"durable:0123456789abcdef", "next")
     assert parse_sturdyref(formatted_sturdyref, "next").swissnum == b"durable:0123456789abcdef"
+    printed_sturdyref = repr(parse_sturdyref(formatted_sturdyref, "next"))
+    assert "9045" in printed_sturdyref and "durable" not in printed_sturdyref, printed_sturdyref
 
     try:
         Ref(1)

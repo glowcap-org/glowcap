@@ -26,8 +26,13 @@
 ;; signed 64-bit integers; `hint-wire-form` is 'map or 'boolean-false.
 (struct locator (transport designator hints hint-wire-form) #:transparent)
 
-;; A peer locator paired with its opaque authority-bearing swissnum.
-(struct sturdyref (locator swissnum) #:transparent)
+;; A peer locator paired with its opaque authority-bearing swissnum. It prints
+;; without the swissnum, because whoever reads a log that holds it can use the
+;; capability.
+(struct sturdyref (locator swissnum) #:transparent
+  #:property prop:custom-write
+  (lambda (ref port mode)
+    (fprintf port "#<sturdyref ~s swissnum=<redacted>>" (sturdyref-locator ref))))
 
 ;; Read a borrowed (pointer, length) view an accessor filled into a Racket string.
 (define (locator-field accessor loc)

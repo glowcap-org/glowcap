@@ -51,7 +51,7 @@
       (case case-name
         [(rejected)
          (expect (with-handlers ([exn:fail:glowcap? (lambda (e) (= ERR-UNSUPPORTED-VALUE (exn:fail:glowcap-code e)))])
-                   (blocking-fetch session 'session-fetch "fetch" "compound"
+                   (blocking-fetch session 'session-fetch "fetch"
                                    (lambda ()
                                      (glowcap_host_session_send (session-ptr session) (ref->c echo)
                                                                 (pin-immobile #"compound") 8 #f 0))
