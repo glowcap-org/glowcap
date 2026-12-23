@@ -170,14 +170,23 @@ Deno.test("a command refused at once says so where it was typed", async () => {
 	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
 });
 
-for (const meanwhile of ["waited", "typed", "began a form", "went elsewhere"] as const) {
+for (const meanwhile of ["waited", "typed", "began a form", "sent another"] as const) {
 	Deno.test(`/join waiting behind a send, for a reader who ${meanwhile}`, async () => {
 		using f = twoRooms();
 		const { projection, unsavedForms } = f.page;
-		f.session.current!.intent.conversations.push(heldRoom({ id: "garden", name: "garden", access: "held" }));
+		f.session.current!.intent.conversations.push(
+			heldRoom({ id: "garden", name: "garden", access: "held" }),
+			heldRoom({ id: "orchard", name: "orchard", access: "held" }),
+		);
 		const moved: string[] = [];
 		Object.assign(f.session, {
-			navigation: { selectAfterCommit: (id: string) => Promise.resolve(void moved.push(id)) },
+			navigation: {
+				selectAfterCommit: (id: string) => {
+					moved.push(id);
+					store.switchTo(projection, f.elsewhere.key);
+					return Promise.resolve();
+				},
+			},
 		});
 		const openings = new ManagedOpenings(f.session);
 		openings.keepsPage = () => keepsTyped(f.page);
@@ -199,13 +208,19 @@ for (const meanwhile of ["waited", "typed", "began a form", "went elsewhere"] as
 				keepsPage,
 			)
 		);
+		if (meanwhile === "sent another") {
+			f.submit("/join garden");
+			f.submit("/join orchard");
+			await settled();
+			await tick();
+			return assertEquals(moved, ["garden", "orchard"]);
+		}
 		f.submit("a slow line");
 		await tick();
 		f.submit("/join garden");
 		await tick();
 		if (meanwhile === "typed") f.actions.setDraft("half a mess");
 		if (meanwhile === "began a form") unsavedForms.mark(Symbol("away"), true, null, true);
-		if (meanwhile === "went elsewhere") store.switchTo(projection, f.elsewhere.key);
 		f.completion.resolve();
 		await settled();
 		await tick();

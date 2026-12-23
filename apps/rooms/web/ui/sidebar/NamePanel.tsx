@@ -6,7 +6,7 @@
 // it lives here rather than inside either list.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useDismissOnClickOutside } from "../hooks.ts";
+import { useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
 import { MenuLayer, useMenu } from "../Menu.tsx";
 import { tooLong } from "../text.ts";
 import { identifierField } from "../field.ts";
@@ -192,6 +192,8 @@ export function NamePanel(
 	};
 	const showing = open && canAdd;
 	const leavePage = useLeavePage();
+	const reading = useRoomsState((state) => state.activeKey);
+	const linked = useRef(false);
 	// Linked, the join card answers for the text the two share.
 	useUnsavedForm(showing && link == null && localValue !== "");
 	// The panel's list of names has its own layer: it and the directory menu are
@@ -224,8 +226,8 @@ export function NamePanel(
 	// find rows hanging under a line nobody had pressed; the draft would come
 	// back naming something the reader meant a while ago. Both are kept here,
 	// on the panel closing, rather than in the verb that closes it,
-	// because the panel is also put away by a conversation opening and that
-	// path calls no verb of this component's. Only the unlinked draft is this
+	// because the panel is also put away by the rail closing and that path
+	// calls no verb of this component's. Only the unlinked draft is this
 	// panel's to forget: linked, the value belongs to the other form, which is
 	// still showing it.
 	useEffect(() => {
@@ -248,6 +250,19 @@ export function NamePanel(
 		// closing the panel is being asked to do here.
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the open/close edge, reads the rest as it stands
 	}, [showing]);
+
+	// Landing in a conversation puts the panel away, unless it holds a name the
+	// reader is part way through. A name the join card shared has been answered
+	// by then. Coming back the other way leaves the panel standing, because the
+	// thing that brought the join card up is usually this panel's own
+	// destination line.
+	useEffect(() => {
+		if (showing && reading !== null && (localValue === "" || linked.current)) onOpen(false);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs as the conversation changes, reads the rest as it stands
+	}, [reading]);
+	useEffect(() => {
+		linked.current = link != null;
+	});
 
 	// The other form counts as inside, so a press over there leaves this panel
 	// standing; see `link` above.

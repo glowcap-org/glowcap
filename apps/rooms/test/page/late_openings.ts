@@ -42,6 +42,27 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 		await tab.press("#newRoomInput", "Enter");
 	};
 	const server = await roomServer(web);
+	// A name half typed in the sidebar is about no conversation, so it stays
+	// over a room that opens late and over Back.
+	const halfTyped = async (when: string) => {
+		await tab.waitForTimeout(300);
+		if (await tab.inputValue("#newRoomInput") !== "half typed") fail(`${when} dropped a half-typed room name`);
+	};
+	Deno.kill(server, "SIGSTOP");
+	try {
+		await name("behind");
+		await tab.click("#newRoomBtn");
+		await tab.fill("#newRoomInput", "half typed");
+	} finally {
+		Deno.kill(server, "SIGCONT");
+	}
+	await inRoom("behind");
+	await halfTyped("a room that opened late");
+	await tab.evaluate(() => history.back());
+	await inRoom("departures");
+	await halfTyped("Back");
+	await tab.press("#newRoomInput", "Escape");
+
 	Deno.kill(server, "SIGSTOP");
 	try {
 		await name("slow");

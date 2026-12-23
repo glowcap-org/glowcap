@@ -137,7 +137,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const cleared = plan?.kind === "command" || plan?.kind === "send"
 			? clearSubmission(row, thread, draft, plan)
 			: undefined;
-		const keepsPage = sinceSubmitted();
+		const keepsPage = session.openings.keepsPage();
 		store.setSendWaiting(projection, key, true);
 		const runQueued = () => {
 			if (putAway.has(draft)) return;
@@ -156,13 +156,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const task = previous.task.then(runQueued, runQueued);
 		previous.queued = { draft, task };
 		return task;
-	}
-	/** Asked as a command leaves the composer: whether, by the time it opens a
-	 * conversation, the reader has typed on the page or gone elsewhere. */
-	function sinceSubmitted(): () => boolean {
-		const { activeKey } = projection.get();
-		const typed = session.openings.keepsPage();
-		return () => projection.get().activeKey !== activeKey || typed();
 	}
 	function clearSubmission(
 		row: Conv,
@@ -233,7 +226,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if ((plan?.kind === "command" || plan?.kind === "send") && !retained.has(draft)) {
 			cleared ??= clearSubmission(row, thread, draft, plan);
 		}
-		if (plan?.kind === "command") keepsPage ??= sinceSubmitted();
+		if (plan?.kind === "command") keepsPage ??= session.openings.keepsPage();
 		// A line with nothing to upload first ends this member's typing where
 		// it arrives, so the conversation's typing waits for it from here. A
 		// line that waits on its files, and one still queued behind another

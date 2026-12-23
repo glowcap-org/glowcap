@@ -69,7 +69,7 @@ export function managedCommandPowers(
 	openDm: (peer: string, directory: DirId, keepsPage?: () => boolean) => Promise<string>,
 	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 	/** Whether the page stays where it is once a conversation this opens is
-	 * ready, because the reader typed or went elsewhere since submitting it. */
+	 * ready, because the reader has typed on it since submitting the command. */
 	keepsPage?: () => boolean,
 ): CommandPowers {
 	const projection = page.projection;

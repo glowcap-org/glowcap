@@ -23,7 +23,7 @@ import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLeavePage, usePageHolds } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
@@ -245,14 +245,6 @@ function SidebarPane(
 	useLayoutEffect(() => {
 		if (!railShown && open !== null) setOpen(null);
 	}, [open, railShown]);
-	// Landing in a conversation puts an open panel away: what was typed into it
-	// was aimed somewhere else. Coming back the other way leaves it standing,
-	// because the thing that brought the join card up is usually this panel's
-	// own destination line, and taking the field away at the moment it gains
-	// its other half is the opposite of what that press meant.
-	useEffect(() => {
-		if (activeKey !== null) setOpen(null);
-	}, [activeKey]);
 
 	// What the room field can finish. Rooms come from the directory the field is
 	// aimed at, since that is where the room will land and a name advertised
