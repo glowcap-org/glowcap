@@ -6,7 +6,7 @@
 // it lives here rather than inside either list.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useDismissOnClickOutside } from "../hooks.ts";
+import { useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
 import { MenuLayer, useMenu } from "../Menu.tsx";
 import { tooLong } from "../text.ts";
 import { identifierField } from "../field.ts";
@@ -20,7 +20,7 @@ import { JoinPrefix } from "../cards/JoinField.tsx";
 import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
 import { joinAccessLabel, roomAccessFixedLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useLeavePage, useUnsavedForm } from "../commitment.tsx";
 
 /** One "+" and the field under it, wherever it is being held.
  *
@@ -53,6 +53,9 @@ export interface AddField {
 	 * a refused name stays in the field with its reason above it. */
 	refusal?: (value: string, preset: RoomPreset) => string | null;
 	onSubmit: (value: string, preset: RoomPreset) => void;
+	/** Whether this names what the page already shows, so opening it moves
+	 * nothing and nothing is asked first. */
+	shown?: (value: string, preset: RoomPreset) => boolean;
 	/** Present while this field is another form's remote control: the value and
 	 * lock live there, typing here writes there, and Enter submits that form
 	 * instead of `onSubmit`. Closing the panel then keeps what was typed,
@@ -161,6 +164,7 @@ export function NamePanel(
 		offers,
 		sigil,
 		where,
+		shown,
 	}: AddField,
 ) {
 	const field = useRef<HTMLInputElement>(null);
@@ -187,6 +191,9 @@ export function NamePanel(
 		(link?.onRoomPreset ?? setLocalRoomPreset)(next);
 	};
 	const showing = open && canAdd;
+	const leavePage = useLeavePage();
+	const reading = useRoomsState((state) => state.activeKey);
+	const linked = useRef(false);
 	// Linked, the join card answers for the text the two share.
 	useUnsavedForm(showing && link == null && localValue !== "");
 	// The panel's list of names has its own layer: it and the directory menu are
@@ -219,8 +226,8 @@ export function NamePanel(
 	// find rows hanging under a line nobody had pressed; the draft would come
 	// back naming something the reader meant a while ago. Both are kept here,
 	// on the panel closing, rather than in the verb that closes it,
-	// because the panel is also put away by a conversation opening and that
-	// path calls no verb of this component's. Only the unlinked draft is this
+	// because the panel is also put away by the rail closing and that path
+	// calls no verb of this component's. Only the unlinked draft is this
 	// panel's to forget: linked, the value belongs to the other form, which is
 	// still showing it.
 	useEffect(() => {
@@ -244,6 +251,19 @@ export function NamePanel(
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the open/close edge, reads the rest as it stands
 	}, [showing]);
 
+	// Landing in a conversation puts the panel away, unless it holds a name the
+	// reader is part way through. A name the join card shared has been answered
+	// by then. Coming back the other way leaves the panel standing, because the
+	// thing that brought the join card up is usually this panel's own
+	// destination line.
+	useEffect(() => {
+		if (showing && reading !== null && (localValue === "" || linked.current)) onOpen(false);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs as the conversation changes, reads the rest as it stands
+	}, [reading]);
+	useEffect(() => {
+		linked.current = link != null;
+	});
+
 	// The other form counts as inside, so a press over there leaves this panel
 	// standing; see `link` above.
 	// This panel's own menu counts as inside it. It is drawn at the end of the
@@ -251,7 +271,8 @@ export function NamePanel(
 	// it, which takes it off the path a press travels; it names this panel, and
 	// this panel names it back.
 	const mine = `#${id}, ${control}, [data-menu-in="${id}"]`;
-	const region = link == null ? mine : `${mine}, ${link.form}`;
+	// The question a submit may put is about this name too, and staying keeps it.
+	const region = [mine, link?.form ?? "dialog"].join();
 	useDismissOnClickOutside(showing, region, () => onOpen(false));
 
 	// Closing takes the field out of the tab order, so focus goes back to the
@@ -345,7 +366,10 @@ export function NamePanel(
 					// name. A press outside closes the panel on its own.
 					const to = e.relatedTarget;
 					if (!(to instanceof Node) || panel.current?.contains(to) === true) return;
-					if (to instanceof Element && to.matches(control)) return;
+					if (to instanceof Element && (to.matches(control) || to.closest("dialog") !== null)) return;
+					// Closing under a press moves the row it is on before it lands. The
+					// press closes the panel itself once it has.
+					if (to instanceof Element && to.matches(":active")) return;
 					onOpen(false);
 				}}
 				onKeyDown={(e) => {
@@ -386,8 +410,15 @@ export function NamePanel(
 						setRefused(why);
 						return;
 					}
-					close();
-					onSubmit(named, roomPreset);
+					const field = e.currentTarget;
+					const submit = () => {
+						// The page may have waited for a save, and the name changed since.
+						if (field.value !== named) return;
+						close();
+						onSubmit(named, roomPreset);
+					};
+					if (shown?.(named, roomPreset) === true) submit();
+					else leavePage(submit);
 				}}
 			/>
 			{

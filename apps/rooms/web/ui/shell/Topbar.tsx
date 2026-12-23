@@ -8,6 +8,7 @@
 // them rewriting a label another left describing a wait that was over.
 
 import { memo, useLayoutEffect, useRef } from "react";
+import { GoesWithPage } from "../commitment.tsx";
 import { RollingCount } from "../RollingCount.tsx";
 import { still, TRAVEL } from "../motion.ts";
 import {
@@ -294,20 +295,23 @@ function TopbarPane(
 			    controls already. The other two levels are reachable there, from the
 			    foot of the rail and from a directory's card. */
 			}
-			{isRoom && conv !== null && !mobile && (
-				<StandingMenu
-					// Each room's own, so a refusal or a reason typed for one is
-					// never said for the next.
-					key={conv.key}
-					id="roomStanding"
-					own={conv.type === "room" ? conv.standing : null}
-					effective={standing}
-					follows={follows}
-					about={roomCalled(conv.id, conv.held)}
-					onSay={(said) => session.setRoomStanding(conv.key, said)}
-					pending={conv.type === "room" && conv.standingPending}
-					disabled={!canInteract}
-				/>
+			{isRoom && conv !== null && (
+				<GoesWithPage value>
+					<StandingMenu
+						// Each room's own, so a refusal or a reason typed for one is
+						// never said for the next.
+						key={conv.key}
+						id="roomStanding"
+						own={conv.type === "room" ? conv.standing : null}
+						effective={standing}
+						follows={follows}
+						about={roomCalled(conv.id, conv.held)}
+						onSay={(said) => session.setRoomStanding(conv.key, said)}
+						pending={conv.type === "room" && conv.standingPending}
+						disabled={!canInteract}
+						undrawn={mobile}
+					/>
+				</GoesWithPage>
 			)}
 			{
 				/* Wherever the member column stands, this shows and hides it. Before

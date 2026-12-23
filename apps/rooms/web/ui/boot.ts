@@ -144,13 +144,16 @@ export function standAtFrontOfPrivilegedAddress(): void {
 }
 
 /** A session that is over must not reopen on a room or `/ops`. Search and hash
- * still preserve this tab's page configuration. */
+ * still preserve this tab's page configuration. The entry keeps its place in the
+ * tab's history, which Back counts from, and nothing else, so the page reads this
+ * front as one it started on, not one a reader chose. */
 function standAtFront(): void {
 	if (typeof location === "undefined" || typeof history === "undefined") return;
 	const url = new URL(location.href);
 	if (pagePath(url.pathname) === "/") return;
 	url.pathname = pageBase().pathname;
-	history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+	const place: unknown = history.state?.idx;
+	history.replaceState(place == null ? null : { idx: place }, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 /** Unload a page that is already covered. `toFront` drops the last place so the

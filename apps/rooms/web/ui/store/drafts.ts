@@ -117,6 +117,20 @@ export function holdsWork(draft: Draft): boolean {
 		(aside != null && holdsWork(aside));
 }
 
+/** Asked now, and answered whenever it is called: whether the reader has
+ * since written to the conversation then on screen. */
+export function writtenSince(projection: PageProjection): () => boolean {
+	const { drafts } = projection.get();
+	return () => {
+		const { activeKey, drafts: now } = projection.get();
+		return activeKey !== null &&
+			[...now].some(([key, draft]) =>
+				draftConv(key) === activeKey && draft.text.trim() !== "" && !untouched.has(draft) &&
+				draft.text !== (drafts.get(key)?.text ?? "")
+			);
+	};
+}
+
 /** Say whether a gesture sent from the composer at `key` waits behind another.
  * It has left the composer, and no session holds it yet. */
 export function setSendWaiting(projection: PageProjection, key: string, waiting: boolean): void {

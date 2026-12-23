@@ -303,11 +303,15 @@ export function useModalDialog(
 			const deferred = candidates.find((place) =>
 				place?.isConnected && !place.matches(":disabled") && place.closest("dialog:not([open])") != null
 			);
-			const target = current ?? deferred ?? (toggle != null && available(toggle) ? toggle : fallback);
+			// A card that closed under this layer in the same step could not give
+			// focus back while this one was up. Its opener outlives this one's.
+			const waiting = coordinator.deferredFocus.current;
+			const owed = waiting != null && available(waiting) ? waiting : null;
+			const target = current ?? owed ?? deferred ?? (toggle != null && available(toggle) ? toggle : fallback);
 			if (target == null) return;
 			if (target === fallback && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();
-			if (document.activeElement !== target) coordinator.deferredFocus.current = target;
+			coordinator.deferredFocus.current = document.activeElement === target ? null : target;
 		};
 		if (retain) {
 			layer.inert = true;

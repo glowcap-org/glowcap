@@ -258,7 +258,17 @@ try {
 		return turning;
 	});
 	if (ring !== true) fail(`a busy invitation row draws no progress ring: ${JSON.stringify(ring)}`);
+	// Taking it opens the room, so it asks over a reason typed for this one.
+	await bo.click("#roomStanding");
+	await bo.fill(".standing-why input", "back at noon");
+	await bo.keyboard.press("Escape");
 	await bo.click(".inviterow .room-open");
+	await bo.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("taking up an invitation dropped an away reason unasked"));
+	await bo.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await bo.locator(".inviterow").count() !== 1) fail("staying took the invitation up all the same");
+	await bo.click(".inviterow .room-open");
+	await bo.click("#settingsUnsavedDiscard");
 	await bo.waitForFunction(
 		() => document.querySelector("#roomList li.held.here") !== null,
 		undefined,

@@ -5,7 +5,7 @@
 // reload lands where it says, and the browser's back and forward walk the
 // same history every other site's do. Two one-way flows keep that from
 // becoming two authorities: a route element translates the address into the
-// store's own idempotent intents (`showRoom`, `showDirectory`, `startDm`,
+// store's own idempotent intents (`showRoom`, `selectDirectory`, `startDm`,
 // `store.showConv`. Each already "show it, getting there if needed"), and one
 // store subscription writes the active conversation back onto the address when
 // they disagree.
@@ -39,10 +39,11 @@
 import { invariant } from "../../lib/invariant.ts";
 import { errorMessage } from "../../lib/error_message.ts";
 import * as store from "./store.ts";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
 import { App } from "./shell/App.tsx";
 import { OpsRoute } from "./ops/OpsRoute.tsx";
+import { useCommitments } from "./commitment.tsx";
 import { coveringReload, handOffNow, reloadNow } from "./boot.ts";
 import { installRouting } from "./routing_api.ts";
 import { Button } from "./Button.tsx";
@@ -50,6 +51,7 @@ import { Said } from "./Said.tsx";
 import * as net from "./page_navigation.ts";
 import { useRoomsSession } from "./controller/session.ts";
 import { implied, named } from "./intent.ts";
+import { holdHistory } from "./history_hold.ts";
 import { useRoomsState } from "./hooks.ts";
 import type { DmConv } from "./conversation.ts";
 import {
@@ -64,7 +66,8 @@ import {
 	withPageSearch,
 } from "./route_address.ts";
 import type { RoomsPageContext } from "./page.ts";
-import { routerBasename } from "./page_base.ts";
+import { pagePath, routerBasename } from "./page_base.ts";
+import { onOperations } from "./ops/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../lib/text/page.ts";
 import { sameName } from "../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../lib/text/session.ts";
@@ -77,6 +80,13 @@ let stopAddressMirror: (() => void) | null = null;
 function routing(): RoomsPageContext {
 	invariant(routingPage != null, "rooms: routing started before the page existed");
 	return routingPage;
+}
+
+/** The address the page stands at, below its base, as every address here is
+ * written. The router keeps the browser's own path, base and all. */
+function standing(): string {
+	const { pathname, search, hash } = router.state.location;
+	return addressAt({ pathname: pagePath(pathname), search, hash });
 }
 
 /** Bind the one page this tab's address mirror and route elements act on.
@@ -96,7 +106,7 @@ function routing(): RoomsPageContext {
  * place, so a private room never keeps the address of a listed one. */
 export function bindRoomsRouting(page: RoomsPageContext): void {
 	routingPage = page;
-	installRouting({ navigateTo, addressOfActive });
+	installRouting({ navigateTo, addressOfActive, standOnActive });
 	const heldOf = (active: string | null): boolean | null => {
 		const conv = active === null ? null : page.projection.get().convs.get(active) ?? null;
 		return conv?.type === "room" ? conv.held : null;
@@ -119,10 +129,10 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 		// restoration may select or retire a conversation; neither may overwrite a
 		// deep link. Explicit room and join acts leave through the browser
 		// controller, which navigates after changing the active conversation.
-		if (router.state.location.pathname.startsWith("/ops")) return;
+		if (onOperations(router.state.location.pathname)) return;
 		const want = addressOfActive();
-		const at = router.state.location;
-		if (want === addressAt(at)) return;
+		// The front already stands for the card, whatever filled its fields.
+		if (want === standing() || (active === null && pagePath(router.state.location.pathname) === "/")) return;
 		void router.navigate(want, { replace: active === null || settled });
 	});
 }
@@ -163,9 +173,14 @@ export function addressOfActive(): string {
  * `router` is declared below and read only when this runs, which is after the
  * module has finished loading. */
 function replaceWith(path: string): void {
-	const at = router.state.location;
-	if (path === addressAt(at)) return;
+	if (path === standing()) return;
 	void router.navigate(path, { replace: true });
+}
+
+/** The page kept the conversation it shows, so an address that moved ahead to
+ * another one comes back to it. Operations keeps its own. */
+function standOnActive(): void {
+	if (!onOperations(router.state.location.pathname)) replaceWith(addressOfActive());
 }
 
 /** One dispatch per arrival at an address. A route's intent may have to wait
@@ -370,7 +385,7 @@ function DirectoryRoute() {
 		if (dirParam !== "") {
 			const known = net.directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
-				net.showDirectory(routing(), known);
+				net.selectDirectory(routing(), known);
 			} else replaceWith(joinAddress({ address: dirParam }));
 			arrival.mark();
 			return;
@@ -385,7 +400,7 @@ function DirectoryRoute() {
 			}
 			return;
 		}
-		net.showDirectory(routing(), home);
+		net.selectDirectory(routing(), home);
 		arrival.mark();
 		// As the routes above. `routed` is compared against where this already
 		// sent the reader, so depending on it would re-enter the check that
@@ -394,6 +409,9 @@ function DirectoryRoute() {
 	}, [arrival, dirParam, homeDirectory, dirs]);
 	return null;
 }
+
+/** Whether the page has moved since it loaded. */
+let moved = false;
 
 /** The front page, which a reader reaches two ways that mean opposite things.
  *
@@ -404,15 +422,21 @@ function DirectoryRoute() {
  * one it is on for every tab sharing it. So clearing on the first arrival
  * closes the conversation the page was in the middle of opening.
  *
- * `key` tells the two apart. Every navigation gets its own, and the entry a tab
- * loads with is the router's `default`. */
+ * A conversation already open when the page loads takes the entry's address, so
+ * Back returns to it. Coming back to the entry the tab loaded on is going there,
+ * and gives it a key of its own, which every front the reader went to has. A
+ * reload keeps the key, so it stays at the front. */
 function IndexRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
 		if (arrival.done) return;
 		arrival.mark();
-		if (routed.key === "default") return;
+		if (routed.key === "default") {
+			if (moved) void router.navigate(standing(), { replace: true });
+			else if (routing().projection.get().activeKey !== null) standOnActive();
+			return;
+		}
 		routing().managedSession?.openings.dismiss();
 		if (routing().projection.get().activeKey !== null) store.clearConv(routing().projection);
 	}, [arrival, routed.key]);
@@ -428,9 +452,16 @@ function ElsewhereRoute() {
 	return null;
 }
 
+/** The page's forms, once the shell stands. */
+let asks: ReturnType<typeof useCommitments> | null = null;
+
 /** The one screen, mounted once for every address. The matched child is
  * navigation logic with nothing to draw. */
 function Shell() {
+	const commitments = useCommitments();
+	useLayoutEffect(() => {
+		asks = commitments;
+	});
 	return (
 		<>
 			<App />
@@ -461,6 +492,21 @@ function RouteCrash() {
 	);
 }
 
+/** Asks before the browser's Back or Forward leaves the page over a form that
+ * goes with it. The address comes back until the reader answers, or until a
+ * save in flight lands. Every other way out is a control that asks for itself
+ * (`useLeavePage`). */
+const arrived = holdHistory({
+	holds: () => {
+		const to = addressAt({ pathname: pagePath(), search: location.search, hash: location.hash });
+		if (to === standing() || asks?.holds({ leaving: "page" }) !== true) return false;
+		// Another way of writing the address of what is open moves nothing.
+		return onOperations(router.state.location.pathname) || to !== addressOfActive();
+	},
+	ask: (step) => asks?.request(step, { leaving: "page" }),
+	recall: (step) => asks?.recall(step),
+});
+
 const router = createBrowserRouter([
 	{
 		errorElement: <RouteCrash />,
@@ -487,6 +533,14 @@ const router = createBrowserRouter([
 		],
 	},
 ], { basename: routerBasename() });
+arrived();
+let stood = router.state.location;
+router.subscribe(({ location: now }) => {
+	if (now === stood) return;
+	stood = now;
+	moved = true;
+	arrived();
+});
 
 /** Navigate imperatively from outside the tree: the peer table's verbs run
  * in module scope, where no hook is available. */

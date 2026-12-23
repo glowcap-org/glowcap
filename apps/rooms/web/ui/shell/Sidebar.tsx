@@ -18,12 +18,13 @@
 // as a third heading with nothing under it. What it never does is move a row: it
 // hides and shows, and the order underneath is the reader's.
 
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLeavePage, usePageHolds } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -66,6 +67,8 @@ import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
+import { standsIn } from "../ops/address.ts";
+import { pagePath } from "../page_base.ts";
 import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
@@ -134,6 +137,28 @@ function SidebarPane(
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
 	const projection = useRoomsProjection();
+	const leavePage = useLeavePage();
+	const pageHolds = usePageHolds();
+	const navigate = useNavigate();
+	/** Move to a conversation, asking first what the page would drop. The one
+	 * already on the page drops nothing. */
+	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
+	/** The directory of the conversation on the page. */
+	const pageDir = activeKey !== null && standsIn(activeKey, activeKey) ? convs.get(activeKey)?.dir : undefined;
+	const show = (key: string, open: () => Promise<boolean | void>) =>
+		void goTo(key, () => void browser.showActiveConversation(open()));
+	const about = (dir: DirId) => leavePage(() => browser.showDirectory(dir));
+	/** Open the join card on what was pressed. The address, not the identity: an
+	 * act's address is something to dial, and an identity is what is left after
+	 * the routing hints have been taken off it. */
+	const reach = (dir: DirId, room?: string) =>
+		leavePage(() =>
+			browser.reachFor({
+				source: "press",
+				address: named(rooms.dirAddress(dir)),
+				...(room != null && { room: named(room) }),
+			})
+		);
 	// How much of the rail this reader is looking at. It is a view and it is
 	// theirs, so it is held here rather than in the store: nothing outside the
 	// rail reads it, and no other tab is looking through this reader's eyes.
@@ -179,12 +204,15 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
-	/** Leave a conversation from its row. One holding something not sent
+	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
-		if (!leavingDrops(projection.get(), key)) return await go();
-		await browser.showActiveConversation(rooms.showConv(key));
-		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+		const drops = leavingDrops(projection.get(), key) || (standsIn(key, activeKey) && pageHolds());
+		if (!drops) return await go();
+		await goTo(key, async () => {
+			await browser.showActiveConversation(rooms.showConv(key));
+			if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+		});
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
 	const onCard = linked && !(mobile && railShown)
@@ -217,14 +245,6 @@ function SidebarPane(
 	useLayoutEffect(() => {
 		if (!railShown && open !== null) setOpen(null);
 	}, [open, railShown]);
-	// Landing in a conversation puts an open panel away: what was typed into it
-	// was aimed somewhere else. Coming back the other way leaves it standing,
-	// because the thing that brought the join card up is usually this panel's
-	// own destination line, and taking the field away at the moment it gains
-	// its other half is the opposite of what that press meant.
-	useEffect(() => {
-		if (activeKey !== null) setOpen(null);
-	}, [activeKey]);
 
 	// What the room field can finish. Rooms come from the directory the field is
 	// aimed at, since that is where the room will land and a name advertised
@@ -259,6 +279,11 @@ function SidebarPane(
 					? rooms.pickRoom(here, name)
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
 			);
+		},
+		shown: (name, preset) => {
+			const conv = activeKey === null ? undefined : convs.get(activeKey);
+			return preset === "open" && conv?.type === "room" && !conv.held && conv.dir === here && conv.id === name &&
+				standsIn(conv.key, activeKey);
 		},
 		// With the join card on screen, this field and that form name one room:
 		// one draft, one lock, and Enter submits the form itself, so the address
@@ -319,15 +344,14 @@ function SidebarPane(
 		// of a card with the caret nowhere asks them to find the field the press
 		// was about.
 		onElsewhere: linked ? undefined : (name: string) =>
-			typeAnotherAddress(() =>
-				// The address, not the identity: an act's address is something to
-				// dial, and an identity is what is left after the routing hints have
-				// been taken off it.
-				browser.reachFor({
-					source: "press",
-					room: named(name),
-					address: implied(rooms.dirAddress(here)),
-				})
+			leavePage(() =>
+				typeAnotherAddress(() =>
+					browser.reachFor({
+						source: "press",
+						room: named(name),
+						address: implied(rooms.dirAddress(here)),
+					})
+				)
 			),
 		// Stated whether or not this tab holds more than one directory. A room row
 		// stays quiet about its directory while there is only one, because there
@@ -359,7 +383,14 @@ function SidebarPane(
 						to="/"
 						aria-label={frontPage}
 						onClick={(press) => {
-							if (landsHere(press)) browser.showJoinCard();
+							if (!landsHere(press)) return;
+							press.preventDefault();
+							// The address moves first. Closing the room first would write the
+							// front over the room's own entry, and Back would skip it.
+							leavePage(() => {
+								void navigate("/", { replace: pagePath() === "/" });
+								browser.showJoinCard();
+							});
 						}}
 					>
 						<Wordmark />
@@ -411,23 +442,16 @@ function SidebarPane(
 									!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
 										false)
 								) {
-									browser.reachFor({
-										source: "press",
-										room: named(conv.id),
-										address: named(rooms.dirAddress(conv.dir)),
-									});
+									reach(conv.dir, conv.id);
 									return;
 								}
-								void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
+								show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
 							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
-							onAbout={browser.showDirectory}
-							// The address, not the identity: what a row hands over has to be
-							// dialable, and the hints are part of what makes it so.
-							onJoinOn={(dir) =>
-								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
+							onAbout={about}
+							onJoinOn={(dir) => reach(dir)}
 							onLeaveDir={(dir) =>
-								leavingDropsOn(projection.get(), dir)
+								leavingDropsOn(projection.get(), dir) || (pageDir === dir && pageHolds())
 									? browser.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>
@@ -449,10 +473,10 @@ function SidebarPane(
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
 						onSelect={(key) => {
-							void browser.showActiveConversation(rooms.showConv(key));
+							show(key, () => rooms.showConv(key));
 						}}
 						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
-						onAbout={browser.showDirectory}
+						onAbout={about}
 					/>
 				</div>
 				<Foot

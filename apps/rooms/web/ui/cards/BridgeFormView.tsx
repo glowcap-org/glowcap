@@ -122,7 +122,7 @@ export function BridgeFormView(
 			 * shown in the form's own refusal line while no act has one of its own. */
 			standingIssue?: string;
 			/** What the form is asked about by, on a card that asks before it closes
-			 * over one. Null where it may be left unasked. */
+			 * over one. Null for a form on the page itself. */
 			group?: string | null;
 			onAct: (
 				action: string,

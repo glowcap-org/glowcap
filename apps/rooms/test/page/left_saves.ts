@@ -14,6 +14,7 @@ import {
 } from "../../lib/text/controls.ts";
 import { holdingsSetChanged } from "../../lib/text/operation_answers.ts";
 import { unsavedSavingLead } from "../../lib/text/page.ts";
+import { bridgeHasNoManagerLink } from "../../lib/text/room_authority.ts";
 import { historyPeerCommit } from "../../lib/text/session_settings.ts";
 import { fail } from "../support/fail.ts";
 
@@ -69,11 +70,37 @@ const LEFT: Record<LeftSave, Left> = {
 	},
 };
 
+/** A bridged room's card links to the bridges page. Where that page is already
+ * under the card, following the link drops nothing on it. */
+async function bridgesLink(page: Page, show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>) {
+	const typed = "libera";
+	for (const over of ["/ops/irc", "/ops/operator"] as const) {
+		await show({ left: over });
+		await page.fill("#bridgedField", typed);
+		await page.locator("#left").getByRole("link", { name: bridgeHasNoManagerLink }).click();
+		const question = page.locator("#settingsUnsavedDiscard");
+		if (over === "/ops/irc") {
+			await page.locator('#left[data-closed="1"]').waitFor()
+				.catch((error) => fail(`the bridges link did not put its card away: ${error}`));
+			if (await question.count() > 0) fail("the bridges link asked about the page it stays on");
+			if (await page.inputValue("#bridgedField") !== typed) {
+				fail("the bridges link dropped a field it stays over");
+			}
+		} else {
+			await question.click().catch((error) => fail(`the bridges link left another page unasked: ${error}`));
+			await page.locator("#bridgedAt").getByText("/ops/irc").waitFor()
+				.catch((error) => fail(`the bridges link did not go there: ${error}`));
+		}
+		await show({ left: null });
+	}
+}
+
 export async function leftSaves(
 	page: Page,
 	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,
 	gone: () => Promise<void>,
 ) {
+	await bridgesLink(page, show);
 	const question = page.locator("#settingsUnsavedDiscard");
 	const texts = () => page.locator(".toast-text").allInnerTexts();
 	for (const [name, { open, field, close, said }] of Object.entries(LEFT) as [LeftSave, Left][]) {
@@ -102,11 +129,10 @@ export async function leftSaves(
 		await input.fill(typed).catch(at("takes nothing"));
 		await (name === "links" ? page.click("#opsCapabilitySetSave") : input.press("Enter"));
 		await page.click(close);
-		await page.waitForTimeout(1100);
+		await page.waitForTimeout(500);
 		if (await question.count() > 0) {
 			fail(`the ${name} form asked before its save had taken long: ${await page.locator("#left").innerText()}`);
 		}
-		await page.click(close);
 		await page.getByText(unsavedSavingLead).waitFor().catch(at("asked nothing over a long save"));
 		await question.click();
 		await form.waitFor({ state: "detached" }).catch(at("did not let go of its save"));
@@ -157,8 +183,6 @@ export async function leftSaves(
 	await page.click(open);
 	await page.fill(field, LEFT_LINK);
 	await page.press(field, "Enter");
-	await page.click(close);
-	await page.waitForTimeout(1100);
 	await page.click(close);
 	await question.click();
 	await question.waitFor({ state: "detached" });

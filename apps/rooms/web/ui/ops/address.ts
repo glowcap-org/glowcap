@@ -1,6 +1,7 @@
 // Where an address stands in the /ops namespace: not in it at all, on the
-// index, on a pane's segment, or on a page under one. `App` reads this to decide what the content cell
-// draws. The route owns what standing there does.
+// index, on a pane's segment, or on a page under one. `App` reads this to decide
+// what the content cell draws. The route owns what standing there does.
+import { pagePath } from "../page_base.ts";
 
 export function opsAddressOf(
 	pathname: string,
@@ -9,4 +10,17 @@ export function opsAddressOf(
 	if (at === null) return { on: false };
 	const word = (part: string | undefined) => part === undefined ? null : decodeURIComponent(part);
 	return { on: true, segment: word(at[1]), page: word(at[2]) };
+}
+
+/** Whether an Operations page is what is drawn, at the address bar's path or
+ * another the browser gave. It stays there while another
+ * conversation is selected behind it, so that drops none of its fields. */
+export function onOperations(pathname?: string): boolean {
+	return opsAddressOf(pagePath(pathname)).on;
+}
+
+/** Whether `key` is the conversation on the page now. Under an Operations
+ * address one can be chosen with none on the page. */
+export function standsIn(key: string, active: string | null): boolean {
+	return key === active && !onOperations();
 }

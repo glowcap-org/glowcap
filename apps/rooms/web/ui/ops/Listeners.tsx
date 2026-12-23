@@ -33,10 +33,9 @@ import { identifierField } from "../field.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
 import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useFormSave } from "../form_save.ts";
 import { Input } from "../Input.tsx";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useChangeGroup } from "../commitment.tsx";
 
 /** This page's own relay endpoint, which registers rendezvous peers at
  * `/register` beside it: the natural relay for this server to ride, so a
@@ -81,20 +80,26 @@ function Listener({ row }: { row: ListenerRow }) {
 	const [started, setStarted] = useState<Partial<Record<string, string>>>({});
 	/** The words for a refusal of the act last pressed. */
 	const refused = useRef(listenerUpRefused);
-	const flip = useAsyncAction(
-		(_signal, act: () => Promise<string>) => act(),
-		useLateRefusal((why) => refused.current(row.transport, why)),
+	const { save: flip, settling } = useFormSave(
+		(act: () => Promise<string>) => act(),
+		(why) => refused.current(row.transport, why),
 	);
 	const up = row.id !== null;
 	const idle = row.unavailable !== "" && !up;
 
-	// A knob counts while its listener is down, where its field is drawn.
-	useUnsavedForm(
-		!up && row.takes.some((knob) => {
+	useChangeGroup(null, {
+		// A knob counts while its listener is down, where its field is drawn.
+		dirty: !up && row.takes.some((knob) => {
 			const typed = fields[knob.name];
 			return typed !== undefined && typed !== (started[knob.name] ?? knobStartValue(knob.kind, knob.hint));
 		}),
-	);
+		discard: () => {
+			setFields(started);
+			setKnobRefused({});
+			flip.clear();
+		},
+		settling,
+	});
 
 	const fieldValue = ({ name, kind, hint }: ListenerRow["takes"][number]): string =>
 		fields[name] ?? knobStartValue(kind, hint);

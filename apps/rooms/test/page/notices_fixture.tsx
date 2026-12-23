@@ -37,7 +37,7 @@ import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
-import { type LeftSave, LeftSaves } from "./left_saves.tsx";
+import { type BridgedOver, type LeftSave, LeftSaves } from "./left_saves.tsx";
 import { AskedInThread, AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
@@ -75,7 +75,7 @@ interface View {
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
-	left: LeftSave | null;
+	left: LeftSave | BridgedOver | null;
 }
 
 export interface NoticesPage {

@@ -28,7 +28,13 @@ Deno.test("the last request made while a save is in flight is the one that runs"
 	const held = boundary();
 	const save = Promise.withResolvers<void>();
 	let saving: Promise<void> | null = save.promise;
-	held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
+	held.register(Symbol("form"), {
+		name: "form",
+		onPage: false,
+		dirty: () => false,
+		discard: () => {},
+		settling: () => saving,
+	});
 	const ran: string[] = [];
 	held.request(() => void ran.push("tab"));
 	held.request(() => void ran.push("close"));
@@ -44,7 +50,13 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 		const held = boundary();
 		const save = Promise.withResolvers<void>();
 		let saving: Promise<void> | null = save.promise;
-		held.register("form", Symbol("form"), { dirty: () => false, discard: () => {}, settling: () => saving });
+		held.register(Symbol("form"), {
+			name: "form",
+			onPage: false,
+			dirty: () => false,
+			discard: () => {},
+			settling: () => saving,
+		});
 		const ran: string[] = [];
 		const act = Symbol("leave");
 		held.request(() => void ran.push("tab"));
@@ -61,18 +73,17 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 	}
 });
 
-Deno.test("asked again over a long save, the reader can leave without it", async () => {
-	const { now } = performance;
-	let time = 0;
-	performance.now = () => time;
-	try {
-		for (const ending of ["left", "kept", "refused", "taken"] as const) {
+Deno.test("a long save puts the question by itself, and the reader can leave without it", async () => {
+	await Promise.all(
+		(["left", "kept", "refused", "taken"] as const).map(async (ending) => {
 			const held = boundary();
 			const save = Promise.withResolvers<boolean>();
 			const discarded = Promise.withResolvers<void>();
 			let saving: Promise<boolean> | null = save.promise;
 			let dirty = true;
-			held.register("form", Symbol("form"), {
+			held.register(Symbol("form"), {
+				name: "form",
+				onPage: false,
 				dirty: () => dirty,
 				discard: () => {
 					dirty = false;
@@ -82,11 +93,12 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			});
 			const left: string[] = [];
 			held.request(() => void left.push("first"));
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			// The wait is counted from the first request, and the last one runs.
 			held.request(() => void left.push("second"));
-			time += 5000;
-			held.request(() => void left.push("third"));
+			await new Promise((resolve) => setTimeout(resolve, 600));
 			// The question is up, so nothing takes its place.
-			held.request(() => void left.push("fourth"));
+			held.request(() => void left.push("third"));
 			const answered = ending === "left" ? held.discard() : null;
 			if (ending === "kept") held.keep();
 			saving = null;
@@ -95,17 +107,17 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			discarded.resolve();
 			await answered;
-			assertEquals(left, ending === "left" || ending === "taken" ? ["third"] : [], ending);
-		}
-	} finally {
-		performance.now = now;
-	}
+			assertEquals(left, ending === "left" || ending === "taken" ? ["second"] : [], ending);
+		}),
+	);
 });
 
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {
 	const held = boundary();
 	let saving: PromiseWithResolvers<boolean> | null = null;
-	held.register("form", Symbol("form"), {
+	held.register(Symbol("form"), {
+		name: "form",
+		onPage: false,
 		dirty: () => false,
 		discard: () => {},
 		settling: () => saving?.promise ?? null,
@@ -131,6 +143,61 @@ Deno.test("a reload the reader asks for asks about a form that is otherwise left
 	held.request(() => void ran.push("carried"), { losesOnReload, except: ["join-card"] });
 	held.request(() => void ran.push("reload"), { losesOnReload });
 	assertEquals(ran, ["close", "carried"], "the reload waits for the answer");
+});
+
+Deno.test("closing a card and moving the page each ask about the forms they drop", () => {
+	const held = boundary();
+	const typed = new Set<string>();
+	for (
+		const [form, name, onPage] of [
+			["settings", "settings", false],
+			["card", "card", true],
+			["pane", null, true],
+			["sidebar", null, false],
+		] as const
+	) {
+		held.register(Symbol(form), {
+			name,
+			onPage,
+			dirty: () => typed.has(form),
+			discard: () => void typed.delete(form),
+		});
+	}
+	const holding = (form: string) => {
+		typed.clear();
+		typed.add(form);
+		return [undefined, "page", "everything"].map((leaving) => held.holds({ leaving } as { leaving?: "page" }));
+	};
+	assertEquals(holding("settings"), [true, false, true], "Settings stays open over a move");
+	assertEquals(holding("card"), [true, true, true], "a room's card goes either way");
+	assertEquals(holding("pane"), [false, true, true], "closing Settings leaves the page under it");
+	assertEquals(holding("sidebar"), [false, false, false], "the sidebar stays through every move");
+});
+
+Deno.test("a move of the page waits for the save of a form it drops", async () => {
+	const held = boundary();
+	let typed = true;
+	let saving: PromiseWithResolvers<boolean> | null = null;
+	const selection = { leaving: "page" } as const;
+	held.register(Symbol("listener"), {
+		name: null,
+		onPage: true,
+		dirty: () => typed,
+		discard: () => void (typed = false),
+		settling: () => saving?.promise ?? null,
+	});
+	assertEquals(held.holds(selection), true, "its words would go");
+	typed = false;
+	assertEquals(held.holds(selection), false, "an untouched form holds nothing");
+	const save = saving = Promise.withResolvers<boolean>();
+	assertEquals(held.holds(selection), true, "its save is not answered");
+	const moved: string[] = [];
+	held.request(() => void moved.push("back"), selection);
+	assertEquals(moved, []);
+	saving = null;
+	save.resolve(false);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assertEquals(moved, ["back"], "the move follows the save");
 });
 
 Deno.test("a form drawn with no provider has nobody to register with", () => {
@@ -166,4 +233,52 @@ Deno.test("only an act that reloads the page turns off the browser's own questio
 		done.resolve();
 		await done.promise;
 	}
+});
+
+Deno.test("a move the page no longer has to make takes its question with it", async () => {
+	const held = boundary();
+	let saving: Promise<void> | null = null;
+	const save = Promise.withResolvers<void>();
+	held.register(Symbol("listener"), {
+		name: null,
+		onPage: true,
+		dirty: () => true,
+		discard: () => {},
+		settling: () => saving,
+	});
+	const ran: string[] = [];
+	const step = () => void ran.push("step");
+	const other = () => void ran.push("other");
+	held.request(step, { leaving: "page" });
+	held.recall(other);
+	held.request(other, { leaving: "page" });
+	await held.discard();
+	assertEquals(ran, ["step"], "another request does not take the question down, or replace it");
+	held.request(step, { leaving: "page" });
+	held.recall(step);
+	await held.discard();
+	assertEquals(ran, ["step"], "nothing is left to answer");
+	saving = save.promise;
+	held.request(step, { leaving: "page" });
+	held.recall(step);
+	saving = null;
+	save.resolve();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assertEquals(ran, ["step"], "nor to run once a save lands");
+});
+
+Deno.test("only a form of the page, started after a press, is newer than it", () => {
+	const forms = new UnsavedForms();
+	const [first, card, later] = [Symbol("first"), Symbol("card"), Symbol("later")];
+	forms.mark(first, true, "why", true);
+	const newer = forms.since();
+	forms.mark(card, true, "card");
+	assertEquals(newer(), false, "typed before the press, or on a card that stays");
+	forms.mark(later, true, null, true);
+	assertEquals([newer(), forms.since()()], [true, false]);
+	forms.mark(later, false);
+	assertEquals(newer(), false, "emptied again");
+	forms.mark(first, false);
+	forms.mark(first, true, "why", true);
+	assertEquals(newer(), true, "started over");
 });

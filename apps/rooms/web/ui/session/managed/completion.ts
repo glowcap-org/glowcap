@@ -315,7 +315,6 @@ async function completeOnce(
 				draft: "",
 			});
 			snapshot.intent.invitations = snapshot.intent.invitations.filter((row) => row.id !== invitation.id);
-			snapshot.intent.active = operation.id;
 			releases.push(invitation.authority);
 			break;
 		}

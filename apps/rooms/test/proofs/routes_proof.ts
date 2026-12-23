@@ -16,6 +16,8 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //   2. Opening a second room writes its address, and back and forward walk
 //      between the two, the view and the address together, never one
 //      without the other.
+//      Over words typed on a card of the open room, Back asks first: keeping
+//      them stays in that room, and discarding them goes.
 //   3. Following an address never rearranges the furniture. The rail is the
 //      reader's, not the link's, so navigating with it closed leaves it
 //      closed and navigating with it open leaves it open.
@@ -36,15 +38,36 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-routes`.
 
 import { type Browser, chromium, type Page } from "playwright";
+import { lateOpenings, reloadedAtFront } from "../page/late_openings.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
+import { memberProfileText } from "../../lib/text/conversation.ts";
+import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const FIRST = "arrivals";
 const SECOND = "departures";
 const PRIVATE = "backroom";
+/** The fields a move of the page drops, each with the presses that reach it. */
+const REASON = ".standing-why input";
+const DROPPED: { what: string; field: string; reach: string[]; card?: true }[] = [
+	{
+		what: "a moderator link",
+		field: "#convcardStewardTake",
+		reach: ["#roomAbout", "#convcardCapabilitiesTab"],
+		card: true,
+	},
+	{
+		what: "an archive peer",
+		field: "#convcardArchivePeer",
+		reach: ["#roomAbout", "#convcardArchiveOpen"],
+		card: true,
+	},
+	{ what: "an away reason on the card", field: REASON, reach: ["#roomAbout", "#convcardStanding"], card: true },
+	{ what: "an away reason in the header", field: REASON, reach: ["#roomStanding"] },
+];
 const NICK_CHOICE = "nick-choice";
 
 function watch(tab: Page, who: string): void {
@@ -159,6 +182,168 @@ try {
 	).catch(() => fail("forward did not reach the second room with the rail open"));
 	if (!await railShown(tab)) fail("following an address closed the rail the reader had open");
 
+	// ── Back asks before it drops words typed on the room's card ─────────
+	const words = "Keeps the departures board";
+	const inRoom = (room: string) =>
+		tab.waitForFunction(
+			(name) => location.pathname === `/room/${name}` && document.title.includes(`#${name}`),
+			room,
+			{ timeout: 10_000 },
+		);
+	const closeCards = async () => {
+		while (await tab.locator("dialog[open]").count() > 0) {
+			const cards = await tab.locator("dialog[open]").count();
+			await tab.keyboard.press("Escape");
+			await tab.waitForFunction((had) => document.querySelectorAll("dialog[open]").length < had, cards);
+		}
+	};
+	for (const { what, field, reach, card } of DROPPED) {
+		for (const press of reach) await tab.click(press);
+		await tab.fill(field, words);
+		await tab.evaluate(() => history.back());
+		await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+			.catch(() => fail(`back did not ask before dropping ${what}`));
+		await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+		await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
+		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${what}`);
+		// Closing the card they stand on drops them too, and keeping them turns
+		// back to their tab.
+		if (card) {
+			const other = what === DROPPED[0].what ? "#convcardAboutTab" : "#convcardCapabilitiesTab";
+			await tab.locator(other).dispatchEvent("click");
+			await tab.locator("#convcardClose").dispatchEvent("click");
+			await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+				.catch(() => fail(`closing the card did not ask before dropping ${what}`));
+			await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+			await tab.waitForSelector(field).catch(() => fail(`keeping the words did not show ${what}`));
+		}
+		await tab.evaluate(() => history.back());
+		await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
+			.catch(() => fail("a second back did not ask again"));
+		await inRoom(FIRST).catch(async () => fail(`discarding the words left the page at ${await addressOf(tab)}`));
+		await closeCards();
+		await tab.evaluate(() => history.forward());
+		await inRoom(SECOND).catch(async () => fail(`with nothing typed, forward stayed at ${await addressOf(tab)}`));
+	}
+	// Two Backs at once leave the address and the page together, whichever way
+	// they are answered. The router alone takes the second for its own undoing.
+	const steward = DROPPED[0];
+	const stands = () => tab.evaluate(() => history.state.idx as number);
+	const stood = await stands();
+	for (const answer of ["#settingsUnsavedKeep", "#settingsUnsavedDiscard"]) {
+		await closeCards();
+		for (const press of steward.reach) await tab.click(press);
+		await tab.fill(steward.field, words);
+		await tab.evaluate(() => {
+			history.back();
+			history.back();
+		});
+		await tab.click(answer);
+		if (answer === "#settingsUnsavedKeep") {
+			await tab.waitForFunction((at) => history.state.idx === at, stood)
+				.catch(async () => fail(`two quick backs left the address at ${await addressOf(tab)}`));
+			await inRoom(SECOND);
+			if (await tab.inputValue(steward.field) !== words) fail("two quick backs lost the words");
+			await tab.fill(steward.field, "");
+		}
+	}
+	await inRoom(FIRST).catch(async () => fail(`discarding after two quick backs stood at ${await addressOf(tab)}`));
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
+	// Words in a menu or a form that has closed are still there to lose.
+	await closeCards();
+	const [, archive, , header] = DROPPED;
+	await tab.click(header.reach[0]);
+	await tab.fill(REASON, words);
+	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
+	await tab.click("#settingsUnsavedKeep").catch(() => fail("a room in the sidebar dropped an away reason unasked"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await tab.inputValue(REASON) !== words) fail("keeping an away reason did not show it");
+	await inRoom(SECOND);
+	// The row of the room on the page goes nowhere, so it asks nothing.
+	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();
+	if (await tab.locator("#settingsUnsavedKeep").count() > 0) fail("the open room's own row asked");
+	// Answered, the front page link is a step of its own that Back returns over.
+	// The card it shows still holds the link that opened this tab, and the front
+	// keeps its own address over it.
+	await tab.click(".wordmark-link");
+	await tab.click("#settingsUnsavedDiscard").catch(() => fail("the front page link dropped an away reason unasked"));
+	await tab.waitForSelector("#joinForm");
+	await tab.waitForFunction(() => location.pathname === "/")
+		.catch(async () => fail(`the front page link stood at ${await addressOf(tab)}`));
+	await tab.evaluate(() => history.back());
+	await inRoom(SECOND).catch(async () => fail(`Back from the front page stood at ${await addressOf(tab)}`));
+	// With nothing typed it is the same step.
+	await tab.click(".wordmark-link");
+	await reloadedAtFront(tab, SECOND);
+	await tab.evaluate(() => history.back());
+	await inRoom(SECOND).catch(async () => fail(`Back over an unasked front page stood at ${await addressOf(tab)}`));
+	await tab.click(header.reach[0]);
+	await tab.fill(REASON, words);
+	await tab.keyboard.press("Escape");
+	await tab.click(header.reach[0]);
+	if (await tab.inputValue(REASON) !== words) fail("closing the menu lost the away reason");
+	await tab.fill(REASON, "");
+	await tab.keyboard.press("Escape");
+	for (const press of archive.reach) await tab.click(press);
+	await tab.fill(archive.field, words);
+	await tab.keyboard.press("Escape");
+	await tab.locator(archive.field).waitFor({ state: "detached" });
+	await tab.click("#convcardClose");
+	await tab.click("#settingsUnsavedKeep").catch(() => fail("a card dropped an archive peer whose form had closed"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await tab.inputValue(archive.field) !== words) fail("keeping an archive peer did not show it");
+	await tab.keyboard.press("Escape");
+	await tab.click("#convcardClose");
+	await tab.click("#settingsUnsavedDiscard");
+	await tab.waitForFunction((opener) => document.activeElement?.matches(opener), archive.reach[0])
+		.catch(() => fail("discarding with the card did not return focus to what opened it"));
+	for (const press of archive.reach) await tab.click(press);
+	await tab.fill(archive.field, words);
+	await tab.keyboard.press("Escape");
+	await tab.locator(archive.field).waitFor({ state: "detached" });
+	await tab.evaluate(() => history.back());
+	await tab.click("#settingsUnsavedDiscard").catch(() => fail("back dropped an archive peer whose form had closed"));
+	await inRoom(FIRST);
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
+	// A member's card stays open over the move with its words, so nothing asks.
+	const introduction = tab.locator("#roomProfileAbout");
+	await tab.locator("#members button", { hasText: "ada" }).first().click();
+	await tab.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+	await introduction.fill(words);
+	await tab.evaluate(() => history.back());
+	await inRoom(FIRST).catch(() => fail("back was held over an introduction it does not drop"));
+	if (await introduction.inputValue() !== words) fail("back dropped a half-written introduction");
+	await introduction.fill("");
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
+	// A directory's page is a move like any other.
+	await tab.click("#roomAbout");
+	await tab.click("#convcardAboutTab");
+	await tab.click("#convcardDir");
+	await tab.waitForFunction(() => location.pathname === "/directory");
+	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();
+	await inRoom(SECOND);
+	await tab.locator("#members button", { hasText: "ada" }).first().click();
+	await tab.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+	await introduction.fill(words);
+	await tab.evaluate(() => history.back());
+	await tab.waitForFunction(() => location.pathname === "/directory")
+		.catch(() => fail("back to a directory was held over an introduction it does not drop"));
+	if (await introduction.count() === 0 || await introduction.inputValue() !== words) {
+		fail("back to a directory dropped a half-written introduction");
+	}
+	await introduction.fill("");
+	await closeCards();
+	await tab.evaluate(() => history.forward());
+	await inRoom(SECOND);
+
+	await lateOpenings(tab, front.pid, inRoom);
+
 	// ── A private room's key is not in its address ───────────────────────
 	await tab.click("#newRoomBtn");
 	await tab.fill("#newRoomInput", PRIVATE);
@@ -181,6 +366,30 @@ try {
 		{ timeout: 15_000 },
 	).catch(async () => fail(`a private room's address is ${await addressOf(tab)}`));
 	const privateAddress = await addressOf(tab);
+	// Settings opens a saved room's controls over that room, so it asks before
+	// it leaves this one.
+	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
+	await inRoom(FIRST);
+	await tab.click(header.reach[0]);
+	await tab.fill(REASON, words);
+	await tab.keyboard.press("Escape");
+	const openPrivate = async () => {
+		await tab.locator("#holdingsPanel li", { hasText: PRIVATE })
+			.getByRole("button", { name: holdingsOpenRoomControls }).click();
+	};
+	await tab.click("#settingsBtn");
+	await tab.click("#holdingsTab");
+	await openPrivate();
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("opening a room from Settings dropped an away reason unasked"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	await inRoom(FIRST).catch(async () => fail(`staying in Settings moved the page to ${await addressOf(tab)}`));
+	await openPrivate();
+	await tab.click("#settingsUnsavedDiscard");
+	await tab.waitForFunction((name) => document.title.includes(name), PRIVATE, { timeout: 10_000 })
+		.catch(async () => fail(`discarding in Settings left "${await showing(tab)}" open`));
+	await tab.waitForSelector("#convcardClose");
+	await closeCards();
 	// Its key is the whole authority to it, so nothing resembling one may be
 	// in the address a reader could paste anywhere.
 	const key = await tab.evaluate(() => {

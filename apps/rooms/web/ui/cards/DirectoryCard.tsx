@@ -48,6 +48,8 @@ import {
 } from "../../../lib/text/conversation.ts";
 import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
+import { useCloseForm, useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { standsIn } from "../ops/address.ts";
 import { heldNickname } from "../join_nick.ts";
 
 /** Stays mounted through the close transition so the card can leave the way
@@ -141,6 +143,8 @@ function whatGoes(rooms: number, lines: number): string {
 	return directoryThisCloses(said.join(directoryAnd));
 }
 
+const STANDING_GROUP = "directory-standing";
+
 function DirectoryDialog(
 	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, canInteract, askingLeave }: {
 		open: boolean;
@@ -162,7 +166,8 @@ function DirectoryDialog(
 	// The hook owns the whole modal lifecycle (showing, Escape, the backdrop
 	// press, and where focus lands) so this component never opens a dialog by
 	// hand and never has a second way to close one.
-	useModalDialog(dialog, () => browser.aboutDirectory(null), close, open, onExited);
+	const requestClose = useCloseForm(STANDING_GROUP, () => browser.aboutDirectory(null));
+	useModalDialog(dialog, requestClose, close, open, onExited);
 	// Asked before it is done, and asked in this card rather than in one over it:
 	// a dialog on top of a dialog is a shape neither the browser nor a screen
 	// reader handles well, and the question belongs to the thing being described
@@ -178,6 +183,11 @@ function DirectoryDialog(
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
 	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
+	const commitments = useCommitments();
+	const confirmed = useConfirmedAct();
+	const onPage = useRoomsState(({ activeKey, convs }) =>
+		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
+	);
 	const leaving = useAsyncAction(
 		() => session.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),
@@ -208,7 +218,7 @@ function DirectoryDialog(
 						title={name}
 						closeId="dircardClose"
 						closeRef={close}
-						onClose={() => browser.aboutDirectory(null)}
+						onClose={requestClose}
 					/>
 
 					{
@@ -238,6 +248,7 @@ function DirectoryDialog(
 							<span>{memberStanding}</span>
 							<StandingMenu
 								id="dircardStanding"
+								card={STANDING_GROUP}
 								own={dir.standing}
 								effective={dir.standing ?? standing}
 								follows="you"
@@ -268,12 +279,20 @@ function DirectoryDialog(
 								keepId="dircardLeaveStay"
 								commitId="dircardLeave"
 								busy={leaving.busy}
+								waiting={confirmed.waiting}
 								onKeep={() => {
+									confirmed.withdraw();
 									leaving.clear();
 									setAsking(false);
 									if (askingLeave) browser.aboutDirectory(dir.id);
 								}}
-								onCommit={() => void leaving.run()}
+								onCommit={() =>
+									commitments.request(
+										() => leaving.run(),
+										onPage
+											? { act: confirmed.act, leaving: "everything" }
+											: { act: confirmed.act, only: [STANDING_GROUP] },
+									)}
 							/>
 						)
 						: (

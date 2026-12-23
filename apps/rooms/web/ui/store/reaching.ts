@@ -25,14 +25,33 @@ import type { PageProjection, State } from "./projection.ts";
  *
  * Every act supersedes the one before it, including anything the reader had
  * typed under it: reaching for a different room is a different question, and
- * an answer to the last one is not an answer to this one.
+ * an answer to the last one is not an answer to this one. A press that names
+ * only a directory asks where, so the typed room and nickname still answer.
  *
  * The application moving the reader here by itself files nothing. A directory
  * going away, or landing on the card after leaving the last room, is not
  * somebody asking for anything, so the last real act keeps standing and
  * whatever the reader had typed stays where they left it. */
 export function reach(projection: PageProjection, act: Reach): void {
-	projection.set({ reaching: { ...act, seq: projection.get().reaching.seq + 1 } });
+	const { reaching, edits } = projection.get();
+	const seq = reaching.seq + 1;
+	const next = { ...act, seq };
+	const typed = current(edits, reaching);
+	// Following the same link back asks the same question, so what was typed
+	// under it still answers. A join that worked has spent its answers.
+	const again = act.source === "link" && (typed.room || typed.address || typed.nick) &&
+		JSON.stringify(next) === JSON.stringify({ ...reaching, seq });
+	const elsewhere = act.source === "press" && act.room == null;
+	projection.set({
+		reaching: next,
+		edits: again ? { ...typed, seq } : elsewhere
+			? {
+				seq,
+				...(typed.room && { room: typed.room, roomPreset: typed.roomPreset }),
+				...(typed.nick && { nick: typed.nick }),
+			}
+			: edits,
+	});
 }
 
 /** File an act and put the card up as its answer.

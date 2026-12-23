@@ -142,7 +142,7 @@ export interface CommandPowers {
 }
 
 /** What commands typed in one conversation act with. */
-export type PowersIn = (conv: Conv) => CommandPowers;
+export type PowersIn = (conv: Conv, keepsPage?: () => boolean) => CommandPowers;
 
 /** What running a command comes to.
  *

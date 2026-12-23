@@ -65,6 +65,8 @@ export async function run(tab: Page): Promise<void> {
 	await tab.press("#convcardArchivePeer", "Tab");
 	await tab.waitForSelector("#convcardArchivePeerOffers", { state: "detached", timeout: 5_000 })
 		.catch(() => fail("the archive card's list of names stayed up after the caret left its field"));
+	// The closed form would keep the name, and leaving the room would ask about it.
+	await tab.fill("#convcardArchivePeer", "");
 	await tab.locator(".archive-history-modal").getByRole("button", { name: "Close" }).click();
 	await tab.waitForSelector(".archive-history-modal", { state: "detached", timeout: 10_000 });
 	await tab.click("#convcardClose");

@@ -14,6 +14,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { RoomConv } from "../conversation.ts";
+import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { ArchiveHolding } from "./History.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
@@ -104,6 +105,11 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 	const [opening, setOpening] = useState<string | null>(null);
 	const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
 	const openRoomControls = (room: RoomConv) => {
+		// The open room stays under its own card.
+		const stays = room.key === activeRef.current || onOperations();
+		commitments.request(() => reachRoomControls(room), stays ? {} : { leaving: "everything" });
+	};
+	const reachRoomControls = (room: RoomConv) => {
 		if (openingRef.current !== null) return;
 		openingRef.current = room.key;
 		setOpening(room.key);

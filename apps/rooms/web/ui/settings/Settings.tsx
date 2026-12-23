@@ -208,7 +208,12 @@ function SettingsDialog(
 		retain,
 	);
 
+	const requestCloseRef = useRef(() => {});
 	const dirty = dm !== savedDm;
+	const showConnection = () => {
+		setPane("connection");
+		browser.setSettingsTab("connection");
+	};
 	useChangeGroup("settings-direct-message", {
 		dirty,
 		discard: () => {
@@ -216,6 +221,7 @@ function SettingsDialog(
 			saveDm.clear();
 		},
 		settling: dmSettling,
+		onShow: pane === "connection" ? null : showConnection,
 	});
 	// A tab's panel leaves with its tab, so a form that lives on the panel is
 	// asked about first. The others open cards of their own.
@@ -226,7 +232,6 @@ function SettingsDialog(
 			browser.setSettingsTab(next);
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
-	const requestCloseRef = useRef(() => {});
 	const requestClose = () => {
 		commitments.request(() => browser.closeSettings());
 	};
@@ -274,7 +279,8 @@ function SettingsDialog(
 								// Operations is its own page, so the control
 								// navigates rather than layering: never pressed.
 								open: false,
-								onOpen: () => commitments.request(() => browser.openOperations()),
+								onOpen: () =>
+									commitments.request(() => browser.openOperations(), { leaving: "everything" }),
 							}
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
@@ -385,7 +391,9 @@ function SettingsDialog(
 														id="settingsAboutDir"
 														act={reachAboutDirectory}
 														onClick={() =>
-															commitments.request(() => browser.showDirectory(dir.id))}
+															commitments.request(() => browser.showDirectory(dir.id), {
+																leaving: "everything",
+															})}
 													/>
 												)}
 											</EntryActs>

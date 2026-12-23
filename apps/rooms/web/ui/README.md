@@ -207,8 +207,48 @@ about a pasted bot link and a typed server address, because each field leaves wi
 it closes over a typed server address, a member's introduction, a bridge identity or an answer to an agent, whichever
 way it is left. An untouched form is never asked about.
 
-A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
-as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
+Leaving the page asks the same question over the forms that go with it. The surface says so once with `GoesWithPage`: the
+content area, where the conversation and the Operations panes are drawn, the standing menu in the header, and the open
+conversation's card. Every `useChangeGroup` under it is covered. Settings, a directory's card and a member's card stay
+open over the move, so nothing asks about them.
+
+`holdHistory` holds Back and Forward, and puts the address back until the question is answered. Any other control that
+moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
+as well, so it asks with `"everything"`.
+
+Words out of sight count too: in a menu or a form that has closed, or on another tab of the card. **Keep editing**
+brings them back (`reveal`, and `onShow` on the tab's `SurfaceScope`), so the reader sees what the question was about. An
+act pressed on one tab, such as sharing the session, keeps that tab. A
+menu under a card stays closed, since it would open over that card. So does one that a narrow page has no room to draw.
+
+Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
+first when there is something to ask about.
+
+**Discard changes** drops the words before the move is tried, so a move that is then refused, such as a `/join` or an
+invitation, does not bring them back. While a confirmed **Leave** waits for a save, Back stays on the page, and **Stay** on the card withdraws the
+leave.
+
+These move without asking:
+
+- a change after the `#` in the address bar. Any other edit there reloads the page, so the browser asks
+- a tab whose session is open in another one, which follows the room picked there
+- the sidebar row of the conversation already open, or an open room's exact name typed in the field above or after
+  `/join`, which go nowhere
+- the links between **Operator** and **Deployment**, because neither page holds a form that would ask
+
+A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
+as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`). If the
+address had already moved to that room, it comes back, and that history entry is the page's own again. A `/join` or
+`/msg` counts from when it was submitted, though it can wait behind a message still sending. A name half typed in the
+sidebar stays there whatever the page shows.
+The page waits for one opening at a time: a later press, an invitation included, gives up the one still under way.
+
+The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
+back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.
+A press that names only a directory changes where the typed room would open.
+
+A card waits for a form being saved. After a second of that wait it asks, because a save can wait as long as a lost
+connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
 A save left behind holds nothing after that, and the card opens again without what was typed.
 A change of room access, an answer already sent and a link already being added hold no card. All of these go on, and a
 refusal then arrives as a notice.

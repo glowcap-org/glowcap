@@ -69,7 +69,8 @@ export { held, hereOf, known } from "./commands/catalog.ts";
 export { inviteWhy } from "./commands/targets.ts";
 import { invariant } from "../../lib/invariant.ts";
 import type { Command, CommandPowers } from "./commands/types.ts";
-import type { LineCarried } from "./conversation.ts";
+import type { Conv, LineCarried } from "./conversation.ts";
+import { roomIsListed } from "../../lib/room/policy.ts";
 import { known } from "./commands/catalog.ts";
 import { applicationModule } from "./application.ts";
 
@@ -151,6 +152,24 @@ const NO_POWERS: CommandPowers = {
 
 function reading(): never {
 	invariant(false, "a command read off the wire tried to act");
+}
+
+/** Whether sending `text` in `conv` moves the page to another conversation,
+ * which drops what is typed on this one. Naming the conversation already open
+ * goes nowhere, and leaving a room or directory asks on its card. */
+export function movesPage(text: string, conv: Conv | null): boolean {
+	const named = commandIn(text);
+	const to = named?.rest.trim().replace(/^[#@]/, "") ?? "";
+	switch (named?.command.name) {
+		case "join":
+			return to !== "" && !(conv?.type === "room" && roomIsListed(conv.policy) && conv.id === to);
+		case "msg":
+			return to !== "" && !(conv?.type === "dm" && conv.id.toLowerCase() === to.toLowerCase());
+		case "leave":
+			return conv?.type === "directory";
+		default:
+			return false;
+	}
 }
 
 /** The command a line names, or null when it names none.

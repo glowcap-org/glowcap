@@ -90,6 +90,13 @@ export async function runPeeringScene(
 	)
 		.catch(() => fail("selecting the persisted annex room did not prefill its publication name"));
 
+	// Opening a room in the sidebar would drop a name typed over the offered one.
+	await tab.fill("#peeringName", "annex-elsewhere");
+	await namedRoomRow(tab, "annex").locator(".room-open").click();
+	await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
+		.catch(() => fail("a room in the sidebar did not ask over a typed peering name"));
+	if (await tab.inputValue("#peeringName") !== "annex-elsewhere") fail("staying lost the peering name");
+
 	// The submitted controls, not a lagging rendered-state closure, decide the
 	// publication. The exact row proves the type-and-immediately-press path.
 	await publish(tab, annex.value);

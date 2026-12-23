@@ -25,6 +25,7 @@ const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { membershipStatus } = await import("../web/ui/session/managed/membership_status.ts");
 const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
+const { named } = await import("../web/ui/intent.ts");
 const { dirId } = await import("../web/ui/directory.ts");
 const { ActionFeedback, useActionCooldown } = await import("../web/ui/ActionFeedback.tsx");
 const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
@@ -341,6 +342,51 @@ Deno.test("a join's answers stand until the reader types others or arrives anoth
 	const again = store.joinAnswersStanding(projection);
 	projection.set({ reaching: { source: "restore", seq: 9 } });
 	assertEquals(again(), false);
+});
+
+Deno.test("following the same link back keeps what was typed on its card, and another link does not", () => {
+	const projection = new PageProjection();
+	const link = (room: string) =>
+		store.showJoinFor(projection, { source: "link", room: named(room), address: named("") });
+	const card = () => {
+		const { room, nick } = store.answers(projection);
+		return [room.value, nick.value];
+	};
+	link("garden");
+	const untyped = card();
+	store.editJoin(projection, { nick: "ada" });
+	link("garden");
+	assertEquals(card(), ["garden", "ada"]);
+	store.editJoin(projection, store.SPENT_JOIN);
+	link("garden");
+	assertEquals(projection.get().edits.seq === projection.get().reaching.seq, false, "a join that worked is over");
+	store.editJoin(projection, { nick: "ada" });
+	link("cellar");
+	link("garden");
+	assertEquals(card(), untyped);
+});
+
+Deno.test("a press on a directory keeps the room and nickname typed, and one on a room does not", () => {
+	const projection = new PageProjection();
+	const press = (address: string, room?: string) =>
+		store.showJoinFor(projection, {
+			source: "press",
+			address: named(address),
+			...(room != null && { room: named(room) }),
+		});
+	const card = () => {
+		const { room, address, nick, roomPreset } = store.answers(projection);
+		return [room.value, address.value, nick.value, roomPreset.value];
+	};
+	store.editJoin(projection, { room: "plans", address: "typed.example", nick: "ada", roomPreset: "private" });
+	press("other.example");
+	assertEquals(card(), ["plans", "other.example", "ada", "private"]);
+	press("other.example", "garden");
+	assertEquals(card().slice(0, 2), ["garden", "other.example"]);
+	assertEquals(card()[2] === "ada", false);
+	store.editJoin(projection, store.SPENT_JOIN);
+	press("other.example");
+	assertEquals(store.answers(projection).nick.from === "edited", false, "a join that worked is over");
 });
 
 Deno.test("a refused link is called by the name it was given", () => {

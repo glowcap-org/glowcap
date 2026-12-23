@@ -7,7 +7,11 @@
 // before it takes the form.
 
 export class UnsavedForms {
-	readonly #forms = new Map<symbol, string | null>();
+	readonly #forms = new Map<
+		symbol,
+		{ readonly name: string | null; readonly onPage: boolean; readonly begun: number }
+	>();
+	#begun = 0;
 	readonly #listeners = new Set<() => void>();
 
 	/** Whether any form holds unsaved changes. */
@@ -15,15 +19,28 @@ export class UnsavedForms {
 		return this.#forms.size > 0;
 	}
 
-	/** Whether any form but the named ones holds unsaved changes. */
-	anyBut(names: readonly string[]): boolean {
-		return [...this.#forms.values()].some((name) => name === null || !names.includes(name));
+	/** Whether a form that goes with the page holds unsaved changes. */
+	get onPage(): boolean {
+		return [...this.#forms.values()].some(({ onPage }) => onPage);
 	}
 
-	/** Say whether `form` holds unsaved changes, and what it is called. */
-	readonly mark = (form: symbol, unsaved: boolean, name: string | null = null): void => {
+	/** How many forms but the named ones hold unsaved changes. */
+	countBut(names: readonly string[]): number {
+		return [...this.#forms.values()].filter(({ name }) => name === null || !names.includes(name)).length;
+	}
+
+	/** Asked now, and answered whenever it is called: whether a form that goes
+	 * with the page has been started since and still holds its changes. */
+	since(): () => boolean {
+		const asked = this.#begun;
+		return () => [...this.#forms.values()].some(({ onPage, begun }) => onPage && begun > asked);
+	}
+
+	/** Say whether `form` holds unsaved changes, what it is called, and whether
+	 * moving the page drops it. */
+	readonly mark = (form: symbol, unsaved: boolean, name: string | null = null, onPage = false): void => {
 		const before = this.any;
-		if (unsaved) this.#forms.set(form, name);
+		if (unsaved) this.#forms.set(form, { name, onPage, begun: ++this.#begun });
 		else this.#forms.delete(form);
 		if (this.any !== before) { for (const listener of [...this.#listeners]) listener(); }
 	};

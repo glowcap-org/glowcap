@@ -27,7 +27,7 @@ import { roomPreset } from "../room_policy.ts";
 import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
 import { convCalled, directoryName } from "../text.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
-import { useCommitments } from "../commitment.tsx";
+import { GoesWithPage, useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../ModalCard.tsx";
 
@@ -242,23 +242,25 @@ function ConvDialog(
 						closeRef={close}
 						onClose={requestClose}
 					/>
-					<LoadedBody
-						load={load}
-						again={again}
-						conv={conv}
-						archiveShares={archiveShares}
-						dir={dir}
-						directory={directory}
-						named={named}
-						standing={standing}
-						follows={follows}
-						asking={askedOf === conv.key}
-						setAsking={setAsking}
-						initialPane={initialPane}
-						request={request}
-						administeredBridge={administeredBridge}
-						canInteract={canInteract}
-					/>
+					<GoesWithPage value>
+						<LoadedBody
+							load={load}
+							again={again}
+							conv={conv}
+							archiveShares={archiveShares}
+							dir={dir}
+							directory={directory}
+							named={named}
+							standing={standing}
+							follows={follows}
+							asking={askedOf === conv.key}
+							setAsking={setAsking}
+							initialPane={initialPane}
+							request={request}
+							administeredBridge={administeredBridge}
+							canInteract={canInteract}
+						/>
+					</GoesWithPage>
 				</div>
 			</ModalCard>
 		</dialog>

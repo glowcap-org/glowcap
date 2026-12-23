@@ -178,7 +178,7 @@ function MarkdownNodeView(
 			return children;
 		case "footnoteDefinition":
 			return (
-				<div className="markdown-footnote" id={footnoteId(footnotes, node.identifier)}>
+				<div className="markdown-footnote" id={footnoteId(footnotes, node.identifier)} tabIndex={-1}>
 					<sup>{node.identifier}</sup>
 					{children}
 				</div>
@@ -186,7 +186,16 @@ function MarkdownNodeView(
 		case "footnoteReference":
 			return (
 				<sup className="markdown-footnote-ref">
-					<a href={`#${footnoteId(footnotes, node.identifier)}`}>{node.identifier}</a>
+					<a
+						href={`#${footnoteId(footnotes, node.identifier)}`}
+						onClick={(event) => {
+							// The page's base is its front address, so following the link would leave the room.
+							event.preventDefault();
+							document.getElementById(footnoteId(footnotes, node.identifier))?.focus();
+						}}
+					>
+						{node.identifier}
+					</a>
 				</sup>
 			);
 		default: {

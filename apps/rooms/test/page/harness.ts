@@ -410,3 +410,15 @@ export async function openDirectoryCardFromSettings(tab: Page): Promise<void> {
 	).catch(() => fail("Settings did not open this directory"));
 	await openDirectoryCard(tab);
 }
+
+/** Step back and forward again. The card holding `held` stands over the page,
+ * and moving the page leaves it open. */
+export async function outlastsBackAndForward(tab: Page, held: string): Promise<void> {
+	const from = await tab.evaluate(() => location.href);
+	await tab.evaluate(() => history.back());
+	await tab.waitForFunction((was) => location.href !== was, from, { timeout: 10_000 });
+	await tab.evaluate(() => history.forward());
+	await tab.waitForFunction((was) => location.href === was, from, { timeout: 10_000 });
+	await tab.waitForTimeout(300);
+	if (await tab.locator(held).count() === 0) fail(`back and forward to ${from} closed ${held}`);
+}

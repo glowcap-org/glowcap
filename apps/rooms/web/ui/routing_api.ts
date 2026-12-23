@@ -12,10 +12,16 @@ let navigate = (path: string): void => {
 	invariant(false, `rooms: navigation before the session UI is established (${path})`);
 };
 let address = (): string => "/";
+let stand = (): void => {};
 
-export function installRouting(next: { navigateTo: (path: string) => void; addressOfActive: () => string }): void {
+export function installRouting(next: {
+	navigateTo: (path: string) => void;
+	addressOfActive: () => string;
+	standOnActive: () => void;
+}): void {
 	navigate = next.navigateTo;
 	address = next.addressOfActive;
+	stand = next.standOnActive;
 }
 
 export function navigateTo(path: string): void {
@@ -24,4 +30,8 @@ export function navigateTo(path: string): void {
 
 export function addressOfActive(): string {
 	return address();
+}
+
+export function standOnActive(): void {
+	stand();
 }

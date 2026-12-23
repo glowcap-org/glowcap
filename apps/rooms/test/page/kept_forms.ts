@@ -78,9 +78,8 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	// A save that goes unanswered does not hold the reader for good.
 	await page.getByRole("button", { name: memberProfileText.save, exact: true }).click();
 	await page.click("#membercardClose");
-	await page.waitForTimeout(1100);
+	await page.waitForTimeout(500);
 	await unasked("a save that has only begun to wait");
-	await page.click("#membercardClose");
 	await page.getByText(unsavedSavingLead).waitFor().catch(waiting("closing over a long save asked nothing"));
 	await discard.click();
 	await card.waitFor({ state: "detached" }).catch(waiting("discarding an introduction left its card"));

@@ -11,13 +11,12 @@
 // answer of its own, because "here" and "here because you are" are different
 // facts and only one of them survives you stepping out.
 
-import { useUnsavedForm } from "./commitment.tsx";
-import { useAsyncAction } from "./async_action.ts";
-import { useLateRefusal } from "./late_refusal.ts";
+import { useChangeGroup } from "./commitment.tsx";
+import { useFormSave } from "./form_save.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { useTextArrival } from "./text_arrival.ts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "./Menu.tsx";
 import { standingRefused } from "../../lib/text/controls.ts";
@@ -29,6 +28,7 @@ import {
 	standingReasonPlaceholder,
 	standingSay,
 } from "../../lib/text/controls.ts";
+import { unsavedAwayLead } from "../../lib/text/page.ts";
 
 /** What to call a standing on the control itself: the word somebody wrote, or a
  * plain name for each of the two ordinary answers. */
@@ -46,9 +46,11 @@ export function StandingMenu(
 		onSay,
 		actions = [],
 		disabled = false,
+		undrawn = false,
 		pending = false,
 		up,
 		id,
+		card = null,
 		face,
 		faceClass,
 		label,
@@ -68,8 +70,12 @@ export function StandingMenu(
 		/** Contextual acts that belong to the trigger rather than to standing. The
 		 * rail footer uses these for its directory-scoped identity grants. */
 		actions?: readonly { label: string; disabled?: boolean; onPick(): void }[];
+		/** The card this stands on, whose closing asks about a typed reason. */
+		card?: string | null;
 		/** Draw the standing as a fact without offering mutation. */
 		disabled?: boolean;
+		/** The page has no room for this now. What was typed in it is kept. */
+		undrawn?: boolean;
 		/** A change to this standing is still in flight where it is kept, so
 		 * the trigger is busy as it is while its own press runs. */
 		pending?: boolean;
@@ -90,12 +96,31 @@ export function StandingMenu(
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
 	const [reason, setReason] = useState("");
-	const action = useAsyncAction(async (_signal, next: string | null) => {
+	// Nothing opens by itself when the page has room for it again.
+	useLayoutEffect(() => {
+		if (undrawn) setOpen(false);
+	}, [undrawn, setOpen]);
+	const { save: action, settling } = useFormSave(async (next: string | null) => {
 		await onSay(next);
-	}, useLateRefusal((why) => standingRefused(about, why)));
-	// A reason left in a closed menu is one the reader walked away from, unless
-	// it was refused and is there to send again.
-	useUnsavedForm(reason.trim() !== "" && (open || action.busy || action.why !== ""));
+	}, (why) => standingRefused(about, why));
+	// A closed menu keeps what was typed in it, and moving the page drops that.
+	// Kept, the words are shown again, since the question did not say which.
+	useChangeGroup(card, {
+		dirty: reason.trim() !== "",
+		lead: unsavedAwayLead,
+		discard: () => {
+			setOpen(false);
+			setReason("");
+			action.clear();
+		},
+		settling,
+		reveal: () => {
+			if (undrawn) return;
+			// Under a card the menu would open over it, among things it is not about.
+			const within = holder.current?.closest("dialog[open]") ?? null;
+			if (within !== null || document.querySelector("dialog[open]") === null) setOpen(true);
+		},
+	});
 	const busy = action.busy || pending;
 	const progress = useProgress(busy);
 	const away = effective !== "";
@@ -109,6 +134,7 @@ export function StandingMenu(
 			if (action.why === "") setReason("");
 		});
 	};
+	if (undrawn) return null;
 	return (
 		<div className="standing" ref={holder}>
 			<button

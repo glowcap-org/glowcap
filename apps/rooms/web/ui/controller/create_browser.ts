@@ -102,6 +102,7 @@ export function createRoomsBrowserController(
 		showActiveConversation: async (selection) => {
 			const gesture = ++conversationGesture;
 			const arrival = globalThis.history?.state?.key;
+			const kept = net.keepsTyped(page);
 			try {
 				if (await selection === false) return;
 			} catch (error) {
@@ -114,7 +115,9 @@ export function createRoomsBrowserController(
 			const address = addressOfActive();
 			// Acknowledging the visible conversation is not a fresh route act.
 			// Re-entering the directory route would cancel its pending room lookup.
-			if (address !== addressAt({ pathname: pagePath(), search: location.search, hash: location.hash })) {
+			if (
+				address !== addressAt({ pathname: pagePath(), search: location.search, hash: location.hash }) && !kept()
+			) {
 				navigate(address);
 			}
 		},

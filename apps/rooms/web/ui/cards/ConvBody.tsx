@@ -27,6 +27,7 @@ import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { memberStanding } from "../../../lib/text/conversation.ts";
 import { directoryLeaveKeep } from "../../../lib/text/conversation.ts";
@@ -173,13 +174,14 @@ function RoomCardBody(
 				role={tabbed ? "tabpanel" : undefined}
 				aria-labelledby={tabbed ? "convcardAboutTab" : undefined}
 			>
-				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab">
+				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab" onShow={() => setChosen("about")}>
 					<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
 					<div className="group well">
 						<div className="dircard-standing">
 							<span>{memberStanding}</span>
 							<StandingMenu
 								id="convcardStanding"
+								card="conversation-standing"
 								own={conv.standing}
 								effective={standing}
 								follows={follows}
@@ -209,7 +211,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardCapabilitiesTab"
 				>
-					<SurfaceScope hidden={pane !== "capabilities"} returnTo="convcardCapabilitiesTab">
+					<SurfaceScope
+						hidden={pane !== "capabilities"}
+						returnTo="convcardCapabilitiesTab"
+						onShow={() => setChosen("capabilities")}
+					>
 						<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
 					</SurfaceScope>
 				</div>
@@ -221,7 +227,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardBridgeTab"
 				>
-					<SurfaceScope hidden={pane !== "bridge"} returnTo="convcardBridgeTab">
+					<SurfaceScope
+						hidden={pane !== "bridge"}
+						returnTo="convcardBridgeTab"
+						onShow={() => setChosen("bridge")}
+					>
 						<BridgeIdentityForm
 							key={conv.key}
 							conv={conv}
@@ -238,7 +248,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardModerationTab"
 				>
-					<SurfaceScope hidden={pane !== "moderation"} returnTo="convcardModerationTab">
+					<SurfaceScope
+						hidden={pane !== "moderation"}
+						returnTo="convcardModerationTab"
+						onShow={() => setChosen("moderation")}
+					>
 						<RoomModeration
 							conv={conv}
 							you={dir?.nick ?? ""}
@@ -287,7 +301,13 @@ function LeaveControls(
 						leaving.clear();
 						setAsking(false);
 					}}
-					onCommit={() => commitments.request(() => leaving.run(), { act: confirmed.act })}
+					onCommit={() =>
+						// On Operations the page stays, so only what is typed for this
+						// conversation goes with it.
+						commitments.request(
+							() => leaving.run(),
+							onOperations() ? { act: confirmed.act } : { act: confirmed.act, leaving: "everything" },
+						)}
 				/>
 				{leaving.why !== "" && <Said id="convcardLeaveWhy" kind="failure">{leaving.why}</Said>}
 			</>

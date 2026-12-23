@@ -466,16 +466,17 @@ export function switchTo(projection: PageProjection, key: string): void {
 	projection.set({ listScreen: false, rosterSheet: false });
 }
 
-/** Nothing selected, and nothing else touched: the join card is the
+/** Nothing selected, and no card left up about what was. The join card is the
  * conversation column standing empty, so this is the selection half of
  * `showJoinCard` for a caller that must not move the chrome. */
 export function clearConv(projection: PageProjection): void {
-	projection.set({ activeKey: null });
+	projection.set({ activeKey: null, aboutConv: false, aboutConvLeave: false });
 }
 
 /** Back to the state the page opens in: the join card up, with nothing selected
  * behind it. Everything that only means something inside a conversation is
  * derived from `activeKey`, so this one field is the whole of it. */
 export function showJoinCard(projection: PageProjection): void {
-	projection.set({ activeKey: null, listScreen: false, rosterSheet: false, aboutConv: false, aboutConvLeave: false });
+	clearConv(projection);
+	projection.set({ listScreen: false, rosterSheet: false });
 }

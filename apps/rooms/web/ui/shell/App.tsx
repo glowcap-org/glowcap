@@ -36,6 +36,7 @@ import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
 import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
 import { Stream } from "../panes/Stream.tsx";
 import { Members } from "../panes/Members.tsx";
+import { GoesWithPage } from "../commitment.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { Help } from "../panes/Help.tsx";
@@ -499,50 +500,54 @@ export function App() {
 							}
 						}}
 					>
-						{ops.on
-							? (
-								<ErrorBoundary part="operations">
-									<Suspense fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}>
-										<OpsMain segment={ops.segment} page={ops.page} />
-									</Suspense>
-								</ErrorBoundary>
-							)
-							: (
-								<>
-									<Stream
-										canInteract={canInteract}
-										conv={conv}
-										nick={nick}
-										liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
-										reachable={dmablePeers}
-										join={joining}
-										joinResolution={joinResolution}
-										dirs={state.dirs}
-										directoryContext={directoryContext}
-										composerEnabled={canInteract && conv !== null && !openingHere &&
-											(conv.type === "directory" ||
-												(conv.type === "room"
-													? conv.membership === "joined"
-													: !directRegistrationChanged && conv.line === "live"))}
-										composerPhase={activeDir?.session ?? "disconnected"}
-										composerAvailability={composerAvailability}
-										ignored={state.ignored}
-										mobile={mobile}
-										over={over}
-									/>
-									<ErrorBoundary part="member list">
-										<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
-											<Members
-												canInteract={canInteract}
-												conv={room}
-												nick={nick}
-												dmablePeers={dmablePeers}
-												shown={!noMembers && rosterShown}
-											/>
-										</div>
+						<GoesWithPage value>
+							{ops.on
+								? (
+									<ErrorBoundary part="operations">
+										<Suspense
+											fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}
+										>
+											<OpsMain segment={ops.segment} page={ops.page} />
+										</Suspense>
 									</ErrorBoundary>
-								</>
-							)}
+								)
+								: (
+									<>
+										<Stream
+											canInteract={canInteract}
+											conv={conv}
+											nick={nick}
+											liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
+											reachable={dmablePeers}
+											join={joining}
+											joinResolution={joinResolution}
+											dirs={state.dirs}
+											directoryContext={directoryContext}
+											composerEnabled={canInteract && conv !== null && !openingHere &&
+												(conv.type === "directory" ||
+													(conv.type === "room"
+														? conv.membership === "joined"
+														: !directRegistrationChanged && conv.line === "live"))}
+											composerPhase={activeDir?.session ?? "disconnected"}
+											composerAvailability={composerAvailability}
+											ignored={state.ignored}
+											mobile={mobile}
+											over={over}
+										/>
+										<ErrorBoundary part="member list">
+											<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
+												<Members
+													canInteract={canInteract}
+													conv={room}
+													nick={nick}
+													dmablePeers={dmablePeers}
+													shown={!noMembers && rosterShown}
+												/>
+											</div>
+										</ErrorBoundary>
+									</>
+								)}
+						</GoesWithPage>
 					</div>
 				</div>
 			</SurfaceScope>

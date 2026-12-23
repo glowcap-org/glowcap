@@ -414,7 +414,7 @@ export class ManagedProjection {
 			if (!explicit && selected?.type === "directory" && store.getConv(projection, selected.key) != null) return;
 			const active = desired == null ? null : presented.get(desired);
 			if (active != null) store.switchTo(projection, active.key);
-			else if (desired == null) projection.set({ activeKey: null });
+			else if (desired == null) store.clearConv(projection);
 		}
 	}
 	/** Present one delivery. A replayed one happened before this page was

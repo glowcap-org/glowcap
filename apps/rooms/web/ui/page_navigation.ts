@@ -7,6 +7,7 @@ import type { MemberRef } from "./member_ref.ts";
 import type { Reach } from "./intent.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
 import { notificationsBlocked, notificationsUnsupported } from "../../lib/text/attached.ts";
+import { openedWhileTyping } from "../../lib/text/page.ts";
 export { dirAddress, directoryId } from "./page_bootstrap.ts";
 export { addFiles } from "./composer/files.ts";
 export { draftPreviewRequests } from "./composer/previews.ts";
@@ -41,14 +42,23 @@ export function aboutDirectory(page: RoomsPageContext, dir: DirId | null, asking
 	store.showAboutDir(page.projection, dir, askingLeave);
 }
 
-export function showDirectory(page: RoomsPageContext, dir: DirId): void {
+/** Put a directory on the page, as an address does. Settings and the cards that
+ * are not the open conversation's stay open over it. */
+export function selectDirectory(page: RoomsPageContext, dir: DirId): void {
 	const projection = page.projection;
 	if (!projection.get().dirs.has(dir)) return;
 	page.managedSession?.openings.dismiss();
 	const conv = store.ensureDirectory(projection, dir);
 	store.switchTo(projection, conv.key);
-	store.showAboutDir(projection, null);
 	store.closeAboutConv(projection);
+}
+
+/** Go to a directory from a control, which may sit on one of those. */
+export function showDirectory(page: RoomsPageContext, dir: DirId): void {
+	const projection = page.projection;
+	if (!projection.get().dirs.has(dir)) return;
+	selectDirectory(page, dir);
+	store.showAboutDir(projection, null);
 	store.showAboutMember(projection, null);
 	store.closeSettings(projection);
 }
@@ -73,4 +83,22 @@ export async function toggleNotify(page: RoomsPageContext): Promise<string | nul
 	}
 	store.setNotify(page.projection, true);
 	return null;
+}
+
+/** Called as a press starts to open a conversation. What it returns is called
+ * once that is ready, and says whether the reader has begun typing on the page
+ * since. The page then keeps their words, calls `kept`, and says in a notice
+ * where to look. */
+export function keepsTyped(
+	page: Pick<RoomsPageContext, "projection" | "unsavedForms">,
+	kept: () => void = () => {},
+): () => boolean {
+	const typed = page.unsavedForms.since();
+	const written = store.writtenSince(page.projection);
+	return () => {
+		if (!typed() && !written()) return false;
+		store.toast(page.projection, "success", openedWhileTyping);
+		kept();
+		return true;
+	};
 }

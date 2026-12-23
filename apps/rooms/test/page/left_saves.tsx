@@ -1,10 +1,16 @@
 // The forms a reader can leave while their own save still runs, each behind a
 // card that closes and opens again as the shipped one does.
 import { type ReactNode, useState } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { RoomCapabilities } from "../../web/ui/cards/RoomCapabilities.tsx";
 import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
-import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
+import {
+	CommitmentPrompt,
+	CommitmentProvider,
+	GoesWithPage,
+	useChangeGroup,
+	useCommitments,
+} from "../../web/ui/commitment.tsx";
 import { RoomsBrowserProvider, useRoomsBrowser } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { RoomConv } from "../../web/ui/conversation.ts";
@@ -24,6 +30,9 @@ import { LEFT_LINK, UNANSWERED } from "./left_saves.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LeftSave = "manager" | "recovery" | "links" | "peer" | "hold" | "attach" | "access";
+/** A bridged room's card over an Operations page: the one its link leads to, or
+ * another. */
+export type BridgedOver = "/ops/irc" | "/ops/operator";
 
 const handle = fakeHandle<RoomsManagedControl>({});
 const configured = { permissions: [] };
@@ -51,6 +60,25 @@ function Card({ children }: { children: ReactNode }) {
 		: <button type="button" id="leftOpen" onClick={() => setOpen(true)}>Open</button>;
 }
 
+/** A page with a half-typed field, and a room's card open over it. */
+function Bridged({ room }: { room: RoomConv }) {
+	return (
+		<>
+			<output id="bridgedAt">{useLocation().pathname}</output>
+			<GoesWithPage value>
+				<PageField />
+			</GoesWithPage>
+			<RoomCapabilities conv={{ ...room, managerToken: undefined }} available authoritySource="bridge" />
+		</>
+	);
+}
+
+function PageField() {
+	const [typed, setTyped] = useState("");
+	useChangeGroup(null, { dirty: typed !== "", discard: () => setTyped("") });
+	return <input id="bridgedField" value={typed} onChange={(event) => setTyped(event.target.value)} />;
+}
+
 function Access() {
 	const [open, setOpen] = useState(false);
 	return (
@@ -66,7 +94,7 @@ function Access() {
 }
 
 export function LeftSaves({ shown, room, ask }: {
-	shown: LeftSave;
+	shown: LeftSave | BridgedOver;
 	room: RoomConv;
 	/** Starts a save the proof settles later. */
 	ask: () => Promise<void>;
@@ -98,6 +126,7 @@ export function LeftSaves({ shown, room, ask }: {
 		fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 			toast: outer.toast,
 			attachRoomsSession: answered,
+			closeAboutConversation: () => setClosed((was) => was + 1),
 			controllerSelection: {
 				getSnapshot: () => ({ kind: "remote", hosted: false, sturdyref: LEFT_LINK }),
 			} as unknown as typeof outer.controllerSelection,
@@ -147,7 +176,11 @@ export function LeftSaves({ shown, room, ask }: {
 			}),
 		})
 	);
-	const saves: Record<LeftSave, () => ReactNode> = {
+	/** How many times the room's card was put away. */
+	const [closed, setClosed] = useState(0);
+	const saves: Record<LeftSave | BridgedOver, () => ReactNode> = {
+		"/ops/irc": () => <Bridged room={room} />,
+		"/ops/operator": () => <Bridged room={room} />,
 		manager: () => (
 			<Card>
 				<RoomCapabilities conv={room} available authoritySource="local" />
@@ -181,12 +214,12 @@ export function LeftSaves({ shown, room, ask }: {
 		access: () => <Access />,
 	};
 	return (
-		<MemoryRouter>
+		<MemoryRouter initialEntries={[shown]}>
 			<RoomsSessionProvider value={session}>
 				<RoomsBrowserProvider value={browser}>
 					<ManagedSessionProvider value={managed}>
 						<CommitmentProvider unsavedForms={forms}>
-							<div id="left">{saves[shown]()}</div>
+							<div id="left" data-closed={closed}>{saves[shown]()}</div>
 							<CommitmentPrompt />
 						</CommitmentProvider>
 					</ManagedSessionProvider>

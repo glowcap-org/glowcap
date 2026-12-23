@@ -1,20 +1,16 @@
 // Production join gestures reuse exact directory custody and classify room
 // links before invoking any directory acquisition.
 /// <reference lib="dom" />
+import { openedWhileTyping } from "../../lib/text/page.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { deferred, viewer } from "../support/managed_viewer.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { type ManagedOperation } from "../../web/ui/session/managed/operation.ts";
-import { ResultRecipe } from "../../web/ui/session/managed/result_recipe.ts";
-import type { ManagedHistory } from "../../web/ui/session/managed/history.ts";
+import { deferred } from "../support/managed_viewer.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+const { keepsTyped } = await import("../../web/ui/page_navigation.ts");
 const store = await import("../../web/ui/store.ts");
 for (const line of ["introducing", "live", "closed"] as const) {
 	Deno.test(`direct rail close removes the same conversation as confirmed Close, line=${line}`, async () => {
@@ -151,6 +147,14 @@ Deno.test("showing the current address preserves a pending room acquisition; lea
 		assertEquals(navigated, [], "nothing opened, so the page stays");
 		await browser.showActiveConversation(Promise.resolve(true));
 		assertEquals(navigated, [active]);
+		// Words typed on the page while it opens keep the page.
+		const opened = deferred<void>();
+		const showing = browser.showActiveConversation(opened.promise);
+		f.page.unsavedForms.mark(Symbol("reason"), true, null, true);
+		opened.resolve();
+		await showing;
+		assertEquals(navigated, [active]);
+		assertEquals(f.page.projection.get().toasts.map(({ text }) => text), [openedWhileTyping]);
 	} finally {
 		release.resolve();
 		await pending;
@@ -475,152 +479,35 @@ Deno.test("managed name join canceled during its read releases the reader withou
 		f.close();
 	}
 });
-Deno.test("managed moderator issuance selects the exact room through its command owner", async () => {
+Deno.test("only words written since a press to the conversation on screen are newer than it", () => {
 	const f = fixture();
+	const { projection } = f.page;
 	try {
-		f.current.intent.conversations.push({
-			kind: "room",
-			id: "selected-room",
-			directory: f.id,
-			name: "garden",
-			access: "room-access",
-			source: "initiating-source",
-			control: "room-manager",
-			reconnect: "requested",
-			standing: null,
-			draft: "",
-		});
-		const room = store.ensureRoom(f.page.projection, f.id, "garden", { persistId: "selected-room" });
-		assertEquals(await f.controller.stewardRoom(room.key), "");
-		assertEquals(f.calls, [["issueRoomModerator", ["selected-room"]]]);
-		assertEquals(f.current.intent.conversations[0], {
-			kind: "room",
-			id: "selected-room",
-			directory: f.id,
-			name: "garden",
-			access: "room-access",
-			source: "initiating-source",
-			control: "room-manager",
-			reconnect: "requested",
-			standing: null,
-			draft: "",
-		});
+		store.openDir(projection, f.id, f.route);
+		const open = store.ensureRoom(projection, f.id, "open", { persistId: "open" });
+		const other = store.ensureRoom(projection, f.id, "other", { persistId: "other" });
+		store.switchTo(projection, open.key);
+		store.setDraft(projection, "before", open.key);
+		let kept = 0;
+		const newer = keepsTyped(f.page, () => kept++);
+		assertEquals(newer(), false, "written before the press");
+		store.setDraft(projection, "elsewhere", other.key);
+		assertEquals(newer(), false, "written to another conversation");
+		store.setDraft(projection, "", open.key);
+		assertEquals(newer(), false, "cleared by a send");
+		assertEquals([kept, projection.get().toasts.length], [0, 0]);
+		store.setDraft(projection, "since", open.key);
+		assertEquals(newer(), true);
+		assertEquals(kept, 1);
+		assertEquals(projection.get().toasts.map(({ text }) => text), [openedWhileTyping]);
+		store.switchTo(projection, other.key);
+		assertEquals(newer(), true, "written to the conversation the reader moved to");
+		store.setDraft(projection, "", other.key);
+		assertEquals(newer(), false, "the reader moved on themselves");
 	} finally {
 		f.close();
 	}
 });
-Deno.test("managed moderator result adopts its exact occurrence without changing room entrance", async () => {
-	const f = fixture();
-	const accepted = f.current;
-	accepted.intent.conversations.push({
-		kind: "room",
-		id: "selected-room",
-		directory: f.id,
-		name: "garden",
-		access: "room-access",
-		source: "initiating-source",
-		control: "room-manager",
-		moderator: "room-access",
-		reconnect: "requested",
-		standing: null,
-		draft: "",
-	});
-	const session = viewer({ snapshot: () => Promise.resolve(accepted) });
-	let acquisitions = 0;
-	const operation = {
-		complete: (work: (recipe: ResultRecipe) => Promise<unknown>) => work(new ResultRecipe()),
-		request: {
-			originalIntent: () => ["issuance", 1, "issueRoomModerator", ["selected-room"]],
-			adopted: () => Promise.resolve(false),
-		},
-		result: () => Promise.resolve({ moderator: "receipt-moderator" }),
-		acquire: (next, mappings, releases) => {
-			acquisitions++;
-			const room = next.intent.conversations[0];
-			assert(room.kind === "room", "The original room remains selected");
-			assert(room.moderator !== "room-access", "The receipt supplies a new exact occurrence");
-			assertEquals(room.access, "room-access");
-			assertEquals(room.source, "initiating-source");
-			assertEquals(room.control, "room-manager");
-			assertEquals(mappings, [{
-				result: { role: "roomAccess", key: "receipt-moderator" },
-				destination: { role: "roomAccess", key: room.moderator },
-			}]);
-			assertEquals(releases, [], "Custody retirement preserves an entrance that aliases the old moderator");
-			accepted.intent = next.intent;
-			return Promise.resolve();
-		},
-	} as ManagedOperation;
-	try {
-		await completeResult(session, operation);
-		assertEquals(acquisitions, 1);
-	} finally {
-		await session.close();
-		f.close();
-	}
-});
-for (const replaced of [false, true]) {
-	Deno.test(`moderator admission conflict preserves exact manager, replaced=${replaced}`, async () => {
-		const f = fixture();
-		const selected = {
-			kind: "room" as const,
-			id: "selected",
-			directory: f.id,
-			name: "garden",
-			source: "source",
-			access: "entry",
-			control: "manager",
-			reconnect: "manual" as const,
-			standing: null,
-			draft: "",
-		};
-		f.current.intent.conversations.push(selected);
-		const room = store.ensureRoom(f.page.projection, f.id, "garden", { persistId: selected.id });
-		let attempts = 0;
-		let completed = 0;
-		const session = viewer({
-			snapshot: () => Promise.resolve(f.current),
-			prepareCommand: () =>
-				Promise.resolve({
-					submit: () => {
-						if (++attempts === 1) {
-							f.current.revision = "2";
-							f.current.intent.standing = "away";
-							if (replaced) selected.control = "another-manager";
-							return Promise.resolve({ status: "conflict" });
-						}
-						return Promise.resolve({ status: "pending" });
-					},
-					status: () => Promise.resolve("committed"),
-					free() {},
-				}),
-		});
-		await session.readNow();
-		session.completeResult = () => {
-			completed++;
-			return Promise.resolve();
-		};
-		const files = presentationFiles(f.page.projection, () => null);
-		f.page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: f.route } });
-		const controller = createManagedController(
-			f.page,
-			{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
-			session,
-			files,
-			{ refresh: () => Promise.resolve() } as unknown as ManagedHistory,
-		);
-		try {
-			const refusal = await controller.stewardRoom(room.key);
-			assertEquals(refusal === "", !replaced);
-			assertEquals(completed, replaced ? 0 : 1);
-			assertEquals(attempts, replaced ? 1 : 2);
-		} finally {
-			files.close();
-			await session.close();
-			f.close();
-		}
-	});
-}
 
 Deno.test("an invitation and a close answer with their refusal, and with nothing once they land", async () => {
 	const f = fixture();

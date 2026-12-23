@@ -141,6 +141,26 @@ Deno.test("a closed control with somewhere to say it lets its act finish and say
 	assertEquals([late, changes], [["the directory refused"], before]);
 });
 
+Deno.test("a late refusal is worded as the control stood at the press, whatever it holds by the answer", async () => {
+	const answer = deferred<string>();
+	const said: string[] = [];
+	let field = "bo";
+	const run = new ActionRun(
+		() => () => answer.promise,
+		() => {},
+		() => {
+			const name = field;
+			return (why) => said.push(`${name}: ${why}`);
+		},
+	);
+	const pressed = run.run();
+	field = "";
+	run.close();
+	answer.resolve("the route broke");
+	await pressed;
+	assertEquals(said, ["bo: the route broke"]);
+});
+
 Deno.test("stop and remount retain the worker until it drains", async () => {
 	const done = deferred<void>();
 	let started = 0;

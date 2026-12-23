@@ -16,7 +16,7 @@ import { browserFailure } from "../support/browser_failure.ts";
 import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
 import { SESSION_STATE_UNREADABLE, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { withPageGlobals } from "../support/page_globals.ts";
+import { PAGE_STATE, withPageGlobals } from "../support/page_globals.ts";
 import { ACTIVE_VIEW } from "../../web/ui/session/managed/model.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { OpenOrigin } from "../../web/ui/session/managed/open.ts";
@@ -25,6 +25,7 @@ const { workspaceChosen } = await import("../../web/ui/workspace_choice.ts");
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { managedWorkspaceActions } = await import("../../web/ui/session/managed/workspace.ts");
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
+const { finishCoveredReload } = await import("../../web/ui/boot.ts");
 const { openOn } = await import("../../web/ui/session/managed/open.ts");
 
 /** A session whose selection and settings land, then whose teardown refuses:
@@ -52,6 +53,20 @@ function brokenAttachedSession() {
 	} as unknown as ManagedRoomsSession;
 	return { session, calls };
 }
+
+Deno.test("a page sent to the front starts there, over the address its last session stood at", async () => {
+	await withPageGlobals((reloads, kept) => {
+		Object.assign(location, { pathname: "/room/lobby", href: "https://rooms.test/room/lobby" });
+		finishCoveredReload(true);
+		assertEquals(reloads(), 1);
+		assertEquals(
+			kept(),
+			{ idx: PAGE_STATE.idx },
+			"Back counts from the entry's place, and its key would read as a front the reader chose",
+		);
+		return Promise.resolve();
+	});
+});
 
 for (const move of ["leaveRoomsSession", "useLocalRoomsSession", "attachRoomsSession"] as const) {
 	Deno.test(`a committed ${move} reloads even when the session's teardown refuses`, async () => {
@@ -218,12 +233,13 @@ Deno.test("an attach whose session cannot be reached says so beside the link", a
 });
 
 Deno.test("applied settings reload even when the session's teardown refuses", async () => {
-	await withPageGlobals(async (reloads) => {
+	await withPageGlobals(async (reloads, kept) => {
 		const page = new RoomsPage();
 		const { session, calls } = brokenAttachedSession();
 		const actions = managedWorkspaceActions(page, session, () => Promise.resolve());
 		await actions.applySettings({ dm: "webrtc" });
 		assert(calls.some((call) => call[0] === "chooseConnection"), "the setting was committed before the reload");
+		assertEquals(kept(), PAGE_STATE, "Back still knows where this page stands");
 		assertEquals(reloads(), 1);
 	});
 });

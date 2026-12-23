@@ -4,6 +4,9 @@ import { assert, assertEquals } from "../../assert.ts";
 import { fixture, settled, store, tick } from "./fixture.ts";
 import { managedCommandPowers } from "../../../web/ui/session/managed/commands.ts";
 import { managedRoomActions } from "../../../web/ui/session/managed/rooms.ts";
+import { ManagedOpenings } from "../../../web/ui/session/managed/openings.ts";
+import { roomEntries } from "../../../web/ui/session/managed/entering.ts";
+import { keepsTyped } from "../../../web/ui/page_navigation.ts";
 import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
@@ -98,6 +101,19 @@ for (
 		await settled();
 		assertEquals(f.ran, [[...asks]]);
 	});
+	Deno.test(`${text} asks on the card before it drops a form typed on the page`, async () => {
+		using f = twoRooms();
+		const why = Symbol("why");
+		f.page.unsavedForms.mark(why, true, "conversation");
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, COMMANDS[text], "a form that stays holds nothing");
+		f.ran.length = 0;
+		f.page.unsavedForms.mark(why, true, null, true);
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, [[...asks]]);
+	});
 	Deno.test(`${text} leaves nothing when the send it waited for is refused and the reader has moved on`, async () => {
 		using f = twoRooms();
 		const { projection } = f.page;
@@ -153,3 +169,67 @@ Deno.test("a command refused at once says so where it was typed", async () => {
 	assertEquals([said(f.first.key), said(f.elsewhere.key)], [1, 0]);
 	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
 });
+
+for (
+	const meanwhile of ["waited", "typed", "typed elsewhere", "went elsewhere", "began a form", "sent another"] as const
+) {
+	Deno.test(`/join waiting behind a send, for a reader who ${meanwhile}`, async () => {
+		using f = twoRooms();
+		const { projection, unsavedForms } = f.page;
+		f.session.current!.intent.conversations.push(
+			heldRoom({ id: "garden", name: "garden", access: "held" }),
+			heldRoom({ id: "orchard", name: "orchard", access: "held" }),
+		);
+		const moved: string[] = [];
+		Object.assign(f.session, {
+			navigation: {
+				selectAfterCommit: (id: string) => {
+					moved.push(id);
+					store.switchTo(projection, f.elsewhere.key);
+					return Promise.resolve();
+				},
+			},
+		});
+		const openings = new ManagedOpenings(f.session);
+		openings.keepsPage = () => keepsTyped(f.page);
+		Object.assign(f.session, { openings });
+		const { pick, enterByLink } = roomEntries(projection, f.session);
+		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} };
+		const rooms = managedRoomActions(f.page, f.session);
+		f.commanding((conv, keepsPage) =>
+			managedCommandPowers(
+				conv,
+				f.page,
+				browser,
+				f.session,
+				rooms,
+				pick,
+				() => Promise.resolve(),
+				() => Promise.resolve(""),
+				enterByLink,
+				keepsPage,
+			)
+		);
+		if (meanwhile === "sent another") {
+			f.submit("/join garden");
+			f.submit("/join orchard");
+			await settled();
+			await tick();
+			return assertEquals(moved, ["garden", "orchard"]);
+		}
+		f.submit("a slow line");
+		await tick();
+		f.submit("/join garden");
+		await tick();
+		if (meanwhile === "typed") f.actions.setDraft("half a mess");
+		if (meanwhile === "typed elsewhere" || meanwhile === "went elsewhere") {
+			store.switchTo(projection, f.elsewhere.key);
+			if (meanwhile === "typed elsewhere") f.actions.setDraft("half a mess");
+		}
+		if (meanwhile === "began a form") unsavedForms.mark(Symbol("away"), true, null, true);
+		f.completion.resolve();
+		await settled();
+		await tick();
+		assertEquals(moved, meanwhile === "waited" || meanwhile === "went elsewhere" ? ["garden"] : []);
+	});
+}

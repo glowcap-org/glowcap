@@ -64,10 +64,13 @@ export function managedCommandPowers(
 	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
-	pick: (id: DirId, name: string) => Promise<void>,
+	pick: (id: DirId, name: string, keepsPage?: () => boolean) => Promise<void>,
 	select: (id: string) => Promise<void>,
-	openDm: (peer: string, directory: DirId) => Promise<string>,
+	openDm: (peer: string, directory: DirId, keepsPage?: () => boolean) => Promise<string>,
 	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
+	/** Whether the page stays where it is once a conversation this opens is
+	 * ready, because the reader has typed on it since submitting the command. */
+	keepsPage?: () => boolean,
 ): CommandPowers {
 	const projection = page.projection;
 	const active = () => store.getConv(projection, conv.key);
@@ -79,7 +82,9 @@ export function managedCommandPowers(
 		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
 	};
 	const directory = () => active()?.dir;
-	/** Leave, unless that `drops` something not sent. The card asks about it
+	/** Whether leaving moves the page over something typed on it. */
+	const pageDrops = () => onScreen() && page.unsavedForms.onPage;
+	/** Leave, unless that `drops` something. The card asks about it
 	 * while the reader is attending. Otherwise nothing is left, and the answer
 	 * says so where the command was typed. */
 	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
@@ -126,7 +131,7 @@ export function managedCommandPowers(
 		joinRoom: async (name) => {
 			const id = directory();
 			if (id == null) return NOT_ON_A_DIRECTORY;
-			await pick(id, name);
+			await pick(id, name, keepsPage);
 			return null;
 		},
 		joinLink: async (link, name) => {
@@ -136,7 +141,7 @@ export function managedCommandPowers(
 				const held = await enteredBy(link);
 				if (held != null) {
 					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
-					await select(held);
+					if (keepsPage?.() !== true) await select(held);
 					const key = store.convByPersistId(projection, held)?.key;
 					if (key != null) store.deliver(projection, key, store.sysItem(projection, alreadyInRoom));
 					return null;
@@ -151,9 +156,14 @@ export function managedCommandPowers(
 						? { kind: "exact", name: nick }
 						: { kind: "automatic", base: nick },
 				};
-				await session.openings.run(async (opening) => {
-					await enterByLink(asked, row?.home ?? false, opening);
-				});
+				await session.openings.run(
+					async (opening) => {
+						await enterByLink(asked, row?.home ?? false, opening);
+					},
+					null,
+					undefined,
+					keepsPage,
+				);
 			} catch (error) {
 				if (gaveUp(error)) throw error;
 				return error instanceof LocalRefusal ? refusalText(error) : thatLinkDidNotOpen(refusalText(error));
@@ -168,7 +178,7 @@ export function managedCommandPowers(
 				return null;
 			}
 			return await leaving(
-				store.leavingDrops(projection.get(), row.key),
+				store.leavingDrops(projection.get(), row.key) || pageDrops(),
 				convCalled(row),
 				() => browser.aboutConversation("about", true),
 				() => session.actions.run("leaveConversation", [row.persistId]),
@@ -177,7 +187,7 @@ export function managedCommandPowers(
 		directMessage: async (who) => {
 			const id = directory();
 			if (id == null) return NOT_ON_A_DIRECTORY;
-			const said = await openDm(who, id);
+			const said = await openDm(who, id, keepsPage);
 			return said === "" ? null : said;
 		},
 		setTheme: browser.setTheme,
@@ -317,7 +327,7 @@ export function managedCommandPowers(
 			const id = directory();
 			if (id == null) return NO_DIRECTORY_TO_GIVE_BACK;
 			return await leaving(
-				store.leavingDropsOn(projection.get(), id),
+				store.leavingDropsOn(projection.get(), id) || pageDrops(),
 				directoryName(id, projection.get().homeDirectory),
 				() => browser.aboutDirectory(id, true),
 				() => session.actions.run("leaveDirectory", [id]),
