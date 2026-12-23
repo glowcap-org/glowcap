@@ -132,7 +132,7 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
 	);
 }
 
-/** The opened view's card as `LiveOpened` draws it, standing in the page rather than over it. */
+/** The opened view's card as `HeldView` draws it, standing in the page rather than over it. */
 function Opened({ label, kind, frame }: { label: string; kind: LiveKind; frame: Frame }) {
 	const { title, settings } = openedHead(frame);
 	return (

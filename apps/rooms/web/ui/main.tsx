@@ -23,8 +23,9 @@ import {
 	prefetch,
 } from "./chunks.ts";
 import {
-	handOffOnceAssembled,
+	handOffNow,
 	handOffWhenReady,
+	markAssembled,
 	pageDidNotOpen,
 	standAtFrontOfPrivilegedAddress,
 	startOpeningMark,
@@ -155,7 +156,7 @@ const root = createRoot(mount, {
 function PageSurface({ children, established = false }: { children: ReactNode; established?: boolean }) {
 	useLayoutEffect(() => {
 		if (established) handOffWhenReady(page.projection, "controller-snapshot");
-		else handOffOnceAssembled();
+		else handOffNow();
 	}, [established]);
 	return (
 		<RoomsProjectionProvider value={page.projection}>
@@ -169,7 +170,11 @@ function PageSurface({ children, established = false }: { children: ReactNode; e
 async function showSessionSetup(
 	{ capability = "", error = "", recoveryError = "", contended = false, pin = pinnedWorkspace() } = {},
 ): Promise<void> {
-	const [{ SessionSetup }, { SetupWorkspaceRows }] = await Promise.all([loadSessionSetup(), loadSavedWorkspaces()]);
+	const [{ SessionSetup }, { SetupWorkspaceRows }] = await Promise.all([
+		loadSessionSetup(),
+		loadSavedWorkspaces(),
+		markAssembled(),
+	]);
 	setupTarget = pin;
 	root.render(
 		<StrictMode>
@@ -211,7 +216,7 @@ async function answerServerOffer(): Promise<void> {
 	}
 	const base = offer.base;
 	if (base == null) return;
-	const { ServerOffer } = await loadServerOffer();
+	const [{ ServerOffer }] = await Promise.all([loadServerOffer(), markAssembled()]);
 	const use = await new Promise<boolean>((answer) => {
 		root.render(
 			<StrictMode>

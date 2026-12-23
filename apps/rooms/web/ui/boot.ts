@@ -182,8 +182,6 @@ export function uncoverReload(): void {
 	const root = bootRoot();
 	if (root == null || root.dataset.boot !== LEAVING) return;
 	root.dataset.boot = HANDED_OVER;
-	const under = document.getElementById("root");
-	if (under !== null) under.inert = false;
 	stopOpeningMark();
 	handoffDialog?.close();
 	handoffDialog?.remove();
@@ -299,8 +297,6 @@ export function handOffNow(): void {
 	if (handedOver()) return;
 	stopOpeningMark();
 	document.documentElement.dataset.boot = HANDED_OVER;
-	const under = document.getElementById("root");
-	if (under !== null) under.inert = false;
 	const boot = document.getElementById("boot");
 	if (boot === null) return;
 	openingScreen = boot;
@@ -329,7 +325,7 @@ export function handOffNow(): void {
 	const floor = setTimeout(gone, HANDOVER_FLOOR_MS);
 }
 
-/** Run `fn` once the mark has assembled at least once.
+/** Settles once the mark has assembled at least once.
  *
  * On a fast network the peer can answer before the lantern has lit, and a
  * screen that vanishes mid-play reads as a glitch, not a mark. The mark owns
@@ -337,25 +333,15 @@ export function handOffNow(): void {
  * `assembled` settles at that beat, at once for a reader who asked for less
  * motion, and a browser with no mark to draw has nothing to wait through. A
  * mark that never arrives, such as a device request the browser leaves
- * unanswered, holds the page for `MARK_WAIT_MS` at most. */
-function onceAssembled(fn: () => void): void {
+ * unanswered, holds the page for `MARK_WAIT_MS` at most.
+ *
+ * A page that waits only on its reader, such as setup, is drawn after this, so
+ * its first question takes the keyboard when it can be seen. */
+export async function markAssembled(): Promise<void> {
 	const limit = Promise.withResolvers<void>();
 	const timer = setTimeout(limit.resolve, MARK_WAIT_MS);
-	void Promise.race([openingMark.then((mark) => mark?.assembled), limit.promise]).then(() => {
-		clearTimeout(timer);
-		fn();
-	});
-}
-
-/** Hand over to a page that waits on nothing but its reader, such as setup,
- * once the mark has assembled. A crash card takes the screen down at once. */
-export function handOffOnceAssembled(): void {
-	if (handedOver()) return;
-	document.documentElement.dataset.boot = RUNNING;
-	// The page stands unseen under the mark, where Tab must not reach it.
-	const under = document.getElementById("root");
-	if (under !== null) under.inert = true;
-	onceAssembled(handOffNow);
+	await Promise.race([openingMark.then((mark) => mark?.assembled), limit.promise]);
+	clearTimeout(timer);
 }
 
 /** Whether the room this tab has open is back, or never left: a room still
@@ -391,7 +377,7 @@ export function handOffWhenReady(
 		finishing = true;
 		stop();
 		clearTimeout(rejoinDue);
-		onceAssembled(handOffNow);
+		void markAssembled().then(handOffNow);
 	};
 	const check = () => {
 		if (readiness !== "controller-snapshot" && !settled(projection)) return;

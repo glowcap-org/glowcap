@@ -49,6 +49,9 @@ export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean 
 	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
+/** Longer than the gap a system counts as one double press. */
+const DOUBLE_PRESS_MS = 1_000;
+
 /** Where the keyboard goes when a row's Stop goes: the row's own button, else
  * the next row's, else the list's. */
 function focusBeside(stop: HTMLElement): void {
@@ -58,6 +61,9 @@ function focusBeside(stop: HTMLElement): void {
 		.map((place) => [...place?.querySelectorAll("button") ?? []].find((button) => button !== stop));
 	next.find((button) => button != null)?.focus();
 }
+
+/** When a row's Stop was last pressed, on the clock events carry. */
+let stoppedAt = -Infinity;
 
 /** Stops the conversation a row is opening, in the slot its close takes. */
 export function RowStop({ label, onCancel }: { label: string; onCancel: () => void }) {
@@ -71,6 +77,7 @@ export function RowStop({ label, onCancel }: { label: string; onCancel: () => vo
 			onClick={(event) => {
 				// A press from the keyboard counts no clicks.
 				if (event.detail === 0) focusBeside(event.currentTarget);
+				stoppedAt = event.timeStamp;
 				onCancel();
 			}}
 		/>
@@ -141,9 +148,9 @@ export function RowClose(
 				disabled={disabled}
 				onClick={(e) => {
 					e.stopPropagation();
-					// The second click of a double press can land here once the row it
-					// was meant for has gone, and must not leave another.
-					if (e.detail > 1) return;
+					// The second click of a double press on Stop can land here once that
+					// row has gone, and must not leave another.
+					if (e.detail > 1 && e.timeStamp - stoppedAt < DOUBLE_PRESS_MS) return;
 					void closing.run();
 				}}
 			/>
