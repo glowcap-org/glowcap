@@ -108,7 +108,12 @@ export abstract class HostState {
 	protected readonly _context: Context;
 	protected readonly _diagnosticId: bigint;
 	/** The host's retained durable identity seed. Each read returns a copy. */
-	protected readonly _seed: Uint8Array;
+	// The durable identity seed sits in a private field behind an accessor, so
+	// inspecting or logging a Host does not print it.
+	readonly #seed: Uint8Array;
+	protected get _seed(): Uint8Array {
+		return this.#seed;
+	}
 	/** The wire grammar every session this host mints negotiates in. */
 	readonly codec: Codec;
 	readonly captpVersion: CaptpVersion;
@@ -170,8 +175,13 @@ export abstract class HostState {
 	// Trampoline ctx ids of this host's live Host publicationes, by published name.
 	// FFI actor retirement drops their strong behavior ownership; Host release
 	// is the final catch-all. Keyed by name so `Session.publishedRef` can find the
-	// ctx.
-	protected readonly _publications: Map<string, bigint> = new Map();
+	// ctx. A durable publication's name is its swiss number, which is the
+	// capability to fetch it, so the map is kept out of an inspected Host the
+	// way the seed is.
+	readonly #publications: Map<string, bigint> = new Map();
+	protected get _publications(): Map<string, bigint> {
+		return this.#publications;
+	}
 	// Every Session.spawn/publish trampoline on this Host. Actors live in the
 	// Host Vat and remain callable through sibling Ports after the Port that
 	// first projected them closes.
@@ -213,7 +223,7 @@ export abstract class HostState {
 		const durableSeed = seed ?? crypto.getRandomValues(new Uint8Array(32));
 		// Keep the binding's own copy: callers can reuse or mutate their input
 		// without changing the identity FFI Host already retained.
-		this._seed = new Uint8Array(durableSeed);
+		this.#seed = new Uint8Array(durableSeed);
 		if (opts.profile !== undefined && opts.profile !== "glowcap" && opts.profile !== "interop") {
 			throw new GlowcapError(INVALID_ARGUMENT, `Host: unknown profile ${JSON.stringify(opts.profile)}`);
 		}
