@@ -83,9 +83,7 @@ jobs:
     needs: contract
     timeout-minutes: 90
     permissions:
-      attestations: write
       contents: read
-      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -144,20 +142,10 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: python3 ci/release_build.py browser-archives
 
-      # Attest and upload before any proof runs, so a proof cannot touch an
-      # archive before its digest is signed and stored. The browser proof
-      # installs code the build does not need, so it runs in its own job.
-      - name: Attest the archives' build provenance
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            zig-out/release/*.tar.gz
-            zig-out/glowcap-release/*.tar.gz
-            zig-out/portable-release/*.tar.gz
-
-      # A product whose proof then fails stays stored, so a corrected harness
-      # can exercise that exact archive without another build.
+      # Upload before any proof runs, so a proof cannot touch an archive
+      # before it is stored. A product whose proof then fails stays stored,
+      # so a corrected harness can exercise that exact archive without
+      # another build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 5
         with:
@@ -183,6 +171,31 @@ jobs:
 
       - name: Verify the Zig source package
         run: zig build consumer-check --summary all
+
+  # This job builds nothing and runs no dependency code, so the signing
+  # permission never shares a runner with a compiler or a build script. It
+  # signs the digests of the archives exactly as the archives job stored them.
+  attest-archives:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: archives
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          pattern: archives-*
+          merge-multiple: true
+          path: archives
+
+      - name: Attest the archives' build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: archives/**/*.tar.gz
 
   # The browser proof installs a browser and its system packages. It holds no
   # signing permission and reads the archives the archives job stored.
@@ -284,7 +297,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [contract, archives, browser-proof, images]
+    needs: [contract, archives, attest-archives, browser-proof, images]
     timeout-minutes: 25
     concurrency:
       group: release-${{ github.ref_name }}

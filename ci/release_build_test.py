@@ -32,13 +32,13 @@ RELEASE = jobs(WORKFLOW)
 class ReleaseBuild(unittest.TestCase):
     def test_a_tag_push_releases_and_a_dispatch_only_rehearses(self):
         release = RELEASE["release"]
-        self.assertEqual(release["needs"], ["contract", "archives", "browser-proof", "images"])
+        self.assertEqual(release["needs"], ["contract", "archives", "attest-archives", "browser-proof", "images"])
         signature = step(RELEASE["contract"], "Verify the pushed tag's signature and commit")
         self.assertEqual(signature["run"], 'python3 ci/github_release.py verify-tag "$GITHUB_REF_NAME"')
         guarded = [
             signature,
             release,
-            step(RELEASE["archives"], "Attest the archives' build provenance"),
+            RELEASE["attest-archives"],
             step(RELEASE["contract"], "Require the tag of this version"),
             step(RELEASE["contract"], "Require this commit's successful check workflow"),
             step(RELEASE["contract"], "Require the version's changelog entry"),
@@ -61,7 +61,9 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertEqual(job.get("needs"), needs)
                 self.assertIn("timeout-minutes", job)
         self.assertNotIn("needs", RELEASE["contract"])
-        self.assertEqual(set(RELEASE), {"contract", "archives", "browser-proof", "images", "release"})
+        self.assertEqual(
+            set(RELEASE), {"contract", "archives", "attest-archives", "browser-proof", "images", "release"}
+        )
 
     def test_triggers_are_a_version_tag_and_a_bare_dispatch(self):
         triggers = workflow(WORKFLOW)["on"]
@@ -69,13 +71,19 @@ class ReleaseBuild(unittest.TestCase):
         source = text(WORKFLOW)
         self.assertNotIn("actions/cache", source)
 
-    def test_only_a_tag_attests_and_only_the_archives_and_release_may_attest(self):
-        archives = RELEASE["archives"]
-        attest = step(archives, "Attest the archives' build provenance")
+    def test_the_archives_are_attested_by_a_job_that_builds_nothing(self):
+        attesting = RELEASE["attest-archives"]
+        self.assertEqual(attesting["needs"], "archives")
+        self.assertEqual(attesting["permissions"]["attestations"], "write")
+        self.assertEqual(attesting["permissions"]["id-token"], "write")
+        download, attest = attesting["steps"]
+        self.assertTrue(download["uses"].startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["pattern"], "archives-*")
         self.assertTrue(attest["uses"].startswith("actions/attest-build-provenance@"))
-        self.assertEqual(archives["permissions"]["attestations"], "write")
-        self.assertEqual(archives["permissions"]["id-token"], "write")
-        for name in ("contract", "browser-proof", "images"):
+        self.assertTrue(attest["with"]["subject-path"].startswith(download["with"]["path"] + "/"))
+        for found in attesting["steps"]:
+            self.assertNotIn("run", found, "the signing job runs no script")
+        for name in ("contract", "archives", "browser-proof", "images"):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 body = json.dumps(job)
@@ -84,7 +92,7 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertNotIn("write", job["permissions"].values())
                 self.assertNotIn("attest", body)
 
-    def test_the_archives_are_attested_and_stored_before_any_proof_runs(self):
+    def test_the_archives_are_stored_before_any_proof_runs(self):
         steps = RELEASE["archives"]["steps"]
         labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in steps]
         built = labels.index("Build the release archives")
@@ -93,7 +101,6 @@ class ReleaseBuild(unittest.TestCase):
             [
                 "Build the release archives",
                 "Build the browser bundle and WebAssembly libraries",
-                "Attest the archives' build provenance",
                 "actions/upload-artifact",
                 "Run the Rooms bot unit tests on macOS",
                 "Verify the Zig source package",

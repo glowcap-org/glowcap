@@ -290,8 +290,10 @@ release itself is two commands and two workflows.
    workflow verifies that commit passed validation on `main` and contains the
    version’s changelog section.
 
-   Each host attests the build provenance of its archives and stores them
-   as soon as they are built. A job with no signing permission proves the
+   Each host stores its archives as soon as they are built. A job that
+   builds nothing attests the build provenance of the stored archives, so
+   the signing permission never runs beside a compiler or a dependency's
+   build script. A job with no signing permission proves the
    stored browser archives, and each Linux host proves the Rooms image from
    its exact product archive. One job then publishes the image by digest with its
    provenance and software bill of materials, and fills a draft release that
