@@ -6,7 +6,7 @@
 //! the way the command that sent it keeps one, and one that cannot be kept
 //! gives its receipt back.
 use super::{
-	Error, Files, View,
+	ClientError, Error, Files, View,
 	fault::{self, ViewFault},
 	keep::Effect,
 };
@@ -134,6 +134,21 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		};
 		match self.give_back(Effect::Recovered(&effect)).await {
 			Ok(release) => Ok(release),
+			Err(error) => Err(self.failure(error).await),
+		}
+	}
+
+	/// Why the session refused the request under `operation`, which this
+	/// access sent, as its receipt records it. None when the session holds no
+	/// receipt of it for this access, or the receipt records no refusal. A
+	/// look here sends nothing.
+	pub async fn refusal(&self, operation: &str) -> Result<Option<String>, Error> {
+		let Some(effect) = self.recovered(operation).await? else {
+			return Ok(None);
+		};
+		match effect.result().await {
+			Err(ClientError::RefusedObservation(reason)) => Ok(Some(reason)),
+			Ok(_) | Err(ClientError::Observation(_)) => Ok(None),
 			Err(error) => Err(self.failure(error).await),
 		}
 	}

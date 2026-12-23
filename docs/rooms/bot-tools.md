@@ -178,7 +178,7 @@ keeps the action record and reports the reason in `status.last_error`.
 | `committed` | Command `status` | The session applied the request. |
 | `pending` | Command `status` | The session confirmed it’s still working. If it never answered, there’s no `status`. |
 | `unknown` | Command `status`, command `outcome` after releasing a receipt, or `actions` | The session can’t confirm whether it applied the request. |
-| `conflict`, `unsent` | Error `class` | The session applied nothing. |
+| `conflict`, `unsent` | Error `class` | The session applied nothing. For `unsent`, `reason` gives the session’s explanation when it’s still on record. |
 | `settling` | The `actions` outcome, or `"settling": "bot"` in command output | The bot is checking the result or processing the receipt. The action may already have succeeded. |
 | `posted` | The `actions` outcome | The action succeeded. |
 | `nothing` | The `actions` outcome | The session confirmed the action had no effect. |

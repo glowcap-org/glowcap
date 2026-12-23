@@ -7,6 +7,7 @@ use crate::bot::{
 	rooms::captp::Live,
 	store, words,
 };
+pub(super) use claim::with_refusal;
 use claim::{FILES_AFTER_EXIT, Report, act, decided, looked_spent};
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};

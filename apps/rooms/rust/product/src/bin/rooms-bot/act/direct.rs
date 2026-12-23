@@ -12,7 +12,10 @@
 //! goes once it settles. One still uncertain when the turn ends is settled by
 //! the serving bot (`opens::settle`), and a `--dm` to a peer a live note names
 //! is refused until it settles.
-use super::{Step, Turn, failure, verbs::resend};
+use super::{
+	Step, Turn, failure,
+	verbs::{resend, with_refusal},
+};
 use crate::bot::{
 	error::Error,
 	fault::{self, Fail},
@@ -29,7 +32,7 @@ use rooms_application::{
 	room::inbox::same_nick,
 };
 use rooms_services::session::{
-	attached::{Error as ViewError, First, GiveBack, Introduction, Opened, Reach},
+	attached::{EffectStatus, Error as ViewError, First, GiveBack, Introduction, Opened, Reach},
 	control::Failure,
 };
 use serde_json::{Value, json};
@@ -250,7 +253,7 @@ impl DirectReach<'_> {
 			}
 			Err(cause) => Err(cause),
 		};
-		sending.finish(sent)
+		self.finished(open, sent).await
 	}
 
 	async fn send_again(&self, open: &OpenAt) -> Result<(String, Value, String), Error> {
@@ -262,7 +265,17 @@ impl DirectReach<'_> {
 		// A look again is never proof of an unsent open: an earlier call under
 		// the operation may have committed.
 		let sent = self.live.view.introduce(operation, Some(*base), introduction).await;
-		self.sending(open).finish(sent)
+		self.finished(open, sent).await
+	}
+
+	/// What the open came to, with the session's reason when it refused it.
+	async fn finished(&self, open: &OpenAt, sent: Result<Opened, ViewError>) -> Result<(String, Value, String), Error> {
+		let unsent = matches!(&sent, Ok(Opened::Unapplied(sent)) if sent.status == EffectStatus::Unsent);
+		let report = self.sending(open).finish(sent);
+		if unsent {
+			return with_refusal(self.live, &self.turn.budget, &open.operation, report).await;
+		}
+		report
 	}
 
 	/// Look again at the uncertain open `--operation` and `--base` name.
