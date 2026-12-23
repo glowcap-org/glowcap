@@ -96,12 +96,16 @@ pub const FlushIntent = enum { turn, park };
 /// `error.OutOfMemory` here, for the caller whose result needs it drained
 /// (`replyVowId`). A completion-sink callback calling this gets
 /// `error.ReenteredHost`. Runtime turns and consumed handles call `attempt` and treat
-/// retained work as queued, not failed.
+/// retained work as queued, not failed. This caller blocks for its result, so
+/// it drains through every scheduler yield a stepped drain would return at.
 pub fn drainActions(self: *HostRuntime) !void {
     try self.refuseReentry();
-    switch (try attempt(self, .operational, .turn)) {
-        .complete => {},
-        .retained => return error.OutOfMemory,
+    while (true) {
+        switch (try attempt(self, .operational, .turn)) {
+            .complete => {},
+            .retained => return error.OutOfMemory,
+        }
+        if (!yieldedWorkRemains(self)) return;
     }
 }
 
@@ -258,9 +262,30 @@ pub fn attemptWith(
     return .complete;
 }
 
+/// Whether a stepped drain returned to its embedder with core work the next
+/// step's drain can run now. No descriptor or deadline reports that work, so
+/// a step polls instead of parking, answers progress, and the outermost
+/// driver call raises the readiness wake (`nudgeYieldedWork`). The conditions
+/// are the ones under which `stepAnyOwned` reaches its drain, so the wake
+/// never outlives the step that can consume it.
+pub fn yieldedWorkRemains(self: *const HostRuntime) bool {
+    return self.drive == .stepped and self.terminal_failure == null and
+        self.closeOutcome() == .pending and self.core.hasRunnableWork();
+}
+
+/// Raise the stepped readiness wake for work a drain yielded, so an embedder
+/// that parks after a verb or a step is brought back to run it.
+pub fn nudgeYieldedWork(self: *HostRuntime) void {
+    if (!yieldedWorkRemains(self)) return;
+    self.drive.stepped.ready_set.postWake() catch |err| self.noteTerminalFailure(err);
+}
+
 fn drainLoop(self: *HostRuntime, effect_mode: ExternalEffectMode) !void {
-    // The blocking front has no shared reactor turn to yield to, so finite
-    // scheduler slices continue here. Outbound pressure is different: the
+    // A finite scheduler slice ends so the embedder's reactor can run its
+    // other ready work. A stepped embedder owns that reactor, so the drain
+    // returns and `yieldedWorkRemains` brings the next step back. The
+    // blocking front has no reactor turn to yield to and cleanup has no later
+    // step, so both continue here. Outbound pressure is different: the
     // resident window can move only after this call returns to readiness.
     while (true) switch (try driver_core.drainActions(
         self.core,
@@ -268,7 +293,7 @@ fn drainLoop(self: *HostRuntime, effect_mode: ExternalEffectMode) !void {
         Exec{ .runtime = self, .effect_mode = effect_mode },
     )) {
         .drained, .outbound_blocked => return,
-        .yielded => {},
+        .yielded => if (self.drive == .stepped and effect_mode == .operational) return,
         .unobserved_gift_failure => |err| self.reportUnhandledFailure(.fromError(err)),
     };
 }
