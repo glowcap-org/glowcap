@@ -126,7 +126,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			keyframes: node.getAttribute("data-proof-copy-motion") ?? "",
 		}), historyCopy);
 		if (
-			!copy.stable || copy.style !== "normal" || !copy.keyframes.includes("opacity") ||
+			!copy.stable || copy.style !== "italic" || !copy.keyframes.includes("opacity") ||
 			copy.keyframes.includes("translate") || copy.keyframes.includes("transform")
 		) {
 			fail(`Changing status did not fade in its existing line: ${JSON.stringify(copy)}`);

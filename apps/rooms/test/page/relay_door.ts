@@ -146,7 +146,9 @@ async function keepsAddresses(open: Page): Promise<void> {
 	await open.fill(".standing-why input", "at lunch");
 	await open.evaluate((by) => history.go(by), loaded);
 	await open.click("#settingsUnsavedDiscard").catch(() => fail("back to the front dropped an away reason unasked"));
-	await at("").catch(async () => fail(`the front stands at ${await open.evaluate(() => location.href)}`));
+	// The router writes the front without its closing slash, a beat after Back.
+	await open.waitForFunction((to) => `${location.pathname.replace(/\/$/, "")}/` === to, FRONT, { timeout: 10_000 })
+		.catch(async () => fail(`the front stands at ${await open.evaluate(() => location.href)}`));
 	await open.waitForSelector("#joinForm", { timeout: 10_000 })
 		.catch(() => fail("back to the page the tab loaded on left the room open"));
 	await open.evaluate((by) => history.go(-by - 1), loaded);
