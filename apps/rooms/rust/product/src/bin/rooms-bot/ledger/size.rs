@@ -16,11 +16,11 @@ use rooms_application::{
 
 /// Every text at its bound, made of control characters, which JSON writes at
 /// six bytes each.
-fn widest(bytes: usize) -> String {
+pub(in crate::bot) fn widest(bytes: usize) -> String {
 	"\u{1}".repeat(bytes)
 }
 
-fn widest_trigger(seq: u64) -> Trigger {
+pub(in crate::bot) fn widest_trigger(seq: u64) -> Trigger {
 	let file = Attachment {
 		token: widest(MAX_NAME_BYTES),
 		index: usize::MAX,

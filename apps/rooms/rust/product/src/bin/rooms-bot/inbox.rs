@@ -15,7 +15,7 @@
 use super::{
 	classify::Trigger,
 	ledger::TurnId,
-	rooms::Rooms,
+	rooms::{Attachment, Rooms, RoomsErrorKind},
 	store::{self, Store},
 };
 use rooms_application::files::{MAX_FILE_BYTES, sources};
@@ -151,6 +151,17 @@ fn own_inbox(workdir: &Path) -> Result<Option<PathBuf>, String> {
 	}
 }
 
+/// Make the directory `at` unless something is there already, which the
+/// caller looks at.
+fn made(at: &Path) -> Result<(), String> {
+	match std::fs::create_dir(at) {
+		Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+			Err(format!("the inbox directory could not be made: {error}"))
+		}
+		_ => Ok(()),
+	}
+}
+
 /// Make an empty inbox for `turn` under `workdir`. Whatever stands at the
 /// turn's path is removed first, a link as itself and never what it points
 /// to. The shared `inbox` directory must be a directory of its own
@@ -159,11 +170,7 @@ fn own_inbox(workdir: &Path) -> Result<Option<PathBuf>, String> {
 /// conversation runs while its files are fetched.
 fn fresh_inbox(workdir: &Path, turn: TurnId) -> Result<(), String> {
 	let shared = workdir.join(DIRECTORY);
-	match std::fs::create_dir(&shared) {
-		Ok(()) => {}
-		Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-		Err(error) => return Err(format!("the inbox directory could not be made: {error}")),
-	}
+	made(&shared)?;
 	let own = own_inbox(workdir)?
 		.ok_or_else(|| refused(&shared))?
 		.join(turn.0.to_string());
@@ -189,12 +196,45 @@ pub fn fetch_ends(ends: Instant) -> Instant {
 
 /// Where a fetch saves: how far the turn's inbox is already filled.
 #[derive(Clone, Copy)]
-struct Filled {
+pub struct Filled {
 	/// The highest index a saved name in the turn's inbox holds, so a new
 	/// name's index goes on after it.
 	last: usize,
 	/// The bytes the saved files hold.
 	bytes: usize,
+}
+
+impl Filled {
+	/// Where `file` goes in the inbox of `turn`, relative to the working
+	/// directory, or why it is not saved. A file past a limit takes its number
+	/// all the same.
+	pub fn next(&mut self, turn: TurnId, file: &Attachment) -> Result<PathBuf, String> {
+		// A saved name may hold the highest index, which leaves no number.
+		self.last = self.last.checked_add(1).ok_or(NO_INDEX_LEFT)?;
+		if file.size > FILE_CAP {
+			return Err(format!("it is larger than the {FILE_CAP} byte limit"));
+		}
+		if self.bytes.saturating_add(file.size) > TURN_CAP {
+			return Err(format!("the turn's files together pass the {TURN_CAP} byte limit"));
+		}
+		Ok(turn_dir(turn).join(saved_name(self.last, &file.name)))
+	}
+
+	/// Where `file` goes when its place `taken` was filled while its bytes
+	/// arrived, as the serving bot and the turn's commands save beside each
+	/// other. None when the inbox as it stands now gives the same place, so
+	/// what fills it is no saved file and no later look moves past it.
+	pub fn past(
+		&mut self,
+		workdir: &Path,
+		turn: TurnId,
+		file: &Attachment,
+		taken: &Path,
+	) -> Result<Option<PathBuf>, String> {
+		*self = kept_inbox(workdir, turn)?;
+		let next = self.next(turn, file)?;
+		Ok((next != taken).then_some(next))
+	}
 }
 
 /// The name the file `number`, which a member named `name`, is saved as:
@@ -306,22 +346,17 @@ async fn ended_first<R: Rooms>(
 
 /// The turn's inbox as it stands, made when it is not there, and how full it
 /// is.
-fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
+pub fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
 	let shared = workdir.join(DIRECTORY);
-	match std::fs::create_dir(&shared) {
-		Ok(()) => {}
-		Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-		Err(error) => return Err(format!("the inbox directory could not be made: {error}")),
-	}
+	made(&shared)?;
 	let own = own_inbox(workdir)?
 		.ok_or_else(|| refused(&shared))?
 		.join(turn.0.to_string());
+	// Made before it is looked at, so two writers that both find none share it.
+	made(&own)?;
 	match std::fs::symlink_metadata(&own) {
 		Ok(metadata) if metadata.is_dir() => {}
 		Ok(_) => return Err(refused(&own)),
-		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-			std::fs::create_dir(&own).map_err(|error| format!("the inbox directory could not be made: {error}"))?;
-		}
 		Err(error) => return Err(format!("the inbox directory could not be read: {error}")),
 	}
 	let unread = |error: std::io::Error| format!("the inbox directory could not be read: {error}");
@@ -343,17 +378,12 @@ fn kept_inbox(workdir: &Path, turn: TurnId) -> Result<Filled, String> {
 	Ok(filled)
 }
 
-/// Why a file past what the turn's files may hold is not saved.
-fn past_turn_cap() -> String {
-	format!("this message's files together pass the {TURN_CAP} byte limit")
-}
-
 async fn save<R: Rooms>(
 	(rooms, store): (&R, &Store),
 	(workdir, turn): (&Path, TurnId),
 	triggers: &[Trigger],
 	inbox: Option<Result<(), String>>,
-	(filled, ends): (Filled, Instant),
+	(mut filled, ends): (Filled, Instant),
 	stop: impl Future<Output = ()>,
 ) -> Vec<Vec<Fetched>> {
 	// Why the fetches ended, once they have. A fetch observes the end at its
@@ -368,47 +398,47 @@ async fn save<R: Rooms>(
 		ended.set(Some(why));
 	};
 	let mut ending = std::pin::pin!(ending);
-	let mut total = filled.bytes;
-	let mut number = filled.last;
 	let mut outcomes = Vec::new();
 	for trigger in triggers {
 		let mut row = Vec::new();
 		for file in &trigger.files {
-			// A saved name may hold the highest index, which leaves no number.
-			let Some(next) = number.checked_add(1) else {
-				row.push(Fetched::Skipped(NO_INDEX_LEFT.to_owned()));
-				continue;
+			let mut place = match filled.next(turn, file) {
+				Ok(place) => place,
+				Err(reason) => {
+					row.push(Fetched::Skipped(reason));
+					continue;
+				}
 			};
-			number = next;
-			if file.size > FILE_CAP {
-				row.push(Fetched::Skipped(format!("it is larger than the {FILE_CAP} byte limit")));
-				continue;
-			}
-			if total.saturating_add(file.size) > TURN_CAP {
-				row.push(Fetched::Skipped(past_turn_cap()));
-				continue;
-			}
-			let relative = turn_dir(turn).join(saved_name(number, &file.name));
-			let destination = workdir.join(&relative);
-			// The end is polled only by a fetch, and never again once it came.
-			let made = match (&inbox, ended.get()) {
-				(Some(Err(reason)), _) => Err(reason.clone()),
-				(_, Some(why)) => Err(why.to_owned()),
-				_ if Instant::now() >= ends => Err(OUT_OF_TIME.to_owned()),
-				_ => match rooms.fetch(file, &destination, ending.as_mut()).await {
-					Ok(_) => Ok(()),
-					Err(error) => Err(ended
-						.get()
-						.map_or_else(|| format!("it could not be fetched: {error}"), str::to_owned)),
-				},
+			let made = loop {
+				// The end is polled only by a fetch, and never again once it came.
+				let fetched = match (&inbox, ended.get()) {
+					(Some(Err(reason)), _) => break Err(reason.clone()),
+					(_, Some(why)) => break Err(why.to_owned()),
+					_ if Instant::now() >= ends => break Err(OUT_OF_TIME.to_owned()),
+					_ => rooms.fetch(file, &workdir.join(&place), ending.as_mut()).await,
+				};
+				let Err(error) = fetched else { break Ok(()) };
+				let next = match error.kind {
+					RoomsErrorKind::Exists => filled.past(workdir, turn, file, &place),
+					_ => Ok(None),
+				};
+				match next {
+					Ok(Some(next)) => place = next,
+					Ok(None) => {
+						break Err(ended
+							.get()
+							.map_or_else(|| format!("it could not be fetched: {error}"), str::to_owned));
+					}
+					Err(reason) => break Err(reason),
+				}
 			};
 			match made {
 				Ok(()) => {
-					total += file.size;
-					row.push(Fetched::Saved(relative.display().to_string()));
+					filled.bytes += file.size;
+					row.push(Fetched::Saved(place.display().to_string()));
 				}
 				Err(reason) => {
-					store.log(&format!("turn {}: attachment {number}: {reason}", turn.0));
+					store.log(&format!("turn {}: attachment {}: {reason}", turn.0, filled.last));
 					row.push(Fetched::Skipped(reason));
 				}
 			}

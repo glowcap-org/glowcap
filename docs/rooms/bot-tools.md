@@ -96,6 +96,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 | `task-checkpoint` | Create a named task or use a provided handle to read or update it, with a revision check on writes. |
 | `workspace` | List the bot’s saved conversations and its own nickname. |
 | `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
+| `fetch` | Save a file from an earlier line of the conversation that did not address the bot, with `--line` and, when the line has several files, `--index`. It takes no action slot. |
 | `command` | Run any other session command the access's rights allow, such as editing or withdrawing a line, or closing a direct message. |
 | `remind` | Save a text reminder with `--id`, `--text`, and either `--in` or `--at`. |
 | `schedule` | Save a future agent turn with `--task` in place of `--text`. Both forms accept `--every` and `--count` together. |
@@ -196,6 +197,23 @@ from `send`.
   A room upload stops when the command exits, and `"settling": "bot"`
   means the bot will check whether the message posted. Don’t resend the
   files. Restarting the bot leaves a posted message in place.
+
+### Can the bot read a file on an earlier message?
+
+Yes, when the message is among the recent lines the bot gives the agent
+with a new request. Rooms saves the files of a message that addresses the bot
+before the turn starts. For an earlier message that did not address it, the
+prompt lists each file's name, type and size with a `line` and an `index`.
+
+The agent runs `fetch --line <line>`, and adds `--index <index>` when the
+message has several files. The command saves the file in the turn's inbox and
+prints its path in `saved`. The bot removes the inbox when the turn ends.
+
+- The bot's access link needs permission to [open attachments](bot.md#first-run).
+  Without it, `fetch` names the permission to add.
+- `fetch` reaches only the conversation of the current turn.
+- A file its room or sender no longer holds can't be saved, and the
+  error gives the cause.
 
 ### Who receives a direct message?
 

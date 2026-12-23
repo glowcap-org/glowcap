@@ -39,6 +39,8 @@ mod captp_direct;
 mod captp_direct_file;
 #[path = "bot_process/captp_external.rs"]
 mod captp_external;
+#[path = "bot_process/captp_fetch.rs"]
+mod captp_fetch;
 #[path = "bot_process/captp_full.rs"]
 mod captp_full;
 #[path = "bot_process/captp_late_actions.rs"]

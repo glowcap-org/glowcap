@@ -6,6 +6,7 @@ use super::ledger::Asked;
 use super::store::Store;
 use super::{classify::ContextLine, error::Error, store};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::path::Path;
 
 const DIRECTORY: &str = "context";
 /// Lines kept per conversation.
@@ -48,6 +49,13 @@ pub fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	read(store, stem, DIRECTORY)
 }
 
+/// [`lines`] for a turn's command, which reads beside the `serve` that holds
+/// the bot directory `root`. A ring that cannot be used is an error here and
+/// stays where it is, because only `serve` moves one aside.
+pub fn lines_unleased(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Error> {
+	Ok(store::read_unleased(&root.join(DIRECTORY), &name(stem))?.unwrap_or_default())
+}
+
 pub const ADDRESSED: &str = "addressed-context";
 
 #[derive(Default, Serialize, Deserialize)]
@@ -74,8 +82,10 @@ pub fn remember(store: &Store, asked: &Asked) -> Result<(), Error> {
 			ambient: false,
 			seq: t.seq,
 			event: t.event.clone(),
+			line: t.line.clone(),
 			from: t.from.clone(),
 			text: t.text.clone(),
+			files: t.files.clone(),
 		})
 		.collect::<Vec<_>>();
 	if incoming.is_empty() {
@@ -139,8 +149,10 @@ mod tests {
 			ambient: true,
 			seq: Seq(seq),
 			event: Cursor::new(format!("e{seq:x}")).unwrap(),
+			line: String::new(),
 			from: Some("ann".into()),
 			text: text.into(),
+			files: Vec::new(),
 		}
 	}
 
@@ -186,6 +198,60 @@ mod tests {
 		assert_eq!(texts(check_in(&store, other.as_str()).unwrap()), ["another room"]);
 		store.forget_conversation(&here).unwrap();
 		assert!(check_in(&store, here.as_str()).unwrap().is_empty());
+	}
+
+	/// A full ring of the widest lines a session admits, each with the most
+	/// files a line carries, reads back whole from both of its places.
+	#[test]
+	fn a_full_ring_of_the_widest_files_reads_back() {
+		use crate::bot::ledger::size::{widest, widest_trigger};
+		use crate::bot::{classify::Trigger, rooms::Kind};
+		use rooms_application::room::line::MAX_MESSAGE_FILES;
+		let dir = Scratch::create("bot-context-widest");
+		let store = Store::open(&dir).unwrap();
+		let conversation = ConversationId::new("c1");
+		// Each event is one of its own, as wide as every other.
+		let event = |at: usize| {
+			let mut event = widest(Cursor::MAX_BYTES);
+			event.replace_range(at..=at, "\u{2}");
+			Cursor::new(event).unwrap()
+		};
+		let triggers = (0..MAX_LINES)
+			.rev()
+			.map(|at| Trigger {
+				event: event(at),
+				..widest_trigger(at as u64)
+			})
+			.collect();
+		remember(
+			&store,
+			&Asked {
+				conversation: conversation.clone(),
+				kind: Kind::Room,
+				triggers,
+			},
+		)
+		.unwrap();
+		let rows = check_in(&store, conversation.as_str()).unwrap();
+		append(&store, conversation.as_str(), rows.clone()).unwrap();
+		assert_eq!(lines(&store, conversation.as_str()).unwrap(), rows);
+		assert_eq!(rows.len(), MAX_LINES);
+		assert!(rows.iter().all(|row| row.files.len() == MAX_MESSAGE_FILES));
+	}
+
+	#[test]
+	fn a_line_stored_without_its_id_and_files_still_reads() {
+		let dir = Scratch::create("bot-context-earlier-form");
+		let store = Store::open(&dir).unwrap();
+		let directory = store.root().join(DIRECTORY);
+		std::fs::create_dir_all(&directory).unwrap();
+		std::fs::write(
+			directory.join("c1.json"),
+			r#"[{"ambient":true,"seq":1,"event":"e1","from":"ann","text":"a"}]"#,
+		)
+		.unwrap();
+		assert_eq!(lines(&store, "c1").unwrap(), [line(1, "a")]);
+		assert_eq!(lines_unleased(store.root(), "c1").unwrap(), [line(1, "a")]);
 	}
 
 	#[test]

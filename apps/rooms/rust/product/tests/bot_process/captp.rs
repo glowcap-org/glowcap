@@ -285,7 +285,7 @@ fn history_from_before_the_first_start_is_never_answered() {
 	world.finish();
 }
 
-fn bytes(length: usize) -> Vec<u8> {
+pub(super) fn bytes(length: usize) -> Vec<u8> {
 	(0..length)
 		.map(|at| (at as u8).wrapping_mul(31).wrapping_add(7))
 		.collect()

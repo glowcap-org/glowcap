@@ -271,8 +271,10 @@ fn the_turn_prompt_orders_context_then_triggers_with_attachments() {
 		ambient: true,
 		seq: Seq(1),
 		event: Cursor::new("e1").unwrap(),
+		line: "l1".into(),
 		from: Some("ann".into()),
 		text: "lunch?".into(),
+		files: Vec::new(),
 	}];
 	let mut asked = trigger(4, Some("bob"), "bot, what is in this");
 	asked.files.push(Attachment {
@@ -306,6 +308,39 @@ fn the_turn_prompt_orders_context_then_triggers_with_attachments() {
 	);
 	assert_eq!(triggers[1]["line"], "l5");
 	assert!(!text.contains("cut off"));
+}
+
+#[test]
+fn an_earlier_line_with_files_names_its_line_and_each_file() {
+	let context = [ContextLine {
+		ambient: true,
+		seq: Seq(1),
+		event: Cursor::new("e1").unwrap(),
+		line: "l1".into(),
+		from: Some("ann".into()),
+		text: "the plan".into(),
+		files: vec![Attachment {
+			token: "t".into(),
+			index: 2,
+			name: "plan.pdf".into(),
+			mime: "application/pdf".into(),
+			size: 12,
+			width: 0,
+			height: 0,
+		}],
+	}];
+	let text = turn(
+		&Listing::default(),
+		&context,
+		&[trigger(2, Some("bob"), "bot, read it")],
+		&[],
+		None,
+	);
+	assert_eq!(
+		objects(&text, CONTEXT_HEADER),
+		[serde_json::json!({"line": "l1", "from": "ann", "text": "the plan",
+			"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})]
+	);
 }
 
 #[test]

@@ -66,6 +66,7 @@ fn a_safe_run_scopes_every_tool_to_the_working_directory_and_the_home() {
 		"send",
 		"workspace",
 		"members",
+		"fetch",
 		"command",
 		"actions",
 		"task-checkpoint",

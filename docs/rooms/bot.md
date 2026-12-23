@@ -633,6 +633,7 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 - A line sent while the bot was stopped is answered after the next start. A line sent before the bot's first start is not.
 - The bot answers new lines only. It does not answer an edit of a line, and it never answers its own lines.
 - A file sent to the bot is fetched when its turn starts, because the bot's session keeps no copy of a file it receives. Fetching may use half of what is left of the reply's deadline, and the agent is told of a file not saved by then as skipped.
+- A file on a message that did not address the bot is not saved on its own. The agent can [fetch it from a recent message](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message) during a turn.
 - A room holds the files posted in it. A file sent in a DM comes from the sender's session if it was sent through a shared one, and from the sender's page otherwise. If whichever holds the file has disconnected or dropped it, the file stays unsaved and the agent is told it could not be fetched.
 - One reply answers at most <!-- value ../../apps/rooms/rust/application/src/live/transcript.rs MAX_ROOM_ASKERS -->8<!-- /value --> waiting lines of a conversation. The rest wait for the next reply.
 - One bot directory serves one session and one `serve` at a time. A second `serve` for the same directory is refused.

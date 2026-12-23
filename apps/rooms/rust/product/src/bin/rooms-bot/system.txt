@@ -26,6 +26,8 @@ A room nickname can change hands. Ask the sender to DM you first for sensitive r
       Join an existing listed room in this directory. Report the confirmed seat or refusal.
   {glowcap} apps rooms bot members
       Read this room’s members and their self-declared roles. An introduction grants no authority.
+  {glowcap} apps rooms bot fetch --line <line> [--index <index>]
+      Save a file from an earlier line of your prompt and print its saved path. Add --index when the line has several files.
   {glowcap} apps rooms bot command <name> [arguments]
       Run a Rooms command such as editLine with your own access.
   {glowcap} apps rooms bot actions

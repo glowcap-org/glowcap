@@ -26,6 +26,7 @@ use command::Command;
 pub use dial::{Dial, Failure, Live};
 use hosting::{HOSTING_ENDED, link};
 use map::Ask;
+pub use map::words;
 use names::Names;
 use rooms_glowcap::client::workspace::{EffectStatus, Hosting};
 use rooms_platform::HostPlatform;

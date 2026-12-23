@@ -128,8 +128,14 @@ pub struct ContextLine {
 	pub ambient: bool,
 	pub seq: Seq,
 	pub event: Cursor,
+	/// The line's id in its conversation, empty on an entry stored without one.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub line: String,
 	pub from: Option<String>,
 	pub text: String,
+	/// The files the line carries, which a turn's `fetch` verb saves.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub files: Vec<Attachment>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -244,8 +250,10 @@ pub fn classify(event: &Incoming, seq: Seq, own: Option<ThreadWord>) -> Class {
 			ambient: true,
 			seq,
 			event: event.cursor.clone(),
+			line: line.id.clone(),
 			from,
 			text: line.text.clone(),
+			files: line.files.clone(),
 		})
 	}
 }
@@ -341,6 +349,27 @@ mod tests {
 		);
 		let named = classify(&event(Kind::Room, member("ann"), Change::Said, MENTIONED), Seq(1), None);
 		assert!(matches!(named, Class::Trigger(t) if t.from.as_deref() == Some("ann")));
+	}
+
+	#[test]
+	fn a_line_that_does_not_address_the_bot_keeps_its_id_and_files() {
+		let mut incoming = event(Kind::Room, member("ann"), Change::Said, Mentions::default());
+		let Body::Line(line) = &mut incoming.body else {
+			unreachable!()
+		};
+		line.files = vec![Attachment {
+			token: "t".into(),
+			index: 2,
+			name: "plan.pdf".into(),
+			mime: "application/pdf".into(),
+			size: 12,
+			width: 0,
+			height: 0,
+		}];
+		let files = line.files.clone();
+		assert!(
+			matches!(classify(&incoming, Seq(1), None), Class::Context(line) if line.line == "l7" && line.files == files)
+		);
 	}
 
 	#[test]

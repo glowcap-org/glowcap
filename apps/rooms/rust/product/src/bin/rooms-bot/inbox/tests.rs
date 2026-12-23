@@ -151,6 +151,43 @@ async fn a_later_file_numbers_after_the_highest_saved_index() {
 	assert_eq!(saved, [[Fetched::Saved("inbox/1/3-image.png".into())]]);
 }
 
+/// A command of the turn that takes a line's number while the line's file
+/// arrives keeps its file, and the line's goes after it.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_file_whose_place_is_taken_while_it_arrives_goes_after_the_one_there() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, second, _]) = pictures("bot-inbox-taken");
+	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
+	let (rooms, work) = (
+		Files::gated(&scratch.join("session"), gate.clone()),
+		scratch.join("work"),
+	);
+	let ends = Instant::now() + Duration::from_secs(30);
+	let inbox = work.join("inbox/1");
+	gate.notify_one();
+	fetch((&rooms, &store), &work, TurnId(1), &[first], ends, pending()).await;
+	let mut late = pin!(fetch_more(
+		(&rooms, &store),
+		&work,
+		TurnId(1),
+		std::slice::from_ref(&second),
+		ends,
+		pending()
+	));
+	between(late.as_mut(), &inbox).await;
+	std::fs::write(inbox.join("2-image.png"), "taken").unwrap();
+	gate.notify_one();
+	let (saved, ()) = tokio::join!(late, async {
+		while !names(&inbox).iter().any(|name| name.starts_with(".3-")) {
+			tokio::task::yield_now().await;
+		}
+		gate.notify_one();
+	});
+	assert_eq!(saved, [[Fetched::Saved("inbox/1/3-image.png".into())]]);
+	assert_eq!(std::fs::read(inbox.join("2-image.png")).unwrap(), b"taken");
+}
+
 /// A file the harness wrote in the turn's inbox counts toward no limit.
 #[cfg(feature = "test-support")]
 #[tokio::test]
