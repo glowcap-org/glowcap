@@ -176,3 +176,13 @@
 (server-close! server)
 (thread-wait serving)
 (printf "racket test OK: independent retains and object resolution with Session GC off and on\n")
+
+;; A released Host refuses the gift id, as a handoff whose send failed does.
+(define refused-gift-host (make-fresh-host))
+(host-close! refused-gift-host)
+(host-provide-gift-id! refused-gift-host 1)
+(define gift-failures (host-take-failures! refused-gift-host))
+(expect (and (equal? (map failure-event-operation gift-failures) '("handoff.gift"))
+             (equal? (map failure-event-layer gift-failures) '(binding)))
+        "a refused gift id belongs to its Host")
+(printf "racket test OK: a refused gift id belongs to its Host\n")
