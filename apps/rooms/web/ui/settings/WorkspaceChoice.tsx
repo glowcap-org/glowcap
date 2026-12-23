@@ -72,12 +72,13 @@ export function WorkspaceChoiceModal(
 	const selected = chosen ?? here ?? undefined;
 	const target = options.find((option) => option.id === selected && option.available);
 	// A room or Operations address belongs to the workspace it was opened in,
-	// so either move opens at the front.
+	// so either move opens at the front. Only a host was asked, and that question
+	// shows the wait and can take it back.
 	const move = (id: string | null) =>
 		requestReload(() => {
 			const failure = chooseWorkspace(id, true);
 			setRefused(failure ? refusalText(failure) : "");
-		}, { act: confirmed.act });
+		}, hosting ? { act: confirmed.act } : undefined);
 	const choose = (id: string | null) => hosting ? setAsking({ id }) : move(id);
 	return (
 		<Submodal

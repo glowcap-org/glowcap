@@ -40,6 +40,9 @@ const LEAVING = "leaving";
  * looking at a sheet over a page that is ready. */
 const HANDOVER_FLOOR_MS = 500;
 
+/** How long a page that is ready waits for the mark to finish its play. */
+const MARK_WAIT_MS = 4_000;
+
 /** How long the screen waits for the open room to rejoin once the session has
  * answered. A room whose server is slower than this is drawn joining. */
 const REJOIN_WAIT_MS = 1_500;
@@ -179,6 +182,8 @@ export function uncoverReload(): void {
 	const root = bootRoot();
 	if (root == null || root.dataset.boot !== LEAVING) return;
 	root.dataset.boot = HANDED_OVER;
+	const under = document.getElementById("root");
+	if (under !== null) under.inert = false;
 	stopOpeningMark();
 	handoffDialog?.close();
 	handoffDialog?.remove();
@@ -263,11 +268,14 @@ let openingMark: Promise<MarkLive | null> = Promise.resolve(null);
  * WGSL and its driver are their own chunk: the opening screen exists to be on
  * screen before anything else has loaded, and the mark has no business in the
  * bytes it waits on. */
-export function startOpeningMark(): void {
+export function startOpeningMark(
+	load: () => Promise<Pick<typeof import("../../../../ui/mark/live.ts"), "start">> = () =>
+		import("../../../../ui/mark/live.ts"),
+): void {
 	if (typeof document === "undefined") return;
 	const box = document.querySelector<HTMLElement>("#boot .boot-mark");
 	if (box === null) return;
-	openingMark = import("../../../../ui/mark/live.ts").then((m) => m.start(box, "loop")).then((mark) => {
+	openingMark = load().then((m) => m.start(box, "loop")).then((mark) => {
 		// The screen may already be gone by the time a device arrives.
 		if (mark !== null && (!box.isConnected || bootRoot()?.dataset.boot === HANDED_OVER)) {
 			mark.stop();
@@ -291,6 +299,8 @@ export function handOffNow(): void {
 	if (handedOver()) return;
 	stopOpeningMark();
 	document.documentElement.dataset.boot = HANDED_OVER;
+	const under = document.getElementById("root");
+	if (under !== null) under.inert = false;
 	const boot = document.getElementById("boot");
 	if (boot === null) return;
 	openingScreen = boot;
@@ -325,9 +335,16 @@ export function handOffNow(): void {
  * screen that vanishes mid-play reads as a glitch, not a mark. The mark owns
  * its own play, so it is the one that says when a play has assembled: its
  * `assembled` settles at that beat, at once for a reader who asked for less
- * motion, and a browser with no mark to draw has nothing to wait through. */
+ * motion, and a browser with no mark to draw has nothing to wait through. A
+ * mark that never arrives, such as a device request the browser leaves
+ * unanswered, holds the page for `MARK_WAIT_MS` at most. */
 function onceAssembled(fn: () => void): void {
-	void openingMark.then((mark) => mark === null ? fn() : mark.assembled.then(fn));
+	const limit = Promise.withResolvers<void>();
+	const timer = setTimeout(limit.resolve, MARK_WAIT_MS);
+	void Promise.race([openingMark.then((mark) => mark?.assembled), limit.promise]).then(() => {
+		clearTimeout(timer);
+		fn();
+	});
 }
 
 /** Hand over to a page that waits on nothing but its reader, such as setup,
@@ -335,6 +352,9 @@ function onceAssembled(fn: () => void): void {
 export function handOffOnceAssembled(): void {
 	if (handedOver()) return;
 	document.documentElement.dataset.boot = RUNNING;
+	// The page stands unseen under the mark, where Tab must not reach it.
+	const under = document.getElementById("root");
+	if (under !== null) under.inert = true;
 	onceAssembled(handOffNow);
 }
 

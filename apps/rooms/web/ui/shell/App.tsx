@@ -372,7 +372,8 @@ export function App() {
 		// surfaces saying one sentence reads as the page saying it twice, rather
 		// than as each answering for what it owns.
 		? cannotSendPaused
-		: openingHere
+		// A closed line being reconnected stays closed until the wait is worth saying.
+		: openingHere && (openingProgress || conv.line !== "closed")
 		? openingProgress ? openingDirect(conv.id) : ""
 		: !canInteract
 		? cannotSendReadOnly

@@ -58,8 +58,9 @@
 /* Cover immediately, including when a press interrupts the opening fade. The
    cover has no ground of its own, so everything but it and the threads goes.
    Every element is named, because an open card is drawn at the end of the body
-   or in the top layer, and some parts of the page set their own visibility. */
-:root[data-boot="leaving"] body :not(.boot-handoff, .boot-handoff *, .mycelium-layer, .mycelium-layer *) {
+   or in the top layer, and some parts of the page set their own visibility. An
+   opening screen that has not handed over yet covers the page itself. */
+:root[data-boot="leaving"] body :not(.boot-handoff, .boot-handoff *, body > .boot, body > .boot *, .mycelium-layer, .mycelium-layer *) {
 	visibility: hidden;
 	transition: none;
 }
