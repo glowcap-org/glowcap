@@ -23,7 +23,7 @@ import {
 	prefetch,
 } from "./chunks.ts";
 import {
-	handOffNow,
+	handOffOnceAssembled,
 	handOffWhenReady,
 	pageDidNotOpen,
 	standAtFrontOfPrivilegedAddress,
@@ -155,7 +155,7 @@ const root = createRoot(mount, {
 function PageSurface({ children, established = false }: { children: ReactNode; established?: boolean }) {
 	useLayoutEffect(() => {
 		if (established) handOffWhenReady(page.projection, "controller-snapshot");
-		else handOffNow();
+		else handOffOnceAssembled();
 	}, [established]);
 	return (
 		<RoomsProjectionProvider value={page.projection}>

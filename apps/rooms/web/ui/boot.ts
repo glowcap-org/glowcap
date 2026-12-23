@@ -330,6 +330,14 @@ function onceAssembled(fn: () => void): void {
 	void openingMark.then((mark) => mark === null ? fn() : mark.assembled.then(fn));
 }
 
+/** Hand over to a page that waits on nothing but its reader, such as setup,
+ * once the mark has assembled. A crash card takes the screen down at once. */
+export function handOffOnceAssembled(): void {
+	if (handedOver()) return;
+	document.documentElement.dataset.boot = RUNNING;
+	onceAssembled(handOffNow);
+}
+
 /** Whether the room this tab has open is back, or never left: a room still
  * rejoining draws its log and members as they land, and the page would
  * rearrange itself under a reader who has just arrived. */

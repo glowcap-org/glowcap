@@ -34,7 +34,7 @@ import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere, nothingWhilePaused } from "../text.ts";
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
-import type { DirId, DirView, SessionPhase } from "../directory.ts";
+import { type DirId, dirId, type DirView, type SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { Empty, heldBack, nothingMatches, PendingRow, RowClose, RowStop } from "./rows.tsx";
@@ -119,7 +119,11 @@ function DmRow(
 				className="dm-open"
 				aria-label={(conv.line === "closed" ? dmOpenClosed(conv.id) : dmOpen(conv.id)) +
 					(where.name === null ? "" : dmOnDirectory(where.name))}
-				onClick={() => onOpen(conv.key)}
+				aria-disabled={stopOpening !== null || undefined}
+				onClick={() => {
+					// Choosing a conversation gives up the one on its way.
+					if (stopOpening === null) onOpen(conv.key);
+				}}
 			>
 				{
 					/* Seeded by the name alone, deliberately: the same person must wear
@@ -135,13 +139,17 @@ function DmRow(
 				    closed row: a conversation that reaches nobody is not somebody
 				    offline, and the trailing mark says "closed" instead. */
 				}
-				{conv.line === "closed" ? <Avatar name={conv.id} /> : (
-					<PresenceAvatar
-						name={conv.id}
-						state={presenceState(online, away)}
-						reason={away ?? undefined}
-					/>
-				)}
+				{stopOpening !== null
+					? <span className="room-progress" aria-hidden="true" />
+					: conv.line === "closed"
+					? <Avatar name={conv.id} />
+					: (
+						<PresenceAvatar
+							name={conv.id}
+							state={presenceState(online, away)}
+							reason={away ?? undefined}
+						/>
+					)}
 				{
 					/* Titled like a room's name, because it truncates like one. The row's
 				    own label carries the whole name for a reader who is listening. A
@@ -153,7 +161,11 @@ function DmRow(
 					{unread.kind === "unread" && <span className="rcount">{unreadCount(unread)}</span>}
 				</span>
 			</button>
-			{stopOpening !== null && <span className="rwhere rwhere-status" role="status">{rowOpeningStatus}</span>}
+			{stopOpening !== null && (
+				<span className={where.name === null ? "unseen" : "rwhere rwhere-status"} role="status">
+					{rowOpeningStatus}
+				</span>
+			)}
 			{stopOpening === null && (where.name !== null || standing !== "") && (
 				// Beside the row's button rather than inside it, and the same control a
 				// room row carries: a person's directory is as worth asking about as a
@@ -225,9 +237,18 @@ function DmRows(
 	const hidden = rows.length - open.length;
 	const target = useRoomsState((state) => state.navigationTarget?.kind === "direct" ? state.navigationTarget : null);
 	const browser = useRoomsBrowser();
-	const drawn = open.find((conv) =>
-		conv.dir === target?.directory && conv.id.toLowerCase() === target.peer.toLowerCase()
-	);
+	// A nickname granted again is somebody else, so the registration being
+	// reached names the row, and the name does when nothing says which it is.
+	const reached = target === null
+		? undefined
+		: dirs.get(dirId(target.directory))?.dmablePeers.get(target.peer.toLowerCase())?.registrationId;
+	const drawn = target === null
+		? undefined
+		: open.find((conv) =>
+			target.conversation !== undefined ? conv.key === target.conversation : conv.dir === target.directory &&
+				conv.id.toLowerCase() === target.peer.toLowerCase() &&
+				(reached === undefined || conv.peerRegistrationId === reached)
+		);
 	const opening = drawn === undefined ? target?.peer ?? null : null;
 	if (rows.length === 0 && opening === null) {
 		if (!paused && !inARoom && canInteract) {
@@ -288,6 +309,7 @@ function DmRows(
 				key="opening"
 				name={opening}
 				status={rowOpeningStatus}
+				quiet={target === null || dirWhere(dirId(target.directory), home, dirs).name === null}
 				stop={rowStopOpening(opening)}
 				onCancel={browser.cancelConversationOpening}
 			/>,

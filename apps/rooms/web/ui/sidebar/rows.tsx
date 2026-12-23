@@ -49,6 +49,16 @@ export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean 
 	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
+/** Where the keyboard goes when a row's Stop goes: the row's own button, else
+ * the next row's, else the list's. */
+function focusBeside(stop: HTMLElement): void {
+	const row = stop.closest("li");
+	const list = row?.parentElement;
+	const next = [row, row?.nextElementSibling, row?.previousElementSibling, list?.parentElement]
+		.map((place) => [...place?.querySelectorAll("button") ?? []].find((button) => button !== stop));
+	next.find((button) => button != null)?.focus();
+}
+
 /** Stops the conversation a row is opening, in the slot its close takes. */
 export function RowStop({ label, onCancel }: { label: string; onCancel: () => void }) {
 	return (
@@ -58,17 +68,24 @@ export function RowStop({ label, onCancel }: { label: string; onCancel: () => vo
 			label={label}
 			size="small"
 			variant="ghost"
-			onClick={onCancel}
+			onClick={(event) => {
+				// A press from the keyboard counts no clicks.
+				if (event.detail === 0) focusBeside(event.currentTarget);
+				onCancel();
+			}}
 		/>
 	);
 }
 
 /** A conversation on its way, before a lookup or an admission has produced its
  * own row. Both lists draw it, and the reader can stop it from either. */
-export function PendingRow({ name, status, stop, onCancel }: {
+export function PendingRow({ name, status, quiet, stop, onCancel }: {
 	name: string;
 	/** What is happening to it, under its name. */
 	status: string;
+	/** The row it becomes has no line under its name, so the status is only
+	 * spoken and the rows below hold still. The ring shows it. */
+	quiet?: boolean;
 	/** What the stop button is called. */
 	stop: string;
 	onCancel: () => void;
@@ -79,7 +96,7 @@ export function PendingRow({ name, status, stop, onCancel }: {
 				<span className="hash room-progress" aria-hidden="true" />
 				<span className="rname" title={name}>{name}</span>
 			</div>
-			<span className="rwhere rwhere-status" role="status">{status}</span>
+			<span className={quiet ? "unseen" : "rwhere rwhere-status"} role="status">{status}</span>
 			<RowStop label={stop} onCancel={onCancel} />
 		</li>
 	);
@@ -124,6 +141,9 @@ export function RowClose(
 				disabled={disabled}
 				onClick={(e) => {
 					e.stopPropagation();
+					// The second click of a double press can land here once the row it
+					// was meant for has gone, and must not leave another.
+					if (e.detail > 1) return;
 					void closing.run();
 				}}
 			/>

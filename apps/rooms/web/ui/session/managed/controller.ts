@@ -556,7 +556,8 @@ export function createManagedController(
 				const next = await session.actions.direct(dir, peer, false, registration, opening);
 				if (next != null) await opening.select(next);
 				return "";
-			}).catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
+			}, row?.type === "dm" ? { kind: "direct", directory: row.dir, peer: row.id, conversation: key } : undefined)
+				.catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
 		},
 		openFile: (key, id) => files.open(key, id),
 		openViewer: (key, id) => files.openViewer(key, id),
