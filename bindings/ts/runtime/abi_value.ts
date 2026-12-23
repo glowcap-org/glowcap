@@ -51,14 +51,26 @@ export function refStruct(ref: Ref): Uint8Array {
 	return buf;
 }
 
-/** The capability a promise among send arguments travels as (ADR-0068).
+/** The capability each promise among send arguments travels as (ADR-0068).
  * Only the far send and tell paths supply one; everywhere else a promise is
  * an unsupported argument value. */
-export type PromiseLowering = (promise: Promise<unknown>) => Ref;
+export type LoweredPromises = ReadonlyMap<Promise<unknown>, Ref>;
+
+/** Visit each promise in `arg`, at any depth, in argument order. */
+export function forEachPromise(arg: unknown, visit: (promise: Promise<unknown>) => void): void {
+	if (arg instanceof Promise) visit(arg);
+	else if (Array.isArray(arg)) { for (const item of arg) forEachPromise(item, visit); }
+	else if (arg instanceof PSet) forEachPromise(arg.items, visit);
+	else if (arg instanceof Tagged) forEachPromise(arg.value, visit);
+	else if (arg instanceof PStruct) { for (const entry of arg.entries) forEachPromise(entry?.[1], visit); }
+}
 
 // Encodes args into one contiguous Uint8Array of ARG_SIZE structs, pushing any
-// backing byte/child buffers onto `keep` so they outlive the FFI call.
-export function encodeArgs(args: Argument[], keep: Uint8Array[], lower?: PromiseLowering): Uint8Array {
+// backing byte/child buffers onto `keep` so they outlive the FFI call. Encoding
+// makes no FFI call: `ffi.pointerOf` stages a buffer for the next call alone,
+// so the one that reads these arguments must be that call. A promise is
+// therefore lowered before encoding and looked up here.
+export function encodeArgs(args: Argument[], keep: Uint8Array[], lower?: LoweredPromises): Uint8Array {
 	const count = args.length;
 	if (count === 0) return EMPTY_ARGS;
 	const buf = new Uint8Array(L.ARG_SIZE * count);
@@ -74,7 +86,7 @@ function encodeArg(
 	off: number,
 	arg: unknown,
 	keep: Uint8Array[],
-	lower: PromiseLowering | undefined,
+	lower: LoweredPromises | undefined,
 ): void {
 	const setBytes = (kind: number, bytes: Uint8Array) => {
 		keep.push(bytes);
@@ -123,11 +135,12 @@ function encodeArg(
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
 		writeReference(dv, off + L.ARG_REFERENCE_OFF, arg);
 	} else if (arg instanceof Promise) {
-		if (lower === undefined) {
+		const ref = lower?.get(arg);
+		if (ref === undefined) {
 			throw new GlowcapError(UNSUPPORTED_VALUE, "a promise is passable only as a send or tell argument");
 		}
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
-		writeReference(dv, off + L.ARG_REFERENCE_OFF, lower(arg));
+		writeReference(dv, off + L.ARG_REFERENCE_OFF, ref);
 	} else if (Array.isArray(arg)) {
 		writeItems(ARG_LIST, arg);
 	} else if (arg instanceof PSet) {
@@ -155,7 +168,7 @@ function encodeArg(
 function encodeStructEntries(
 	entries: Array<readonly [string, Argument]>,
 	keep: Uint8Array[],
-	lower: PromiseLowering | undefined,
+	lower: LoweredPromises | undefined,
 ): Uint8Array {
 	const count = entries.length;
 	if (count === 0) return EMPTY_ARGS;

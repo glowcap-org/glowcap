@@ -17,7 +17,7 @@ import { type Locator } from "./locator.ts";
 import { openAccepted, openDialed } from "./session/open.ts";
 import type { ConnectorRequest } from "./transport.ts";
 import { bindChannelKey, readPartnerIdentity, writeExporterLocator } from "./session/metadata.ts";
-import { SessionState } from "./session/state.ts";
+import { type HandshakeBudget, SessionState } from "./session/state.ts";
 import type { AcceptedTransport, Channel, LoopChannel } from "./session/channel.ts";
 export type { AcceptedTransport, Channel, DriverLoopHandle, LoopChannel } from "./session/channel.ts";
 import {
@@ -238,14 +238,14 @@ export class Session {
 	 * retains it without displacing an explicitly selected advertised locator
 	 * (ADR-0029), with no locator policy in this binding layer. The handshake
 	 * is bounded by `handshakeTimeoutMs` (`HANDSHAKE_TIMEOUT_MS` in every
-	 * accept loop here; `0` or `null` waits unbounded, which a caller parking
-	 * a registration rather than running an accept loop wants), and
-	 * overrunning it rejects with `GlowcapError` carrying `TIMEOUT`, which an
-	 * accept loop treats as any other bad partner. Binding-internal. */
+	 * accept loop here, and a parked registration counts it from its
+	 * dialer's first bytes). Overrunning it rejects with `GlowcapError`
+	 * carrying `TIMEOUT`, which an accept loop treats as any other bad
+	 * partner. Binding-internal. */
 	static async establishAccepted(
 		host: Host,
 		accepted: AcceptedTransport,
-		handshakeTimeoutMs: number | null,
+		handshakeTimeoutMs: HandshakeBudget,
 	): Promise<Session> {
 		const { channel: transport, verifiedChannelKey } = accepted;
 		let session: Session | null = null;

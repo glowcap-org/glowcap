@@ -28,8 +28,22 @@ function ptrPlan(def: SymbolDef): { params: number[]; result: boolean } {
 	return { params, result: def.result === "pointer" };
 }
 
+// A nonblocking call hands the runtime the address of each buffer and returns
+// while the callee, on another thread, can still read or write through it. The
+// runtime keeps no reference of its own, so a buffer the caller built inline
+// is unreachable from that moment and the collector may free its memory under
+// the callee. Every argument list of a call in flight is held here until the
+// call settles.
+const inFlight = new Set<unknown[]>();
+
+function holdUntilSettled<T>(args: unknown[], call: Promise<T>): Promise<T> {
+	inFlight.add(args);
+	return call.finally(() => inFlight.delete(args));
+}
+
 /** Wrap a dlopen'd symbol table so pointer parameters and results cross the
- * seam as `bigint`. A pointer-free symbol passes through unwrapped. */
+ * seam as `bigint`, and so a nonblocking call keeps its buffers alive until it
+ * settles. Any other symbol passes through unwrapped. */
 export function wrapSymbols<NP>(
 	defs: Record<string, SymbolDef>,
 	// deno-lint-ignore no-explicit-any
@@ -40,7 +54,8 @@ export function wrapSymbols<NP>(
 	for (const [name, def] of Object.entries(defs)) {
 		const fn = raw[name];
 		const { params, result } = ptrPlan(def);
-		if (params.length === 0 && !result) {
+		const holds = def.nonblocking === true && def.parameters.includes("buffer");
+		if (params.length === 0 && !result && !holds) {
 			out[name] = fn;
 			continue;
 		}
@@ -48,6 +63,8 @@ export function wrapSymbols<NP>(
 		out[name] = (...args: any[]) => {
 			for (const i of params) args[i] = bridge.fromPtr(args[i] as Ptr);
 			const r = fn(...args);
+			// A runtime that runs the call inline returns its value, not a promise.
+			if (holds && r instanceof Promise) return holdUntilSettled(args, r);
 			return result ? bridge.toPtr(r as NP) : r;
 		};
 	}

@@ -23,6 +23,7 @@ import { type PumpHandle, raiseFeedRefusal } from "../../runtime/pump.ts";
 import { _connectIroh } from "../../iroh/impl.ts";
 
 import { recordCallerlessFailure, reportFailure } from "../../runtime/context.ts";
+import { wrapSymbols } from "../../runtime/internal/ffi/adapters/ptr_wrap.ts";
 
 import { assert, eqBytes, ok } from "./support.ts";
 
@@ -258,5 +259,37 @@ export async function run(): Promise<void> {
 		assert(entryFor(ctx) != null, "Host close retains callbacks until its barrier completes");
 		await closing;
 		assert(entryFor(ctx) == null, "Host close retires its callback entry at the barrier");
+	}
+
+	// A nonblocking call's buffers stay alive until it settles, even when the
+	// caller built one inline and kept no reference to it.
+	const collect = (globalThis as { gc?: () => void }).gc;
+	if (typeof collect === "function") {
+		let settle = (_code: number): void => {};
+		const symbols = wrapSymbols(
+			{ write: { parameters: ["buffer", "usize"], result: "i32", nonblocking: true } },
+			{ write: () => new Promise<number>((resolve) => settle = resolve) },
+			{ toPtr: (p: bigint) => p, fromPtr: (p: bigint) => p },
+		);
+		let call: Promise<number> | null = null;
+		const inline = ((): WeakRef<Uint8Array> => {
+			const bytes = new Uint8Array(64);
+			call = symbols.write(bytes, 64n);
+			return new WeakRef(bytes);
+		})();
+		const turnAndCollect = async (): Promise<void> => {
+			for (let attempt = 0; attempt < 4; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				collect();
+			}
+		};
+		await turnAndCollect();
+		assert(inline.deref() !== undefined, "a buffer was collected while its nonblocking call was in flight");
+		settle(7);
+		assert(await call === 7, "the held call settles with the callee's result");
+		call = null;
+		await turnAndCollect();
+		assert(inline.deref() === undefined, "a settled nonblocking call still holds its buffers");
+		ok("a nonblocking call holds its buffers until it settles");
 	}
 }

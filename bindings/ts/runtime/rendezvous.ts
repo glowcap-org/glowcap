@@ -29,7 +29,7 @@
 import type { Host } from "./host.ts";
 import type { Timer } from "./timer.ts";
 import { FirstFailure } from "./errors.ts";
-import { Session } from "./session.ts";
+import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
 import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "./locator.ts";
 import type { Locator } from "./locator.ts";
 import { type WebSocketByteChannel, webSocketChannel } from "./websocket.ts";
@@ -189,7 +189,9 @@ export function serveRendezvous(
 					else if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) onClose();
 				});
 				if (stopped) return;
-				// A registration is meant to park until a dialer is bridged. Once the
+				// A registration parks until a dialer is bridged, so the handshake
+				// budget counts from that dialer's first bytes. A dialer that starts
+				// and stalls would otherwise hold this pool slot for good. Once the
 				// handshake succeeds, ownership moves from this listener to the Host:
 				// stopping future admission must not tear down an admitted session.
 				const session = await Session.establishAccepted(
@@ -202,7 +204,7 @@ export function serveRendezvous(
 						// A bridged WebSocket proves nothing about the partner's key.
 						verifiedChannelKey: null,
 					},
-					0,
+					{ afterFirstInboundMs: HANDSHAKE_TIMEOUT_MS },
 				);
 				admitted = true;
 				pending.delete(ws);
