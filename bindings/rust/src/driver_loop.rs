@@ -91,6 +91,10 @@ pub(crate) struct LoopShared {
 	/// nothing to do.
 	step_scheduled: Cell<bool>,
 	parked: Cell<bool>,
+	/// A stepping pass reached `BINDING_LOOP_STEP_BURST` and posted the wake.
+	/// The readiness task clears it when the reactor resumes that task, and
+	/// until then `step_now` runs nothing while that task is running.
+	pass_spent: Cell<bool>,
 	park: RefCell<Option<tokio::task::AbortHandle>>,
 	pending_dials: RefCell<HashMap<u64, oneshot::Sender<Result<*mut ffi_host::GlowcapHostSession>>>>,
 	pending_listeners: RefCell<HashMap<u64, oneshot::Sender<Result<()>>>>,
@@ -223,6 +227,7 @@ impl LoopShared {
 			stepping: Cell::new(false),
 			step_scheduled: Cell::new(false),
 			parked: Cell::new(false),
+			pass_spent: Cell::new(false),
 			park: RefCell::new(None),
 			pending_dials: RefCell::new(HashMap::new()),
 			pending_listeners: RefCell::new(HashMap::new()),
@@ -402,6 +407,8 @@ impl LoopShared {
 					if lp.released.get() {
 						return;
 					}
+					// The reactor resolved this wait, so the loop is owed a pass.
+					lp.pass_spent.set(false);
 					if let Err(error) = lp.step_now() {
 						lp.fail_background(error);
 						return;
@@ -414,8 +421,9 @@ impl LoopShared {
 							));
 							return;
 						};
-						// Clear only after step_now reached WOULD_BLOCK, preserving
-						// the edge-triggered drain contract.
+						// Clear only after step_now returned: the loop reached
+						// WOULD_BLOCK or posted its wake, which preserves the
+						// edge-triggered drain contract.
 						guard.clear_ready();
 					}
 					if lp.released.get() {
@@ -510,6 +518,8 @@ impl LoopShared {
 	}
 }
 
+#[cfg(test)]
+mod fairness_tests;
 #[cfg(test)]
 mod finish_tests;
 #[cfg(test)]
