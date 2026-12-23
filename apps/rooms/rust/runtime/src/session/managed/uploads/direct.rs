@@ -33,7 +33,7 @@ pub(in crate::session::managed) struct Pipeline {
 	phase: Phase,
 }
 impl Pipeline {
-	/// Reserve the pool's room for the files `elsewhere` names.
+	/// Reserve the pool's space for the files `elsewhere` names.
 	pub fn new<P: Deadline + Tasks + Clone + 'static>(
 		host: Host,
 		continuation: Continuation,
@@ -174,19 +174,16 @@ impl Pipeline {
 		};
 		self.continuation.execute(index, verb, &args, self.reply_bytes)
 	}
-	fn settle(&mut self, settlement: Settlement) -> Result<Option<Ending>> {
-		self.end(Ending::Settled(settlement))
-	}
 	fn end(&mut self, ending: Ending) -> Result<Option<Ending>> {
 		self.phase = Phase::Finished;
 		Ok(Some(ending))
 	}
-	/// A line that was not sent gives its copies up.
+	/// A line that was not sent is refused and gives its copies up.
 	fn unsent(&mut self, error: &glowcap::Error) -> Result<Option<Ending>> {
 		if let Phase::Sending { kept: Some(kept), .. } = &self.phase {
 			kept.forget();
 		}
-		self.settle(Settlement::refused(error))
+		self.end(Ending::Settled(Settlement::refused(error)))
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended. A
 	/// copy that stops refuses the message, because nothing is sent before it
@@ -204,7 +201,7 @@ impl Pipeline {
 					execution,
 					kept: reservation.map(Reservation::keep),
 				},
-				Err(error) => return self.settle(Settlement::refused(&error)),
+				Err(error) => return self.unsent(&error),
 			};
 		}
 		let Phase::Sending { execution, .. } = &mut self.phase else {

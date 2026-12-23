@@ -84,9 +84,9 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 	pub fn lend_local(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
 		self.lend_through(Caller::hosted(host.clone(), self.platform.clone()), sources, false)
 	}
-	/// Hold sources on the application's own Host for repeated reads by anyone
-	/// their capabilities reach. Dropping the lease expires them.
-	pub fn hold_local(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
+	/// Lend from the application's own Host for repeated reads by anyone the
+	/// capabilities reach. Dropping the lease expires them.
+	pub fn lend_local_repeatable(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
 		self.lend_repeatable(Caller::hosted(host.clone(), self.platform.clone()), sources)
 	}
 	/// Keep managed upload backing readable through independent archive reads

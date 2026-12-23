@@ -252,7 +252,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 								route,
 							} => {
 								// Nothing is sent yet, so a failure here refuses the
-								// upload and gives back the room it reserved.
+								// upload and gives back the space it reserved.
 								let started = owner
 									.upgrade()
 									.ok_or_else(|| loam::refusal("outgoing session has closed"))
@@ -315,7 +315,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							return Ok(());
 						};
 						// Only a sent line has an occurrence to record.
-						if !outcome.failed()
+						if outcome.is_result()
 							&& let Some(capture) = &mut work.outgoing
 						{
 							let provenance = owner

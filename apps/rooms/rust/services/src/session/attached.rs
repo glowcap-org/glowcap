@@ -78,12 +78,12 @@ pub struct Sent {
 /// How a post's files stand when [`View::send_files`] returns.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Files {
-	/// Every file reached the room.
+	/// Every file reached the room, or went with the direct line.
 	Complete,
 	/// The line stands and its files could not be completed, for the cause.
 	Incomplete(String),
-	/// The post's answer was not settled within the wait, so its files may
-	/// still be filling.
+	/// The post's answer was not settled within the wait. A room's files may
+	/// still be filling, and a direct line may not be sent yet.
 	Unfinished,
 }
 /// A post with files: the write, and how its files stand.
@@ -299,15 +299,17 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			Err(error) => Err(self.failure(error).await),
 		}
 	}
-	/// Post up to eight regular files with `caption` at `place` of `conversation`, and wait up to `wait_ms`
-	/// for the room to hold every file. Failure before delivery leaves nothing
+	/// Post up to eight regular files with `caption` at `place` of
+	/// `conversation`, and wait up to `wait_ms` for the room to hold every
+	/// file, or for a direct line to be sent with them. Failure before delivery leaves nothing
 	/// posted. An `Uncertain` error may have posted, and the files must not be
 	/// sent again. A committed post is kept as `say` keeps a line, and a
 	/// failure to read how its files stand is reported as `Unkept` the same
 	/// way. Its files are [`Files::Complete`], or [`Files::Incomplete`] when the room
 	/// stopped receiving them. A post that has not settled when the wait ends
-	/// has [`Files::Unfinished`] files, which go on filling while this session
-	/// reads the sources.
+	/// has [`Files::Unfinished`] files. A room's go on filling while this
+	/// session reads the sources, and a direct line's are kept by the session
+	/// it was sent through from the moment it is sent.
 	pub async fn send_files(
 		&self,
 		operation: &str,

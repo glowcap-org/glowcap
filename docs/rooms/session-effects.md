@@ -187,7 +187,7 @@ message before anything is sent.
 
 Delivery then sends one direct post or
 refile. The copies are readable from the moment it is sent until newer files
-need their room or the session ends.
+need the space or the session ends.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

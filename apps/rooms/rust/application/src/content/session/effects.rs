@@ -175,9 +175,9 @@ pub enum Release {
 	/// receipt unresolved. A release asked again after that is answered
 	/// released. An upload still moving its files can run longer, as
 	/// [`RUNNING_BOUND_MS`] says. A request whose commit is still pending
-	/// answers running too, when the source's paused job waits on it and no receipt is held yet: it
-	/// may still install, and the release asked again after the commit settles
-	/// either retires the job or finds the receipt.
+	/// answers running too, when the source's paused job waits on it and no
+	/// receipt is held yet: it may still install, and the release asked again
+	/// after the commit settles either retires the job or finds the receipt.
 	Running,
 	/// Its source adopted the receipt's result, so the workspace holds what it
 	/// returned and the receipt holds no place. The release changed nothing.
@@ -220,9 +220,10 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
 /// its length follows the bytes it moves, and a receipt that answers running
 /// past this bound has a copy still within its time or a fill whose rounds
-/// still finish. The Rooms proofs' `session_executor/upload_bound.rs` holds an upload whose staging
-/// wait expires to a pause that only its source's resume runs again, and
-/// `upload_fill.rs` holds a fill longer than this bound in rounds within it.
+/// still finish. The Rooms proofs' `session_executor/upload_bound.rs` holds
+/// an upload whose staging wait expires to a pause that only its source's
+/// resume runs again, and `upload_fill.rs` holds a fill longer than this
+/// bound in rounds within it.
 pub const RUNNING_BOUND_MS: u64 = OBSERVATION_PHASES * OBSERVATION_MS;
 
 /// The rate that sets how much time a direct upload's copy gets for its size,

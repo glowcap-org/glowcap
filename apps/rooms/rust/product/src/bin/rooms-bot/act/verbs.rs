@@ -7,7 +7,7 @@ use crate::bot::{
 	rooms::captp::Live,
 	store, words,
 };
-use claim::{Report, act, decided, looked_spent};
+use claim::{FILES_AFTER_EXIT, Report, act, decided, looked_spent};
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};
 use std::path::{Component, Path};
@@ -431,10 +431,9 @@ fn with_files(mut line: Value, files: Option<Files>) -> Value {
 		Some(Files::Incomplete(reason)) => say("incomplete", Some(reason)),
 		Some(Files::Unfinished) => say(
 			"unfinished",
-			Some(
-				"the session had not reported the post when the wait ended: the line may or may not be posted, and a room stops receiving the files when this command exits"
-					.into(),
-			),
+			Some(format!(
+				"the session had not reported the post when the wait ended: the line may or may not be posted, and {FILES_AFTER_EXIT}"
+			)),
 		),
 		None => {}
 	}

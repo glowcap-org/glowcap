@@ -444,7 +444,8 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// receipt's executor is still finishing, so the release is asked again
 	/// until [`RUNNING_BOUND_MS`] has passed. The executor of a `say` or of a
 	/// route ends within that bound. An upload still moving its
-	/// files can run past it, and then the release answers running and the caller reports the receipt as not released.
+	/// files can run past it, and then the release answers running and the
+	/// caller reports the receipt as not released.
 	pub(super) async fn give_back(&self, command: Effect<'_, D>) -> Result<Release, ClientError> {
 		released_within(self.client.platform(), || command.release()).await
 	}

@@ -1,7 +1,7 @@
 //! Direct files this session keeps in memory for the people it sent them to.
 //! A client that sends through a session access may leave when its send
 //! settles, so the session copies each of its files once and serves the copy
-//! until the session ends or newer files need the room. Nothing is stored.
+//! until the session ends or newer files need the space. Nothing is stored.
 //! A copy belongs to the line it was sent with: pausing or revoking the access
 //! that sent it takes neither back from the person who received them.
 use glowcap::{Host, Ref, Result};
@@ -31,8 +31,8 @@ pub(in crate::session::managed) struct FileCopy {
 	pub bytes: Bytes,
 	pub size: usize,
 }
-struct Stored(Bytes);
-impl Reader for Stored {
+struct Copied(Bytes);
+impl Reader for Copied {
 	fn read(
 		&self,
 		offset: usize,
@@ -48,12 +48,11 @@ impl Reader for Stored {
 	}
 }
 /// Room for one message's files, taken before any byte is read. Dropping it
-/// gives the room back and expires the capabilities.
+/// gives the space back and expires the capabilities.
 pub(in crate::session::managed) struct Reservation {
 	/// The files in the order asked for.
 	pub copies: Vec<FileCopy>,
-	charge: Charge,
-	lease: Box<dyn Any>,
+	message: Message,
 	messages: Messages,
 }
 impl Reservation {
@@ -61,11 +60,7 @@ impl Reservation {
 	/// kept messages past the pool's file limit. The pool does not count an
 	/// empty file, so this count is what bounds them.
 	pub fn keep(self) -> Kept {
-		let message = Rc::new(Message {
-			files: self.copies.len(),
-			charge: self.charge,
-			_lease: self.lease,
-		});
+		let message = Rc::new(self.message);
 		let kept = Kept {
 			message: Rc::downgrade(&message),
 			messages: self.messages.clone(),
@@ -80,14 +75,14 @@ impl Reservation {
 }
 /// What a message's files take from the pool, which counts no empty file.
 #[derive(Clone, Copy, Default)]
-struct Charge {
+struct Size {
 	files: usize,
 	bytes: usize,
 }
 struct Message {
 	/// Every file, empty ones included.
 	files: usize,
-	charge: Charge,
+	size: Size,
 	/// Dropping the lease expires the files.
 	_lease: Box<dyn Any>,
 }
@@ -119,28 +114,28 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 			kept: Messages::default(),
 		}
 	}
-	/// Whether `charge` fits beside everything in the pool that no kept message
+	/// Whether `size` fits beside everything in the pool that no kept message
 	/// can give up: files being copied, and a dropped message still being read.
-	fn fits(&self, charge: Charge) -> bool {
+	fn fits(&self, size: Size) -> bool {
 		let pool = self.sources.usage();
 		let (files, bytes) = self.kept.borrow().iter().fold((0, 0), |(files, bytes), message| {
-			(files + message.charge.files, bytes + message.charge.bytes)
+			(files + message.size.files, bytes + message.size.bytes)
 		});
-		pool.files.saturating_sub(files) + charge.files <= policy::MAX_SOURCES
-			&& pool.bytes.saturating_sub(bytes) + charge.bytes <= policy::MAX_BYTES
+		pool.files.saturating_sub(files) + size.files <= policy::MAX_SOURCES
+			&& pool.bytes.saturating_sub(bytes) + size.bytes <= policy::MAX_BYTES
 	}
-	/// Reserve room for `files`, dropping the oldest kept messages while the
+	/// Reserve space for `files`, dropping the oldest kept messages while the
 	/// pool is full and the files fit beside the rest. The dropped messages
 	/// stay dropped if the copy then fails. A kept message someone is reading
-	/// when it is dropped keeps its room until that read ends, and the request
+	/// when it is dropped keeps its space until that read ends, and the request
 	/// is then refused after the drop. The new buffers are reserved before any
 	/// message is dropped, so both stand until this call returns.
 	pub fn reserve(&self, host: &Host, files: &[(usize, FileDescription)]) -> Result<Reservation> {
-		let charge = Charge {
+		let size = Size {
 			files: files.iter().filter(|(_, file)| file.size() > 0).count(),
 			bytes: files.iter().map(|(_, file)| file.size()).sum(),
 		};
-		if charge.bytes > policy::MAX_BYTES {
+		if size.bytes > policy::MAX_BYTES {
 			return Err(super::refuse(&policy::Error::Bytes.to_string()));
 		}
 		let mut copies = Vec::with_capacity(files.len());
@@ -155,9 +150,9 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 			let sources = files
 				.iter()
 				.zip(&copies)
-				.map(|((_, file), bytes)| Source::reader(file.clone(), Stored(bytes.clone())))
+				.map(|((_, file), bytes)| Source::reader(file.clone(), Copied(bytes.clone())))
 				.collect();
-			match self.sources.hold_local(host, sources) {
+			match self.sources.lend_local_repeatable(host, sources) {
 				Ok(lent) => {
 					return Ok(Reservation {
 						copies: files
@@ -171,16 +166,19 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 								size: file.size(),
 							})
 							.collect(),
-						charge,
-						lease: Box::new(lent),
+						message: Message {
+							files: files.len(),
+							size,
+							_lease: Box::new(lent),
+						},
 						messages: self.kept.clone(),
 					});
 				}
 				Err(client::Error::Sources(policy::Error::Capacity))
-					if self.fits(charge) && self.kept.borrow_mut().pop_front().is_some() => {}
+					if self.fits(size) && self.kept.borrow_mut().pop_front().is_some() => {}
 				Err(client::Error::Sources(policy::Error::Capacity)) => {
 					return Err(super::refuse(
-						"direct files being copied or read leave no room for these, so send them again shortly",
+						"direct files being copied or read leave no space for these, so send them again shortly",
 					));
 				}
 				Err(error) => return Err(super::refuse(&error.to_string())),
@@ -190,7 +188,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 }
 #[cfg(test)]
 mod tests {
-	//! The pool's room is taken, kept, given up, and reclaimed oldest first.
+	//! The pool's space is taken, kept, given up, and reclaimed oldest first.
 	use super::*;
 	use glowcap::{Argument, PendingWork, Runtime, RuntimeConfig, tcp};
 	use rooms_application::{protocol_data::READ, room::line::MAX_MESSAGE_FILES};
@@ -251,7 +249,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_kept_message_is_read_until_newer_files_need_its_room() {
+	fn a_kept_message_is_read_until_newer_files_need_its_space() {
 		run(async |pool, host| {
 			let mut roots = Vec::new();
 			for _ in 0..policy::MAX_SOURCES / MAX_MESSAGE_FILES {
@@ -261,15 +259,15 @@ mod tests {
 			}
 			let reads = async |root| matches!(read(host, root).await, Ok(Argument::Bytes(bytes)) if bytes == [7]);
 			assert!(reads(&roots[0]).await, "a full pool still reads its oldest message");
-			// One file needs one message's room, and a whole message then needs
+			// One file needs one message's space, and a whole message then needs
 			// one more.
 			copied(pool, host, 1).keep();
-			assert!(!reads(&roots[0]).await, "the oldest message made room");
+			assert!(!reads(&roots[0]).await, "the oldest message made space");
 			assert!(reads(&roots[1]).await, "only the oldest did");
 			let newest = copied(pool, host, MAX_MESSAGE_FILES);
 			let root = newest.copies[0].root.clone();
 			newest.keep();
-			assert!(!reads(&roots[1]).await, "the next oldest made room");
+			assert!(!reads(&roots[1]).await, "the next oldest made space");
 			assert!(reads(&roots[2]).await, "only the next oldest did");
 			assert!(reads(&root).await);
 		});
@@ -283,7 +281,7 @@ mod tests {
 			let most = files(3, rooms_application::files::MAX_FILE_BYTES);
 			let rest = files(2, rooms_application::files::MAX_FILE_BYTES);
 			let copying = pool.reserve(host, &most).unwrap();
-			let refusal = pool.reserve(host, &rest).err().expect("no room beside the copy");
+			let refusal = pool.reserve(host, &rest).err().expect("no space beside the copy");
 			assert!(refusal.to_string().contains("being copied or read"), "{refusal}");
 			assert!(read(host, &root).await.is_ok(), "the refusal dropped nothing");
 			drop(copying);

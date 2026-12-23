@@ -108,7 +108,7 @@ impl Pipeline {
 		}
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.
-	pub async fn advance<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
+	pub async fn advance<P: rooms_glowcap::client::Deadline + Clone + 'static>(
 		&mut self,
 		platform: &P,
 	) -> Result<Option<Ending>> {
