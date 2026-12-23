@@ -21,7 +21,6 @@ import {
 	listingAsk,
 	pressRefused,
 } from "../session/managed/access_card.ts";
-import type { PressRefusal } from "../session/managed/press_answer.ts";
 import type { ManagedAccess } from "../session/managed/access.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { Button } from "../Button.tsx";
@@ -31,8 +30,7 @@ import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { ShareControl } from "./ShareControl.tsx";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { useAsyncAction } from "../async_action.ts";
-import { useSayLate } from "../late_refusal.ts";
-import { accessChangeRefused } from "../../../lib/text/controls.ts";
+import { useAccessLate, useAccessPress } from "./access_press.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import {
 	ActiveRow,
@@ -105,17 +103,13 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	const [typed, setLabel] = useState(draft?.kind === "label" ? draft.label : null);
 	const [running, setRunning] = useState<Running | null>(null);
 	const busy = running != null;
-	// The last refused press, which the card shows by the rule `pressRefused`
-	// keeps.
-	const [refusal, setRefusal] = useState<PressRefusal | null>(null);
-	const sayLate = useSayLate(open);
-	const refusedLate = (refusal: PressRefusal | null) =>
-		sayLate(refusal?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
+	const { said: refused, press: ask } = useAccessPress(control, open);
+	const sayLate = useAccessLate(open);
 	// How a change ended is on the card. Once that has closed, one that did not
 	// go through is said.
 	const endedLate = (result: EditState) => {
 		if (result.phase === "ended" && result.outcome === "committed") return;
-		sayLate(result.reason, (why) => accessChangeRefused(controlName(control, text), why));
+		sayLate(control, result.reason);
 	};
 	const [revoke, setRevoke] = useState(false);
 	const [removing, setRemoving] = useState(false);
@@ -145,14 +139,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	// The card's subject leaves with the row, so a draft has nothing left to
 	// save. A refusal is the card's one refused press.
 	const remove = useAsyncAction(async (signal) => {
-		setRefusal(null);
-		const refusal = await management.answer(control, gestures.remove);
-		refusedLate(refusal);
-		if (signal.aborted) return;
-		if (refusal != null) {
-			setRefusal(refusal);
-			return;
-		}
+		if (!await ask(gestures.remove) || signal.aborted) return;
 		setRemoved(true);
 		onClose();
 	});
@@ -175,11 +162,8 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	const run = async (on: Running, gesture: () => Promise<unknown>) => {
 		if (busy) return;
 		setRunning(on);
-		setRefusal(null);
 		try {
-			const refusal = await management.answer(control, gesture);
-			setRefusal(refusal);
-			refusedLate(refusal);
+			await ask(gesture);
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
 		} finally {
@@ -219,7 +203,6 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		reapply: () => void run("reapply", () => gestures.reapply().then(endedLate)),
 		checkAgain: () => void run("recover", () => gestures.checkAgain().then(endedLate)),
 	};
-	const refused = pressRefused(refusal, management, control);
 	const rows: RowProps = { control, offers, running, locked };
 	const answer = (on: EditIntent["kind"]) => <EditAnswer {...rows} on={on} act={act} />;
 	const answers = (...on: EditIntent["kind"][]) => offers.answer != null && on.includes(offers.answer.kind);

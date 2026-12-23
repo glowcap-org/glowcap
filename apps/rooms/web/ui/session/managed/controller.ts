@@ -228,6 +228,10 @@ export function createManagedController(
 			if (!gaveUp(error)) failure(error, resume);
 			return false;
 		});
+	// A held conversation is on screen as soon as it is pressed, so one the
+	// session refused to keep as its choice still shows.
+	const shows = (key: string, opening: Promise<unknown>): Promise<boolean> =>
+		opening.then(() => projection.get().activeKey === key);
 	// A refused join is said on the sidebar's row, which offers it again. A
 	// notice says what that row cannot: with the sidebar hidden, with nothing
 	// kept to retry, or with a held room of that name standing in its place.
@@ -373,7 +377,7 @@ export function createManagedController(
 			// A room still to be joined shows the wait its directory asked for.
 			if (row?.type === "room" && row.membership !== "joined") joinHeld(projection, row.dir, row.id);
 			return row != null && row.type !== "directory"
-				? act(select(row.persistId), resume)
+				? shows(row.key, act(select(row.persistId), resume))
 				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
 		},
 		openManagedRoom: (id, name, policy) =>
@@ -395,6 +399,7 @@ export function createManagedController(
 			if (row?.type === "directory") store.switchTo(projection, key);
 			return row != null && row.type !== "directory" ? select(row.persistId) : Promise.resolve();
 		},
+		showConv: (key) => shows(key, act(controller.openConv(key))),
 		closeDm: (row) => run("leaveConversation", row.persistId).then(() => undefined),
 		endConv: () => {
 			const row = current();

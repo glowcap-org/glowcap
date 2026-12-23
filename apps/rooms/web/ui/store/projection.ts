@@ -281,6 +281,8 @@ export interface State {
 	/** The deployment review or request in hand, and the Operator link it was
 	 * made through. */
 	deploymentAsked: { readonly selection: string; readonly at: Interaction } | null;
+	/** The Operator link whose deployment page is on screen. */
+	deploymentShown: string | null;
 	/** The directory each held operations capability governs. A Rooms server
 	 * mints its capabilities on its directory's own address, so this is read off
 	 * the address each was taken from. Absent until a capability is read. */
@@ -423,6 +425,7 @@ export function initialState(): State {
 		operator: null,
 		operatorForgetReceipt: null,
 		deploymentAsked: null,
+		deploymentShown: null,
 		opsDirs: {},
 		opsRefused: {},
 		opsSelections: {},

@@ -38,7 +38,6 @@ import {
 } from "../../../lib/text/operator.ts";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
-import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 
@@ -126,9 +125,9 @@ export function OperatorRoomLinksCard(
 												{acts.busy(key) ? operatorIssuing : part.issue}
 											</Button>
 										</div>
+										{acts.refusal(key)}
 									</>
 								)}
-							{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 						</div>
 					</Fragment>
 				);
@@ -151,7 +150,6 @@ export function OperatorRoomLinksCard(
 							() => session.forgetRoom(row.name),
 							title,
 						)}
-						{acts.why[forgetKey] != null && <Said kind="failure">{acts.why[forgetKey]}</Said>}
 					</div>
 				</>
 			)}

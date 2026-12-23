@@ -63,4 +63,15 @@ export async function lateDeployment(
 	await show({ late: null });
 	await page.mouse.move(1200, 700);
 	await gone();
+
+	// Back before the answer, the page shows it, so no notice repeats it.
+	await show({ late: "deployment" });
+	await restore();
+	await page.click("#deploymentLeave");
+	await page.click("#deploymentLeave");
+	await refuse();
+	await page.locator("#late [role=alert]", { hasText: WHY }).waitFor()
+		.catch((error) => fail(`the deployment page did not show a refusal it came back to: ${error}`));
+	if (await page.locator(".toast").count() > 0) fail("a refusal shown on return was also a notice");
+	await show({ late: null });
 }

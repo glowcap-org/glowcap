@@ -1,7 +1,6 @@
 import { deploymentLead } from "../../../lib/text/deployment.ts";
 import { useEffect, useState } from "react";
 import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
@@ -159,7 +158,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						{operatorLoadMore}
 					</Button>
 				</div>
-				{acts.why[`more:${category}`] != null && <Said kind="failure">{acts.why[`more:${category}`]}</Said>}
+				{acts.refusal(`more:${category}`)}
 			</div>
 		);
 	return (
@@ -209,7 +208,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 											() => session.revokeRoomLink(row.name),
 											row.label || operatorPrivateRoom,
 										)}
-										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 									</li>
 								);
 							})}
@@ -266,7 +264,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 												() => session.revokeNick(row.nick, row.sessionId),
 												row.nick,
 											)}
-											{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 										</li>
 									);
 								})}
@@ -323,7 +320,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 												operatorSessionDisconnect,
 												() => session.disconnectSession(row.id),
 											)}
-											{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 										</li>
 									);
 								})}
@@ -385,7 +381,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 											() => session.removeOperatorRoom(row.id),
 											row.name || operatorUnnamedPrivateRoom,
 										)}
-										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 									</li>
 								);
 							})}
@@ -504,7 +499,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 								operatorTroubleClear,
 								() => session.clearOperatorTrouble(),
 							)}
-							{acts.why["trouble:all"] != null && <Said kind="failure">{acts.why["trouble:all"]}</Said>}
 						</>
 					)}
 					{more("trouble")}
@@ -531,7 +525,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 										label,
 										() => session.resetOperatorScope(scope),
 									)}
-									{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 								</li>
 							);
 						})}

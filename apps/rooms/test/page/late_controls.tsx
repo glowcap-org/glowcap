@@ -8,7 +8,7 @@ import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
-import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { CommitmentPrompt, CommitmentProvider, useChangeGroup, useCommitments } from "../../web/ui/commitment.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
@@ -59,7 +59,8 @@ export type LateControl =
 	| "deployment"
 	| "search"
 	| "bridgeRead"
-	| "sweep";
+	| "sweep"
+	| "question";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -166,7 +167,6 @@ function OperatorRow({ request }: { request: () => Promise<string> }) {
 		<>
 			{acts.asker("link", operatorRemoveAsk)}
 			{acts.confirm("link", operatorLinkRemoveEffect, operatorLinkRemove, request, "plans")}
-			{acts.why.link}
 			<button type="button" id="putAway" onClick={() => acts.dismiss(["link"])}>Put away</button>
 		</>
 	);
@@ -299,6 +299,21 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 	);
 }
 
+/** A form whose typed words are asked about before an act that takes a while. */
+function Question({ ask }: { ask: () => Promise<void> }) {
+	const commitments = useCommitments();
+	const [typed, setTyped] = useState("words");
+	useChangeGroup("late-question", { dirty: typed !== "", discard: () => setTyped("") });
+	return (
+		<>
+			<button type="button" id="questionAct" onClick={() => commitments.request(() => ask().catch(() => {}))}>
+				Act
+			</button>
+			<button type="button" id="questionType" onClick={() => setTyped("more")}>Type</button>
+		</>
+	);
+}
+
 export function LateControls({ shown, projection, direct, ask }: {
 	shown: LateControl;
 	projection: PageProjection;
@@ -384,6 +399,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		search: () => <Search ask={ask} />,
 		bridgeRead: () => <BridgeRead ask={ask} />,
 		sweep: () => <Sweep ask={ask} />,
+		question: () => <Question ask={ask} />,
 	};
 	return (
 		<MemoryRouter>

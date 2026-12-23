@@ -8,7 +8,6 @@ import { useEffect, useRef } from "react";
 import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import { useSayLate } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
@@ -37,8 +36,7 @@ export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
 	const watch = useDeploymentReport(selection, READ_MS);
 	const { report, lost, stale } = watch;
-	const sayLate = useSayLate();
-	const [interaction, setInteraction] = useInteraction(selection);
+	const { interaction, setInteraction, sayAway } = useInteraction(selection);
 	const pending = interaction != null && "request" in interaction ? interaction : undefined;
 	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
 	const ended = interaction != null && "said" in interaction ? interaction : undefined;
@@ -79,9 +77,10 @@ export function Deployment({ selection }: { selection: string }) {
 			failure = { why: copy.unknown, unanswered: true };
 		}
 		const refusal: DeploymentFailure | null = failure;
-		if (refusal != null) setInteraction((current) => failed(current, sent, refusal));
+		if (refusal == null) return;
+		setInteraction((current) => failed(current, sent, refusal));
 		const about = resource(approval.node, report.target, report.conditions);
-		sayLate(refusal?.why ?? "", (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
+		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, about));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));

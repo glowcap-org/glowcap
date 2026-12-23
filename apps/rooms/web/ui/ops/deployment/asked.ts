@@ -1,13 +1,19 @@
 // The review or request in hand, kept with the page's own state. The host can
 // take minutes to answer a request, so leaving this address and coming back
-// still says how it ended.
+// still says how it ended. A refusal that lands while no page shows this link is
+// a notice, whichever visit made the request.
 import { useCallback, useEffect } from "react";
 import { useRoomsProjection, useRoomsState } from "../../hooks.ts";
+import { toast } from "../../store/chrome.ts";
 import { type Interaction, resumed } from "./interaction.ts";
 
 type Next = Interaction | ((current: Interaction) => Interaction);
 
-export function useInteraction(selection: string): readonly [Interaction, (next: Next) => void] {
+export function useInteraction(selection: string): {
+	readonly interaction: Interaction;
+	readonly setInteraction: (next: Next) => void;
+	readonly sayAway: (why: string) => void;
+} {
 	const projection = useRoomsProjection();
 	const interaction = useRoomsState(({ deploymentAsked: held }) => held?.selection === selection ? held.at : null);
 	const set = useCallback((next: Next) => {
@@ -16,6 +22,13 @@ export function useInteraction(selection: string): readonly [Interaction, (next:
 		const at = typeof next === "function" ? next(current) : next;
 		if (at !== current) projection.set({ deploymentAsked: at === null ? null : { selection, at } });
 	}, [projection, selection]);
-	useEffect(() => set(resumed), [set]);
-	return [interaction, set];
+	const sayAway = useCallback((why: string) => {
+		if (projection.get().deploymentShown !== selection) toast(projection, "failure", why);
+	}, [projection, selection]);
+	useEffect(() => {
+		set(resumed);
+		projection.set({ deploymentShown: selection });
+		return () => projection.set({ deploymentShown: null });
+	}, [projection, selection, set]);
+	return { interaction, setInteraction: set, sayAway };
 }

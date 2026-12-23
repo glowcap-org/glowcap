@@ -104,7 +104,7 @@ type Props = {
 export function Plan({ target, conditions, repair, reviewing }: Props) {
 	const groups = branches(target, conditions);
 	const affected = dependencies(groups, conditions);
-	const { working, problems, changes } = work(groups);
+	const { working, problems, changes, toReview } = work(groups);
 	return (
 		<>
 			{[
@@ -132,7 +132,7 @@ export function Plan({ target, conditions, repair, reviewing }: Props) {
 			)}
 			{changes.length > 0 && (
 				<section className="ops-section" id="deploymentChanges">
-					<SectionTitle count={changes.reduce((sum, group) => sum + group.changes.length, 0)}>
+					<SectionTitle count={toReview}>
 						{copy.changes}
 					</SectionTitle>
 					<div className="group well">

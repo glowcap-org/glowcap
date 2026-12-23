@@ -175,6 +175,10 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		advance(failed(withdrawal, withdrawal, { why: "No reply", unanswered: true }), finished, false),
 		tooLate,
 	);
+	// A refused withdrawal leaves the approval, whose end is still said.
+	const kept = failed(withdrawal, withdrawal, { why: "Too late", unanswered: false });
+	assertEquals(kept, { ...pending, notice: "Too late" });
+	assertEquals(advance(kept, finished, false), receipt(pending, finished));
 	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
 	const other = { ...pending, node: "bot/desk" };
 	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));

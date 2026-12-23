@@ -19,7 +19,6 @@ import type { ReactNode } from "react";
 import type { OperatorReferenceRow } from "../../../lib/operator.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
@@ -82,7 +81,7 @@ export function OperatorReferences(
 			<SectionTitle count={total}>{referencesTitle}</SectionTitle>
 			<div className="group well">
 				<p className="hint">{referencesLead}</p>
-				{acts.why[referencesFilterKey] != null && <Said kind="failure">{acts.why[referencesFilterKey]}</Said>}
+				{acts.refusal(referencesFilterKey)}
 				{rows.length === 0
 					? <p className="empty">{referencesEmpty}</p>
 					: REFERENCE_KINDS.map(({ kind, label }) => {
@@ -138,7 +137,6 @@ export function OperatorReferences(
 													referenceRelease,
 													() => acts.session.releaseOperatorReference(row.id),
 												)}
-												{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 											</li>
 										);
 									})}

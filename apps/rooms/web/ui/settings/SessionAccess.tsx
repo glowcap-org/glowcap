@@ -24,9 +24,10 @@ import { addressField } from "../field.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
+import { useAccessLate } from "./access_press.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { accessChangeRefused, accessHoldRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { accessHoldRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
 import { useOpenModal } from "../modal.ts";
@@ -34,7 +35,6 @@ import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { serverNeedAddress, serverNeedLink } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { useSayLate } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 
 /** The row's one-line account of what its access allows, when this viewer knows. */
@@ -66,7 +66,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	// Each row's last refused press, which its row shows by the rule
 	// `rowRefused` keeps.
 	const [refusals, setRefusals] = useState<RowRefusals>(new Map());
-	const sayLate = useSayLate(open);
+	const sayLate = useAccessLate(open);
 	/** Run `press` on `control`'s row through the owner, keeping its answer. A
 	 * fault the owner reported ends the row's action, which leaves it usable. */
 	const pressOn = async (signal: AbortSignal, control: HeldControl, press: () => Promise<unknown>) => {
@@ -74,7 +74,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		setRefusals((prior) => rowPressed(prior, management, control, null));
 		const refusal = await management.answer(control, press);
 		if (!signal.aborted) setRefusals((prior) => rowPressed(prior, management, control, refusal));
-		sayLate(refusal?.said ?? "", (why) => accessChangeRefused(controlName(control, text), why));
+		sayLate(control, refusal?.said ?? "");
 	};
 	const saveAction = useAsyncAction((signal, control: HeldControl) =>
 		pressOn(signal, control, () => management.save(control))

@@ -118,9 +118,9 @@ const browser = fakeHandle<RoomsBrowserController>({
 });
 const controller = {
 	...f.controller,
-	openConv: (key: string) => {
+	showConv: (key: string) => {
 		store.switchTo(projection, key);
-		return Promise.resolve();
+		return Promise.resolve(true);
 	},
 	leaveRoom: () => {
 		phone.asked.push("left");

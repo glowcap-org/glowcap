@@ -43,11 +43,15 @@ export function advance(current: Interaction, report: Report | null | undefined,
 }
 
 /** What a failed request leaves. The controller's report travels on its own, so
- * one that may have arrived is still waited for. A receipt or a withdrawal can
- * land first, and then the failure changes nothing. */
+ * one that may have arrived is still waited for. A withdrawal the host refused
+ * leaves the approval it was for, which the page goes on watching. A receipt or
+ * a withdrawal can land first, and then the failure changes nothing. */
 export function failed(current: Interaction, sent: Pending, failure: DeploymentFailure): Interaction {
 	if (current !== sent) return current;
-	return failure.unanswered ? { ...sent, notice: failure.why } : { said: failure.why, kind: "failure" };
+	if (failure.unanswered) return { ...sent, notice: failure.why };
+	return sent.withdrawing
+		? { request: sent.request, node: sent.node, notice: failure.why }
+		: { said: failure.why, kind: "failure" };
 }
 
 const unconfirmed: Ended = { said: copy.unconfirmed, kind: "warning" };

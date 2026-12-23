@@ -247,14 +247,17 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 					await group.discard();
 					if (save != null) leftBehind.current.add(save);
 				}
-				pendingRef.current = null;
-				setPending(null);
-				await run(request);
 			} catch (cause) {
 				setError(refusalText(cause));
+				return;
 			} finally {
 				setBusy(false);
 			}
+			// The question is answered once the changes are gone. What it held
+			// back can take as long as it likes, and another may be asked meanwhile.
+			pendingRef.current = null;
+			setPending(null);
+			await run(request);
 		},
 	}), [busy, error, lead, pending, waitingAct, register, unregister, unsavedForms]);
 

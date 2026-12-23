@@ -17,11 +17,11 @@ export function standing({ report, lost, stale }: ReportWatch): { said: string; 
 	if (stale) return { said: copy.notUpdating, tone: "warn" };
 	if (report.active) return { said: copy.repairing };
 	if (report.target === null) return null;
-	const { working, problems, changes } = work(branches(report.target, report.conditions));
+	const { working, problems, toReview } = work(branches(report.target, report.conditions));
 	const count = problems.length + (report.conditions.deployment?.messages.length ? 1 : 0);
 	if (count > 0) return { said: copy.problems(count), tone: "danger" };
-	if (changes.length > 0) {
-		return { said: copy.toReview(changes.reduce((sum, group) => sum + group.changes.length, 0)), tone: "accent" };
+	if (toReview > 0) {
+		return { said: copy.toReview(toReview), tone: "accent" };
 	}
 	if (working.length > 0) return { said: copy.states.reconciling };
 	// The host's own rule for a deployment with nothing left to do.

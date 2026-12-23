@@ -8,6 +8,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
+import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { RoomsSessionController } from "../controller/session.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -23,8 +24,8 @@ export interface OperatorActs {
 	readonly locked: boolean;
 	/** Whether a row's act is in flight. */
 	readonly busy: (key: string) => boolean;
-	/** The refusal a row's act met, by key. */
-	readonly why: Partial<Record<string, string>>;
+	/** The refusal a row's act met, drawn where the act was pressed. */
+	refusal(key: string): ReactNode;
 	/** The quiet button that opens a row's question, held while it is open. */
 	asker(key: string, label: string, ariaLabel?: string): ReactNode;
 	/** End the questions and drop the refusals under `keys`, when the rows
@@ -34,8 +35,9 @@ export interface OperatorActs {
 	 * has gone, a notice says it by the `label` pressed and what it was `about`.
 	 * One that only reads passes no label, and its refusal goes with the row. */
 	run(key: string, request: () => Promise<string>, label?: string, about?: string): void;
-	/** The row's question, drawn only while that row is the one asking. It
-	 * stands beside a refusal until it is answered or put away. */
+	/** The row's question, drawn only while that row is the one asking, and the
+	 * refusal its act met. The question stands beside the refusal until it is
+	 * answered or put away. */
 	confirm(key: string, say: string, label: string, request: () => Promise<string>, about?: string): ReactNode;
 	/** The verbs a section calls, so a section file needs no hook of its own. */
 	readonly session: RoomsSessionController;
@@ -95,11 +97,12 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 			if (label != null) sayLate(refused, said);
 		})();
 	};
+	const refusal = (key: string) => why[key] != null && <Said kind="failure">{why[key]}</Said>;
 	const acts: OperatorActs = {
 		confirming,
 		locked: sweeping,
 		busy: (key) => busy.has(key),
-		why,
+		refusal,
 		dismiss: (keys) => {
 			for (const key of keys) if (running.current.has(key)) putAway.current.add(key);
 			if (confirming !== null && keys.includes(confirming)) setConfirming(null);
@@ -119,18 +122,22 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				{label}
 			</Button>
 		),
-		confirm: (key, say, label, request, about) =>
-			confirming === key && (
-				<Confirm
-					label={label}
-					say={say}
-					keep={sessionConfirmKeep}
-					commit={label}
-					busy={busy.has(key)}
-					onKeep={() => ask(key, false)}
-					onCommit={() => run(key, request, label, about)}
-				/>
-			),
+		confirm: (key, say, label, request, about) => (
+			<>
+				{confirming === key && (
+					<Confirm
+						label={label}
+						say={say}
+						keep={sessionConfirmKeep}
+						commit={label}
+						busy={busy.has(key)}
+						onKeep={() => ask(key, false)}
+						onCommit={() => run(key, request, label, about)}
+					/>
+				)}
+				{refusal(key)}
+			</>
+		),
 	};
 	return acts;
 }

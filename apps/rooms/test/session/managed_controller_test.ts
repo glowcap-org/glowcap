@@ -10,6 +10,8 @@ import type { ManagedHistory } from "../../web/ui/session/managed/history.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { LocalRefusal } from "../../lib/text/failure.ts";
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
 const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
@@ -93,6 +95,23 @@ Deno.test("naming a room on a directory still registering reads its listing only
 		f.close();
 	}
 });
+Deno.test("a held conversation shows even when the session will not keep the choice", async () => {
+	const f = fixture();
+	const { projection, managedSession } = f.page;
+	store.openDir(projection, f.id, "127.0.0.1:1234");
+	const room = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
+	const other = store.ensureRoom(projection, f.id, "porch", { persistId: "porch", policy: OPEN_ROOM_POLICY });
+	managedSession!.navigation.select = () => Promise.reject(new LocalRefusal("not-directory"));
+	try {
+		assertEquals(await f.controller.pickRoom(f.id, "lobby", room.key), true);
+		assertEquals(await f.controller.showConv(other.key), true);
+		assertEquals(projection.get().activeKey, other.key);
+		assertEquals(projection.get().toasts.length > 0, true, "and the refusal is said");
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("showing the current address preserves a pending room acquisition; leaving it supersedes selection", async () => {
 	const f = fixture();
 	const prior = Object.getOwnPropertyDescriptor(globalThis, "location");

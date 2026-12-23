@@ -183,7 +183,7 @@ function SidebarPane(
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
 		if (!leavingDrops(projection.get(), key)) return await go();
-		await browser.showActiveConversation(rooms.openConv(key));
+		await browser.showActiveConversation(rooms.showConv(key));
 		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
@@ -449,7 +449,7 @@ function SidebarPane(
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
 						onSelect={(key) => {
-							void browser.showActiveConversation(rooms.openConv(key));
+							void browser.showActiveConversation(rooms.showConv(key));
 						}}
 						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
 						onAbout={browser.showDirectory}

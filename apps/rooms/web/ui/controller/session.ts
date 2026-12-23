@@ -20,7 +20,6 @@ import type { RoomDestination } from "../joining.ts";
 import type { RefusedJoin } from "../admission_feedback.ts";
 import type { RoomsError, RoomsErrorCode } from "../../../lib/error_codes.ts";
 
-/** How a directory is reached. */
 /** Why a deployment request failed. One left `unanswered` may have reached the
  * host all the same. */
 export interface DeploymentFailure {
@@ -28,6 +27,7 @@ export interface DeploymentFailure {
 	readonly unanswered: boolean;
 }
 
+/** How a directory is reached. */
 export interface ReachOptions {
 	/** Make it the home directory, which counts only for a session with none. */
 	home?: boolean;
@@ -62,7 +62,11 @@ export interface RoomsDirectoryController {
 	declineInvite(id: string): Promise<string>;
 	leaveRoom(key: string): Promise<void>;
 	leaveDirectory(dir: DirId): Promise<void>;
+	/** Open a held conversation from a control that says its own refusal. */
 	openConv(key: string): Promise<void>;
+	/** Open a held conversation. Settles to whether the page shows it, which it
+	 * can while the session refuses to keep the choice. */
+	showConv(key: string): Promise<boolean>;
 	closeDm(conv: DmConv): Promise<void>;
 	/** Leave the open conversation. Answers the refusal, or the empty string. */
 	endConv(): Promise<string>;

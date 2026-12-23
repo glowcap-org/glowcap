@@ -322,6 +322,18 @@ try {
 	await show({ late: null });
 	await gone();
 	await lateDeployment(page, show, gone);
+	// An answered question is over, so another can be answered while the act the
+	// first one held back is still running.
+	await show({ late: "question" });
+	for (const again of [false, true]) {
+		if (again) await page.click("#questionType");
+		await page.click("#questionAct");
+		await page.click("#settingsUnsavedDiscard", { timeout: 3000 })
+			.catch((error) => fail(`${again ? "a second" : "the"} question could not be answered: ${error}`));
+		await page.locator("#settingsUnsavedDiscard").waitFor({ state: "hidden", timeout: 3000 })
+			.catch((error) => fail(`an answered question stayed up: ${error}`));
+	}
+	await show({ late: null });
 	await refusedReads(page, show);
 	// A bridge identity being filled in outlives the seat it was opened for. Its
 	// password does not, and no act leaves one behind.
@@ -410,7 +422,7 @@ try {
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
 	const late: Record<
-		Exclude<LateControl, "room" | "accessName" | "deployment" | "search" | "bridgeRead" | "sweep">,
+		Exclude<LateControl, "room" | "accessName" | "deployment" | "search" | "bridgeRead" | "sweep" | "question">,
 		readonly [presses: readonly string[], said: string]
 	> = {
 		operator: [
