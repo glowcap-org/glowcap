@@ -422,6 +422,7 @@ fn breakPromiseImpl(
     }
     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
     const was_pending = row.state == .pending;
+    const origin_peer = row.origin.peer();
     while (nextOwedProjection(self, id, row)) |owed| {
         const projection = owed.projection;
         const recipient = owed.recipient;
@@ -456,7 +457,7 @@ fn breakPromiseImpl(
     if (abandoned) std.debug.assert(self.capability_promises.remove(id));
 
     if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
-    if (settling_data) |*data| promise_answer.releaseData(self, data, null);
+    if (settling_data) |*data| promise_answer.releaseData(self, data, origin_peer);
 
     for (operations.unpopped()) |pending| {
         var owned = pending;
@@ -472,8 +473,9 @@ fn breakPromiseImpl(
 pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     var settled = row.state.fulfilled_data;
+    const origin_peer = row.origin.peer();
     discardDrained(self, id, row);
-    promise_answer.discardData(self, &settled);
+    promise_answer.discardData(self, &settled, origin_peer);
 }
 
 /// Mark a promise whose application identity was rolled back or finally
@@ -523,10 +525,11 @@ fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
             return null;
         },
     }
+    const origin_peer = row.origin.peer();
     discardDrained(self, id, row);
     // Terminal GC failure may condemn the home and invoke listeners that
     // grow this map. Finish retiring its row before releasing the result.
-    if (data) |*settled| promise_answer.releaseData(self, settled, null);
+    if (data) |*settled| promise_answer.releaseData(self, settled, origin_peer);
     return resolved;
 }
 

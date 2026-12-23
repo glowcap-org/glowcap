@@ -283,7 +283,7 @@ const ByteOwnership = enum {
 /// and the settled data its answer references read joins its transaction
 /// through `ownNested`.
 pub fn ownValue(self: *Host, session: *HostSession, arena: std.mem.Allocator, arg: model.Argument, input: Input) !value_mod.Value {
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     return ownValueAt(self, session, arena, arg, input, .{ .room = &room });
 }
 
@@ -480,7 +480,7 @@ pub fn liftView(
     input: Input,
 ) LiftError!value_mod.Value {
     var lifts = CapabilityLiftReceipts.init(arena);
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     var value: value_mod.Value = undefined;
     liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
@@ -509,7 +509,7 @@ pub fn projectValue(
     input: Input,
 ) (LiftError || foundation.error_sets.Of(project))!projectedValueType(project) {
     var lifts = CapabilityLiftReceipts.init(arena);
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     var value: value_mod.Value = undefined;
     const view = model.view.Argument.fromOwned(&arg);
     liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
@@ -536,7 +536,7 @@ pub fn projectValues(
     input: Input,
 ) (LiftError || foundation.error_sets.Of(project))!projectedValueType(project) {
     var lifts = CapabilityLiftReceipts.init(arena);
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     const values = liftValuesInner(self, session, arena, args, &lifts, .{ .room = &room }, .borrowed, input) catch |err| {
         failValuesProjection(self, session, args, &lifts, input);
         return err;
@@ -561,7 +561,7 @@ pub fn liftValues(
     input: Input,
 ) LiftError![]value_mod.Value {
     var lifts = CapabilityLiftReceipts.init(arena);
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     const values = liftValuesInner(self, session, arena, args, &lifts, .{ .room = &room }, .borrowed, input) catch |err| {
         failValuesProjection(self, session, args, &lifts, input);
         return err;

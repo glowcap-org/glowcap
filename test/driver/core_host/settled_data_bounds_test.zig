@@ -183,6 +183,49 @@ test "answers that share one another's promises lift within the room of one valu
     try std.testing.expectEqual(0, f.host.capability_promises.count());
 }
 
+test "a settled answer too deep where it is named costs a lift each read it fails" {
+    var f: Fixture = undefined;
+    try f.init(0xD2, "127.0.0.1:9938");
+    defer f.deinit();
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // The answer holds one leaf, then lists as deep as a value may nest. Named
+    // inside one more list, its last list is one level too deep, after
+    // everything before it was copied.
+    const questions = try Questions.ask(&f, arena, 1);
+    const leaf: [1024]u8 = @splat('x');
+    var deep: driver.Value = .{ .void = {} };
+    for (1..model.max_value_depth) |_| {
+        const items = try arena.dupe(driver.Value, &.{deep});
+        deep = .{ .list = items };
+    }
+    try questions.answer(0, .{ .list = &.{ .{ .bytes = &leaf }, deep } });
+    try questions.release(0);
+    const elements = model.max_value_depth + 2;
+
+    const mentions = try arena.alloc(model.Argument, 32);
+    @memset(mentions, Questions.reference(0));
+    const limits = &f.host.opts.limits;
+    const bounds = [_]struct { max_frame_bytes: usize, max_lifted_answer_bytes: u32, reads: usize }{
+        .{ .max_frame_bytes = 4 * elements, .max_lifted_answer_bytes = 1 << 24, .reads = 4 },
+        .{ .max_frame_bytes = 1 << 20, .max_lifted_answer_bytes = 3 * leaf.len, .reads = 3 },
+    };
+    for (bounds) |bound| {
+        limits.max_frame_bytes = bound.max_frame_bytes;
+        limits.max_lifted_answer_bytes = bound.max_lifted_answer_bytes;
+        const lifted = try f.lift(arena, &.{.{ .list = mentions }}, .borrowed);
+        for (lifted[0].list, 0..) |value, index| {
+            const expected: anyerror = if (index < bound.reads) error.ValueTooDeep else error.ValueTooLarge;
+            try std.testing.expectEqualStrings(@errorName(expected), rowOf(&f, value).state.broken.message());
+            try f.host.releaseCapability(value.capability, 1);
+        }
+        try std.testing.expectEqual(0, f.state().inbound_answers.host_data_bytes);
+        try std.testing.expectEqual(0, f.host.capability_promises.count());
+    }
+}
+
 test "settled promises that share one another lower within the room of one value" {
     var f: Fixture = undefined;
     try f.init(0xCC, "127.0.0.1:9935");
@@ -281,7 +324,7 @@ test "answers nested in one another charge the lifted answer bytes together" {
     // One lift copies every answer in the chain, and holds a charge for each.
     const lifted = try f.lift(arena, &.{Questions.reference(0)}, .borrowed);
     const chain_bytes = state.inbound_answers.host_data_bytes;
-    const outer_bytes = rowOf(&f, lifted[0]).state.fulfilled_data.charge.?.bytes;
+    const outer_bytes = rowOf(&f, lifted[0]).state.fulfilled_data.charge;
     try std.testing.expect(outer_bytes > 0 and outer_bytes < chain_bytes);
     try f.host.releaseCapability(lifted[0].capability, 1);
     try std.testing.expectEqual(0, state.inbound_answers.host_data_bytes);

@@ -526,7 +526,10 @@ pub fn glowcap_host_dial_cancelled(host: ?*GlowcapHost, ticket: u64, route_index
 
 /// Answer a NEED_GIFT_ID action with 32 caller-drawn random bytes: the node
 /// originates the claimed handoff and this call flushes its legs, exporter
-/// first. A stale ticket is a no-op success.
+/// first. A handoff that fails here breaks its answer. One sent without an answer
+/// records its cause as handoff.gift in the failure journal of the Host's Context,
+/// and the call returns GLOWCAP_OK. Without a Context the call returns that cause.
+/// Any other error leaves the ticket pending. A stale ticket is a no-op success.
 pub fn glowcap_host_provide_gift_id(host: ?*GlowcapHost, ticket: u64, gift_id: ?[*]const u8, gift_id_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.provideGiftId(host, ticket, gift_id, gift_id_len);
@@ -534,7 +537,10 @@ pub fn glowcap_host_provide_gift_id(host: ?*GlowcapHost, ticket: u64, gift_id: ?
 
 /// Report that a NEED_GIFT_ID action could not obtain or provide entropy. The
 /// claimed handoff settles broken instead of retaining a ticket the embedder
-/// has already consumed. A stale ticket is a no-op success.
+/// has already consumed. With no answer to break, the failure is recorded
+/// as handoff.gift in the failure journal of the Host's Context, and the call returns
+/// GLOWCAP_OK. Without a Context the call returns that failure. A stale ticket is
+/// a no-op success.
 pub fn glowcap_host_gift_id_failed(host: ?*GlowcapHost, ticket: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.giftIdFailed(host, ticket);

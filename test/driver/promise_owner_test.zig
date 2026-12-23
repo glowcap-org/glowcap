@@ -10,6 +10,7 @@ const driver = @import("glowcap").driver;
 const test_host = @import("../support/core_host.zig");
 const host_pair = @import("../support/host_pair.zig");
 const model = @import("glowcap").ocapn.model;
+const engine = @import("glowcap").ocapn.engine;
 const Host = driver.core.Host;
 const capture = @import("../support/capture.zig");
 const fixture = @import("promise_argument/fixture.zig");
@@ -248,6 +249,38 @@ test "an answer that resolves to a settling promise still owing its projection s
     try o.f.releaseLine();
     try std.testing.expectEqualStrings("hello", first_listened.text());
     try o.expectNothingOwed();
+    try o.f.expectServing();
+}
+
+test "an answer that resolves to a settling promise whose data holds it breaks instead of closing a loop" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    const first = try o.chained();
+    var first_listened: capture.CapturedRef = .{};
+    try o.f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &first_listened, .func = capture.CapturedRef.record });
+    _ = try o.project();
+
+    // The owner settles to data that holds the first promise while that one is
+    // pending, so its own search passes, and it parks still owing its projection.
+    try o.f.holdNextSettlement(10);
+    try o.f.acceptor.resolverFulfillValue(o.owner_answer, .{ .list = &.{.{ .capability = first.cap }} }, o.arena.allocator());
+    try std.testing.expectEqual(1, o.f.acceptor.parked_node_actions.count());
+    try std.testing.expect(o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.state == .settling_data);
+    o.f.openLine();
+
+    try o.f.acceptor.resolverFulfillValue(first.resolver, .{ .capability = o.cap }, o.arena.allocator());
+    try o.f.releaseLine();
+    try std.testing.expect(first_listened.broken);
+    try std.testing.expectEqualStrings(engine.resolution_chain.cycle_message, first_listened.brokenReason());
+
+    // No row holds itself, so the application's releases retire both.
+    o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+    o.f.acceptor.releaseCapabilityTerminal(o.cap, null);
+    o.held = false;
+    try o.f.pump();
+    try std.testing.expectEqual(0, o.f.acceptor.capability_promises.count());
+    try std.testing.expectEqual(0, o.f.pair.b.served.port.peer.session_state.inbound_answers.host_data_bytes);
     try o.f.expectServing();
 }
 

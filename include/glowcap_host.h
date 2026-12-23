@@ -743,12 +743,17 @@ int32_t glowcap_host_dial_failed(GlowcapHost *host, uint64_t ticket, size_t rout
 int32_t glowcap_host_dial_cancelled(GlowcapHost *host, uint64_t ticket, size_t route_index);
 /* Answer a NEED_GIFT_ID action with 32 caller-drawn random bytes: the host
    originates the claimed handoff and this call flushes its legs, exporter
-   first. A failure after taking the ticket breaks its answer, or this call
-   returns the cause for a send without an answer. A stale ticket is a no-op success. */
+   first. A handoff that fails here breaks its answer. One sent without an answer
+   records its cause as handoff.gift in the failure journal of the Host's Context,
+   and the call returns GLOWCAP_OK. Without a Context the call returns that cause.
+   Any other error leaves the ticket pending. A stale ticket is a no-op success. */
 int32_t glowcap_host_provide_gift_id(GlowcapHost *host, uint64_t ticket, const uint8_t *gift_id, size_t gift_id_len);
 /* Report that a NEED_GIFT_ID action could not obtain or provide entropy. The
    claimed handoff settles broken instead of retaining a ticket the embedder has
-   already consumed. A stale ticket is a no-op success. */
+   already consumed. With no answer to break, the failure is recorded as
+   handoff.gift in the failure journal of the Host's Context, and the call returns
+   GLOWCAP_OK. Without a Context the call returns that failure. A stale ticket is
+   a no-op success. */
 int32_t glowcap_host_gift_id_failed(GlowcapHost *host, uint64_t ticket);
 /* Publish a hosted object a partner on this session can fetch by name (a
    swiss-number). The Host Vat owns the object; this session selects its first

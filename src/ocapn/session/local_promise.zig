@@ -8,6 +8,7 @@ const std = @import("std");
 const model = @import("model");
 const answers = @import("answers/store.zig");
 const session = @import("mod.zig");
+const ExportTable = @import("export_table.zig").ExportTable;
 
 const Session = session.Session;
 
@@ -253,7 +254,7 @@ pub const collectAtAnswerCap = @import("local_promise_gc.zig").collectAtAnswerCa
 /// stores holds actors through `ExportTable` and projections through the
 /// collector's trace (`local_promise_gc.zig`), which a count would defeat.
 pub const Custody = struct {
-    pub const Change = session.ActorCustodyChange;
+    pub const Change = session.CustodyChange;
 
     /// The way back to the Session for a holder that can outlive it. The
     /// Session owns one reference and severs the link at teardown, and each
@@ -332,16 +333,7 @@ pub const Custody = struct {
 
     pub fn updateIn(owner: *Session, args: []const model.Argument, stamp: u64, comptime change: Change) void {
         if (!active(owner)) return;
-        const Visit = struct {
-            owner: *Session,
-            stamp: u64,
-
-            fn apply(ctx: @This(), reference: model.Reference) bool {
-                if (reference.exportPosition()) |position| _ = update(ctx.owner, position, ctx.stamp, change);
-                return false;
-            }
-        };
-        _ = model.anyReference(args, Visit{ .owner = owner, .stamp = stamp }, Visit.apply);
+        ExportTable.updateCustodyIn(owner, args, stamp, change, update);
     }
 
     /// A synchronous owner temporarily holds trees outside Session stores.

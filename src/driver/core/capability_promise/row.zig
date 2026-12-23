@@ -272,14 +272,10 @@ pub const Row = struct {
     pub const SettledData = struct {
         arena: std.heap.ArenaAllocator,
         value: value_mod.Value,
-        /// What a copy of an answer's data took from its session's
-        /// `max_lifted_answer_bytes`, returned when the data is freed.
-        charge: ?Charge = null,
-
-        pub const Charge = struct {
-            session: engine.PeerHandle,
-            bytes: u32,
-        };
+        /// What a copy of an answer's data took from its origin session's
+        /// `max_lifted_answer_bytes`, returned when the data is freed. Zero
+        /// for a vow's data, which takes no charge.
+        charge: u32 = 0,
     };
 
     pub const State = union(enum) {
