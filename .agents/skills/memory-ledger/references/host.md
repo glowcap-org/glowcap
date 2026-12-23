@@ -393,6 +393,14 @@ custody costs.
     (`Node.reservePromiseSettlement`), so the Peer publishes the settlement
     without allocating. `SessionLimits.max_lifted_answers` bounds the
     subscriptions per session, and the same answer lifts to one row.
+  - A row settled to an answer's data owns one arena copy of it
+    (`Row.SettledData`), and an answer already settled lifts one such row per
+    mention. `answer.ownAnswerData` takes the stored resolution's retained
+    charge through `Session.chargeHostData` before copying, so an answer
+    nested inside the copy is held to what is left of
+    `SessionLimits.max_lifted_answer_bytes`. `answer.discardData` returns the
+    charge through `Session.returnHostData`. A vow's settled copy is one per
+    vow and takes no charge.
   - A projection a promise still owes marks its virtual answer's payload
     (`AnswerPayload.HostLink.owed`) with the promise's id and holds no retain,
     no lifted-answer seat, and no Node action seat. The mark is set and

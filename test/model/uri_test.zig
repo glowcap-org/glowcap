@@ -93,11 +93,12 @@ test "writePeer round-trips a hinted locator through parsePeer" {
 
 test "writePeer round-trips an encoded OCapN authority beyond the DNS hostname limit" {
     const allocator = std.testing.allocator;
-    var designator: [124]u8 = undefined;
-    @memset(&designator, 0xff);
+    // Every byte of this text needs an escape.
+    const letters: [62][2]u8 = @splat("\xc3\xa9".*);
+    const designator: []const u8 = std.mem.asBytes(&letters);
     const original: model.PeerLocator = .{
         .transport = "tcp",
-        .designator = &designator,
+        .designator = designator,
         .hints = model.Hints.emptyFalse(),
     };
 
@@ -232,6 +233,20 @@ test "malformed percent escapes are rejected" {
     try std.testing.expectError(uri.Error.MalformedPercentEncoding, uri.parsePeer(allocator, "ocapn://ab%GG.tcp"));
 }
 
+test "escapes that decode to bytes that are not text are refused in every text field" {
+    const allocator = std.testing.allocator;
+    for ([_][]const u8{
+        "ocapn://ab%FFcd.tcp",
+        "ocapn://abcd.t%FFp",
+        "ocapn://abcd.tcp?ho%FFst=h",
+        "ocapn://abcd.tcp?host=%C3",
+    }) |text| try std.testing.expectError(error.InvalidLocator, uri.parsePeer(allocator, text));
+    // Swiss bytes are opaque, so the same escape is data there.
+    const sturdyref = try uri.parseSturdyrefForProfile(allocator, .next, "ocapn://abcd.tcp/s/%FF");
+    defer uri.freeSturdyref(allocator, sturdyref);
+    try std.testing.expectEqualSlices(u8, "\xff", sturdyref.swissnum);
+}
+
 test "userinfo port and fragment components are rejected" {
     const allocator = std.testing.allocator;
     try std.testing.expectError(uri.Error.UnsupportedUriComponent, uri.parsePeer(allocator, "ocapn://user@abcd.tcp"));
@@ -277,8 +292,9 @@ test "URI rendering allocates only its exact output for peers and both sturdyref
         .{ .name = "count", .value = .{ .integer = -42 } },
         .{ .name = "flag", .value = .{ .boolean = true } },
     };
-    const key: [1024]u8 = @splat(0xff);
-    const locator: model.PeerLocator = .{ .transport = "noise-tcp", .designator = &key, .hints = .{ .entries = &hints } };
+    const letters: [512][2]u8 = @splat("\xc3\xa9".*);
+    const key: []const u8 = std.mem.asBytes(&letters);
+    const locator: model.PeerLocator = .{ .transport = "noise-tcp", .designator = key, .hints = .{ .entries = &hints } };
     const sturdyref: model.SturdyRef = .{ .peer = locator, .swissnum = "name/with\x00escapes" };
     for ([_]?model.CaptpVersion{ null, .v1_0, .next }) |profile| {
         var traffic = std.testing.FailingAllocator.init(std.testing.allocator, .{ .resize_fail_index = 0 });

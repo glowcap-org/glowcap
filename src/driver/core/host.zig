@@ -70,11 +70,6 @@ const crypto = @import("crypto");
 pub const HostError = host_errors.HostError;
 pub const SessionReleaseError = host_errors.SessionReleaseError;
 
-/// Domain separator for session-seed derivation, so a root can never yield
-/// bytes that collide with another use of the same key material.
-/// `pub` for the Host-core siblings, not for embedders. Host-core internal.
-pub const session_seed_domain = "glowcap session-key v1";
-
 pub const PeerProvenance = enum { verified, dial_target, assertion_only };
 
 /// Enlivenment lives in `enliven.zig`. Its vocabulary is named here because
@@ -127,11 +122,10 @@ pub const Host = struct {
     /// Monotonic for the Host lifetime. Zero is never issued.
     next_import_incarnation: u64 = 1,
     /// Root from which `mintShell` derives each session's signing seed
-    /// (ADR-0028). The embedder supplies a fresh root for each process.
+    /// (ADR-0028). The embedder supplies a fresh root for each process, and
+    /// each mint replaces it with its successor, so the Host never holds what
+    /// derived an earlier session's seed.
     session_seed_root: [crypto.seed_bytes]u8,
-    /// Counter distinguishing successive sessions' derived seeds. Monotonic
-    /// for the host's life, so two sessions never share a key.
-    session_seed_counter: u64 = 0,
     /// OCapN side name → the session whose verified partner key derives that
     /// side. A signed give carries the side, not the key, so this directory
     /// authenticates an early withdraw before its deposit row exists. This is

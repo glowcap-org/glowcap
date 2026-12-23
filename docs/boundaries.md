@@ -213,7 +213,10 @@ when the sender's session ends, even when the message remains.
 ## Protocol and interop
 
 - **Locators permit at most <!-- value ../src/ocapn/model/hints.zig max_count -->32<!-- /value --> hints.**
-  Unknown names within that resource bound are preserved and ignored.
+  Unknown names within that resource bound are preserved and ignored. A
+  locator's transport, designator, hint names, and string hint values are
+  UTF-8 text. A URI escape or a C view that holds other bytes there is refused
+  (`InvalidLocator` from a URI).
 - **Values nest at most <!-- value ../src/ocapn/model/mod.zig max_value_depth -->64<!-- /value --> deep on every path.**
   A leaf may sit at that depth and any container there, an empty one included,
   is refused. The session, the Host, the C ABI, and Loam share the count, and a
@@ -225,6 +228,15 @@ when the sender's session ends, even when the message remains.
   sends. A served turn that already committed keeps its effects and breaks only
   its answer with `ValueTooDeep`, and the session stays open. A partner's
   over-deep frame is `NestingTooDeep` and ends that session.
+- **A promise that settled to data stands for that data, within one value's
+  bounds.** A send or a lift reads through each such promise at the depth it
+  sits, so data nested through promises is held to the depth above. One send
+  or lift also reads through at most the frame cap in elements, and a send
+  through at most the outbound high-water mark in bytes. The read that spends
+  the last of either completes. Past that a send is refused with
+  `ValueTooLarge` (`GLOWCAP_ERR_INVALID_ARGUMENT` over C) and a lift breaks the
+  promise it was reading. A promise whose data would hold the promise itself
+  breaks as a resolution cycle.
 - **Profiles and negotiated features constrain routing.** Only the Node selects
   a route bundle. A physical-session open refuses one, and a give falls back to
   a single claimed location unless both sessions negotiated multi-location

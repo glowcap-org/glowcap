@@ -262,6 +262,51 @@ test "lifted answers past the session's bound fail the one call and keep the ses
     try f.expectServing();
 }
 
+test "settled answer copies past the session's bound fail the one call and keep the session" {
+    var f: Fixture = undefined;
+    try f.init(.{ .thread_policy = .unchecked, .verify_partner = false });
+    defer f.deinit();
+
+    try f.ask(7);
+    try f.acceptor.resolverFulfill(Greeter.resolver, .{ .string = "hello" });
+    try f.pump();
+
+    // The bound has room for one copy of the answer, which the actor keeps.
+    const state = &f.pair.b.served.port.peer.session_state;
+    try std.testing.expect(state.retained_sent_answer_bytes != 0);
+    state.limits.max_lifted_answer_bytes = @intCast(state.retained_sent_answer_bytes);
+    Reader.keep = true;
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 1), Reader.ran);
+    const first = Reader.kept orelse return error.NoPromise;
+    const held = f.liftedAnswerBytes();
+    try std.testing.expectEqual(state.limits.max_lifted_answer_bytes, held);
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 1), Reader.ran);
+    try std.testing.expectEqual(held, f.liftedAnswerBytes());
+    try f.expectServing();
+
+    // A pending answer still lifts, and breaks when it settles past the bound.
+    try f.ask(8);
+    Reader.keep = false;
+    try f.passPromise(8);
+    try std.testing.expectEqual(@as(usize, 2), Reader.ran);
+    var listened: capture.CapturedString = .{};
+    try f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &listened, .func = capture.CapturedString.record });
+    try f.acceptor.resolverFulfill(Greeter.resolver, .{ .string = "world" });
+    try f.pump();
+    try std.testing.expect(listened.broken);
+    try std.testing.expectEqual(held, f.liftedAnswerBytes());
+
+    // The release returns the charge, and the answer lifts again.
+    f.acceptor.releaseCapabilityTerminal(first, null);
+    try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 3), Reader.ran);
+    try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
+    try f.expectServing();
+}
+
 test "closing the session breaks its lifted answers" {
     var f: Fixture = undefined;
     try f.init(.{ .thread_policy = .unchecked, .verify_partner = false });

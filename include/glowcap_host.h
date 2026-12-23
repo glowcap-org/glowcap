@@ -318,6 +318,10 @@ uint64_t glowcap_host_archive_fingerprint(void);
    restart. A durable-only 32-byte seed is refused. CapTP session keys must not
    silently reuse the identity seed (ADR-0028).
 
+   The host copies both halves, and it replaces its root as it opens each
+   session, so it never holds what derived an earlier session's key. Wipe your
+   copy of the root when this call returns.
+
    frame_cap sizes every session's maximum admissible frame; a
    nonzero verify_partner keeps partner-signature verification on (the secure
    default); codec is GLOWCAP_CODEC_SYRUP or GLOWCAP_CODEC_CAPNP.

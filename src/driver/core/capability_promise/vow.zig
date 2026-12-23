@@ -64,11 +64,12 @@ pub fn vowCapability(self: *Host, vow_id: u64) !capability.Ref {
 /// seat the promise reserved. The lift or the copy may add a promise row,
 /// so the row is fetched after them.
 pub fn stage(self: *Host, id: capability.PromiseId, session: *HostSession, resolution: actors.Resolution) void {
+    var room = capability_promise.SettledRoom.init(self);
     const state: Row.State = switch (resolution) {
         .fulfilled => |argument| switch (argument) {
             .reference => |*reference| liftedState(self, session, reference),
-            else => if (promise_answer.ownData(self, session, argument, .partner)) |data|
-                .{ .settling_data = data }
+            else => if (promise_answer.ownData(self, session, argument, .partner, .{ .room = &room })) |data|
+                promise_answer.dataState(self, id, data)
             else |err|
                 .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) },
         },
@@ -87,7 +88,7 @@ pub fn stageHeld(self: *Host, id: capability.PromiseId, row: *const vow_settleme
     publishStaged(self, id, switch (row.completion) {
         .none => unreachable,
         .failed => |failed| .{ .breaking = Row.Failure.init(.{ .detail = failed.message.bytes(), .cause = failed.cause }) },
-        .fulfilled => |fulfilled| valueState(self, fulfilled.value),
+        .fulfilled => |fulfilled| valueState(self, id, fulfilled.value),
     });
 }
 
@@ -97,15 +98,15 @@ pub fn stageHeld(self: *Host, id: capability.PromiseId, row: *const vow_settleme
 pub fn stageLocal(self: *Host, id: capability.PromiseId, reply: value_mod.Reply) void {
     publishStaged(self, id, switch (reply) {
         .broken => |reason| .{ .breaking = Row.Failure.init(reason) },
-        .fulfilled => |value| valueState(self, value),
+        .fulfilled => |value| valueState(self, id, value),
     });
 }
 
-fn valueState(self: *Host, value: value_mod.Value) Row.State {
+fn valueState(self: *Host, id: capability.PromiseId, value: value_mod.Value) Row.State {
     return switch (value) {
         .capability => |ref| retainedState(self, ref),
         else => if (promise_answer.cloneData(self, value)) |data|
-            .{ .settling_data = data }
+            promise_answer.dataState(self, id, data)
         else |err|
             .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) },
     };
@@ -142,7 +143,8 @@ fn retainedState(self: *Host, ref: capability.Ref) Row.State {
 /// projection, breaks at the settle as a resolution cycle, with the lift
 /// undone (`capability_promise.fulfillLifted`).
 fn liftedState(self: *Host, session: *HostSession, reference: *const model.Reference) Row.State {
-    const lifted = capability_lift.liftReference(self, session, .fromOwned(reference), .partner) catch |err|
+    var room = capability_promise.SettledRoom.init(self);
+    const lifted = capability_lift.liftReference(self, session, .fromOwned(reference), .partner, .{ .room = &room }) catch |err|
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
     self.commitCapabilityLift(lifted);
     return .{ .settling = lifted };

@@ -272,6 +272,10 @@ export abstract class HostState {
 		} catch (err) {
 			releaseContext(context);
 			throw err;
+		} finally {
+			// The Host copied both halves and moves its root forward at each
+			// session, so this copy of the root is cleared.
+			seedWithRoot.fill(0);
 		}
 		this._raw = outPointer(out);
 		const diagnosticOut = new Uint8Array(8);

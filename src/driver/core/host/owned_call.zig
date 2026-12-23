@@ -29,6 +29,7 @@ pub const Call = opaque {
             error.UnknownCapability,
             error.PromiseBroken,
             error.ValueTooDeep,
+            error.ValueTooLarge,
             error.NestingTooDeep,
             error.UnsupportedValue,
             error.OwningReplyRequired,

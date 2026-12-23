@@ -114,6 +114,17 @@ pub const VowRow = struct {
         };
     }
 
+    /// Whether the application holds this row's id as a vow handle. A
+    /// resolver row and a reservation are the Host's own, and their ids
+    /// name nothing an application verb may act on.
+    pub fn public(self: *const VowRow) bool {
+        return switch (self.role) {
+            .session, .wire_forward, .public_local => true,
+            .owning => |producer| producer.destination == .public,
+            .unassigned, .local_resolver, .wire_resolver, .owning_resolver => false,
+        };
+    }
+
     /// The retire listener installed at mint.
     pub fn fire(ctx: ?*anyopaque, resolution: actors.Resolution) void {
         const row: *VowRow = @ptrCast(@alignCast(ctx.?));
