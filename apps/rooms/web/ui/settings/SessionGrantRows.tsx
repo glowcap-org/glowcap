@@ -154,7 +154,7 @@ export function ActiveRow({ control, running, locked, status, press, answers }: 
 					onClick={() => press({ kind: active ? "pause" : "resume" })}
 				/>
 			</div>
-			<TextLine>{active ? text.activeSaid : text.pausedNowSaid}</TextLine>
+			<TextLine guidance>{active ? text.activeSaid : text.pausedNowSaid}</TextLine>
 			{answers}
 		</li>
 	);

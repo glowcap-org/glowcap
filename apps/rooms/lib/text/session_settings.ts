@@ -35,18 +35,16 @@ export const sessionLeaveHostingSay =
 	"This browser stops hosting. Everyone attached to it loses the session. Rooms and settings stay saved here.";
 export const sessionLeaveSharedSay =
 	"This browser leaves the shared session, which keeps running for everyone else. Names stay with it. Rooms here are for reading until you join under a name of your own, and coming back needs that link again.";
-export const sessionLeaveLocalSay =
-	"This browser goes back to choosing a session. Its rooms, settings, and message archive stay saved here.";
 export const sessionLeaveKeep = "Stay";
 export const sessionStopHosting = "Stop hosting";
 export const sessionDetachBrowser = "Detach browser";
-export const sessionLeaveWorkspace = "Leave session";
+export const sessionStopHostingAsk = "Stop hosting…";
+export const sessionDetachAsk = "Detach…";
+export const sessionShareAsk = "Share…";
 export const sessionMoveAnother = "Another session";
 export const sessionMoveThis = "This session";
 export const sessionMoveThisBrowser = "This browser";
 export const sessionContinueLocallyAsk = "Continue locally…";
-export const sessionStartOver = "Start over";
-export const sessionReturnToSetupAsk = "Return to setup…";
 export const sessionAttachAnotherTitle = "Attach to another session";
 export const sessionAttachTitle = "Attach a session";
 export const sessionAttachHostingLead = "This browser shows the session the link names.";

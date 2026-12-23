@@ -42,7 +42,7 @@ export function KitchenSink() {
 	const [kept, setKept] = useState(true);
 	return (
 		<div id="kitchenSink" className="kitchen">
-			<p className="lead">The parts this window is made of.</p>
+			<p className="lead guidance">The parts this window is made of.</p>
 			<Sample label="Color">
 				<Row>
 					{swatches.map((name) => (

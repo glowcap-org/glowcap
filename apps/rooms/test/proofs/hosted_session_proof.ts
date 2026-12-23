@@ -12,6 +12,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
 import { reachDirectoryOnCard } from "../page/harness.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
+import { sessionLeaveHostingSay, sessionLeaveKeep, sessionStopHosting } from "../../lib/text/session_settings.ts";
 import { attachThroughSettings, reattachThroughSettings, shareThroughSettings } from "../page/session_attach.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
@@ -48,6 +49,30 @@ async function joinHome(page: Page): Promise<void> {
 	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
 }
 
+/** Another workspace ends hosting for everyone attached, so a host is asked
+ * first and staying keeps the link. Stopping leaves the host in its own rooms. */
+async function proveHostingEndsOnlyWhenAsked(page: Page): Promise<void> {
+	await page.click("#settingsBtn");
+	await page.click("#sessionTab");
+	await page.click("#sessionBrowseWorkspaces");
+	await page.click("#workspaceChoiceSeparate");
+	const asked = page.locator(".workspace-choice-modal .confirm");
+	await asked.getByText(sessionLeaveHostingSay, { exact: true }).waitFor();
+	await asked.getByRole("button", { name: sessionLeaveKeep, exact: true }).click();
+	await asked.waitFor({ state: "detached" });
+	await page.locator("#workspaceChoiceSeparate:focus").waitFor();
+	await page.keyboard.press("Escape");
+	await page.waitForSelector("#workspaceChoiceTitle", { state: "detached" });
+	await page.locator("#hostedSessionLink").waitFor();
+	await page.click("#sessionLeaveAsk");
+	await Promise.all([
+		page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+		page.getByRole("button", { name: sessionStopHosting, exact: true }).click(),
+	]);
+	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
+	await page.locator("#roomList").getByText("hosted-room", { exact: true }).waitFor({ timeout: 60_000 });
+}
+
 const deadline = setTimeout(() => fail("cross-directory hosted session scenario timed out after 180s"), 180_000);
 
 const hostHttp = await serveRooms();
@@ -79,6 +104,7 @@ try {
 		"PASS: pre-join Share served foreign-page views before and after choosing a nickname and room",
 	);
 	await attaching.context.close();
+	await proveHostingEndsOnlyWhenAsked(host.page);
 	await host.context.close();
 } finally {
 	clearTimeout(deadline);

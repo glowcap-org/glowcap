@@ -97,5 +97,5 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
  * that surprises people is not explained twice in two wordings that can drift
  * apart. */
 export function GrantedNameNote() {
-	return <p className="hint">{directoryGrantedNameNote}</p>;
+	return <p className="hint guidance">{directoryGrantedNameNote}</p>;
 }

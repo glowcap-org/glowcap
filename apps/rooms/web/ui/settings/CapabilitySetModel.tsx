@@ -470,7 +470,7 @@ function CapabilityValueModal(
 						closeId="capabilityValueClose"
 						onClose={requestClose}
 					/>
-					<p className="lead">{face.lead}</p>
+					<p className="lead guidance">{face.lead}</p>
 					<div className="group well">
 						<Field
 							id="capabilityValueUri"

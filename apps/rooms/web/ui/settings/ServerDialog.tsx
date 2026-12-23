@@ -25,7 +25,7 @@ export function ServerDialog(
 	const close = useCloseForm(group, onClose);
 	return (
 		<Submodal title={title} titleId={titleId} open={open} onClose={close}>
-			<p className="lead">{lead}</p>
+			<p className="lead guidance">{lead}</p>
 			<ServerChoice framed group={group} saveLabel={saveLabel} onSaved={onSaved} requestSave={requestSave} />
 		</Submodal>
 	);

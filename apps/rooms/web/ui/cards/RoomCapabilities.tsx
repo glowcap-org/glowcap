@@ -358,7 +358,7 @@ export function RoomCapabilities(
 				{roomLinkWell === "reading" ? null : roomLinkWell === "none"
 					? (
 						<>
-							<p className="hint" id="convcardRoomLinkHint">
+							<p className="hint guidance" id="convcardRoomLinkHint">
 								{managerHeld
 									? roomLinkCreateHint
 									: authoritySource === "bridge"
@@ -392,7 +392,7 @@ export function RoomCapabilities(
 							{linkBearer != null
 								? <CopyField id="convcardRoomLink" text={linkBearer} label={roomLinkCopy} />
 								: notShown}
-							<p className="hint" id="convcardRoomLinkHint">{roomLinkHeldHint}</p>
+							<p className="hint guidance" id="convcardRoomLinkHint">{roomLinkHeldHint}</p>
 							{canRevoke && roomToken !== null && (
 								<>
 									{confirming?.act === "revoke-room" && confirming.token === roomToken

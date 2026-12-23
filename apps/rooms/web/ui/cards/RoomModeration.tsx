@@ -149,7 +149,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 					<dt>{moderationBridgeAuthority}</dt>
 					<dd>{moderationBridgeAuthorityHeld(badge)}</dd>
 				</dl>
-				<p className="hint" id="convcardUnbridgeHint">{moderationUnbridgeHint(badge)}</p>
+				<p className="hint guidance" id="convcardUnbridgeHint">{moderationUnbridgeHint(badge)}</p>
 				{asking
 					? (
 						<Confirm

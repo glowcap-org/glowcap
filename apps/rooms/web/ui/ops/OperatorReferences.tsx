@@ -80,7 +80,7 @@ export function OperatorReferences(
 		<section className="ops-section" id="operatorReferences">
 			<SectionTitle count={total}>{referencesTitle}</SectionTitle>
 			<div className="group well">
-				<p className="hint">{referencesLead}</p>
+				<p className="hint guidance">{referencesLead}</p>
 				{acts.refusal(referencesFilterKey)}
 				{rows.length === 0
 					? <p className="empty">{referencesEmpty}</p>

@@ -197,7 +197,7 @@ export function ConvFacts(
 					<CopyField id="convcardShared" text={shared} label={addressLabel} />
 				</>
 			)}
-			{conv.type !== "directory" && <TextLine id="convcardReach">{conversationReach(conv)}</TextLine>}
+			{conv.type !== "directory" && <TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>}
 		</div>
 	);
 }

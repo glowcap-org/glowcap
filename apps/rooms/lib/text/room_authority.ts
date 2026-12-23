@@ -6,20 +6,18 @@
 // which they are pressing.
 
 /** What each of a room's three links does. Every place that describes a link
- * (the room card, its lead, the operator's card) draws these and adds only
+ * (the room card, the operator's card) draws these and adds only
  * what is particular to where it stands. */
 const roomLinkPower =
-	"The room link lets anyone who holds it enter this room and pass it on. It gives no moderation and no message history.";
+	"Anyone with the room link can enter and pass it on. It gives no moderation and no message history.";
 export const managerLinkPower =
-	"The manager link runs the room. Whoever holds it creates and revokes the room link and moderator link, and sets who may enter and speak.";
-export const moderatorLinkPower = "The moderator link lets whoever holds it ask a member to leave.";
+	"Whoever holds the manager link runs the room: its other links, and who may enter and speak.";
+export const moderatorLinkPower = "Whoever holds the moderator link can ask a member to leave.";
 
 export const roomCapabilitiesTitle = "Room links";
-/** The lead over the three sections. A reader who has just been handed a link
- * learns which power it carries and that it is taken here, in the room, with
- * no need to leave and come back in by link. */
-export const roomCapabilitiesLead =
-	`${roomLinkPower} ${managerLinkPower} ${moderatorLinkPower} To take a link someone shared with you, paste it below while you are in the room.`;
+/** The lead over the three sections. Each section says what its own link does,
+ * so this says only where a link someone was handed goes. */
+export const roomCapabilitiesLead = "Were you given a manager or moderator link? Paste it in its section below.";
 
 /** A bridged room has no manager capability to take, because the channel is not
  * this server's to manage. The sentence comes in three parts so the middle one
@@ -101,7 +99,7 @@ export const roomAuthorityModerateViaManager = "Available through the held room 
 export const roomAuthorityModerateNotHeld = "Not held by this session";
 export const roomModeratorIssuing = "Issuing moderator link…";
 export const roomModeratorIssue = "Issue moderator link";
-export const roomModeratorTakeHint = "Paste the room moderator link somebody handed you.";
+export const roomModeratorTakeHint = moderatorLinkPower;
 export const roomModeratorTaking = "Taking link…";
 export const roomModeratorTakeCommit = "Take link";
 export const roomModeratorKind = "Room moderator link";

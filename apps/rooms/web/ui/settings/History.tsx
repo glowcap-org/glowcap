@@ -121,7 +121,7 @@ export function HistorySettings(
 				{failure !== "" && <Said kind="failure">{failure}</Said>}
 				{canConfigure && (
 					<div className="switch-row">
-						<p className="group-label" id="keepHistoryLegend">{historyKeepLabel}</p>
+						<span className="entry-name" id="keepHistoryLegend">{historyKeepLabel}</span>
 						<Switch
 							id="keepHistoryToggle"
 							checked={keepHistory}
@@ -132,7 +132,7 @@ export function HistorySettings(
 						/>
 					</div>
 				)}
-				<TextLine id="historyWhere">{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
+				<TextLine id="historyWhere" guidance>{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
 				{canRead && archiveTarget.status === "unavailable" && (
 					<div className="actions">
 						<Button
@@ -168,7 +168,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 					</span>
 					{onPeer && <span className="tag">{historyPeerSaved}</span>}
 				</div>
-				<TextLine>
+				<TextLine guidance={archiveTarget.status !== "unavailable" && archiveTarget.status !== "denied"}>
 					{onPeer
 						? archiveTarget.status === "unavailable"
 							? historyPeerUnavailable
@@ -250,7 +250,7 @@ function ArchivePeerModal(
 			open={open}
 			onClose={() => commitments.request(onClose, { only: ["settings-archive-peer"] })}
 		>
-			<p className="lead">{historyPeerModalLead}</p>
+			<p className="lead guidance">{historyPeerModalLead}</p>
 			<form
 				id="archivePeerForm"
 				className="group well"

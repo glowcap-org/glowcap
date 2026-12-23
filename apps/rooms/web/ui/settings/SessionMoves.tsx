@@ -1,28 +1,23 @@
 // Moving this browser to another session, or off the one it is on.
 //
-// One question with two or three answers, and each answer is a line: what it
-// is, and the act that takes it. No answer explains itself here, because every
-// one of them explains itself in full a press later: the attach card leads
-// with what a session peer keeps, and the other two open the question that
-// says what they cost. Saying it twice would make this well long.
+// One question, and each answer is a line: what it is, and the act that takes
+// it. No answer explains itself here, because every one of them explains
+// itself in full a press later: the two cards lead with what they hold, and
+// the others open the question that says what they cost.
 //
-// Three acts that all change which session this browser answers to, kept
-// together so the card above them can stay about the session it is on. Two of
-// them are one press and a question. The third takes a capability link, which
-// is a paste rather than a press, so it opens a card of its own: a link long
-// enough to need its own line, with a sentence about what attaching does to
-// what is already here, is a form and not a row.
+// A saved workspace and an attached session open cards of their own, a list
+// and a form. A new workspace is set up from the card that lists the saved
+// ones, and asks nothing because this one stays saved. Leaving a shared
+// session asks, because this browser needs its link to come back or everyone
+// attached to it loses it.
 
 import { useState } from "react";
 import {
 	sessionCapabilityLabel,
 	sessionContinueLocally,
 	sessionGoLocalSay,
-	sessionKeepLocal,
 	sessionLeaveLabel,
 	sessionLocalCopyLabel,
-	sessionShareLabel,
-	sessionShareSay,
 	sessionStayAttached,
 } from "../../../lib/text/settings.ts";
 import {
@@ -36,19 +31,17 @@ import {
 	sessionAttachSharedLead,
 	sessionAttachTitle,
 	sessionContinueLocallyAsk,
+	sessionDetachAsk,
 	sessionDetachBrowser,
 	sessionLeaveHostingSay,
 	sessionLeaveKeep,
-	sessionLeaveLocalSay,
 	sessionLeaveSharedSay,
-	sessionLeaveWorkspace,
 	sessionMoveAnother,
 	sessionMovesTitle,
 	sessionMoveThis,
 	sessionMoveThisBrowser,
-	sessionReturnToSetupAsk,
-	sessionStartOver,
 	sessionStopHosting,
+	sessionStopHostingAsk,
 } from "../../../lib/text/session_settings.ts";
 import { Button } from "../Button.tsx";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
@@ -60,7 +53,7 @@ import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { withSessionOffer } from "../session_offer.ts";
-import { serverNeedAddress, serverNeedLink } from "../../../lib/text/session.ts";
+import { browseWorkspaces, savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/session.ts";
 import { Said } from "../Said.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
@@ -72,18 +65,18 @@ import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
+import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 
 export function SessionMoves(
 	{ sessionKind }: { sessionKind: "local" | "attached" | "hosted" },
 ) {
 	const openModalFrom = useOpenModal();
 	const browser = useRoomsBrowser();
-	const serverGate = useServerGate();
-	const commitments = useCommitments();
 	const requestReload = useRequestReload();
 	const confirmed = useConfirmedAct();
 	const [open, setOpen] = useState(false);
-	const [asking, setAsking] = useState<"leave" | "local-copy" | "share" | null>(null);
+	const [workspacesOpen, setWorkspacesOpen] = useState(false);
+	const [asking, setAsking] = useState<"leave" | "local-copy" | null>(null);
 	// Each answer moves the whole browser, so one runs at a time and its
 	// question stays up, busy, until the move lands or says why it did not.
 	const move = useAsyncAction(async (_signal, act: () => Promise<string>) => {
@@ -103,24 +96,7 @@ export function SessionMoves(
 		<>
 			<h3 className="well-title overline" id="switchSessionLegend">{sessionMovesTitle}</h3>
 			<div className="group well session-moves" role="group" aria-labelledby="switchSessionLegend">
-				{asking === "share"
-					? (
-						<Confirm
-							label={sessionShareLabel}
-							tone="primary"
-							say={sessionShareSay}
-							keep={sessionKeepLocal}
-							commit={sessionShareLabel}
-							busy={move.busy}
-							waiting={confirmed.waiting}
-							onKeep={() => ask(null)}
-							onCommit={() =>
-								commitments.request(() => move.run(() => browser.shareRoomsSession()), {
-									act: confirmed.act,
-								})}
-						/>
-					)
-					: asking === "local-copy"
+				{asking === "local-copy"
 					? (
 						<Confirm
 							label={sessionLocalCopyLabel}
@@ -141,48 +117,38 @@ export function SessionMoves(
 					? (
 						<Confirm
 							label={sessionLeaveLabel}
-							say={hosting
-								? sessionLeaveHostingSay
-								: sharedSession
-								? sessionLeaveSharedSay
-								: sessionLeaveLocalSay}
+							say={hosting ? sessionLeaveHostingSay : sessionLeaveSharedSay}
 							keep={sessionLeaveKeep}
-							commit={hosting
-								? sessionStopHosting
-								: sharedSession
-								? sessionDetachBrowser
-								: sessionLeaveWorkspace}
+							commit={hosting ? sessionStopHosting : sessionDetachBrowser}
 							busy={move.busy}
 							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
 							onCommit={() =>
-								requestReload(() => move.run(() => browser.leaveRoomsSession()), {
-									act: confirmed.act,
-								})}
+								// A host keeps working from the session it stops sharing.
+								requestReload(() =>
+									move.run(() =>
+										hosting ? browser.useLocalRoomsSession() : browser.leaveRoomsSession()
+									), { act: confirmed.act })}
 						/>
 					)
 					: (
 						<>
 							<EntryActs>
 								<EntryAct
+									name={savedWorkspaceTitle}
+									id="sessionBrowseWorkspaces"
+									act={browseWorkspaces}
+									onClick={(event) =>
+										openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
+								/>
+								<EntryAct
 									name={sessionMoveAnother}
 									id="sessionAttachOpen"
 									act="Attach…"
 									variant="primary"
-									onClick={(event) => openModalFrom(event.currentTarget, () => setOpen(true))}
+									onClick={(event) =>
+										openModalFrom(event.currentTarget, () => setOpen(true))}
 								/>
-								{sessionKind === "local" && (
-									<EntryAct
-										name={sessionMoveThis}
-										id="sessionShareAsk"
-										act="Share…"
-										// The link sharing makes leads to this browser, which people
-										// reach through its Rooms server, so the server comes first.
-										onClick={() => {
-											if (serverGate(serverNeedLink) != null) ask("share");
-										}}
-									/>
-								)}
 								{sessionKind === "attached" && (
 									<EntryAct
 										name={sessionMoveThisBrowser}
@@ -191,17 +157,20 @@ export function SessionMoves(
 										onClick={() => ask("local-copy")}
 									/>
 								)}
-								<EntryAct
-									name={sessionStartOver}
-									id="sessionLeaveAsk"
-									act={sessionReturnToSetupAsk}
-									onClick={() => ask("leave")}
-								/>
+								{sharedSession && (
+									<EntryAct
+										name={sessionMoveThis}
+										id="sessionLeaveAsk"
+										act={hosting ? sessionStopHostingAsk : sessionDetachAsk}
+										onClick={() => ask("leave")}
+									/>
+								)}
 							</EntryActs>
 						</>
 					)}
 				{move.why !== "" && <Said kind="failure">{move.why}</Said>}
 			</div>
+			<WorkspaceChoiceModal hosting={hosting} open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
 			<AttachModal
 				open={open}
 				sharedSession={sharedSession}
@@ -274,7 +243,7 @@ function AttachModal(
 			open={open}
 			onClose={() => commitments.request(onClose, { only: ["settings-session-attach"] })}
 		>
-			<p className="lead">
+			<p className="lead guidance">
 				{hosting ? sessionAttachHostingLead : sharedSession ? sessionAttachSharedLead : sessionAttachLocalLead}
 			</p>
 			<form

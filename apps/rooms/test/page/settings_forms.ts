@@ -310,7 +310,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			if (await page.evaluate(() => document.documentElement.dataset.theme) !== importedTheme) {
 				fail("imported preferences did not survive reload");
 			}
-			await proveReturnToSetupDoesNotFlashACrash(page, "Leave session");
+			await proveReturnToSetupDoesNotFlashACrash(page);
 		} finally {
 			await Deno.remove(importPath).catch(() => {});
 		}

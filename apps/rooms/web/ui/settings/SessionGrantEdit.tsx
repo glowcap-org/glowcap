@@ -217,7 +217,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			onExited={onExited}
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
-			<p className="lead">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
+			<p className="lead guidance">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
 			{offers.failure != null && (
 				<div className="group session-edit-recovery">
 					<Said kind="failure">{offers.failure}</Said>

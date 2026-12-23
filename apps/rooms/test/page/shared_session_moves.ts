@@ -1,5 +1,5 @@
-// Where a browser works next is one question with three answers on a shared
-// session: another session, this browser, or start over. Each names itself on
+// Where a browser works next is one question with four answers on an attached
+// session: a saved workspace, another session, this browser, or off this one. Each names itself on
 // one line with the act that takes it and says underneath what taking it
 // does, and every act keeps the column's right edge.
 
@@ -69,7 +69,7 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 	await page.locator(".session-moves .entries").waitFor();
 	const wide = await layout(page);
 	if (
-		wide == null || wide.rows.length !== 3 ||
+		wide == null || wide.rows.length !== 4 ||
 		// One answer, one act, on the line the answer is named on.
 		wide.rows.some((row) => row.acts !== 1 || row.button == null || !row.onTheNameLine) ||
 		// Every act on the column's right edge, and each answer under the last.
@@ -81,7 +81,7 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 	await page.setViewportSize({ width: 390, height: 720 });
 	const narrow = await layout(page);
 	if (
-		narrow == null || narrow.rows.length !== 3 ||
+		narrow == null || narrow.rows.length !== 4 ||
 		// A phone gives the name its own line and puts the act under it.
 		narrow.rows.some((row) => row.button == null)
 	) fail(`Where this browser works did not become a clean phone stack: ${JSON.stringify(narrow)}`);
@@ -90,7 +90,6 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 
 export async function proveReturnToSetupDoesNotFlashACrash(
 	page: Page,
-	commit: "Detach browser" | "Leave session",
 ): Promise<void> {
 	const here = new URL(page.url());
 	if (!here.pathname.startsWith("/ops")) {
@@ -104,7 +103,8 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 		await page.waitForSelector("#settingsTitle");
 	}
 	await page.click("#sessionTab");
-	await page.click("#sessionLeaveAsk");
+	// This workspace stays saved, so setting up another asks nothing.
+	await page.click("#sessionBrowseWorkspaces");
 	await page.evaluate(() => {
 		new MutationObserver((records) => {
 			for (const record of records) {
@@ -137,7 +137,7 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 	try {
 		await Promise.all([
 			page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-			page.getByRole("button", { name: commit, exact: true }).click(),
+			page.click("#workspaceChoiceSeparate"),
 		]);
 	} finally {
 		page.off("pageerror", onPageError);

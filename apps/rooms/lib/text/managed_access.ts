@@ -90,7 +90,7 @@ export const managedAccessText = {
 	"loadingDescendants": "Reading…",
 	"labelTooLong": "That label is too long.",
 	"labelMalformed": "That label has text Rooms can't save.",
-	"labelPlaceholder": "Who or what it's for, like Sam's laptop",
+	"labelPlaceholder": "Like Sam's laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
 	"depth": "Onward sharing",

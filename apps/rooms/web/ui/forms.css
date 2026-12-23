@@ -467,17 +467,21 @@
 	align-items: flex-start;
 	line-height: 1.4;
 }
+/* Centered on the name's own line: half of what that line is taller than the
+   mark, which is less than nothing for a mark taller than its line. */
 .card-plane .check-row:has(strong) .checkbox {
-	margin-top: 2px;
+	margin-top: calc((1.4 * var(--type-ui) - var(--checkbox-size, 20px)) / 2);
 }
 .card-plane .check-row:has(strong) > span {
 	color: var(--ink-soft);
 	font-size: var(--type-caption);
+	font-style: italic;
 }
 .card-plane .check-row strong {
 	display: block;
 	margin-bottom: 2px;
 	font-size: var(--type-ui);
+	font-style: normal;
 	color: var(--ink);
 }
 

@@ -66,7 +66,7 @@ export function RoomAccessControl({ policy, busy, disabled, said, onChange }: {
 					<Icon name={face.icon} size={16} />
 					<span className="entry-name" id="convcardRoomAccessStanding">{face.label}</span>
 				</div>
-				<p className="hint">{face.description}</p>
+				<p className="hint guidance">{face.description}</p>
 				<div className="actions">
 					<Button
 						id="convcardRoomPolicy"
