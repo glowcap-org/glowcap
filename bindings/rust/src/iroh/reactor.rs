@@ -46,6 +46,30 @@ pub(super) struct LoopState {
 	closed: bool,
 }
 
+impl LoopState {
+	/// Track a connection. One registered after the dispatcher ended starts
+	/// closed, because no later event can wake its reader or writer.
+	fn admit_conn(&mut self, key: usize) {
+		self.conns.insert(
+			key,
+			ConnSlot {
+				closed: self.closed,
+				..ConnSlot::default()
+			},
+		);
+	}
+
+	/// Track a dial, or refuse it once the dispatcher ended: nothing would
+	/// deliver its result, so its future would never finish.
+	fn admit_dial(&mut self, request_id: usize, sender: oneshot::Sender<Result<usize>>) -> Result<()> {
+		if self.closed {
+			return Err(Error::from_code(sys::ERR_CLOSED));
+		}
+		self.dials.insert(request_id, sender);
+		Ok(())
+	}
+}
+
 /// The per-netlayer readiness dispatcher for the iroh loop surface (ADR-0019).
 ///
 /// It registers the netlayer's single readiness fd with tokio's reactor (an
@@ -114,9 +138,7 @@ impl IrohLoop {
 		// SAFETY: `conn` is the `usize` form of a `*mut GlowcapIrohConn` its `Stream` still owns through `ConnPtr`, so
 		// it is live for the call; the callee returns the identity by value.
 		let key = unsafe { ffi::glowcap_iroh_conn_id(conn as *mut GlowcapIrohConn) };
-		lock_iroh(&self.state, "iroh-loop-state-lock-poison")
-			.conns
-			.insert(key, ConnSlot::default());
+		lock_iroh(&self.state, "iroh-loop-state-lock-poison").admit_conn(key);
 	}
 
 	pub(super) fn unregister(&self, key: usize) {
@@ -133,9 +155,7 @@ impl IrohLoop {
 			.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| next.checked_add(1))
 			.map_err(|_| Error::from_code(sys::ERR_INTERNAL))?;
 		let (sender, receiver) = oneshot::channel();
-		lock_iroh(&self.state, "iroh-loop-state-lock-poison")
-			.dials
-			.insert(request_id, sender);
+		lock_iroh(&self.state, "iroh-loop-state-lock-poison").admit_dial(request_id, sender)?;
 		// SAFETY: `self.netlayer.raw` is the `GlowcapIrohNetlayer` handle the `Arc<NetlayerRaw>` keeps alive; explicit
 		// owners join the dispatcher task before releasing it; `node_id` and `hints` are borrowed `str`s whose pointers
 		// and lengths stay live for the call, and the callee parses them before returning.
@@ -406,6 +426,23 @@ mod tests {
 
 	fn count_waker(count: &Arc<AtomicUsize>) -> Waker {
 		Waker::from(Arc::new(CountWake(Arc::clone(count))))
+	}
+
+	#[test]
+	fn an_ended_dispatcher_refuses_dials_and_closes_new_connections() {
+		let mut state = LoopState::default();
+		let (sender, _receiver) = oneshot::channel();
+		state.admit_dial(1, sender).expect("a running dispatcher takes the dial");
+		state.admit_conn(3);
+		assert!(!state.conns[&3].closed);
+
+		state.closed = true;
+		let (sender, _receiver) = oneshot::channel();
+		let refused = state.admit_dial(2, sender).expect_err("no dispatcher is left to finish it");
+		assert_eq!(refused.code(), sys::ERR_CLOSED);
+		assert!(!state.dials.contains_key(&2));
+		state.admit_conn(4);
+		assert!(state.conns[&4].closed);
 	}
 
 	#[test]
