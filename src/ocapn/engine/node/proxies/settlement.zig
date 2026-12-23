@@ -194,9 +194,8 @@ pub fn projectListenerFire(
     // stages, so a resolution that mentions its promise parks a new proxy
     // instead of growing this list.
     var proxy = topology.takeSettled(self, home_key) orelse return false;
-    const fired: topology.HomeKey = .{ .home = home_key.home, .wire_pos = proxy.current_wire_pos };
     for (proxy.recipients.items) |*recipient| {
-        var relay: RelayRecipient = .{ .node = self, .recipient = recipient, .fired = fired };
+        var relay: RelayRecipient = .{ .node = self, .recipient = recipient, .fired = home_key };
         project(context, &relay);
         if (recipient.failure_reason != null) breakRecipient(self, recipient);
     }
@@ -303,5 +302,4 @@ pub fn deinitAll(self: *Node) void {
     actions.assertNoProxyReservations(self);
     self.promise_proxies.deinit(self.allocator);
     self.proxy_by_listener.deinit(self.allocator);
-    self.proxy_by_source.deinit(self.allocator);
 }

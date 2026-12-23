@@ -44,9 +44,10 @@ pub const Batch = struct {
     /// Whether `take` also parks the session's own retain on each position.
     parks: bool,
     /// A settling listener's hold, allocated as one `ListenerHold`. A claim
-    /// owns one per promise row whose listener has a consumer, so at most
-    /// `max_imports`. A hold given back with a release owed waits in the
-    /// outbox for the drain, and each such hold carries a retain the partner
+    /// owns one per promise row whose listener has a consumer, and a V1.0
+    /// Node listener one for its promise's row, so at most `max_imports`. A
+    /// hold given back with a release owed waits in the outbox for the
+    /// drain, and each such hold carries a retain the partner
     /// granted by a mention and the application released meanwhile, so those
     /// are bounded by the mentions admitted between two drains. A session at
     /// its outbound waterline admits no input, and the step drains whenever it
@@ -109,8 +110,10 @@ pub const Batch = struct {
     /// The session has no other carrier for a retain it releases with no
     /// prepared message, so without this one that release would be lost. It
     /// lives until the drain emits its release, or is freed at once when
-    /// nothing was held back. A claim owns at most one per promise row, and
-    /// `Batch.listener` states the bound on those given back.
+    /// nothing was held back. A claim owns at most one per promise row, a
+    /// V1.0 Node listener one for the row its proxy keys on
+    /// (`installNodeSettlingResolver`), and `Batch.listener` states the bound
+    /// on those given back.
     pub fn prepareForListener(owner: *session.Session, position: model.ImportPosition) !*Batch {
         const outbox = try outboxOf(owner);
         const hold = try owner.allocator.create(ListenerHold);
@@ -222,6 +225,16 @@ pub const Batch = struct {
         owner.allocator.free(batch.positions);
         owner.allocator.free(batch.deltas);
         owner.allocator.destroy(batch);
+    }
+
+    /// A settling listener's consumer is done with its hold. A release made
+    /// meanwhile stayed off the wire, and the outbox now carries it, which
+    /// retires the row once it records. A hold that kept nothing back is
+    /// freed here.
+    pub fn giveBackListener(batch: *Batch, owner: *session.Session) void {
+        std.debug.assert(batch.listener);
+        batch.settle(owner);
+        if (batch.live == 0) batch.destroy(owner) else batch.ready();
     }
 
     /// Free a settling listener's hold, which charged nothing.

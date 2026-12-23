@@ -150,6 +150,12 @@ pub fn deinit(self: *Session) void {
     released.add(self.outbound_answers.deinit(self));
     released.add(answer_notifications.deinitDetached(self));
     self.returnReleasedCharges(released);
+    // A Node listener still waiting takes its hold with the rows it held.
+    var exported = self.exports.iterator();
+    while (exported.next()) |entry| switch (entry.row.purpose) {
+        .node_settling => |node| if (node.hold) |hold| hold.destroyListener(self.allocator),
+        else => {},
+    };
     self.exports.deinit(self.allocator);
     local_promise.destroyRegistry(self);
     local_promise.Custody.sever(self);

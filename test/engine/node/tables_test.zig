@@ -22,7 +22,7 @@ test "Node action extraction preserves the inline Node footprint" {
     // root of the sessions' wire-hash secrets adds one word (ADR-0037). The
     // peer table is a handle table: its rows are an array list, and a free
     // chain head and two counts replace the monotonic handle counter
-    // (ADR-0038). The three promise-proxy tables
+    // (ADR-0038). The two promise-proxy tables
     // each carry the Node's table multiplier, one word apiece, so a peer's
     // wire positions hash under a secret there too. One more word counts the
     // seats promised to `promise_settled` actions, one per inbound answer a
@@ -33,7 +33,7 @@ test "Node action extraction preserves the inline Node footprint" {
     // One more word counts the seats promised to the relief `.flush` of
     // each pressure-latched Peer.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 1056), @sizeOf(Node));
+    try std.testing.expectEqual(@as(usize, 1024), @sizeOf(Node));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Node));
 }
 

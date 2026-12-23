@@ -386,7 +386,9 @@ law states them.
   handoffs and `max_pending_opens` across every open. A relay hint is
   followed only by a backend built with relay options, which carry the
   WebSocket entropy a relay leg draws from. Whether a program should reach
-  that address is the program's to decide, above the host.
+  that address is the program's to decide, above the host. A session reached
+  this way serves later dials for a key only after it has proved that key
+  (`engine/node/dial/exporter_cache_test.zig`).
 - **How much a peer with a grant may store.** Loam derives from a grant until
   the store reaches `map_bytes`, and it keeps no quota per peer. The
   controller sizes the store with `Lmdb.grow` and chooses the grant depth it

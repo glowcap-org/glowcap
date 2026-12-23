@@ -230,13 +230,11 @@ pub const Node = struct {
     actions: node_actions.State = .{},
     /// Introducing-session foreign-promise proxies keyed by home wire import
     /// (ADR-0039). Rows are only inserted once the home `op:listen` is armed.
-    /// The three tables hash peer-chosen positions under one Node multiplier
+    /// Both tables hash peer-chosen positions under one Node multiplier
     /// derived from the identity seed.
     promise_proxies: proxy_topology.Proxies,
     /// Home listener export → home-wire key, for O(1) fire dispatch.
     proxy_by_listener: proxy_topology.ByListener,
-    /// Current shortening target -> stable root key in `promise_proxies`.
-    proxy_by_source: proxy_topology.BySource,
 
     // ── Export ranges (`export_ranges.zig`) ─────────────────────────────────
     // Disjoint per-session export numbering: the slot arithmetic, the range
@@ -267,7 +265,6 @@ pub const Node = struct {
             .wire_hash_secret = hash_secret,
             .promise_proxies = .keyed(table_multiplier),
             .proxy_by_listener = .keyed(table_multiplier),
-            .proxy_by_source = .keyed(table_multiplier),
             .next_export_base = base,
             .export_base_end = exportBaseEndFor(base),
         };

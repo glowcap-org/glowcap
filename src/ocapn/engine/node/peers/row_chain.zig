@@ -130,6 +130,12 @@ pub fn RowChain(
             Core.unlink(Resolver{ .map = map, .owner = owner }, head, links);
         }
 
+        /// Tell the neighbours of a row of `map` with `links`, or the head,
+        /// that it now lives at `part`. Costs at most two lookups.
+        pub fn rekey(map: *Map, owner: PeerHandle, head: *Part, links: Links(Part), part: Part) void {
+            Core.rekey(Resolver{ .map = map, .owner = owner }, head, links, part);
+        }
+
         /// Remove the head row of `owner`'s chain from `map` and return it, or
         /// null once the chain is empty.
         pub fn pop(map: *Map, owner: PeerHandle, head: *Part) ?Map.KV {
