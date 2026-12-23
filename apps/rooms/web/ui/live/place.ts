@@ -139,10 +139,16 @@ function lineNamed(history: readonly Item[], ref: LineRef, room: boolean): ChatI
 	);
 }
 
-/** The line `ref` names, while this page holds it and it still stands. */
+/** The line `ref` names, while this page holds it and it still stands. A row
+ * read back from an archive carries no id, so its sender and time name it. */
 export function useSaidLine(convKey: string, ref: LineRef, room: boolean): ChatItem | null {
 	return useRoomsState((state) => {
-		const item = lineNamed(state.histories.get(convKey) ?? [], ref, room);
+		const history = state.histories.get(convKey) ?? [];
+		const item = lineNamed(history, ref, room) ??
+			history.findLast((row): row is ChatItem =>
+				row.kind === "chat" && (room ? row.lineId : row.number) === undefined && row.at === ref.at &&
+				sameName(row.from, ref.from)
+			);
 		return item == null || item.withdrawn || !sameName(item.from, ref.from) ? null : item;
 	});
 }

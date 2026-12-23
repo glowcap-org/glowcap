@@ -51,7 +51,8 @@ function AskedWords({ text, nick }: { text: string; nick: string }) {
 }
 
 /** The ask with the files its line carries, while this page holds that line.
- * A line of files alone shows them without the names its record goes by. */
+ * A record of files alone goes by their names, which the files say themselves.
+ * Words the reader has since taken out of the line were still asked. */
 function AskedLine({ text, place, convKey, said }: {
 	text: string;
 	place: LivePlace;
@@ -59,10 +60,11 @@ function AskedLine({ text, place, convKey, said }: {
 	said: LineRef;
 }) {
 	const line = useSaidLine(convKey, said, place.room != null);
-	const files = line?.attachments !== undefined;
+	const names = line?.attachments?.map(({ name }) => name).join(", ");
+	const filesAlone = names !== undefined && (text.trim() === "" || text === names);
 	return (
 		<>
-			{!(files && line?.text.trim() === "") && <AskedWords text={text} nick={place.reader} />}
+			{!filesAlone && <AskedWords text={text} nick={place.reader} />}
 			{line != null && <LineFiles item={line} convKey={convKey} />}
 		</>
 	);

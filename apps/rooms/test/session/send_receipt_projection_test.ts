@@ -54,6 +54,7 @@ for (const echoFirst of [true, false]) {
 				previewUrls: [],
 				links: [],
 				attachments: [attachment],
+				number: 7,
 			});
 		try {
 			if (echoFirst) echo();
@@ -64,9 +65,10 @@ for (const echoFirst of [true, false]) {
 			const line = lines[0];
 			if (line.kind !== "chat") throw new Error("chat");
 			assertEquals(line.at, original.at);
-			assertEquals([line.id, line.text, line.lineId, line.history, line.state], [
+			assertEquals([line.id, line.text, line.lineId, line.number, line.history, line.state], [
 				original.id,
 				"before.txt",
+				7,
 				7,
 				coordinates,
 				undefined,

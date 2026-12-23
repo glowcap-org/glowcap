@@ -301,6 +301,10 @@ Deno.test("an ask of files alone shows the files its line carries, and is never 
 	}
 	const both = askOf("where is this?", { text: "where is this?", attachments: [picture] });
 	assert(both.includes("where is this?") && both.includes("blob:map"), both);
+	const reworded = askOf("where is this?", { attachments: [picture] });
+	assert(reworded.includes("where is this?"), "words taken out of the line later were still asked");
+	const archived = askOf("map.png", { attachments: [picture], lineId: undefined });
+	assert(archived.includes("blob:map"), "a row read back from an archive is found by its sender and time");
 });
 
 Deno.test("a direct session distinguishes asks from its composer and the conversation", () => {
