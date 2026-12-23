@@ -106,6 +106,16 @@
         "an invalid finish close left its Host usable")
 (host-close! explicit-grace-host)
 
+;; A released Host refuses the gift id, as a handoff whose send failed does.
+(define refused-gift-host (make-fresh-host))
+(host-close! refused-gift-host)
+(host-provide-gift-id! refused-gift-host 1)
+(define gift-failures (host-take-failures! refused-gift-host))
+(expect (and (equal? (map failure-event-operation gift-failures) '("handoff.gift"))
+             (equal? (map failure-event-layer gift-failures) '(binding)))
+        "a refused gift id belongs to its Host")
+(printf "racket test OK: a refused gift id belongs to its Host\n")
+
 ;; A Host-owned background worker has no caller stack. Its exact first failure
 ;; survives on the Host and is returned by explicit close rather than becoming
 ;; an unobserved thread exception.

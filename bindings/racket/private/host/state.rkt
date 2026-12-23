@@ -178,7 +178,7 @@
        (define event (next-context-failure (host-context m)))
        (if event (loop (cons event claimed)) (reverse claimed))))))
 
-(define (host-record-callerless-failure! m operation error)
+(define (host-record-callerless-failure! m operation error #:layer [layer 'application-observer])
   (define operation-bytes (string->bytes/utf-8 operation))
   (define name-bytes (string->bytes/utf-8 (format "~a" (or (object-name error) 'raised-value))))
   (define message-bytes
@@ -189,14 +189,17 @@
   (define report
     (make-GlowcapFailureReport
      FAILURE-EVENT-ABI-VERSION (ctype-sizeof _GlowcapFailureReport)
-     FAILURE-LAYER-APPLICATION-OBSERVER FAILURE-SCOPE-HOST
+     (case layer
+       [(binding) FAILURE-LAYER-BINDING]
+       [else FAILURE-LAYER-APPLICATION-OBSERVER])
+     FAILURE-SCOPE-HOST
      (host-diagnostic-id m) 0 ERR-INTERNAL 0 0
      operation-buffer (bytes-length operation-bytes)
      name-buffer (bytes-length name-bytes)
      message-buffer (bytes-length message-bytes)
      #f 0 #f 0))
   (record-callerless-with-fallback!
-   'application-observer operation error
+   layer operation error
    (lambda ()
      (define rc (glowcap_context_report_failure (host-context m) report))
      ;; The report cstruct is retained as the call's argument, but it carries

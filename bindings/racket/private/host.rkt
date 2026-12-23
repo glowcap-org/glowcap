@@ -361,11 +361,17 @@
       (draw)))
   (if id (provide id) (failed)))
 
+;; The library breaks the answer of a handoff it could not send. A provide
+;; refusal is the cause of a send that had no answer, so it belongs to that
+;; send and not to whichever call happens to run this drain.
 (define (host-provide-gift-id! m ticket)
   (answer-gift-id!
    (lambda () (crypto-random-bytes 32))
    (lambda (id)
-     (check/host (glowcap_host_provide_gift_id (host-ptr m) ticket (pin-immobile id) 32)))
+     (with-handlers ([exn:fail:glowcap?
+                      (lambda (error)
+                        (host-record-callerless-failure! m "handoff.gift" error #:layer 'binding))])
+       (check/host (glowcap_host_provide_gift_id (host-ptr m) ticket (pin-immobile id) 32))))
    (lambda ()
      (check/host (glowcap_host_gift_id_failed (host-ptr m) ticket)))))
 

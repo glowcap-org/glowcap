@@ -121,7 +121,14 @@ class _Handlers:
     async def need_gift_id(self, a: NeedGiftId) -> None:
         def provide(gift_id: bytes) -> None:
             buf, ptr = _byte_buf(gift_id)
-            _check_host(_host.glowcap_host_provide_gift_id(self._host.raw, a.ticket, ptr, 32))
+            try:
+                _check_host(_host.glowcap_host_provide_gift_id(self._host.raw, a.ticket, ptr, 32))
+            except GlowcapError as error:
+                # The library breaks the answer of a handoff it could not
+                # send. A refusal here is the cause of a send that had no
+                # answer, so it belongs to that send and not to whichever
+                # call happens to run this drain.
+                self._host._record_callerless_failure("handoff.gift", error, layer=_abi.FAILURE_LAYER_BINDING)
 
         _answer_gift_id(
             lambda: secrets.token_bytes(32),
