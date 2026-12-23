@@ -28,6 +28,14 @@ test "hint addition preserves locator invariants" {
     try model.validateLocatorHintAddition(locator, "token");
     try std.testing.expectError(error.EmptyHintName, model.validateLocatorHintAddition(locator, ""));
     try std.testing.expectError(error.DuplicateHintName, model.validateLocatorHintAddition(locator, "route"));
+    try std.testing.expectError(error.LocatorTextNotUtf8, model.validateLocatorHintAddition(locator, "ro\xffute"));
+
+    const not_text = [_]model.HintEntry{.{ .name = "route", .value = .{ .string = "\xc3" } }};
+    try std.testing.expectError(error.LocatorTextNotUtf8, model.validatePeerLocator(.{ .transport = "tcp", .designator = "d", .hints = .{ .entries = &not_text } }));
+    const opaque_bytes = [_]model.HintEntry{.{ .name = "route", .value = .{ .bytes = "\xc3" } }};
+    try model.validatePeerLocator(.{ .transport = "tcp", .designator = "d", .hints = .{ .entries = &opaque_bytes } });
+    try std.testing.expectError(error.LocatorTextNotUtf8, model.validatePeerLocator(.{ .transport = "tcp", .designator = "\xff" }));
+    try std.testing.expectError(error.InvalidTransportSymbol, model.validatePeerLocator(.{ .transport = "t\xff", .designator = "d" }));
 
     var no_hints = locator;
     no_hints.hints = model.Hints.emptyFalse();

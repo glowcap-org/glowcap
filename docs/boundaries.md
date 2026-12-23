@@ -213,7 +213,10 @@ when the sender's session ends, even when the message remains.
 ## Protocol and interop
 
 - **Locators permit at most <!-- value ../src/ocapn/model/hints.zig max_count -->32<!-- /value --> hints.**
-  Unknown names within that resource bound are preserved and ignored.
+  Unknown names within that resource bound are preserved and ignored. A
+  locator's transport, designator, hint names, and string hint values are
+  UTF-8 text. A URI escape or a C view that holds other bytes there is refused
+  (`InvalidLocator` from a URI).
 - **Values nest at most <!-- value ../src/ocapn/model/mod.zig max_value_depth -->64<!-- /value --> deep on every path.**
   A leaf may sit at that depth and any container there, an empty one included,
   is refused. The session, the Host, the C ABI, and Loam share the count, and a

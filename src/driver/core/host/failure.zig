@@ -159,6 +159,7 @@ pub const HostFailure = struct {
                 error.InvalidTransportSymbol,
                 error.EmptyDesignator,
                 error.EmptyHintName,
+                error.LocatorTextNotUtf8,
                 error.InvalidFalseHints,
                 error.TooManyHints,
                 error.DuplicateHintName,
