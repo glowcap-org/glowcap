@@ -77,7 +77,8 @@ impl Session {
 			ffi::glowcap_host_session_break_far_vows(self.shared.ptr.get(), message.as_ptr(), message.len())
 		})?;
 		// The FAIL completions are queued Host actions. Route them now.
-		self.shared.host.schedule_kick()
+		self.shared.host.schedule_kick_or_record();
+		Ok(())
 	}
 
 	/// Close the session. A running [`serve`](Session::serve) completes. Pending

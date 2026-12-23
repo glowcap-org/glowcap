@@ -29,3 +29,32 @@ fn kicks_before_a_drain_starts_share_it() {
 		host.close(crate::PendingWork::Cancel).await.unwrap();
 	});
 }
+
+#[test]
+fn a_committed_tell_keeps_its_result_when_the_kick_is_refused() {
+	let runtime = tokio::runtime::Builder::new_current_thread()
+		.enable_all()
+		.build()
+		.expect("current-thread runtime");
+	let host = Host::new_host();
+	let calls = Rc::new(Cell::new(0u32));
+	let actor = host
+		.spawn({
+			let calls = Rc::clone(&calls);
+			move |_, _| {
+				calls.set(calls.get() + 1);
+				Ok(Argument::Void)
+			}
+		})
+		.unwrap();
+	// Outside a LocalSet the drain cannot be scheduled, yet the Host holds the send.
+	host.tell(&actor, "notify", &[]).expect("the Host queued the send");
+	let refused = host.shared.take_background_failure().expect("the Host keeps the refused kick");
+	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
+	tokio::task::LocalSet::new().block_on(&runtime, async {
+		host.shared.schedule_kick().unwrap();
+		tokio::task::yield_now().await;
+		assert_eq!(calls.get(), 1, "a caller that retried on the error would have sent twice");
+		host.close(crate::PendingWork::Cancel).await.unwrap();
+	});
+}

@@ -149,8 +149,10 @@ impl HostShared {
 		}
 	}
 
-	/// Schedule progress for an unowned destructor/finalizer effect. The work
-	/// stays queued, and refused admission is retained for the next verb head.
+	/// Schedule progress for work that is already committed: a destructor or
+	/// finalizer effect, or a send the Host has queued. The work stays queued,
+	/// and refused admission is retained for the next verb head. Returning it
+	/// from the committing verb would invite a retry that sends twice.
 	pub(crate) fn schedule_kick_or_record(self: &Rc<HostShared>) {
 		if let Err(error) = self.schedule_kick() {
 			self.record_background_failure(error);
