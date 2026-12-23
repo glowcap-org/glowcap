@@ -4,8 +4,7 @@ mod session;
 
 use super::super::shown_threads::{self, turn_link};
 use super::*;
-use crate::bot::{engine::steer, runner::thread};
-use std::{cell::RefCell, rc::Rc};
+use crate::bot::runner::thread;
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -28,7 +27,7 @@ struct Inputs<'a> {
 	home: &'a std::path::Path,
 	inbox: Option<&'a inbox::Reach>,
 	/// What became of the files of the lines the turn holds.
-	files: &'a Rc<RefCell<steer::Files>>,
+	files: &'a inbox::Outcomes,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -95,8 +94,10 @@ async fn invoke_with<R: Rooms>(
 		let (open, said) = if inputs.scheduled {
 			(None, tokio::sync::mpsc::channel(1).1)
 		} else {
-			let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
-			(Some(open.keeping(inputs.files.clone())), said)
+			let (open, said) = env
+				.steers
+				.open(inputs.conversation, inputs.id, feed.clone(), inputs.files.clone());
+			(Some(open), said)
 		};
 		let mut told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
 		if save_shared {
@@ -449,8 +450,7 @@ pub(super) async fn attempt<R: Rooms>(
 			inbox::use_absolute_paths(&managed_workdir, files);
 		}
 	}
-	let files: steer::Files = asked.triggers.iter().map(|line| line.seq).zip(fetched).collect();
-	let files = Rc::new(RefCell::new(files));
+	let files = inbox::Outcomes::of(&asked.triggers, fetched);
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -469,28 +469,17 @@ pub(super) async fn attempt<R: Rooms>(
 			return Ok(prompt::check_in(&context::check_in(env.store, &stem)?, &scheduled.task));
 		}
 		let triggers = ledger.held(id)?;
-		// A line that opens with a command the agent offers is asked as
-		// written, so the agent runs its command. It is a turn of its own.
-		if let [trigger] = triggers
-			&& trigger
-				.command()
-				.is_some_and(|name| env.shown_threads.offers(&stem, &origin, name))
-		{
-			return Ok(trigger.text.clone());
+		if let Some(command) = prompt::command(triggers, |name| env.shown_threads.offers(&stem, &origin, name)) {
+			return Ok(command.to_owned());
 		}
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
 		let recent = context::recent(env.store, &stem)?;
-		let files = files.borrow();
-		let fetched: Vec<_> = triggers
-			.iter()
-			.map(|line| files.get(&line.seq).cloned().unwrap_or_default())
-			.collect();
 		let mut prompt = prompt::turn(
 			&listing,
 			&recent,
 			triggers,
-			&fetched,
+			&files.listed(triggers)?,
 			earlier.then_some(prompt::Earlier {
 				history,
 				actions: &acted,

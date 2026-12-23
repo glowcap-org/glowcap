@@ -190,7 +190,7 @@ impl Ledger {
 	pub fn held(&self, id: TurnId) -> Result<&[Trigger], Error> {
 		match self.rows.get(&id) {
 			Some(Phase::Running { asked, .. }) => Ok(&asked.triggers),
-			_ => Err(super::missing()),
+			_ => Err(missing()),
 		}
 	}
 

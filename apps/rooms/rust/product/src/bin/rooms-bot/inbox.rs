@@ -21,8 +21,9 @@
 //! its turn ended and makes nothing.
 use super::{
 	classify::Trigger,
+	error::Error,
 	ledger::TurnId,
-	rooms::{Attachment, Rooms},
+	rooms::{Attachment, Cursor, Rooms},
 	store::{self, Store},
 };
 use rooms_application::{
@@ -31,9 +32,11 @@ use rooms_application::{
 };
 use rooms_services::session::{attached::write_under_way, control::Failure};
 use std::{
-	cell::Cell,
+	cell::{Cell, RefCell},
+	collections::HashMap,
 	path::{Path, PathBuf},
 	pin::pin,
+	rc::Rc,
 };
 use tokio::time::{Instant, sleep_until};
 
@@ -67,6 +70,41 @@ pub enum Fetched {
 	Saved(String),
 	/// Not saved, for this reason.
 	Skipped(String),
+}
+
+/// What became of the files of each line a turn holds, by the event that names
+/// the line. One attempt's runs share it, because they share its inbox.
+#[derive(Clone, Debug, Default)]
+pub struct Outcomes(Rc<RefCell<HashMap<Cursor, Vec<Fetched>>>>);
+
+impl Outcomes {
+	/// Those of `lines`, whose files `fetched` holds in the same order.
+	pub fn of(lines: &[Trigger], fetched: Vec<Vec<Fetched>>) -> Self {
+		let events = lines.iter().map(|line| line.event.clone());
+		Self(Rc::new(RefCell::new(events.zip(fetched).collect())))
+	}
+
+	pub fn record(&self, line: &Trigger, files: Vec<Fetched>) {
+		self.0.borrow_mut().insert(line.event.clone(), files);
+	}
+
+	/// What became of each file of `lines`. Each line is recorded as its turn
+	/// takes it, so one with no record, or with no outcome for each of its
+	/// files, is a break in the bot's own state.
+	pub fn listed(&self, lines: &[Trigger]) -> Result<Vec<Vec<Fetched>>, Error> {
+		let recorded = self.0.borrow();
+		let listed = lines.iter().map(|line| match recorded.get(&line.event) {
+			Some(files) if files.len() == line.files.len() => Ok(files.clone()),
+			_ => Err(Error::state(
+				"the record of a turn's files",
+				format!(
+					"line {:?} is not recorded with an outcome for each of its files",
+					line.line
+				),
+			)),
+		});
+		listed.collect()
+	}
 }
 
 /// A name a member chose, as a safe single path component: ASCII letters,

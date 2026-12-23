@@ -24,7 +24,7 @@ fn filed(seq: u64, text: &str) -> Queued {
 #[test]
 fn a_fetch_whose_run_ended_beside_one_for_the_next_run_holds_each_line_once() {
 	let mut at = working("bot-intake-files-stale");
-	let (open, _) = at.steers.open(&at.room, at.id, None);
+	let (open, _) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, filed(2, "@bot this one"));
 	let stale = only(held!(at).unwrap());
 	drop(open);
@@ -33,7 +33,7 @@ fn a_fetch_whose_run_ended_beside_one_for_the_next_run_holds_each_line_once() {
 	assert_eq!(at.lanes.next(), Some((at.room.clone(), stale.waiting)));
 	at.lanes.started(&at.room);
 	at.ledger.start_run(&at.store, stale.waiting, 0).unwrap();
-	let (_open, mut heard) = at.steers.open(&at.room, stale.waiting, None);
+	let (_open, mut heard) = at.steers.open(&at.room, stale.waiting, None, Outcomes::default());
 	at.lanes.queue(&at.room, filed(3, "@bot and this"));
 	let live = only(held!(at).unwrap());
 	assert_eq!(live.turn, stale.waiting);
@@ -55,7 +55,7 @@ fn a_fetch_whose_run_ended_beside_one_for_the_next_run_holds_each_line_once() {
 #[test]
 fn a_steering_line_with_files_waits_unheld_at_a_full_ledger() {
 	let mut at = working("bot-intake-files-full");
-	let (_open, _) = at.steers.open(&at.room, at.id, None);
+	let (_open, _) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	let mut others = Vec::new();
 	for seq in 10.. {
 		if !at.ledger.has_room() {
@@ -88,11 +88,11 @@ fn a_steering_line_with_files_waits_unheld_at_a_full_ledger() {
 }
 
 /// Files land for a run that still takes input, but its turn can take no
-/// more lines: they are let go, and the line keeps its waiting turn.
+/// more lines: nothing is told, and the line keeps its waiting turn.
 #[test]
-fn files_for_a_turn_that_cannot_take_the_line_are_let_go() {
+fn files_for_a_turn_that_cannot_take_the_line_move_nothing() {
 	let mut at = working("bot-intake-files-refused");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, filed(2, "@bot this one"));
 	let wanted = only(held!(at).unwrap());
 	at.ledger.retry(&at.store, at.id, "tried".into()).unwrap();
@@ -105,22 +105,18 @@ fn files_for_a_turn_that_cannot_take_the_line_are_let_go() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().is_err());
-	assert!(
-		!at.steers.keeps(&at.room, Seq(2)),
-		"the refused line's files stayed kept"
-	);
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
 }
 
 /// An older turn that has not started is at the lane's front, as a halted
-/// turn is, so the line would jump it: it does not move, its files are let
-/// go, and it runs as its own turn after the older one.
+/// turn is, so the line would jump it: it does not move, and it runs as its
+/// own turn after the older one.
 #[test]
 fn a_line_behind_an_older_unstarted_turn_keeps_its_own() {
 	let mut at = working("bot-intake-files-behind");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, filed(2, "@bot this one"));
 	let wanted = only(held!(at).unwrap());
 	at.lanes.halted(&at.room, at.id);
@@ -133,10 +129,6 @@ fn a_line_behind_an_older_unstarted_turn_keeps_its_own() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().is_err());
-	assert!(
-		!at.steers.keeps(&at.room, Seq(2)),
-		"the unmoved line's files stayed kept"
-	);
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
 	assert_eq!(at.lanes.next(), Some((at.room.clone(), at.id)));

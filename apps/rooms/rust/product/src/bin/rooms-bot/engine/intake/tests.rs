@@ -3,6 +3,7 @@
 use super::*;
 use crate::bot::{
 	classify::{Seq, Trigger},
+	inbox::Outcomes,
 	ledger::{MAX_OPEN, MAX_ROWS, Phase, TurnId},
 	rooms::{Cursor, Kind, Spot},
 };
@@ -184,7 +185,7 @@ fn working(label: &str) -> Working {
 #[test]
 fn what_its_asker_says_while_a_turn_works_joins_the_turn_and_is_said_to_its_run() {
 	let mut at = working("bot-intake-steer");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, said(2, Some("ann"), "@bot in blue"));
 	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
@@ -204,7 +205,7 @@ fn what_its_asker_says_while_a_turn_works_joins_the_turn_and_is_said_to_its_run(
 #[test]
 fn a_line_that_cannot_join_the_working_turn_takes_a_turn_of_its_own() {
 	let mut at = working("bot-intake-unsteered");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, said(2, Some("bob"), "@bot and me"));
 	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
 	assert_eq!(triggers(&at.ledger, at.id), [1], "someone else");
@@ -270,9 +271,8 @@ fn saved() -> Vec<Fetched> {
 #[test]
 fn a_line_with_files_steers_once_its_files_are_saved() {
 	let mut at = working("bot-intake-files");
-	let files = std::rc::Rc::default();
-	let (open, mut heard) = at.steers.open(&at.room, at.id, None);
-	let open = open.keeping(std::rc::Rc::clone(&files));
+	let files = Outcomes::default();
+	let (open, mut heard) = at.steers.open(&at.room, at.id, None, files.clone());
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
@@ -287,9 +287,8 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().unwrap().contains("inbox/1/1-a"));
-	assert!(!at.steers.keeps(&at.room, Seq(2)), "the told line's files stayed kept");
 	drop(open);
-	assert_eq!(files.borrow().get(&Seq(2)), Some(&saved()));
+	assert_eq!(files.listed(std::slice::from_ref(&wanted.trigger)).unwrap(), [saved()]);
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 	assert_eq!(at.ledger.open(), [at.id]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), None);
@@ -300,7 +299,7 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 #[test]
 fn a_line_whose_move_is_not_written_keeps_its_waiting_turn() {
 	let mut at = working("bot-intake-files-unwritten");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	let displaced = crate::bot::store::Displaced::new(at.store.root());
@@ -314,26 +313,22 @@ fn a_line_whose_move_is_not_written_keeps_its_waiting_turn() {
 	displaced.restore();
 	assert!(matches!(failed, Err(Error::Storage(_))), "{failed:?}");
 	assert!(heard.try_recv().is_err());
-	assert!(
-		!at.steers.keeps(&at.room, Seq(2)),
-		"an unmoved line's files stayed kept"
-	);
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, wanted.waiting), [2]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(wanted.waiting));
 }
 
-/// Each run numbers its inbox afresh, so files saved for a run that ended
-/// name nothing in the next one: the line keeps its own turn, which fetches
-/// them again.
+/// A fetch belongs to the run it began for. Files that land once that run has
+/// ended join no later run: the line keeps its own turn, which fetches them
+/// into its own inbox.
 #[test]
 fn files_saved_for_an_ended_run_move_nothing_into_the_next() {
 	let mut at = working("bot-intake-files-next-run");
-	let (open, _) = at.steers.open(&at.room, at.id, None);
+	let (open, _) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	queue_filed(&mut at.lanes, &at.room);
 	let first = only(held!(at).unwrap());
 	drop(open);
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	join(
 		&mut at.lanes,
 		&mut at.ledger,
@@ -343,7 +338,6 @@ fn files_saved_for_an_ended_run_move_nothing_into_the_next() {
 	)
 	.unwrap();
 	assert!(heard.try_recv().is_err());
-	assert!(!at.steers.keeps(&at.room, Seq(2)), "an ended run's files were kept");
 	assert_eq!(triggers(&at.ledger, at.id), [1]);
 	assert_eq!(triggers(&at.ledger, first.waiting), [2]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), Some(first.waiting));
@@ -353,7 +347,7 @@ fn files_saved_for_an_ended_run_move_nothing_into_the_next() {
 #[test]
 fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
 	let mut at = working("bot-intake-closed");
-	let (open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	heard.close();
 	at.lanes.queue(&at.room, said(2, Some("ann"), "@bot in blue"));
 	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
@@ -362,7 +356,7 @@ fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
 	// Once a line waits behind the working turn, what its sender says next
 	// follows it, even into a run that takes input again.
 	drop(open);
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	at.lanes.queue(&at.room, said(3, Some("ann"), "@bot and fast"));
 	admit(&mut at.lanes, &mut at.ledger, &at.store, &at.steers);
 	assert!(heard.try_recv().is_err());
@@ -391,7 +385,7 @@ async fn a_fetch_whose_run_ends_mid_write_leaves_nothing_in_the_inbox() {
 	std::fs::write(session.join("files/t-0"), "1").unwrap();
 	let ends = Instant::now() + Duration::from_secs(30);
 	let rooms = Files::gated(&session, Rc::new(Notify::new()));
-	let (open, _) = at.steers.open(&at.room, at.id, None);
+	let (open, _) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	let gone = at.steers.gone(&at.room, wanted.run);
@@ -438,7 +432,7 @@ async fn a_fetch_first_polled_after_its_run_left_makes_no_directory() {
 	std::fs::create_dir_all(&work).unwrap();
 	std::fs::write(session.join("files/t-0"), "1").unwrap();
 	let rooms = Files::open(&session);
-	let (open, _) = at.steers.open(&at.room, at.id, None);
+	let (open, _) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	let gone = at.steers.gone(&at.room, wanted.run);
@@ -477,7 +471,7 @@ async fn a_pushed_fetch_first_polled_after_its_run_left_makes_nothing() {
 	let (_, id) = state.lanes.next().unwrap();
 	state.lanes.started(&room);
 	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
-	let (open, _) = env.steers.open(&room, id, None);
+	let (open, _) = env.steers.open(&room, id, None, Outcomes::default());
 	queue_filed(&mut state.lanes, &room);
 	super::admit(&mut state).unwrap();
 	assert_eq!(state.fetching.len(), 1, "no steering fetch was pushed");

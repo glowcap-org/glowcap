@@ -238,9 +238,9 @@ impl<R: Rooms> Loop<'_, R> {
 	}
 }
 
-/// Keep what `fetch` saved, then move its line into the working turn when its
-/// waiting turn is still the lane's oldest, with the line first. Anything
-/// else lets the files go.
+/// Move the line of `fetch` into the working turn with its files, when its
+/// waiting turn is still the lane's oldest, with the line first. Otherwise the
+/// line keeps its waiting turn, which fetches them itself.
 fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, fetch: Fetch) -> Result<(), Error> {
 	let Fetch {
 		conversation,
@@ -249,16 +249,14 @@ fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, 
 		seq,
 		files,
 	} = fetch;
-	steers.keep(&conversation, run, seq, files);
 	let line = match ledger.phase(waiting) {
 		Some(Phase::Running { asked, .. }) => asked.triggers.first().filter(|line| line.seq == seq).cloned(),
 		_ => None,
 	};
 	let Some(line) = line.filter(|_| lanes.first_unstarted(&conversation) == Some(waiting)) else {
-		steers.left(&conversation, seq);
 		return Ok(());
 	};
-	if steers.join(ledger, store, &conversation, run, waiting, &line)? {
+	if steers.join(ledger, store, &conversation, run, waiting, (&line, files))? {
 		let left = lanes.left_unstarted(&conversation, waiting);
 		debug_assert!(left, "the waiting turn was its lane's oldest");
 	}
@@ -269,9 +267,9 @@ fn join(lanes: &mut Lanes, ledger: &mut Ledger, store: &Store, steers: &Steers, 
 /// turn it would steer, and say what became of each. They go beside what the
 /// turn's inbox holds, and a failure to save one is told with the line. Once
 /// `stop` ends, when the run has left [`Steers`] or the loop stops, the file
-/// under way fails at its next read and the rest are skipped: the next run
-/// clears the inbox once these writes settle, and the line's waiting turn
-/// fetches its files itself.
+/// under way fails at its next read and the rest are skipped: the next
+/// attempt clears the inbox once these writes settle, and the line's waiting
+/// turn fetches its files itself.
 async fn save<R: Rooms>(env: &Env<'_, R>, wanted: &Wanted, stop: impl Future<Output = ()>) -> Vec<Fetched> {
 	let stem = store::data_stem(&wanted.conversation, env.ledger.borrow().scope(wanted.turn));
 	let ends = inbox::fetch_ends(Instant::now() + STEER_FETCH);
@@ -314,9 +312,6 @@ fn hold(
 	let mut wanted = Vec::new();
 	while let Some(unheld) = lanes.oldest_unheld() {
 		let trigger = unheld.trigger;
-		let seq = trigger.seq;
-		// A line's saved files stay saved until it leaves its lane, so an
-		// error before then leaves them for the retry to tell.
 		ledger.durable(store)?;
 		let conversation = unheld.conversation;
 		match gate.decide(store, &conversation, &trigger, ledger.cursor_seq())? {
@@ -379,7 +374,6 @@ fn hold(
 					crate::bot::stamp::rfc3339(until)
 				));
 				lanes.resolved(&conversation);
-				steers.left(&conversation, seq);
 				sends.push((id, conversation, super::Stage::Notice));
 				continue;
 			}
@@ -388,7 +382,6 @@ fn hold(
 				lanes.resolved(&conversation);
 			}
 		}
-		steers.left(&conversation, seq);
 	}
 	Ok(wanted)
 }
