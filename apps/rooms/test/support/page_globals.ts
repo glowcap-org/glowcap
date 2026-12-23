@@ -14,8 +14,8 @@ export function replacing(target: object, key: string, value: unknown): Disposab
 }
 
 /** What the router keeps on a history entry: how far along the page's own
- * history it stands. */
-export const PAGE_STATE = { idx: 3 };
+ * history it stands, and the key of the move that made it. */
+export const PAGE_STATE = { idx: 3, key: "chosen" };
 
 /** Run `run` with those globals faked, and restore them after. `kept` is the
  * history state the router left there, as the last replacement leaves it. */

@@ -7,7 +7,7 @@
 // one exact bridge it administers. The tab shows only the powers this session
 // actually holds, without treating the broader gateway as room stewardship.
 
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useRoomBearer } from "../hooks.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
@@ -91,7 +91,7 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useLeavePage } from "../commitment.tsx";
+import { useCommitments } from "../commitment.tsx";
 import { landsHere } from "../lands_here.ts";
 import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
@@ -109,7 +109,8 @@ export function RoomCapabilities(
 ) {
 	const session = useRoomsSession();
 	const browser = useRoomsBrowser();
-	const leavePage = useLeavePage("everything");
+	const commitments = useCommitments();
+	const { pathname } = useLocation();
 	const navigate = useNavigate();
 	const {
 		running,
@@ -184,10 +185,13 @@ export function RoomCapabilities(
 									onClick={(press) => {
 										if (!landsHere(press)) return;
 										press.preventDefault();
-										leavePage(() => {
+										// Over that page already, only the card goes.
+										const bridges = opsAddress(paneForCap("irc"));
+										const there = pathname === bridges;
+										commitments.request(() => {
 											browser.closeAboutConversation();
-											return navigate(opsAddress(paneForCap("irc")));
-										});
+											if (!there) return navigate(bridges);
+										}, there ? {} : { leaving: "everything" });
 									}}
 								>
 									{bridgeHasNoManagerLink}

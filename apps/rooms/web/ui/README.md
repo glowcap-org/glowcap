@@ -217,7 +217,8 @@ moves the page asks through `useLeavePage` before it changes what is open. A lin
 as well, so it asks with `"everything"`.
 
 Words in a menu that has closed count too. **Keep editing** opens that menu again (`reveal`), so the reader sees what
-the question was about. Under a card it stays closed, since the menu would open over that card.
+the question was about. Under a card it stays closed, since the menu would open over that card. So does one that a
+narrow page has no room to draw.
 
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
 first when there is something to ask about.

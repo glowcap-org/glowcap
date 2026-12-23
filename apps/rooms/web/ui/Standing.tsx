@@ -16,7 +16,7 @@ import { useFormSave } from "./form_save.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { useTextArrival } from "./text_arrival.ts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "./Menu.tsx";
 import { standingRefused } from "../../lib/text/controls.ts";
@@ -95,6 +95,10 @@ export function StandingMenu(
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
 	const [reason, setReason] = useState("");
+	// Nothing opens by itself when the page has room for it again.
+	useLayoutEffect(() => {
+		if (undrawn) setOpen(false);
+	}, [undrawn, setOpen]);
 	const { save: action, settling } = useFormSave(async (next: string | null) => {
 		await onSay(next);
 	}, (why) => standingRefused(about, why));
@@ -109,6 +113,7 @@ export function StandingMenu(
 		},
 		settling,
 		reveal: () => {
+			if (undrawn) return;
 			// Under a card the menu would open over it, among things it is not about.
 			const within = holder.current?.closest("dialog[open]") ?? null;
 			if (within !== null || document.querySelector("dialog[open]") === null) setOpen(true);

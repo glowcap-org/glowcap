@@ -59,7 +59,11 @@ Deno.test("a page sent to the front starts there, over the address its last sess
 		Object.assign(location, { pathname: "/room/lobby", href: "https://rooms.test/room/lobby" });
 		finishCoveredReload(true);
 		assertEquals(reloads(), 1);
-		assertEquals(kept(), null, "the router reads a kept entry as a front the reader chose, and closes the room");
+		assertEquals(
+			kept(),
+			{ idx: PAGE_STATE.idx },
+			"Back counts from the entry's place, and its key would read as a front the reader chose",
+		);
 		return Promise.resolve();
 	});
 });

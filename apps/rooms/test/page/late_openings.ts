@@ -59,8 +59,9 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await tab.setViewportSize({ width: 390, height });
 	await tab.locator("#roomStanding").waitFor({ state: "detached" });
 	await tab.setViewportSize({ width, height });
-	await tab.locator(REASON).or(tab.locator("#roomStanding")).first().waitFor();
-	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
+	await tab.locator("#roomStanding").waitFor();
+	if (await tab.locator(REASON).count() > 0) fail("a wider window opened the standing menu by itself");
+	await tab.click("#roomStanding");
 	if (await tab.inputValue(REASON) !== "typed while it opened") fail("a narrower window dropped an away reason");
 
 	await tab.keyboard.press("Escape");
