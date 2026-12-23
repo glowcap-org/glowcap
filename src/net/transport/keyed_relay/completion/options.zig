@@ -48,7 +48,14 @@ pub const RelayOptions = struct {
 pub const Registration = struct {
     /// The relay's registration endpoint, retained by the backend.
     url: []const u8,
+    /// Time one leg may take to connect, secure, and upgrade. A leg still
+    /// short of the relay's hold at that point is closed and replaced.
+    handshake_ms: i64 = registration_handshake_ms,
 };
+
+/// Default time a registration leg may take to reach the relay's hold. It
+/// matches the driver's default CapTP handshake budget.
+pub const registration_handshake_ms: i64 = 10_000;
 
 /// Delay before replacing a registration leg that failed or was refused.
 pub const registration_retry_ms: i64 = 100;
