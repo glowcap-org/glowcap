@@ -10,7 +10,7 @@ import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } fr
 import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { SurfaceShown, useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
 import { useConversationPosting } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -111,6 +111,8 @@ export function useAct(
 	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
 	const drawn = useRef(ready);
 	drawn.current = ready;
+	const surface = useRef(true);
+	surface.current = useContext(SurfaceShown);
 	const target = useRef<string | null>(null);
 	const current = useRef(confirms);
 	const late = useLateRefusal(refused[verb]);
@@ -121,13 +123,12 @@ export function useAct(
 			await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
 		} catch (error) {
 			target.current = null;
-			// Its control or its view went while the line was posting, so nothing
-			// draws the refusal.
-			if (drawn.current && !signal.aborted) throw error;
-			if (!current.current?.(taken)) {
-				late(refusalText(error));
-				onLate?.();
-			}
+			const draws = drawn.current && !signal.aborted;
+			// With its control or its view gone, nothing draws the refusal. A view
+			// that is covered draws it once it is back, and a notice says it now.
+			if (!(draws && surface.current) && !current.current?.(taken)) late(refusalText(error));
+			if (draws) throw error;
+			if (!current.current?.(taken)) onLate?.();
 			return;
 		}
 		if (current.current?.(taken)) {

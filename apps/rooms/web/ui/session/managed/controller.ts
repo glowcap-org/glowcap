@@ -15,6 +15,7 @@ import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
 import {
 	askedRoom,
+	asksPrivate,
 	planJoinDestination,
 	refusedJoinName,
 	type RoomDestination,
@@ -39,19 +40,15 @@ import { localNetworkBlock } from "../../local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
-	admissionRefusal,
 	type AskedRoom,
-	dropRefusedJoin,
 	joinHeld,
-	keepRefusedJoin,
 	nickHeld,
-	refusedAgain,
 	type RefusedJoin,
 	rememberJoinRefusal,
 	standingRefusedJoin,
 	waitOver,
 } from "../../admission_feedback.ts";
-import { retryCannotHelp } from "./named_room.ts";
+import { fileRefused } from "./named_room.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
 import { roomEntries } from "./entering.ts";
@@ -240,9 +237,7 @@ export function createManagedController(
 		if (store.railShown(state) && standingRefusedJoin(state, directory, room) != null) return;
 		store.toast(projection, "failure", roomRefused(name, text));
 	};
-	// Settles to whether the room opened. A room to make is kept to retry
-	// whatever refused it, unless it is private and may have been made: asking
-	// again could make a second one.
+	// Settles to whether the room opened.
 	const enterRoom = (
 		work: Promise<unknown>,
 		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room"> & { asked: AskedRoom | null },
@@ -252,12 +247,7 @@ export function createManagedController(
 			if (gaveUp(error)) return false;
 			const text = explained(error, resume);
 			if (text == null) return false;
-			if (retryCannotHelp(asked?.policy.visibility === "secret", error)) {
-				dropRefusedJoin(projection, directory, room);
-			} else if (admissionRefusal(error) == null) {
-				if (asked != null) keepRefusedJoin(projection, { directory, room, asked, text });
-				else refusedAgain(projection, { directory, room, asked, text });
-			}
+			fileRefused(projection, { directory, room, asked, text }, error);
 			saysRefused(directory, room, room, text);
 			return false;
 		});
@@ -417,7 +407,7 @@ export function createManagedController(
 			// rather than the plan, which refuses a link that is not a room's.
 			const asked = { destination, nick };
 			const linked = typedRoomLink(destination.address, destination.room);
-			const secret = destination.hidden === true || destination.policy?.visibility === "secret";
+			const secret = asksPrivate(destination);
 			const resume = () =>
 				joinAddress({
 					room: linked === null ? destination.room : linked.label || undefined,
@@ -463,10 +453,7 @@ export function createManagedController(
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
 				const room = askedRoom(destination);
-				if (retryCannotHelp(secret, error)) dropRefusedJoin(projection, id, room);
-				else if (said != null && !rememberJoinRefusal(projection, id, room, error, asked)) {
-					refusedAgain(projection, { directory: id, room, asked, text: said });
-				}
+				if (said != null) fileRefused(projection, { directory: id, room, asked, text: said }, error);
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,

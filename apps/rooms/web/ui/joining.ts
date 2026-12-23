@@ -185,6 +185,11 @@ type JoinDestinationPlan =
 	| { kind: "directory"; room: string; address: string; policy: RoomPolicy };
 type RoomLinkDestination = Extract<JoinDestinationPlan, { kind: "room-link" }>;
 
+/** Whether a room this join makes would be private. */
+export function asksPrivate({ hidden, policy }: RoomDestination): boolean {
+	return hidden === true || policy?.visibility === "secret";
+}
+
 export function planJoinDestination(destination: RoomDestination): JoinDestinationPlan {
 	const linked = typedRoomLink(destination.address, destination.room);
 	if (linked === null) {

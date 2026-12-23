@@ -5,6 +5,15 @@ import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { DirId } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
+import {
+	dropRefusedJoin,
+	keepRefusedJoin,
+	refusedAgain,
+	type RefusedJoin,
+	rememberJoinRefusal,
+} from "../../admission_feedback.ts";
+import { asksPrivate } from "../../joining.ts";
+import type { PageProjection } from "../../store/projection.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
@@ -42,6 +51,21 @@ export async function openNewRoom(
 export function retryCannotHelp(secret: boolean, error: unknown): boolean {
 	return roomsErrorIn(error)?.code === ROOM_EXISTS ||
 		secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
+}
+
+/** File a refused join with `text`, the reason as the page explains it. A room
+ * to make is kept to retry whatever refused it, unless asking again is no way
+ * to it. A join by name or link is kept by the wait it met. */
+export function fileRefused(
+	projection: PageProjection,
+	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
+	error: unknown,
+): void {
+	const making = asked != null && "policy" in asked;
+	const secret = asked != null && (making ? asked.policy.visibility === "secret" : asksPrivate(asked.destination));
+	if (retryCannotHelp(secret, error)) return dropRefusedJoin(projection, directory, room);
+	if (rememberJoinRefusal(projection, directory, room, error, asked)) return;
+	(making ? keepRefusedJoin : refusedAgain)(projection, { directory, room, asked, text });
 }
 
 /** The conversation this session holds its own entrance to under `name`, or

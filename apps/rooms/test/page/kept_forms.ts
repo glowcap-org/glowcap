@@ -308,6 +308,19 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.locator("#question").getByText(liveAnswerUnsent).waitFor()
 		.catch(waiting("a line refused after its question ended lost its words"));
 	await show({ question: null });
+	// A phone's rooms list can cover the thread. A refusal then is a notice too.
+	const covered = () => page.getByText(liveAnswerRefused(refusalText(new Error("The line closed."))));
+	for (const hidden of [false, true]) {
+		await show({ question: "in its thread" });
+		await answer.fill("the usual");
+		await send.click();
+		await show({ hidden });
+		await page.evaluate(() => notices.refuseActs("The line closed."));
+		await page.locator("#question").getByText("The line closed.").waitFor();
+		if (hidden) await covered().waitFor().catch(waiting("an answer refused behind the rooms list was not said"));
+		else if (await covered().count() > 0) fail("an answer refused in view was also a notice");
+		await show({ question: null, hidden: false });
+	}
 	await show({ question: "in its thread" });
 	await answer.fill("the other");
 	await send.click();

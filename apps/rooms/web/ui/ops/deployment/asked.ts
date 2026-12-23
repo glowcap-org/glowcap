@@ -1,8 +1,8 @@
 // The review or request in hand, kept with the page's own state. The host can
 // take minutes to answer a request, so leaving this address and coming back
-// still says how it ended. A refusal that lands while no page shows this link, or
-// while a phone's rooms list covers it, is a notice, whichever visit made the
-// request.
+// still says how it ended. A request that fails while no page shows this link, or
+// while a phone's rooms list covers it, is a notice, whichever visit made it.
+// What the host decided later is said on this page.
 import { useCallback, useContext, useEffect } from "react";
 import { SurfaceShown } from "../../async_action.ts";
 import { useRoomsProjection, useRoomsState } from "../../hooks.ts";

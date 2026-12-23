@@ -242,6 +242,16 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
 	const uncertain = failed(pending, pending, { why: "Connection lost", unanswered: true });
 	assertEquals(advance(uncertain, report, true), uncertain);
+	// Once the host lists the approval as active, it was heard after all. A
+	// refused withdrawal still says so beside it.
+	const active = { ...report, active: pending };
+	assertEquals(advance(uncertain, active, false), pending);
+	assertEquals(advance(uncertain, active, true), uncertain);
+	const withdrawal = { ...pending, withdrawing: true };
+	for (const unanswered of [true, false]) {
+		const said = failed(withdrawal, withdrawal, { why: "Too late", unanswered });
+		assertEquals(advance(said, active, false), said);
+	}
 	const done = advance(uncertain, verified, false);
 	assertEquals(done, { said: "The host verified the requested changes.", kind: "success" });
 	for (const unanswered of [true, false]) {

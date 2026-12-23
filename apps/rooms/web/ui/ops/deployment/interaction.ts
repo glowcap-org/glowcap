@@ -2,7 +2,12 @@ import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import type { DeploymentFailure } from "../../controller/session.ts";
 import type { Approval, Report } from "./report.ts";
 
-type Pending = Approval & { withdrawing?: boolean; notice?: string };
+type Pending = Approval & {
+	withdrawing?: boolean;
+	notice?: string;
+	/** The notice says that nothing answered, which a later report can. */
+	unanswered?: true;
+};
 /** How a review or a request ended. One with no `kind` is neither the
  * operator's success nor a refusal, such as a withdrawal that was taken. */
 type Ended = { said: string; kind?: "success" | "warning" | "failure" };
@@ -39,7 +44,13 @@ export function advance(current: Interaction, report: Report | null | undefined,
 		return !stale && report?.revision === request && report.offers[node] ? current : reviewClosed(stale);
 	}
 	if (report === undefined) return current;
-	return report === null ? unconfirmed : receipt(current, report) ?? current;
+	if (report === null) return unconfirmed;
+	const ended = receipt(current, report);
+	if (ended != null) return ended;
+	// An approval the report lists as active was heard after all.
+	return current.unanswered && !current.withdrawing && !stale && report.active != null
+		? { request: current.request, node: current.node }
+		: current;
 }
 
 /** What a failed request leaves. The controller's report travels on its own, so
@@ -48,7 +59,7 @@ export function advance(current: Interaction, report: Report | null | undefined,
  * a withdrawal can land first, and then the failure changes nothing. */
 export function failed(current: Interaction, sent: Pending, failure: DeploymentFailure): Interaction {
 	if (current !== sent) return current;
-	if (failure.unanswered) return { ...sent, notice: failure.why };
+	if (failure.unanswered) return { ...sent, notice: failure.why, unanswered: true };
 	return sent.withdrawing
 		? { request: sent.request, node: sent.node, notice: failure.why }
 		: { said: failure.why, kind: "failure" };

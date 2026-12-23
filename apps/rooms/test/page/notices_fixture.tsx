@@ -334,7 +334,9 @@ function Page() {
 				<OpenedTurn key={view.question} ask={ask} nested={view.question === "in a view within it"} />
 			)}
 			{view.question === "in its thread" && (
-				<AskedInThread projection={projection} directory={directory} ask={ask} />
+				<SurfaceScope hidden={view.hidden} returnTo="act">
+					<AskedInThread projection={projection} directory={directory} ask={ask} />
+				</SurfaceScope>
 			)}
 			{(view.question === "reached" || view.question === "cut off" || view.question === "settled") && (
 				<AskedInWriting at={view.question} sent={page.pressed} ask={ask} />
