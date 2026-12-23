@@ -220,7 +220,8 @@ int32_t glowcap_driver_adopt_external(GlowcapDriverLoop *loop, const uint8_t *tr
    ACCEPTED uses the same id. */
 int32_t glowcap_driver_listen(GlowcapDriverLoop *loop, const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len, const GlowcapTransportOperationOptions *options, uint64_t *out_listener);
 /* Borrow the active listener's complete locator view until it is advertised
-   again, closed, or its loop is released. Clone through libglowcap_ocapn to retain it. */
+   again, closed, or its loop is stepped or released. A step retires a listener
+   whose provider failed. Clone through libglowcap_ocapn to retain it. */
 int32_t glowcap_driver_listener_locator(GlowcapDriverLoop *loop, uint64_t listener, GlowcapLocatorView *out_locator);
 /* Query or copy opaque transport-owned state sufficient to restore this listener's local address. A null/zero output queries the exact size; a short buffer is untouched. Treat returned bytes as sensitive provider vocabulary, never as locator data. */
 int32_t glowcap_driver_listener_restoration_state(GlowcapDriverLoop *loop, uint64_t listener, uint8_t *out, size_t cap, size_t *out_len);

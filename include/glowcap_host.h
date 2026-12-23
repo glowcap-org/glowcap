@@ -941,8 +941,9 @@ int32_t glowcap_host_set_trace(GlowcapHost *host, GlowcapTraceCallback callback,
    never makes the protocol wait. */
 int32_t glowcap_host_set_trace_queue(GlowcapHost *host, size_t capacity, size_t payload_cap);
 /* Pop the oldest captured trace record into out_event. Its string views point
-   into the queue and stay valid until the next glowcap_host_next_trace call,
-   the same borrow glowcap_host_next_action carries. Returns
+   into the queue and stay valid until the next glowcap_host_next_trace call or
+   until glowcap_host_set_trace_queue replaces the queue, the same borrow
+   glowcap_host_next_action carries. The record keeps its slot until then. Returns
    GLOWCAP_ERR_WOULD_BLOCK when nothing is captured, so an embedder drains in a
    loop until it sees that code. */
 int32_t glowcap_host_next_trace(GlowcapHost *host, GlowcapTraceEvent *out_event);

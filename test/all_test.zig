@@ -529,6 +529,7 @@ comptime {
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");
         _ = @import("c_abi/host/thread_affinity_test.zig");
+        _ = @import("c_abi/host/trace_borrow_test.zig");
         _ = @import("c_abi/host/callback_test.zig");
         _ = @import("c_abi/host/last_error_cause_test.zig");
         _ = @import("c_abi/host/capability_free_deliver_test.zig");
