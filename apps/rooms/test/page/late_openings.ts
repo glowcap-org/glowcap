@@ -3,8 +3,10 @@
 // Their words are newer than the press, so the page stays with them and the
 // room waits in the sidebar. And two moves that go nowhere, which ask nothing:
 // naming the room already open, and Back from an address edited in place.
+// Last, a command that moves the page asks like any other move, and a room in
+// the sidebar opens at the first press with the new-room field up.
 import type { Page } from "playwright";
-import { openedWhileTyping } from "../../lib/text/page.ts";
+import { openedWhileTyping, unsavedAwayLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 import { SERVER } from "../support/paths.ts";
 
@@ -129,6 +131,34 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await inRoom("departures").catch(() => fail("keeping typed words left the room"));
 	await tab.locator(REASON).or(tab.locator("#roomStanding")).first().waitFor();
 	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
-	await tab.fill(REASON, "");
+
+	const command = "/join arrivals";
 	await tab.keyboard.press("Escape");
+	await tab.fill("#line", command);
+	await tab.press("#line", "Enter");
+	await tab.getByText(unsavedAwayLead).waitFor().catch(async () =>
+		fail(
+			`/join did not say what it would drop: ${await tab.evaluate(() =>
+				[
+					location.pathname,
+					(document.querySelector("#line") as HTMLInputElement | null)?.value,
+					...[...document.querySelectorAll("dialog[open], [role=listbox]")].map((d) => d.textContent),
+				].join(" | ")
+			)}`,
+		)
+	);
+	await asked.click();
+	await asked.waitFor({ state: "detached" });
+	await inRoom("departures").catch(() => fail("keeping an away reason let /join move the page"));
+	if (await tab.inputValue("#line") !== command) fail("keeping an away reason lost the command");
+	if (await tab.inputValue(REASON) !== "typed before leaving") fail("keeping an away reason did not show it");
+	await tab.keyboard.press("Escape");
+	await tab.press("#line", "Enter");
+	await tab.click("#settingsUnsavedDiscard");
+	await inRoom("arrivals").catch(() => fail("/join did not go once its question was answered"));
+
+	await tab.click("#newRoomBtn");
+	await tab.locator("#roomList").getByText("departures", { exact: true }).click({ delay: 90 });
+	await inRoom("departures").catch(() => fail("a press on a room only closed the new-room field"));
+	await tab.locator("#newRoomInput").waitFor({ state: "hidden" });
 }

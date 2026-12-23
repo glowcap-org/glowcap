@@ -57,6 +57,9 @@ interface ChangeGroup {
 	 * that settles to true was refused, and the action is dropped, so the form
 	 * stays to say why. */
 	settling?(): Promise<unknown> | null;
+	/** What the question says is lost when this form's changes are the only ones,
+	 * for a form that can be out of sight. */
+	readonly lead?: string;
 	/** Show what is typed, once the reader has chosen to keep it. For a form that
 	 * holds it while closed. */
 	reveal?(): void;
@@ -64,8 +67,11 @@ interface ChangeGroup {
 	show?(): (() => void) | null;
 }
 
-interface ChangeGroupInput extends Pick<ChangeGroup, "discard" | "settling" | "reveal"> {
+interface ChangeGroupInput extends Pick<ChangeGroup, "discard" | "settling" | "reveal" | "lead"> {
 	readonly dirty: boolean;
+	/** Selects the tab the form is on, for one held above its tab. Null while
+	 * that tab shows. */
+	readonly onShow?: (() => void) | null;
 }
 
 export interface CommitmentSelection {
@@ -155,13 +161,15 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const [lead, setLead] = useState(unsavedLead);
 	// A menu opens in the top dialog, so it waits for the question's to close.
 	const revealing = useRef<readonly ChangeGroup[]>([]);
+	const tabStays = useRef(false);
 	useLayoutEffect(() => {
 		if (pending !== null) return;
 		const kept = revealing.current.filter((group) => group.dirty());
 		revealing.current = [];
-		// With some of the words already in view, the reader stays with those.
+		// The reader stays with words already in view, and with an act they chose
+		// not to go on with, which is on the tab they pressed it on.
 		const shows = kept.map((group) => group.show?.() ?? null);
-		if (shows.every((show) => show !== null)) shows[0]?.();
+		if (!tabStays.current && shows.every((show) => show !== null)) shows[0]?.();
 		for (const group of kept) group.reveal?.();
 	}, [pending]);
 	const register = useCallback((token: symbol, group: ChangeGroup) => void groups.current.set(token, group), []);
@@ -175,6 +183,16 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	};
 	const savesOf = (selected: ReturnType<typeof selectedGroups>) =>
 		selected.flatMap((group) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
+	/** What the question says goes. A reload takes every form on the page, one
+	 * outside the request included. */
+	const leadOf = (selection: CommitmentSelection): string => {
+		const reload = selection.losesOnReload != null;
+		const lost = (reload ? [...groups.current.values()] : selectedGroups(groups.current, selection))
+			.filter((group) => group.dirty());
+		const all = !reload || lost.length === unsavedForms.countBut(selection.except ?? []);
+		const lead = lost[0]?.lead;
+		return all && lead !== undefined && lost.every((group) => group.lead === lead) ? lead : unsavedLead;
+	};
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
 		// Only a reload the reader answered for leaves the page unasked.
 		allowUnload.current = selection.losesOnReload != null;
@@ -243,14 +261,14 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			}
 			const request = { proceed, selection };
 			const edited = typed ||
-				(selection.losesOnReload != null && unsavedForms.anyBut(selection.except ?? []));
+				(selection.losesOnReload != null && unsavedForms.countBut(selection.except ?? []) > 0);
 			if (!edited && selection.losesOnReload?.() !== true) {
 				void run(request);
 				return;
 			}
 			pendingRef.current = request;
 			setError("");
-			setLead(edited ? unsavedLead : unsavedPageLead);
+			setLead(edited ? leadOf(selection) : unsavedPageLead);
 			setPending(request);
 		},
 		holds: (selection) => {
@@ -271,7 +289,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			const kept = pendingRef.current;
 			setError("");
 			drop();
-			if (kept !== null) revealing.current = selectedGroups(groups.current, kept.selection);
+			if (kept === null) return;
+			const { act, except, losesOnReload } = kept.selection;
+			tabStays.current = act != null || except != null || losesOnReload != null;
+			revealing.current = selectedGroups(groups.current, kept.selection);
 		},
 		discard: async () => {
 			const asked = pendingRef.current;
@@ -416,7 +437,8 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const unregister = boundary?.unregister;
 	const onPage = useContext(GoesWithPage);
 	const show = useRef<(() => void) | null>(null);
-	show.current = useContext(HiddenTab);
+	const hiddenTab = useContext(HiddenTab);
+	show.current = group.onShow ?? hiddenTab;
 	useUnsavedForm(group.dirty, key, onPage);
 	const token = useRef(Symbol(key ?? "form"));
 	const dirty = useRef(group.dirty);
@@ -440,13 +462,14 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 				name: key,
 				onPage,
 				dirty: () => dirty.current,
+				lead: group.lead,
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,
 				reveal: () => reveal.current?.(),
 				show: () => show.current,
 			});
 		},
-		[register, key, onPage],
+		[register, key, onPage, group.lead],
 	);
 }
 

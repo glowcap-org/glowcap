@@ -26,7 +26,8 @@ import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../ho
 import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
-import { commandIn } from "../commands.ts";
+import { commandIn, movesPage } from "../commands.ts";
+import { useLeavePage } from "../commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../typing.ts";
 import { type Conv, conversationTakesFiles } from "../conversation.ts";
@@ -106,6 +107,7 @@ export function Composer(
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
+	const leavePage = useLeavePage();
 	const id = (name: string) => name + scope;
 	const setDraft = useCallback((text: string) => session.setDraft(text, thread), [session, thread]);
 	// One key names the draft this composer reads, shows previews of, and edits.
@@ -299,6 +301,11 @@ export function Composer(
 	// A wait holds messages. A command goes through it, and Enter already
 	// sends one where a finger has only this button.
 	const commands = changing == null && agentCommands == null;
+	const submit = () => {
+		const send = () => session.send(thread, agentCommands != null);
+		if (commands && movesPage(draft)) leavePage(send);
+		else send();
+	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
@@ -334,7 +341,7 @@ export function Composer(
 					hidden={conv === null}
 					onSubmit={(e) => {
 						e.preventDefault();
-						session.send(thread, agentCommands != null);
+						submit();
 					}}
 				>
 					{listOpen && (
@@ -529,7 +536,7 @@ export function Composer(
 									// send it. `setDraft` is synchronous at the view boundary for both
 									// local and attached controllers.
 									setDraft(e.currentTarget.value);
-									session.send(thread, agentCommands != null);
+									submit();
 								}
 							}}
 						/>

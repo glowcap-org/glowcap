@@ -19,9 +19,9 @@ export class UnsavedForms {
 		return this.#forms.size > 0;
 	}
 
-	/** Whether any form but the named ones holds unsaved changes. */
-	anyBut(names: readonly string[]): boolean {
-		return [...this.#forms.values()].some(({ name }) => name === null || !names.includes(name));
+	/** How many forms but the named ones hold unsaved changes. */
+	countBut(names: readonly string[]): number {
+		return [...this.#forms.values()].filter(({ name }) => name === null || !names.includes(name)).length;
 	}
 
 	/** Asked now, and answered whenever it is called: whether a form that goes

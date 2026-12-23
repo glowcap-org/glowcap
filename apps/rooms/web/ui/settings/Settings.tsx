@@ -208,7 +208,12 @@ function SettingsDialog(
 		retain,
 	);
 
+	const requestCloseRef = useRef(() => {});
 	const dirty = dm !== savedDm;
+	const showConnection = () => {
+		setPane("connection");
+		browser.setSettingsTab("connection");
+	};
 	useChangeGroup("settings-direct-message", {
 		dirty,
 		discard: () => {
@@ -216,10 +221,7 @@ function SettingsDialog(
 			saveDm.clear();
 		},
 		settling: dmSettling,
-		reveal: () => {
-			setPane("connection");
-			browser.setSettingsTab("connection");
-		},
+		onShow: pane === "connection" ? null : showConnection,
 	});
 	// A tab's panel leaves with its tab, so a form that lives on the panel is
 	// asked about first. The others open cards of their own.
@@ -230,7 +232,6 @@ function SettingsDialog(
 			browser.setSettingsTab(next);
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
-	const requestCloseRef = useRef(() => {});
 	const requestClose = () => {
 		commitments.request(() => browser.closeSettings());
 	};

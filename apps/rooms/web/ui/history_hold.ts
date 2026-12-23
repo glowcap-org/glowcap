@@ -61,6 +61,9 @@ export function holdHistory(page: HeldPage): () => void {
 	};
 	addEventListener("popstate", popped);
 	return () => {
+		// The address of the entry the page is on was put right. The page stands
+		// where it did, and so does a question about leaving it.
+		if (!going && !away && home !== null && entry() === home) return;
 		clearTimeout(still);
 		if (entry() === null) history.replaceState({ ...history.state, idx: (home ?? -1) + 1 }, "");
 		home = entry();

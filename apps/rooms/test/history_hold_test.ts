@@ -55,6 +55,7 @@ function standing(stepMs: number) {
 	heard.push(router);
 	return {
 		page,
+		corrected: arrived,
 		go,
 		where: () => ({ address: at, shows: page.shows }),
 		[Symbol.dispose]() {
@@ -89,6 +90,18 @@ Deno.test("an answer that comes before the address is back still takes the step"
 		await later(3 * SETTLED_MS);
 		assertEquals(f.where(), { address: 1, shows: 1 });
 	}
+});
+
+Deno.test("correcting the address of the page asked about leaves its question up", async () => {
+	using f = standing(0);
+	f.go(-1);
+	await later(SETTLED_MS);
+	f.corrected();
+	assertEquals(f.page.recalled, 0);
+	f.page.typed = false;
+	f.page.step();
+	await later(SETTLED_MS);
+	assertEquals(f.where(), { address: 1, shows: 1 });
 });
 
 Deno.test("Back asks again after staying, and goes unasked with nothing typed", async () => {

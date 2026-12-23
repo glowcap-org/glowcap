@@ -352,6 +352,9 @@ export function NamePanel(
 					const to = e.relatedTarget;
 					if (!(to instanceof Node) || panel.current?.contains(to) === true) return;
 					if (to instanceof Element && (to.matches(control) || to.closest("dialog") !== null)) return;
+					// Closing under a press moves the row it is on before it lands. The
+					// press closes the panel itself once it has.
+					if (to instanceof Element && to.matches(":active")) return;
 					onOpen(false);
 				}}
 				onKeyDown={(e) => {

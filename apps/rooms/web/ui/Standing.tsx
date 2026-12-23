@@ -28,6 +28,7 @@ import {
 	standingReasonPlaceholder,
 	standingSay,
 } from "../../lib/text/controls.ts";
+import { unsavedAwayLead } from "../../lib/text/page.ts";
 
 /** What to call a standing on the control itself: the word somebody wrote, or a
  * plain name for each of the two ordinary answers. */
@@ -106,6 +107,7 @@ export function StandingMenu(
 	// Kept, the words are shown again, since the question did not say which.
 	useChangeGroup(card, {
 		dirty: reason.trim() !== "",
+		lead: unsavedAwayLead,
 		discard: () => {
 			setOpen(false);
 			setReason("");

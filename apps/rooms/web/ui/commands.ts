@@ -153,6 +153,13 @@ function reading(): never {
 	invariant(false, "a command read off the wire tried to act");
 }
 
+/** Whether sending `text` moves the page to another conversation, which drops
+ * what is typed on this one. Leaving asks for itself. */
+export function movesPage(text: string): boolean {
+	const named = commandIn(text);
+	return named != null && (named.command.name === "join" || named.command.name === "msg") && named.rest.trim() !== "";
+}
+
 /** The command a line names, or null when it names none.
  *
  * A line that opens with a slash and cannot be a command is ordinary text: a

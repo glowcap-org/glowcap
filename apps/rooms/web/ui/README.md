@@ -217,7 +217,8 @@ moves the page asks through `useLeavePage` before it changes what is open. A lin
 as well, so it asks with `"everything"`.
 
 Words out of sight count too: in a menu or a form that has closed, or on another tab of the card. **Keep editing**
-brings them back (`reveal`, and `onShow` on the tab's `SurfaceScope`), so the reader sees what the question was about. A
+brings them back (`reveal`, and `onShow` on the tab's `SurfaceScope`), so the reader sees what the question was about. An
+act pressed on one tab, such as sharing the session, keeps that tab. A
 menu under a card stays closed, since it would open over that card. So does one that a narrow page has no room to draw.
 
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
@@ -225,7 +226,6 @@ first when there is something to ask about.
 
 These move without asking:
 
-- a command typed in the message field, such as `/join`
 - a change after the `#` in the address bar. Any other edit there reloads the page, so the browser asks
 - a tab whose session is open in another one, which follows the room picked there
 - the sidebar row of the conversation already open, or its name typed in the field above, which goes nowhere

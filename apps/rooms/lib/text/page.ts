@@ -27,6 +27,9 @@ export const secretPromise = "Sent once, cleared here immediately, and never rem
 
 /** Leaving a form with unsaved changes. */
 export const unsavedLead = "Your unsaved changes will be lost.";
+/** What it says when the only change is a reason typed for being away, whose
+ * menu may have closed over it. */
+export const unsavedAwayLead = "The reason you typed for being away will be lost.";
 /** What the same question says while the changes are still being saved. */
 export const unsavedSavingLead = "Your changes are still being saved. If you leave now, they may not be kept.";
 /** What a reload drops when no form is being edited. */
