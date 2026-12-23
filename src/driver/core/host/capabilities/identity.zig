@@ -560,35 +560,27 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
 /// A dead home is skipped. Registry/Vat ownership is then retired exactly once
 /// so terminal cleanup never parks forever. This is the verb for a caller at
 /// its own top level, such as Loam hosting or an application handle's owner.
-pub fn releaseCapabilityTerminal(
-    self: *Host,
-    ref: capability.Ref,
-    closing_peer: ?engine.PeerHandle,
-) void {
+pub fn releaseCapabilityTerminal(self: *Host, ref: capability.Ref) void {
     // With the owner asserted here, `releaseCapability` cannot refuse
     // `WrongThread`, so the catch judges pressure alone.
     self.assertOwner();
-    releaseCapability(self, ref, 1) catch if (retireFailedRelease(self, ref, closing_peer)) |id|
+    releaseCapability(self, ref, 1) catch if (retireFailedRelease(self, ref)) |id|
         capability_promise.abandon(self, id);
 }
 
 /// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
 /// row or operation pointer across it: under a verb's tail, in the pump, or in
 /// a deferred release run. It sends as `releaseCapabilityNested` does.
-pub fn releaseCapabilityTerminalNested(
-    self: *Host,
-    ref: capability.Ref,
-    closing_peer: ?engine.PeerHandle,
-) void {
-    if (releaseLink(self, ref, closing_peer)) |id| capability_promise.abandon(self, id);
+pub fn releaseCapabilityTerminalNested(self: *Host, ref: capability.Ref) void {
+    if (releaseLink(self, ref)) |id| capability_promise.abandon(self, id);
 }
 
 /// `releaseCapabilityTerminalNested` that returns a promise the release
 /// retires instead of retiring its row, for the loop in
 /// `capability_promise.abandon` that releases a chain one row at a time.
-pub fn releaseLink(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+pub fn releaseLink(self: *Host, ref: capability.Ref) ?capability.PromiseId {
     self.assertOwner();
-    const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref, closing_peer);
+    const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref);
     switch (owed) {
         .none => {},
         .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
@@ -599,21 +591,12 @@ pub fn releaseLink(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerH
 
 /// The registry half of a terminal release whose GC publication failed. A
 /// promise it retires is returned for the caller to retire.
-fn retireFailedRelease(self: *Host, ref: capability.Ref, closing_peer: ?engine.PeerHandle) ?capability.PromiseId {
+fn retireFailedRelease(self: *Host, ref: capability.Ref) ?capability.PromiseId {
     const target = self.capabilities.resolve(ref) orelse return null;
-    if (target == .remote) {
-        const is_closing = if (closing_peer) |peer_handle|
-            peer_handle == target.remote.peer_handle
-        else
-            false;
-        if (!is_closing) if (self.sessions.get(target.remote.peer_handle)) |home|
-            host_pump.condemnAndClose(
-                self,
-                home,
-                .resource_exhausted,
-                "failed terminal capability cleanup",
-            );
-    }
+    // A home that is already closing stays as it is: `condemn` returns on a
+    // terminating session.
+    if (target == .remote) if (self.sessions.get(target.remote.peer_handle)) |home|
+        host_pump.condemnAndClose(self, home, .resource_exhausted, "failed terminal capability cleanup");
     const retired = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     if (retired == null) return null;
     switch (target) {

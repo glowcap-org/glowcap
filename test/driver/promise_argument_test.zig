@@ -70,7 +70,7 @@ test "a lifted answer that settles with a reference shortens to that capability"
     try f.init(.{ .thread_policy = .unchecked, .verify_partner = false });
     defer f.deinit();
     const target = try f.acceptor.spawn(f.pair.b, driver.core.Hosting(Target), .{ .inner = .{} });
-    defer f.acceptor.releaseCapabilityTerminal(target, null);
+    defer f.acceptor.releaseCapabilityTerminal(target);
 
     try f.ask(7);
     try f.passPromise(7);
@@ -301,7 +301,7 @@ test "settled answer copies past the session's bound fail the one call and keep 
     try std.testing.expectEqual(held, f.liftedAnswerBytes());
 
     // The release returns the charge, and the answer lifts again.
-    f.acceptor.releaseCapabilityTerminal(first, null);
+    f.acceptor.releaseCapabilityTerminal(first);
     try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
     try f.passPromise(7);
     try std.testing.expectEqual(@as(usize, 3), Reader.ran);
@@ -332,7 +332,7 @@ test "a broken answer named past the session's bound fails the one call and keep
     try std.testing.expectEqual(held, f.liftedAnswerBytes());
     try f.expectServing();
 
-    f.acceptor.releaseCapabilityTerminal(first, null);
+    f.acceptor.releaseCapabilityTerminal(first);
     try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
     Reader.keep = false;
     try f.passPromise(7);
@@ -372,7 +372,7 @@ test "an answer that resolves to another lifted answer follows it to the data" {
     Reader.keep = true;
     try f.passPromise(8);
     const second_promise = Reader.kept orelse return error.NoPromise;
-    defer f.acceptor.releaseCapabilityTerminal(second_promise, null);
+    defer f.acceptor.releaseCapabilityTerminal(second_promise);
     try std.testing.expectEqual(@as(u32, 2), f.liftedAnswers());
 
     // The first answer resolves to the second's promise, which reaches the
@@ -393,7 +393,7 @@ test "an answer that resolves to another lifted answer follows it to the data" {
     var third_listened: capture.CapturedString = .{};
     try f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &third_listened, .func = capture.CapturedString.record });
     const third_promise = Reader.kept orelse return error.NoPromise;
-    defer f.acceptor.releaseCapabilityTerminal(third_promise, null);
+    defer f.acceptor.releaseCapabilityTerminal(third_promise);
     try f.acceptor.resolverFulfillValue(third, .{ .capability = second_promise }, arena.allocator());
     try f.pump();
     try std.testing.expectEqual(@as(u32, 1), f.liftedAnswers());
@@ -426,7 +426,7 @@ test "an answer that resolves to its own lifted promise breaks as a cycle" {
     var listened: capture.CapturedRef = .{};
     try f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &listened, .func = capture.CapturedRef.record });
     const promise = Reader.kept orelse return error.NoPromise;
-    defer f.acceptor.releaseCapabilityTerminal(promise, null);
+    defer f.acceptor.releaseCapabilityTerminal(promise);
 
     try f.acceptor.resolverFulfillValue(Greeter.resolver, .{ .capability = promise }, arena.allocator());
     try f.pump();

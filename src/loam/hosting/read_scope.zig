@@ -164,8 +164,8 @@ pub const Scope = struct {
         self.references -= 1;
         if (self.references != 0) return;
         const owner = self.owner;
-        if (self.continuation) |retained| retained.releaseForReadScope() else owner.host.releaseCapabilityTerminal(self.source, null);
-        for (self.arguments) |argument| owner.host.releaseCapabilityTerminal(argument, null);
+        if (self.continuation) |retained| retained.releaseForReadScope() else owner.host.releaseCapabilityTerminal(self.source);
+        for (self.arguments) |argument| owner.host.releaseCapabilityTerminal(argument);
         self.backing.deinit();
         owner.allocator.destroy(self);
         std.debug.assert(owner.continuations != 0);
@@ -251,7 +251,7 @@ pub const Scope = struct {
             const scope = self.scope;
             const target = scope.cache[self.index].target;
             scope.cache[self.index] = .{};
-            scope.owner.host.releaseCapabilityTerminal(target, null);
+            scope.owner.host.releaseCapabilityTerminal(target);
             scope.release();
         }
     };

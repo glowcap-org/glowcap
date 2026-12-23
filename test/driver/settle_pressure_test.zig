@@ -70,7 +70,7 @@ const Rig = struct {
 
     fn deinit(self: *Rig) void {
         for (self.pending) |call| if (call) |c| c.deinit();
-        self.runtime.core.releaseCapabilityTerminal(self.target, null);
+        self.runtime.core.releaseCapabilityTerminal(self.target);
         self.runtime.deinit();
     }
 

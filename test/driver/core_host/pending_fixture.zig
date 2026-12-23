@@ -98,7 +98,7 @@ pub const Fixture = struct {
     }
 
     pub fn deinit(self: *Fixture) void {
-        self.host.releaseCapabilityTerminal(self.target, null);
+        self.host.releaseCapabilityTerminal(self.target);
         for (self.log.items) |verb| a.free(verb);
         self.log.deinit(a);
         self.arena.deinit();
@@ -114,7 +114,7 @@ pub const Fixture = struct {
     /// A promise for an answer nobody has given yet. `resolver` settles it.
     pub fn pendingPromise(self: *Fixture, resolver: *u64) !core.Capability {
         const holder = try spawn(&self.host, Holder, .{ .resolver = resolver });
-        defer self.host.releaseCapabilityTerminal(holder, null);
+        defer self.host.releaseCapabilityTerminal(holder);
         const vow = try self.host.sendValues(self.pair.a, holder, "hold", &.{}, self.arena.allocator());
         const promise = try self.host.vowCapability(vow);
         try self.pump();

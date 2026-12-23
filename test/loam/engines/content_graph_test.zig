@@ -73,7 +73,7 @@ test "loam engine graph replacement recovers applied and absent recipe outcomes"
             defer target_owner.destroy() catch unreachable;
             const lease = try h.c.load(&store, &db, seeded.data.control);
             const target = try target_owner.restore(lease);
-            defer host.host.releaseCapabilityTerminal(target, null);
+            defer host.host.releaseCapabilityTerminal(target);
             try store.release(lease);
             const retains = host.host.capabilities.retainCount(target).?;
             app.held = target;
@@ -138,7 +138,7 @@ test "loam engine graph replacement recovers applied and absent recipe outcomes"
         defer target_owner.destroy() catch unreachable;
         const lease = try h.c.load(&store, &db, seeded.data.control);
         const target = try target_owner.restore(lease);
-        defer host.host.releaseCapabilityTerminal(target, null);
+        defer host.host.releaseCapabilityTerminal(target);
         try store.release(lease);
         var app: graph.App = .{ .held = target };
         const registrations = [_]h.access.ContentBehavior{app.behavior()};

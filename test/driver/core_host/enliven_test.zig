@@ -92,7 +92,7 @@ test "core host: owned observations cancel across independently compiled archive
     const reserved = try client.reserveFreshCapability(null);
     const actor = try client.vat.spawn(glowcap.driver.core.Hosting(Local), .{ .inner = .{ .calls = &calls } });
     const local = client.adoptReservedLocalCapability(reserved, actor);
-    defer client.releaseCapabilityTerminal(local, null);
+    defer client.releaseCapabilityTerminal(local);
     const public = glowcap_test_archive_send(&client, &local);
     try std.testing.expect(public != 0);
     try client.vowRelease(public);

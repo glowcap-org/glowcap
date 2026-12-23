@@ -217,8 +217,8 @@ test "loam managed registration context can be freed after successful attachment
     var host: h.Hosted = undefined;
     try host.init(&store, &backend, data);
     defer {
-        host.host.releaseCapabilityTerminal(host.use, null);
-        host.host.releaseCapabilityTerminal(host.control, null);
+        host.host.releaseCapabilityTerminal(host.use);
+        host.host.releaseCapabilityTerminal(host.control);
         host.host.deinit();
         host.caps.deinit() catch unreachable;
     }

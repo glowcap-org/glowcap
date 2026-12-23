@@ -32,7 +32,7 @@ test "core host owning local call preserves nested repeated capability identitie
     defer host.deinit();
     var calls: usize = 0;
     const ref = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const args = [_]driver.Value{.{ .list = &.{ .{ .string = "kept" }, .{ .capability = ref }, .{ .@"struct" = &.{.{ .key = "same", .value = .{ .capability = ref } }} } } }};
     const call = try host.callLocalCapability(a, ref, "echo", &args, 4096);
     defer call.deinit();
@@ -60,7 +60,7 @@ test "core host owning local observer cancellation frees caller input before the
     const call = try host.callLocalCapability(input.allocator(), target, "echo", values, 4096);
     call.deinit();
     input.deinit();
-    host.releaseCapabilityTerminal(target, null);
+    host.releaseCapabilityTerminal(target);
     try std.testing.expectEqual(@as(usize, 1), host.pending_operations);
     try host.vat.drive();
     try std.testing.expectEqual(@as(usize, 1), calls);
@@ -76,21 +76,21 @@ test "core host owning local delivery preserves imported identities and refuses 
         defer exporter.deinit();
         var remote_calls: usize = 0;
         const published = try spawn(&exporter, Echo, .{ .calls = &remote_calls });
-        defer exporter.releaseCapabilityTerminal(published, null);
+        defer exporter.releaseCapabilityTerminal(published);
         const swiss = try exporter.publishDurableCapability(@splat(0x43), published);
         const pair = try pairs.openPair(&host, &exporter, "127.0.0.1:7921");
         var fetched: CapturedRef = .{};
         try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const imported = try host.liftCapability(pair.a, try fetched.require());
-        defer host.releaseCapabilityTerminal(imported, null);
+        defer host.releaseCapabilityTerminal(imported);
         var calls: usize = 0;
         var resolver: u64 = 0;
         const target = if (retirement == .deferred)
             try spawn(&host, Deferred, .{ .resolver = &resolver })
         else
             try spawn(&host, Echo, .{ .calls = &calls });
-        defer host.releaseCapabilityTerminal(target, null);
+        defer host.releaseCapabilityTerminal(target);
         const value: driver.Value = .{ .list = &.{ .{ .capability = imported }, .{ .@"struct" = &.{.{ .key = "same", .value = .{ .capability = imported } }} } } };
         const call = try host.callLocalCapability(a, target, "echo", &.{value}, 4096);
         defer call.deinit();
@@ -140,7 +140,7 @@ test "core host owning local refusal keeps effect and capability custody atomic"
     defer host.deinit();
     var calls: usize = 0;
     const ref = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     host.vat.queue_limits.max_pending_turns = 0;
     try std.testing.expectError(error.ResourceExhausted, host.callLocalCapability(a, ref, "echo", &.{.{ .integer = 1 }}, 4096));
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
@@ -149,7 +149,7 @@ test "core host owning local refusal keeps effect and capability custody atomic"
     host.vat.queue_limits.max_pending_turns = 4096;
     const plain = try host.vat.spawn(Plain, .{});
     const cap = try host.retainLocalCapability(plain);
-    defer host.releaseCapabilityTerminal(cap, null);
+    defer host.releaseCapabilityTerminal(cap);
     const call = try host.callLocalCapability(a, cap, "echo", &.{}, 4096);
     defer call.deinit();
     try host.vat.drive();
@@ -190,11 +190,11 @@ test "core host owning local forwarding shares one exact reply owner through que
     defer host.deinit();
     var calls: usize = 0;
     const target = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const first = try spawn(&host, Forwarder, .{ .target = target });
-    defer host.releaseCapabilityTerminal(first, null);
+    defer host.releaseCapabilityTerminal(first);
     const second = try spawn(&host, Forwarder, .{ .target = first });
-    defer host.releaseCapabilityTerminal(second, null);
+    defer host.releaseCapabilityTerminal(second);
     const call = try host.callLocalCapability(a, second, "echo", &.{.{ .list = &.{ .{ .capability = target }, .{ .capability = target } } }}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -210,9 +210,9 @@ test "core host owning local refused forwarding retracts the staged target befor
     defer host.deinit();
     var calls: usize = 0;
     const target = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const front = try spawn(&host, Forwarder, .{ .target = target, .fail = true });
-    defer host.releaseCapabilityTerminal(front, null);
+    defer host.releaseCapabilityTerminal(front);
     const call = try host.callLocalCapability(a, front, "echo", &.{.{ .capability = target }}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -228,9 +228,9 @@ test "core host owning local forwarded deferral retains the original bounded res
     defer host.deinit();
     var resolver: u64 = 0;
     const target = try spawn(&host, Deferred, .{ .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const front = try spawn(&host, Forwarder, .{ .target = target });
-    defer host.releaseCapabilityTerminal(front, null);
+    defer host.releaseCapabilityTerminal(front);
     const call = try host.callLocalCapability(a, front, "wait", &.{}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -250,7 +250,7 @@ test "core host owning local deferred reply refuses preparation and retries the 
     defer host.deinit();
     var resolver: u64 = 0;
     const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
     defer call.deinit();
     try host.vat.drive();
@@ -277,7 +277,7 @@ test "core host owning local canceled deferred observer leaves physical work unt
     defer host.deinit();
     var resolver: u64 = 0;
     const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
     try host.vat.drive();
     call.deinit();
@@ -292,7 +292,7 @@ test "core host owning local failed deferred turn retracts its resolver and prep
     defer host.deinit();
     var resolver: u64 = 0;
     const ref = try spawn(&host, Deferred, .{ .resolver = &resolver, .fail = true });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
     defer call.deinit();
     try host.vat.drive();
@@ -317,7 +317,7 @@ test "core host owning local nested execution cannot publish before the outer tu
     defer host.deinit();
     var calls: usize = 0;
     const ref = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "echo", &.{.{ .capability = ref }}, 512);
     defer call.deinit();
     const outer = try host.vat.spawn(Outer, .{ .call = call });
@@ -347,7 +347,7 @@ test "core host owning local reply is captured before become retires the borrowe
     defer host.deinit();
     const text = try a.dupe(u8, "before");
     const ref = try spawn(&host, Becoming, .{ .text = text });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "become", &.{}, 512);
     defer call.deinit();
     try host.vat.drive();
@@ -360,7 +360,7 @@ fn deferredAllocationRefusal(allocator: std.mem.Allocator, fail: bool) !void {
     defer host.deinit();
     var resolver: u64 = 0;
     const ref = try spawn(&host, Deferred, .{ .resolver = &resolver, .fail = fail });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(allocator, ref, "wait", &.{}, 512);
     defer call.deinit();
     try host.vat.drive();
@@ -386,7 +386,7 @@ test "core host owning local public progress respects its quantum and wakes rema
     defer host.deinit();
     var calls: usize = 0;
     const ref = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const first = try host.callLocalCapability(a, ref, "echo", &.{.{ .integer = 1 }}, 512);
     defer first.deinit();
     const second = try host.callLocalCapability(a, ref, "echo", &.{.{ .integer = 2 }}, 512);
@@ -405,7 +405,7 @@ test "core host owning local finish preserves already admitted deferral and refu
     defer host.deinit();
     var resolver: u64 = 0;
     const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
     defer call.deinit();
     host.beginClose(.{ .finish = .unbounded }, 0);
@@ -427,7 +427,7 @@ test "core host retained child allocation refusal preserves parent custody for r
         defer host.deinit();
         var calls: usize = 0;
         const ref = try spawn(&host, Echo, .{ .calls = &calls });
-        defer host.releaseCapabilityTerminal(ref, null);
+        defer host.releaseCapabilityTerminal(ref);
         var parent = try host.admitPendingWork();
         defer parent.complete();
         host.beginClose(.{ .finish = .unbounded }, 0);
@@ -462,7 +462,7 @@ test "core host owning local cancellation retires queued and deferred work witho
         defer host.deinit();
         var resolver: u64 = 0;
         const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
-        defer host.releaseCapabilityTerminal(ref, null);
+        defer host.releaseCapabilityTerminal(ref);
         const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
         defer call.deinit();
         if (deferred) while (try host.nextAction()) |_| {};
@@ -484,9 +484,9 @@ test "core host owning local caller allocations stay separate from queued input 
     defer host.deinit();
     var calls: usize = 0;
     const target = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const front = try spawn(&host, Forwarder, .{ .target = target });
-    defer host.releaseCapabilityTerminal(front, null);
+    defer host.releaseCapabilityTerminal(front);
     for ([_]usize{ 512, 4096 }) |reply_bytes| {
         count.allocs = 0;
         const call = try host.callLocalCapability(count.allocator(), front, "echo", &.{.{ .list = &.{ .{ .string = "kept" }, .{ .capability = target }, .{ .capability = target } } }}, reply_bytes);
@@ -509,7 +509,7 @@ test "core host owning local warmed custody allocates only its producer and vow 
     defer host.deinit();
     var calls: usize = 0;
     const target = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const nested: driver.Value = .{ .list = &.{ .{ .string = "kept" }, .{ .capability = target }, .{ .capability = target } } };
     const warm = try host.callLocalCapability(a, target, "echo", &.{nested}, 4096);
     while (try host.nextAction()) |_| {}
@@ -549,7 +549,7 @@ test "core host owning local reply uses its value tree as the capability receipt
     defer host.deinit();
     var calls: usize = 0;
     const ref = try spawn(&host, Echo, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     // Exactly two inline capability leaves fit. A parallel retain inventory
     // would exhaust this backing despite the complete reply already fitting.
     const call = try host.callLocalCapability(a, ref, "echo", &.{.{ .list = &.{ .{ .capability = ref }, .{ .capability = ref } } }}, 2 * @sizeOf(driver.Value));

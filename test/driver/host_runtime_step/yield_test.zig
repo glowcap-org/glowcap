@@ -38,7 +38,7 @@ test "host runtime: a stepped drain returns to the embedder at each scheduler yi
     const reservation = try core.reserveFreshCapability(null);
     const actor = try core.vat.spawn(driver_core.Hosting(SelfTeller), .{ .inner = .{ .remaining = &remaining, .own = &own } });
     own = core.adoptReservedLocalCapability(reservation, actor);
-    defer core.releaseCapabilityTerminal(own, null);
+    defer core.releaseCapabilityTerminal(own);
 
     const call = try core.callLocalCapability(allocator, own, "again", &.{}, 512);
     defer call.deinit();
@@ -69,7 +69,7 @@ test "host runtime: a close that completes over yielded work leaves the readines
     const reservation = try core.reserveFreshCapability(null);
     const actor = try core.vat.spawn(driver_core.Hosting(SelfTeller), .{ .inner = .{ .remaining = &remaining, .own = &own } });
     own = core.adoptReservedLocalCapability(reservation, actor);
-    defer core.releaseCapabilityTerminal(own, null);
+    defer core.releaseCapabilityTerminal(own);
 
     const call = try core.callLocalCapability(allocator, own, "again", &.{}, 512);
     defer call.deinit();

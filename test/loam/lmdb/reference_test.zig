@@ -37,9 +37,9 @@ test "loam LMDB foreign roles survive compaction and restore a later vat during 
         const control_name = try f.publication(&target, &target_db, target_data.control, @splat(0x75));
         const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
         const original = try f.fetch(&source, &source_db, &target, &target_db, pair, original_name);
-        defer source.host.releaseCapabilityTerminal(original, null);
+        defer source.host.releaseCapabilityTerminal(original);
         const control = try f.fetch(&source, &source_db, &target, &target_db, pair, control_name);
-        defer source.host.releaseCapabilityTerminal(control, null);
+        defer source.host.releaseCapabilityTerminal(control);
         var counter: u64 = 100;
         target.service.decode_derive = sharing.decode;
         target.service.entropy = .{ .context = &counter, .fill = sharing.entropy };
@@ -175,7 +175,7 @@ test "loam LMDB foreign roles survive compaction and restore a later vat during 
     // The name still restores the exact role after revocation; neither a held
     // field nor repeated enlivenment can revive its removed authority.
     const retired_use = try f.fetch(&source, &source_db, &target, &target_db, pair, restricted_name.?);
-    defer source.host.releaseCapabilityTerminal(retired_use, null);
+    defer source.host.releaseCapabilityTerminal(retired_use);
     try std.testing.expect(retired_use.eql(use));
     const refused = try f.send(&source, &source_db, &target, &target_db, pair, retired_use, "get", &.{});
     defer refused.deinit();

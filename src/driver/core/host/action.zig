@@ -169,7 +169,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
     if (self.retry_last_action) {
         self.retry_last_action = false;
         const action = self.last_action orelse unreachable;
-        if (beginRetried(self, action)) return action;
+        if (beginEffect(self, action)) return action;
         self.last_action = null;
         return nextAction(self);
     }
@@ -239,9 +239,10 @@ fn actionLive(self: *const Host, action: HostAction) bool {
     };
 }
 
-/// Begin a retried borrowed action, or report it dead like `actionLive`. A
-/// dead one carries no payload, so both pops drop it and take the next row.
-fn beginRetried(self: *Host, action: HostAction) bool {
+/// Begin an action's effect as it is handed out, or report it dead like
+/// `actionLive`. A dead one carries no payload, so every pop drops it and
+/// takes the next row.
+fn beginEffect(self: *Host, action: HostAction) bool {
     return switch (action) {
         .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.beginDialEffect(dial.ticket, dial.route_index),
@@ -260,7 +261,7 @@ pub fn takeAction(self: *Host) HostError!?HostAction {
         self.retry_last_action = false;
         const action = self.last_action orelse unreachable;
         self.last_action = null;
-        if (beginRetried(self, action)) return action;
+        if (beginEffect(self, action)) return action;
         return takeAction(self);
     }
     try resumeWorkForActionDrain(self);
@@ -292,10 +293,7 @@ pub fn retryEffect(self: *Host, action: HostAction) void {
 /// the threshold and hand out the front row, owning nothing.
 pub fn popAction(self: *Host) ?HostAction {
     const action = while (self.actions.pop(self.allocator)) |candidate| {
-        if (candidate == .dial and
-            !self.node.beginDialEffect(candidate.dial.ticket, candidate.dial.route_index)) continue;
-        if (candidate == .need_gift_id and !self.node.hasPendingGift(candidate.need_gift_id.ticket)) continue;
-        break candidate;
+        if (beginEffect(self, candidate)) break candidate;
     } else return null;
     switch (action) {
         .flush => |peer_handle| {

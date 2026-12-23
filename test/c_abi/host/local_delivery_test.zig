@@ -23,8 +23,8 @@ fn behavior(ctx: ?*anyopaque, turn: ?*cd.GlowcapHostTurn, verb: ?[*]const u8, le
     std.debug.assert(status == c.GLOWCAP_OK and session == null);
     const method = verb.?[0..len];
     if (std.mem.eql(u8, method, "send") or std.mem.eql(u8, method, "tell")) {
-        defer state.host.releaseCapabilityTerminal(state.ref, null);
-        defer state.host.releaseCapabilityTerminal(state.ref, null);
+        defer state.host.releaseCapabilityTerminal(state.ref);
+        defer state.host.releaseCapabilityTerminal(state.ref);
         const target: c.GlowcapReference = .{ .id = (state.target orelse state.ref).raw() };
         reply.?.* = h.argBase();
         return if (std.mem.eql(u8, method, "send"))
@@ -33,8 +33,8 @@ fn behavior(ctx: ?*anyopaque, turn: ?*cd.GlowcapHostTurn, verb: ?[*]const u8, le
             cd.glowcap_host_turn_tell(turn, &target, "echo", 4, args, 1);
     }
     if (std.mem.eql(u8, method, "forward")) {
-        defer state.host.releaseCapabilityTerminal(state.ref, null);
-        defer state.host.releaseCapabilityTerminal(state.ref, null);
+        defer state.host.releaseCapabilityTerminal(state.ref);
+        defer state.host.releaseCapabilityTerminal(state.ref);
         const target: c.GlowcapReference = .{ .id = (state.target orelse state.ref).raw() };
         return cd.glowcap_host_turn_forward(turn, &target, "echo", 4, args, 1, reply);
     }
@@ -49,8 +49,8 @@ fn behavior(ctx: ?*anyopaque, turn: ?*cd.GlowcapHostTurn, verb: ?[*]const u8, le
     }
     // Both mentions were acquired as callback observations. Returning the
     // aliased input remains safe because the queue has independent keepers.
-    defer state.host.releaseCapabilityTerminal(state.ref, null);
-    defer state.host.releaseCapabilityTerminal(state.ref, null);
+    defer state.host.releaseCapabilityTerminal(state.ref);
+    defer state.host.releaseCapabilityTerminal(state.ref);
     reply.?.* = args.?[0];
     return c.GLOWCAP_OK;
 }
@@ -126,7 +126,7 @@ test "libglowcap_host owning local callback preserves identities and has no fabr
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const call = try host.callLocalCapability(a, context.ref, "echo", &.{.{ .list = &.{ .{ .capability = context.ref }, .{ .capability = context.ref } } }}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -145,7 +145,7 @@ test "libglowcap_host application send owns nested identities without a session 
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const target: c.GlowcapReference = .{ .id = context.ref.raw() };
     const fields = [_]c.GlowcapArgument{ h.argRef(target), h.argRef(target) };
     var list = h.argBase();
@@ -181,7 +181,7 @@ test "libglowcap_host owning local forwarding preserves nested exact C identitie
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const call = try host.callLocalCapability(a, context.ref, "forward", &.{.{ .list = &.{ .{ .capability = context.ref }, .{ .capability = context.ref } } }}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -210,18 +210,18 @@ test "libglowcap_host owning local C forwarding and effects preserve exact repli
         defer exporter.deinit();
         const actor = try exporter.vat.spawn(Echo, .{});
         const target = try exporter.retainLocalCapability(actor);
-        defer exporter.releaseCapabilityTerminal(target, null);
+        defer exporter.releaseCapabilityTerminal(target);
         const swiss = try exporter.publishDurableCapability(@splat(0x55), target);
         const pair = try pairs.openPair(host, &exporter, "127.0.0.1:7935");
         var fetched: CapturedRef = .{};
         try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const imported = try host.liftCapability(pair.a, try fetched.require());
-        defer host.releaseCapabilityTerminal(imported, null);
+        defer host.releaseCapabilityTerminal(imported);
         var context: Context = .{ .host = host, .ref = undefined, .target = if (remote) imported else null };
         try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
         context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-        defer host.releaseCapabilityTerminal(context.ref, null);
+        defer host.releaseCapabilityTerminal(context.ref);
         const call = try host.callLocalCapability(a, context.ref, verb, &.{.{ .list = &.{ .{ .capability = context.ref }, .{ .capability = context.ref } } }}, 4096);
         defer call.deinit();
         var completed = try drainEffects(raw, &context, verb);
@@ -247,7 +247,7 @@ test "libglowcap_host owning local callback defers a nested capability result th
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const call = try host.callLocalCapability(a, context.ref, "wait", &.{}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -273,7 +273,7 @@ test "libglowcap_host owning local callback can spawn the exact reply capability
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const call = try host.callLocalCapability(a, context.ref, "spawn", &.{}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -283,7 +283,7 @@ test "libglowcap_host owning local callback can spawn the exact reply capability
     try std.testing.expectEqual(@as(usize, 0), host.sessions.count());
     // The spawned callback owns its initial application retain; the reply
     // owner acquires another. This fixture relinquishes the factory retain.
-    host.releaseCapabilityTerminal(child, null);
+    host.releaseCapabilityTerminal(child);
 }
 
 test "libglowcap_host owning local C projection refusal retires unexposed observations" {
@@ -295,7 +295,7 @@ test "libglowcap_host owning local C projection refusal retires unexposed observ
     var context: Context = .{ .host = host, .ref = undefined };
     try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
     context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
-    defer host.releaseCapabilityTerminal(context.ref, null);
+    defer host.releaseCapabilityTerminal(context.ref);
     const items: [64]driver.Value = @splat(.{ .capability = context.ref });
     const call = try host.callLocalCapability(a, context.ref, "echo", &.{.{ .list = &items }}, 512);
     defer call.deinit();

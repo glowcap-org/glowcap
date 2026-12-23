@@ -244,7 +244,7 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const index = row.operationForVow(vow_id);
     var owned = row.removeOperation(self, id, index);
     std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
-    releaseRetainedCapabilitiesTerminal(self, &owned, owned.source.peer());
+    releaseRetainedCapabilitiesTerminal(self, &owned);
     owned.deinit();
 }
 
@@ -269,17 +269,17 @@ pub fn finishTell(self: *Host, pending: *const Row.PendingOperation) void {
 
 /// Terminal callers detach the operation before entering this boundary:
 /// releasing arguments or firing a result may invoke callbacks that mutate rows.
-pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reason: engine.Broken, closing_peer: ?engine.PeerHandle) void {
-    releaseRetainedCapabilitiesTerminal(self, pending, closing_peer);
+pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reason: engine.Broken) void {
+    releaseRetainedCapabilitiesTerminal(self, pending);
     failAnswer(self, pending, reason);
     finishTell(self, pending);
     pending.deinit();
 }
 
-fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation, closing_peer: ?engine.PeerHandle) void {
+fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation) void {
     const message = pending.retainedMessage() orelse return;
     while (message.retained_capabilities.len != 0) {
-        self.releaseCapabilityTerminalNested(message.retained_capabilities[0], closing_peer);
+        self.releaseCapabilityTerminalNested(message.retained_capabilities[0]);
         message.retained_capabilities = message.retained_capabilities[1..];
     }
 }
@@ -294,7 +294,7 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
         // tolerant: the refusal's name is lost. The terminal path tries each
         // release again and, for one that still refuses, closes a live home,
         // closes nothing for a home that is gone, and gives back its retain once.
-        releaseRetainedCapabilitiesTerminal(self, pending, null);
+        releaseRetainedCapabilitiesTerminal(self, pending);
     };
 }
 
@@ -319,7 +319,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
             var owned = current.removeOperation(self, id, 0);
-            retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)), null);
+            retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)));
             continue;
         }) {
             .dispatched => {},

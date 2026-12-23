@@ -67,7 +67,7 @@ test "loam read scope weak cache survives local capability release while publica
     try std.testing.expect(fixture.host.localActorFor(front) == null);
     try std.testing.expect(fixture.host.vat.hasActor(actor.local));
     const repeated = try owner.project(fixture.root, 0);
-    defer fixture.host.releaseCapabilityTerminal(repeated, null);
+    defer fixture.host.releaseCapabilityTerminal(repeated);
     try std.testing.expectEqual(actor, fixture.host.localActorFor(repeated).?);
 }
 
@@ -86,7 +86,7 @@ test "loam read scope projects a fresh facade while a released one awaits retire
     // The released façade's slot stays reserved until the next Vat boundary,
     // so the same target and role spawn a fresh façade in the other slot.
     const fresh = try owner.project(fixture.root, 0);
-    defer fixture.host.releaseCapabilityTerminal(fresh, null);
+    defer fixture.host.releaseCapabilityTerminal(fresh);
     const actor = fixture.host.localActorFor(fresh).?;
     try std.testing.expect(!std.meta.eql(released, actor));
     try std.testing.expect(fixture.host.vat.hasActor(actor.local));
@@ -104,24 +104,24 @@ test "loam read scope recursively preserves exact identity and refuses undeclare
     var calls: usize = 0;
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(Target), .{ .inner = .{ .ref = &target, .calls = &calls } });
     target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     const owner = try scope(&fixture, &interfaces);
     var owned = true;
     defer if (owned) owner.release();
     const root = try owner.project(target, 0);
     var root_owned = true;
-    defer if (root_owned) fixture.host.releaseCapabilityTerminal(root, null);
+    defer if (root_owned) fixture.host.releaseCapabilityTerminal(root);
     const acquire = try fixture.host.callLocalCapability(std.testing.allocator, root, "reader", &.{}, 4096);
     defer acquire.deinit();
     try fixture.drain();
     const reader = acquire.result().ready.capability;
     try std.testing.expect(!reader.eql(target));
     const repeated = try owner.project(target, 1);
-    defer fixture.host.releaseCapabilityTerminal(repeated, null);
+    defer fixture.host.releaseCapabilityTerminal(repeated);
     try std.testing.expect(reader.eql(repeated));
     owner.release();
     owned = false;
-    fixture.host.releaseCapabilityTerminal(root, null);
+    fixture.host.releaseCapabilityTerminal(root);
     root_owned = false;
     try fixture.drain();
     const nested = try fixture.host.callLocalCapability(std.testing.allocator, reader, "self", &.{}, 4096);
@@ -152,7 +152,7 @@ test "loam read scope recursively preserves exact identity and refuses undeclare
     const another = try scope(&fixture, &interfaces);
     defer another.release();
     const other_root = try another.project(target, 0);
-    defer fixture.host.releaseCapabilityTerminal(other_root, null);
+    defer fixture.host.releaseCapabilityTerminal(other_root);
     const unexpected = try fixture.host.callLocalCapability(std.testing.allocator, other_root, "unexpected", &.{}, 4096);
     defer unexpected.deinit();
     try fixture.drain();
@@ -164,7 +164,7 @@ test "loam passive read facade survives physical close only as unavailable routi
     try fixture.init(.{});
     var closed = false;
     defer if (!closed) fixture.deinit() else {
-        fixture.host.releaseCapabilityTerminal(fixture.root, null);
+        fixture.host.releaseCapabilityTerminal(fixture.root);
         fixture.host.deinit();
         fixture.data.deinit();
     };
@@ -175,11 +175,11 @@ test "loam passive read facade survives physical close only as unavailable routi
     var calls: usize = 0;
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(Target), .{ .inner = .{ .ref = &target, .calls = &calls } });
     target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     const owner = try scope(&fixture, &interfaces);
     const reader = try owner.project(target, 1);
     owner.release();
-    defer fixture.host.releaseCapabilityTerminal(reader, null);
+    defer fixture.host.releaseCapabilityTerminal(reader);
     try fixture.drain();
     try std.testing.expectEqual(@as(usize, 1), fixture.attached.continuations);
     try fixture.attached.destroy();
@@ -212,7 +212,7 @@ fn allocationRefusal(allocator: std.mem.Allocator) !void {
     try std.testing.expectError(error.ContinuationCapacity, scope(&fixture, &interfaces));
     const front = try reader_scope.project(fixture.root, 0);
     try std.testing.expectError(error.ContinuationCapacity, reader_scope.project(fixture.root, 1));
-    fixture.host.releaseCapabilityTerminal(front, null);
+    fixture.host.releaseCapabilityTerminal(front);
     try fixture.drain();
 }
 
@@ -232,7 +232,7 @@ fn endpointRefusal(fail_index: usize) !usize {
     defer reader_scope.release();
     // Warm Host/Vat tables so the measured allocations belong to the facade.
     const warm = try reader_scope.project(fixture.root, 0);
-    fixture.host.releaseCapabilityTerminal(warm, null);
+    fixture.host.releaseCapabilityTerminal(warm);
     try fixture.drain();
     const before = fixture.host.capabilities.retainCount(fixture.root).?;
     const actors_before = fixture.host.vat.actors.count();
@@ -249,7 +249,7 @@ fn endpointRefusal(fail_index: usize) !usize {
     const allocations = failing.alloc_index;
     failing.fail_index = std.math.maxInt(usize);
     if (result) |front| {
-        fixture.host.releaseCapabilityTerminal(front, null);
+        fixture.host.releaseCapabilityTerminal(front);
     } else |err| {
         try std.testing.expectEqual(error.OutOfMemory, err);
         // A failed box allocation, registration or lift must release its entry
@@ -257,7 +257,7 @@ fn endpointRefusal(fail_index: usize) !usize {
         try std.testing.expectEqual(before, fixture.host.capabilities.retainCount(fixture.root).?);
         try std.testing.expectEqual(actors_before, fixture.host.vat.actors.count());
         const front = try reader_scope.project(fixture.root, 0);
-        fixture.host.releaseCapabilityTerminal(front, null);
+        fixture.host.releaseCapabilityTerminal(front);
     }
     try fixture.drain();
     try std.testing.expectEqual(before, fixture.host.capabilities.retainCount(fixture.root).?);
@@ -299,7 +299,7 @@ test "loam read scope mediates foreign recursive results and preserves identity 
     var calls: usize = 0;
     const actor = try exporter.vat.spawn(f.driver.Hosting(Target), .{ .inner = .{ .ref = &target, .calls = &calls } });
     target = try exporter.liftLocalActor(actor);
-    defer exporter.releaseCapabilityTerminal(target, null);
+    defer exporter.releaseCapabilityTerminal(target);
     const swiss = try exporter.publishDurableCapability(@splat(0x39), target);
     const pair = try pairs.openPair(&fixture.host, &exporter, "127.0.0.1:9750");
     defer fixture.host.releaseSession(pair.a) catch unreachable;
@@ -307,18 +307,18 @@ test "loam read scope mediates foreign recursive results and preserves identity 
     try fixture.host.vowOn(try fixture.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const held = try fixture.host.liftCapability(pair.a, try fetched.require());
-    defer fixture.host.releaseCapabilityTerminal(held, null);
+    defer fixture.host.releaseCapabilityTerminal(held);
     const reader_scope = try scope(&fixture, &interfaces);
     defer reader_scope.release();
     const reader = try reader_scope.project(held, 1);
-    defer fixture.host.releaseCapabilityTerminal(reader, null);
+    defer fixture.host.releaseCapabilityTerminal(reader);
     const reader_swiss = try fixture.host.publishDurableCapability(@splat(0x40), reader);
     defer fixture.host.removeDurable(reader_swiss.slice()) catch unreachable;
     var fetched_reader: CapturedRef = .{};
     try exporter.vowOn(try exporter.fetch(pair.b, reader_swiss.slice()), .{ .ctx = &fetched_reader, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const remote_reader = try exporter.liftCapability(pair.b, try fetched_reader.require());
-    defer exporter.releaseCapabilityTerminal(remote_reader, null);
+    defer exporter.releaseCapabilityTerminal(remote_reader);
     const result = try exporter.callCapability(std.testing.allocator, pair.b, remote_reader, "self", &.{}, 4096);
     defer result.deinit();
     // Stop after the wire result arrives, before the shared source recheck and

@@ -70,7 +70,7 @@ test "a vow that settles with a capability fulfills the promise to it" {
     try t.init();
     defer t.deinit();
     const target = try t.b.spawn(t.ab.b, driver.core.Hosting(Target), .{ .inner = .{} });
-    defer t.b.releaseCapabilityTerminal(target, null);
+    defer t.b.releaseCapabilityTerminal(target);
 
     const vow = try t.ask();
     const cap = try t.a.vowCapability(vow);
@@ -329,7 +329,7 @@ test "a settled vow whose capability the application let go passes as a promise 
     try t.init();
     defer t.deinit();
     const target = try t.b.spawn(t.ab.b, driver.core.Hosting(Target), .{ .inner = .{} });
-    defer t.b.releaseCapabilityTerminal(target, null);
+    defer t.b.releaseCapabilityTerminal(target);
 
     const vow = try t.ask();
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -517,7 +517,7 @@ test "a send queued on a pending promise is a vow that passes as a promise and s
     try t.init();
     defer t.deinit();
     const target = try t.b.spawn(t.ab.b, driver.core.Hosting(Target), .{ .inner = .{} });
-    defer t.b.releaseCapabilityTerminal(target, null);
+    defer t.b.releaseCapabilityTerminal(target);
 
     const vow = try t.ask();
     const cap = try t.a.vowCapability(vow);
@@ -548,7 +548,7 @@ test "a vow answered with its own promise's projection breaks as a cycle" {
     try t.init();
     defer t.deinit();
     const keeper = try t.b.spawn(t.ab.b, driver.core.Hosting(Keeper), .{ .inner = .{} });
-    defer t.b.releaseCapabilityTerminal(keeper, null);
+    defer t.b.releaseCapabilityTerminal(keeper);
 
     const vow = try t.ask();
     const cap = try t.a.vowCapability(vow);
@@ -581,7 +581,7 @@ test "a vow whose send moves sessions takes its promise to the session it settle
     try t.init();
     defer t.deinit();
     const greeter_again = try t.b.spawn(t.ab.b, driver.core.Hosting(GreeterB), .{ .inner = .{} });
-    defer t.b.releaseCapabilityTerminal(greeter_again, null);
+    defer t.b.releaseCapabilityTerminal(greeter_again);
 
     const vow = try t.ask();
     const cap = try t.a.vowCapability(vow);

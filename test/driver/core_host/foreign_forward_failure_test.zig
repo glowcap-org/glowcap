@@ -123,28 +123,28 @@ fn run(shape: Shape, failure_index: usize) !bool {
     // A near reply needs a fresh source Port export receipt. Its sibling is
     // a fresh foreign observation needing a wire lift, route and staging lease.
     const local = try middle.sessionPublish(destination.a, "back", core.Hosting(Leaf), .{ .inner = .{} });
-    defer middle.releaseCapabilityTerminal(local, null);
+    defer middle.releaseCapabilityTerminal(local);
     const local_actor = middle.capabilities.resolve(local).?.local;
     const reversed = h.Pair{ .ah = &exporter, .a = destination.b, .bh = &middle, .b = destination.a };
     const back = try fetch(&exporter, reversed, "back", &dials);
-    defer exporter.releaseCapabilityTerminal(back, null);
+    defer exporter.releaseCapabilityTerminal(back);
     const gifted = try spawn(&exporter, Leaf, .{});
-    defer exporter.releaseCapabilityTerminal(gifted, null);
+    defer exporter.releaseCapabilityTerminal(gifted);
     var calls: usize = 0;
     const returning = try spawn(&exporter, Reply, .{
         .values = .{ .{ .capability = back }, .{ .capability = gifted } },
         .calls = &calls,
         .shape = shape,
     });
-    defer exporter.releaseCapabilityTerminal(returning, null);
+    defer exporter.releaseCapabilityTerminal(returning);
     const returning_name = try exporter.publishDurableCapability(@splat(0x82), returning);
     const imported = try fetch(&middle, destination, returning_name.slice(), &dials);
-    defer middle.releaseCapabilityTerminal(imported, null);
+    defer middle.releaseCapabilityTerminal(imported);
     const hop = try spawn(&middle, Hop, .{ .target = imported });
-    defer middle.releaseCapabilityTerminal(hop, null);
+    defer middle.releaseCapabilityTerminal(hop);
     const hop_name = try middle.publishDurableCapability(@splat(0x83), hop);
     const remote = try fetch(&client, source, hop_name.slice(), &dials);
-    defer client.releaseCapabilityTerminal(remote, null);
+    defer client.releaseCapabilityTerminal(remote);
     const registry_count = middle.capabilities.by_id.count();
     const source_exports = source.b.served.port.exports.count();
     const actor_roots = middle.vat.actors.get(local_actor).?.roots;

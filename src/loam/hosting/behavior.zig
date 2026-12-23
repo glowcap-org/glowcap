@@ -237,7 +237,7 @@ pub const Call = struct {
         self.confirmation = null;
         if (self.references) |working| working.deinit();
         self.references = null;
-        for (self.held.items) |ref| self.attachment.host.releaseCapabilityTerminal(ref, null);
+        for (self.held.items) |ref| self.attachment.host.releaseCapabilityTerminal(ref);
         self.held.clearRetainingCapacity();
     }
 

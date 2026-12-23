@@ -36,9 +36,9 @@ pub fn retirementIsolation(store: *h.loam.core.Store, backend: anytype) !void {
     try server.init(store, backend, retiring);
     defer server.deinit();
     const admin = try server.restore(backend, retiring.owner);
-    defer server.host.releaseCapabilityTerminal(admin, null);
+    defer server.host.releaseCapabilityTerminal(admin);
     const sibling = try server.restore(backend, survivor.use);
-    defer server.host.releaseCapabilityTerminal(sibling, null);
+    defer server.host.releaseCapabilityTerminal(sibling);
     var memory = std.heap.ArenaAllocator.init(h.a);
     defer memory.deinit();
     const arena = memory.allocator();

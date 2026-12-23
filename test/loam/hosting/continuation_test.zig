@@ -188,7 +188,7 @@ test "loam continuation private execution dispatches immutable arguments and ref
         var calls: usize = 0;
         const actor = try fixture.host.vat.spawn(f.driver.Hosting(ExactRequest), .{ .inner = .{ .calls = &calls } });
         const target = try fixture.host.liftLocalActor(actor);
-        defer fixture.host.releaseCapabilityTerminal(target, null);
+        defer fixture.host.releaseCapabilityTerminal(target);
         var selection: Selection = .{ .mode = mode, .selected = target, .other = fixture.root };
         const behaviors = [_]f.hosting.Behavior{.{ .schema = 7, .invoke = Selection.invoke, .context = &selection }};
         fixture.attached.behaviors = &behaviors;
@@ -244,7 +244,7 @@ fn retainedReads(allocator: std.mem.Allocator) !void {
     var target: f.driver.Capability = undefined;
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(ReadTarget), .{ .inner = .{ .calls = &calls, .target = &target } });
     target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     var activated: Activated = .{};
     const active = try confirmedIntent(&fixture, &activated, &.{target}, .{ .verb = "get", .args = &.{.{ .string = "immutable-original" }} });
     var active_owned = true;
@@ -261,7 +261,7 @@ fn retainedReads(allocator: std.mem.Allocator) !void {
     try std.testing.expect(scope.intent.args.ptr == (try active.admission()).intent.args.ptr);
     const reader = try scope.project(target, 0);
     defer {
-        fixture.host.releaseCapabilityTerminal(reader, null);
+        fixture.host.releaseCapabilityTerminal(reader);
         fixture.drain() catch unreachable;
     }
     // This witness injects scope construction, not unrelated forwarded calls.
@@ -318,7 +318,7 @@ test "loam continuation permits close with passive readers but refuses executor 
     const dispatch = try active.project(0);
     active.release();
     try std.testing.expectError(error.Busy, fixture.attached.destroy());
-    fixture.host.releaseCapabilityTerminal(dispatch, null);
+    fixture.host.releaseCapabilityTerminal(dispatch);
     try fixture.drain();
     try std.testing.expectEqual(@as(usize, 0), fixture.attached.effect_continuations);
     try std.testing.expectEqual(@as(usize, 3), fixture.attached.continuations);
@@ -335,9 +335,9 @@ test "loam continuation permits close with passive readers but refuses executor 
     try std.testing.expect(!read.result().failed.cause.isApplication());
     read.deinit();
     try std.testing.expectEqual(@as(usize, 0), calls);
-    fixture.host.releaseCapabilityTerminal(reader, null);
-    fixture.host.releaseCapabilityTerminal(second_reader, null);
-    fixture.host.releaseCapabilityTerminal(target, null);
-    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    fixture.host.releaseCapabilityTerminal(reader);
+    fixture.host.releaseCapabilityTerminal(second_reader);
+    fixture.host.releaseCapabilityTerminal(target);
+    fixture.host.releaseCapabilityTerminal(fixture.root);
     fixture.host.deinit();
 }
