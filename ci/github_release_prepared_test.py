@@ -180,12 +180,12 @@ class Prepared(unittest.TestCase):
             RELEASE.PREPARED.parent.rename(restored / RELEASE.PREPARED.parent)
             (restored / "ci").mkdir()
             (restored / "ci/github_release.py").write_text("raise SystemExit(0)\n")
-            run_main("restore-prepared", "restored", TAG)
+            run_main("restore-prepared", "restored")
             self.assertFalse((root / "ci").exists())
             self.assertEqual({path: path.read_bytes() for path in saved}, saved)
             run_main("verify-prepared", TAG)
             with self.assertRaisesRegex(ValueError, "already in place"):
-                run_main("restore-prepared", "restored", TAG)
+                run_main("restore-prepared", "restored")
 
     def test_a_restored_generation_missing_a_named_file_is_refused(self):
         for missing in (RELEASE.ASSETS, RELEASE.FACTS, RELEASE.NOTES, RELEASE.PREPARED):
@@ -198,7 +198,7 @@ class Prepared(unittest.TestCase):
                 gone = restored / missing
                 shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
                 with self.assertRaisesRegex(ValueError, "restored release"):
-                    run_main("restore-prepared", "restored", TAG)
+                    run_main("restore-prepared", "restored")
 
     def test_a_sealed_generation_cannot_be_overwritten(self):
         with workdir() as root:
@@ -275,7 +275,7 @@ class PreparedWorkflow(unittest.TestCase):
         take = names.index("Take the restored release's own files")
         self.assertEqual(take, names.index(restore["name"]) + 1)
         self.assertEqual(steps[take]["if"], restore["if"])
-        self.assertEqual(steps[take]["run"], 'python3 ci/github_release.py restore-prepared restored "$RELEASE_TAG"')
+        self.assertEqual(steps[take]["run"], "python3 ci/github_release.py restore-prepared restored")
         upload = step(release, "Save this run's prepared release")["with"]
         self.assertEqual(upload["name"], RELEASE.PREPARED_ARTIFACT)
         self.assertIs(upload["overwrite"], False)

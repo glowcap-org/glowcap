@@ -3,10 +3,9 @@
 
 Callers: release.yml, from the checkout root, one verb per step.
 
-  context              images job: finds this platform's Linux product archive
-                       under archive-artifact/, checks it against its
-                       SHA256SUMS, and extracts it into image-context/.
-                       Reads VERSION and ARCHIVE_ARCH.
+  context              images job: extracts this platform's Linux product
+                       archive from the artifact the job has checked into
+                       image-context/. Reads VERSION and ARCHIVE_ARCH.
   build                images job: builds the exact single-platform image from
                        image-context/ with the commit time as
                        SOURCE_DATE_EPOCH, saves it under image-artifact/, and
@@ -171,13 +170,13 @@ def publish(artifacts, env):
 
 
 def context(env):
-    """This platform's verified Linux product, extracted as the image's build context."""
-    name = f"glowcap-v{env['VERSION']}-{env['ARCHIVE_ARCH']}-linux.tar.gz"
-    found = sorted(path for path in Path("archive-artifact").rglob(name) if path.is_file())
-    if not found:
+    """This platform's Linux product, extracted as the image's build context.
+
+    The step before this one held the whole artifact to what its leg reported.
+    """
+    archive = Path("archive-artifact/glowcap-release") / f"glowcap-v{env['VERSION']}-{env['ARCHIVE_ARCH']}-linux.tar.gz"
+    if not archive.is_file():
         fail(f"missing Linux product archive for {env['ARCHIVE_ARCH']}")
-    archive = found[0]
-    shown("sha256sum", "--check", "SHA256SUMS", cwd=archive.parent, timeout=120)
     Path("image-context").mkdir()
     shown(
         "tar",

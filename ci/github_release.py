@@ -19,9 +19,7 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
                           offline and a registry scanner can see the signatures.
                           Preparation may find several attestations; a retry
                           restores the saved generation rather than replacing it.
-  signed PATH TAG         requires PATH's build provenance to be signed by this
-                          workflow at this tag, before the images job builds.
-  restore-prepared DIR TAG  moves a downloaded generation's assets, facts,
+  restore-prepared DIR    moves a downloaded generation's assets, facts,
                           notes, and seal from DIR into place. Nothing else in
                           DIR is read, so a stored artifact cannot replace a
                           file of the checkout.
@@ -564,14 +562,9 @@ def main(argv=None):
     versioning.add_argument("--newest", action="store_true")
     assembling = modes.add_parser("assemble")
     assembling.add_argument("artifacts", type=Path)
-    restoring = modes.add_parser("restore-prepared")
-    restoring.add_argument("source", type=Path)
-    signed = modes.add_parser("signed")
-    signed.add_argument("path", type=Path)
+    modes.add_parser("restore-prepared").add_argument("source", type=Path)
     for mode in (
         assembling,
-        restoring,
-        signed,
         *(
             modes.add_parser(name)
             for name in (
@@ -588,6 +581,9 @@ def main(argv=None):
     ):
         mode.add_argument("tag", type=prerelease_tag)
     args = parser.parse_args(argv)
+    if args.mode == "restore-prepared":
+        restore_prepared(args.source)
+        return
     tag = args.tag
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is not None, "invalid GITHUB_REPOSITORY")
@@ -617,15 +613,9 @@ def main(argv=None):
             output.write(f"artifact_id={artifact_id}\n")
         print(f"Prepared release artifact: {artifact_id or 'not yet saved'}")
         return
-    if args.mode == "restore-prepared":
-        restore_prepared(args.source)
-        return
-    if args.mode in ("assemble", "racket-package", "seal-prepared", "verify-prepared", "signed", "bundles"):
+    if args.mode in ("assemble", "racket-package", "seal-prepared", "verify-prepared", "bundles"):
         commit = os.environ.get("GITHUB_SHA", "")
         require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "invalid GITHUB_SHA")
-        if args.mode == "signed":
-            require_signed(repository, tag, commit, args.path)
-            return
         if args.mode == "bundles":
             bundles(repository, tag, commit)
             print(f"Downloaded the provenance bundle of every signed asset for {tag}")

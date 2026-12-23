@@ -9,7 +9,6 @@ service. The Zig and Rust packaging checks below it run the real recipes.
 """
 
 import contextlib
-import hashlib
 import io
 import json
 import os
@@ -38,7 +37,7 @@ class ReleaseBuild(unittest.TestCase):
         guarded = [
             signature,
             release,
-            *RELEASE["attest-archives"]["steps"],
+            step(RELEASE["attest-archives"], "Attest the archives' build provenance"),
             step(RELEASE["contract"], "Require the tag of this version"),
             step(RELEASE["contract"], "Require this commit's successful check workflow"),
             step(RELEASE["contract"], "Require the version's changelog entry"),
@@ -53,8 +52,8 @@ class ReleaseBuild(unittest.TestCase):
             ("contract", None),
             ("archives", "contract"),
             ("attest-archives", "archives"),
-            ("browser-proof", ["contract", "archives", "attest-archives"]),
-            ("images", ["contract", "archives", "attest-archives"]),
+            ("browser-proof", ["contract", "archives"]),
+            ("images", ["contract", "archives"]),
         ):
             with self.subTest(job=name):
                 job = RELEASE[name]
@@ -76,18 +75,21 @@ class ReleaseBuild(unittest.TestCase):
         attesting = RELEASE["attest-archives"]
         self.assertEqual(attesting["permissions"]["attestations"], "write")
         self.assertEqual(attesting["permissions"]["id-token"], "write")
-        download, attest = attesting["steps"]
-        self.assertTrue(download["uses"].startswith("actions/download-artifact@"))
-        self.assertEqual(download["with"]["pattern"], "archives-*")
+        checkout, download, check, attest = attesting["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"], {"persist-credentials": False})
         self.assertTrue(attest["uses"].startswith("actions/attest-build-provenance@"))
-        self.assertTrue(attest["with"]["subject-path"].startswith(download["with"]["path"] + "/"))
-        for found in attesting["steps"]:
-            self.assertNotIn("run", found, "the signing job runs no script")
+        self.assertEqual(attest["with"], {"subject-path": download["with"]["path"] + "/**/*.tar.gz"})
+        # Its one script is the check, which reads the standard library alone.
+        self.assertEqual([found["run"] for found in attesting["steps"] if "run" in found], [check["run"]])
+        imports = [line.split()[1] for line in text("ci/release_build.py").splitlines() if line.startswith("import ")]
+        self.assertEqual(set(imports) - set(sys.stdlib_module_names), set())
+        self.assertNotIn("\nfrom ", text("ci/release_build.py").replace("\nfrom pathlib import Path", ""))
         for name in ("contract", "archives", "browser-proof", "images"):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 body = json.dumps(job)
-                self.assertIn(job["permissions"].get("attestations"), (None, "read"))
+                self.assertNotIn("attestations", job["permissions"])
                 self.assertNotIn("id-token", body)
                 self.assertNotIn("write", job["permissions"].values())
                 self.assertNotIn("attest", json.dumps(job["steps"]))
@@ -101,6 +103,7 @@ class ReleaseBuild(unittest.TestCase):
             [
                 "Build the release archives",
                 "Build the browser bundle and WebAssembly libraries",
+                "Report the archives this leg stores",
                 "actions/upload-artifact",
                 "Run the Rooms bot unit tests on macOS",
                 "Verify the Zig source package",
@@ -112,50 +115,153 @@ class ReleaseBuild(unittest.TestCase):
 
     def test_the_browser_proof_reads_the_stored_archives_and_never_packs(self):
         proof = RELEASE["browser-proof"]
-        [download] = [
-            found for found in proof["steps"] if found.get("uses", "").startswith("actions/download-artifact@")
-        ]
-        self.assertEqual(download["with"], {"name": "archives-ubuntu-24.04", "path": "zig-out"})
         commands = [found["run"] for found in proof["steps"] if "run" in found]
         self.assertEqual(commands[-1], "python3 ci/release_build.py browser-proof")
         self.assertNotIn("browser-archives", json.dumps(proof))
 
-    def test_images_take_the_archives_of_their_own_run_and_check_them_before_extracting(self):
-        images = RELEASE["images"]
-        self.assertEqual(run(images, "Extract the verified Linux product"), "python3 ci/release_image.py context")
-        labels = [found.get("name") for found in images["steps"]]
-        signed = step(images, "Require the product archive's build provenance")
-        self.assertLess(labels.index(signed["name"]), labels.index("Extract the verified Linux product"))
-        self.assertEqual(signed["if"], "github.event_name == 'push' && github.ref_type == 'tag'")
+    def test_every_reader_of_the_stored_archives_checks_them_against_their_legs_report(self):
+        archives = RELEASE["archives"]
+        runners = [leg["runner"] for leg in archives["strategy"]["matrix"]["include"]]
         self.assertEqual(
-            signed["run"],
-            "python3 ci/github_release.py signed "
-            '"archive-artifact/glowcap-release/glowcap-v$VERSION-$ARCHIVE_ARCH-linux.tar.gz" "$GITHUB_REF_NAME"',
+            archives["outputs"],
+            {name: f"${{{{ steps.stored.outputs.{name} }}}}" for name in map(BUILD.output_name, runners)},
         )
-        [download] = [
-            found for found in images["steps"] if found.get("uses", "").startswith("actions/download-artifact@")
+        self.assertEqual(step(archives, "Report the archives this leg stores")["id"], "stored")
+        self.assertEqual(
+            run(archives, "Report the archives this leg stores"), 'python3 ci/release_build.py report "$RELEASE_RUNNER"'
+        )
+        self.assertEqual(archives["env"]["RELEASE_RUNNER"], "${{ matrix.runner }}")
+        [upload] = [
+            found for found in archives["steps"] if found.get("uses", "").startswith("actions/upload-artifact@")
         ]
-        self.assertEqual(download["with"], {"name": "archives-${{ matrix.runner }}", "path": "archive-artifact"})
-        self.assertNotIn("run-id", json.dumps(images))
-        self.assertNotIn("github-token", json.dumps(images))
-        good = b"product"
-        for label, content, name, accepted in (
-            ("intact", good, "glowcap-v0.1.0-x86_64-linux.tar.gz", True),
-            ("wrong digest", b"damaged", "glowcap-v0.1.0-x86_64-linux.tar.gz", False),
-            ("other architecture", good, "glowcap-v0.1.0-aarch64-linux.tar.gz", False),
+        self.assertEqual(upload["with"]["path"].split(), [f"zig-out/{pattern}" for pattern in BUILD.STORED])
+        reported = "${{ toJSON(needs.archives.outputs) }}"
+        for name, label, command, download in (
+            (
+                "attest-archives",
+                "Require the archives this leg reported",
+                'python3 ci/release_build.py stored archives "$RELEASE_RUNNER"',
+                {"name": "archives-${{ matrix.runner }}", "path": "archives"},
+            ),
+            (
+                "browser-proof",
+                "Require the archives the Linux leg reported",
+                "python3 ci/release_build.py stored zig-out ubuntu-24.04",
+                {"name": "archives-ubuntu-24.04", "path": "zig-out"},
+            ),
+            (
+                "images",
+                "Require the archives this platform's leg reported",
+                'python3 ci/release_build.py stored archive-artifact "$RELEASE_RUNNER"',
+                {"name": "archives-${{ matrix.runner }}", "path": "archive-artifact"},
+            ),
+        ):
+            with self.subTest(job=name):
+                job = RELEASE[name]
+                labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in job["steps"]]
+                check = step(job, label)
+                # The check follows the download with nothing between, and no event skips it.
+                at = labels.index(label)
+                self.assertTrue(job["steps"][at - 1]["uses"].startswith("actions/download-artifact@"))
+                self.assertEqual(job["steps"][at - 1]["with"], download)
+                self.assertNotIn("if", check)
+                self.assertNotIn("if", job["steps"][at - 1])
+                self.assertEqual(check["run"], command)
+                self.assertEqual(check["env"]["STORED"], reported)
+                self.assertNotIn("run-id", json.dumps(job))
+                self.assertNotIn("github-token", json.dumps(job))
+        images = step(RELEASE["images"], "Require the archives this platform's leg reported")
+        self.assertEqual(images["env"]["RELEASE_RUNNER"], "${{ matrix.runner }}")
+        attesting = RELEASE["attest-archives"]
+        self.assertEqual(attesting["strategy"]["matrix"], {"runner": runners})
+        self.assertEqual(
+            step(attesting, "Require the archives this leg reported")["env"]["RELEASE_RUNNER"], "${{ matrix.runner }}"
+        )
+        self.assertEqual(
+            run(RELEASE["images"], "Extract the verified Linux product"), "python3 ci/release_image.py context"
+        )
+
+    def test_a_stored_artifact_is_accepted_only_as_its_leg_reported_it(self):
+        def invoke(root, *arguments, **environment):
+            return subprocess.run(
+                [sys.executable, str(ROOT / "ci/release_build.py"), *arguments],
+                cwd=root,
+                env=dict(os.environ, **environment),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+        def leg(root, runner):
+            directory = root / f"archives/archives-{runner}/glowcap-release"
+            directory.mkdir(parents=True)
+            (directory / "glowcap-v0.1.0-x86_64-linux.tar.gz").write_bytes(runner.encode())
+            (directory / "SHA256SUMS").write_text("recorded\n")
+            files = [path for path in directory.parent.rglob("*") if path.is_file()]
+            return BUILD.digest_of(directory.parent, files)
+
+        runners = ("ubuntu-24.04", "macos-15-intel")
+        for label, damage, runner, accepted in (
+            ("intact", lambda root: None, "ubuntu-24.04", True),
+            (
+                "changed bytes",
+                lambda root: (root / "glowcap-release/glowcap-v0.1.0-x86_64-linux.tar.gz").write_bytes(b"other"),
+                "ubuntu-24.04",
+                False,
+            ),
+            (
+                "nested decoy",
+                lambda root: (
+                    (root / "decoy").mkdir(),
+                    (root / "decoy/glowcap-v0.1.0-x86_64-linux.tar.gz").write_bytes(b"decoy"),
+                ),
+                "ubuntu-24.04",
+                False,
+            ),
+            ("missing file", lambda root: (root / "glowcap-release/SHA256SUMS").unlink(), "ubuntu-24.04", False),
+            ("another leg's artifact", lambda root: None, "macos-15", False),
         ):
             with self.subTest(label), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                directory = root / "archive-artifact/glowcap-release"
-                directory.mkdir(parents=True)
-                with tarfile.open(directory / name, "w:gz") as archive:
+                reported = {BUILD.output_name(name): leg(root, name) for name in runners}
+                damage(root / "archives/archives-ubuntu-24.04")
+                result = invoke(
+                    root,
+                    "stored",
+                    "archives/archives-ubuntu-24.04",
+                    runner,
+                    STORED=json.dumps({**reported, "macos_15": ""}),
+                )
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(BUILD, "ROOT", Path(temp)):
+            root = Path(temp)
+            with mock.patch.dict(os.environ, GITHUB_OUTPUT=str(root / "output")), self.assertRaises(ValueError):
+                BUILD.report("ubuntu-24.04")
+            for name in ("release", "glowcap-release", "scratch"):
+                (root / "zig-out" / name).mkdir(parents=True)
+                (root / "zig-out" / name / "product.tar.gz").write_bytes(name.encode())
+            (root / "zig-out/release/SHA256SUMS").write_text("recorded\n")
+            with mock.patch.dict(os.environ, GITHUB_OUTPUT=str(root / "output")):
+                BUILD.report("ubuntu-24.04")
+            stored = [root / "zig-out" / name for name in ("release/product.tar.gz", "release/SHA256SUMS")]
+            stored.append(root / "zig-out/glowcap-release/product.tar.gz")
+            self.assertEqual(
+                (root / "output").read_text(), f"ubuntu_24_04={BUILD.digest_of(root / 'zig-out', stored)}\n"
+            )
+
+    def test_the_image_context_is_the_checked_artifacts_own_product(self):
+        for label, directory, accepted in (
+            ("the leg's product", "glowcap-release", True),
+            ("a product elsewhere in the artifact", "decoy", False),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "archive-artifact" / directory).mkdir(parents=True)
+                name = root / "archive-artifact" / directory / "glowcap-v0.1.0-x86_64-linux.tar.gz"
+                with tarfile.open(name, "w:gz") as archive:
                     member = tarfile.TarInfo("bin/glowcap")
-                    member.size = len(content)
-                    archive.addfile(member, io.BytesIO(content))
-                recorded = hashlib.sha256(
-                    b"other" if label == "wrong digest" else (directory / name).read_bytes()
-                ).hexdigest()
-                (directory / "SHA256SUMS").write_text(f"{recorded}  {name}\n")
+                    member.size = 7
+                    archive.addfile(member, io.BytesIO(b"product"))
                 result = subprocess.run(
                     [sys.executable, str(ROOT / "ci/release_image.py"), "context"],
                     cwd=root,
