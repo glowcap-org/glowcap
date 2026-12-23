@@ -80,7 +80,7 @@ export function loadDirectReconnect(): Promise<typeof import("./panes/DirectReco
 
 /** The opened view of a live object, with the kinds it draws. */
 export function loadLiveOpened() {
-	return import("./live/LiveOpened.tsx").then((m) => ({ default: m.LiveOpened }));
+	return import("./live/LiveOpened.tsx");
 }
 
 export function loadTracePane() {

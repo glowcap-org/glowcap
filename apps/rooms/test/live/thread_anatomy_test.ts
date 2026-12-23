@@ -31,7 +31,7 @@ import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/
 import { CAUGHT_UP, type Conv, type DmConv, type Item } from "../../web/ui/conversation.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
-import { openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
+import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";

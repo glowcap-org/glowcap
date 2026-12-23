@@ -115,6 +115,10 @@ export type LiveShape = "read" | "columns" | "conversation";
 /** A kind as a line draws it. */
 export type LiveLineKind = LiveKind<LiveLineReading>;
 
+/** A kind that reads nothing, for an object this page cannot draw, or cannot
+ * draw yet. */
+export const UNDRAWN: LiveKind = { icon: "steps", shape: "read", read: () => null };
+
 /** What a drawing of a kind is given: the value, the way to call its
  * controls, and the way to reach what was opened beneath it. */
 export interface LiveDrawn<Value> {

@@ -14,7 +14,7 @@
 // A form earns one. A question does not. A question belongs to the row that
 // raised it and stays inline there, which is `Confirm` and its own reasons.
 
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type Ref, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ModalCard } from "./ModalCard.tsx";
 import { ModalHead } from "./ModalHead.tsx";
@@ -22,7 +22,7 @@ import { Surface } from "./async_action.ts";
 import { useHeldModal, useModalDialog, usePageEnd } from "./modal.ts";
 
 export function Submodal(
-	{ title, titleId, rest, mark, actions, className = "", fixedHeight, open, onClose, onExited, children }: {
+	{ title, titleId, rest, mark, actions, className = "", cardRef, fixedHeight, open, onClose, onExited, children }: {
 		title: ReactNode;
 		/** Where the rest of a title cut before it reached the card is, as `ModalHead` takes it. */
 		rest?: ReactNode;
@@ -32,6 +32,7 @@ export function Submodal(
 		/** Marks that act on the whole card, before the dismiss, as `ModalHead` takes them. */
 		actions?: ReactNode;
 		className?: string;
+		cardRef?: Ref<HTMLDivElement>;
 		fixedHeight?: boolean;
 		open: boolean;
 		onClose(): void;
@@ -51,7 +52,7 @@ export function Submodal(
 	if (!held) return null;
 	const card = (
 		<dialog ref={dialog} className="modal" aria-labelledby={titleId}>
-			<ModalCard className={className} fixedHeight={fixedHeight}>
+			<ModalCard ref={cardRef} className={className} fixedHeight={fixedHeight}>
 				<div className="modal-body">
 					<ModalHead
 						titleId={titleId}

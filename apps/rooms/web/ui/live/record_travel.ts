@@ -90,7 +90,7 @@ export function travelRecord(scroll: Element, stood: RecordStanding): void {
 
 /** Draw the card's edge `by` above where it now stands, and let it down as
  * its foot travels, its corners rounded as the card's are. */
-function letDown(card: Element, by: number, timing: Timing): void {
+export function letDown(card: Element, by: number, timing: Timing): void {
 	if (by < 1) return;
 	const style = getComputedStyle(card);
 	const round = `round 0 0 ${style.borderBottomRightRadius} ${style.borderBottomLeftRadius}`;

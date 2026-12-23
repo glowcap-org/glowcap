@@ -3,10 +3,8 @@
 // at the newest content for a reader who is there, the composer of a kind a
 // reader writes to follows it, and the status stands under them, where the
 // newest content is.
-import type { ReactNode } from "react";
-import { liveOpenedFallback } from "../../../lib/text/live.ts";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
-import { liveGone, liveJumpToLatest, liveLatest, liveRecordUnavailable } from "../../../lib/text/live_opened.ts";
+import { liveGone, liveJumpToLatest, liveLatest } from "../../../lib/text/live_opened.ts";
 import { JumpToLatest } from "../JumpToLatest.tsx";
 import type { Frame } from "./frame.ts";
 import { LiveNote } from "./LiveNote.tsx";
@@ -25,21 +23,6 @@ function words(frame: Frame): { note: string; retry: boolean } | null {
 		case "reading":
 			return frame.note == null ? null : { note: frame.note, retry: frame.retry };
 	}
-}
-
-/** What the opened card's head says for a frame: the object's title, or a
- * held name until it reads, where the rest of a cut title is, and what a
- * reader sets beside the title. */
-export function openedHead(frame: Frame): { title: ReactNode; rest: ReactNode; settings: ReactNode; compact: boolean } {
-	const reading = frame.form === "reading" ? frame.reading : null;
-	return {
-		compact: reading == null,
-		title: frame.form === "gone"
-			? liveRecordUnavailable
-			: reading?.opened.title ?? reading?.title ?? liveOpenedFallback,
-		rest: reading?.opened.rest,
-		settings: reading?.opened.settings,
-	};
 }
 
 /** What the object exactly is, the words, then the scrolling body, then the

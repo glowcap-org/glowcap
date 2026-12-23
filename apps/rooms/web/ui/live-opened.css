@@ -253,6 +253,28 @@
 .live-opened-compact .modal-body > .live-note {
 	padding-block: var(--gap-line) var(--gap-group);
 }
+/* The record's place while its first copy is on the way, in the voice column
+   its steps will take. A copy already at hand arrives before it shows. */
+.live-opened-waiting {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap-row);
+	min-width: 0;
+	padding: var(--gap-group) var(--opened-side) var(--gap-section) var(--opened-title-start);
+	animation: live-waiting-in var(--motion-arrive) ease-out var(--motion-state) backwards;
+}
+.live-opened-waiting-said {
+	color: var(--ink-soft);
+	font-size: var(--type-caption);
+}
+.live-opened-compact .live-opened-waiting > .ops-loading-line {
+	display: none;
+}
+@keyframes live-waiting-in {
+	from {
+		opacity: 0;
+	}
+}
 /* The bar at the foot is chrome, as the head is: flat, and ruled off from
    the record it reports on. */
 .live-status-bar {
