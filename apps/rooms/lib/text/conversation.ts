@@ -186,6 +186,10 @@ export function rowDirectoryPhase(phase: string): string {
 export const rowJoining = ", joining";
 export const rowNotJoined = ", not joined";
 export const rowJoiningStatus = "joining";
+/** Under the name of someone whose direct line is being opened. */
+export const rowOpeningStatus = "opening";
+/** The button that stops it, for a screen reader. */
+export const rowStopOpening = (name: string): string => `Stop opening a direct message with ${name}`;
 export function rowStopJoining(name: string): string {
 	return `Stop joining ${name}`;
 }

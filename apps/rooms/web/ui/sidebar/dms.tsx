@@ -23,6 +23,8 @@ import {
 	railClosed,
 	railIn,
 } from "../../../lib/text/rail.ts";
+import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
@@ -35,7 +37,7 @@ import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, ty
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { Empty, heldBack, nothingMatches, RowClose } from "./rows.tsx";
+import { Empty, heldBack, nothingMatches, PendingRow, RowClose } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
 
@@ -218,7 +220,13 @@ function DmRows(
 		.sort((a, b) => a.id.localeCompare(b.id));
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;
-	if (rows.length === 0) {
+	const target = useRoomsState((state) =>
+		state.navigationTarget?.kind === "direct" ? state.navigationTarget.peer : null
+	);
+	const browser = useRoomsBrowser();
+	const drawn = open.some((conv) => conv.id.toLowerCase() === target?.toLowerCase());
+	const opening = drawn ? null : target;
+	if (rows.length === 0 && opening === null) {
 		if (!paused && !inARoom && canInteract) {
 			return (
 				<Empty
@@ -247,28 +255,43 @@ function DmRows(
 			/>
 		);
 	}
-	if (hidden === rows.length) {
+	if (hidden === rows.length && opening === null) {
 		return <Empty text={nothingMatches} />;
+	}
+	const drawnRows = open.map((conv) => (
+		<DmRow
+			key={conv.key}
+			conv={conv}
+			unread={unreadOf(conv.key)}
+			online={dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId ===
+				conv.peerRegistrationId}
+			where={dirWhere(conv.dir, home, dirs)}
+			home={home}
+			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
+			here={conv.key === activeKey}
+			canInteract={canInteract}
+			onOpen={onOpen}
+			onClose={onClose}
+			onAbout={onAbout}
+		/>
+	));
+	if (opening !== null) {
+		// In the place its own row will take, so the list holds still when it opens.
+		drawnRows.splice(
+			open.filter((conv) => conv.id.localeCompare(opening) < 0).length,
+			0,
+			<PendingRow
+				key="opening"
+				name={opening}
+				status={rowOpeningStatus}
+				stop={rowStopOpening(opening)}
+				onCancel={browser.cancelConversationOpening}
+			/>,
+		);
 	}
 	return (
 		<>
-			{open.map((conv) => (
-				<DmRow
-					key={conv.key}
-					conv={conv}
-					unread={unreadOf(conv.key)}
-					online={dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId ===
-						conv.peerRegistrationId}
-					where={dirWhere(conv.dir, home, dirs)}
-					home={home}
-					phase={dirs.get(conv.dir)?.session ?? "disconnected"}
-					here={conv.key === activeKey}
-					canInteract={canInteract}
-					onOpen={onOpen}
-					onClose={onClose}
-					onAbout={onAbout}
-				/>
-			))}
+			{drawnRows}
 			{hidden > 0 && <Empty text={heldBack(hidden)} />}
 		</>
 	);

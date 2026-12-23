@@ -37,7 +37,6 @@ import {
 	rowOpen,
 	rowPrivateRoom,
 	rowRetryStatus,
-	rowStopJoining,
 	rowTakeInvitation,
 	rowTakingInvitation,
 } from "../../../lib/text/conversation.ts";
@@ -50,19 +49,27 @@ export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean 
 	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
-/** Visible before discovery or admission has produced a durable room row. */
-export function PendingRoomRow({ name, onCancel }: { name: string; onCancel: () => void }) {
+/** A conversation on its way, before a lookup or an admission has produced its
+ * own row. Both lists draw it, and the reader can stop it from either. */
+export function PendingRow({ name, status, stop, onCancel }: {
+	name: string;
+	/** What is happening to it, under its name. */
+	status: string;
+	/** What the stop button is called. */
+	stop: string;
+	onCancel: () => void;
+}) {
 	return (
-		<li className="room-pending" aria-busy="true">
+		<li className="room-pending" data-arrival="rise" aria-busy="true">
 			<div className="room-open">
 				<span className="hash room-progress" aria-hidden="true" />
 				<span className="rname" title={name}>{name}</span>
 			</div>
-			<span className="rwhere rwhere-status" role="status">{rowJoiningStatus}</span>
+			<span className="rwhere rwhere-status" role="status">{status}</span>
 			<IconButton
 				className="room-leave"
 				icon="close"
-				label={rowStopJoining(name)}
+				label={stop}
 				size="small"
 				variant="ghost"
 				onClick={onCancel}

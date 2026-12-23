@@ -113,6 +113,10 @@ export interface NoticesPage {
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
 	shows: number;
+	/** Open a direct line to someone, or stop doing so. */
+	openDirect(peer: string | null): void;
+	/** How many times an opening was stopped from the sidebar. */
+	stopped: number;
 }
 
 const projection = new PageProjection();
@@ -181,6 +185,10 @@ const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>(
 	showDirectory: () => store.showAboutMember(projection, null),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
 	openSettings: () => store.openSettings(projection),
+	cancelConversationOpening: () => {
+		page.stopped++;
+		page.openDirect(null);
+	},
 	showActiveConversation: async (selection) => {
 		if (await selection !== false) page.shows++;
 	},
@@ -409,6 +417,8 @@ const page: NoticesPage = {
 	closed: 0,
 	pressed: [],
 	shows: 0,
+	openDirect: (peer) => projection.set({ navigationTarget: peer == null ? null : { kind: "direct", peer } }),
+	stopped: 0,
 };
 // The operations links read what they are given through the Rust application.
 await loadApplication(fetch("/rooms.wasm"));
