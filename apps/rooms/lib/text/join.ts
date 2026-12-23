@@ -16,6 +16,9 @@ export const joinLeadPlain =
  * this room, so the card says what it shows before asking for anything. */
 export const joinLeadLink = "This link opens one room. The name below is only what you’ll call it here.";
 
+/** The directory this page was served with, where a lead names it. */
+export const joinOwnDirectory = "this page’s directory";
+
 export function joinLeadNamedRoom(room: string, where: string): string {
 	return `This address opens #${room} in ${where}.`;
 }

@@ -81,6 +81,7 @@ import {
 	joinNickTakenOnDirectory,
 	joinNotAnAddress,
 	joinNotARoomLink,
+	joinOwnDirectory,
 	joinReadOnlySession,
 	joinStopConnecting,
 	joinStopCreating,
@@ -391,7 +392,7 @@ export const JoinCard = memo(function JoinCard(
 		session.directoryId(address.trim()),
 		dirs,
 		directoryContext,
-		"this page's directory",
+		joinOwnDirectory,
 	);
 	const nickTarget = joinNickTarget(address, room, directoryContext, (at) => session.directoryId(at));
 	const nickAnswer = answerNick(nick, address, nickTarget, error);
