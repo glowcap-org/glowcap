@@ -59,8 +59,9 @@ impl<R: Rooms> Loop<'_, R> {
 	fn take_removals(&mut self) {
 		let store = self.env.store;
 		for (stem, turn) in store.removals() {
+			let mut stop = self.stop.clone();
 			self.fetching.push(Box::pin(async move {
-				crate::bot::inbox::remove_after_writes(store, &stem, turn).await;
+				crate::bot::inbox::remove_after_writes(store, &stem, turn, stopping(&mut stop)).await;
 				None
 			}));
 		}

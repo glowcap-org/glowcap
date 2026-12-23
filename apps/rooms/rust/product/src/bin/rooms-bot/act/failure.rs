@@ -2,10 +2,7 @@
 //! `{"ok":false,"error":{class,retry,message}}` shape `rooms-session` prints,
 //! with the operation and base added when the write may have landed, so the
 //! caller can observe it instead of sending it again.
-use super::super::{
-	error::Error,
-	rooms::captp::{Failure as Dialing, words},
-};
+use super::super::{error::Error, rooms::captp::Failure as Dialing};
 use rooms_application::failure::Retry;
 use rooms_services::session::{
 	attached,
@@ -30,26 +27,13 @@ pub fn call(cause: &attached::Error) -> Error {
 		attached::Error::Uncertain { base, .. } => Some(("base", *base)),
 		_ => None,
 	};
-	action(&Failure::from(cause).explained(words(cause)), extra)
+	action(&Failure::from(cause), extra)
 }
 
 /// A failed view call whose write no verb can look at again, or that sent
 /// nothing, so it names neither operation nor base.
 pub fn unobservable(cause: &attached::Error) -> Error {
 	action(&Failure::from(cause), None)
-}
-
-/// A failed fetch of a file. A fetch is cancelled only by the end of the
-/// verb's own budget, and the file it was saving is removed.
-pub fn fetch(cause: &attached::Error) -> Error {
-	match cause {
-		attached::Error::Cancelled => refused(&Failure::new(
-			"unreachable",
-			Retry::Soon,
-			"this command's time ran out before the whole file arrived: nothing was saved",
-		)),
-		cause => call(cause),
-	}
 }
 
 /// A failed attach.

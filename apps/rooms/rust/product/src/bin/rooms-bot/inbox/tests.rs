@@ -151,41 +151,51 @@ async fn a_later_file_numbers_after_the_highest_saved_index() {
 	assert_eq!(saved, [[Fetched::Saved("inbox/1/3-image.png".into())]]);
 }
 
-/// A command of the turn that takes a line's number while the line's file
-/// arrives keeps its file, and the line's goes after it.
+/// Two saves of files with different names take turns in one inbox: with room
+/// left for either but not both, the first to hold the inbox saves it and the other is told of the limit. A
+/// cut write's sibling is no writer's, and takes no share.
 #[cfg(feature = "test-support")]
 #[tokio::test]
-async fn a_file_whose_place_is_taken_while_it_arrives_goes_after_the_one_there() {
+async fn two_saves_at_once_keep_the_turns_limit() {
 	use crate::bot::rooms::files::Files;
-	let (scratch, store, [first, second, _]) = pictures("bot-inbox-taken");
+	let (scratch, store, [first, mut second, _]) = pictures("bot-inbox-contended");
 	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
-	let (rooms, work) = (
-		Files::gated(&scratch.join("session"), gate.clone()),
-		scratch.join("work"),
-	);
+	let session = scratch.join("session");
+	let (slow, quick) = (Files::gated(&session, gate.clone()), Files::open(&session));
+	let (work, inbox) = (scratch.join("work"), scratch.join("work/inbox/1"));
+	std::fs::create_dir_all(&inbox).unwrap();
+	let big = std::fs::File::create(inbox.join("1-big")).unwrap();
+	big.set_len(TURN_CAP as u64 - 1).unwrap();
+	std::fs::write(inbox.join(".2-image.png.4242.part"), "cut").unwrap();
 	let ends = Instant::now() + Duration::from_secs(30);
-	let inbox = work.join("inbox/1");
+	second.files[0].name = "notes.txt".into();
+	let (first, second) = ([first], [second]);
+	let mut saving = pin!(fetch_more((&slow, &store), &work, TurnId(1), &first, ends, pending()));
+	between(saving.as_mut(), &inbox).await;
+	let mut other = pin!(fetch_more((&quick, &store), &work, TurnId(1), &second, ends, pending()));
+	assert!(other.as_mut().now_or_never().is_none(), "the second save did not wait");
 	gate.notify_one();
+	assert_eq!(saving.await, [[Fetched::Saved("inbox/1/2-image.png".into())]]);
+	let past = format!("the turn's files together pass the {TURN_CAP} byte limit");
+	assert_eq!(other.await, [[Fetched::Skipped(past)]]);
+	let mut held = names(&inbox);
+	held.sort();
+	assert_eq!(held, ["1-big", "2-image.png"]);
+}
+
+/// An attempt that brings no files still starts from an empty inbox.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn an_attempt_without_files_clears_what_an_earlier_one_saved() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, mut wordy, _]) = pictures("bot-inbox-clear-without-files");
+	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
+	let ends = Instant::now() + Duration::from_secs(30);
 	fetch((&rooms, &store), &work, TurnId(1), &[first], ends, pending()).await;
-	let mut late = pin!(fetch_more(
-		(&rooms, &store),
-		&work,
-		TurnId(1),
-		std::slice::from_ref(&second),
-		ends,
-		pending()
-	));
-	between(late.as_mut(), &inbox).await;
-	std::fs::write(inbox.join("2-image.png"), "taken").unwrap();
-	gate.notify_one();
-	let (saved, ()) = tokio::join!(late, async {
-		while !names(&inbox).iter().any(|name| name.starts_with(".3-")) {
-			tokio::task::yield_now().await;
-		}
-		gate.notify_one();
-	});
-	assert_eq!(saved, [[Fetched::Saved("inbox/1/3-image.png".into())]]);
-	assert_eq!(std::fs::read(inbox.join("2-image.png")).unwrap(), b"taken");
+	wordy.files.clear();
+	let saved = fetch((&rooms, &store), &work, TurnId(1), &[wordy], ends, pending()).await;
+	assert_eq!(saved.unwrap(), [Vec::new()]);
+	assert!(!work.join("inbox/1").exists());
 }
 
 /// A file the harness wrote in the turn's inbox counts toward no limit.
@@ -349,8 +359,7 @@ async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
 	let ends = Instant::now() + Duration::from_secs(30);
 	let first = [first];
 	fetch((&rooms, &store), &work, TurnId(1), &first, ends, pending()).await;
-	let lock = store.inbox(TurnId(1));
-	let writing = lock.read().await;
+	let writing = hold(store.root(), TurnId(1)).await.unwrap();
 	let stop = tokio::sync::Notify::new();
 	let second = [second];
 	let mut clear = pin!(fetch(
@@ -417,9 +426,8 @@ async fn a_removal_waits_for_the_write_in_flight() {
 	let store = Store::open(&scratch.join("bot")).unwrap();
 	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("3");
 	std::fs::create_dir_all(&own).unwrap();
-	let lock = store.inbox(TurnId(3));
-	let writing = lock.read().await;
-	let mut removing = pin!(remove_after_writes(&store, "c1", TurnId(3)));
+	let writing = hold(store.root(), TurnId(3)).await.unwrap();
+	let mut removing = pin!(remove_after_writes(&store, "c1", TurnId(3), pending()));
 	assert!(removing.as_mut().now_or_never().is_none(), "the removal did not wait");
 	std::fs::write(own.join("1-a.png"), "landed").unwrap();
 	drop(writing);
@@ -427,6 +435,26 @@ async fn a_removal_waits_for_the_write_in_flight() {
 	assert!(!own.exists());
 	let log = std::fs::read_to_string(store.root().join("bot.log")).unwrap_or_default();
 	assert_eq!(log, "");
+}
+
+/// A start that meets a command still saving in a finished turn's inbox
+/// leaves the inbox to a removal that waits for it, and the turn's lock file
+/// goes with the inbox.
+#[tokio::test]
+async fn a_start_leaves_a_held_inbox_to_a_removal() {
+	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-sweep-held");
+	let store = Store::open(&scratch.join("bot")).unwrap();
+	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("3");
+	std::fs::create_dir_all(&own).unwrap();
+	let saving = hold(store.root(), TurnId(3)).await.unwrap();
+	drop(hold(store.root(), TurnId(2)).await.unwrap());
+	sweep(&store, &[]);
+	assert!(own.is_dir(), "the inbox went while a command saved in it");
+	drop(saving);
+	assert_eq!(store.removals(), [("c1".to_owned(), TurnId(3))]);
+	remove_after_writes(&store, "c1", TurnId(3), pending()).await;
+	assert!(!own.exists());
+	assert_eq!(names(&store.root().join(lock::DIRECTORY)), Vec::<String>::new());
 }
 
 /// A clear whose time runs out while it waits for a write in flight clears
@@ -440,8 +468,7 @@ async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
 	let first = [first];
 	let later = Instant::now() + Duration::from_secs(30);
 	fetch((&rooms, &store), &work, TurnId(1), &first, later, pending()).await;
-	let lock = store.inbox(TurnId(1));
-	let writing = lock.read().await;
+	let writing = hold(store.root(), TurnId(1)).await.unwrap();
 	let second = [second];
 	let ends = Instant::now() + Duration::from_secs(1);
 	let cleared = fetch((&rooms, &store), &work, TurnId(1), &second, ends, pending()).await;
@@ -469,4 +496,17 @@ fn a_turns_inbox_reach_follows_where_its_agent_works() {
 		Some(PathBuf::from("/w/bot/work/*/inbox"))
 	);
 	assert_eq!(path(&managed), Reach::One(path(&managed)).pattern());
+}
+
+/// A waiter that opened the lock file its holder then removed holds nothing
+/// through it, and one holder at a time has the file that stands there.
+#[tokio::test]
+async fn a_removed_lock_file_holds_nothing() {
+	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-lock-identity");
+	let held = hold(&scratch, TurnId(1)).await.unwrap();
+	let mut waiting = pin!(hold(&scratch, TurnId(1)));
+	assert!(waiting.as_mut().now_or_never().is_none());
+	held.retire().unwrap();
+	let _next = waiting.await.unwrap();
+	assert!(lock::try_hold(&scratch, TurnId(1)).unwrap().is_none());
 }

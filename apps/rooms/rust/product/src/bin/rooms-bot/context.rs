@@ -49,11 +49,16 @@ pub fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	read(store, stem, DIRECTORY)
 }
 
-/// [`lines`] for a turn's command, which reads beside the `serve` that holds
-/// the bot directory `root`. A ring that cannot be used is an error here and
-/// stays where it is, because only `serve` moves one aside.
-pub fn lines_unleased(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Error> {
-	Ok(store::read_unleased(&root.join(DIRECTORY), &name(stem))?.unwrap_or_default())
+/// The recent lines whose files a turn's command may save: the ones that did
+/// not address the bot and the ones that did, up to [`MAX_LINES`] of each. A
+/// command reads beside the `serve` that holds the bot directory `root`, so a
+/// ring that cannot be used is an error here and stays where it is.
+pub fn fetchable(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Error> {
+	let name = name(stem);
+	let mut lines: Vec<ContextLine> = store::read_unleased(&root.join(DIRECTORY), &name)?.unwrap_or_default();
+	let addressed: Option<Addressed> = store::read_unleased(&root.join(ADDRESSED), &name)?;
+	lines.extend(addressed.unwrap_or_default().lines);
+	Ok(lines)
 }
 
 pub const ADDRESSED: &str = "addressed-context";
@@ -64,7 +69,8 @@ struct Addressed {
 }
 
 /// Booting a fresh harness for a check-in cannot recover a preceding human
-/// request from its agent session. Record only messages a turn really holds.
+/// request from its agent session, and a turn's `fetch` command finds the
+/// files of an earlier request here. Record only messages a turn really holds.
 pub fn remember(store: &Store, asked: &Asked) -> Result<(), Error> {
 	if asked.triggers.is_empty() {
 		return Ok(());
@@ -196,6 +202,10 @@ mod tests {
 			["ambient", "skipped request"]
 		);
 		assert_eq!(texts(check_in(&store, other.as_str()).unwrap()), ["another room"]);
+		assert_eq!(
+			texts(fetchable(store.root(), here.as_str()).unwrap()),
+			["ambient", "skipped request", "the due date is Friday"]
+		);
 		store.forget_conversation(&here).unwrap();
 		assert!(check_in(&store, here.as_str()).unwrap().is_empty());
 	}
@@ -251,7 +261,7 @@ mod tests {
 		)
 		.unwrap();
 		assert_eq!(lines(&store, "c1").unwrap(), [line(1, "a")]);
-		assert_eq!(lines_unleased(store.root(), "c1").unwrap(), [line(1, "a")]);
+		assert_eq!(fetchable(store.root(), "c1").unwrap(), [line(1, "a")]);
 	}
 
 	#[test]

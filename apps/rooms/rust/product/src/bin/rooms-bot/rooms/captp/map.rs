@@ -98,7 +98,11 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 		// that stopped it reads no kind. Asking again fetches the file.
 		(Cancelled, _) => RoomsErrorKind::Unreachable,
 	};
-	let message = words(&cause);
+	// The view's own words fit any holder, and a bot's turn names its remedy.
+	let message = match &cause {
+		CannotOpenFiles => CANNOT_OPEN_FILES.to_owned(),
+		cause => cause.to_string(),
+	};
 	RoomsError {
 		retry_after: advised(reason),
 		refused_before_dispatch: matches!(&cause, Peer(peer)
@@ -108,15 +112,6 @@ pub fn failure(cause: attached::Error, ask: Ask) -> RoomsError {
 			_ => None,
 		},
 		..error(kind, message)
-	}
-}
-
-/// What a bot's turn is told of `cause`. The view's own words fit any holder,
-/// and a bot's turn names its remedy.
-pub fn words(cause: &attached::Error) -> String {
-	match cause {
-		attached::Error::CannotOpenFiles => CANNOT_OPEN_FILES.to_owned(),
-		cause => cause.to_string(),
 	}
 }
 

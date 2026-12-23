@@ -2,11 +2,14 @@
 //! of its own while they download, so the bot goes on admitting what it reads.
 //! Once the files land while the run takes input, the line moves into the
 //! working turn. When the run ends first, the line's own turn asks it.
-use super::feed::{hosting, lines};
+use super::feed::{closed, hosted, hosting, lines, progress, transcripts};
 use super::rig::{Bot, Rig, eventually};
 use super::thread_lines::acp;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::{
+	path::{Path, PathBuf},
+	time::{Duration, Instant},
+};
 
 fn read(path: &Path) -> String {
 	std::fs::read_to_string(path).unwrap_or_default()
@@ -32,13 +35,18 @@ fn working_at(label: &str, faults: &[&str], fault: Option<&str>) -> (Rig, Bot, P
 	(rig, bot, workdir)
 }
 
-/// The asker of `c1` says `text` at `at` with one file, and its fetch begins.
-fn filed(rig: &Rig, at: u64, text: &str) {
+/// The asker of `c1` says `text` at `at` with one file.
+fn sent(rig: &Rig, at: u64, text: &str) {
 	std::fs::create_dir_all(rig.rooms.join("files")).unwrap();
 	std::fs::write(rig.rooms.join("files").join("t-0"), "the file").unwrap();
 	rig.push(json!({"at": at, "conversation": "c1", "kind": "direct", "text": text,
 		"files": [{"token": "t", "index": 0, "name": "note.txt", "mime": "text/plain",
 		"size": 8, "width": 0, "height": 0}]}));
+}
+
+/// [`sent`], and the file's fetch begins.
+fn filed(rig: &Rig, at: u64, text: &str) {
+	sent(rig, at, text);
 	let faults = rig.rooms.join("fetch-faults");
 	let left = read(&faults).lines().count() - 1;
 	eventually("the fetch to begin", || {
@@ -286,4 +294,46 @@ fn a_stop_while_a_steering_file_is_written_leaves_no_partial_file() {
 	});
 	assert!(bot.stop().success());
 	assert_eq!(siblings(), Vec::<PathBuf>::new());
+}
+
+/// A `fetch` command stalls while it holds the working turn's inbox, a
+/// follow-up's file waits behind it, and a member stops the turn. The wait
+/// ends at once and makes no inbox for the stopped turn, the follow-up is
+/// answered in a turn of its own, and the bot's stop does not wait for the
+/// command. This test holds the lock as that command's process does.
+#[test]
+fn a_stop_ends_a_files_wait_behind_a_stalled_command() {
+	let (rig, bot, workdir) = working("bot-steer-files-stalled", &[]);
+	let turn = holding(&rig, 1)[0]["id"].as_u64().unwrap().to_string();
+	let inbox = workdir.join("inbox").join(&turn);
+	assert!(!inbox.exists());
+	let locks = rig.dir.join("inbox-locks");
+	let stalled = std::fs::File::options().write(true).open(locks.join(&turn)).unwrap();
+	stalled.try_lock().unwrap();
+	sent(&rig, 2, "reply:the follow-up");
+	waiting_turn(&rig, 2);
+	let transcript = transcripts(&rig)[0];
+	std::fs::write(rig.rooms.join("control-calls"), format!("{transcript} 1 stop\n")).unwrap();
+	eventually("the stop to close the turn", || {
+		(progress(&hosted(&rig, transcript)) == closed("stopped")).then_some(())
+	});
+	eventually("the follow-up's own reply", || {
+		lines(&rig).iter().any(|line| line == "the follow-up").then_some(())
+	});
+	assert!(!inbox.exists(), "the stopped turn's inbox was made");
+	assert!(read(&workdir.join("steered.txt")).is_empty());
+	let stopping = Instant::now();
+	assert!(bot.stop().success());
+	assert!(
+		stopping.elapsed() < Duration::from_secs(10),
+		"the stop waited for the command"
+	);
+	drop(stalled);
+
+	let bot = rig.serve(acp(), None);
+	eventually("the start to remove the ended turns' lock files", || {
+		(std::fs::read_dir(&locks).unwrap().count() == 0).then_some(())
+	});
+	assert!(!inbox.exists());
+	assert!(bot.stop().success());
 }

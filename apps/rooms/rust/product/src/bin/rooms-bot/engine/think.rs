@@ -169,7 +169,8 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			return Ok(step);
 		}
 		if let Err(error) = context::remember(env.store, &asked) {
-			// tolerant: a later check-in then lacks these lines as context.
+			// tolerant: a later check-in then lacks these lines as context,
+			// and `fetch` does not find their files.
 			env.store
 				.log(&format!("could not keep recent messages for a check-in: {error}"));
 		}
@@ -214,7 +215,8 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 					&& let Err(error) = context::remember(env.store, now)
 				{
 					// tolerant: a later check-in then lacks these lines as
-					// context, and the answer they shaped still goes out.
+					// context, `fetch` does not find their files, and the
+					// answer they shaped still goes out.
 					env.store
 						.log(&format!("could not keep recent messages for a check-in: {error}"));
 				}

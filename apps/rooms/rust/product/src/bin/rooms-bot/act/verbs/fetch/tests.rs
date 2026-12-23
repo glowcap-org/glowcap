@@ -78,13 +78,79 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 	}
 }
 
+/// A file the session dropped, or listed before it restarted, is told as gone
+/// with what to ask for. A fetch the command's end cut is told as that, and
+/// any other cause keeps the session's words.
 #[test]
-fn a_failed_fetch_names_its_cause_and_the_remedy() {
-	let access = failure::fetch(&ViewError::CannotOpenFiles).to_string();
+fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
+	use rooms_services::session::attached::ClientError;
+	let peer = |line: String| unfetched(&ViewError::Peer(ClientError::RefusedObservation(line))).to_string();
+	for code in [FailureCode::ActivityCursorStale, FailureCode::BlobExpired] {
+		let gone = peer(code.line("the token"));
+		assert!(gone.contains("Ask for it to be posted again"), "{gone}");
+	}
+	let other = peer(FailureCode::PeerOffline.line("nobody holds it"));
+	assert!(other.contains("nobody holds it"), "{other}");
+	let cut = unfetched(&ViewError::Cancelled).to_string();
+	assert!(cut.contains("nothing was saved"), "{cut}");
+	let access = unfetched(&ViewError::CannotOpenFiles).to_string();
 	assert!(access.contains("--allow=readFile"), "{access}");
-	let late = failure::fetch(&ViewError::Cancelled).to_string();
-	assert!(
-		late.contains("time ran out") && late.contains("nothing was saved"),
-		"{late}"
-	);
+}
+
+/// A command that waited for its turn's inbox while the turn ended makes no
+/// directory there. A turn still running gets its inbox.
+#[tokio::test]
+async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
+	use super::super::super::Budget;
+	use crate::bot::{
+		classify::Trigger,
+		ledger::{Asked, Ledger},
+		rooms::{ConversationId, Kind},
+	};
+	use futures_util::FutureExt;
+	let scratch = rooms_testing::scratch::Scratch::create("bot-fetch-ended-turn");
+	let store = store::Store::open(&scratch).unwrap();
+	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
+	let conversation = ConversationId::new("room");
+	let asked = Asked {
+		conversation: conversation.clone(),
+		kind: Kind::Room,
+		triggers: vec![Trigger {
+			opening_until: None,
+			scope: None,
+			seq: Seq(1),
+			event: Cursor::new("1").unwrap(),
+			line: "one".into(),
+			said: None,
+			from: None,
+			text: "use the plan".into(),
+			files: Vec::new(),
+			thread: Default::default(),
+		}],
+	};
+	let id = ledger.begin(&store, asked).unwrap();
+	ledger.start_run(&store, id, 0).unwrap();
+	let turn = Turn {
+		bot: store.root().into(),
+		conversation: conversation.to_string(),
+		id,
+		place: Default::default(),
+		workdir: None,
+		shared_route: None,
+		private_scope: None,
+		by_tool: false,
+		budget: Budget::starting(None),
+	};
+	let managed = store.workdir("room").unwrap();
+	assert!(entered(&turn, store.root(), &managed).await.is_ok());
+	assert!(managed.join("inbox").is_dir());
+	std::fs::remove_dir_all(managed.join("inbox")).unwrap();
+
+	let writing = inbox::hold(store.root(), id).await.unwrap();
+	let mut entering = std::pin::pin!(entered(&turn, store.root(), &managed));
+	assert!(entering.as_mut().now_or_never().is_none(), "the command did not wait");
+	ledger.done(&store, id).unwrap();
+	drop(writing);
+	assert!(matches!(entering.await, Err(Error::Declined(_))));
+	assert!(!managed.join("inbox").exists(), "the ended turn's inbox was made again");
 }

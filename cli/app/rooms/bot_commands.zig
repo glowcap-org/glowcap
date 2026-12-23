@@ -124,7 +124,7 @@ pub const commands = [_]types.Command{
     .{ .name = "members", .short_help = "During a turn, show the current room’s members and introductions", .flags = &.{
         turn,
     }, .run = during_turn("members") },
-    .{ .name = "fetch", .short_help = "During a turn, save a file from an earlier line of the agent's prompt", .flags = &.{
+    .{ .name = "fetch", .short_help = "During a turn, save a file from a recent message in the conversation", .flags = &.{
         turn,
         value("line", "The earlier line, by its line in the prompt (required)"),
         value("index", "The file's index in the prompt. Required when the line has several files"),

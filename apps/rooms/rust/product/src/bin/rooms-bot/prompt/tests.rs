@@ -41,6 +41,18 @@ fn trigger(seq: u64, from: Option<&str>, text: &str) -> Trigger {
 	}
 }
 
+fn file(index: usize, name: &str, mime: &str) -> Attachment {
+	Attachment {
+		token: "t".into(),
+		index,
+		name: name.into(),
+		mime: mime.into(),
+		size: 12,
+		width: 0,
+		height: 0,
+	}
+}
+
 /// Pi reads a message that starts with a slash as a command of an extension
 /// it loaded, so every prompt starts with the bot's own words.
 #[test]
@@ -277,15 +289,7 @@ fn the_turn_prompt_orders_context_then_triggers_with_attachments() {
 		files: Vec::new(),
 	}];
 	let mut asked = trigger(4, Some("bob"), "bot, what is in this");
-	asked.files.push(Attachment {
-		token: "t".into(),
-		index: 0,
-		name: "a.txt".into(),
-		mime: "text/plain".into(),
-		size: 12,
-		width: 0,
-		height: 0,
-	});
+	asked.files.push(file(0, "a.txt", "text/plain"));
 	let fetched = [vec![Fetched::Saved("inbox/1/1-a.txt".into())], Vec::new()];
 	let text = turn(
 		&Listing::default(),
@@ -319,15 +323,7 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 		line: "l1".into(),
 		from: Some("ann".into()),
 		text: "the plan".into(),
-		files: vec![Attachment {
-			token: "t".into(),
-			index: 2,
-			name: "plan.pdf".into(),
-			mime: "application/pdf".into(),
-			size: 12,
-			width: 0,
-			height: 0,
-		}],
+		files: vec![file(2, "plan.pdf", "application/pdf")],
 	}];
 	let text = turn(
 		&Listing::default(),
@@ -340,6 +336,24 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 		objects(&text, CONTEXT_HEADER),
 		[serde_json::json!({"line": "l1", "from": "ann", "text": "the plan",
 			"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})]
+	);
+}
+
+/// A check-in has no `fetch` command, so its lines name nothing to fetch.
+#[test]
+fn a_check_in_shows_lines_without_their_files() {
+	let line = ContextLine {
+		ambient: false,
+		seq: Seq(1),
+		event: Cursor::new("e1").unwrap(),
+		line: "l1".into(),
+		from: Some("ann".into()),
+		text: "the plan".into(),
+		files: vec![file(2, "plan.pdf", "application/pdf")],
+	};
+	assert_eq!(
+		objects(&check_in(&[line], "remind"), "Recent messages in this conversation:"),
+		[serde_json::json!({"from": "ann", "text": "the plan"})]
 	);
 }
 

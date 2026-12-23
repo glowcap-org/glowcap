@@ -119,7 +119,7 @@ impl ActLine {
 	}
 }
 
-/// A line in a conversation that does not address the bot.
+/// A line of a conversation that the bot keeps for later turns.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextLine {
 	/// Only ordinary room context has this provenance. Older, unmarked entries
@@ -133,7 +133,8 @@ pub struct ContextLine {
 	pub line: String,
 	pub from: Option<String>,
 	pub text: String,
-	/// The files the line carries, which a turn's `fetch` verb saves.
+	/// The files the line carries, as the session described them. The bot keeps
+	/// no copy, and a turn's `fetch` command saves one from here.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub files: Vec<Attachment>,
 }
@@ -351,21 +352,25 @@ mod tests {
 		assert!(matches!(named, Class::Trigger(t) if t.from.as_deref() == Some("ann")));
 	}
 
+	fn file(index: usize, name: &str) -> Attachment {
+		Attachment {
+			token: "t".into(),
+			index,
+			name: name.into(),
+			mime: "text/plain".into(),
+			size: 1,
+			width: 0,
+			height: 0,
+		}
+	}
+
 	#[test]
 	fn a_line_that_does_not_address_the_bot_keeps_its_id_and_files() {
 		let mut incoming = event(Kind::Room, member("ann"), Change::Said, Mentions::default());
 		let Body::Line(line) = &mut incoming.body else {
 			unreachable!()
 		};
-		line.files = vec![Attachment {
-			token: "t".into(),
-			index: 2,
-			name: "plan.pdf".into(),
-			mime: "application/pdf".into(),
-			size: 12,
-			width: 0,
-			height: 0,
-		}];
+		line.files = vec![file(2, "plan.pdf")];
 		let files = line.files.clone();
 		assert!(
 			matches!(classify(&incoming, Seq(1), None), Class::Context(line) if line.line == "l7" && line.files == files)
@@ -421,15 +426,7 @@ mod tests {
 		let mut filed = event(Kind::Direct, Sender::Peer, Change::Said, Mentions::default());
 		if let Body::Line(line) = &mut filed.body {
 			line.text = String::new();
-			line.files = vec![Attachment {
-				token: "t".into(),
-				index: 0,
-				name: "a".into(),
-				mime: "text/plain".into(),
-				size: 1,
-				width: 0,
-				height: 0,
-			}];
+			line.files = vec![file(0, "a")];
 		}
 		assert!(matches!(classify(&filed, Seq(1), None), Class::Trigger(_)));
 	}
@@ -443,18 +440,7 @@ mod tests {
 		assert!(matches!(classify(&long, Seq(1), None), Class::Malformed(_)));
 		let mut files = event(Kind::Direct, Sender::Peer, Change::Said, Mentions::default());
 		if let Body::Line(line) = &mut files.body {
-			line.files = vec![
-				Attachment {
-					token: "t".into(),
-					index: 0,
-					name: "a".into(),
-					mime: "text/plain".into(),
-					size: 1,
-					width: 0,
-					height: 0,
-				};
-				MAX_MESSAGE_FILES + 1
-			];
+			line.files = vec![file(0, "a"); MAX_MESSAGE_FILES + 1];
 		}
 		assert!(matches!(classify(&files, Seq(1), None), Class::Malformed(_)));
 		let nameless = event(Kind::Room, Sender::Peer, Change::Said, MENTIONED);

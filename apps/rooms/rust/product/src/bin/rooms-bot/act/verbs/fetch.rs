@@ -1,17 +1,17 @@
-//! `fetch` saves one file of an earlier line that did not address the bot. The
-//! bot saves only the files of the lines that ask it for something, so the
-//! prompt lists an earlier line's files and the agent asks for one it needs.
-use super::super::{Turn, failure, required, with_view};
+//! `fetch` saves one file of an earlier line of the turn's conversation. The
+//! bot saves only the files of the messages a turn answers, and removes them
+//! with that turn, so an agent that needs another file asks for it here.
+use super::super::{Step, Turn, failure, required, with_view};
 use crate::bot::{
 	classify::ContextLine,
-	context,
+	context::{self, MAX_LINES},
 	error::Error,
-	inbox::{self, Filled},
+	inbox::{self, Filled, Held, Unsaved},
 	request::Request,
 	rooms::{Attachment, captp::Live},
 	store,
 };
-use rooms_application::failure::Retry;
+use rooms_application::failure::FailureCode;
 use rooms_services::session::{attached::Error as ViewError, control::Failure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -21,36 +21,35 @@ const INDEX: &str = "index";
 pub const FETCH: &[&str] = &[LINE, INDEX];
 
 /// What a refusal of a line or an index tells the agent to do.
-const FROM_PROMPT: &str = "Use a `line` and `index` from the earlier lines in your prompt";
+const FROM_PROMPT: &str = "Use a `line` and `index` from the prompt";
 
-/// Save the file the request names in the turn's inbox and print the path the
-/// agent reads it at. It sends nothing and takes no place.
+/// Save the file the request names in the turn's inbox and print its path,
+/// which is absolute because a shell command may run in any directory. It
+/// sends nothing and takes no place.
 pub async fn fetch(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	turn.begin()?;
 	turn.require_running()?;
 	let root = store::directory(&turn.bot)?;
-	let stem = turn.data_stem();
-	let earlier = context::lines_unleased(&root, &stem)?;
-	let file = chosen(request, &earlier)?;
-	let managed = store::work_dir(&root, &stem);
-	let reach = inbox::reach(&root, turn.shared_route.is_some(), &turn.working_directory()?, &managed);
+	let recent = context::fetchable(&root, &turn.data_stem())?;
+	let file = chosen(request, &recent)?;
 	with_view(turn, |live| async move {
-		let place = saved(&live, turn, &managed, file).await?;
-		let shown = if reach.is_some() { managed.join(place) } else { place };
-		Ok(json!({"ok": true, "saved": shown.display().to_string(),
+		let saved = saved(&live, turn, &root, file).await?;
+		Ok(json!({"ok": true, "saved": saved.display().to_string(),
 			"name": file.name, "mime": file.mime, "size": file.size}))
 	})
 	.await
 }
 
-/// The file the request names among the lines the bot keeps from before this
-/// turn in its conversation.
-fn chosen<'a>(request: &Request, earlier: &'a [ContextLine]) -> Result<&'a Attachment, Error> {
+/// The file the request names among the recent lines the bot keeps in this
+/// conversation.
+fn chosen<'a>(request: &Request, recent: &'a [ContextLine]) -> Result<&'a Attachment, Error> {
 	let id = required(request, LINE)?;
-	let line = earlier
-		.iter()
-		.find(|line| line.line == id)
-		.ok_or_else(|| Error::Usage(format!("{id:?} is no earlier line the bot keeps here. {FROM_PROMPT}")))?;
+	let line = recent.iter().find(|line| line.line == id).ok_or_else(|| {
+		Error::Usage(format!(
+			"the bot does not keep line {id:?} of this conversation, or no longer does. It keeps the newest \
+			 {MAX_LINES} lines that address it and the newest {MAX_LINES} that do not. {FROM_PROMPT}"
+		))
+	})?;
 	match (request.single(INDEX)?, line.files.as_slice()) {
 		(_, []) => Err(Error::Usage(format!("line {id:?} has no files. {FROM_PROMPT}"))),
 		(None, [only]) => Ok(only),
@@ -78,30 +77,55 @@ fn indexes(files: &[Attachment]) -> String {
 		.join(", ")
 }
 
-/// Save `file` after what the turn's inbox under `managed` holds, and say
-/// where. The end of the verb's budget stops the fetch, which then removes
-/// what it wrote.
-async fn saved(live: &Live, turn: &Turn, managed: &Path, file: &Attachment) -> Result<PathBuf, Error> {
-	let unsaved = |reason: String| {
-		failure::refused(&Failure::new(
-			"refused",
-			Retry::AfterStateChange,
-			format!("{} was not saved: {reason}", file.name),
-		))
+/// Save `file` after what the turn's inbox holds, and say where. The end of
+/// the verb's budget stops the fetch, which then removes what it wrote.
+async fn saved(live: &Live, turn: &Turn, root: &Path, file: &Attachment) -> Result<PathBuf, Error> {
+	let managed = store::work_dir(root, &turn.data_stem());
+	let (_held, mut filled) = entered(turn, root, &managed).await?;
+	let fetch = async |destination: &Path| {
+		let fetched = live.view.fetch(file, destination, turn.budget.main_ends()).await;
+		fetched.map(drop)
 	};
-	let mut filled: Filled = inbox::kept_inbox(managed, turn.id).map_err(unsaved)?;
-	let mut place = filled.next(turn.id, file).map_err(unsaved)?;
-	loop {
-		let destination = managed.join(&place);
-		let Err(cause) = live.view.fetch(file, &destination, turn.budget.main_ends()).await else {
-			return Ok(place);
-		};
-		let next = match cause {
-			ViewError::Exists(_) => filled.past(managed, turn.id, file, &place).map_err(unsaved)?,
-			_ => None,
-		};
-		place = next.ok_or_else(|| failure::fetch(&cause))?;
+	match filled.save(&managed, turn.id, file, fetch).await {
+		Ok(place) => Ok(managed.join(place)),
+		Err(Unsaved::Refused(limit)) => {
+			let told = format!("{} was not saved: {limit}", file.name);
+			Err(failure::refused(&limit.explained(told)))
+		}
+		Err(Unsaved::Unfetched(cause)) => Err(unfetched(&cause)),
 	}
+}
+
+/// Hold the turn's inbox under `managed` and see how full it is. The turn may
+/// have ended while this waited, and its inbox is then not made again.
+async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Filled), Error> {
+	let held = turn
+		.budget
+		.within(Step::Call, inbox::hold(root, turn.id))
+		.await
+		.ok_or_else(|| unfetched(&ViewError::Cancelled))?
+		.map_err(|reason| failure::refused(&reason))?;
+	turn.require_running()?;
+	let filled = inbox::kept_inbox(managed, turn.id).map_err(|reason| failure::refused(&reason))?;
+	Ok((held, filled))
+}
+
+/// A failed fetch, in words for the agent where the session's own do not say
+/// what became of the file or what to do.
+fn unfetched(cause: &ViewError) -> Error {
+	let told = match cause {
+		ViewError::Cancelled => "the command ended before the whole file arrived, and nothing was saved",
+		ViewError::Peer(peer)
+			if matches!(
+				peer.failure_code(),
+				Some(FailureCode::ActivityCursorStale | FailureCode::BlobExpired)
+			) =>
+		{
+			"the bot's session no longer holds this file. Ask for it to be posted again"
+		}
+		cause => return failure::call(cause),
+	};
+	failure::refused(&Failure::from(cause).explained(told))
 }
 
 #[cfg(test)]

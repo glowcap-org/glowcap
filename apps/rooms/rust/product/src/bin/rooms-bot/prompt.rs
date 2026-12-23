@@ -150,16 +150,20 @@ fn done(action: &Action) -> String {
 	format!("- {what}: {}\n", says(&action.what, action.outcome.as_ref()))
 }
 
-fn conversation_context(prompt: &mut String, context: &[ContextLine], heading: &str) {
+/// The recent lines `context` under `heading`. A line with files names itself
+/// and them when `fetchable`, as only a turn with the `fetch` command can use
+/// them.
+fn conversation_context(prompt: &mut String, context: &[ContextLine], heading: &str, fetchable: bool) {
 	if !context.is_empty() {
 		prompt.push_str(heading);
 		prompt.push('\n');
 		for line in context {
+			let shown = if fetchable { line.files.as_slice() } else { &[] };
 			prompt.push_str(&encode(&Said {
-				line: (!line.files.is_empty()).then_some(&line.line),
+				line: (!shown.is_empty()).then_some(&line.line),
 				from: line.from.as_deref(),
 				text: &line.text,
-				files: files(&line.files, &[]),
+				files: files(shown, &[]),
 			}));
 		}
 		prompt.push('\n');
@@ -170,7 +174,7 @@ pub fn check_in(context: &[ContextLine], task: &str) -> String {
 	let mut prompt = String::from(
 		"Scheduled check-in. The saved task is due in this conversation. Use the conversation context to do the task and give your answer here. Rooms delivers your final reply. Interactive Rooms commands are unavailable during this turn.\n\n",
 	);
-	conversation_context(&mut prompt, context, "Recent messages in this conversation:");
+	conversation_context(&mut prompt, context, "Recent messages in this conversation:", false);
 	prompt.push_str("Saved task:\n");
 	prompt.push_str(&encode(&serde_json::json!({"task":task})));
 	prompt
@@ -204,7 +208,7 @@ pub fn turn(
 	prompt.push_str(FORMAT);
 	prompt.push_str("\n\n");
 	memories(&mut prompt, listing);
-	conversation_context(&mut prompt, context, CONTEXT_HEADER);
+	conversation_context(&mut prompt, context, CONTEXT_HEADER, true);
 	prompt.push_str(TRIGGER_HEADER);
 	prompt.push('\n');
 	for (at, trigger) in triggers.iter().enumerate() {
