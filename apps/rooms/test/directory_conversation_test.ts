@@ -141,3 +141,14 @@ Deno.test("a room waiting on a directory that is not connected is not joining", 
 		"a room on a lost directory still claimed to be joining",
 	);
 });
+
+Deno.test("leaving a room for the front page closes the card about it", () => {
+	const projection = new store.PageProjection();
+	const directory = dirId("shown-dir");
+	store.openDir(projection, directory, "shown-dir");
+	store.switchTo(projection, store.ensureRoom(projection, directory, "lobby").key);
+	projection.set({ aboutConv: true, aboutConvLeave: true });
+	store.clearConv(projection);
+	const { activeKey, aboutConv, aboutConvLeave } = projection.get();
+	assert(activeKey === null && !aboutConv && !aboutConvLeave, "the card outlived the room it was about");
+});

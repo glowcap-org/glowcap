@@ -479,7 +479,7 @@ Deno.test("managed name join canceled during its read releases the reader withou
 		f.close();
 	}
 });
-Deno.test("only words written to the open conversation since a press are newer than it", () => {
+Deno.test("only words written since a press to the conversation on screen are newer than it", () => {
 	const f = fixture();
 	const { projection } = f.page;
 	try {
@@ -501,6 +501,8 @@ Deno.test("only words written to the open conversation since a press are newer t
 		assertEquals(kept, 1);
 		assertEquals(projection.get().toasts.map(({ text }) => text), [openedWhileTyping]);
 		store.switchTo(projection, other.key);
+		assertEquals(newer(), true, "written to the conversation the reader moved to");
+		store.setDraft(projection, "", other.key);
 		assertEquals(newer(), false, "the reader moved on themselves");
 	} finally {
 		f.close();

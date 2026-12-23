@@ -224,6 +224,10 @@ menu under a card stays closed, since it would open over that card. So does one 
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
 first when there is something to ask about.
 
+**Discard changes** drops the words before the move is tried, so a `/join` or `/msg` that is then refused does not bring
+them back. While a confirmed **Leave** waits for a save, Back stays on the page, and **Stay** on the card withdraws the
+leave.
+
 These move without asking:
 
 - a change after the `#` in the address bar. Any other edit there reloads the page, so the browser asks

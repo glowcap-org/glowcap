@@ -4,7 +4,8 @@
 // room waits in the sidebar. And two moves that go nowhere, which ask nothing:
 // naming the room already open, and Back from an address edited in place.
 // Last, a command that moves the page asks like any other move, and a room in
-// the sidebar opens at the first press with the new-room field up.
+// the sidebar opens at the first press with the new-room field up. Back to the
+// front page takes the room's card with the room.
 import type { Page } from "playwright";
 import { openedWhileTyping, unsavedAwayLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
@@ -208,4 +209,17 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await tab.locator("#roomList").getByText("departures", { exact: true }).click({ delay: 90 });
 	await inRoom("departures").catch(() => fail("a press on a room only closed the new-room field"));
 	await tab.locator("#newRoomInput").waitFor({ state: "hidden" });
+
+	await tab.click(".wordmark-link");
+	await tab.waitForFunction(() => location.pathname === "/");
+	await tab.locator("#roomList").getByText("departures", { exact: true }).click();
+	await inRoom("departures");
+	await tab.click("#roomAbout");
+	await tab.waitForSelector("#convcardClose");
+	await tab.evaluate(() => history.back());
+	await tab.waitForFunction(() => location.pathname === "/");
+	await tab.locator("dialog[open]").waitFor({ state: "detached", timeout: 5_000 })
+		.catch(() => fail("back to the front page left the room's card open"));
+	await tab.evaluate(() => history.forward());
+	await inRoom("departures");
 }
