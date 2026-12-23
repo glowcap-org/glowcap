@@ -754,8 +754,10 @@ int32_t glowcap_host_gift_id_failed(GlowcapHost *host, uint64_t ticket);
 int32_t glowcap_host_session_publish(GlowcapHostSession *session, const uint8_t *name, size_t name_len, GlowcapHostBehavior behavior, void *ctx, GlowcapHostCtxFree free, GlowcapReference *out_ref);
 /* Spawn a hosted object in the Host Vat and create its first projection on this
    session, without a fetchable name. It becomes reachable once a reply or
-   argument carries the opaque Host-scoped capability written to *out_ref. Same
-   free contract as glowcap_host_session_publish. */
+   argument carries the opaque Host-scoped capability written to *out_ref. That
+   reference is one owned retain, released through glowcap_host_ref_release. free,
+   if non-NULL, runs exactly once: after a failed construction, when the actor is
+   collected because no retain and no partner holds it, or at Host release. */
 int32_t glowcap_host_session_spawn(GlowcapHostSession *session, GlowcapHostBehavior behavior, void *ctx, GlowcapHostCtxFree free, GlowcapReference *out_ref);
 /* Spawn a hosted actor and adopt its first root into an owned Host reference.
    No session, alias or wire export is created. Release the returned reference
@@ -1014,8 +1016,8 @@ int32_t glowcap_host_turn_tell(GlowcapHostTurn *turn, const GlowcapReference *ta
    create its first projection on the Port that delivered this turn. This is how a
    served factory mints a capability it replies with (a task board's create, a
    caretaker wrapping a target), the turn-time form of
-   glowcap_host_session_spawn. Same free contract; *out_ref receives the opaque
-   Host-scoped capability, ready to ride this turn's own reply. */
+   glowcap_host_session_spawn, with the same reference and free contract. *out_ref
+   is ready to ride this turn's own reply. */
 int32_t glowcap_host_turn_spawn(GlowcapHostTurn *turn, GlowcapHostBehavior behavior, void *ctx, GlowcapHostCtxFree free, GlowcapReference *out_ref);
 /* From inside a behavior callback, break this turn's own answer with message.
    This is how a behavior refuses with a diagnostic, since a non-OK return settles the

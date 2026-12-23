@@ -134,7 +134,9 @@ struct GlowcapManagedFrame {
     /* internal owned-frame storage; do not inspect */
     size_t private_words[8];
 };
-/* Release an owned managed frame. NULL and repeated release are no-ops. */
+/* Release an owned managed frame. NULL and a repeated release of the same
+   struct are no-ops. A copy of the struct shares its storage and does not see the
+   release, so release exactly one copy and use none afterwards. */
 void glowcap_managed_frame_release(GlowcapManagedFrame *frame);
 
 /* ── Allocation context ── */
@@ -151,7 +153,10 @@ typedef struct GlowcapAllocator {
 } GlowcapAllocator;
 /* Create a context backed by the library allocator. */
 int32_t glowcap_context_new(GlowcapContext **out_context);
-/* Create a context backed by caller callbacks. The callbacks must be thread-safe. */
+/* Create a context backed by caller callbacks. The three fields are copied, so
+   the struct may go away. The callbacks must be thread-safe, and they and
+   user_data must stay valid until the context and every object created through
+   it are released. */
 int32_t glowcap_context_new_with_allocator(const GlowcapAllocator *allocator, GlowcapContext **out_context);
 /* Allocate a stable Context-local lifecycle identity. Zero is reserved for no identity; exhaustion leaves out_id unchanged. */
 int32_t glowcap_context_allocate_lifecycle_id(GlowcapContext *context, uint64_t *out_id);
@@ -366,7 +371,9 @@ typedef struct GlowcapLastAbort {
 } GlowcapLastAbort;
 
 /* ── Per-thread last error ── */
-/* Read this archive's calling-thread error message. NULL or cap 0 queries its length. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read this archive's calling-thread error message. NULL or cap 0 queries its
+   length. Otherwise at most cap-1 bytes and a NUL are written. The return is the
+   full length, so a complete read needs cap of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_last_error(uint8_t *out_buf, size_t cap);
 /* Clear this archive's calling-thread error message. */
 void glowcap_clear_last_error(void);
@@ -403,9 +410,9 @@ int32_t glowcap_locator_clone(const GlowcapLocatorView *view, GlowcapLocator **o
 int32_t glowcap_locator_clone_in(GlowcapContext *context, const GlowcapLocatorView *view, GlowcapLocator **out_locator);
 /* Borrow the complete locator view until mutation or release. */
 int32_t glowcap_locator_borrow_view(const GlowcapLocator *loc, const GlowcapLocatorView **out_view);
-/* Borrow the sturdyref's embedded peer locator view. */
+/* Borrow the sturdyref's embedded peer locator view until the sturdyref is released. */
 int32_t glowcap_sturdyref_borrow_locator(const GlowcapSturdyRef *sturdyref, const GlowcapLocatorView **out_view);
-/* Borrow the sturdyref's authority-bearing swissnum. */
+/* Borrow the sturdyref's authority-bearing swissnum until the sturdyref is released. */
 int32_t glowcap_sturdyref_swissnum(GlowcapSturdyRef *sturdyref, const uint8_t **out_ptr, size_t *out_len);
 /* Release an owned sturdyref. */
 void glowcap_sturdyref_release(GlowcapSturdyRef *sturdyref);
@@ -417,19 +424,19 @@ int32_t glowcap_locator_add_bytes(GlowcapLocator *loc, const uint8_t *name, size
 int32_t glowcap_locator_add_boolean(GlowcapLocator *loc, const uint8_t *name, size_t name_len, uint8_t value);
 /* Add one owned integer hint. */
 int32_t glowcap_locator_add_integer(GlowcapLocator *loc, const uint8_t *name, size_t name_len, int64_t value);
-/* Borrow the locator transport. */
+/* Borrow the locator transport until the locator is mutated or released. */
 int32_t glowcap_locator_transport(GlowcapLocator *loc, const uint8_t **out_ptr, size_t *out_len);
-/* Borrow the locator designator. */
+/* Borrow the locator designator until the locator is mutated or released. */
 int32_t glowcap_locator_designator(GlowcapLocator *loc, const uint8_t **out_ptr, size_t *out_len);
 /* Split a locator designator as host:port. */
 int32_t glowcap_locator_host_port(GlowcapLocator *loc, const uint8_t **out_host, size_t *out_host_len, uint16_t *out_port);
 /* Split a borrowed designator as host:port. */
 int32_t glowcap_designator_host_port(const uint8_t *designator, size_t designator_len, const uint8_t **out_host, size_t *out_host_len, uint16_t *out_port);
-/* Borrow one typed locator hint by key. */
+/* Borrow one typed locator hint by key until the locator is mutated or released. */
 int32_t glowcap_locator_hint(GlowcapLocator *loc, const uint8_t *key, size_t key_len, GlowcapLocatorHintView *out_hint);
 /* Read the number of locator hints. */
 int32_t glowcap_locator_hint_count(GlowcapLocator *loc, size_t *out_count);
-/* Borrow one typed locator hint by index. */
+/* Borrow one typed locator hint by index until the locator is mutated or released. */
 int32_t glowcap_locator_hint_at(GlowcapLocator *loc, size_t idx, GlowcapLocatorHintView *out_hint);
 /* Read the locator hint container's wire spelling. */
 int32_t glowcap_locator_hint_wire_form(GlowcapLocator *loc, uint32_t *out_wire_form);

@@ -15,7 +15,12 @@ extern "C" {
 #endif
 
 /* A stepping CapTP loop over one Host moved into glowcap_driver_take_host.
-   The driver owns that Host after a successful move. */
+   The driver owns that Host after a successful move.
+
+   One thread drives a loop at a time. A call that takes the loop claims it
+   for the calling thread, and every later call must come from that thread
+   until glowcap_driver_detach_thread hands it on. glowcap_driver_wake is the
+   one call any thread may make. */
 typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 /* GlowcapDriverOptions.abi_version. */
 #define GLOWCAP_DRIVER_OPTIONS_ABI_VERSION 1
@@ -291,7 +296,9 @@ int32_t glowcap_driver_session_serve(GlowcapDriverLoop *loop, GlowcapHostSession
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_driver_session_release(GlowcapDriverLoop *loop, GlowcapHostSession *session);
-/* Query or copy this archive's thread-local error message. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Query or copy this archive's thread-local error message. NULL or cap 0 queries
+   its length. Otherwise at most cap-1 bytes and a NUL are written. The return is
+   the full length, so a complete read needs cap of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_driver_last_error(uint8_t *out_buf, size_t cap);
 /* Copy the preceding driver operation's typed local cause without clearing it. A null output is a no-op. Zero fields mean no named cause. Like the message, the cause is per-thread and belongs to the last glowcap_driver_* call on this thread: a failing call that names a cause sets it, and the next driver call clears it on entry, so read it straight after the failure. A dial of a transport with no registered provider sets the local transport-unavailable cause. Diagnostic text never establishes provenance. */
 void glowcap_driver_last_error_cause(GlowcapBreakCause *out_cause);

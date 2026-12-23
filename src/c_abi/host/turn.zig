@@ -177,8 +177,7 @@ fn turnCall(
 /// create its first projection on the Port that delivered this turn. This is
 /// how a served factory mints the capability it replies with (a task board's
 /// `create`, a caretaker wrapping a target), the turn-time form of
-/// `glowcap_host_session_spawn`. Same `free` contract. `*out_ref` receives the
-/// opaque Host-scoped capability.
+/// `glowcap_host_session_spawn`, with the same reference and `free` contract.
 pub fn glowcap_host_turn_spawn(
     turn: ?*GlowcapHostTurn,
     behavior: ?c.GlowcapHostBehavior,

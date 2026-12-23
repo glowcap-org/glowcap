@@ -230,7 +230,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         "owned bytes",                                               "byte length",                                  "GLOWCAP_FRAME_SHAPE_*",
         "internal release hook; call glowcap_managed_frame_release", "internal owned-frame storage; do not inspect",
     });
-    try emitFn(&b, gpa, "glowcap_managed_frame_release", &.{"frame"}, "Release an owned managed frame. NULL and repeated release are no-ops.");
+    try emitFn(&b, gpa, "glowcap_managed_frame_release", &.{"frame"}, "Release an owned managed frame. NULL and a repeated release of the same\nstruct are no-ops. A copy of the struct shares its storage and does not see the\nrelease, so release exactly one copy and use none afterwards.");
 
     try section(&b, gpa, "Allocation context");
     try b.appendSlice(gpa,
@@ -243,7 +243,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         "required allocator", "required deallocator", "passed to both callbacks",
     });
     try emitFn(&b, gpa, "glowcap_context_new", &.{"out_context"}, "Create a context backed by the library allocator.");
-    try emitFn(&b, gpa, "glowcap_context_new_with_allocator", &.{ "allocator", "out_context" }, "Create a context backed by caller callbacks. The callbacks must be thread-safe.");
+    try emitFn(&b, gpa, "glowcap_context_new_with_allocator", &.{ "allocator", "out_context" }, "Create a context backed by caller callbacks. The three fields are copied, so\nthe struct may go away. The callbacks must be thread-safe, and they and\nuser_data must stay valid until the context and every object created through\nit are released.");
     try emitFn(&b, gpa, "glowcap_context_allocate_lifecycle_id", &.{ "context", "out_id" }, "Allocate a stable Context-local lifecycle identity. Zero is reserved for no identity; exhaustion leaves out_id unchanged.");
     try section(&b, gpa, "Failure provenance");
     try @import("break_cause.zig").emit(&b, gpa);
@@ -297,7 +297,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     });
 
     try section(&b, gpa, "Per-thread last error");
-    try emitFn(&b, gpa, "glowcap_last_error", &.{ "out_buf", "cap" }, "Read this archive's calling-thread error message. NULL or cap 0 queries its length." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_last_error", &.{ "out_buf", "cap" }, "Read this archive's calling-thread error message. NULL or cap 0 queries its\nlength. Otherwise at most cap-1 bytes and a NUL are written. The return is the\nfull length, so a complete read needs cap of at least that length plus one." ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_clear_last_error", &.{}, "Clear this archive's calling-thread error message.");
 
     try section(&b, gpa, "OCapN locators");
@@ -317,20 +317,20 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_locator_clone", &.{ "view", "out_locator" }, "Clone a borrowed locator view into an owned OCapN locator.");
     try emitFn(&b, gpa, "glowcap_locator_clone_in", &.{ "context", "view", "out_locator" }, "Clone a borrowed locator view through context.");
     try emitFn(&b, gpa, "glowcap_locator_borrow_view", &.{ "loc", "out_view" }, "Borrow the complete locator view until mutation or release.");
-    try emitFn(&b, gpa, "glowcap_sturdyref_borrow_locator", &.{ "sturdyref", "out_view" }, "Borrow the sturdyref's embedded peer locator view.");
-    try emitFn(&b, gpa, "glowcap_sturdyref_swissnum", &.{ "sturdyref", "out_ptr", "out_len" }, "Borrow the sturdyref's authority-bearing swissnum.");
+    try emitFn(&b, gpa, "glowcap_sturdyref_borrow_locator", &.{ "sturdyref", "out_view" }, "Borrow the sturdyref's embedded peer locator view until the sturdyref is released.");
+    try emitFn(&b, gpa, "glowcap_sturdyref_swissnum", &.{ "sturdyref", "out_ptr", "out_len" }, "Borrow the sturdyref's authority-bearing swissnum until the sturdyref is released.");
     try emitFn(&b, gpa, "glowcap_sturdyref_release", &.{"sturdyref"}, "Release an owned sturdyref.");
     try emitFn(&b, gpa, "glowcap_locator_add_string", &.{ "loc", "name", "name_len", "value", "value_len" }, "Add one owned string hint.");
     try emitFn(&b, gpa, "glowcap_locator_add_bytes", &.{ "loc", "name", "name_len", "value", "value_len" }, "Add one owned byte-string hint.");
     try emitFn(&b, gpa, "glowcap_locator_add_boolean", &.{ "loc", "name", "name_len", "value" }, "Add one owned boolean hint.");
     try emitFn(&b, gpa, "glowcap_locator_add_integer", &.{ "loc", "name", "name_len", "value" }, "Add one owned integer hint.");
-    try emitFn(&b, gpa, "glowcap_locator_transport", &.{ "loc", "out_ptr", "out_len" }, "Borrow the locator transport.");
-    try emitFn(&b, gpa, "glowcap_locator_designator", &.{ "loc", "out_ptr", "out_len" }, "Borrow the locator designator.");
+    try emitFn(&b, gpa, "glowcap_locator_transport", &.{ "loc", "out_ptr", "out_len" }, "Borrow the locator transport until the locator is mutated or released.");
+    try emitFn(&b, gpa, "glowcap_locator_designator", &.{ "loc", "out_ptr", "out_len" }, "Borrow the locator designator until the locator is mutated or released.");
     try emitFn(&b, gpa, "glowcap_locator_host_port", &.{ "loc", "out_host", "out_host_len", "out_port" }, "Split a locator designator as host:port.");
     try emitFn(&b, gpa, "glowcap_designator_host_port", &.{ "designator", "designator_len", "out_host", "out_host_len", "out_port" }, "Split a borrowed designator as host:port.");
-    try emitFn(&b, gpa, "glowcap_locator_hint", &.{ "loc", "key", "key_len", "out_hint" }, "Borrow one typed locator hint by key.");
+    try emitFn(&b, gpa, "glowcap_locator_hint", &.{ "loc", "key", "key_len", "out_hint" }, "Borrow one typed locator hint by key until the locator is mutated or released.");
     try emitFn(&b, gpa, "glowcap_locator_hint_count", &.{ "loc", "out_count" }, "Read the number of locator hints.");
-    try emitFn(&b, gpa, "glowcap_locator_hint_at", &.{ "loc", "idx", "out_hint" }, "Borrow one typed locator hint by index.");
+    try emitFn(&b, gpa, "glowcap_locator_hint_at", &.{ "loc", "idx", "out_hint" }, "Borrow one typed locator hint by index until the locator is mutated or released.");
     try emitFn(&b, gpa, "glowcap_locator_hint_wire_form", &.{ "loc", "out_wire_form" }, "Read the locator hint container's wire spelling.");
     try emitFn(&b, gpa, "glowcap_locator_release", &.{"loc"}, "Release an owned locator.");
     try emitFn(&b, gpa, "glowcap_locator_record_encode", &.{ "locator", "out", "out_len" }, "Encode an owned Syrup <ocapn-peer> record for a signed handoff locator.");
