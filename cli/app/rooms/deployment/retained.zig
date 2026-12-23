@@ -209,7 +209,7 @@ pub fn run(state: Config, parsed: *Parsed) !void {
     const current = try inspect(state, root, selection, stage, backup != null, staged);
     if (!eql(u8, &digest, &current.digest(staged))) return error.ArchiveChanged;
     if (backup != null) _ = try verifyParent(state, root);
-    try deletion.removeStage(state.gpa, state.io, root.dir, stage);
+    try tree.removeStage(state.gpa, state.io, root.dir, stage);
     try root.syncDirectory(".");
     try reply(state, json, .{ .ok = true, .removed = selection, .summary = try state.gpa.print("Deleted {s}.", .{path}) });
 }

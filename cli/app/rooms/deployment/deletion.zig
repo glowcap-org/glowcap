@@ -80,8 +80,6 @@ pub fn granted(state: Config, member: Config) error{ Canceled, OutOfMemory }!Gra
     };
 }
 
-const Dir = std.Io.Dir;
-
 pub const Fatal = tree.Fatal;
 
 fn refuse(reason: Reason) Grant {
@@ -261,52 +259,6 @@ fn settle(remaining: usize, directory_removed: bool) Verdict {
     return if (directory_removed) .deleted else .directory_remains;
 }
 
-/// Make every directory below `dir` searchable and writable when it is not
-/// already, so a read-only tree can be emptied. Symlinks are never followed.
-fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
-    var walker = try dir.walkSelectively(gpa);
-    defer walker.deinit();
-    defer while (walker.stack.items.len > 0) walker.leave(io);
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .directory) continue;
-        if (!try tree.usable(entry.dir, io, entry.basename)) {
-            try entry.dir.setFilePermissions(io, entry.basename, .fromMode(0o700), .{ .follow_symlinks = false });
-        }
-        try walker.enter(io, entry);
-    }
-}
-
-/// Remove `root/stage`. Its `project-id` is the record that resumes a
-/// deletion, so it goes after everything else and before the directory.
-/// A stage that is already gone is removed.
-pub fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
-    {
-        const writable = tree.usable(root, io, stage) catch |err| switch (err) {
-            error.FileNotFound => return,
-            else => return err,
-        };
-        if (!writable) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
-        const dir = try root.openDir(io, stage, .{ .iterate = true, .follow_symlinks = false });
-        defer dir.close(io);
-        try unlock(gpa, io, dir);
-        var names: std.ArrayList([]const u8) = .empty;
-        defer {
-            for (names.items) |name| gpa.free(name);
-            names.deinit(gpa);
-        }
-        var entries = dir.iterate();
-        while (try entries.next(io)) |entry| {
-            if (!eql(u8, entry.name, "project-id")) try names.append(gpa, try gpa.dupe(u8, entry.name));
-        }
-        for (names.items) |name| try dir.deleteTree(io, name);
-        dir.deleteFile(io, "project-id") catch |err| switch (err) {
-            error.FileNotFound => {}, // tolerant: an earlier attempt removed it, and the directory is what remains.
-            else => return err,
-        };
-    }
-    try root.deleteDir(io, stage);
-}
-
 fn expectedName(gpa: std.mem.Allocator, project: []const u8, key: []const u8) ![]const u8 {
     return gpa.print("{s}_{s}", .{ project, key });
 }
@@ -471,7 +423,7 @@ pub const Storage = struct {
         var removed = false;
         if (left.len == 0) {
             removed = true;
-            removeStage(state.gpa, state.io, root, stage) catch |err| {
+            tree.removeStage(state.gpa, state.io, root, stage) catch |err| {
                 if (err == error.Canceled or err == error.OutOfMemory) return err;
                 log.err(state.io, "could not remove {s}/bots/{s} ({s})", .{ state.path, stage, @errorName(err) });
                 removed = false;
@@ -523,25 +475,6 @@ test "an outcome is deleted only when no volume is left and the directory is gon
     try std.testing.expectEqual(Verdict.incomplete, settle(1, true));
     try std.testing.expectEqual(Verdict.incomplete, settle(3, true));
     try std.testing.expectEqual(Verdict.incomplete, settle(2, false));
-}
-
-test "removal empties a read-only tree and its directory" {
-    const io = std.testing.io;
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, ".deleting-iris/agent-home/cache/pkg");
-    try tmp.dir.writeFile(io, .{ .sub_path = ".deleting-iris/project-id", .data = "x" });
-    try tmp.dir.writeFile(io, .{ .sub_path = ".deleting-iris/agent-home/cache/pkg/file", .data = "x" });
-    try tmp.dir.symLink(io, "../..", ".deleting-iris/agent-home/up", .{ .is_directory = true });
-    for ([_][]const u8{ "cache/pkg", "cache" }) |path| {
-        const full = try std.testing.allocator.print(".deleting-iris/agent-home/{s}", .{path});
-        defer std.testing.allocator.free(full);
-        try tmp.dir.setFilePermissions(io, full, .fromMode(0o555), .{});
-    }
-    try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
-    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".deleting-iris", .{}));
-    // The host removed the directory first: nothing is left to remove.
-    try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
 }
 
 test "a volume without this project's Compose labels, driver and plain options is foreign" {
