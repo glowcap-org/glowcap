@@ -126,9 +126,9 @@ must happen now.
 callables. `send` returns a `RemotePromise`, implemented as an
 `asyncio.Future`, and that promise can be the target of another send.
 
-The reference `session.spawn` returns holds its actor until
-`session.release(ref)`. After that the actor lives as long as a partner
-holds it.
+The reference `session.spawn` returns is owned, like `host.spawn`'s. The
+actor is collected once Python drops that reference, or
+`session.release(ref)` gives it back, and no partner still holds it.
 
 `session.break_far_promises(message)` breaks every promise still waiting on
 the partner and keeps the session open for later sends. Driver-owned sessions

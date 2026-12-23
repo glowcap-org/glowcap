@@ -87,7 +87,9 @@ class _VerbsMixin:
 
         The returned identity is opaque. Wire export positions remain inside
         glowcap. It is valid inside a served turn, including a factory minting
-        the object it replies with.
+        the object it replies with. The reference is owned: when it and every
+        exported copy are gone, the actor is collected and its behavior entry
+        is released.
         """
         return _spawn_hosted(self, behavior)
 

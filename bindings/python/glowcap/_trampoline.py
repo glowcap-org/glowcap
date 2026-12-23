@@ -505,7 +505,7 @@ def _spawn_hosted(session, behavior) -> Ref:
         raise
     entry.hosted_id = ref_id
     session.hosted[ref_id] = ctx
-    return _ref_from_id(ref_id)
+    return session.host.gc.adopt_ref(ref_id)
 
 
 def _publish_hosted(session, name: str, behavior) -> Ref:

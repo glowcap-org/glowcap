@@ -275,6 +275,27 @@ async def session_spawned_entries_leave_at_collection() -> None:
         left = await _settle_collection(server_host, tick, baseline)
         assert left == baseline, "a collected session actor kept its entry"
         assert made_id not in server_session.hosted, "a collected session actor kept its composition row"
+
+        # A factory's reply carries the only lasting hold on what it spawns,
+        # so the actor leaves once the partner lets go of it.
+        def factory_behavior(verb, _args):
+            return server_session.spawn(lambda _v, _a: Symbol("built")) if verb == "make" else None
+
+        server_session.publish("factory", factory_behavior)
+        server_session.serve()
+        session.serve()
+        factory = await session.fetch("factory")
+        baseline = len(server_host._behavior_entries)
+        for _ in range(3):
+            built = await asyncio.wait_for(session.send(factory, "make"), 5)
+            assert await asyncio.wait_for(session.send(built, "probe"), 5) == Symbol("built")
+            session.release(built)
+        for _ in range(20):
+            await asyncio.wait_for(session.send(factory, "idle"), 5)
+            left = await _settle_collection(server_host, tick, baseline)
+            if left == baseline:
+                break
+        assert left == baseline, f"{left - baseline} factory-made actors outlived their partner's release"
     finally:
         await session.close()
         await server_session.close()
