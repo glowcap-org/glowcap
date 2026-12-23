@@ -432,7 +432,7 @@ fn a_published_adapter_answers_a_shared_turn_through_the_bot_adapter() {
 }
 
 /// The parent of process `pid`, as `/proc` reports it.
-fn parent(pid: i32) -> i32 {
+pub(super) fn parent(pid: i32) -> i32 {
 	let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
 	let (_, after) = stat.rsplit_once(')').unwrap();
 	after.split_whitespace().nth(1).unwrap().parse().unwrap()

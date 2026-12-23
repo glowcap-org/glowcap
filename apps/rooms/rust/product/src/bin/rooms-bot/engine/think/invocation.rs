@@ -4,7 +4,8 @@ mod session;
 
 use super::super::shown_threads::{self, turn_link};
 use super::*;
-use crate::bot::runner::thread;
+use crate::bot::{engine::steer, runner::thread};
+use std::{cell::RefCell, rc::Rc};
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -26,6 +27,8 @@ struct Inputs<'a> {
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
 	inbox: Option<&'a inbox::Reach>,
+	/// What became of the files of the lines the turn holds.
+	files: &'a Rc<RefCell<steer::Files>>,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -93,7 +96,7 @@ async fn invoke_with<R: Rooms>(
 			(None, tokio::sync::mpsc::channel(1).1)
 		} else {
 			let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
-			(Some(open), said)
+			(Some(open.keeping(inputs.files.clone())), said)
 		};
 		let mut told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
 		if save_shared {
@@ -384,7 +387,6 @@ pub(super) async fn attempt<R: Rooms>(
 		direct_scope: data_scope.filter(|scope| scope.kind() == crate::bot::rooms::Kind::Direct),
 	};
 	let managed_workdir = env.store.workdir(&stem)?;
-	let triggers = asked.triggers.clone();
 	// Each turn's attachments live in its own managed directory. Fetch them
 	// without holding the shared provider, so another turn can run meanwhile.
 	let fetched = {
@@ -399,7 +401,7 @@ pub(super) async fn attempt<R: Rooms>(
 			(env.rooms, env.store),
 			&managed_workdir,
 			id,
-			&triggers,
+			&asked.triggers,
 			inbox::fetch_ends(ends),
 			ending,
 		)
@@ -447,6 +449,8 @@ pub(super) async fn attempt<R: Rooms>(
 			inbox::use_absolute_paths(&managed_workdir, files);
 		}
 	}
+	let files: steer::Files = asked.triggers.iter().map(|line| line.seq).zip(fetched).collect();
+	let files = Rc::new(RefCell::new(files));
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -455,17 +459,19 @@ pub(super) async fn attempt<R: Rooms>(
 		));
 	}
 	// Every run after the turn's first is told what the bot's own claims say
-	// the earlier runs' actions did, whatever ended them. The claims and the
-	// conversation's recent lines are read as each run starts, so a run that
-	// follows another within the attempt reads what the loop settled and kept
-	// meanwhile.
+	// the earlier runs' actions did, whatever ended them. The claims, the
+	// conversation's recent lines and the lines the turn holds are read as each
+	// run starts, so a run that follows another within the attempt reads what
+	// the loop settled and kept meanwhile, and is asked what joined the turn.
 	let turn_prompt = |history: bool| {
-		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
+		let ledger = env.ledger.borrow();
+		if let Some(scheduled) = ledger.scheduled(id) {
 			return Ok(prompt::check_in(&context::check_in(env.store, &stem)?, &scheduled.task));
 		}
+		let triggers = ledger.held(id)?;
 		// A line that opens with a command the agent offers is asked as
 		// written, so the agent runs its command. It is a turn of its own.
-		if let [trigger] = triggers.as_slice()
+		if let [trigger] = triggers
 			&& trigger
 				.command()
 				.is_some_and(|name| env.shown_threads.offers(&stem, &origin, name))
@@ -475,22 +481,22 @@ pub(super) async fn attempt<R: Rooms>(
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
 		let recent = context::recent(env.store, &stem)?;
+		let files = files.borrow();
+		let fetched: Vec<_> = triggers
+			.iter()
+			.map(|line| files.get(&line.seq).cloned().unwrap_or_default())
+			.collect();
 		let mut prompt = prompt::turn(
 			&listing,
 			&recent,
-			&triggers,
+			triggers,
 			&fetched,
 			earlier.then_some(prompt::Earlier {
 				history,
 				actions: &acted,
 			}),
 		);
-		if let Some(speech) = env
-			.ledger
-			.borrow()
-			.private_speech(id)
-			.filter(|speech| !speech.text.is_empty())
-		{
+		if let Some(speech) = ledger.private_speech(id).filter(|speech| !speech.text.is_empty()) {
 			prompt = format!(
 				"Your earlier message in this direct conversation (JSON):\n{}\n\n{prompt}",
 				serde_json::json!({"speaker":"you","text":speech.text})
@@ -555,6 +561,7 @@ pub(super) async fn attempt<R: Rooms>(
 		state: &state,
 		home: &home,
 		inbox: inbox.as_ref(),
+		files: &files,
 		ends,
 	};
 	let stored = if !scheduled {

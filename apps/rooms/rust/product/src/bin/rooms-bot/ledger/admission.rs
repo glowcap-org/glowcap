@@ -184,6 +184,16 @@ impl Ledger {
 		}
 	}
 
+	/// The lines the running turn `id` holds now, with each one that joined
+	/// while its harness worked. Its reply covers them all, so every prompt
+	/// asks them all.
+	pub fn held(&self, id: TurnId) -> Result<&[Trigger], Error> {
+		match self.rows.get(&id) {
+			Some(Phase::Running { asked, .. }) => Ok(&asked.triggers),
+			_ => Err(super::missing()),
+		}
+	}
+
 	/// Whether `trigger` is more from someone who asked turn `id`, which the
 	/// turn's working harness can be told: a person's turn whose run is in
 	/// flight, with room for one more trigger. A command waits for a turn of

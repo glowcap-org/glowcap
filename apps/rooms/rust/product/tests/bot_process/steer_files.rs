@@ -2,8 +2,9 @@
 //! of its own while they download, so the bot goes on admitting what it reads.
 //! Once the files land while the run takes input, the line moves into the
 //! working turn. When the run ends first, the line's own turn asks it.
+use super::acp::parent;
 use super::feed::{closed, hosted, hosting, lines, progress, transcripts};
-use super::rig::{Bot, Rig, eventually};
+use super::rig::{Bot, Rig, eventually, recorded_pid};
 use super::thread_lines::acp;
 use serde_json::{Value, json};
 use std::{
@@ -199,6 +200,65 @@ fn a_line_whose_run_ends_before_its_files_land_takes_its_own_turn() {
 	assert_eq!(lines(&rig), ["read it", "see this"]);
 	assert!(read(&workdir.join("steered.txt")).is_empty());
 	assert_eq!(read(&prompts).lines().count(), 2);
+}
+
+/// Two follow-ups, one with a file, join a turn whose agent is still resuming
+/// its session, and the agent dies before it says anything. The run on a new
+/// session is asked every line the turn holds, with the file where it was
+/// saved, and its one reply answers them.
+#[test]
+fn follow_ups_to_a_resume_that_dies_silently_are_asked_on_the_new_session() {
+	use nix::{
+		sys::signal::{Signal, kill},
+		unistd::Pid,
+	};
+	let rig = hosting("bot-steer-files-resume-dies");
+	let bot = rig.serve(acp(), None);
+	rig.direct(1, "c1", "reply:first");
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success());
+	let workdir = rig.workdir("c1");
+	std::fs::write(workdir.join("hold-resume"), "").unwrap();
+
+	let bot = rig.serve(acp(), None);
+	rig.direct(2, "c1", "look into it");
+	eventually("the agent to wait in its resume", || {
+		workdir.join("resume-held").exists().then_some(())
+	});
+	rig.direct(3, "c1", "and the tests");
+	sent(&rig, 4, "wait-file:all of it");
+	eventually("both follow-ups to join the turn", || {
+		let rows = holding(&rig, 4);
+		(rows.len() == 1 && rows == holding(&rig, 2) && rows == holding(&rig, 3)).then_some(())
+	});
+	std::fs::remove_file(workdir.join("hold-resume")).unwrap();
+	// The bot's adapter dies with no word of why, and its agent with it.
+	let adapter = parent(recorded_pid(&workdir, "harness.pid"));
+	kill(Pid::from_raw(adapter), Signal::SIGKILL).unwrap();
+
+	eventually("the run on a new session", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	let log = rig.log();
+	assert!(log.contains("Trying once with a new session"), "{log}");
+	let asked = read(&workdir.join("prompt.txt"));
+	let (earlier, new) = asked.split_once("New messages for you:").unwrap();
+	assert!(!earlier.contains("all of it"), "{asked}");
+	let texts: Vec<Value> = new
+		.lines()
+		.filter_map(|line| serde_json::from_str::<Value>(line).ok())
+		.map(|line| line["text"].clone())
+		.collect();
+	assert_eq!(
+		texts,
+		["look into it", "and the tests", "wait-file:all of it"],
+		"{asked}"
+	);
+	assert_eq!(read(&workdir.join(saved_path(new))), "the file");
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(4);
+	assert!(bot.stop().success());
+	assert_eq!(lines(&rig), ["first", "all of it"]);
 }
 
 /// What the asker says while the files download waits behind the line, and

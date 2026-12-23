@@ -7,9 +7,11 @@
 //! follows this one, after a failure or a restart, is asked it with the rest.
 //! A line with files waits in a turn of its own while the loop saves them in
 //! the working turn's directory (`intake.rs`), and moves into the working turn
-//! once they are saved. The saved files are the run's: each run numbers its
-//! inbox afresh, so they die with its place here, and a line whose run ended
-//! first keeps its own turn, which fetches them again.
+//! once they are saved. What became of the files of a line the run was told
+//! outlasts the run ([`Open::keeping`]), because a run that follows it in the
+//! same attempt reads the same inbox. The files of a line whose run ended first
+//! die with its place here, and the line keeps its own turn, which fetches them
+//! again.
 use super::feed::Feed;
 use crate::bot::{
 	classify::{Seq, Trigger},
@@ -35,13 +37,18 @@ use tokio::sync::{mpsc, watch};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Run(u64);
 
+/// What became of the files of a turn's lines, by line.
+pub type Files = BTreeMap<Seq, Vec<Fetched>>;
+
 struct Steer {
 	turn: TurnId,
 	run: Run,
 	said: mpsc::Sender<String>,
 	feed: Option<Rc<Feed>>,
 	/// The files saved in this run's inbox for lines not told yet, by line.
-	saved: BTreeMap<Seq, Vec<Fetched>>,
+	saved: Files,
+	/// Where the files of a line go once it is told.
+	told: Rc<RefCell<Files>>,
 	/// Never sent on: it drops with the entry, which ends each [`Gone`].
 	gone: watch::Sender<()>,
 }
@@ -69,6 +76,19 @@ pub struct Open<'a> {
 	steers: &'a Steers,
 	conversation: &'a ConversationId,
 	run: Run,
+}
+
+impl Open<'_> {
+	/// Keep the files of each line this run is told in `files`, which outlasts
+	/// the run.
+	pub fn keeping(self, files: Rc<RefCell<Files>>) -> Self {
+		if let Some(steer) = self.steers.open.borrow_mut().get_mut(self.conversation)
+			&& steer.run == self.run
+		{
+			steer.told = files;
+		}
+		self
+	}
 }
 
 impl Drop for Open<'_> {
@@ -99,7 +119,8 @@ impl Steers {
 			run,
 			said,
 			feed,
-			saved: BTreeMap::new(),
+			saved: Files::new(),
+			told: Rc::default(),
 			gone: watch::channel(()).0,
 		};
 		self.open.borrow_mut().insert(conversation.clone(), steer);
@@ -223,9 +244,9 @@ impl Steers {
 impl Steer {
 	/// Tell the run `trigger` once the ledger write `hold` makes the turn hold
 	/// it: remember the line, so the run's `fetch` finds it, send it with the
-	/// files kept for it, take them, and show it as asked in the turn's
-	/// record. A run that takes nothing more leaves everything as it was, and
-	/// so does a write that fails.
+	/// files kept for it, keep them past the run ([`Open::keeping`]), and show
+	/// it as asked in the turn's record. A run that takes nothing more leaves
+	/// everything as it was, and so does a write that fails.
 	fn told<T>(
 		&mut self,
 		(store, conversation): (&Store, &ConversationId),
@@ -237,8 +258,9 @@ impl Steer {
 		};
 		let held = hold(self.turn)?;
 		context::remember(store, conversation, std::slice::from_ref(trigger));
-		let fetched = self.saved.remove(&trigger.seq);
-		room.send(prompt::said(trigger, fetched.as_deref().unwrap_or_default()));
+		let fetched = self.saved.remove(&trigger.seq).unwrap_or_default();
+		room.send(prompt::said(trigger, &fetched));
+		self.told.borrow_mut().insert(trigger.seq, fetched);
 		if let Some(feed) = &self.feed {
 			feed.asked(&trigger.text, trigger.said.clone());
 		}

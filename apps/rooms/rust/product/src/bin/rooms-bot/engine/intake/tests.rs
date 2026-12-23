@@ -265,11 +265,14 @@ fn saved() -> Vec<Fetched> {
 }
 
 /// A line with files waits in a turn of its own while they are saved, and
-/// moves into the working turn once they are.
+/// moves into the working turn once they are. What became of them outlasts
+/// the run, for one that follows it.
 #[test]
 fn a_line_with_files_steers_once_its_files_are_saved() {
 	let mut at = working("bot-intake-files");
-	let (_open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let files = std::rc::Rc::default();
+	let (open, mut heard) = at.steers.open(&at.room, at.id, None);
+	let open = open.keeping(std::rc::Rc::clone(&files));
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
 	assert_eq!((wanted.turn, wanted.trigger.seq), (at.id, Seq(2)));
@@ -285,6 +288,8 @@ fn a_line_with_files_steers_once_its_files_are_saved() {
 	.unwrap();
 	assert!(heard.try_recv().unwrap().contains("inbox/1/1-a"));
 	assert!(!at.steers.keeps(&at.room, Seq(2)), "the told line's files stayed kept");
+	drop(open);
+	assert_eq!(files.borrow().get(&Seq(2)), Some(&saved()));
 	assert_eq!(triggers(&at.ledger, at.id), [1, 2]);
 	assert_eq!(at.ledger.open(), [at.id]);
 	assert_eq!(at.lanes.first_unstarted(&at.room), None);
