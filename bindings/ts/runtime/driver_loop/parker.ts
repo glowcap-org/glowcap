@@ -8,6 +8,13 @@ import { ab } from "../internal/seam.ts";
  * budget expiry is a clock fact no kernel readiness reports. */
 const PARK_MS = 1_000;
 
+/** How many polls in a row may fail before the parker gives its loops the
+ * failure. `poll` fails whenever a signal lands on the thread running it, and
+ * `errno` on that thread is out of this binding's reach, so one failure
+ * cannot be told from a lasting one. A lasting failure returns at once each
+ * time, so it reaches this bound without a wait. */
+const POLL_FAILURES_MAX = 8;
+
 export interface ParkedDriverLoop {
 	parkWake(): void;
 	parkWantsExit(): boolean;
@@ -62,6 +69,7 @@ export function joinParker(
 }
 
 async function runParker(): Promise<void> {
+	let pollFailures = 0;
 	while (parkedLoops.length > 0) {
 		for (let i = parkedLoops.length - 1; i >= 0; i--) {
 			const row = parkedLoops[i];
@@ -82,7 +90,8 @@ async function runParker(): Promise<void> {
 			view.setInt16(8 * i + 6, 0, true);
 		});
 		const n = Number(await libcSyms().poll(ab(set), BigInt(rows.length), PARK_MS));
-		if (n < 0) {
+		if (n >= 0) pollFailures = 0;
+		else if (++pollFailures > POLL_FAILURES_MAX) {
 			const error = new GlowcapError(IO, "poll of loop readiness descriptors failed");
 			for (const row of rows) row.failed(error);
 			break;
@@ -105,6 +114,12 @@ async function runParker(): Promise<void> {
 // `dup(2)` and the parking `poll(2)` from libc, opened lazily. The readiness
 // descriptor is owned by the loop; the parker owns and closes only its dup.
 let libc: Symbols | null = null;
+
+/** Put `symbols` in libc's place, or restore libc with `null`.
+ * Package-internal and exported for the parker's regression. */
+export function replaceParkerLibc(symbols: Symbols | null): void {
+	libc = symbols;
+}
 function libcSyms(): Symbols {
 	if (libc === null) {
 		const name = ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6";
