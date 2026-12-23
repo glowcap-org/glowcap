@@ -65,8 +65,10 @@ pub fn glowcap_host_session_publish(
 
 /// Spawn a hosted object in the Host Vat and create its first projection on
 /// this session, without a fetchable name. It becomes reachable once a reply or
-/// argument carries its reference. Same `free` contract as
-/// `glowcap_host_session_publish`.
+/// argument carries its reference. `*out_ref` is one owned retain, released
+/// through `glowcap_host_ref_release`. `free`, if non-null, runs exactly once:
+/// after a failed construction, when the actor is collected because no retain
+/// and no partner holds it, or at Host release.
 pub fn glowcap_host_session_spawn(
     raw: ?*GlowcapHostSession,
     behavior: ?c.GlowcapHostBehavior,

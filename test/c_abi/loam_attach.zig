@@ -2,7 +2,8 @@
 //! nothing, whether the allocator failed or the registration declared more
 //! methods than the C boundary copies, and the context's allocator ends
 //! balanced once everything is released. A restore through an attachment
-//! names a full resident cache as its refusal.
+//! names a full resident cache as its refusal. An attachment verb from a
+//! thread other than the Host's is refused.
 const std = @import("std");
 const c = @import("c_abi_loam");
 const shared = @import("c_abi_shared");
@@ -68,6 +69,46 @@ test "Loam attach on a C context keeps nothing when allocation fails, and the st
     try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_release(f.store));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_attachment_release(attachment));
     try std.testing.expectEqual(f.store_bytes, f.counter.live_bytes);
+}
+
+/// One attachment verb run on a thread that does not own the Host.
+const Foreign = struct {
+    attachment: ?*c.GlowcapLoamAttachment,
+    verb: enum { pending, advance },
+    code: i32 = 0,
+    named: bool = false,
+
+    fn run(self: *Foreign) void {
+        var out: u32 = 0;
+        self.code = switch (self.verb) {
+            .pending => c.glowcap_loam_has_pending_work(self.attachment, &out),
+            .advance => c.glowcap_loam_advance(self.attachment, &out),
+        };
+        var text: [96]u8 = undefined;
+        const len = c.glowcap_loam_last_error(&text, text.len);
+        self.named = std.mem.find(u8, text[0..@min(len, text.len)], "WrongThread") != null;
+    }
+};
+
+test "Loam attachment verbs off the Host thread are refused WrongThread" {
+    var f: Fixture = .{};
+    try f.open();
+    defer f.close();
+    var attachment: ?*c.GlowcapLoamAttachment = null;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, f.attach(&one_method, &attachment));
+    defer std.debug.assert(c.glowcap_loam_attachment_release(attachment) == shared.GLOWCAP_OK);
+    var pending: u32 = 0;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_has_pending_work(attachment, &pending));
+
+    for ([_]@FieldType(Foreign, "verb"){ .pending, .advance }) |verb| {
+        var foreign: Foreign = .{ .attachment = attachment, .verb = verb };
+        const thread = try std.Thread.spawn(.{}, Foreign.run, .{&foreign});
+        thread.join();
+        try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
+        try std.testing.expect(foreign.named);
+    }
+    // The owner keeps its attachment after the refusals.
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_has_pending_work(attachment, &pending));
 }
 
 test "Loam attach refuses a registration with more methods than the C boundary copies" {

@@ -381,7 +381,7 @@ pub fn glowcap_loam_has_pending_work(raw: ?*GlowcapLoamAttachment, out_pending: 
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
     const target = out_pending orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    owner.host_borrow.core().assertOwner();
+    owner.host_borrow.core().claimOwner() catch |err| return refusal.code(err);
     target.* = if (owner.value.hasPendingWork()) 1 else 0;
     return shared.GLOWCAP_OK;
 }

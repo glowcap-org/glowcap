@@ -16,6 +16,18 @@ const Foreign = struct {
         self.code = host.glowcap_host_next_action(self.target, &action);
         self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
     }
+
+    fn popTrace(self: *Foreign) void {
+        var event: host.GlowcapTraceEvent = undefined;
+        self.code = host.glowcap_host_next_trace(self.target, &event);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
+    fn expectWrongThread(self: *const Foreign) !void {
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, self.code);
+        const text = self.last_error[0..@min(self.last_error_len, self.last_error.len)];
+        try std.testing.expect(std.mem.find(u8, text, "WrongThread") != null);
+    }
 };
 
 test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
@@ -27,9 +39,13 @@ test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
     var foreign: Foreign = .{ .target = owned };
     const thread = try std.Thread.spawn(.{}, Foreign.run, .{&foreign});
     thread.join();
-    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
-    const text = foreign.last_error[0..@min(foreign.last_error_len, foreign.last_error.len)];
-    try std.testing.expect(std.mem.find(u8, text, "WrongThread") != null);
+    try foreign.expectWrongThread();
+
+    // The trace ring is filled on the owning thread, so its pop is held to it too.
+    var trace: Foreign = .{ .target = owned };
+    const tracer = try std.Thread.spawn(.{}, Foreign.popTrace, .{&trace});
+    tracer.join();
+    try trace.expectWrongThread();
 
     // The owner keeps driving after the refusal.
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, host.glowcap_host_next_action(owned, &action));

@@ -78,6 +78,8 @@ pub fn setTraceQueue(host: ?*c.GlowcapHost, capacity: usize, payload_cap: usize)
 pub fn nextTrace(host: ?*c.GlowcapHost, out: ?*c.GlowcapTraceEvent) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const slot = out orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    // The Host thread pushes into this ring, so only that thread may pop it.
+    inst.core.claimOwner() catch |err| return host_error.errToCode(err);
     const queue = inst.trace_queue orelse return shared.GLOWCAP_ERR_WOULD_BLOCK;
     if (!queue.pop(slot)) return shared.GLOWCAP_ERR_WOULD_BLOCK;
     return shared.GLOWCAP_OK;

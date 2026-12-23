@@ -159,7 +159,8 @@ fn finishListener(
 }
 
 /// Borrow one active listener's complete locator view. It remains valid until
-/// that listener is advertised again, closed, or its loop is released.
+/// that listener is advertised again, closed, or its loop is stepped or
+/// released. A step retires a listener whose provider failed.
 pub export fn glowcap_driver_listener_locator(
     raw: ?*c.GlowcapDriverLoop,
     listener: u64,
