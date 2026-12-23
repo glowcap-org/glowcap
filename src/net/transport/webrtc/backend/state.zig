@@ -121,7 +121,7 @@ pub const Backend = struct {
         var signal_work = std.ArrayList(signaling.SignalIn).empty;
         errdefer signal_work.deinit(allocator);
         try signal_work.ensureTotalCapacity(allocator, signaling.max_signal_in);
-        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_accept_stash);
+        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_accepts_in_flight);
         errdefer accept_stash.deinit(allocator);
         var signal_payloads = try signaling.SignalPayloadPool.init(allocator);
         errdefer signal_payloads.deinit(allocator);

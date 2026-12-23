@@ -119,3 +119,8 @@ export fn glowcap_webrtc_sidecar_conn_close(peer: *anyopaque) callconv(.c) void 
 export fn glowcap_webrtc_sidecar_peer_free(_: *anyopaque) callconv(.c) void {
     freed_peers += 1;
 }
+
+/// A signaling authority's three sends for a test that reads none of them.
+pub fn ignoreOffer(_: *anyopaque, _: i32, _: []const u8, _: []const u8) anyerror!void {}
+pub fn ignoreAnswer(_: *anyopaque, _: i32, _: []const u8, _: []const u8) anyerror!void {}
+pub fn ignoreCandidate(_: *anyopaque, _: i32, _: []const u8) anyerror!void {}
