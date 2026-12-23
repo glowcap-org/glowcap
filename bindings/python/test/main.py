@@ -47,6 +47,7 @@ from scenarios import (
     conversation,
     driver_release,
     failures,
+    finalizer_reentry,
     host_actors,
     host_lifecycle,
     iroh_failures,
@@ -150,7 +151,7 @@ def main() -> int:
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()
-    failures._finalizer_inside_its_own_lock_does_not_wait()
+    finalizer_reentry.run()
     failures._ffi_finalizer_failure_is_nonfatal_and_observable()
     print("python test OK: FFI finalizer failures stay nonfatal and observable")
     allocator_failures._callback_exceptions_are_contained()
