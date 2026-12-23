@@ -92,7 +92,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // The Host caches one reusable turn queue after the first provisional send.
     // One 16-byte dial directory key and 16 bytes for the timer heap
     // header beyond the old cached minimum. Neither grows a session.
-    try std.testing.expectEqual(@as(usize, 3016), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 3008), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }
