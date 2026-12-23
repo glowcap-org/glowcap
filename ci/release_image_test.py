@@ -160,6 +160,63 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
                 self.assertEqual(len(effects), {"new": 3, "partial": 2}.get(mode, 0), calls)
 
 
+class BillOfMaterials(unittest.TestCase):
+    def invoke(self, directory, *arguments, **environment):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "ci/release_image.py"), *arguments],
+            cwd=directory,
+            env=dict(
+                os.environ,
+                PATH=str(directory) + os.pathsep + os.environ["PATH"],
+                VERSION="0.1.0",
+                GITHUB_OUTPUT=str(directory / "output"),
+                **environment,
+            ),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+    def test_the_scanner_is_given_only_the_image_its_build_job_reported(self):
+        for stored, accepted in ((b"image", True), (b"replaced", False)):
+            with self.subTest(stored=stored), tempfile.TemporaryDirectory() as temp:
+                directory = Path(temp)
+                stub(directory, "docker", '#!/bin/sh\necho "$@" >> calls\n')
+                image = directory / "artifacts/rooms-image-amd64"
+                image.mkdir(parents=True)
+                (image / f"glowcap-rooms-{TAG}-amd64.docker.tar").write_bytes(stored)
+                result = self.invoke(
+                    directory, "scan", "artifacts", IMAGE_SHA256_AMD64=hashlib.sha256(b"image").hexdigest()
+                )
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertEqual((directory / "calls").exists(), accepted)
+                if not accepted:
+                    self.assertIn("is not the image its build job saved", result.stderr)
+
+    def test_the_release_takes_only_the_file_the_scan_job_reported(self):
+        name = f"glowcap-rooms-{TAG}.spdx.json"
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            self.assertEqual(self.invoke(directory, "report-sbom").returncode, 1, "the scanner wrote nothing")
+            (directory / "image-sbom").mkdir()
+            (directory / "image-sbom" / name).write_bytes(b"scanned")
+            self.assertEqual(self.invoke(directory, "report-sbom").returncode, 0)
+            reported = hashlib.sha256(b"scanned").hexdigest()
+            self.assertEqual((directory / "output").read_text(), f"sbom={reported}\n")
+            (directory / "release-assets").mkdir()
+            stored = directory / "artifacts/rooms-image-sbom"
+            self.assertEqual(self.invoke(directory, "sbom", "artifacts", SBOM_SHA256=reported).returncode, 1)
+            stored.mkdir(parents=True)
+            (stored / name).write_bytes(b"replaced")
+            refused = self.invoke(directory, "sbom", "artifacts", SBOM_SHA256=reported)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("is not the bill of materials its scan job stored", refused.stderr)
+            self.assertFalse((directory / "release-assets" / name).exists())
+            (stored / name).write_bytes(b"scanned")
+            self.assertEqual(self.invoke(directory, "sbom", "artifacts", SBOM_SHA256=reported).returncode, 0)
+            self.assertEqual((directory / "release-assets" / name).read_bytes(), b"scanned")
+
+
 class RegistryRefusal(unittest.TestCase):
     def test_a_refused_sign_in_is_tried_again_before_publication(self):
         import registry as REGISTRY

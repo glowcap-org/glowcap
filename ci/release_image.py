@@ -15,6 +15,17 @@ Callers: release-host.yml and release.yml, from the checkout root, one verb per 
   exercise             image job: loads the saved image and runs
                        tools/check/glowcap_release_image.py against it. Reads
                        VERSION, IMAGE, and IMAGE_ARCH.
+  scan ARTIFACTS       scan job: checks the scanned platform's image artifact
+                       against the digest its build job reported and loads
+                       it for the scanner. Reads VERSION and
+                       IMAGE_SHA256_AMD64.
+  report-sbom          scan job: appends `sbom=<sha256>`, the digest of the
+                       bill of materials under image-sbom/, to
+                       GITHUB_OUTPUT. Reads VERSION.
+  sbom ARTIFACTS       release job: checks the stored bill of materials
+                       against the digest the scan job reported and copies
+                       it into release-assets/. Reads VERSION and
+                       SBOM_SHA256.
   publish ARTIFACTS    release job, after the run's artifacts are downloaded.
                        Reads GH_TOKEN, GITHUB_ACTOR, IMAGE, VERSION,
                        GITHUB_REPOSITORY, GITHUB_SHA, and each platform's
@@ -37,6 +48,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +56,8 @@ from pathlib import Path
 import registry
 
 PLATFORMS = ("amd64", "arm64")
+# The platform whose image the bill of materials describes.
+SCANNED = "amd64"
 ABSENT = ("manifest unknown", ": not found")
 
 
@@ -169,6 +183,40 @@ def publish(artifacts, env):
         output.write(f"digest=sha256:{hashlib.sha256(index).hexdigest()}\n")
 
 
+def sbom_name(version):
+    return f"glowcap-rooms-v{version}.spdx.json"
+
+
+def scan(artifacts, env):
+    """Load the image the scanner reads, held to what its build job reported."""
+    archive = verified_archive(artifacts, env["VERSION"], SCANNED, env[f"IMAGE_SHA256_{SCANNED.upper()}"])
+    shown("docker", "image", "load", "--input", str(archive), timeout=300)
+
+
+def report_sbom(env):
+    """The digest of the bill of materials this job stores, as this step's output.
+
+    The scanner is outside code, so its file is data the release job attests
+    as the scan's result. The digest keeps another job from replacing it.
+    """
+    written = Path("image-sbom") / sbom_name(env["VERSION"])
+    if not written.is_file():
+        fail(f"the scanner wrote no {written}")
+    with open(env["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"sbom={digest_of(written)}\n")
+
+
+def sbom(artifacts, env):
+    """The stored bill of materials whose bytes the scan job reported, as a release asset."""
+    name = sbom_name(env["VERSION"])
+    stored = artifacts / "rooms-image-sbom" / name
+    if not stored.is_file():
+        fail("missing the image's bill of materials")
+    if digest_of(stored) != env["SBOM_SHA256"]:
+        fail(f"{stored} is not the bill of materials its scan job stored")
+    shutil.copyfile(stored, Path("release-assets") / name)
+
+
 def context(env):
     """This platform's Linux product, extracted as the image's build context.
 
@@ -252,6 +300,9 @@ ENVIRONMENT = {
     "context": ("VERSION", "ARCHIVE_ARCH"),
     "build": ("VERSION", "IMAGE", "IMAGE_ARCH", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_OUTPUT"),
     "exercise": ("VERSION", "IMAGE", "IMAGE_ARCH"),
+    "scan": ("VERSION", f"IMAGE_SHA256_{SCANNED.upper()}"),
+    "report-sbom": ("VERSION", "GITHUB_OUTPUT"),
+    "sbom": ("VERSION", "SBOM_SHA256"),
     "publish": (
         "GH_TOKEN",
         "GITHUB_ACTOR",
@@ -263,7 +314,9 @@ ENVIRONMENT = {
         *(f"IMAGE_SHA256_{arch.upper()}" for arch in PLATFORMS),
     ),
 }
-STEPS = {"context": context, "build": build, "exercise": exercise}
+STEPS = {"context": context, "build": build, "exercise": exercise, "report-sbom": report_sbom}
+# The verbs that read the run's downloaded artifacts.
+READERS = ("scan", "sbom", "publish")
 
 
 def main(argv=None):
@@ -271,7 +324,7 @@ def main(argv=None):
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ENVIRONMENT:
         parsed = verbs.add_parser(verb)
-        if verb == "publish":
+        if verb in READERS:
             parsed.add_argument("artifacts", type=Path)
     args = parser.parse_args(argv)
     env = {name: os.environ.get(name, "") for name in ENVIRONMENT[args.verb]}
@@ -279,8 +332,8 @@ def main(argv=None):
     if missing:
         fail(f"missing environment: {', '.join(missing)}")
     try:
-        if args.verb == "publish":
-            publish(args.artifacts, env)
+        if args.verb in READERS:
+            {"scan": scan, "sbom": sbom, "publish": publish}[args.verb](args.artifacts, env)
         else:
             STEPS[args.verb](env)
     except registry.Refused as error:

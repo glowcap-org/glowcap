@@ -226,9 +226,69 @@ jobs:
       - name: Prove the stored browser bundle and WebAssembly libraries
         run: python3 ci/release_build.py browser-proof
 
+  # The scanner that writes the image's bill of materials is outside code that
+  # fetches its tool when it runs. It holds no signing permission and reads the
+  # image the Linux host reported.
+  image-sbom:
+    needs: [contract, ubuntu_24_04]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    outputs:
+      sbom: ${{ steps.stored.outputs.sbom }}
+    env:
+      VERSION: ${{ needs.contract.outputs.version }}
+      IMAGE: ghcr.io/glowcap-org/glowcap-rooms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: rooms-image-amd64
+          path: artifacts/rooms-image-amd64
+
+      - name: Load the image the Linux host reported
+        env:
+          IMAGE_SHA256_AMD64: ${{ needs.ubuntu_24_04.outputs.image }}
+        run: python3 ci/release_image.py scan artifacts
+
+      - name: Write the image's software bill of materials
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}:v${{ env.VERSION }}-amd64
+          format: spdx-json
+          output-file: image-sbom/glowcap-rooms-v${{ env.VERSION }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - name: Report the bill of materials this job stores
+        id: stored
+        run: python3 ci/release_image.py report-sbom
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          name: rooms-image-sbom
+          path: image-sbom
+          if-no-files-found: error
+          overwrite: false
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [contract, ubuntu_24_04, ubuntu_24_04_arm, macos_15, macos_15_intel, attest-archives, browser-proof]
+    needs:
+      - contract
+      - ubuntu_24_04
+      - ubuntu_24_04_arm
+      - macos_15
+      - macos_15_intel
+      - attest-archives
+      - browser-proof
+      - image-sbom
     timeout-minutes: 25
     concurrency:
       group: release-${{ github.ref_name }}
@@ -321,16 +381,11 @@ jobs:
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
-      - name: Write the image's software bill of materials
+      - name: Take the bill of materials the scan job reported
         if: steps.prepared.outputs.artifact_id == ''
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ghcr.io/glowcap-org/glowcap-rooms@${{ steps.image.outputs.digest }}
-          format: spdx-json
-          output-file: release-assets/glowcap-rooms-${{ github.ref_name }}.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-          dependency-snapshot: false
+        env:
+          SBOM_SHA256: ${{ needs.image-sbom.outputs.sbom }}
+        run: python3 ci/release_image.py sbom artifacts
 
       - name: Attest the image's software bill of materials
         if: steps.prepared.outputs.artifact_id == ''

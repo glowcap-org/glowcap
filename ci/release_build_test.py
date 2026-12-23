@@ -2,8 +2,8 @@
 
 Reads release.yml for what each job needs, which events select it, and which job
 holds the attestation permissions. A tag push runs every job. A manual dispatch
-rehearses the builds and image proofs and publishes nothing. The image context
-step verifies the archive checksums against fixture archives, and the shell step
+rehearses the builds and image proofs and publishes nothing. Each job that reads
+a stored artifact checks it against its host's report, and the shell step
 that selects the macOS SDK and the browser steps run against stub tools. This does not reach GitHub runners, registries, or the signing
 service. The Zig and Rust packaging checks below it run the real recipes.
 """
@@ -36,7 +36,7 @@ NEEDS = "${{ toJSON(needs) }}"
 class ReleaseBuild(unittest.TestCase):
     def test_a_tag_push_releases_and_a_dispatch_only_rehearses(self):
         release = RELEASE["release"]
-        self.assertEqual(release["needs"], ["contract", *HOSTS, "attest-archives", "browser-proof"])
+        self.assertEqual(release["needs"], ["contract", *HOSTS, "attest-archives", "browser-proof", "image-sbom"])
         signature = step(RELEASE["contract"], "Verify the pushed tag's signature and commit")
         self.assertEqual(signature["run"], 'python3 ci/github_release.py verify-tag "$GITHUB_REF_NAME"')
         guarded = [
@@ -58,13 +58,16 @@ class ReleaseBuild(unittest.TestCase):
             *((host, "contract") for host in HOSTS),
             ("attest-archives", list(HOSTS)),
             ("browser-proof", ["contract", "ubuntu_24_04"]),
+            ("image-sbom", ["contract", "ubuntu_24_04"]),
         ):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 self.assertNotIn("if", job)
                 self.assertEqual(job.get("needs"), needs)
         self.assertNotIn("needs", RELEASE["contract"])
-        self.assertEqual(set(RELEASE), {"contract", *HOSTS, "attest-archives", "browser-proof", "release"})
+        self.assertEqual(
+            set(RELEASE), {"contract", *HOSTS, "attest-archives", "browser-proof", "image-sbom", "release"}
+        )
         # A job that calls a workflow takes no deadline of its own, so the called jobs hold them.
         for job in (*HOST.values(), *(job for name, job in RELEASE.items() if name not in HOSTS)):
             self.assertIn("timeout-minutes", job)
@@ -201,13 +204,15 @@ class ReleaseBuild(unittest.TestCase):
             ),
         }
         # Every job that downloads an artifact of the run is held here, so a new reader cannot skip the check.
+        # The release job's restore reads a generation its own seal holds, and the scan job reads an image.
         downloading = {
             name
             for name, job in {**RELEASE, **HOST}.items()
             for found in job.get("steps", ())
-            if found.get("uses", "").startswith("actions/download-artifact@") and "artifact-ids" not in found["with"]
+            if found.get("uses", "").startswith("actions/download-artifact@")
+            and found.get("name") != "Restore this run's prepared release"
         }
-        self.assertEqual(downloading, set(checks))
+        self.assertEqual(downloading, {*checks, "image-sbom"})
         for name, (job, label, command, download) in checks.items():
             with self.subTest(job=name):
                 labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in job["steps"]]
@@ -335,6 +340,44 @@ class ReleaseBuild(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
                 self.assertEqual((root / "image-context/bin/glowcap").exists(), accepted)
+
+    def test_a_job_that_can_sign_runs_no_outside_action(self):
+        signing = {name for name, job in RELEASE.items() if "id-token" in job.get("permissions", {})}
+        self.assertEqual(signing, {"attest-archives", "release"})
+        for name in signing:
+            for found in RELEASE[name]["steps"]:
+                with self.subTest(job=name, step=found.get("name") or found.get("uses")):
+                    self.assertTrue(found.get("uses", "actions/").startswith(("actions/", "./")))
+
+    def test_the_scanner_reads_the_reported_image_and_the_release_takes_its_reported_file(self):
+        scan = RELEASE["image-sbom"]
+        self.assertEqual(scan["permissions"], {"contents": "read"})
+        self.assertEqual(scan["outputs"], {"sbom": "${{ steps.stored.outputs.sbom }}"})
+        labels = [found.get("name") or found["uses"].split("@")[0] for found in scan["steps"]]
+        self.assertEqual(
+            labels,
+            [
+                "actions/checkout",
+                "actions/download-artifact",
+                "Load the image the Linux host reported",
+                "Write the image's software bill of materials",
+                "Report the bill of materials this job stores",
+                "actions/upload-artifact",
+            ],
+        )
+        load = step(scan, "Load the image the Linux host reported")
+        self.assertEqual(load["run"], "python3 ci/release_image.py scan artifacts")
+        self.assertEqual(load["env"], {"IMAGE_SHA256_AMD64": "${{ needs.ubuntu_24_04.outputs.image }}"})
+        self.assertEqual(step(scan, "Report the bill of materials this job stores")["id"], "stored")
+        self.assertEqual(
+            run(scan, "Report the bill of materials this job stores"), "python3 ci/release_image.py report-sbom"
+        )
+        release = RELEASE["release"]
+        names = [found.get("name", "") for found in release["steps"]]
+        taken = step(release, "Take the bill of materials the scan job reported")
+        self.assertEqual(taken["run"], "python3 ci/release_image.py sbom artifacts")
+        self.assertEqual(taken["env"], {"SBOM_SHA256": "${{ needs.image-sbom.outputs.sbom }}"})
+        self.assertEqual(names.index(taken["name"]) + 1, names.index("Attest the image's software bill of materials"))
 
     def test_every_attestation_precedes_the_public_release_and_the_packages_follow_it(self):
         names = [found.get("name", "") for found in RELEASE["release"]["steps"]]

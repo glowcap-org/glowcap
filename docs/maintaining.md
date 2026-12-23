@@ -304,8 +304,11 @@ release itself is two commands and two workflows.
    host's job can write the digests it reports. Every job that reads an
    archive or image checks its bytes against that digest first.
 
-   One job then publishes the image by digest with its provenance and
-   software bill of materials. It signs a record of every prepared file and
+   A job with read permission alone runs the scanner that writes the
+   image's software bill of materials, and reports that file's digest. One
+   job then publishes the image by digest with its provenance and that bill
+   of materials, and it runs no action from outside GitHub's own. It signs
+   a record of every prepared file and
    fills a draft release only from files that record names. The draft
    becomes public only when it holds every asset and its provenance bundle
    ([`github_release.py`](../ci/github_release.py)). The public release
@@ -346,10 +349,13 @@ each host and installs every published package from its registry.
 
 Every archive, the checksum file, and the image carry a build provenance
 attestation signed by the release workflow. The release page shows the
-verification commands. The one for an archive is:
+verification commands. Each names that workflow at the release's tag,
+because other workflows in the repository can also sign. The one for an
+archive is:
 
 ```sh
-gh attestation verify --repo glowcap-org/glowcap <archive>
+gh attestation verify --repo glowcap-org/glowcap <archive> \
+  --cert-identity https://github.com/glowcap-org/glowcap/.github/workflows/release.yml@refs/tags/<tag>
 ```
 
 ### Registry publishers
