@@ -27,8 +27,11 @@ class _DriverFinalizerState:
         self.completion: Callable[[BaseException | None], None] | None = None
 
 
+# The lock is reentrant because the collector can run a driver finalizer on the
+# thread that already holds it. A finalizer only appends, so the drain takes
+# the head it copied and leaves the tail.
 _deferred_driver_finalizers: list[_DriverFinalizerState] = []
-_deferred_driver_finalizers_lock = threading.Lock()
+_deferred_driver_finalizers_lock = threading.RLock()
 
 
 def _release_driver_finalizer_state(state: _DriverFinalizerState) -> None:
@@ -93,7 +96,7 @@ def _defer_live_driver_release(
 def _drain_driver_finalizers() -> None:
     with _deferred_driver_finalizers_lock:
         pending = list(_deferred_driver_finalizers)
-        _deferred_driver_finalizers.clear()
+        del _deferred_driver_finalizers[: len(pending)]
     for state in pending:
         _release_driver_finalizer_state(state)
 

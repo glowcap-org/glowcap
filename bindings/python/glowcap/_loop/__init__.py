@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .._host import Host
 
 from .. import _constants as _c
-from .._abi_value import _DEFAULT_CODEC, _codec_id
+from .._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
 from .._driver.release import _DriverReleaseOwner
 from .._driver_event import LoopEvent as LoopEvent
 from .._driver_failure import _add_provider
@@ -126,6 +126,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         options = _driver_options(
             wire_buffer_bytes, max_pending_opens, handshake_ms, listener_setup_ms, settle_ms, busy_poll_ns
         )
+        _c_uint("frame_cap", frame_cap, ctypes.c_size_t)
         material = seed if seed is not None else secrets.token_bytes(64)
         if len(material) != 64:
             raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "seed must be 64 bytes")

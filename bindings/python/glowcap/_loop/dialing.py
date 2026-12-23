@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 
+from .._errors import _retain_cleanup_failure
 from .._ffi_driver import _driver
 from .._locator import Locator, _OwnedLocator, parse_locator
 from .errors import _check
@@ -17,7 +18,10 @@ class _DialingMixin(DriverLoopMixinBase):
     async def dial(self, locator: Locator | str) -> int:
         """Begin a nonblocking dial and await its session handle. Connect
         completion and the handshake advance through zero-timeout FFI steps
-        on the event-loop thread."""
+        on the event-loop thread.
+
+        A cancellation that lands after the session opened releases that
+        session, because the caller it was opened for never receives it."""
         aio = self._started_loop()
         owned = (
             parse_locator(locator)
@@ -28,7 +32,15 @@ class _DialingMixin(DriverLoopMixinBase):
         self._begin_dial(owned, future)
         self.schedule_step()
         self._rearm_progress_timer()
-        return await future
+        try:
+            return await future
+        except asyncio.CancelledError as cancelled:
+            if future.done() and not future.cancelled() and future.exception() is None:
+                try:
+                    self._ffi_session_release(ctypes.c_void_p(future.result()))
+                except BaseException as cleanup:
+                    _retain_cleanup_failure(cancelled, cleanup)
+            raise
 
     def _begin_dial(self, locator: Locator, future: asyncio.Future[int]) -> None:
         operation_id = ctypes.c_uint64(0)

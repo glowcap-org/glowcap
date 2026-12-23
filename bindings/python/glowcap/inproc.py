@@ -31,7 +31,7 @@ from __future__ import annotations
 import ctypes
 import threading
 
-from ._abi_value import _DEFAULT_CODEC, _codec_id
+from ._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
 from ._constants import OK as _OK
 from ._constants import RAW_TRANSPORT_DEFAULT_FRAME_CAP, TRANSPORT_INPROC, release_result_code
 from ._errors import GlowcapError
@@ -83,7 +83,11 @@ class InprocConnection(_TransportChild["InprocNetlayer"]):
 
     def __init__(self, raw, netlayer: InprocNetlayer):
         self._ffi = FfiHandle(
-            raw, _release_conn, _inproc_lib.glowcap_inproc_conn_shutdown, label="inproc connection", keepalive=netlayer
+            raw,
+            _release_conn,
+            _inproc_lib.glowcap_inproc_conn_shutdown,
+            label="inproc connection",
+            parent=netlayer._ffi,
         )
         self._reads = threading.Lock()
         self._writes = threading.Lock()
@@ -112,7 +116,7 @@ class InprocListener(_TransportChild["InprocNetlayer"]):
             _release_listener,
             _inproc_lib.glowcap_inproc_listener_shutdown,
             label="inproc listener",
-            keepalive=netlayer,
+            parent=netlayer._ffi,
         )
         self._accepts = threading.Lock()
         self._attach(netlayer)
@@ -122,6 +126,7 @@ class InprocListener(_TransportChild["InprocNetlayer"]):
     ) -> InprocConnection:
         """Block until a dialer connects, returning an owned connection framing
         on ``codec``."""
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         with self._accepts, self._ffi.lease() as raw:
             out = ctypes.c_void_p()
             _check_inproc(
@@ -169,6 +174,7 @@ class InprocNetlayer(_ChildRetiringNetlayer):
     ) -> InprocConnection:
         """Dial the listener bound at ``designator`` and return a framed
         connection."""
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         buf, n = _str_buf(designator)
         out = ctypes.c_void_p()
         with self._ffi.lease() as raw:

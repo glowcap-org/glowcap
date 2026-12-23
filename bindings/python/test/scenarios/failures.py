@@ -109,6 +109,33 @@ def _gift_id_completion_preserves_ffi_refusal() -> None:
     assert failed == 1, "provide refusal was misreported as entropy failure"
 
 
+async def _integers_too_wide_for_their_c_field_are_refused() -> None:
+    from glowcap.tcp import Keepalive, StreamOptions, TcpNetlayer
+
+    def refused(make) -> None:
+        try:
+            make()
+        except GlowcapError as error:
+            assert error.code == ERR_INVALID_ARGUMENT, error
+        else:
+            raise AssertionError("an integer its C field cannot hold was accepted")
+
+    # Without the check each of these wraps: -1 becomes the widest limit and
+    # port 65536 + n becomes port n.
+    refused(lambda: Host(local_turn_budget=-1))
+    refused(lambda: Host(frame_cap=-1))
+    refused(lambda: Host(frame_cap=True))
+    with TcpNetlayer() as netlayer:
+        refused(lambda: netlayer.listen("127.0.0.1", 65536 + 9))
+        refused(lambda: netlayer.connect("127.0.0.1", -1))
+        refused(lambda: netlayer.connect("127.0.0.1", 9, max_frame_bytes=-1))
+        keepalive = StreamOptions(Keepalive(idle_seconds=-1, interval_seconds=1, count=1))
+        refused(lambda: netlayer.connect("127.0.0.1", 9, options=keepalive))
+    async with Host() as host:
+        refused(lambda: host.set_session_limits(max_sessions=1 << 64))
+        refused(lambda: host.set_ingress_limits(max_pending_turns=0, max_pending_bytes=1, max_chunk_bytes=1))
+
+
 def _stale_archive_is_refused_before_use() -> None:
     class _ReadFingerprint:
         def __init__(self, value: int) -> None:
@@ -349,6 +376,33 @@ def _netlayer_joins_children_after_failure() -> None:
         else:
             raise AssertionError("the parent lost its child failure")
         assert events == ["child", "child", "parent"], events
+
+
+def _parent_release_waits_for_a_collected_child() -> None:
+    order: list[str] = []
+    releasing = threading.Event()
+    finish = threading.Event()
+
+    def release_child(_raw) -> None:
+        releasing.set()
+        assert finish.wait(5)
+        order.append("child")
+
+    parent = FfiHandle(object(), lambda _raw: order.append("parent"), label="parent")
+    child = FfiHandle(object(), release_child, label="child", parent=parent)
+    # A collected child runs this finalizer on whichever thread dropped it,
+    # after its owner can no longer find it.
+    finalizer = threading.Thread(target=child._finalizer)
+    finalizer.start()
+    assert releasing.wait(5)
+    closer = threading.Thread(target=parent.close)
+    closer.start()
+    closer.join(0.2)
+    assert order == [], f"the parent was released under its child: {order}"
+    finish.set()
+    finalizer.join(5)
+    closer.join(5)
+    assert order == ["child", "parent"], order
 
 
 def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:

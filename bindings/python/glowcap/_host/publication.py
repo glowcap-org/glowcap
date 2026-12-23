@@ -7,7 +7,7 @@ import secrets
 from typing import TYPE_CHECKING
 
 from .. import _constants as _abi
-from .._abi_value import _ref_to_c
+from .._abi_value import _c_uint, _ref_to_c
 from .._constants_gen import SESSION_LIMIT_OPTIONS_ABI_VERSION
 from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host, _SessionLimitOptions
@@ -154,9 +154,16 @@ class _PublicationMixin(HostMixinBase):
         separate from transient outbound flow pressure. ``max_sessions`` is
         the Host-wide cap on live sessions.
         """
-        values = (max_frame_bytes, queue_cap, outbound_high_water_bytes, max_retained_sent_answer_bytes, max_sessions)
-        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
-            raise ValueError("session limits must be non-negative integers")
+        values = [
+            _c_uint(name, value, ctypes.c_size_t)
+            for name, value in (
+                ("max_frame_bytes", max_frame_bytes),
+                ("queue_cap", queue_cap),
+                ("outbound_high_water_bytes", outbound_high_water_bytes),
+                ("max_retained_sent_answer_bytes", max_retained_sent_answer_bytes),
+                ("max_sessions", max_sessions),
+            )
+        ]
         options = _SessionLimitOptions(SESSION_LIMIT_OPTIONS_ABI_VERSION, ctypes.sizeof(_SessionLimitOptions), *values)
         _check_host(_host.glowcap_host_set_session_limits(self.raw, ctypes.byref(options)))
 
@@ -166,11 +173,14 @@ class _PublicationMixin(HostMixinBase):
         Byte bounds include message spines and queue rows. Configuration
         allocates no payload storage.
         """
-        values = (max_pending_turns, max_pending_bytes, max_chunk_bytes)
-        if any(
-            isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= 0xFFFFFFFF for value in values
-        ):
-            raise ValueError("ingress limits must be positive uint32 integers")
+        values = [
+            _c_uint(name, value, ctypes.c_uint32, minimum=1)
+            for name, value in (
+                ("max_pending_turns", max_pending_turns),
+                ("max_pending_bytes", max_pending_bytes),
+                ("max_chunk_bytes", max_chunk_bytes),
+            )
+        ]
         _check_host(_host.glowcap_host_set_ingress_limits(self.raw, *values))
 
     def designator(self) -> str:

@@ -26,9 +26,12 @@ def _release_finalized(label: str, release_once: Callable[[], None]) -> None:
         _record_runtime_failure(FailureLayer.BINDING, f"{label}.finalize", error)
 
 
-def _release_retaining_parent(release: Callable[[object], None], raw: object, _keepalive: object) -> None:
-    """Release a raw handle while its finalizer state retains the parent."""
-    release(raw)
+def _release_dependent(release: Callable[[object], None], parent: FfiHandle, raw: object) -> None:
+    """Release a raw handle that borrows ``parent``, then let the parent go."""
+    try:
+        release(raw)
+    finally:
+        parent._dependent_released()
 
 
 class FfiHandle:
@@ -38,6 +41,12 @@ class FfiHandle:
     lease to return, and only then frees the handle.  The synchronous wait
     ensures ``close`` does not return while foreign code can still touch
     the storage it owns.
+
+    A handle created with ``parent`` borrows the parent's storage. It keeps
+    the parent alive, and the parent's release waits until this handle has
+    been released, whether by ``close`` or by its finalizer. A wrapper that
+    was collected on another thread can be between leaving its owner's weak
+    set and running that finalizer, so the owner cannot find it to retire it.
     """
 
     def __init__(
@@ -47,21 +56,32 @@ class FfiHandle:
         shutdown: Callable[[object], None] | None = None,
         *,
         label: str = "ffi",
-        keepalive: object | None = None,
+        parent: FfiHandle | None = None,
     ) -> None:
         self._raw = raw
+        if parent is not None:
+            parent._dependent_opened()
+            release = partial(_release_dependent, release, parent)
         self._release = release
         self._shutdown = shutdown
         self._label = label
         self._active = 0
+        self._dependents = 0
         self._closing = False
         self._released = False
         self._terminal_failures: list[BaseException] = []
         self._condition = threading.Condition()
-        release_once: Callable[[], None] = (
-            partial(release, raw) if keepalive is None else partial(_release_retaining_parent, release, raw, keepalive)
-        )
-        self._finalizer = weakref.finalize(self, _release_finalized, label, release_once)
+        self._finalizer = weakref.finalize(self, _release_finalized, label, partial(release, raw))
+
+    def _dependent_opened(self) -> None:
+        with self._condition:
+            self._dependents += 1
+
+    def _dependent_released(self) -> None:
+        with self._condition:
+            self._dependents -= 1
+            if self._dependents == 0:
+                self._condition.notify_all()
 
     @contextmanager
     def lease(self) -> Iterator[object]:
@@ -121,8 +141,9 @@ class FfiHandle:
 
         with self._condition:
             # This closer alone can release the handle and wake other closers.
-            # Report an interrupted wait only after the last lease returns.
-            while self._active != 0:
+            # Report an interrupted wait only after the last lease returns and
+            # the last handle borrowing this one is released.
+            while self._active != 0 or self._dependents != 0:
                 try:
                     self._condition.wait()
                 except BaseException as error:
