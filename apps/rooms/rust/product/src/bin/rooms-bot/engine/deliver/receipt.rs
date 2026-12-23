@@ -25,11 +25,14 @@
 //!   run settles, pauses, or stops within the session's running bound
 //!   (`RUNNING_BOUND_MS` in the Rooms application's `effects.rs`), archive
 //!   shares and bridges included, and only a resume, which the bot never
-//!   sends, starts another run. The one longer run is a room upload filling
-//!   its files after its post is acknowledged: it settles when its fill ends,
-//!   and no path of the bot releases such a receipt, because the verb that
-//!   posted it waits for it and the serving loop's list asks `settle`, which
-//!   gives a running receipt back only when it cannot settle (`opens/action.rs`).
+//!   sends, starts another run. The longer runs are a room upload filling
+//!   its files after its post is acknowledged, and a direct upload copying
+//!   its files into the session before its line is sent. Each settles when
+//!   its rounds end, and no path of the bot releases such a receipt, because
+//!   the verb that sent it waits for it and the serving loop's list asks
+//!   `settle`, which gives a running receipt back only when it cannot settle
+//!   (`opens/action.rs`). A direct copy reads from the verb's own process, so
+//!   it is refused when that verb exits first.
 //!   A receipt still running past the bound is therefore treated as one the
 //!   session refused, and the caller counts it.
 //! - A release the session refuses, for a request that no longer matches its

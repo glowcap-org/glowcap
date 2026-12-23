@@ -1,6 +1,6 @@
-//! A paused job with nothing left to observe is retired by the next
-//! admission, which frees its seat: one whose receipt the committed record
-//! already settled, and one whose commit is confirmed absent.
+//! Retiring a paused job: one by its id, every paused one, or those the next
+//! admission finds already ended. A job has ended when the committed record
+//! settled its receipt, or when its commit is confirmed absent.
 use super::super::State;
 use rooms_application::content::session::custody::{EffectReceipt, Outcome, References};
 use rooms_glowcap::client::{Deadline, Tasks};

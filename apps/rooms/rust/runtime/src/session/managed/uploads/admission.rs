@@ -183,7 +183,11 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			return Err(refuse("original files facet has an unresolved upload batch"));
 		}
 	}
-	let elsewhere = super::Elsewhere::read(&owner.writer.host, &request.sources)?;
+	let elsewhere = if direct {
+		super::Elsewhere::read(&owner.writer.host, &request.sources)?
+	} else {
+		super::Elsewhere::default()
+	};
 	let withdrawing = matches!(request.intent.upload, Kind::Refile(_))
 		&& request.intent.caption.is_empty()
 		&& request.intent.keep.is_empty()

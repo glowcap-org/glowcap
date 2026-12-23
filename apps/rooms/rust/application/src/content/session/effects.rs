@@ -212,11 +212,12 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// Every wait of a run is one such observation, and the executor pauses when
 /// one expires. An upload's staging and post, an archive share, and a bridge
 /// each run inside a single observation. Only the request's source starts
-/// another run, by resuming a paused executor. One run is longer: a room
-/// upload's fill after its post is acknowledged. It never pauses. It runs in
-/// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
-/// its length follows the bytes it moves, and a receipt that answers running
-/// past this bound has a fill whose rounds still finish. The Rooms
+/// another run, by resuming a paused executor. Two runs are longer: a room
+/// upload's fill after its post is acknowledged, and a direct upload's copy
+/// of files another process serves, before its line is sent. Neither pauses.
+/// Each runs in rounds of [`FILL_ROUND_MS`] and ends when a round does not
+/// finish, so its length follows the bytes it moves, and a receipt that
+/// answers running past this bound has rounds that still finish. The Rooms
 /// proofs' `session_executor/upload_bound.rs` holds an upload whose staging
 /// wait expires to a pause that only its source's resume runs again, and
 /// `upload_fill.rs` holds a fill longer than this bound in rounds within it.

@@ -34,7 +34,8 @@ pub(super) struct Elsewhere(u8);
 const _: () = assert!(MAX_MESSAGE_FILES <= u8::BITS as usize);
 impl Elsewhere {
 	/// Ask the Host of each source as the request delivered it, before any
-	/// scope is laid over it.
+	/// scope is laid over it. The answer holds only within the admitting
+	/// call, while the request keeps each source's session open.
 	pub fn read(host: &glowcap::Host, sources: &[Ref]) -> Result<Self> {
 		let mut files = 0;
 		for (index, source) in sources.iter().enumerate() {
@@ -50,6 +51,38 @@ impl Elsewhere {
 	pub fn serves(self, index: usize) -> bool {
 		self.0 & (1 << index) != 0
 	}
+}
+/// One chunk of a file, read from its source at the progress's offset and
+/// begun on `progress`. The caller acknowledges it once the bytes are where
+/// they belong. Projecting the source rechecks the upload's admission.
+async fn read_chunk(
+	host: &glowcap::Host,
+	continuation: &loam::Continuation,
+	source: usize,
+	progress: &mut rooms_application::files::transfer::UploadProgress,
+) -> Result<Vec<u8>> {
+	let args = [
+		Argument::Integer(progress.written() as i64),
+		Argument::Integer(rooms_application::files::CHUNK_BYTES.min(progress.remaining()) as i64),
+	];
+	let source = continuation.project(source)?;
+	let value = host
+		.send(&source, rooms_application::protocol_data::READ, &args)
+		.await?;
+	let Argument::Bytes(bytes) = value else {
+		return Err(refuse("upload source returned no bytes"));
+	};
+	progress
+		.begin(bytes.len())
+		.map_err(|_| refuse("upload source returned an invalid chunk"))?;
+	Ok(bytes)
+}
+/// What ends a copy or a fill whose round overran its bound.
+fn round_overran() -> String {
+	format!(
+		"a round of one piece of each file did not finish within {} ms",
+		rooms_application::content::session::effects::FILL_ROUND_MS
+	)
 }
 pub(super) enum Pipeline {
 	Room(transfer::Pipeline),

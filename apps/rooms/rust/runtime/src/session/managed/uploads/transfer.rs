@@ -8,7 +8,7 @@ use glowcap::{
 };
 use rooms_application::{
 	content::session::effects::{FILL_ROUND_MS, OBSERVATION_MS},
-	files::{self, transfer::UploadProgress},
+	files::transfer::UploadProgress,
 	room::place,
 	session::effect::Reply,
 };
@@ -341,9 +341,7 @@ async fn fill<P: Deadline>(
 				break;
 			}
 			None => {
-				failure = Some(format!(
-					"a round of one piece of each file did not finish within {FILL_ROUND_MS} ms"
-				));
+				failure = Some(round_overran());
 				break;
 			}
 		}
@@ -369,22 +367,7 @@ async fn round<P: Deadline>(
 		if upload.progress.complete() {
 			continue;
 		}
-		// Recheck original upload admission before dispatch and after each read.
-		let source = continuation.project(source_start + index)?;
-		let args = [
-			Argument::Integer(upload.progress.written() as i64),
-			Argument::Integer(files::CHUNK_BYTES.min(upload.progress.remaining()) as i64),
-		];
-		let value = host
-			.send(&source, rooms_application::protocol_data::READ, &args)
-			.await?;
-		let Argument::Bytes(bytes) = value else {
-			return Err(refuse("upload source returned no bytes"));
-		};
-		upload
-			.progress
-			.begin(bytes.len())
-			.map_err(|_| refuse("upload source returned an invalid chunk"))?;
+		let bytes = read_chunk(host, continuation, source_start + index, &mut upload.progress).await?;
 		if let Some(delay) = crate::session::fault::upload_write_delay_ms() {
 			// tolerant: the pause ends at its deadline by design.
 			let _ = platform.within(delay, std::future::pending::<()>()).await;

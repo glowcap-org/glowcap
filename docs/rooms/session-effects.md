@@ -178,10 +178,13 @@ blobs before anything is sent.
 - Sender leases hold the sources until settlement. Expiry and reads already
   in flight have their own lifetimes.
 
-Direct delivery lends shared read access to the admitted sources, then sends
-one direct post or refile. That access outlives the worker that created it,
-and allows only the declared read methods and capability results. Delivery
-copies no file bytes and reads no source itself.
+Direct delivery lends shared read access to each source the session's own
+process serves. That access outlives the worker that created it, and allows
+only the declared read methods and capability results. A source another
+process serves is first copied into the session's memory, because that
+process may leave once its send settles. A copy that fails refuses the
+message before anything is sent. Delivery then sends one direct post or
+refile, and the copies stay readable from the moment it is sent.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

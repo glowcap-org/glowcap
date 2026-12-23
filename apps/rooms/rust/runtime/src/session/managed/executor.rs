@@ -18,13 +18,13 @@ use std::{
 use tokio::sync::Mutex;
 type ExecutionReporter = dyn Fn(&str, &crate::Error);
 
-mod ended;
 mod ending;
+mod retire;
 mod seat;
 mod unrecorded;
 mod writer;
-pub(super) use ended::{retire, retire_ended, retire_paused};
 pub(super) use ending::Ending;
+pub(super) use retire::{retire, retire_ended, retire_paused};
 pub(super) use seat::Seat;
 pub(super) use unrecorded::release_unrecorded;
 pub(super) use writer::Writer;
