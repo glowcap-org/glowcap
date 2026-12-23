@@ -44,7 +44,7 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
-import { managedAccessText as text, savedControlSource } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text, savedControlSource } from "../../../../lib/text/access_answers.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";
 
 // New registrations and direct routes arrive on the workspace subscription.

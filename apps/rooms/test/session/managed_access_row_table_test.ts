@@ -8,7 +8,7 @@
 import { assert } from "../assert.ts";
 import { reachFailure } from "../support/browser_failure.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { unreachedAccess } from "../../lib/text/managed_access.ts";
+import { unreachedAccess } from "../../lib/text/access_answers.ts";
 import type { LocalRefusalKey } from "../../lib/text/local_refusals.ts";
 import { rowOffers, rowShows } from "../../web/ui/session/managed/access_row.ts";
 import {

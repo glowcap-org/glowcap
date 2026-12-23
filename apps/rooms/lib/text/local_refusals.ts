@@ -16,7 +16,7 @@ import { notARoomEntryLink } from "./commands.ts";
 import { managedSessionText } from "./managed_session.ts";
 import { storageBlocked } from "./page.ts";
 import { recoverManagerJoinFirst } from "./room_link_answers.ts";
-import { managedAccessText } from "./managed_access.ts";
+import { accessAnswers } from "./access_answers.ts";
 import { conversationNoLongerOpen } from "./attached.ts";
 import { cannotSendRegistrationEnded } from "./conversation.ts";
 import { workspaceDeletionUnfinished } from "./session.ts";
@@ -293,7 +293,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-share-unheld": {
 		summary:
-			`The new access was made, but Rooms lost hold of it. Choose ${managedAccessText.recoverReturned} and Rooms asks the session for it again.`,
+			`The new access was made, but Rooms lost hold of it. Choose ${accessAnswers.recoverReturned} and Rooms asks the session for it again.`,
 		retry: "soon",
 	},
 	"access-narrower-pending": {
@@ -303,7 +303,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-narrower-unconfirmed": {
 		summary:
-			`Rooms couldn't confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${managedAccessText.prepareControl} again to make a new one.`,
+			`Rooms couldn't confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${accessAnswers.prepareControl} again to make a new one.`,
 		retry: "after-request-change",
 	},
 	"access-edit-unfinished": {
@@ -328,7 +328,7 @@ export const LOCAL_REFUSALS = {
 		summary: "Enter the complete link for every item you turned on.",
 		retry: "after-request-change",
 	},
-	"access-issuance-busy": { summary: managedAccessText.issueBusy, retry: "soon" },
+	"access-issuance-busy": { summary: accessAnswers.issueBusy, retry: "soon" },
 	"manager-recovery-needs-membership": { summary: recoverManagerJoinFirst, retry: "after-state-change" },
 	"connection-setting-busy": { summary: "Wait for the connection setting to finish saving.", retry: "soon" },
 	"conversation-not-open": { summary: conversationNoLongerOpen, retry: "after-state-change" },
@@ -342,10 +342,10 @@ export const LOCAL_REFUSALS = {
 	},
 	"composer-busy": { summary: managedSessionText.composerBusy, retry: "soon" },
 	"acquisition-unknown": { summary: managedSessionText.acquisitionUnknown, retry: "after-state-change" },
-	"access-issue-unknown": { summary: managedAccessText.missingIssue, retry: "after-state-change" },
-	"access-edit-unknown": { summary: managedAccessText.missingEdit, retry: "after-state-change" },
-	"access-issue-conflict": { summary: managedAccessText.conflictIssue, retry: "after-state-change" },
-	"access-edit-conflict": { summary: managedAccessText.staleEdit, retry: "after-state-change" },
+	"access-issue-unknown": { summary: accessAnswers.missingIssue, retry: "after-state-change" },
+	"access-edit-unknown": { summary: accessAnswers.missingEdit, retry: "after-state-change" },
+	"access-issue-conflict": { summary: accessAnswers.conflictIssue, retry: "after-state-change" },
+	"access-edit-conflict": { summary: accessAnswers.staleEdit, retry: "after-state-change" },
 	"message-too-long": {
 		summary: "This message is too long. Shorten it before sending.",
 		retry: "after-request-change",

@@ -18,7 +18,7 @@ import { deferred, viewer } from "../support/managed_viewer.ts";
 import { settle, until, within } from "../support/wait.ts";
 import { handleOf } from "../../web/ui/session/managed/held_control.ts";
 import { rowOffers } from "../../web/ui/session/managed/access_row.ts";
-import { unreachedAccess } from "../../lib/text/managed_access.ts";
+import { unreachedAccess } from "../../lib/text/access_answers.ts";
 import type { AccessMove } from "../../web/ui/session/managed/control_reach.ts";
 
 /** A restore at page open that keeps each failure it is told. */

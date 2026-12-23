@@ -1,12 +1,12 @@
 // What the session answers about a room's links, before the room's card has
 // loaded. What the card itself says is in `room_authority.ts`.
 
-import { managedAccessText } from "./managed_access.ts";
+import { accessAnswers } from "./access_answers.ts";
 
 /** Why a link well, or `/link`, shows no link text: the page was opened under
  * an access that may not share links. Names the permission by its label. */
 export const linksNotShownHere =
-	`This page is not allowed to show links. Open it with the ${managedAccessText.shareCustody} permission to copy them.`;
+	`This page is not allowed to show links. Open it with the ${accessAnswers.shareCustody} permission to copy them.`;
 /** Why the operator could not recover a room's manager link from here: the
  * detail of a refusal, so it carries no closing period, like its siblings. */
 export const recoverManagerJoinFirst = "Join the room before recovering its manager link";

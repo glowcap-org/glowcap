@@ -38,7 +38,8 @@ import { settle } from "../support/wait.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import { managedAccessText as text, unreachedAccess } from "../../lib/text/managed_access.ts";
+import { unreachedAccess } from "../../lib/text/access_answers.ts";
+import { managedAccessText as text } from "../../lib/text/managed_access.ts";
 
 const { SessionGrantEditModal } = await import("../../web/ui/settings/SessionGrantEdit.tsx");
 const { SessionAccessModal } = await import("../../web/ui/settings/SessionAccess.tsx");

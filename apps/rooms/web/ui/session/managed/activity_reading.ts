@@ -3,7 +3,7 @@
 // and the next change or an explicit retry reads again.
 import { invariant } from "../../../../lib/invariant.ts";
 import { ACTIVITY_CURSOR_STALE, roomsErrorIn } from "../../../../lib/error_codes.ts";
-import { managedAccessText as text } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
 import type { RoomsManagedActivityReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { ActivityDelivery } from "./activity.ts";

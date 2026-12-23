@@ -6,7 +6,7 @@
 // each says what stays and what goes: a session that keeps running for
 // everyone else, a browser that forgets, an archive that is not erased.
 
-import { managedAccessText } from "./managed_access.ts";
+import { accessAnswers } from "./access_answers.ts";
 
 /** Rooms and settings: what this browser works from. */
 export const currentSessionTitle = "Rooms and settings";
@@ -154,7 +154,7 @@ export const holdingsBotForgetSay =
 export const holdingsBotKeep = "Keep bot";
 /** Why a saved bot does not open: this page may not read the links it keeps. */
 export const holdingsBotHidden =
-	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;
+	`To open a bot, attach to this session with the “${accessAnswers.shareCustody}” permission.`;
 /** The session card's acts. What each line is about is named in
  * `session_places.ts` where the page says it elsewhere too. */
 export const sessionChangesAct = "Review…";

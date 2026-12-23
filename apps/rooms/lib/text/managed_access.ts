@@ -1,9 +1,10 @@
-// Copy for explicit session use and separately held management.
-import type { FailureWords } from "./failure.ts";
-import type { RoomsErrorCode } from "../error_codes.ts";
+// Copy for the access cards, which load with Settings. What the page says before
+// they load is in `access_answers.ts`.
+import { accessAnswers } from "./access_answers.ts";
 import { sessionTryNow } from "./page.ts";
 import { accessLabelFits } from "../limits.ts";
 export const managedAccessText = {
+	...accessAnswers,
 	"title": "Session access",
 	"heldTitle": "Access",
 	"held": "Unnamed access",
@@ -31,17 +32,9 @@ export const managedAccessText = {
 	"revoke": "Revoke",
 	"reapply": "Save mine instead",
 	"discard": "Discard mine",
-	"missingEdit": "Rooms couldn't confirm whether your change was saved. It is kept, so you can check again.",
 	"recoverEdit": "Check again",
-	"unsentEdit": "Your change wasn't sent. Discard it to make another.",
-	"sentUnreached":
-		`Your change was sent, but this access can't be reached to confirm it. ${sessionTryNow} checks it.`,
-	"committedEdit": "Saved.",
-	"staleEdit":
-		"Someone else changed this access while you were editing, so your change wasn't saved. It is kept here.",
 	"shareControlSaid":
 		"Create a link that lets someone else manage this access. They can do only what you choose here, and you keep your own control.",
-	"prepareControl": "Create management link",
 	"shareEdit": "Change its permissions",
 	"shareEditSaid": "Up to the limit your own access has.",
 	"uninspectable": "This link can't see the access it manages, so its permissions aren't shown.",
@@ -53,7 +46,6 @@ export const managedAccessText = {
 	"interactWorkspace": "Act in the session",
 	"replaceWorkspace": "Replace the session's rooms and settings",
 	"manageCustody": "Add or remove keys and links",
-	"shareCustody": "Share keys and links",
 	"resolvePending": "Finish interrupted changes",
 	"useOperations": "Use the Operations pages",
 	"history": "Read message history",
@@ -123,21 +115,13 @@ export const managedAccessText = {
 	"ceilingAllSaid": "You can widen it later, as far as your own access allows.",
 	"ceilingCustomSaid": "Choose the most it could ever allow.",
 	"create": "Create access",
-	"missingIssue":
-		"Rooms couldn't confirm whether the access was created. Your request is kept, so you can check again.",
 	"recoverIssue": "Check again",
-	"conflictIssue":
-		"Your access changed while this was being created, so nothing was created. Review it and try again.",
 	"reviewIssuer": "Review and try again",
 	"committedIssue": "Access created.",
 	"manageIssued": "To manage this access, choose Manage beside its name in Session access.",
 	"copyAccessOnce": "Copy the link now. It’s shown only once. To use it, paste it in the Session link field.",
 	"copyAccess": "Copy access link",
-	"recoverReturned": "Finish setting it up",
 	"issueLinkPending": "Its link isn't made yet, so nobody can use it. Finish setting it up to get the link.",
-	"issueBusy": "Wait for the access to finish being created.",
-	"removeHere": "Remove it from your list.",
-	"removeInManage": "Choose Manage to forget it.",
 	"issueAnswerPending": "Waiting for the session to answer. You can close this, and the share goes on.",
 	"issueSourceUnreached":
 		`Rooms can't reach the access you're sharing from right now. Choose ${sessionTryNow} on it in the list of access, and this share goes on from there.`,
@@ -150,10 +134,6 @@ export const managedAccessText = {
 	"permissionsTitle": "Permissions",
 	"shareTitle": "Let someone else manage it",
 	"more": "Show more",
-	"presentation": "Session presentation",
-	"observation": "Session observation",
-	"management": "Session management",
-	"activity": "Session activity",
 	"manage": "Manage…",
 	"done": "Done",
 } as const;
@@ -170,40 +150,6 @@ export const allowedPermissions = (names: readonly string[]): string =>
 	names.length === 0
 		? "Allows nothing."
 		: `Allows ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}.`;
-export const savedControlSource = (id: string): string => `Saved management control ${id}`;
-/** An access row whose access the page's link could not reach. The failure's
- * own words are about a session link, and the row's subject is the access.
- * Each action holds whatever the row offers. A row whose Try now cannot help
- * names its Remove after these words, where its offers put it. */
-export const unreachedAccess: ReadonlyMap<RoomsErrorCode, FailureWords> = new Map([
-	["session-unreachable", {
-		summary: "Rooms couldn't reach this access's session.",
-		action: "Try again once the device or server keeping it is running.",
-	}],
-	["session-request-timed-out", {
-		summary: "This access's session didn't answer in time.",
-		action: "Try again in a moment.",
-	}],
-	["session-not-reached-yet", {
-		summary: "Rooms ran out of time before it could reach this access's session.",
-		action: "Try again in a moment.",
-	}],
-	["session-restoration-failed", {
-		summary: "Rooms couldn't restore this access from what this browser saved.",
-		action: "Try again once its session is running.",
-	}],
-	// Its session waits for a transport this browser can use, which nothing
-	// done from this browser brings, so trying again here cannot help.
-	["saved-transport-unavailable", {
-		summary: "This browser can't reach the kind of address this access's session uses.",
-		action: "Open it from a browser or device that can.",
-		retry: "after-request-change",
-	}],
-	["session-capability-gone", {
-		summary: "This access no longer works, because its session no longer holds it.",
-		action: null,
-	}],
-]);
 export const permissionDependency = (permission: string, prerequisite: string): string =>
 	`${permission} requires ${prerequisite}.`;
 export const permissionMatch = (label: string): string => `Matches ${label}.`;
