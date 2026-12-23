@@ -48,7 +48,7 @@ import {
 } from "../../../lib/text/conversation.ts";
 import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
-import { useCloseForm, useCommitments } from "../commitment.tsx";
+import { useCloseForm, useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { standsIn } from "../ops/address.ts";
 import { heldNickname } from "../join_nick.ts";
 
@@ -184,6 +184,7 @@ function DirectoryDialog(
 	const name = directoryName(dir.id, homeDirectory);
 	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
 	const commitments = useCommitments();
+	const confirmed = useConfirmedAct();
 	const onPage = useRoomsState(({ activeKey, convs }) =>
 		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
 	);
@@ -278,7 +279,9 @@ function DirectoryDialog(
 								keepId="dircardLeaveStay"
 								commitId="dircardLeave"
 								busy={leaving.busy}
+								waiting={confirmed.waiting}
 								onKeep={() => {
+									confirmed.withdraw();
 									leaving.clear();
 									setAsking(false);
 									if (askingLeave) browser.aboutDirectory(dir.id);
@@ -286,7 +289,9 @@ function DirectoryDialog(
 								onCommit={() =>
 									commitments.request(
 										() => leaving.run(),
-										onPage ? { leaving: "everything" } : { only: [STANDING_GROUP] },
+										onPage
+											? { act: confirmed.act, leaving: "everything" }
+											: { act: confirmed.act, only: [STANDING_GROUP] },
 									)}
 							/>
 						)

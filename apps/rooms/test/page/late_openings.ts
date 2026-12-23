@@ -10,6 +10,7 @@ import type { Page } from "playwright";
 import { openedWhileTyping, unsavedAwayLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 import { SERVER } from "../support/paths.ts";
+import { establishLocalSession } from "../support/session_setup.ts";
 
 const REASON = ".standing-why input";
 
@@ -222,4 +223,31 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 		.catch(() => fail("back to the front page left the room's card open"));
 	await tab.evaluate(() => history.forward());
 	await inRoom("departures");
+	await startingAtFront(tab);
+	await inRoom("departures");
+}
+
+/** A tab that starts at the front. With no room yet, Back to that front stays
+ * there over a reload. With "departures" already open, it is a step of its own. */
+async function startingAtFront(tab: Page): Promise<void> {
+	const front = new URL("/", tab.url()).href;
+	const browser = tab.context().browser() ?? fail("the proof's page has no browser");
+	const context = await browser.newContext();
+	const fresh = await context.newPage();
+	await fresh.goto(front);
+	await establishLocalSession(fresh);
+	await fresh.fill("#room", "hangar");
+	await fresh.fill("#nick", "wren");
+	await fresh.click("#joinBtn");
+	await fresh.waitForFunction(() => location.pathname === "/room/hangar");
+	await fresh.evaluate(() => history.back());
+	await reloadedAtFront(fresh, "hangar");
+	await context.close();
+
+	await tab.goto(front);
+	await tab.waitForFunction(() => location.pathname === "/room/departures")
+		.catch(() => fail(`a room reopened at the front kept the address ${new URL(tab.url()).pathname}`));
+	await tab.locator("#roomList").getByText("arrivals", { exact: true }).click();
+	await tab.waitForFunction(() => location.pathname === "/room/arrivals");
+	await tab.evaluate(() => history.back());
 }

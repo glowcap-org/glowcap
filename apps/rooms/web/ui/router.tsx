@@ -422,15 +422,21 @@ let moved = false;
  * one it is on for every tab sharing it. So clearing on the first arrival
  * closes the conversation the page was in the middle of opening.
  *
- * Coming back to the entry the tab loaded on is going there. So is reloading
- * the page at a front the reader had gone to, whose entry has a key of its own. */
+ * A conversation already open when the page loads takes the entry's address, so
+ * Back returns to it. Coming back to the entry the tab loaded on is going there,
+ * and gives it a key of its own, which every front the reader went to has. A
+ * reload keeps the key, so it stays at the front. */
 function IndexRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
 		if (arrival.done) return;
 		arrival.mark();
-		if (!moved && routed.key === "default") return;
+		if (routed.key === "default") {
+			if (moved) void router.navigate(standing(), { replace: true });
+			else if (routing().projection.get().activeKey !== null) standOnActive();
+			return;
+		}
 		routing().managedSession?.openings.dismiss();
 		if (routing().projection.get().activeKey !== null) store.clearConv(routing().projection);
 	}, [arrival, routed.key]);
