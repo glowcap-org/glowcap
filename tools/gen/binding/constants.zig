@@ -318,6 +318,7 @@ const constants = [_]Const{
     // Binding-only policy shared by async bindings.
     policy("BINDING_UNOBSERVED_OUTCOME_CAP", binding_policy.unobserved_outcome_cap.value, .usize),
     policy("BINDING_READINESS_DRAIN_CAP", binding_policy.readiness_drain_cap.value, .usize),
+    policy("BINDING_LOOP_STEP_BURST", binding_policy.loop_step_burst.value, .usize),
     policy("BINDING_STREAM_READ_CHUNK_BYTES", binding_policy.stream_read_chunk_bytes.value, .usize),
     con("BINDING_IROH_READ_CHUNK_BYTES", ci, "GLOWCAP_IROH_READ_CHUNK_BYTES", .usize, null),
     policy("BINDING_TRACE_PAYLOAD_CAP_BYTES", binding_policy.trace_payload_cap_bytes.value, .usize),

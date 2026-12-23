@@ -10,6 +10,7 @@ pub const Policy = struct { value: usize, doc: []const u8 };
 pub const unobserved_outcome_cap: Policy = .{ .value = 1024, .doc = "Settled Host vow outcomes retained for a caller that has not awaited yet." };
 
 pub const readiness_drain_cap: Policy = .{ .value = 64, .doc = "Readiness records a binding pulls from a transport endpoint per drain call." };
+pub const loop_step_burst: Policy = .{ .value = 16, .doc = "Zero-timeout driver steps a binding runs in one pass before it posts the loop's wake and returns to its reactor, so a loop that never goes idle cannot starve the tasks beside it." };
 
 pub const stream_read_chunk_bytes: Policy = .{ .value = 64 * 1024, .doc = "Bytes one binding-owned byte-stream read asks its language runtime for." };
 

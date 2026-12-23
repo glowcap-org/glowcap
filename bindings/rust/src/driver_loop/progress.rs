@@ -3,11 +3,23 @@
 use super::*;
 
 impl LoopShared {
-	/// Drain zero-timeout steps through quiescence and dispatch their events,
-	/// on the loop thread. Reaching WOULD_BLOCK is what permits an
-	/// edge-triggered readiness guard to clear without losing a sibling source.
+	/// Run zero-timeout steps and dispatch their events, on the loop thread,
+	/// until the loop reports WOULD_BLOCK or the pass reaches
+	/// `BINDING_LOOP_STEP_BURST`. A partner or a local actor that keeps every
+	/// step productive would otherwise hold the thread and starve every task
+	/// beside the loop. A pass that stops at the bound posts the loop's wake
+	/// and leaves the rest to the readiness task, which continues after the
+	/// reactor's next turn. Until then every other caller's pass is a no-op,
+	/// so the loop runs one bounded pass for each turn of the reactor. An
+	/// edge-triggered readiness guard may clear after either ending: the loop
+	/// is idle, or the wake is a fresh edge.
 	pub(crate) fn step_now(self: &Rc<Self>) -> Result<()> {
 		if self.released.get() || self.stepping.get() || crate::trampoline::inside_turn() {
+			return Ok(());
+		}
+		// Only a running readiness task can continue a spent pass. Without
+		// one (a close took it, or it ended on a failure) this caller steps.
+		if self.pass_spent.get() && self.park.borrow().as_ref().is_some_and(|task| !task.is_finished()) {
 			return Ok(());
 		}
 		// Host-level enliven/fetch can initiate the first dial without passing
@@ -16,8 +28,13 @@ impl LoopShared {
 		if !self.parked.get() && !self.close_task_started.get() {
 			self.ensure_started()?;
 		}
-		let mut stepped = false;
+		let mut steps = 0;
 		loop {
+			if steps == crate::abi_constants_gen::BINDING_LOOP_STEP_BURST {
+				self.driver.wake()?;
+				self.pass_spent.set(true);
+				break;
+			}
 			let outcome = {
 				self.stepping.set(true);
 				let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
@@ -41,7 +58,7 @@ impl LoopShared {
 			crate::finalizer::drain();
 			match outcome {
 				Ok(Some(events)) => {
-					stepped = true;
+					steps += 1;
 					if !events.is_empty() {
 						self.dispatch(events);
 					}
@@ -55,7 +72,7 @@ impl LoopShared {
 		// driver may be parked on. An idle pass stays silent, which keeps a
 		// parked driver's own quiescent re-step from waking itself in an
 		// endless exchange.
-		if stepped {
+		if steps != 0 {
 			#[cfg(feature = "loam")]
 			if let Some(host) = self.wrapper.borrow().as_ref().and_then(Weak::upgrade)
 				&& host.loam.pending()?
