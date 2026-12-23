@@ -306,29 +306,10 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 /// the wire into the ready queue and signal `EV_ACCEPT`, so the loop claims them
 /// with `endpoint_try_accept` instead of parking a thread in a blocking accept.
 async fn nb_acceptor(ep: Endpoint, connect_timeout: std::time::Duration, acc: Arc<AcceptState>) {
-	loop {
-		let Some(incoming) = ep.accept().await else {
-			break;
-		};
-		let Some(generation) = acc.queue.lock().unwrap().generation() else {
-			incoming.refuse();
-			continue;
-		};
-		let Ok(accepting) = incoming.accept() else {
-			continue;
-		};
-		let Ok(conn) = accepting.await else {
-			continue;
-		};
-		// Same bound on the scale-path acceptor: a half-open dialer is dropped
-		// after the timeout rather than stalling this loop's stream accept.
-		let Ok(Ok((send, recv))) = tokio::time::timeout(connect_timeout, conn.accept_bi()).await else {
-			continue;
-		};
-		acc.queue
-			.lock()
-			.unwrap()
-			.push(generation, AcceptedRaw { conn, send, recv });
+	let mut establishing = admission::Establishing::new();
+	let admit = || acc.queue.lock().unwrap().admission();
+	while let Some((generation, raw)) = establishing.next(&ep, connect_timeout, admit).await {
+		acc.queue.lock().unwrap().push(generation, raw);
 	}
 }
 
