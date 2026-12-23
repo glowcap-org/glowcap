@@ -132,7 +132,7 @@ export function HistorySettings(
 						/>
 					</div>
 				)}
-				<TextLine id="historyWhere" guidance>{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
+				<TextLine id="historyWhere">{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
 				{canRead && archiveTarget.status === "unavailable" && (
 					<div className="actions">
 						<Button
@@ -168,7 +168,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 					</span>
 					{onPeer && <span className="tag">{historyPeerSaved}</span>}
 				</div>
-				<TextLine guidance={archiveTarget.status !== "unavailable" && archiveTarget.status !== "denied"}>
+				<TextLine>
 					{onPeer
 						? archiveTarget.status === "unavailable"
 							? historyPeerUnavailable
