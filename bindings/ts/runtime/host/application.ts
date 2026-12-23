@@ -433,6 +433,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	/** FFI `HostedActor.free`: forget the JS owner exactly when its actor's
 	 * final alias/export/gift root is gone. */
 	ffiBehaviorReleased(ctx: bigint): void {
+		const hostedId = this._behaviorEntries.get(ctx)?.hostedId;
+		if (hostedId !== undefined && this.hosted.get(hostedId) === ctx) this.hosted.delete(hostedId);
 		this._behaviorEntries.delete(ctx);
 		this._finalizerState.behaviorIds.delete(ctx);
 		for (const [name, held] of this._publications) {

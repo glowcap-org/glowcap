@@ -2,8 +2,9 @@
 ;; The iroh transport companion's raw endpoint and readiness runtime.
 ;;
 ;; `../iroh.rkt` composes this transport machinery with the public connector,
-;; provider, and server surface. This module owns the readiness loop and raw
-;; byte-channel endpoint; it contains no application-facing selection policy.
+;; provider, and server surface. This module owns the raw byte-channel endpoint
+;; over the readiness loop in `readiness.rkt`; it contains no application-facing
+;; selection policy.
 ;;
 ;; This module is libglowcap_net_transport_iroh's binding, the optional
 ;; encrypted-QUIC netlayer. Its private loader (`private/ffi-iroh.rkt`) opens
@@ -18,18 +19,16 @@
 
 (require ffi/unsafe
          ffi/unsafe/atomic
-         ffi/unsafe/port
          "../constants.rkt"
          "../errors.rkt"
-         "../atomic.rkt"
          "../ffi-iroh.rkt"
          "../byte-channel.rkt"
          "../finalizer-diagnostics.rkt"
          "../host/state.rkt"
          "../seam.rkt"
-         (only-in "../pump.rkt" current-pump-deadline)
          "../transport.rkt"
          "netlayer.rkt"
+         "readiness.rkt"
          (only-in "../locator.rkt"
                   parse-locator locator-transport locator-designator locator-hints))
 
@@ -67,262 +66,7 @@
     ;; reference; shutting it down would invalidate the provider driver owns.
     (iroh-netlayer-release-construction! netlayer)))
 
-;; ── the iroh readiness loop (ADR-0019) ────────────────────────────────────────
-;; The Racket sibling of the Deno binding's `IrohLoop`, the Python binding's
-;; `_IrohLoop`, and Zig's `driver.HostRuntime` over `iroh.MultiplexedAdapter`:
-;; one green thread multiplexes
-;; many connections instead of parking a blocking read per connection. The
-;; netlayer exposes one OS readiness fd; the loop thread parks on it natively with
-;; `unsafe-file-descriptor->semaphore`. The place's rktio poller wakes the
-;; semaphore when the fd is readable, so the thread sleeps (no busy-poll)
-;; while every other green thread on the place keeps running. On each wake it
-;; drains the pending records with `drain-ready` and posts each to the connection
-;; (or the accept queue) waiting on it. The per-connection try-read / try-write
-;; never block, so a connection can be released at any time without racing a read.
-;; (Green threads are cooperative within a place, so the `conns` table and waiters
-;; mutate only while a thread is scheduled, never concurrently with a foreign
-;; call.)
-
-(define DRAIN-READY-CAP BINDING-READINESS-DRAIN-CAP)
 (define READ-CHUNK BINDING-IROH-READ-CHUNK-BYTES)
-
-;; Per-connection readiness gates: a semaphore the loop posts on each readable /
-;; writable edge (counting, so an edge that arrives before its waiter parks is
-;; not lost), a `closed?` flag the loop raises on a close record, the conn handle
-;; itself (so `loop-stop!` can release leftovers), and a shared `released?` box
-;; so transport close! and loop-stop! never double-call conn-release.
-(struct conn-waiters (conn readable writable released? [closed? #:mutable]))
-(struct dial-waiter (sema result [abandoned? #:mutable]))
-
-;; One readiness loop per netlayer: the netlayer it watches, the address→waiters
-;; table, the accept gate (posted on each accept record), a stop event the loop
-;; thread syncs alongside the fd so a close wakes it at once, and the dedicated
-;; readiness thread. `buf` is the reused record array the loop drains into.
-(struct iroh-loop (netlayer conns dials [next-request #:mutable] accept-sema stop-sema [accept-closed? #:mutable] [stop? #:mutable] [thread #:mutable] buf failure))
-
-;; Stable sidecar identity, never the allocation address.
-(define (conn-key conn) ((iroh-fn 'conn-id) conn))
-
-;; Spawn the netlayer's readiness thread. The loop is already armed (the netlayer
-;; arms it at construction), so this only stands up the fd-parking thread.
-(define (make-iroh-loop netlayer)
-  (define lp (iroh-loop netlayer (make-hash) (make-hash) 1 (make-semaphore 0) (make-semaphore 0) #f #f #f
-                        (malloc _GlowcapIrohReadyEvent DRAIN-READY-CAP 'atomic-interior)
-                        (box #f)))
-  (set-iroh-loop-thread!
-   lp
-   (thread
-    (lambda ()
-      (with-handlers ([(lambda (error) (not (exn:break? error)))
-                       (lambda (error)
-                         (record-iroh-loop-failure! lp error))])
-        (loop-run lp)))))
-  lp)
-
-(define (record-iroh-loop-failure! lp error)
-  (box-cas-strong! (iroh-loop-failure lp) #f error)
-  (define first-failure (unbox (iroh-loop-failure lp)))
-  (wake-all! lp)
-  (settle-dials! lp (cons 'error first-failure))
-  first-failure)
-
-;; End every pending dial with `outcome` and cancel its connect. Nothing reads
-;; a connect's completion once the readiness thread has stopped, so a dial
-;; left pending would wait with no deadline. Each waiter leaves the table by
-;; its own key, so a dial admitted during the sweep keeps its entry.
-(define (settle-dials! lp outcome)
-  (for ([entry (in-list (hash->list (iroh-loop-dials lp)))])
-    (define request-id (car entry))
-    (define w (cdr entry))
-    (hash-remove! (iroh-loop-dials lp) request-id)
-    (with-handlers ([exn:fail?
-                     (lambda (error)
-                       (box-cas-strong! (iroh-loop-failure lp) #f error))])
-      (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
-    (set-box! (dial-waiter-result w) outcome)
-    (semaphore-post (dial-waiter-sema w))))
-
-(define (loop-dial! lp node-id hints)
-  (define request-id (iroh-loop-next-request lp))
-  (set-iroh-loop-next-request! lp (add1 request-id))
-  (define w (dial-waiter (make-semaphore 0) (box #f) #f))
-  (hash-set! (iroh-loop-dials lp) request-id w)
-  (with-handlers ([exn?
-                   (lambda (e)
-                     (hash-remove! (iroh-loop-dials lp) request-id)
-                     (raise e))])
-    ;; The waiter is registered first, so a failure recorded after this read
-    ;; finds it in the sweep.
-    (define failed (unbox (iroh-loop-failure lp)))
-    (when failed (raise failed))
-    (iroh-netlayer-start-connect (iroh-loop-netlayer lp) request-id node-id hints))
-  (define completed? #f)
-  ;; `current-pump-deadline`, when set, bounds the connect; a dial still
-  ;; pending at the deadline raises ERR-TIMEOUT, and the post-thunk cancels it.
-  (define deadline (current-pump-deadline))
-  (dynamic-wind
-   void
-   (lambda ()
-     (unless (sync (dial-waiter-sema w)
-                   (if deadline
-                       (wrap-evt (alarm-evt deadline) (lambda (_) #f))
-                       never-evt))
-       (unless (semaphore-try-wait? (dial-waiter-sema w))
-         (raise-glowcap 'iroh ERR-TIMEOUT
-                        "iroh dial ~a did not connect before the deadline" request-id)))
-     (set! completed? #t)
-     (define result (unbox (dial-waiter-result w)))
-     (case (car result)
-       [(ok) (cdr result)]
-       [(error) (raise (cdr result))]
-       [else (raise-glowcap 'iroh ERR-CLOSED "iroh loop closed")]))
-   (lambda ()
-     (unless completed?
-       (set-dial-waiter-abandoned?! w #t)
-       (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id)))))
-
-(define (loop-register! lp conn)
-  (hash-set! (iroh-loop-conns lp) (conn-key conn)
-             (conn-waiters conn (make-semaphore 0) (make-semaphore 0) (box #f) #f)))
-
-;; Idempotent conn-release shared by transport close! and loop-stop!. The check
-;; and the release are one atomic section with `conn-call`, so no thread reads
-;; the box as live and then calls into a handle another thread released.
-(define (release-conn-once! w [release (iroh-fn 'conn-release)])
-  (define released? (conn-waiters-released? w))
-  (start-atomic)
-  (unless (unbox released?)
-    (set-box! released? #t)
-    (release (conn-waiters-conn w)))
-  (end-atomic))
-
-;; Call a non-blocking connection function `proc` on `w`'s handle, or answer
-;; ERR-CLOSED once the handle is released. Every foreign call that takes a
-;; registered connection goes through here: a reader or writer that close woke
-;; runs after the release, and the handle it captured is freed by then.
-(define (conn-call w proc . args)
-  (start-atomic)
-  (define-values (rc n)
-    (if (unbox (conn-waiters-released? w))
-        (values ERR-CLOSED 0)
-        (apply proc (conn-waiters-conn w) args)))
-  (end-atomic)
-  (values rc n))
-
-;; Drop a connection's routing entry and wake any waiter with a closed signal, so
-;; a fill or write parked on it unwinds. The waiter's next call on the handle
-;; answers ERR-CLOSED through `conn-call`, so the release may follow at once.
-(define (loop-unregister! lp key)
-  (define w (hash-ref (iroh-loop-conns lp) key #f))
-  (when w
-    (hash-remove! (iroh-loop-conns lp) key)
-    (wake-closed! w)))
-
-(define (wake-closed! w)
-  (set-conn-waiters-closed?! w #t)
-  (semaphore-post (conn-waiters-readable w))
-  (semaphore-post (conn-waiters-writable w)))
-
-;; Wake every waiter (accept gate + each connection) with a closed signal, so a
-;; fill, write, or accept parked on the loop unwinds. Shared by the close path
-;; and the endpoint-fault path.
-(define (wake-all! lp)
-  (set-iroh-loop-accept-closed?! lp #t)
-  (semaphore-post (iroh-loop-accept-sema lp))
-  (for ([w (in-list (hash-values (iroh-loop-conns lp)))]) (wake-closed! w)))
-
-;; Stop the loop and join its readiness thread, waking every waiter so parked
-;; pumps unwind, then release every connection still registered (TS/Python
-;; parity). Posting the stop event wakes the thread from its fd park at once;
-;; it sees `stop?` and exits, deregistering the fd. The caller releases the
-;; netlayer after, with no foreign call still touching it.
-(define (loop-stop! lp)
-  (unless (iroh-loop-stop? lp)
-    (set-iroh-loop-stop?! lp #t)
-    (semaphore-post (iroh-loop-stop-sema lp))
-    (wake-all! lp)
-    (for ([w (in-list (hash-values (iroh-loop-conns lp)))])
-      (release-conn-once! w))
-    (hash-clear! (iroh-loop-conns lp))
-    (settle-dials! lp (cons 'closed #f))
-    (define t (iroh-loop-thread lp))
-    (when t (thread-wait t)))
-  (define failure (unbox (iroh-loop-failure lp)))
-  (when failure (raise failure)))
-
-;; Drain the ready-queue in batches until a short count, posting each record to
-;; its waiter. An endpoint fault raises the archive's exact diagnostic into the
-;; readiness thread's retained failure path. A `drain-ready` call also clears
-;; the fd's wakeup bytes.
-(define (loop-drain! lp)
-  (define buf (iroh-loop-buf lp))
-  (let drain ()
-    (define-values (rc n) ((iroh-fn 'netlayer-drain-ready) (iroh-netlayer-handle (iroh-loop-netlayer lp)) buf DRAIN-READY-CAP))
-    (cond
-      [(not (= rc OK)) (check/iroh rc)]
-      [(= n 0) #t]
-      [else
-       (for ([i (in-range n)])
-         (define rec (ptr-ref buf _GlowcapIrohReadyEvent i))
-         (dispatch! lp (GlowcapIrohReadyEvent-subject rec) (GlowcapIrohReadyEvent-events rec)))
-       (if (= n DRAIN-READY-CAP) (drain) #t)])))
-
-;; The dedicated readiness thread: park on the netlayer's readiness fd, and on
-;; each wake drain the records and post them to the waiting connections. The park
-;; is FFI: `unsafe-file-descriptor->semaphore` registers the fd with the
-;; place's poller and posts the semaphore when it is readable, so the thread
-;; sleeps without freezing the place.
-(define (loop-run lp)
-  (define fd ((iroh-fn 'netlayer-readiness-fd) (iroh-netlayer-handle (iroh-loop-netlayer lp))))
-  ;; The netlayer arms the loop at construction, so the readiness fd is always a
-  ;; live, pollable handle (a non-blocking socketpair end). A negative fd or an fd
-  ;; rktio cannot register is a broken invariant, not a transient state. It is
-  ;; raised, not polled around. Wake every waiter first so no parked pump hangs.
-  (define (park-fail why)
-    (wake-all! lp)
-    (error 'iroh "iroh readiness fd ~a ~a; the loop parks on the fd, it never polls" fd why))
-  (when (< fd 0) (park-fail "is not a valid descriptor"))
-  (let loop ()
-    (cond
-      [(iroh-loop-stop? lp) (void)]
-      [else
-       ;; Drain first, then re-arm fd readiness so a record enqueued during
-       ;; the drain still leaves the fd readable and posts the semaphore at once.
-       ;; rktio re-arms the semaphore on each call; it stays #f only for an fd it
-       ;; cannot poll, which the invariant above rules out.
-       (loop-drain! lp)
-       (define sema (unsafe-file-descriptor->semaphore fd 'read))
-       (unless sema (park-fail "cannot be registered for polling"))
-       (sync sema (semaphore-peek-evt (iroh-loop-stop-sema lp)))
-       (loop)]))
-  (unsafe-file-descriptor->semaphore fd 'remove))
-
-(define (set? events bit) (not (= 0 (bitwise-and events bit))))
-
-(define (dispatch! lp subject events)
-  (cond
-    [(set? events IROH-EV-ACCEPT)
-     (semaphore-post (iroh-loop-accept-sema lp))]
-    [(set? events IROH-EV-CONNECT)
-     (define result
-       (with-handlers ([exn:fail? (lambda (e) (cons 'error e))])
-         (cons 'ok (iroh-netlayer-finish-connect (iroh-loop-netlayer lp) subject))))
-     (define w (hash-ref (iroh-loop-dials lp) subject #f))
-     (hash-remove! (iroh-loop-dials lp) subject)
-     (cond
-       [(or (not w) (dial-waiter-abandoned? w))
-        (when (eq? (car result) 'ok) ((iroh-fn 'conn-release) (cdr result)))]
-       [else
-        (set-box! (dial-waiter-result w) result)
-        (semaphore-post (dial-waiter-sema w))])]
-    [else
-     (define w (hash-ref (iroh-loop-conns lp) subject #f))
-     (when w ; a record for an already-released connection has no waiter
-       (when (set? events IROH-EV-CLOSED) (set-conn-waiters-closed?! w #t))
-       (when (or (set? events IROH-EV-READABLE) (set? events IROH-EV-CLOSED))
-         (semaphore-post (conn-waiters-readable w)))
-       (when (or (set? events IROH-EV-WRITABLE) (set? events IROH-EV-CLOSED))
-         (semaphore-post (conn-waiters-writable w))))]))
 
 ;; ── the iroh `async-transport` ────────────────────────────────────────────────
 ;; Wrap a loop-driven iroh connection as a core transport. It moves raw bytes
@@ -331,11 +75,7 @@
 ;; parked read, decides when bytes are available. `owns-loop?` marks the dialer's
 ;; pump, which minted its own netlayer and loop and tears both down on close; an
 ;; accepted link borrows the server's loop and netlayer, so it passes #f.
-(define (iroh-loop-transport lp conn owned-netlayer owns-loop?)
-  ;; Read the key while the handle is live: `loop-stop!` may release the handle
-  ;; before this transport's close runs.
-  (define key (conn-key conn))
-  (define w (hash-ref (iroh-loop-conns lp) key))
+(define (iroh-loop-transport lp w owned-netlayer owns-loop?)
   (define read-buf (malloc READ-CHUNK 'atomic-interior))
   (define try-read (iroh-fn 'conn-try-read))
   (define try-write (iroh-fn 'conn-try-write))
@@ -390,24 +130,24 @@
                [else (check/iroh rc2)])])]
          [(= rc ERR-CLOSED) eof]
          [else (check/iroh rc)])))
-   ;; close!: drop the routing entry (waking any parked waiter), release the
-   ;; connection, and (for the dialer's owned loop) stop the loop and release
+   ;; close!: release the connection, drop its routing entry (waking any parked
+   ;; waiter), and (for the dialer's owned loop) stop the loop and release
    ;; the ephemeral netlayer, in that order, so no foreign call touches the
    ;; endpoint after it is freed. Idempotent through a `closed?` guard and the
    ;; shared `released?` box (loop-stop! may already have released the handle).
    (let ([closed? (box #f)])
      (lambda ()
-       (unless (unbox closed?)
-         (set-box! closed? #t)
-         (loop-unregister! lp key)
-         (release-conn-once! w)
-         (when owns-loop?
-           (dynamic-wind
-            void
-            (lambda () (loop-stop! lp))
-            (lambda ()
-              (when owned-netlayer
-                (iroh-netlayer-close/release! owned-netlayer))))))))))
+       (parameterize-break #f
+         (unless (unbox closed?)
+           (set-box! closed? #t)
+           (loop-drop! lp w)
+           (when owns-loop?
+             (dynamic-wind
+              void
+              (lambda () (loop-stop! lp))
+              (lambda ()
+                (when owned-netlayer
+                  (iroh-netlayer-close/release! owned-netlayer)))))))))))
 
 ;; ── raw byte channels ────────────────────────────────────────────────────────
 ;; An iroh connection with nothing running over it: raw bytes in, raw bytes out,
@@ -433,7 +173,7 @@
    (lambda () ((async-transport-close! transport)))
    verified-remote))
 
-;; The endpoint id QUIC verified for the far end of `conn` during the TLS
+;; The endpoint id QUIC verified for the far end of `w`'s connection during the TLS
 ;; handshake, as the lowercase-hex designator an `iroh` locator carries, or #f
 ;; when the sidecar could not read it. Accepted and dialed connections both
 ;; carry one: QUIC authenticates the remote either way, so an accept can name
@@ -443,9 +183,9 @@
 ;; bytes still move, and a consumer that pipes them (a relay) never asks. What
 ;; #f costs is attribution: a consumer weighing a partner's claim has nothing
 ;; to weigh it against and must call the partner unproven.
-(define (conn-verified-remote conn)
+(define (conn-verified-remote w)
   (define buf (make-bytes IROH-NODE-ID-BYTES))
-  (define-values (rc len) ((iroh-fn 'conn-remote-node-id) conn buf IROH-NODE-ID-BYTES))
+  (define-values (rc len) (conn-call w (iroh-fn 'conn-remote-node-id) buf IROH-NODE-ID-BYTES))
   (and (= rc OK) (bytes->string/utf-8 (subbytes buf 0 len))))
 
 ;; Dial an endpoint by id (plus direct-address hints, which a discovery posture
@@ -453,30 +193,33 @@
 ;; the endpoint the channel's close should tear down, or #f when the caller keeps
 ;; it and serves other connections from the same loop.
 (define (dial-channel-over lp owned-netlayer node-id direct-addresses reachability)
-  (define conn (loop-dial! lp node-id direct-addresses))
-  (loop-register! lp conn)
-  (channel-over-transport (iroh-loop-transport lp conn owned-netlayer (and owned-netlayer #t))
-                          (conn-verified-remote conn)))
+  (define caller-breaks? (break-enabled))
+  (parameterize-break #f
+    (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
+    (channel-over-transport (iroh-loop-transport lp w owned-netlayer (and owned-netlayer #t))
+                            (conn-verified-remote w))))
 
 ;; Open the byte-fed Host's iroh transport. The transport owns the endpoint and
 ;; readiness loop; the second value is the remote endpoint key QUIC proved.
 ;; A CapTP connector supplies its Host seed so the endpoint authenticates the
 ;; same identity the Host advertises. A raw relay may omit it for a fresh key.
-(define (dial-byte-transport node-id direct-addresses reachability
-                             [worker-threads #f] #:seed [seed #f])
-  (define-values (netlayer _seed)
-    (iroh-netlayer-new
-     (make-iroh-config reachability #:worker-threads worker-threads) seed))
-  (define lp (make-iroh-loop netlayer))
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e)
-                     (loop-stop! lp)
-                     (iroh-netlayer-close/release! netlayer)
-                     (raise e))])
-    (define conn (loop-dial! lp node-id direct-addresses))
-    (loop-register! lp conn)
-    (values (iroh-loop-transport lp conn netlayer #t)
-            (conn-verified-remote conn))))
+;; The endpoint opens with all of `config`.
+(define (dial-byte-transport node-id direct-addresses config #:seed [seed #f])
+  (define caller-breaks? (break-enabled))
+  ;; Only the parked wait inside the dial is breakable, so the endpoint always
+  ;; reaches either the transport that owns it or the release below.
+  (parameterize-break #f
+    (define-values (netlayer _seed) (iroh-netlayer-new config seed))
+    (define lp (make-iroh-loop netlayer))
+    (with-handlers ([(lambda (_) #t)
+                     (lambda (e)
+                       (raise-after-cleanups
+                        e
+                        (list (lambda () (loop-stop! lp))
+                              (lambda () (iroh-netlayer-close/release! netlayer)))))])
+      (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
+      (values (iroh-loop-transport lp w netlayer #t)
+              (conn-verified-remote w)))))
 
 ;; Dial an iroh `ocapn://` locator to a byte channel, completing NO CapTP
 ;; handshake: the relay only pipes bytes, and the two ends key the session end to
@@ -502,8 +245,7 @@
     (dial-byte-transport
      (locator-designator loc)
      (hash-ref (locator-hints loc) HINT-DIRECT-ADDRESSES "")
-     reachability
-     1))
+     (make-iroh-config reachability #:worker-threads 1)))
   (channel-over-transport transport verified-remote))
 ;; ── the raw byte-channel endpoint ────────────────────────────────────────────
 ;; One bound iroh endpoint whose partners are raw byte channels, in both
@@ -563,18 +305,35 @@
 (define (accept-loop-transport who e)
   (define nl (iroh-endpoint-netlayer e))
   (define lp (iroh-endpoint-loop e))
-  (let loop ()
-    (define-values (rc conn) ((iroh-fn 'netlayer-try-accept) (iroh-netlayer-handle nl)))
-    (cond
-      [(= rc OK)
-       (loop-register! lp conn)
-       (values (iroh-loop-transport lp conn #f #f) (conn-verified-remote conn))]
-      [(= rc WOULD-BLOCK)
-       (if (iroh-loop-accept-closed? lp)
-           (raise-glowcap who ERR-CLOSED "server closed")
-           ;; An accept waits for a peer by design; `wake-all!` posts it on stop.
-           (begin (semaphore-wait (iroh-loop-accept-sema lp)) (loop)))]
-      [else (check/iroh rc)])))
+  (define try-accept (iroh-fn 'netlayer-try-accept))
+  (define caller-breaks? (break-enabled))
+  ;; Claim and register one connection atomically, so a stop refuses the claim
+  ;; or finds the connection in its sweep.
+  (define (claim)
+    (start-atomic)
+    (define-values (rc w)
+      (if (iroh-loop-stop? lp)
+          (values WOULD-BLOCK #f)
+          (let-values ([(rc conn) (try-accept (iroh-netlayer-handle nl))])
+            (values rc (and (= rc OK) (loop-register! lp conn))))))
+    (end-atomic)
+    (values rc w))
+  (parameterize-break #f
+    (let loop ()
+      (define-values (rc w) (claim))
+      (cond
+        [(= rc OK)
+         (values (iroh-loop-transport lp w #f #f) (conn-verified-remote w))]
+        [(= rc WOULD-BLOCK)
+         (define gate (iroh-loop-accept-sema lp))
+         (when (iroh-loop-accept-closed? lp)
+           ;; Re-arm the gate so every sibling accept ends too.
+           (semaphore-post gate)
+           (raise-glowcap who ERR-CLOSED "server closed"))
+         ;; An accept waits for a peer by design; `wake-all!` posts it on stop.
+         (if caller-breaks? (semaphore-wait/enable-break gate) (semaphore-wait gate))
+         (loop)]
+        [else (check/iroh rc)]))))
 
 ;; Park until a partner arrives, then answer its byte channel. Raises once the
 ;; endpoint is closed.
@@ -595,28 +354,11 @@
 ;; Stop accepting, stop the readiness loop (joining its thread and releasing any
 ;; still-registered connection), and release the endpoint. Idempotent.
 (define (iroh-endpoint-close! e)
-  (dynamic-wind
-   void
-   (lambda () (loop-stop! (iroh-endpoint-loop e)))
-   (lambda () (iroh-netlayer-close/release! (iroh-endpoint-netlayer e)))))
+  (parameterize-break #f
+    (dynamic-wind
+     void
+     (lambda () (loop-stop! (iroh-endpoint-loop e)))
+     (lambda () (iroh-netlayer-close/release! (iroh-endpoint-netlayer e))))))
 
 (module+ test
-  (require rackunit)
-  ;; A reader or writer woken by close calls again after the release. The call
-  ;; must not reach the freed handle, and the handle is released once.
-  (define w (conn-waiters 'handle (make-semaphore 0) (make-semaphore 0) (box #f) #f))
-  (define calls '())
-  (define (record-call conn . args)
-    (set! calls (cons (cons conn args) calls))
-    (values OK 7))
-  (define releases 0)
-  (define (record-release conn) (set! releases (add1 releases)))
-  (let-values ([(rc n) (conn-call w record-call 'buffer 16)])
-    (check-equal? (list rc n) (list OK 7))
-    (check-equal? calls '((handle buffer 16))))
-  (release-conn-once! w record-release)
-  (release-conn-once! w record-release)
-  (check-equal? releases 1)
-  (let-values ([(rc n) (conn-call w record-call 'buffer 16)])
-    (check-equal? (list rc n) (list ERR-CLOSED 0))
-    (check-equal? (length calls) 1)))
+  (require (submod "readiness.rkt" test)))

@@ -130,6 +130,11 @@ class _TcpByteChannel:
     def close(self) -> None:
         self._writer.close()
 
+    def abort(self) -> None:
+        """Drop the stream with whatever it still buffers. A close waits for
+        the partner to read those bytes, and this ends that wait."""
+        self._writer.transport.abort()
+
     async def wait_closed(self) -> None:
         await self._writer.wait_closed()
 

@@ -295,12 +295,12 @@ export class Session {
 			: this.#state.hostOwner.adoptOwnedRef(outU64(reference));
 	}
 
-	/** Spawn a local actor and return a capability to it. The `Ref`
-	 * auto-marshals when passed as a `send` argument, so handing a partner a
-	 * callback is just `send(target, verb, [..., session.spawn(behavior)])`. The
-	 * returned identity is opaque and Host-scoped; wire export positions stay
-	 * inside glowcap. Callable from inside a served turn (a factory's `create`
-	 * minting the task it replies with). */
+	/** Spawn a local actor and return an owned capability to it. The `Ref`
+	 * marshals as a `send` argument, so handing a partner a callback is
+	 * `send(target, verb, [..., session.spawn(behavior)])`. Its identity is
+	 * opaque and Host-scoped. Callable inside a served turn, where a factory
+	 * mints what it replies with. The actor is collected once `release` or GC
+	 * spends the reference and every exported copy is gone. */
 	spawn(behavior: Behavior): Ref {
 		return spawnHosted(this.#state, behavior);
 	}

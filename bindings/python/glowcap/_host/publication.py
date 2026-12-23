@@ -318,7 +318,9 @@ class _PublicationMixin(HostMixinBase):
 
     def _ffi_behavior_released(self, ctx: int) -> None:
         """The library freed an FFI-owned registration: its actor is gone."""
-        self._behavior_entries.pop(ctx, None)
+        entry = self._behavior_entries.pop(ctx, None)
+        if entry is not None and entry.hosted_id is not None and self._hosted.get(entry.hosted_id) == ctx:
+            del self._hosted[entry.hosted_id]
 
     def _unregister_behavior(self, ctx: int) -> None:
         """Undo a refused callback mint before it joins Host authority.

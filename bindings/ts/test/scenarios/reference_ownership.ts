@@ -87,6 +87,20 @@ export async function run(managed: Runtime): Promise<void> {
 				return { weak: new WeakRef(finalOwner), id: finalOwner.id };
 			})();
 			await assertRetired(host, dropped);
+			// A spawn's own reference is owned too: nothing else holds this actor.
+			const unheld = (() => {
+				const spawned = session.spawn(() => "unheld");
+				return { weak: new WeakRef(spawned), id: spawned.id };
+			})();
+			await assertRetired(host, unheld);
+			// The Vat collects a released actor on a later turn, which frees its rows.
+			const tick = host.spawn(() => null);
+			for (let turn = 0; turn < 20 && (host.hosted.has(dropped.id) || host.hosted.has(unheld.id)); turn++) {
+				await host.send(tick, "tick", []);
+			}
+			host.release(tick);
+			assert(!host.hosted.has(dropped.id), "a collected session actor kept its composition row");
+			assert(!host.hosted.has(unheld.id), "an unheld session actor kept its composition row");
 			assert(await session.send(remote, "echo", [19]) === 19, "collection closed the live session");
 			session.release(remote);
 			assert(

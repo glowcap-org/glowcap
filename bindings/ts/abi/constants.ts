@@ -364,6 +364,8 @@ export const BINDING_WEBSOCKET_SEND_HIGH_WATER_BYTES = 1048576;
 export const BINDING_WEBSOCKET_DRAIN_POLL_MS = 4;
 /** A resource policy the language bindings own, with no C declaration behind it. WebSocket close deadline in milliseconds, the same policy as browser channel retirement. */
 export const BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS = 5000;
+/** A resource policy the language bindings own, with no C declaration behind it. Deadline in milliseconds for a byte-fed session's partner to read its final frames once the session closes, after which the binding aborts the channel. */
+export const BINDING_SESSION_CLOSE_TIMEOUT_MS = 5000;
 /** A resource policy the language bindings own, with no C declaration behind it. Retained inbound WebSocket bytes before the shared adapter closes the channel. */
 export const BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES = 1048576;
 /** A resource policy the language bindings own, with no C declaration behind it. Maximum pending messages per direction in a browser channel adapter. */

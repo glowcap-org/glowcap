@@ -141,6 +141,12 @@ class Connector:
     application dial and for a pending dial whose introducing session has
     closed. The callback borrows it for signaling context and does not own
     its lifetime.
+
+    The channel the callback gives its Session has ``read``, ``write`` and
+    ``close``, and may add ``wait_closed`` and ``abort``. ``close`` ends a
+    parked ``write``. A channel whose ``close`` waits for the partner to read
+    what it still buffers also declares ``abort``, which drops those bytes:
+    the Session calls it when the partner misses the close deadline.
     """
 
     transports: tuple[str, ...]

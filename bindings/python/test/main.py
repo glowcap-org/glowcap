@@ -150,6 +150,8 @@ def main() -> int:
     print("python test OK: an interrupted iroh transport close runs every step in order")
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")
+    asyncio.run(failures._refused_gift_id_belongs_to_host())
+    print("python test OK: a refused gift id enters its Host diagnostic seam")
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()

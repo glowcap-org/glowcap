@@ -116,6 +116,7 @@
                      (box #f)
                      (box #f)
                      (box #f)
+                     (box #f)
                      (box #f)))
   (set-box! (async-connection-session ac) c)
   (vat-install-far!
@@ -222,10 +223,12 @@
 ;; Spawn/publish hosting mint (`register-hosted-actor!`) lives in
 ;; `trampoline.rkt`.
 
-;; Spawn a local actor and return its opaque Host capability to hand a partner.
+;; Spawn a local actor and return an owned Host capability to hand a partner.
 ;; `(session-spawn c ^name arg …)` constructs like `spawn`. Wire export
 ;; positions stay inside glowcap. Callable from inside a served turn (a
-;; factory's `create` minting the task it replies with).
+;; factory's `create` minting the task it replies with). The actor is collected
+;; once the collector or `session-release!` spends the reference and every
+;; exported copy is gone.
 (define (session-spawn c constructor . args)
   (define actor (with-vat (session-vat c) (apply spawn constructor args)))
   (register-hosted-actor! c actor))
@@ -516,17 +519,19 @@
   (define v
     (call-with-host m
       (lambda ()
-        (define-values (rc id)
-          (if captp-version
-              (glowcap_host_enliven_for_version
-               (host-ptr m) version-id
-               (pin-immobile sturdyref-bytes) (bytes-length sturdyref-bytes))
-              (glowcap_host_enliven
-               (host-ptr m) (pin-immobile sturdyref-bytes)
-               (bytes-length sturdyref-bytes))))
-        (check/host rc)
-        (when connector (host-register-connector! m connector))
-        (adopt-minted-vow! m #f id #f #f))))
+        ;; No break may fall between the mint and the adoption that owns it.
+        (parameterize-break #f
+          (define-values (rc id)
+            (if captp-version
+                (glowcap_host_enliven_for_version
+                 (host-ptr m) version-id
+                 (pin-immobile sturdyref-bytes) (bytes-length sturdyref-bytes))
+                (glowcap_host_enliven
+                 (host-ptr m) (pin-immobile sturdyref-bytes)
+                 (bytes-length sturdyref-bytes))))
+          (check/host rc)
+          (when connector (host-register-connector! m connector))
+          (adopt-minted-vow! m #f id #f #f)))))
   (await-host-capability m v 'host-enliven "enliven"))
 
 ;; Fetch a named publication at a typed locator. The Host's configured profile
@@ -543,12 +548,13 @@
      (lambda (view)
        (call-with-host m
          (lambda ()
-           (define-values (rc id)
-             (glowcap_host_fetch_at
-              (host-ptr m) view (pin-immobile name-bytes) (bytes-length name-bytes)))
-           (check/host rc)
-           (when connector (host-register-connector! m connector))
-           (adopt-minted-vow! m #f id #f #f))))))
+           (parameterize-break #f
+             (define-values (rc id)
+               (glowcap_host_fetch_at
+                (host-ptr m) view (pin-immobile name-bytes) (bytes-length name-bytes)))
+             (check/host rc)
+             (when connector (host-register-connector! m connector))
+             (adopt-minted-vow! m #f id #f #f)))))))
   (await-host-capability m v 'host-fetch-at "fetch"))
 
 ;; ── Off-turn settlement: the resolver pair ────────────────────────────────────
