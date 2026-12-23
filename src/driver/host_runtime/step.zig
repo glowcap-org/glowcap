@@ -90,8 +90,8 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
 /// One host-wide pump step (ADR-0024): apply the settle mailbox, drain actions,
 /// wait up to `timeout_ms` for any ready source, service it, and drain again.
 /// Null means nothing held could resume and the wait ended with nothing to
-/// service. `.idle` means a source was serviced or held input resumed,
-/// without a counted frame. A resident feed reports through its
+/// service. `.idle` means a source was serviced, held input resumed, or the
+/// drain yielded core work to the embedder's reactor, without a counted frame. A resident feed reports through its
 /// sinks, while a wire closure surfaces through the close observer. When work
 /// remains only in userland buffers, the step posts the readiness wake so a
 /// parked embedder re-enters instead of stranding it. `LoopTerminal` means
@@ -264,7 +264,7 @@ fn crossedRetry(previous: ?i64, current: ?i64, before: i64, now: i64) bool {
 fn finishTurn(self: *HostRuntime, progress: ?net.Progress) error{LoopTerminal}!?net.Progress {
     if (self.terminal_failure == null) nudgeIfWorkRemains(self);
     if (self.terminal_failure != null) return error.LoopTerminal;
-    return progress;
+    return progress orelse if (actions.yieldedWorkRemains(self)) .idle else null;
 }
 
 fn turnFailure(self: *HostRuntime, err: anyerror) error{ LoopTerminal, Canceled } {

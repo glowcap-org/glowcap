@@ -298,6 +298,7 @@ comptime {
         _ = @import("driver/host_runtime_step/dial_admission_test.zig");
         _ = @import("driver/host_runtime_step/held_input_test.zig");
         _ = @import("driver/host_runtime_step/wake_test.zig");
+        _ = @import("driver/host_runtime_step/yield_test.zig");
         _ = @import("driver/host_runtime_step/outbound_pressure_test.zig");
         _ = @import("driver/host_runtime_step/attend_pressure_test.zig");
         _ = @import("driver/host_runtime_step/close_pressure_test.zig");
