@@ -86,7 +86,7 @@ export function OperatorPane(
 									<OperatorBody state={operator} />
 									{inspectHeld && unread && (rows == null
 										? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-										: <OpsHead cap="diagnostics">{opsWorkBudgetsKept}</OpsHead>)}
+										: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
 									{inspectHeld && rows != null && (
 										<InspectSection
 											id="operatorWorkBudgets"

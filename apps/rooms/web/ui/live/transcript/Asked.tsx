@@ -74,7 +74,7 @@ function AskedLine({ text, place, convKey, said }: {
 	const asked = flat(text);
 	const namesFiles = (line: ChatItem) => {
 		const names = fileNames(line);
-		return asked === names || (titleAtBound(asked) && names.startsWith(asked));
+		return asked === names || (titleAtBound(text) && names.startsWith(asked));
 	};
 	// An edited line no longer says what was asked, and nothing else tells.
 	const line = useSaidLine(convKey, said, place.room != null, (line) => {

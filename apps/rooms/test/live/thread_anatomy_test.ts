@@ -11,7 +11,7 @@ import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THREAD_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_OPERATES, THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
-import type { TranscriptEntry } from "../../lib/live/transcript.ts";
+import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import type { LinePlace } from "../../lib/room/thread_line.ts";
 import { liveThreadStatusWords } from "../../lib/text/live.ts";
 import {
@@ -37,6 +37,7 @@ import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
 import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
+import { titleOf } from "../../web/ui/live/transcript/title.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
@@ -317,6 +318,17 @@ Deno.test("an ask of files alone shows the files its line carries, and is never 
 	const many = Array.from({ length: 8 }, (_, id) => ({ ...picture, id, name: `${"long".repeat(9)}${id}.png` }));
 	const cut = askOf(many.map(({ name }) => name).join(", ").slice(0, 200), { attachments: many });
 	assert(!cut.includes("<p"), "names cut at the title's bound are still the files' own");
+	// macOS puts a narrow no-break space, three bytes long, in a screenshot's name.
+	const shots = Array.from(
+		{ length: 6 },
+		(_, id) => ({ ...picture, id, name: `Screenshot 2026-12-23 at 9.41.0${id}\u202fAM.png` }),
+	);
+	const names = shots.map(({ name }) => name).join(", ");
+	let title = names;
+	while (new TextEncoder().encode(title).length > 200) title = title.slice(0, -1);
+	assert(askOf(title, { attachments: shots }).includes("blob:map"), "a cut title is measured as it was cut");
+	assertEquals(titleOf({ head: { title: " " } } as Transcript), liveAskedFiles);
+	assertEquals(titleOf({ head: { title: "map.png" } } as Transcript), "map.png");
 	const said = { attachments: [picture], lineId: undefined, number: 41 };
 	assert(askOf("map.png", said, [], direct).includes("blob:map"), "a direct line is found by its number");
 	for (const asked of ["old.png", "fix the build"]) {
