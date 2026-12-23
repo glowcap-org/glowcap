@@ -190,6 +190,60 @@ impl Storage for Docker {
 			journal: directory.join("release.json"),
 		})
 	}
+	async fn preview_removal(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Removal> {
+		#[derive(serde::Deserialize)]
+		struct Inventory {
+			project: String,
+			directory: String,
+			retired: bool,
+			outstanding: Value,
+			storage: Volumes,
+			workspaces: Vec<Checkout>,
+			services: Services,
+		}
+		#[derive(serde::Deserialize)]
+		struct Volumes {
+			present: Vec<String>,
+		}
+		#[derive(serde::Deserialize)]
+		struct Checkout {
+			name: String,
+		}
+		#[derive(serde::Deserialize)]
+		struct Services {
+			session: Option<String>,
+		}
+		let mut reply = self.remove(w, key, generation, None).await?;
+		if reply["ok"] != true {
+			// The retire adapter emits only fixed diagnostics, a validated key and error names.
+			return Err(Fault::Said(
+				reply["summary"]
+					.as_str()
+					.unwrap_or("Cannot verify local storage.")
+					.to_owned(),
+			));
+		}
+		let plan: Inventory = serde_json::from_value(reply["removal"].take())?;
+		if !plan.outstanding.is_null() {
+			return Err("Resolve the interrupted departure before deleting this bot.".into());
+		}
+		let session = if plan.retired {
+			None
+		} else {
+			Some(SessionId(plan.services.session.ok_or(
+				"Start the original session to verify membership and grants before removal.",
+			)?))
+		};
+		Ok(Removal {
+			session,
+			project: plan.project,
+			directory: plan.directory,
+			volumes: plan.storage.present,
+			workspaces: plan.workspaces.into_iter().map(|c| c.name).collect(),
+			confirm: serde_json::from_value(reply["confirm"].take())?,
+			after_stop: serde_json::from_value(reply["afterStop"].take())?,
+		})
+	}
 	async fn remove(&self, w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {
 		let mut args = vec![key, "--generation", generation];
 		if let Some(value) = confirm {

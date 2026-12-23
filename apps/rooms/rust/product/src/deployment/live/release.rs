@@ -52,17 +52,72 @@ async fn stop_agent(name: &str, provider: &impl Provider, writer: &host::Writer<
 	Ok(())
 }
 
+#[derive(Default, serde::Serialize)]
+pub(in crate::deployment) struct Departure {
+	#[serde(rename = "stopAgent")]
+	stop_agent: bool,
+	rooms: Vec<String>,
+	grants: Vec<Grant>,
+	#[serde(skip)]
+	pub digest: String,
+}
+impl Departure {
+	pub fn describe(&self, lines: &mut Vec<String>) {
+		if self.stop_agent {
+			lines.push("Stop the agent".into());
+		}
+		for room in &self.rooms {
+			lines.push(format!("Leave room {room:?}"));
+		}
+		for grant in &self.grants {
+			lines.push(format!(
+				"Revoke access {:?} ({}:{})",
+				grant.id, grant.slot, grant.generation
+			));
+		}
+	}
+}
+
+/// Only a complete release allows local deletion. Recovery of one
+/// interrupted request always requires another review.
+pub(in crate::deployment) enum Outcome {
+	Preview(Departure),
+	Released(usize, usize),
+	Recovery(Value),
+}
+impl Outcome {
+	pub fn reply(self, name: &str, project: &str) -> Value {
+		match self {
+			Self::Recovery(report) => report,
+			Self::Released(rooms, grants) => {
+				json!({"ok":true,"released":name,"summary":format!("{name} left {rooms} rooms and revoked {grants} grants. Review local deletion with --remove {name}.")})
+			}
+			Self::Preview(plan) => {
+				if plan.rooms.is_empty() && plan.grants.is_empty() {
+					return json!({"ok":true,"released":name,"summary":format!("{name} has no selected seats or locally controlled grants to release.")});
+				}
+				let mut lines = vec![format!("Release {name} ({project})")];
+				plan.describe(&mut lines);
+				lines.push("The session, files and backups stay in place.".into());
+				lines.push(format!("Confirm with --release {name} --confirm {}", plan.digest));
+				let mut release = json!(plan);
+				release["bot"] = json!(name);
+				release["project"] = json!(project);
+				json!({"ok":true,"summary":lines.join("\n"),"confirm":plan.digest,"release":release})
+			}
+		}
+	}
+}
+
 pub(in crate::deployment) async fn release(
+	rt: &Runtime,
 	name: &str,
 	provider: &impl Provider,
 	writer: &host::Writer<'_>,
 	target: &Release,
 	confirm: Option<&str>,
-) -> Result<Value> {
-	let (_host, rt) = runtime(provider).await?;
-	let result = bounded(execute(&rt, name, provider, writer, target, confirm)).await;
-	rt.close(glowcap::PendingWork::Cancel).await?;
-	result
+) -> Result<Outcome> {
+	bounded(execute(rt, name, provider, writer, target, confirm)).await
 }
 
 async fn execute(
@@ -72,7 +127,7 @@ async fn execute(
 	writer: &host::Writer<'_>,
 	target: &Release,
 	confirm: Option<&str>,
-) -> Result<Value> {
+) -> Result<Outcome> {
 	let w = attach(rt, provider, &target.session).await?;
 	let session = w.durable_name().await?;
 	let stop = target.agent.is_some();
@@ -88,52 +143,30 @@ async fn execute(
 		let material = ("resume", name, reviewed, &seat, &id, base);
 		let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&material)?));
 		let Some(token) = confirm else {
-			return Ok(
+			return Ok(Outcome::Recovery(
 				json!({"ok":true, "confirm":digest, "release":{"bot":name,"project":target.project,"rooms":[seat.name],"grants":[],"resuming":true,"stopAgent":stop},
 				"summary":format!("Finish the interrupted departure of {name} from {:?}. No other rooms or grants are included.\n{notice}\nConfirm with --release {name} --confirm {digest}", seat.name)}),
-			);
+			));
 		};
 		if token != digest {
 			return Err("The interrupted release changed. Preview --release again.".into());
 		}
 		stop_agent(name, provider, writer, target).await?;
 		seats::release(&w, &seat, &target.journal, Some((&id, base))).await?;
-		return Ok(
+		return Ok(Outcome::Recovery(
 			json!({"ok":true,"resumed":name,"summary":format!("Departure confirmed. Run --release {name} again to review the remaining rooms and grants.")}),
-		);
+		));
 	}
 	let (rooms, grants) = inspect(&w, provider, target).await?;
 
-	let project = &target.project;
-	if rooms.is_empty() && grants.is_empty() {
-		return Ok(
-			json!({"ok":true,"released":name,"summary":format!("{name} has no selected seats or locally controlled grants to release.")}),
-		);
-	}
 	let material = ("release", name, reviewed, session, &rooms, &grants);
 	let digest = rooms_application::fields::lower_hex(&Sha256::digest(serde_json::to_vec(&material)?));
 	let Some(token) = confirm else {
-		let names: Vec<_> = rooms.iter().map(|r| &r.name).collect();
-		let mut summary = format!("Release {name} ({project})");
-		if stop {
-			summary.push('\n');
-			summary.push_str(notice);
-		}
-		for room in &names {
-			summary.push_str(&format!("\nLeave room {room:?}"));
-		}
-		for grant in &grants {
-			summary.push_str(&format!(
-				"\nRevoke access {:?} ({}:{})",
-				grant.id, grant.slot, grant.generation
-			));
-		}
-		summary.push_str(&format!(
-			"\nThis can disconnect the bot. Files and backups stay in place.\nConfirm with --release {name} --confirm {digest}"
-		));
-		return Ok(json!({
-			"ok":true,"summary":summary,"confirm":digest,
-			"release":{"bot":name,"project":project,"stopAgent":stop,"rooms":names,"grants":grants}
+		return Ok(Outcome::Preview(Departure {
+			stop_agent: stop,
+			rooms: rooms.into_iter().map(|r| r.name).collect(),
+			grants,
+			digest,
 		}));
 	};
 	if token != digest {
@@ -150,9 +183,7 @@ async fn execute(
 	if !left.is_empty() || !active.is_empty() {
 		return Err("The session has more seats or grants. Preview --release again.".into());
 	}
-	Ok(
-		json!({"ok":true,"released":name,"summary":format!("{name} left {} rooms and revoked {} grants. Review local deletion with --remove {name}.",rooms.len(),grants.len())}),
-	)
+	Ok(Outcome::Released(rooms.len(), grants.len()))
 }
 
 #[test]

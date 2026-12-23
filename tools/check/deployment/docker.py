@@ -24,12 +24,20 @@ if 'ADMIN_SCENARIO' in os.environ:
     storage = case.get('storage', {}).get(str(case.get('current')))
     if 'RELEASE_SESSION' in os.environ:
         if a[:2] == ['ps','--no-trunc']:
+            for cid, service in [('c'*64, 'session'), ('d'*64, 'directory')]:
+                print(json.dumps([cid, 'running', 'healthy', os.environ['RELEASE_ROOT'], 'glowcap-rooms', service]))
             for cid, project, directory, service in case['containers']:
                 if service == 'bot' and case.get('agent_stopped'): continue
                 health = 'unhealthy' if service == 'bot' else 'healthy'
                 state = 'restarting' if service == 'bot' and case.get('restarting') else 'running'
                 print(json.dumps([cid, state, health, directory, project, service]))
             sys.exit(0)
+        if a[:2] == ['exec', 'd'*64] and a[-1] == 'locator':
+            print(os.environ['RELEASE_LOCATOR'])
+            sys.exit(0)
+        if a[:2] == ['exec', 'c'*64] and 'ready' in a:
+            cli = os.environ['RELEASE_CLI']
+            os.execv(cli, [cli, 'apps', 'rooms', 'session', 'ready', '--file=' + os.environ['RELEASE_OWNER']])
         if a[:2] == ['exec', 'b'*64]:
             cmd = [os.environ['RELEASE_CLI'], *a[3:]]
             for i, arg in enumerate(cmd):
@@ -43,7 +51,7 @@ if 'ADMIN_SCENARIO' in os.environ:
         sys.exit(0)
     if 'containers' in case and a[:2] == ['container', 'inspect']:
         assert a[-1] == case['containers'][0][0]
-        print('running')
+        print('exited' if case.get('agent_stopped') else 'running')
         sys.exit(0)
     if 'containers' in case and a[0] == 'exec' and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
         assert a[1] == case['containers'][0][0]
@@ -53,8 +61,7 @@ if 'ADMIN_SCENARIO' in os.environ:
         sys.exit(0)
     if 'containers' in case and a[0] in ('stop', 'rm'):
         assert a[-1] in [row[0] for row in case['containers']]
-        if a[0] == 'stop' and 'RELEASE_SESSION' in os.environ:
-            assert a[-1] == 'a'*64
+        if a[0] == 'stop' and 'RELEASE_SESSION' in os.environ and a[-1] == 'a'*64:
             case['agent_stopped'] = True
             scenario.write_text(json.dumps(case))
         if a[0] == 'rm':

@@ -137,8 +137,13 @@ impl Options {
 				"choose one of --watch, --status, --request, --admit, --register, --release, --remove, --reset or a plan",
 			));
 		}
-		if self.get("confirm").is_some() && !matches!(mode, Some(("reset" | "release" | "remove", _))) {
-			return Err(Failure::invalid("--confirm requires --reset, --release or --remove"));
+		if self.get("confirm").is_some()
+			&& !matches!(mode, Some(("reset" | "release" | "remove", _)))
+			&& !(mode.is_none() && self.get("apply") == Some("true"))
+		{
+			return Err(Failure::invalid(
+				"--confirm requires --apply, --reset, --release or --remove",
+			));
 		}
 		let expected = self.get("if-current");
 		if expected.is_some() && !matches!(mode, None | Some(("register", _))) {
@@ -167,6 +172,7 @@ impl Options {
 				))
 			}
 			None => HostAction::Plan {
+				confirm: self.get("confirm").map(str::to_owned),
 				expected: expected.map(str::to_owned),
 				detail: json,
 				apply: self.get("apply") == Some("true"),

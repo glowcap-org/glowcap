@@ -93,7 +93,11 @@ fn refuse(reason: Reason) Grant {
 pub fn check(state: Config, member: Config, caller: enum { admin, host }) !Grant {
     if (caller == .admin and try kind(member, grant) != .file) return refuse(.no_grant);
     if (try kind(state, "bots") != .directory) return refuse(.bots_not_directory);
-    if (try kind(state, "bots.override.yml") != null) return refuse(.override_file);
+    // A host reviews the resolved Compose configuration and its digest. A
+    // delegated admin cannot authorize custom mounts or working copies.
+    if (try kind(state, "bots.override.yml")) |kind_of| {
+        if (caller != .host or kind_of != .file) return refuse(.override_file);
+    }
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
     defer dir.close(member.io);
     var entries = dir.iterate();
@@ -101,7 +105,7 @@ pub fn check(state: Config, member: Config, caller: enum { admin, host }) !Grant
         if (entry.kind == .directory and (eql(u8, entry.name, "agent-home") or eql(u8, entry.name, "instructions"))) continue;
         if (caller == .host) {
             if (entry.kind == .directory and eql(u8, entry.name, "projects")) continue;
-            if (entry.kind == .file and (eql(u8, entry.name, "release.json") or eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml"))) continue;
+            if (entry.kind == .file and (eql(u8, entry.name, "release.json") or eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml") or eql(u8, entry.name, "compose.override.yml"))) continue;
         }
         const outside: Grant = .{ .not_granted = .{ .reason = .foreign_entry, .entry = try member.gpa.dupe(u8, entry.name) } };
         if (entry.kind != .file) return outside;

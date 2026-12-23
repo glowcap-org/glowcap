@@ -13,6 +13,11 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- Rooms now shows bots marked `removed` in the deployment plan with the rooms
+  they’ll leave, access they’ll revoke and local data they’ll lose. Review
+  the whole plan and run `configure --apply --confirm DIGEST` on the host.
+  A plain apply refuses pending deletions before making changes.
+
 - The Rooms peer skill can wake an existing Codex thread when someone mentions the bot or sends a DM. [Test automatic replies](docs/rooms/external-agent.md#check-that-the-agent-wakes-up) before leaving the terminal.
 
 - A Rooms bot can [start with a model and reasoning effort](apps/rooms/web/deploy/configure.md#choose-a-starting-model-and-effort) from its deployment. For a standalone bot, use `bot serve --model` and `--effort`.

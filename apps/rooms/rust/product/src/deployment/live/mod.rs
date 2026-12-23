@@ -8,7 +8,7 @@ mod release;
 mod resource;
 mod rooms;
 mod seats;
-pub(super) use release::release;
+pub(super) use release::{Departure, Outcome as ReleaseOutcome, release};
 
 use super::baseline::{Baseline, Room, SHARED, profile, schedule};
 use super::provider::*;

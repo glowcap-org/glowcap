@@ -1,4 +1,4 @@
-"""The installed controller previews and confirms a single host removal under its writer lease."""
+"""Exercise a reviewed deployment and the separate recovery commands on a disposable host."""
 
 import json
 import select
@@ -46,6 +46,14 @@ def configured_removal(deploy, *, release=False):
     configure("--release", "wren", ok=False)
     deploy.call("configure", "--release", "iris", "--remove", "iris", ok=False)
     if release:
+        # A previous cleanup stopped after retiring Wren. Approve its remaining
+        # storage in the same plan as Iris, without reopening Wren's session.
+        (bots / "wren").rename(bots / ".deleting-wren")
+        prior = "glowcap-member-wren-" + untouched.decode()
+        case["held"] = volumes + [name.replace(project, prior) for name in volumes]
+        scenario.write_text(json.dumps(case))
+        target.write_text(json.dumps(dict(owner="pat", bots={name: {"state": "removed"} for name in ("iris", "wren")})))
+        configure("--register", target, "--if-current", saved["generation"])
         live_release(deploy, configure)
         return
     preview = configure("--remove", "iris")
@@ -271,9 +279,18 @@ def live_release(deploy, configure):
         return json.loads(result.stdout)
 
     manager = deploy.scratch / "manager"
+    owner = deploy.scratch / "owner"
     with (
         serve("directory", "serve", "--transport=tcp", "--port=0") as announcement,
-        serve("session", "serve", f"--dir={manager}", "--transport=tcp", "--port=0", "--dial-transports=tcp"),
+        serve(
+            "session",
+            "serve",
+            f"--dir={manager}",
+            "--transport=iroh",
+            "--reachability=direct",
+            f"--readiness-file={owner}",
+            "--dial-transports=tcp",
+        ),
         serve(
             "session",
             "serve",
@@ -288,15 +305,46 @@ def live_release(deploy, configure):
         session("join", f"--locator=127.0.0.1:{port}", "--nick=pat", "--room=orchard", directory=manager)
         session("join", f"--locator=127.0.0.1:{port}", "--nick=iris", "--room=orchard")
         session("access", "issue", "--id=agent", "--label=bot", "--rights=collaborator")
-        deploy.env.update(RELEASE_SESSION=str(state), RELEASE_READY=str(ready), RELEASE_CLI=binary)
+        deploy.env.update(
+            RELEASE_SESSION=str(state),
+            RELEASE_READY=str(ready),
+            RELEASE_CLI=binary,
+            RELEASE_ROOT=str(deploy.workspace),
+            RELEASE_LOCATOR=f"127.0.0.1:{port}",
+            RELEASE_OWNER=str(owner),
+        )
         override = deploy.workspace / "bots/iris/compose.override.yml"
-        override.write_text("{}")
+        override.symlink_to(ready)
         configure("--remove", "iris", ok=False)
+        override.unlink()
+        override.write_text("{}")
+        (deploy.workspace / "bots.override.yml").write_text("{}")
+        plan = configure()
+        assert plan["conditions"]["remove/iris"]["status"] == "pending", plan
+        assert plan["execution"]["format"] == "rooms.execution.v1"
+        destroy, staged = plan["execution"]["actions"]
+        assert staged["resource"] == "remove/wren" and staged["action"] == "destroy"
+        assert not staged["stopAgent"] and not staged["rooms"] and len(staged["volumes"]) == 3
+        assert destroy["resource"] == "remove/iris" and destroy["action"] == "destroy"
+        assert destroy["stopAgent"]
+        text = deploy.call("configure").stdout
+        assert "Bots to permanently remove" in text and "orchard" in text and "Delete working copy one" in text, text
+        assert "--apply --confirm " + plan["confirm"] in text and "ocapn://" not in text
+        assert destroy["rooms"] == ["orchard"] and destroy["workspaces"] == ["one"]
+        assert [grant["id"] for grant in destroy["grants"]] == ["agent"]
+        assert len(destroy["volumes"]) == 3 and "ocapn://" not in json.dumps(plan)
+        checkout = override.parent / "projects/two"
+        checkout.mkdir()
+        configure("--apply", "--confirm", plan["confirm"], ok=False)
+        checkout.rmdir()
+        configure("--apply", ok=False)
+        configure("--apply", "--confirm", plan["confirm"], "--node", "owner", ok=False)
         preview = configure("--release", "iris")
         assert preview["release"]["rooms"] == ["orchard"], preview
         assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
         assert "ocapn://" not in json.dumps(preview)
         session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
+        configure("--apply", "--confirm", plan["confirm"], ok=False)
         configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
         scenario = deploy.scratch / "removal.json"
         case = json.loads(scenario.read_text())
@@ -305,10 +353,23 @@ def live_release(deploy, configure):
         current = configure("--release", "iris")
         assert current["release"]["stopAgent"]
         assert current["release"]["rooms"] == ["orchard"]
-        assert configure("--release", "iris", "--confirm", current["confirm"])["released"] == "iris"
-        assert configure("--release", "iris")["released"] == "iris"
+        scenario.write_text(json.dumps(case | {"storage": {}}))
+        refreshed = configure()
+        assert refreshed["confirm"] != plan["confirm"]
+        applied = configure("--apply", "--confirm", refreshed["confirm"])
+        assert applied["converged"] and applied["conditions"]["remove/iris"]["status"] == "current"
+        assert applied["conditions"]["remove/wren"]["status"] == "current"
+        assert not override.parent.exists() and not (deploy.workspace / "bots/.deleting-wren").exists()
+        again = configure()
+        assert again["converged"] and not again["execution"]["actions"] and "confirm" not in again
         assert json.loads(scenario.read_text())["agent_stopped"]
-        override.unlink()
         assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
-        for key in ("RELEASE_SESSION", "RELEASE_READY", "RELEASE_CLI"):
+        for key in (
+            "RELEASE_SESSION",
+            "RELEASE_READY",
+            "RELEASE_CLI",
+            "RELEASE_OWNER",
+            "RELEASE_ROOT",
+            "RELEASE_LOCATOR",
+        ):
             del deploy.env[key]

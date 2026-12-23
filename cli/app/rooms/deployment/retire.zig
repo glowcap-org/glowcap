@@ -152,7 +152,7 @@ pub fn run(state: Config, docker: Docker, name: []const u8, generation: []const 
         error.BotBusy => return refused(state, "Wait for the bot to finish its work, then preview removal again."),
         error.BotUnavailable => return refused(state, "Check the bot's health. Rooms cannot verify that it is idle."),
         error.OrphanVolumes, error.DuplicateMember, error.ForeignContainer, error.InvalidBotProject => return refused(state, inventory.reason(err)),
-        error.CustomMember => return refused(state, "Check the bot directory for custom files or Compose overrides. Move custom data out before removal."),
+        error.CustomMember => return refused(state, "Check the bot directory for unexpected files or linked Compose overrides. Move custom data out before removal."),
         error.SharedVolume, error.ForeignVolume, error.ForeignMount => return refused(state, "Storage is shared or belongs to another project. Inspect the bot's mounts and Docker volumes."),
         else => return refused(state, try state.gpa.print("Could not finish removal of {s} ({s}). Check the project and Docker, then preview again.", .{ name, @errorName(err) })),
     };
@@ -183,7 +183,12 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
             name,
             digest,
         });
-        return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .removal = plan });
+        // The session releases its grants with the agent stopped. Bind that
+        // single transition now, before any authority is surrendered.
+        var stopped = plan;
+        stopped.running = false;
+        const after_stop = try stopped.digest(gpa);
+        return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .afterStop = &after_stop, .removal = plan });
     };
     if (!eql(u8, token, &digest)) return refused(state, "The removal preview changed. Preview this bot again before confirming.");
     // A project name can resolve to new services after confirmation.

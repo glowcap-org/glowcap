@@ -12,6 +12,7 @@ async fn reset_recovery_refuses_incompatible_work_before_opening_a_runtime() -> 
 		(Caller::Observe, reset::INTERRUPTED),
 		(
 			Caller::Host {
+				confirm: None,
 				apply: true,
 				node: None,
 				detail: false,
@@ -262,6 +263,7 @@ fn host_verification_names_the_scope_it_checked() -> Result<()> {
 		let mut run = Run::new(
 			&controller,
 			Caller::Host {
+				confirm: None,
 				detail,
 				expected: Some(&generation),
 				apply: false,
@@ -304,6 +306,7 @@ async fn host_refuses_a_replaced_target_before_inventory() -> Result<()> {
 				HostRequest {
 					maintenance: None,
 					action: HostAction::Plan {
+						confirm: None,
 						expected: Some(reviewed.clone()),
 						apply,
 						node: Some("owner".into()),

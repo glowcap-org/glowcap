@@ -41,6 +41,7 @@ pub(crate) struct HostRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) enum HostAction {
 	Plan {
+		confirm: Option<String>,
 		expected: Option<String>,
 		apply: bool,
 		node: Option<String>,

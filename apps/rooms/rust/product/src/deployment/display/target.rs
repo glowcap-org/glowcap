@@ -50,7 +50,7 @@ fn write_target(mut out: impl Write, cfg: &Baseline, generation: &str) -> io::Re
 				}
 			}
 			Member::Stopped {} => writeln!(out, "  {key} (stop and keep its data)")?,
-			Member::Removed {} => writeln!(out, "  {key} (removal requires separate host confirmation)")?,
+			Member::Removed {} => writeln!(out, "  {key} (permanent removal on approved host apply)")?,
 		}
 	}
 	writeln!(out, "\nGeneration  {generation}")
@@ -76,7 +76,7 @@ mod tests {
 		let text = String::from_utf8(bytes)?;
 		assert!(text.contains("#notes (private)\n  Manager  scout\n  Members  pat\n  Admission list  writer"));
 		assert!(text.contains("scout [key desk] (claude, safe mode)\n    Operated by pat"));
-		assert!(text.contains("old (removal requires separate host confirmation)"));
+		assert!(text.contains("old (permanent removal on approved host apply)"));
 		assert!(text.ends_with(&format!("Generation  {}\n", checked.generation)));
 		Ok(())
 	}

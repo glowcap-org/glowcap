@@ -4,13 +4,13 @@ use rooms_application::{content::session::workspace, room::policy::RoomPolicy};
 
 /// A workspace conversation and a directory publication have distinct
 /// authorities even if the two identifiers happen to have the same text.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub enum Management {
 	Create,
 	Recover(workspace::Id),
 	Join(rooms_application::fields::Text<{ rooms_application::directory::MAX_PUBLICATION_ID }, true>),
 }
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub enum Change {
 	Register(String),
 	RenameOwner {
@@ -40,6 +40,24 @@ pub enum Change {
 	Stop,
 }
 impl Change {
+	pub fn action(&self) -> &'static str {
+		match self {
+			Self::Register(_)
+			| Self::Manage {
+				source: Management::Create,
+				..
+			}
+			| Self::Start => "create",
+			Self::Grant(..) | Self::Seat | Self::Control(_) => "grant",
+			Self::Stop => "stop",
+			Self::Manage { .. }
+			| Self::RenameOwner { .. }
+			| Self::Entrance(_)
+			| Self::Policy { .. }
+			| Self::Prepare { .. } => "update",
+		}
+	}
+
 	pub fn describe(&self, steps: &mut Vec<String>) {
 		let message = match self {
 			Self::Register(name) => format!("Register the shared session as {name}"),
@@ -87,7 +105,7 @@ impl Change {
 		steps.push(message);
 	}
 }
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Observation {
 	pub identity: Option<String>,
 	change: Option<Box<Change>>,

@@ -311,9 +311,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   target against the version it reviewed and delegate invitations for named
   bots in one room through a local socket.
 
-  To [retire one bot](../apps/rooms/web/deploy/configure.md#permanently-remove-a-bot),
-  the host can have its session leave rooms and revoke access it issued before deleting
-  its private files and volumes. Retained projects and [whole backups](../apps/rooms/web/deploy/backup.md#delete-one-backup)
+  The host plan includes [permanent removals](../apps/rooms/web/deploy/configure.md#permanently-remove-a-bot).
+  One confirmation covers the reviewed changes, including leaving rooms, revoking
+  issued access and deleting private files and volumes. Retained projects and [whole backups](../apps/rooms/web/deploy/backup.md#delete-one-backup)
   each require their own confirmation.
   A separate host-only reset previews the data it will remove and rebuilds from the saved target.
 

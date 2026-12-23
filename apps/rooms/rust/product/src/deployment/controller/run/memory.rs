@@ -127,6 +127,9 @@ impl Storage for Memory {
 	async fn release_target(&self, _: &Writer<'_>, _: &str, _: &str) -> Result<Release> {
 		unreachable!()
 	}
+	async fn preview_removal(&self, _: &Writer<'_>, _: &str, _: &str) -> Result<Removal> {
+		unreachable!()
+	}
 	async fn remove(&self, _: &Writer<'_>, _: &str, _: &str, _: Option<&str>) -> Result<Value> {
 		unreachable!()
 	}
@@ -164,6 +167,7 @@ async fn scenario() -> Result<()> {
 		let mut run = Run::new(
 			&controller,
 			Caller::Host {
+				confirm: None,
 				apply: true,
 				node: None,
 				detail: false,
@@ -180,14 +184,14 @@ async fn scenario() -> Result<()> {
 		session: Some(SessionId("original".into())),
 	});
 	let mut first = plan()?;
-	first.survey(&deployment, &steps, vec![]).await?;
+	first.survey(&deployment, Some(&writer), &steps, vec![]).await?;
 	let approved = first.approve(&Scope::All).unwrap();
 	provider.running.borrow_mut().session = Some(SessionId("replacement".into()));
 	first.apply(&deployment, &writer, &steps, approved).await;
 	assert!(first.report.blocks_execution());
 	assert!(provider.stops.borrow().is_empty());
 	let mut queued = plan()?;
-	queued.survey(&deployment, &steps, vec![]).await?;
+	queued.survey(&deployment, Some(&writer), &steps, vec![]).await?;
 	let approved = queued.approve(&Scope::All).unwrap();
 	provider.busy.set(true);
 	queued.apply(&deployment, &writer, &steps, approved).await;
@@ -195,12 +199,12 @@ async fn scenario() -> Result<()> {
 	assert!(provider.stops.borrow().is_empty());
 	provider.busy.set(false);
 	let mut second = plan()?;
-	second.survey(&deployment, &steps, vec![]).await?;
+	second.survey(&deployment, Some(&writer), &steps, vec![]).await?;
 	let approved = second.approve(&Scope::All).unwrap();
 	second.apply(&deployment, &writer, &steps, approved).await;
 	assert!(second.report.blocks_execution());
 	let mut retry = plan()?;
-	retry.survey(&deployment, &steps, vec![]).await?;
+	retry.survey(&deployment, Some(&writer), &steps, vec![]).await?;
 	assert!(retry.approve(&Scope::All).is_none());
 	assert!(retry.report.converged());
 	assert_eq!(provider.stops.borrow().as_slice(), ["desk"]);

@@ -103,7 +103,23 @@ pub(super) struct Release {
 	pub agent: Option<RetiringAgent>,
 	pub journal: PathBuf,
 }
+/// Opaque approvals for the surveyed inventory and the same inventory
+/// after the agent stops. Staged deletion has no live session to release.
+#[derive(serde::Serialize)]
+pub(super) struct Removal {
+	pub project: String,
+	pub directory: String,
+	pub volumes: Vec<String>,
+	pub workspaces: Vec<String>,
+	#[serde(skip)]
+	pub session: Option<SessionId>,
+	#[serde(skip)]
+	pub confirm: String,
+	#[serde(skip)]
+	pub after_stop: String,
+}
 pub(super) trait Storage {
+	async fn preview_removal(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Removal>;
 	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>>;
 	async fn release_target(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Release>;
 	async fn remove(&self, writer: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value>;

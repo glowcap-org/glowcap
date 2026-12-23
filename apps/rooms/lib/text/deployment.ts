@@ -61,7 +61,7 @@ export const deployment = {
 	absent: "Absent",
 	offline: "Offline",
 	absentCount: (current: number, total: number) => `${current} of ${total} absent`,
-	removal: "The host reviews room departures and access separately from deleting this bot’s local data.",
+	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
 	removalDone: "The local bot is gone. Check any remaining grants and backups before omitting this key.",
 	access: "Session access",
 	botControl: "The operator link covers all of this bot’s turns.",

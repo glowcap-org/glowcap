@@ -242,6 +242,27 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 			}
 		}
 	}
+	if let Some(digest) = report["confirm"].as_str() {
+		if report["execution"]["actions"]
+			.as_array()
+			.is_some_and(|actions| actions.iter().any(|item| item["action"] == "destroy"))
+		{
+			line(
+				&mut out,
+				width,
+				0,
+				"Permanent removal erases local credentials, instructions and working copies. Backups and grants from other issuers survive.",
+			)?;
+		}
+		writeln!(
+			out,
+			"\nApply this plan with configure{} --apply --confirm {digest}",
+			report["node"]
+				.as_str()
+				.map(|n| format!(" --node {n}"))
+				.unwrap_or_default()
+		)?;
+	}
 	if cached.is_some() && report["converged"] != true && report["active"].is_null() {
 		line(&mut out, width, 0, "Run configure without --status for a fresh plan.")?;
 	}
