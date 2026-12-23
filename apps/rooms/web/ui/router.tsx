@@ -416,14 +416,15 @@ let moved = false;
  * one it is on for every tab sharing it. So clearing on the first arrival
  * closes the conversation the page was in the middle of opening.
  *
- * Coming back to the entry the tab loaded on is going there. */
+ * Coming back to the entry the tab loaded on is going there. So is reloading
+ * the page at a front the reader had gone to, whose entry has a key of its own. */
 function IndexRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
 		if (arrival.done) return;
 		arrival.mark();
-		if (!moved) return;
+		if (!moved && routed.key === "default") return;
 		routing().managedSession?.openings.dismiss();
 		if (routing().projection.get().activeKey !== null) store.clearConv(routing().projection);
 	}, [arrival, routed.key]);

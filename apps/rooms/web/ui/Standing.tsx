@@ -45,6 +45,7 @@ export function StandingMenu(
 		onSay,
 		actions = [],
 		disabled = false,
+		undrawn = false,
 		pending = false,
 		up,
 		id,
@@ -72,6 +73,8 @@ export function StandingMenu(
 		card?: string | null;
 		/** Draw the standing as a fact without offering mutation. */
 		disabled?: boolean;
+		/** The page has no room for this now. What was typed in it is kept. */
+		undrawn?: boolean;
 		/** A change to this standing is still in flight where it is kept, so
 		 * the trigger is busy as it is while its own press runs. */
 		pending?: boolean;
@@ -118,6 +121,7 @@ export function StandingMenu(
 			if (action.why === "") setReason("");
 		});
 	};
+	if (undrawn) return null;
 	return (
 		<div className="standing" ref={holder}>
 			<button

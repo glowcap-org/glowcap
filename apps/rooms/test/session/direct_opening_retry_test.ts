@@ -2,6 +2,8 @@
 // the reader. The membership report marks the line, the conversation says
 // what happened, and its Reconnect asks the session to retry that one
 // membership. Once the report no longer names it, the mark goes.
+// An invitation opens the room it becomes, as every other press that opens a
+// conversation does.
 import "../support/match_media.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -103,5 +105,25 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		assert(watched.includes(failureSummary(DIRECT_UNCERTAIN)) && !watched.includes(directReconnect), watched);
 	} finally {
 		f.close();
+	}
+});
+
+Deno.test("an invitation shows its room unless the reader typed or went elsewhere meanwhile", async () => {
+	for (const meanwhile of ["waited", "typed", "went elsewhere"] as const) {
+		const f = fixture();
+		const { openings, actions } = f.page.managedSession!;
+		const taken = Promise.withResolvers<string>();
+		actions.acceptInvitation = () => taken.promise;
+		openings.keepsPage = () => () => meanwhile === "typed";
+		try {
+			const press = f.controller.acceptInvite("one");
+			if (meanwhile === "went elsewhere") openings.dismiss();
+			taken.resolve("room");
+			assertEquals(await press, "", meanwhile);
+			await openings.close();
+			assertEquals(f.calls, meanwhile === "waited" ? [["select", ["room"]]] : [], meanwhile);
+		} finally {
+			f.close();
+		}
 	}
 });

@@ -404,10 +404,11 @@ export class ManagedActions {
 			if (this.#held.held(id) == null) this.#importState = null;
 		});
 	}
-	async acceptInvitation(id: string): Promise<void> {
-		await this.#share("action", JSON.stringify(["acceptInvitation", id]), () => this.#acceptInvitation(id));
+	/** Take an invitation up. Settles to the room it became. */
+	acceptInvitation(id: string): Promise<string> {
+		return this.#share("room", JSON.stringify(["acceptInvitation", id]), () => this.#acceptInvitation(id));
 	}
-	async #acceptInvitation(id: string): Promise<void> {
+	async #acceptInvitation(id: string): Promise<string> {
 		const offered = this.#session.current?.intent.invitations.find((row) => row.id === id);
 		if (offered?.authority.role === "roomAccess") {
 			const snapshot = await this.#session.candidateBeforeSending();
@@ -430,9 +431,8 @@ export class ManagedActions {
 				draft: "",
 			});
 			snapshot.intent.invitations = snapshot.intent.invitations.filter((row) => row.id !== id);
-			snapshot.intent.active = room;
 			await this.replace(snapshot);
-			return;
+			return room;
 		}
 		const operation = crypto.randomUUID();
 		await this.#session.press(
@@ -440,6 +440,7 @@ export class ManagedActions {
 			({ command }) => command("acceptInvitation", [id, fieldKey()], operation),
 			(command, after) => after.complete(command),
 		);
+		return operation;
 	}
 
 	/** Take the arrival `page` holds into the conversation it names. `over` is

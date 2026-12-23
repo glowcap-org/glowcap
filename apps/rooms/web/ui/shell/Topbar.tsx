@@ -295,7 +295,7 @@ function TopbarPane(
 			    controls already. The other two levels are reachable there, from the
 			    foot of the rail and from a directory's card. */
 			}
-			{isRoom && conv !== null && !mobile && (
+			{isRoom && conv !== null && (
 				<GoesWithPage value>
 					<StandingMenu
 						// Each room's own, so a refusal or a reason typed for one is
@@ -309,6 +309,7 @@ function TopbarPane(
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
 						pending={conv.type === "room" && conv.standingPending}
 						disabled={!canInteract}
+						undrawn={mobile}
 					/>
 				</GoesWithPage>
 			)}

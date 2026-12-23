@@ -19,6 +19,18 @@ async function roomServer(web: number): Promise<number> {
 	return pids[0];
 }
 
+/** The front page a reader went to is still the front after a reload, though
+ * the session comes back holding `room`. */
+export async function reloadedAtFront(tab: Page, room: string): Promise<void> {
+	await tab.waitForSelector("#joinForm");
+	await tab.reload();
+	await tab.locator("#roomList").getByText(room, { exact: true }).waitFor();
+	await tab.waitForTimeout(500);
+	if (!await tab.locator("#joinForm").isVisible()) fail("a reload of the front page opened the last room under it");
+	const at = await tab.evaluate(() => location.pathname);
+	if (at !== "/") fail(`a reload of the front page moved it to ${at}`);
+}
+
 /** Starts and ends in the room "departures". */
 export async function lateOpenings(tab: Page, web: number, inRoom: (room: string) => Promise<unknown>): Promise<void> {
 	const asked = tab.locator("#settingsUnsavedKeep");
@@ -41,6 +53,15 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await inRoom("departures").catch(() => fail("a room that opened late took the page from typed words"));
 	if (await tab.inputValue(REASON) !== "typed while it opened") fail("a room that opened late dropped typed words");
 	if (await asked.count() > 0) fail("a room that opened late asked about words it did not drop");
+
+	// A phone's header has no room for the menu, and turning back finds its words.
+	const { width, height } = tab.viewportSize() ?? fail("the tab has no size");
+	await tab.setViewportSize({ width: 390, height });
+	await tab.locator("#roomStanding").waitFor({ state: "detached" });
+	await tab.setViewportSize({ width, height });
+	await tab.locator(REASON).or(tab.locator("#roomStanding")).first().waitFor();
+	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
+	if (await tab.inputValue(REASON) !== "typed while it opened") fail("a narrower window dropped an away reason");
 
 	await tab.keyboard.press("Escape");
 	await name("departures");

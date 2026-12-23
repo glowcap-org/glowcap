@@ -376,7 +376,10 @@ export function createManagedController(
 				{ directory: id, room: name, asked: { policy } },
 				madeAt(id, name, policy),
 			),
-		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
+		acceptInvite: (id) =>
+			answered(
+				session.openings.run(async (opening) => opening.select(await session.actions.acceptInvitation(id))),
+			),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);

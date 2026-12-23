@@ -221,6 +221,7 @@ These move without asking:
 - a command typed in the message field, such as `/join`
 - an address the reader edits in the address bar
 - a tab whose session is open in another one, which follows the room picked there
+- the sidebar row of the room already open, which goes nowhere
 - the links between **Operator** and **Deployment**, because neither page holds a form that would ask
 
 A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts

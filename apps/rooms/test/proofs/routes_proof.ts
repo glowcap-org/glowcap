@@ -38,7 +38,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-routes`.
 
 import { type Browser, chromium, type Page } from "playwright";
-import { lateOpenings } from "../page/late_openings.ts";
+import { lateOpenings, reloadedAtFront } from "../page/late_openings.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
@@ -271,7 +271,7 @@ try {
 	await inRoom(SECOND).catch(async () => fail(`Back from the front page stood at ${await addressOf(tab)}`));
 	// With nothing typed it is the same step.
 	await tab.click(".wordmark-link");
-	await tab.waitForSelector("#joinForm");
+	await reloadedAtFront(tab, SECOND);
 	await tab.evaluate(() => history.back());
 	await inRoom(SECOND).catch(async () => fail(`Back over an unasked front page stood at ${await addressOf(tab)}`));
 	await tab.click(header.reach[0]);
