@@ -427,11 +427,9 @@
 ;; readiness loop; the second value is the remote endpoint key QUIC proved.
 ;; A CapTP connector supplies its Host seed so the endpoint authenticates the
 ;; same identity the Host advertises. A raw relay may omit it for a fresh key.
-(define (dial-byte-transport node-id direct-addresses reachability
-                             [worker-threads #f] #:seed [seed #f])
-  (define-values (netlayer _seed)
-    (iroh-netlayer-new
-     (make-iroh-config reachability #:worker-threads worker-threads) seed))
+;; The endpoint opens with all of `config`.
+(define (dial-byte-transport node-id direct-addresses config #:seed [seed #f])
+  (define-values (netlayer _seed) (iroh-netlayer-new config seed))
   (define lp (make-iroh-loop netlayer))
   (with-handlers ([(lambda (_) #t)
                    (lambda (e)
@@ -467,8 +465,7 @@
     (dial-byte-transport
      (locator-designator loc)
      (hash-ref (locator-hints loc) HINT-DIRECT-ADDRESSES "")
-     reachability
-     1))
+     (make-iroh-config reachability #:worker-threads 1)))
   (channel-over-transport transport verified-remote))
 ;; ── the raw byte-channel endpoint ────────────────────────────────────────────
 ;; One bound iroh endpoint whose partners are raw byte channels, in both

@@ -128,6 +128,7 @@ pub fn register(
         "bindings/python/test/lib_resolve_test.py",
         "bindings/python/test/session_writer_test.py",
         "bindings/python/test/bounded_channel_test.py",
+        "bindings/python/test/iroh_connector_test.py",
         "bindings/python/test/relay_provider_test.py",
         "bindings/python/test/relay_test.py",
         "bindings/python/test/webrtc_provider_test.py",
