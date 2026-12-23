@@ -140,6 +140,7 @@ function fixedLayer(name: string, middle: number, rise: number, side = 0): Layer
 		height: `calc(100% + ${2 * side + rise}px)`,
 	});
 	const box = document.createElement("div");
+	box.className = "mycelium-layer";
 	box.setAttribute("aria-hidden", "true");
 	const at = `50% ${READING.y * 100}%`;
 	const mask = `radial-gradient(ellipse 62% 56% at ${at}, rgb(0 0 0 / ${middle}), ` +

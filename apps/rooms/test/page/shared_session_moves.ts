@@ -88,7 +88,7 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 	if (prior != null) await page.setViewportSize(prior);
 }
 
-export async function proveReturnToSetupDoesNotFlashACrash(
+export async function proveSeparateWorkspaceOpensSetup(
 	page: Page,
 ): Promise<void> {
 	const here = new URL(page.url());
@@ -117,9 +117,27 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 			}
 		}).observe(document.documentElement, { subtree: true, childList: true });
 	});
+	// Under the cover, nothing of the page it leaves may still be drawn.
+	await page.evaluate(() => {
+		new MutationObserver(() => {
+			const cover = document.querySelector(".boot-handoff");
+			const drawn = [...document.body.querySelectorAll("*")].filter((element) =>
+				!cover?.contains(element) && element.closest(".mycelium-layer") == null &&
+				element.checkVisibility({ visibilityProperty: true })
+			);
+			if (cover == null || drawn.length > 0) {
+				console.error(
+					`rooms: drawn under the cover: ${
+						drawn.slice(0, 4).map((el) => el.className || el.id || el.tagName)
+					}`,
+				);
+			}
+		}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-boot"] });
+	});
 	const reasons: string[] = [];
 	const note = (text: string) => {
 		if (
+			text.includes("drawn under the cover") ||
 			text.includes("without an established session") ||
 			text.includes("The page ran into a problem") ||
 			text.includes("a boundary caught a render error") ||
@@ -143,7 +161,7 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 		page.off("pageerror", onPageError);
 		page.off("console", onConsole);
 	}
-	if (reasons.length > 0) fail(`returning to session setup crashed: ${reasons.join("; ")}`);
+	if (reasons.length > 0) fail(`returning to session setup went wrong: ${reasons.join("; ")}`);
 	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await page.waitForSelector("#sessionSetup");
 	const path = new URL(page.url()).pathname;

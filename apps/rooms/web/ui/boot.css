@@ -55,10 +55,13 @@
 :root:not([data-boot="done"]):not([data-boot="leaving"]) #root {
 	opacity: 0;
 }
-/* Cover immediately, including when a press interrupts the opening fade.
-   Hiding the outgoing form also keeps its heading out of the handoff. */
-:root[data-boot="leaving"] #root {
+/* Cover immediately, including when a press interrupts the opening fade. The
+   cover has no ground of its own, so everything but it and the threads goes.
+   Every element is named, because an open card is drawn at the end of the body
+   or in the top layer, and some parts of the page set their own visibility. */
+:root[data-boot="leaving"] body :not(.boot-handoff, .boot-handoff *, .mycelium-layer, .mycelium-layer *) {
 	visibility: hidden;
+	transition: none;
 }
 :root[data-boot="leaving"] .boot {
 	transition: none;

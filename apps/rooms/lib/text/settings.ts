@@ -38,8 +38,6 @@ export const recoverySpentListed =
 	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
 export const recoveryLinkLabel = "Current room link";
 
-/** Saving, and how it can fail. */
-
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
 export const settingsShareDirectory = "Lets anyone join this server's rooms by name.";
