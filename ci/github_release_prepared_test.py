@@ -8,13 +8,14 @@ A stub gh answers for the seal's provenance.
 
 import hashlib
 import json
+import os
 import shutil
 import unittest
 from unittest import mock
 
 import github_release as RELEASE
 from github_release_test import COMMIT, MARKER, REPOSITORY, TAG, build_artifacts, run_main, workdir
-from workflows import jobs, on_path, selected, step, stub
+from workflows import jobs, selected, step, stub
 
 GH = """#!/usr/bin/env python3
 import json, os, sys
@@ -27,7 +28,12 @@ sys.exit(int(os.environ['GH_VERIFIES']))
 def signer(root, *, verifies=True):
     """The environment in which gh reports whether the seal's provenance verifies."""
     stub(root / "bin", "gh", GH)
-    return on_path(root / "bin", GH_LOG=str(root / "gh.log"), GH_VERIFIES="0" if verifies else "1")
+    # Only these: a runner's own GITHUB_* values would replace the run under test.
+    return {
+        "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(root / "gh.log"),
+        "GH_VERIFIES": "0" if verifies else "1",
+    }
 
 
 class Prepared(unittest.TestCase):
