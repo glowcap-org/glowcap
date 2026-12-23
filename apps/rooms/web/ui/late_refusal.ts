@@ -14,12 +14,17 @@ export function useLateRefusal(say: (why: string) => string): (why: string) => v
 }
 
 /** A row's act that asks before it runs. Opening or closing the question puts
- * away the last refusal, and an act that went through closes it. `say` words a
- * refusal whose row has gone. */
+ * away the last refusal, and an act that went through closes it. `question` is
+ * what its `Confirm` takes. `say` words a refusal whose row has gone. */
 export function useAskedAction(
 	work: () => Promise<string | void>,
 	say: (why: string) => string,
-): { readonly asking: boolean; readonly ask: (asked: boolean) => void; readonly act: ActionRun<[]> } {
+): {
+	readonly asking: boolean;
+	readonly ask: (asked: boolean) => void;
+	readonly act: ActionRun<[]>;
+	readonly question: { busy: boolean; onKeep(): void; onCommit(): void };
+} {
 	const [asking, setAsking] = useState(false);
 	const act = useAsyncAction(async () => {
 		const why = await work();
@@ -30,7 +35,8 @@ export function useAskedAction(
 		act.clear();
 		setAsking(asked);
 	};
-	return { asking, ask, act };
+	const question = { busy: act.busy, onKeep: () => ask(false), onCommit: () => void act.run() };
+	return { asking, ask, act, question };
 }
 
 /** The same for a surface that shows its own refusals. Call it with each

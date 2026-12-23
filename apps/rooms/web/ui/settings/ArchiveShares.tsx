@@ -106,7 +106,7 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 /** One link this archive issued, with the act that ends it. */
 function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onRevoked: () => void }) {
 	const session = useRoomsSession();
-	const { asking, ask, act: revoke } = useAskedAction(async () => {
+	const { asking, ask, act: revoke, question } = useAskedAction(async () => {
 		const refused = await session.revokeIssuedArchiveShare(share.id);
 		if (refused === "") onRevoked();
 		return refused;
@@ -124,9 +124,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 						say={archiveShareRevokeSay}
 						keep={archiveShareKeep}
 						commit={archiveShareRevoke}
-						busy={revoke.busy}
-						onKeep={() => ask(false)}
-						onCommit={() => void revoke.run()}
+						{...question}
 					/>
 				)
 				: (

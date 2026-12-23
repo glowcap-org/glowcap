@@ -40,7 +40,7 @@ const moved = new WeakMap<Draft, Draft>();
 const original = (draft: Draft): Draft => moved.get(draft) ?? draft;
 
 /** What `draft` interrupted and gives way to. */
-export function asideOf(draft: Draft): Draft | undefined {
+function asideOf(draft: Draft): Draft | undefined {
 	let aside = draft.aside;
 	while (aside != null && finished.has(original(aside))) aside = aside.aside;
 	return aside;

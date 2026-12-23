@@ -43,7 +43,8 @@ import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
 import { useUnsavedForm } from "../../commitment.tsx";
-import { useAnswer, useAnswerStanding } from "./unsent_answers.ts";
+import { useAnswer } from "./unsent_answers.ts";
+import { WrittenAnswer } from "./WrittenAnswers.tsx";
 
 /** The calls the record's view makes, for the requests among its steps. */
 export const RequestCall = createContext<LiveCall | null>(null);
@@ -67,7 +68,7 @@ export function answerAct(entry: number, answer: string): string {
 type Given = number | "written";
 /** An answer a reader gave: the step whose request it answers, and the
  * reference of the control the copy showed then. */
-export type HeldAnswer = { readonly entry: number; readonly control: number | null; readonly at: Given };
+type HeldAnswer = { readonly entry: number; readonly control: number | null; readonly at: Given };
 
 /** Which answer is still held: one given for the step `entry` under the
  * control `control` the copy still shows, whose call was not refused. */
@@ -82,7 +83,9 @@ export function heldAnswer(
 }
 
 export function Request({ request, entry }: { request: TranscriptRequest; entry: TranscriptEntry }) {
-	const [held, setHeld] = useState<HeldAnswer | null>(null);
+	// Words being written outlast a break in the connection. They are sent once
+	// the request can be answered again.
+	const { text, standing, write, stand } = useAnswer(entry.id);
 	const promptId = useId();
 	const call = useContext(RequestCall);
 	const requestOpen = openRequest(entry);
@@ -96,20 +99,36 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 		"answer",
 		control == null && asker && entry.label === QUESTION && requestOpen != null,
 		(answer) => answerAct(entry.id, answer),
+		{ onLate: () => stand("unsent") },
 	);
 	const answer = control ?? act;
-	// Words being written outlast a break in the connection. They are sent once
-	// the request can be answered again.
-	const [text, setText] = useAnswer(entry.id);
 	const written = text !== "" && request.free_text && requestOpen != null;
 	const reference = waiting?.reference ?? null;
+	// An answer sent before the record was drawn again is held as it was. An act
+	// has no control to show it was taken, so it can be sent again.
+	const [again, setAgain] = useState(standing === "sent");
+	const [held, setHeld] = useState<HeldAnswer | null>(
+		again ? { entry: entry.id, control: reference, at: "written" } : null,
+	);
 	const refused = answer != null && answer.why !== "";
-	const given = heldAnswer(held, entry.id, reference, refused || (control == null && answer?.busy !== true));
+	const freed = refused || (again && standing !== "sent") || (control == null && answer?.busy !== true);
+	const given = heldAnswer(held, entry.id, reference, freed);
 	const sending = given === "written";
 	useUnsavedForm(written && !(sending && answer?.busy !== true));
 	// One being sent holds no view open. Refused after that, a notice says so.
-	useAnswerStanding(entry.id, !written ? null : sending ? "sent" : "unsent");
-	if (answer == null && !written) return <Settled request={request} entry={entry} />;
+	// The question can end first, and then the words nobody sent stay in view.
+	const ended = requestOpen == null && standing === "unsent" && text.trim() !== "";
+	const sent = sending || (again && !refused && standing === "sent");
+	const stands = written ? sent ? "sent" : "unsent" : ended ? "unsent" : null;
+	useLayoutEffect(() => stand(stands), [entry.id, stands]);
+	if (answer == null && !written) {
+		return (
+			<>
+				<Settled request={request} entry={entry} />
+				{ended && <WrittenAnswer text={text} />}
+			</>
+		);
+	}
 	const pressed = sending ? null : given;
 	const busy = answer?.busy === true || decline?.busy === true || given != null;
 	const declining = decline != null && (
@@ -130,8 +149,13 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	);
 	const give = (at: Given, body: string) => {
 		decline?.clear();
+		setAgain(false);
 		setHeld({ entry: entry.id, control: reference, at });
-		void answer?.run(body);
+		// The record can go while the answer is on its way. Refused then, the
+		// words are unsent again.
+		void answer?.run(body).then(() => {
+			if (at === "written" && answer.why !== "") stand("unsent");
+		});
 	};
 	// Declining is the quiet way out, so it follows the choices on their row
 	// instead of standing apart as if it were the answer.
@@ -152,7 +176,10 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 			{request.free_text && (
 				<Written
 					text={text}
-					onText={setText}
+					onText={(text) => {
+						setAgain(false);
+						write(text);
+					}}
 					onSend={answer == null ? null : () => give("written", answered(null, text))}
 					sending={sending}
 					busy={busy}

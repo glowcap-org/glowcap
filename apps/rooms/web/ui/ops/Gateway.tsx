@@ -164,7 +164,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 /** One connection, its leases, and the acts that end either. */
 function Connection({ gateway, connection }: { gateway: BridgeGateway; connection: GatewayConnection }) {
 	const session = useRoomsSession();
-	const { asking, ask, act: close } = useAskedAction(
+	const { asking, ask, act: close, question } = useAskedAction(
 		() => session.closeBridgeConnection(connection.id),
 		(why) => gatewayCloseRefused(connection.title, why),
 	);
@@ -255,9 +255,7 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 							)}
 						keep={gatewayKeep(gateway.connectionNoun)}
 						commit={gatewayClose(gateway.connectionNoun)}
-						busy={close.busy}
-						onKeep={() => ask(false)}
-						onCommit={() => void close.run()}
+						{...question}
 					/>
 				)
 				: (
@@ -290,7 +288,7 @@ function Lease(
 	// The gateway's rooms live on the directory the gateway was minted on.
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
-	const { asking, ask, act: remove } = useAskedAction(
+	const { asking, ask, act: remove, question } = useAskedAction(
 		() => session.removeBridgeLease(connection.id, lease.id),
 		(why) => gatewayRemoveRefused(lease.title, connection.title, why),
 	);
@@ -321,9 +319,7 @@ function Lease(
 						)}
 						keep={gateway.leaseRemoval.keep}
 						commit={gateway.leaseRemoval.commit}
-						busy={remove.busy}
-						onKeep={() => ask(false)}
-						onCommit={() => void remove.run()}
+						{...question}
 					/>
 				)
 				: (

@@ -6,7 +6,13 @@ import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { liveAnswerRefused } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
-import { liveAnswerField, liveAnswerSend, liveAnswerUnconfirmed, liveDecline } from "../../lib/text/live_opened.ts";
+import {
+	liveAnswerField,
+	liveAnswerSend,
+	liveAnswerUnconfirmed,
+	liveAnswerUnsent,
+	liveDecline,
+} from "../../lib/text/live_opened.ts";
 import { unsavedSavingLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
@@ -128,6 +134,14 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	if (!sent.join().includes("the usual one")) fail(`the agent was sent ${JSON.stringify(sent)}`);
 	await show({ question: "settled" });
 	if (await answer.count() > 0) fail("a question that ended still took an answer");
+	if (await page.getByText(liveAnswerUnsent).count() > 0) fail("an answer that was sent was called unsent");
+	await show({ question: null });
+	// One that ends before the answer is sent leaves the words to be copied.
+	await show({ question: "reached" });
+	await answer.fill("the usual");
+	await show({ question: "settled" });
+	await page.locator("#question .live-answer", { hasText: "the usual" }).getByText(liveAnswerUnsent).waitFor()
+		.catch(waiting("a question that ended took the words with it"));
 	await show({ question: null });
 
 	// Closing the agent's own view asks too, and a reopened one starts clean.
@@ -185,6 +199,48 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.keyboard.press("Escape");
 	await view.waitFor({ state: "detached" }).catch(waiting("an answer the agent took held its view"));
 	await unasked("an answer the agent took");
+	await show({ question: null });
+	// A break after it was sent does not make it unsent.
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await page.evaluate(() => notices.landActs());
+	await press("turnLose");
+	await words.waitFor().catch(waiting("a broken connection took a sent answer out of sight"));
+	if (await view.getByText(liveAnswerUnsent).count() > 0) fail("a break called a sent answer unsent");
+	await press("turnRelink");
+	await answer.waitFor().catch(waiting("the question did not come back after a sent answer"));
+	if (await sendInView.isEnabled()) fail("an answer sent before a break could be sent again from its view");
+	await page.keyboard.press("Escape");
+	await view.waitFor({ state: "detached" }).catch(waiting("an answer sent before a break held its view"));
+	await unasked("an answer sent before a break");
+	await show({ question: null });
+	// Refused during the break, it is unsent again.
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await press("turnLose");
+	await words.waitFor();
+	await page.evaluate(() => notices.refuseActs("The agent went away."));
+	await view.getByText(liveAnswerUnsent).waitFor().catch(waiting("an answer refused during a break stayed sent"));
+	await press("turnRelink");
+	await answer.waitFor();
+	if (!await sendInView.isEnabled()) fail("an answer refused during a break could not be sent again");
+	await page.keyboard.press("Escape");
+	await keep.click().catch(waiting("an answer refused during a break was dropped unasked"));
+	await show({ question: null });
+	// So it is when the refusal lands after the question is back.
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await sendInView.click();
+	await press("turnLose");
+	await words.waitFor();
+	await press("turnRelink");
+	await answer.waitFor();
+	if (await sendInView.isEnabled()) fail("an answer on its way before a break could be sent again after it");
+	await page.evaluate(() => notices.refuseActs("The agent went away."));
+	await view.getByRole("button", { name: liveAnswerSend, disabled: false }).waitFor()
+		.catch(waiting("an answer refused after a break could not be sent again"));
 	await show({ question: null });
 	// The request says why its last press was refused, not an earlier one.
 	await show({ question: "in its view" });

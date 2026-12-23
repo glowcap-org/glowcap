@@ -52,7 +52,7 @@ export function KeptBot(
 	{ id, onForget }: { id: string; onForget?: (id: string) => Promise<void> },
 ) {
 	const link = useBotBearer(id);
-	const { asking, ask, act: forget } = useAskedAction(async () => await onForget?.(id), botForgetRefused);
+	const { asking, ask, act: forget, question } = useAskedAction(async () => await onForget?.(id), botForgetRefused);
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
@@ -82,9 +82,7 @@ export function KeptBot(
 						say={holdingsBotForgetSay}
 						keep={holdingsBotKeep}
 						commit={holdingsBotForget}
-						busy={forget.busy}
-						onKeep={() => ask(false)}
-						onCommit={() => void forget.run()}
+						{...question}
 					/>
 					{forget.why !== "" && <Said kind="failure">{forget.why}</Said>}
 				</>

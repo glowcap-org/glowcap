@@ -151,7 +151,7 @@ function actPress(
 ): ControlPress | null {
 	const held: { press: ControlPress | null } = { press: null };
 	function Probe() {
-		held.press = useAct(verb, true, undefined, confirms);
+		held.press = useAct(verb, true, undefined, { confirms });
 		return null;
 	}
 	function Placed() {
@@ -313,8 +313,9 @@ Deno.test("an act refused after its view closed is said in a notice, unless the 
 		const posting = Promise.withResolvers<void>();
 		const held: { press: ControlPress | null; page: PageProjection | null } = { press: null, page: null };
 		let shows = false;
+		let late = 0;
 		const Probe = () => {
-			held.press = useAct("set", true, undefined, () => shows);
+			held.press = useAct("set", true, undefined, { confirms: () => shows, onLate: () => late++ });
 			return null;
 		};
 		onPage(h(Probe), at("ann"), HISTORY, { act: () => posting.promise }, true, (page) => {
@@ -332,6 +333,7 @@ Deno.test("an act refused after its view closed is said in a notice, unless the 
 			page.get().toasts.map((notice) => notice.text),
 			shown ? [] : [liveSettingRefused(refusalText(why))],
 		);
+		assertEquals(late, shown ? 0 : 1, "its owner hears the refusal as well");
 	}
 });
 

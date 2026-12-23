@@ -84,13 +84,17 @@ export function useAsked(transcript: Transcript, enabled: boolean): boolean {
 
 /** The press that posts `verb` on the view's object as an act, with the body
  * `body` makes of what the control takes, or null when the reader may not:
- * `allowed` says no, or the view stands under no line in a conversation. */
+ * `allowed` says no, or the view stands under no line in a conversation.
+ * `onLate` hears that a refusal was said by a notice, its control gone. */
 export function useAct(
 	verb: LineAct["verb"],
 	allowed: boolean,
 	body: (taken: string) => string = (taken) => taken,
-	confirms?: (taken: string) => boolean,
-	confirmation?: { ms: number; message: string },
+	{ confirms, confirmation, onLate }: {
+		confirms?: (taken: string) => boolean;
+		confirmation?: { ms: number; message: string };
+		onLate?: () => void;
+	} = {},
 ): ControlPress | null {
 	const place = useLivePlace();
 	const session = useContext(RoomsSessionContext);
@@ -120,7 +124,10 @@ export function useAct(
 			// Its control or its view went while the line was posting, so nothing
 			// draws the refusal.
 			if (drawn.current && !signal.aborted) throw error;
-			if (!current.current?.(taken)) late(refusalText(error));
+			if (!current.current?.(taken)) {
+				late(refusalText(error));
+				onLate?.();
+			}
 			return;
 		}
 		if (current.current?.(taken)) {

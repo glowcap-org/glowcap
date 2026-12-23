@@ -67,14 +67,16 @@ export function ThreadSettings({ value, call, readOnly }: LiveDrawn<Thread>) {
 		"set",
 		!readOnly && value.status === "open" && control == null,
 		undefined,
-		(body) => holdsSetting(value.settings, body),
+		{ confirms: (body) => holdsSetting(value.settings, body) },
 	);
 	const prepare = useAct(
 		"set",
 		!readOnly && value.setup === true && place?.room === null,
 		undefined,
-		() => value.setup !== true,
-		{ ms: 22_000, message: liveSessionUnconfirmed },
+		{
+			confirms: () => value.setup !== true,
+			confirmation: { ms: 22_000, message: liveSessionUnconfirmed },
+		},
 	);
 	const setup = value.setup === true && !readOnly;
 	const press = setup ? prepare : control ?? act;

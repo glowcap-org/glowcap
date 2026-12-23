@@ -98,7 +98,7 @@ function Member({ conv, name, kicking, onKicking }: {
 	onKicking: (kicking: boolean) => void;
 }) {
 	const session = useRoomsSession();
-	const { asking, ask, act: kick } = useAskedAction(
+	const { asking, ask, act: kick, question } = useAskedAction(
 		() => {
 			onKicking(true);
 			return session.askRoomMemberOut(conv.key, name).finally(() => onKicking(false));
@@ -121,9 +121,7 @@ function Member({ conv, name, kicking, onKicking }: {
 					commit={kick.busy ? moderationKicking : moderationKick}
 					commitId={`convcardKickConfirm-${name}`}
 					commitDisabled={kicking && !kick.busy}
-					busy={kick.busy}
-					onKeep={() => ask(false)}
-					onCommit={() => void kick.run()}
+					{...question}
 				/>
 			)}
 			{kick.why !== "" && <Said kind="failure">{kick.why}</Said>}
@@ -134,7 +132,7 @@ function Member({ conv, name, kicking, onKicking }: {
 /** The room's bridge, with the act that takes it down. */
 function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }) {
 	const session = useRoomsSession();
-	const { asking, ask, act: unbridge } = useAskedAction(
+	const { asking, ask, act: unbridge, question } = useAskedAction(
 		() => session.removeBridgeLease(bridge.connectionId, bridge.leaseId),
 		(why) => unbridgeRefused(conv.id, why),
 	);
@@ -160,9 +158,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 							keep={roomKeepBridge}
 							commit={unbridge.busy ? moderationUnbridging : moderationUnbridge}
 							commitId="convcardUnbridgeConfirm"
-							busy={unbridge.busy}
-							onKeep={() => ask(false)}
-							onCommit={() => void unbridge.run()}
+							{...question}
 						/>
 					)
 					: (

@@ -196,7 +196,7 @@ export function PeeringPane(
 /** One room this tab lists here, with the act that takes the listing back. */
 function Publication({ row }: { row: PeeringState["publications"][number] }) {
 	const session = useRoomsSession();
-	const { asking, ask, act: revoke } = useAskedAction(
+	const { asking, ask, act: revoke, question } = useAskedAction(
 		() => session.revokePeeredPublication(row.id),
 		(why) => revokeRefused(row.name, why),
 	);
@@ -235,9 +235,8 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					keep={peeringRevokeKeep}
 					commit={peeringRevoke}
 					commitId={`peeringRevoke-${row.id}`}
+					{...question}
 					busy={revoking}
-					onKeep={() => ask(false)}
-					onCommit={() => void revoke.run()}
 				/>
 			)}
 			{revoke.why !== "" && <Said id={`peeringRowWhy-${row.id}`} kind="failure">{revoke.why}</Said>}

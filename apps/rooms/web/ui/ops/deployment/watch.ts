@@ -1,7 +1,7 @@
 // The controller's report as this page last read it. The directory only holds
 // it, so a report can be missing, malformed, or older than the controller's own
 // schedule allows, and each reader of it needs the same answer to which.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRoomsSession } from "../../controller/session.ts";
 import { fresh, nextRead, reportLifetime } from "./interaction.ts";
 import { parseReport, type Report } from "./report.ts";
@@ -12,9 +12,14 @@ export interface ReportWatch {
 	readonly report: Report | null | undefined;
 	/** The directory did not answer the last read with a report. */
 	readonly lost: boolean;
-	/** What is held may no longer be true. */
+	/** What is held is older than the controller's schedule allows. One read
+	 * that failed does not make it so. */
 	readonly stale: boolean;
 }
+
+/** How long a page seen again waits for its first read before it judges a
+ * report that went out of date only because nobody was reading. */
+const RETURN_MS = 5_000;
 
 /** Read the report at least every `every` milliseconds while the page is seen. */
 export function useDeploymentReport(selection: string, every: number): ReportWatch {
@@ -23,11 +28,9 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 	const [lost, setLost] = useState(false);
 	const [clock, setClock] = useState(Date.now);
 	const [hidden, setHidden] = useState(() => document.hidden);
+	const held = useRef<Report | null>(undefined);
 	useEffect(() => {
-		const turned = () => {
-			setClock(Date.now());
-			setHidden(document.hidden);
-		};
+		const turned = () => setHidden(document.hidden);
 		document.addEventListener("visibilitychange", turned);
 		return () => document.removeEventListener("visibilitychange", turned);
 	}, []);
@@ -35,7 +38,13 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 		if (hidden) return;
 		let done = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		let held: Report | null | undefined;
+		let expiry: ReturnType<typeof setTimeout> | undefined;
+		const judge = (soonest: number) => {
+			clearTimeout(expiry);
+			if (held.current == null) return;
+			const left = held.current.updated + reportLifetime - Date.now();
+			expiry = setTimeout(() => setClock(Date.now()), Math.max(soonest, Math.min(reportLifetime, left)));
+		};
 		async function read() {
 			let next: Report | null | undefined;
 			try {
@@ -44,23 +53,19 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 				// tolerant: a read that failed is a report that did not come, said as `lost`.
 			}
 			if (done) return;
-			if (next !== undefined) setReport(held = next);
+			if (next !== undefined) setReport(held.current = next);
 			setLost(next === undefined);
 			setClock(Date.now());
-			timer = setTimeout(read, nextRead(every, held, Date.now()));
+			judge(0);
+			timer = setTimeout(read, nextRead(every, held.current, Date.now()));
 		}
+		judge(RETURN_MS);
 		void read();
 		return () => {
 			done = true;
 			clearTimeout(timer);
+			clearTimeout(expiry);
 		};
 	}, [session, selection, every, hidden]);
-	const updated = report?.updated;
-	useEffect(() => {
-		if (updated === undefined) return;
-		const left = updated + reportLifetime - Date.now();
-		const timer = setTimeout(() => setClock(Date.now()), Math.max(0, Math.min(reportLifetime, left)));
-		return () => clearTimeout(timer);
-	}, [updated]);
-	return { report, lost, stale: lost || !report || !fresh(report, clock) };
+	return { report, lost, stale: !report || !fresh(report, clock) };
 }

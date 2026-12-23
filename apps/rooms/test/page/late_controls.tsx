@@ -185,6 +185,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
 	const verified = useRef(false);
+	const failing = useRef(false);
 	const [session] = useState(() => {
 		const ready = Object.fromEntries(
 			Object.entries(deploymentReview.conditions).map((
@@ -193,7 +194,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 		);
 		return fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
 			deploymentSnapshot: () =>
-				Promise.resolve({
+				failing.current ? Promise.reject(new Error("the link dropped")) : Promise.resolve({
 					...deploymentReview,
 					conditions: { ...ready, "bot/desk": { ...ready["bot/desk"], status: "pending" } },
 					offers: { "bot/desk": true },
@@ -214,6 +215,9 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 		<RoomsSessionProvider value={session}>
 			{open && <Deployment selection={selection} />}
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
+			<button type="button" id="deploymentFail" onClick={() => void (failing.current = !failing.current)}>
+				Fail
+			</button>
 			<button type="button" id="deploymentVerify" onClick={() => void (verified.current = true)}>Verify</button>
 		</RoomsSessionProvider>
 	);

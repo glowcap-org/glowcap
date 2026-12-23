@@ -77,6 +77,43 @@ export async function lateDeployment(
 
 	// The host verified the repair before its own call failed, so nothing says
 	// that the repair did not go through.
+	// A review outlasts one read that failed, and a while in another tab. The
+	// report did not stop, so nothing says that it did.
+	const commit = page.getByRole("button", { name: copy.restore, exact: true });
+	const stands = async (what: string) => {
+		if (!await commit.isVisible()) fail(`${what} closed the review`);
+		if (await page.getByText(copy.interrupted).count() > 0) fail(`${what} was called a stopped report`);
+		if (await page.getByText(copy.notUpdating).count() > 0) fail(`${what} was tagged as not updating`);
+	};
+	await show({ late: "deployment" });
+	await page.getByRole("button", { name: copy.reviewFor(copy.review, "scout") }).click();
+	await page.click("#deploymentFail");
+	await page.getByText(copy.lost).waitFor().catch((error) => fail(`a failed read was not said: ${error}`));
+	await stands("one failed read");
+	await page.click("#deploymentFail");
+	await page.getByText(copy.lost).waitFor({ state: "detached" });
+	await page.evaluate(() => {
+		const now = Date.now;
+		const turn = (hidden: boolean) => {
+			Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+			document.dispatchEvent(new Event("visibilitychange"));
+		};
+		turn(true);
+		return new Promise<void>((done) =>
+			setTimeout(() => {
+				Date.now = () => now() + 95_000;
+				turn(false);
+				setTimeout(() => {
+					Date.now = now;
+					Reflect.deleteProperty(document, "hidden");
+					done();
+				}, 300);
+			}, 100)
+		);
+	});
+	await stands("a while in another tab");
+	await show({ late: null });
+
 	await show({ late: "deployment" });
 	await restore();
 	await page.click("#deploymentVerify");
