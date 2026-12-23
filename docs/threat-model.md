@@ -368,6 +368,11 @@ law states them.
   `Host.Options.thread_policy`: `driver.checked_threads` for the same refusal,
   or `.unchecked` when the embedder enforces confinement. Freestanding Wasm
   explicitly chooses unchecked confinement because it has no OS threads.
+
+  The TLS engine keeps its key slots and random generator per process, so
+  Hosts on different threads share them. Mbed TLS is built with its
+  threading layer, which locks them, and `net/tls/mbedtls.zig` does not
+  compile against a build without it.
 - **A storage directory it did not write.** Loam reads its own files and
   stays running on a short or failed read, and it recovers from the restore
   locators its controller names. A data directory another program crafted is
