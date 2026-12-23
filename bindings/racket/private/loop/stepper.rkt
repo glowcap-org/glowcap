@@ -284,8 +284,12 @@
     (unsafe-file-descriptor->semaphore fd 'remove)))
 
 ;; The loop arm of `drain-host-actions!` (installed below): bracketed
-;; zero-timeout steps plus event drains through quiescence, under the host lock
-;; the caller already holds. Mid-turn there is no step: behaviors fire inside the
+;; zero-timeout steps plus event drains, under the host lock the caller already
+;; holds, until the loop is idle or the pass reaches BINDING-LOOP-STEP-BURST.
+;; A partner or a local actor that keeps every step productive would
+;; otherwise hold the lock, and a waiting verb reads its answer only between
+;; drains. A pass that stops at the bound posts the loop's wake, so the park
+;; thread runs the next one. Mid-turn there is no step: behaviors fire inside the
 ;; enclosing step, and everything a turn enqueued surfaces when it unwinds
 ;; into this same drain. A released loop drains nothing. The pass counts as
 ;; productive when a step observed work or ran a callback, even with no event:
@@ -305,28 +309,34 @@
          (call-noting-callbacks
           (lambda ()
             (parameterize ([current-deliver-owner (driver-loop-host lp)])
-              (let step-loop ([acc '()])
-                ;; The step is the deliver: behaviors fire inside it, and
-                ;; the trampoline latches their turns to this loop's wrapper
-                ;; host through the carrier. A callback failure ends the
-                ;; drain once the step has finished and its events are
-                ;; dispatched.
-                (define-values (latched rc)
-                  (call-latching-callbacks
-                   (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
+              (let step-loop ([acc '()] [steps 0])
                 (cond
-                  [latched
-                   (set! callback-failure latched)
-                   (host-drain-parked-releases! m)
-                   (reverse (pop-events-onto! lp acc))]
-                  [(= rc WOULD-BLOCK) (reverse acc)]
+                  [(= steps BINDING-LOOP-STEP-BURST)
+                   (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
+                   (reverse acc)]
                   [else
-                   (check/driver rc)
-                   (set! stepped? #t)
-                   ;; A behavior may have parked its own session release during
-                   ;; this step. Retire it before another wire turn can run.
-                   (host-drain-parked-releases! m)
-                   (step-loop (pop-events-onto! lp acc))]))))))
+                   ;; The step is the deliver: behaviors fire inside it, and
+                   ;; the trampoline latches their turns to this loop's wrapper
+                   ;; host through the carrier. A callback failure ends the
+                   ;; drain once the step has finished and its events are
+                   ;; dispatched.
+                   (define-values (latched rc)
+                     (call-latching-callbacks
+                      (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
+                   (cond
+                     [latched
+                      (set! callback-failure latched)
+                      (host-drain-parked-releases! m)
+                      (reverse (pop-events-onto! lp acc))]
+                     [(= rc WOULD-BLOCK) (reverse acc)]
+                     [else
+                      (check/driver rc)
+                      (set! stepped? #t)
+                      ;; A behavior may have parked its own session release
+                      ;; during this step. Retire it before another wire turn
+                      ;; can run.
+                      (host-drain-parked-releases! m)
+                      (step-loop (pop-events-onto! lp acc) (add1 steps))])]))))))
        (define fx (dispatch-events! m lp events))
        (when callback-failure (raise callback-failure))
        (if (and (or stepped? called-back?) (not (drain-effects-popped? fx)))
