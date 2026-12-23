@@ -144,9 +144,10 @@ class Connector:
 
     The channel the callback gives its Session has ``read``, ``write`` and
     ``close``, and may add ``wait_closed`` and ``abort``. ``close`` ends a
-    parked ``write``. A channel whose ``close`` waits for the partner to read
-    what it still buffers also declares ``abort``, which drops those bytes:
-    the Session calls it when the partner misses the close deadline.
+    parked ``read``. When the partner misses the close deadline, the Session
+    calls ``abort`` and cancels a ``write`` or ``wait_closed`` still waiting. A
+    channel that buffers bytes the partner has not read declares ``abort`` to
+    drop them, so its connection does not outlive the Session.
     """
 
     transports: tuple[str, ...]

@@ -10,7 +10,6 @@ from functools import partial
 from ._abi_value import _DEFAULT_CODEC
 from ._constants import ERR_CLOSED as _ERR_CLOSED
 from ._constants import ERR_INVALID_ARGUMENT as _ERR_INVALID_ARGUMENT
-from ._constants import ERR_IO as _ERR_IO
 from ._constants import HINT_DIRECT_ADDRESSES, TRANSPORT_IROH
 from ._constants import WOULD_BLOCK as _WOULD_BLOCK
 from ._constants_gen import BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP
@@ -133,11 +132,8 @@ class _IrohLoop:
         w = self._conns.get(conn.key())
         if self._failure is not None:
             fut.set_exception(self._failure)
-        elif w is None:
+        elif w is None or w.closed:
             fut.set_result(False)
-        elif w.closed:
-            # The sidecar still reported WOULD_BLOCK after a terminal event.
-            fut.set_exception(GlowcapError(_ERR_IO, "iroh connection lost while reading"))
         elif w.readable_pending:
             w.readable_pending = False
             fut.set_result(True)
@@ -266,15 +262,13 @@ class _IrohLoop:
         w = self._conns.get(subject)
         if w is None:
             return  # a record for an already-released connection
-        if events & _IROH_EV_CLOSED:
-            w.closed = True
+        # A closed record only wakes the waiters. The sidecar answers their next
+        # try with buffered bytes, a clean end, or the fault.
         if events & (_IROH_EV_READABLE | _IROH_EV_CLOSED):
             if w.readable is not None:
                 fut = w.readable
                 w.readable = None
                 if not fut.done():
-                    # The sidecar returns buffered bytes before EOF or a read fault.
-                    # Only local teardown can end a parked read without a probe.
                     fut.set_result(True)
             else:
                 w.readable_pending = True
@@ -283,7 +277,7 @@ class _IrohLoop:
                 fut = w.writable
                 w.writable = None
                 if not fut.done():
-                    fut.set_result(not w.closed)
+                    fut.set_result(True)
             else:
                 w.writable_pending = True
 

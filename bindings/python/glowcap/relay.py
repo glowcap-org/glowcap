@@ -7,11 +7,8 @@ all connection, listener, readiness, and session lifetime after registration.
 
 from __future__ import annotations
 
-import asyncio
 import ctypes
 import ipaddress
-import ssl
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Never
 from urllib.parse import urlsplit
@@ -24,13 +21,13 @@ from ._ffi_driver import _TransportProvider
 from ._ffi_ocapn import _read_last_error, _str_buf
 from ._ffi_relay import _relay_lib, _RelayConfig
 from ._locator import Locator
-from ._transport import Connector, Provider, _rollback_failed_provider
+from ._transport import Provider, _rollback_failed_provider
 
 if TYPE_CHECKING:
     from ._host import Host
     from ._server import DriverServer
 
-__all__ = ["RelayConfig", "RelayRuntime", "provider", "connector", "keyed", "noise"]
+__all__ = ["RelayConfig", "RelayRuntime", "provider", "keyed", "noise"]
 
 _RENDEZVOUS_RELAY_HINT = "rendezvous-relay"
 _RENDEZVOUS_QUERY = "rendezvous"
@@ -181,22 +178,6 @@ keyed = _Profile(_c.TRANSPORT_KEYED_RELAY)
 noise = _Profile(_c.TRANSPORT_NOISE_RELAY)
 
 
-def _route_from_locator(locator) -> str | None:
-    value = locator.hints.get(_RENDEZVOUS_RELAY_HINT)
-    if value is None:
-        return None
-    return _relay_route(value)
-
-
-def _dial_url(route: str, designator: str) -> str:
-    """The rendezvous id is the key designator, which is the first 64
-    characters of a sealed one."""
-    if not _is_hex_designator(designator, 64) and not _is_hex_designator(designator, 128):
-        _invalid("relay designator must be 64 or 128 lowercase hexadecimal characters")
-    admitted = _relay_route(route)
-    return f"{admitted}{'&' if '?' in admitted else '?'}{_RENDEZVOUS_QUERY}={designator[:64]}"
-
-
 def _relay_last_error() -> str | None:
     return _read_last_error(_relay_lib.glowcap_relay_last_error)
 
@@ -280,63 +261,3 @@ def provider(config: RelayConfig | str, register_url: str = "") -> Provider:
         runtime._relinquish_provider_reference()
 
     return Provider(install)
-
-
-def _trust_context(trust_pem: bytes | None) -> ssl.SSLContext | None:
-    """The trust a ``wss`` dial verifies the relay against, under the relay
-    archive's two policies: ``None`` is the system store, and PEM bytes are the
-    only roots trusted. Empty or unreadable PEM is refused, as the archive
-    refuses it."""
-    if trust_pem is None:
-        return None
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    try:
-        context.load_verify_locations(cadata=trust_pem.decode("ascii"))
-    except (ssl.SSLError, ValueError) as exc:
-        raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "relay trust_pem holds no readable PEM certificate") from exc
-    return context
-
-
-def connector(config: RelayConfig | str) -> Connector:
-    """Build the byte-fed connector for either relay security profile.
-
-    The WebSocket remains a byte channel.  For ``noise-relay`` the shared Host
-    applies end-to-end sealing after the channel is established.  The Runtime's
-    handshake timeout covers the whole dial, so a relay that stays silent at
-    any step holds it no longer than a silent partner does.
-    """
-    if isinstance(config, str):
-        config = RelayConfig(config)
-    if config.relay_alias_url:
-        raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "relay aliases require the relay archive's provider")
-    trust = _trust_context(config.trust_pem)
-
-    async def realize(host, locator, handshake_timeout_ms, _introducer, pending_dial):
-        route = _route_from_locator(locator) or config.relay_url
-        if not route:
-            raise GlowcapError(
-                _c.ERR_INVALID_ARGUMENT, "relay connector requires a rendezvous route in the locator or config"
-            )
-        from ._session import Session
-        from ._ws import connect_websocket
-
-        url = _dial_url(route, locator.designator)
-        remaining_ms = handshake_timeout_ms or None
-        started = time.monotonic()
-        try:
-            async with asyncio.timeout(remaining_ms and remaining_ms / 1000) as opening:
-                channel = await connect_websocket(url, trust)
-        except TimeoutError:
-            # The kernel's own connect timeout is a TimeoutError too.
-            if not opening.expired():
-                raise
-            raise GlowcapError(
-                _c.ERR_TIMEOUT, f"the server did not open the WebSocket within {handshake_timeout_ms}ms"
-            ) from None
-        if remaining_ms:
-            remaining_ms = max(1, remaining_ms - int((time.monotonic() - started) * 1000))
-        return await Session.establish_dialed_locator(
-            host, locator, channel, remaining_ms, verified_channel_key=None, pending_dial=pending_dial
-        )
-
-    return Connector((_c.TRANSPORT_KEYED_RELAY, _c.TRANSPORT_NOISE_RELAY), realize)

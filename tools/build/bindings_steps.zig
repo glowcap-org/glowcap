@@ -137,7 +137,7 @@ pub fn register(
     };
     for (python_unit_tests) |test_file| {
         const run = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-            "uv", "run", "--project", "bindings/python", "--extra", "rendezvous", "--locked", "python3", test_file,
+            "uv", "run", "--project", "bindings/python", "--locked", "python3", test_file,
         });
         run.step.dependOn(b.getInstallStep());
         run.setEnvironmentVariable("PYTHONPATH", commands.rootPath(b, "bindings/python"));
@@ -224,7 +224,6 @@ pub fn register(
         "bindings/racket/private/promise.rkt",
         "bindings/racket/private/relay-provider.rkt",
         "bindings/racket/private/session/outbound.rkt",
-        "bindings/racket/private/ws-transport.rkt",
     };
     const racket_suite = suite_runs[suiteIndex("racket-test")];
     const racket_make = execution.addSystemCommand(b, .build_tool, &.{ "raco", "make" });

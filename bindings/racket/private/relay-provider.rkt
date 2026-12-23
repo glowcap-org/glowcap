@@ -3,7 +3,6 @@
 
 (require (only-in ffi/unsafe ctype-sizeof void/reference-sink)
          net/url
-         racket/lazy-require
          racket/string
          "constants.rkt"
          "ffi-driver.rkt"
@@ -13,18 +12,12 @@
          "locator.rkt"
          "loop.rkt"
          "host.rkt"
-         "seam.rkt"
          "transport.rkt")
-
-(lazy-require ["ws-transport.rkt" (ws-transport)])
 
 (provide driver-loop-add-relay!
          relay-provider
-         relay-connector
          keyed-relay-locator
-         noise-relay-locator
-         locator-relay-route
-         relay-dial-url)
+         noise-relay-locator)
 
 (define RENDEZVOUS-RELAY-HINT "rendezvous-relay")
 (define RENDEZVOUS-QUERY "rendezvous")
@@ -107,21 +100,6 @@
 (define (noise-relay-locator designator relay-url)
   (profile-locator TRANSPORT-NOISE-RELAY designator relay-url))
 
-(define (locator-relay-route loc)
-  (define value (hash-ref (locator-hints loc) RENDEZVOUS-RELAY-HINT #f))
-  (cond
-    [(not value) #f]
-    [else (relay-route value)]))
-
-;; The rendezvous id is the key designator, which is the first 64 characters
-;; of a sealed one.
-(define (relay-dial-url route designator)
-  (unless (regexp-match? #px"^(?:[0-9a-f]{64}){1,2}$" designator)
-    (raise-invalid "relay designator must be 64 or 128 lowercase hexadecimal characters"))
-  (define admitted (relay-route route))
-  (string-append admitted (if (string-contains? admitted "?") "&" "?")
-                 RENDEZVOUS-QUERY "=" (substring designator 0 64)))
-
 (define (driver-loop-add-relay! lp relay-url [register-url ""]
                                 #:trust-pem [trust-pem #f]
                                 #:relay-alias-url [relay-alias-url ""])
@@ -180,69 +158,41 @@
      (driver-loop-add-relay! lp relay-url register-url #:trust-pem trust-pem
                             #:relay-alias-url relay-alias-url))))
 
-;; A WebSocket is only the byte channel. The shared Host applies
-;; noise-relay's end-to-end sealing after the channel is established. One
-;; budget covers the whole dial, so a relay that stays silent at any step holds
-;; it no longer than a silent partner does.
-(define (relay-connector)
-  (make-byte-connector
-   (list TRANSPORT-KEYED-RELAY TRANSPORT-NOISE-RELAY)
-   (lambda (m loc handshake-timeout-ms _introducer pending-dial)
-     (define route (locator-relay-route loc))
-     (unless route
-       (raise-glowcap 'relay-connector ERR-INVALID-ARGUMENT
-                      "relay connector requires a rendezvous-relay hint"))
-     (define bounded? (and handshake-timeout-ms (positive? handshake-timeout-ms)))
-     (define started (current-inexact-monotonic-milliseconds))
-     (define channel
-       (ws-transport (relay-dial-url route (locator-designator loc))
-                     #:open-timeout-ms handshake-timeout-ms))
-     (define opening-ms
-       (inexact->exact (ceiling (- (current-inexact-monotonic-milliseconds) started))))
-     (establish-dialed-locator-session
-      m loc channel
-      #:verified-channel-key #f
-      #:pending-dial pending-dial
-      #:handshake-timeout-ms
-      (and bounded? (max 1 (- handshake-timeout-ms opening-ms)))))))
-
 (module+ test
   (require json
            racket/runtime-path
            racket/tcp
-           rackunit)
+           rackunit
+           "../glowcap.rkt")
   (define-runtime-path route-corpus-path "../../../test/net/fixtures/relay_routes.json")
   (define route-corpus (call-with-input-file route-corpus-path read-json))
   (define designator (hash-ref route-corpus 'designator))
-  (define route "wss://Relay.Example.test/bridge?second=%2f&first=one")
-  (check-equal? (relay-dial-url route designator)
-                (string-append route "&rendezvous=" designator))
   (check-exn exn:fail?
              (lambda ()
-               (relay-dial-url "wss://relay.example.test/" (make-string 64 #\A))))
-  ;; A sealed name is admitted on the sealed profile alone, and its rendezvous
-  ;; id is its key designator.
+               (keyed-relay-locator (make-string 64 #\A) "wss://relay.example.test/")))
+  ;; A sealed name is admitted on the sealed profile alone.
   (define sealed (string-append designator (make-string 64 #\c)))
   (check-equal? (locator-designator (noise-relay-locator sealed "wss://relay.example.test/")) sealed)
   (check-exn exn:fail? (lambda () (noise-relay-locator designator "wss://relay.example.test/")))
   (check-exn exn:fail? (lambda () (keyed-relay-locator sealed "wss://relay.example.test/")))
-  (check-equal? (relay-dial-url "wss://relay.example.test/" sealed)
-                (string-append "wss://relay.example.test/?rendezvous=" designator))
   (for ([case (in-list (hash-ref route-corpus 'accepted))])
     (define route (hash-ref case 'route))
-    (check-equal?
-     (relay-dial-url route designator)
-     (string-append route (if (string-contains? route "?") "&" "?")
-                    RENDEZVOUS-QUERY "=" designator)))
+    (check-equal? (hash-ref (locator-hints (keyed-relay-locator designator route))
+                            RENDEZVOUS-RELAY-HINT)
+                  route))
   (for ([route (in-list (hash-ref route-corpus 'rejected))])
-    (check-exn exn:fail? (lambda () (relay-dial-url route designator))))
-  ;; The dial's own budget covers a relay that accepts and never upgrades.
+    (check-exn exn:fail? (lambda () (keyed-relay-locator designator route))))
+  ;; The handshake budget covers a relay that accepts and never upgrades. The
+  ;; locator's own route carries the dial, not the configured one.
   (define silent (tcp-listen 0 5 #t "127.0.0.1"))
   (define-values (_host port _peer _peer-port) (tcp-addresses silent #t))
+  (define rt
+    (open-runtime #:providers (list (relay-provider #:relay-url "ws://127.0.0.1:1/relay"))
+                  #:handshake-timeout-ms 50))
   (check-exn
    (lambda (failure)
      (and (exn:fail:glowcap? failure) (= (exn:fail:glowcap-code failure) ERR-TIMEOUT)))
    (lambda ()
-     ((byte-connector-realize (relay-connector))
-      #f (keyed-relay-locator designator (format "ws://127.0.0.1:~a/" port)) 50 #f #f)))
+     (runtime-connect rt (keyed-relay-locator designator (format "ws://127.0.0.1:~a/" port)))))
+  (runtime-close! rt)
   (tcp-close silent))

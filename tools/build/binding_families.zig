@@ -298,7 +298,7 @@ const keyed_relay_rendezvous_clients = [_]BindingClientRow{
     .{
         .step_name = "python-keyed-relay-rendezvous",
         .description = "Keyed-relay rendezvous cold-dial proof: the Python binding dials a registered peer through the reference relay (needs deno + uv)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/keyed_relay_rendezvous/harness.ts", "--", "uv", "run", "--project", "bindings/python", "--extra", "rendezvous", "--locked", "python3", "bindings/proofs/keyed_relay_rendezvous/python_client.py" },
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/keyed_relay_rendezvous/harness.ts", "--", "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/proofs/keyed_relay_rendezvous/python_client.py" },
         .posture = .{ .deterministic = 30 },
     },
     .{

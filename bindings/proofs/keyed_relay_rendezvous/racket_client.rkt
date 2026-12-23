@@ -2,8 +2,8 @@
 ;; Per-binding keyed-relay rendezvous proof: the Racket binding cold-dials a
 ;; non-listening peer by its key designator through the reference relay's
 ;; rendezvous bridge (ADR-0034). The core classifies the locator as the
-;; rendezvous dial shape; the binding opens the WebSocket leg the locator's
-;; rendezvous-relay hint names, the one rendezvous routing authority.
+;; rendezvous dial shape; the relay provider opens the WebSocket leg the
+;; locator's rendezvous-relay hint names.
 ;;
 ;; Run via `zig build racket-keyed-relay-rendezvous` (the harness passes
 ;; `<locator>`).
@@ -49,10 +49,11 @@
                   (exn-message refused) cause))))
 
 (define m (make-fresh-host))
-(define composition
+(define provider
   (cond
-    [(not wss-relay-url)
-     (list 'connectors (list (relay-connector)))]
+    ;; Nothing answers at the configured route, so only the locator's own
+    ;; rendezvous-relay hint can carry the dial.
+    [(not wss-relay-url) (relay-provider #:relay-url "ws://127.0.0.1:1/relay")]
     [else
      (unless wss-ca-file
        (fail "WSS proof needs GLOWCAP_PROOF_WSS_RELAY_CA_FILE"))
@@ -61,12 +62,8 @@
        (string-replace wss-relay-url "//localhost:" "//127.0.0.1:"))
      (expect-wss-refusal wrong-host pem "CertificateNameMismatch")
      (expect-wss-refusal wss-relay-url #f "CertificateUntrusted")
-     (list 'providers
-           (list (relay-provider #:relay-url wss-relay-url #:trust-pem pem)))]))
-(define runtime
-  (if (eq? (car composition) 'providers)
-      (open-runtime #:providers (cadr composition) #:adopt-host m)
-      (open-runtime #:connectors (cadr composition) #:adopt-host m)))
+     (relay-provider #:relay-url wss-relay-url #:trust-pem pem)]))
+(define runtime (open-runtime #:providers (list provider) #:adopt-host m))
 (define session (runtime-connect runtime partner))
 (define greeter (session-fetch session "greeter"))
 (define reply (session-send session greeter 'greet "racket"))

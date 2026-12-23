@@ -41,7 +41,7 @@
          dial-locator-for-relay
          dial-byte-transport
          open-iroh-endpoint
-         iroh-endpoint-record-failure!
+         iroh-endpoint-record-failure! iroh-endpoint-pending-dials
          iroh-endpoint-node-id iroh-endpoint-direct-addresses
          iroh-endpoint-accept iroh-endpoint-dial iroh-endpoint-close!
          (struct-out failure-event) take-runtime-failures!
@@ -96,17 +96,21 @@
               (raise-glowcap 'iroh ERR-IO "iroh try-write admitted zero bytes for a non-empty tail"))
             (loop (+ offset n))]
            [(= rc WOULD-BLOCK)
-            (if (conn-waiters-closed? w)
-                (raise-glowcap 'iroh ERR-CLOSED "connection closed while writing")
-                ;; Backpressure: the partner's reads pace this write with no
-                ;; deadline, and `wake-closed!` posts this semaphore on close.
-                (begin (semaphore-wait (conn-waiters-writable w)) (loop offset)))]
+            (when (conn-waiters-closed? w)
+              (raise-iroh-loop-failure lp)
+              (raise-glowcap 'iroh ERR-CLOSED "connection closed while writing"))
+            ;; Backpressure: the partner's reads pace this write with no
+            ;; deadline, and `wake-closed!` posts this semaphore on close.
+            (semaphore-wait (conn-waiters-writable w))
+            (loop offset)]
            [else (check/iroh rc)])))
      (void))
    void ; the sidecar owns admitted bytes; nothing buffered here to flush
    ;; read-some!: drain whatever bytes are buffered, then park on this
    ;; connection's readability together with the pump's wake event and never a
-   ;; wire read. `closed?` (or an ERR-CLOSED return) is a clean end of stream;
+   ;; wire read. The archive's ERR-CLOSED is a clean end of stream and its
+   ;; ERR-IO a lost connection. `closed?` says only that this side stopped, so
+   ;; a failed loop raises its failure and a local close is an end of stream.
    ;; 'woke means the pump should re-check its predicate first.
    (lambda (wake-evt)
      (let loop ()
@@ -115,7 +119,9 @@
          [(= rc OK) (bytes<-c read-buf n)]
          [(= rc WOULD-BLOCK)
           (cond
-            [(conn-waiters-closed? w) eof]
+            [(conn-waiters-closed? w)
+             (raise-iroh-loop-failure lp)
+             eof]
             [else
              (define readable (conn-waiters-readable w))
              (define ready (sync readable wake-evt))
@@ -282,9 +288,11 @@
      (run-ffi-finalizer! "iroh-endpoint.finalize" (lambda () (iroh-endpoint-close! q)) #:layer 'transport)))
   e)
 
-;; Internal fault projection used by the resident loop and the binding's tests.
+;; Internal projections of the readiness loop for the binding's tests.
 (define (iroh-endpoint-record-failure! e error)
   (record-iroh-loop-failure! (iroh-endpoint-loop e) error))
+(define (iroh-endpoint-pending-dials e)
+  (iroh-loop-pending-dials (iroh-endpoint-loop e)))
 
 ;; This endpoint's id: the dialable designator an `iroh` locator carries.
 (define (iroh-endpoint-node-id e)

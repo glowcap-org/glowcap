@@ -156,7 +156,7 @@ pub fn register(
     // runs against every runtime's relay: the Deno reference relay
     // (`bindings/ts/relay/serve.ts`), the Python relay
     // (`bindings/python/relay.py`, WebSocket server from the binding's locked
-    // rendezvous extra), and the Rust relay
+    // development dependencies), and the Rust relay
     // (`bindings/rust/relay`, tokio-tungstenite). A runtime is a row, never a fork,
     // so no binding can silently lack a proof.
     //
@@ -175,14 +175,14 @@ pub fn register(
 
     const deno_relay_tcp = [_][]const u8{ "deno", "run", "--allow-net", "--allow-read", "--allow-env", "bindings/ts/relay/serve.ts", "0" };
     const deno_relay_iroh = [_][]const u8{ "deno", "run", "--allow-net", "--allow-read", "--allow-ffi", "--unstable-ffi", "--allow-env", "bindings/ts/relay/serve.ts", "0" };
-    const python_relay = [_][]const u8{ "uv", "run", "--project", "bindings/python", "--extra", "rendezvous", "--locked", "python3", "bindings/python/relay.py", "0" };
+    const python_relay = [_][]const u8{ "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/python/relay.py", "0" };
     const rust_relay = [_][]const u8{ "bindings/rust/relay/target/release/glowcap-relay", "0" };
     const rust_relay_iroh = [_][]const u8{ "bindings/rust/relay/target/iroh/release/glowcap-relay", "0" };
     // `-y` warms the binding's compiled bytecode so the relay starts promptly on
     // repeat runs; the iroh leg loads the iroh companion from zig-out/lib lazily.
     const racket_relay = [_][]const u8{ "racket", "-y", "bindings/racket/relay.rkt", "0" };
     const python_relay_lifecycle = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
-        "uv",      "run",                                "--project", "bindings/python", "--extra", "rendezvous", "--locked",
+        "uv",      "run",                                "--project", "bindings/python", "--locked",
         "python3", "bindings/python/test/relay_test.py",
     });
 

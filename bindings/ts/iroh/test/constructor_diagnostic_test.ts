@@ -16,7 +16,7 @@ import { IO } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "@glowcap/runtime";
 import { _ensureIrohProvider } from "../impl.ts";
 import { IrohChannel, IrohLoop } from "../channel.ts";
-import type { IrohConnection } from "../ffi_archive.ts";
+import { IrohConnection } from "../ffi_archive.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
 
 Deno.test("one iroh readiness signal can supply multiple bounded reads", async () => {
@@ -28,13 +28,15 @@ Deno.test("one iroh readiness signal can supply multiple bounded reads", async (
 		release() {},
 		tryReadInto(buf: Uint8Array) {
 			const value = reads.shift() ?? CLOSED;
+			// The archive's fault is thrown, and its other codes are returned.
+			if (value === IO) throw new GlowcapError(IO, "conn_try_read: connection lost");
 			if (value < 0) return value;
 			buf[0] = value;
 			return 1;
 		},
 	} as IrohConnection);
 	const conn = connection(7n, reads);
-	const lost = connection(8n, [WOULD_BLOCK, WOULD_BLOCK]);
+	const lost = connection(8n, [WOULD_BLOCK, IO]);
 	const closing = connection(9n, [WOULD_BLOCK, 1]);
 	try {
 		for (const c of [conn, lost, closing]) loop.register(c);
@@ -64,6 +66,58 @@ Deno.test("one iroh readiness signal can supply multiple bounded reads", async (
 		assertEquals(first?.[0], 1);
 		assertEquals(second?.[0], 2);
 		assertEquals(await channel.read(), null);
+	} finally {
+		loop.close();
+		await netlayer.release();
+	}
+});
+
+Deno.test("a closed record waits for the sidecar's answer, and a failed iroh loop fails its reads", async () => {
+	const netlayer = await IrohNetlayer.open({ reachability: Reachability.Direct }, new Uint8Array(32));
+	const loop = new IrohLoop(netlayer);
+	const failure = new Error("readiness drain failed");
+	const probes: number[] = [];
+	// The writer can report the end before the reader has recorded its cause.
+	const reads = [WOULD_BLOCK, WOULD_BLOCK, 1, WOULD_BLOCK];
+	const conn = Object.assign(Object.create(IrohConnection.prototype), {
+		key: () => 7n,
+		release() {},
+		tryReadInto(buf: Uint8Array) {
+			const value = reads.shift() ?? WOULD_BLOCK;
+			probes.push(value);
+			if (value > 0) buf[0] = value;
+			return value;
+		},
+	});
+	let records = 2;
+	netlayer.drainReady = (buf) => {
+		if (records-- === 0) throw failure;
+		const view = new DataView(buf.buffer);
+		view.setBigUint64(0, 7n, true);
+		view.setUint32(8, IROH_EV_CLOSED, true);
+		return 1;
+	};
+	// A cancelled connect posts one real wakeup on the readiness fd.
+	let request = 100n;
+	const wake = () => {
+		netlayer.startConnect(++request, netlayer.nodeId(), "127.0.0.1:9");
+		netlayer.cancelConnect(request);
+	};
+	try {
+		loop.register(conn);
+		const channel = new IrohChannel(conn, loop);
+		const first = channel.read();
+		loop.start();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assertEquals(probes.length, 2);
+		wake();
+		assertEquals((await first)?.[0], 1);
+		const parked = channel.read().catch((error: unknown) => error);
+		wake();
+		assert(await parked === failure, "the parked read lost the loop's failure");
+		assert(await channel.read().catch((error: unknown) => error) === failure, "a later read lost it");
+		assert(await channel.write(new Uint8Array(1)).catch((error: unknown) => error) === failure, "a write lost it");
+		assert(await loop.dial("a", "").catch((error: unknown) => error) === failure, "a dial lost it");
 	} finally {
 		loop.close();
 		await netlayer.release();

@@ -14,8 +14,8 @@
          "netlayer.rkt")
 
 (provide make-iroh-loop
-         iroh-loop-accept-sema iroh-loop-accept-closed? iroh-loop-stop?
-         record-iroh-loop-failure!
+         iroh-loop-pending-dials iroh-loop-accept-sema iroh-loop-accept-closed? iroh-loop-stop?
+         record-iroh-loop-failure! raise-iroh-loop-failure
          loop-dial! loop-register! loop-drop! loop-stop!
          conn-call
          conn-waiters-readable conn-waiters-writable conn-waiters-closed?)
@@ -37,7 +37,7 @@
 
 ;; Per-connection readiness gates: a semaphore the loop posts on each readable /
 ;; writable edge (counting, so an edge that arrives before its waiter parks is
-;; not lost), a `closed?` flag the loop raises on a close record, the conn handle
+;; not lost), a `closed?` flag for a local close or an ended loop, the conn handle
 ;; itself (so `loop-stop!` can release leftovers) with the stable `key` read
 ;; while it was live, and a shared `released?` box so transport close! and
 ;; loop-stop! never double-call conn-release.
@@ -71,12 +71,19 @@
         (loop-run lp)))))
   lp)
 
+;; Raise the failure that ended the loop, if one did.
+(define (raise-iroh-loop-failure lp)
+  (define failure (unbox (iroh-loop-failure lp)))
+  (when failure (raise failure)))
+
 (define (record-iroh-loop-failure! lp error)
   (box-cas-strong! (iroh-loop-failure lp) #f error)
   (define first-failure (unbox (iroh-loop-failure lp)))
   (wake-all! lp)
   (settle-dials! lp (cons 'error first-failure))
   first-failure)
+
+(define (iroh-loop-pending-dials lp) (hash-count (iroh-loop-dials lp)))
 
 ;; End every pending dial with `outcome` and cancel its connect. Nothing reads
 ;; a connect's completion once the readiness thread has stopped, so a dial
@@ -239,8 +246,7 @@
     (thread-wait (iroh-loop-thread lp))
     ;; The thread may finish a connect after the first sweep passed it.
     (sweep!))
-  (define failure (unbox (iroh-loop-failure lp)))
-  (when failure (raise failure)))
+  (raise-iroh-loop-failure lp))
 
 ;; Drain the ready-queue in batches until a short count, posting each record to
 ;; its waiter. An endpoint fault raises the archive's exact diagnostic into the
@@ -269,9 +275,8 @@
   ;; The netlayer arms the loop at construction, so the readiness fd is always a
   ;; live, pollable handle (a non-blocking socketpair end). A negative fd or an fd
   ;; rktio cannot register is a broken invariant, not a transient state. It is
-  ;; raised, not polled around. Wake every waiter first so no parked pump hangs.
+  ;; raised, not polled around, and recording it wakes every waiter.
   (define (park-fail why)
-    (wake-all! lp)
     (error 'iroh "iroh readiness fd ~a ~a; the loop parks on the fd, it never polls" fd why))
   (when (< fd 0) (park-fail "is not a valid descriptor"))
   (let loop ()
@@ -309,8 +314,9 @@
        (when (eq? (car outcome) 'ok) (loop-drop! lp (cdr outcome))))]
     [else
      (define w (hash-ref (iroh-loop-conns lp) subject #f))
+     ;; A close record only wakes the waiters. Their next try-read or try-write
+     ;; answers what happened: buffered bytes, a clean end, or a lost connection.
      (when w ; a record for an already-released connection has no waiter
-       (when (set? events IROH-EV-CLOSED) (set-conn-waiters-closed?! w #t))
        (when (or (set? events IROH-EV-READABLE) (set? events IROH-EV-CLOSED))
          (semaphore-post (conn-waiters-readable w)))
        (when (or (set? events IROH-EV-WRITABLE) (set? events IROH-EV-CLOSED))
@@ -336,6 +342,15 @@
   (let-values ([(rc n) (conn-call w record-call 'buffer 16)])
     (check-equal? (list rc n) (list ERR-CLOSED 0))
     (check-equal? (length calls) 1))
+  ;; A close record wakes both waiters and ends neither: the partner may have
+  ;; finished only its own stream, and the archive's answer says which it was.
+  (define remote (conn-waiters 2 'handle (make-semaphore 0) (make-semaphore 0) (box #f) #f))
+  (define lp (iroh-loop #f (make-hasheqv (list (cons 2 remote))) (make-hasheqv) 1
+                        (make-semaphore 0) (make-semaphore 0) #f #f #f #f (box #f)))
+  (dispatch! lp 2 IROH-EV-CLOSED)
+  (check-true (semaphore-try-wait? (conn-waiters-readable remote)))
+  (check-true (semaphore-try-wait? (conn-waiters-writable remote)))
+  (check-false (conn-waiters-closed? remote))
   ;; A dial has one outcome. A sweep that loses to a connect changes nothing.
   (define d (dial-waiter (make-semaphore 0) (box #f)))
   (check-true (settle-dial! d (cons 'ok w)))

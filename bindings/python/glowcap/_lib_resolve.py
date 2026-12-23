@@ -92,19 +92,19 @@ def _want_release_fetch(dev_root: pathlib.Path | None) -> bool:
 
 
 def _find_dev_root(package_dir: pathlib.Path | None = None) -> pathlib.Path | None:
-    """The checkout this package runs from. Only the position of a package in a
-    checkout counts, the directory that holds its copy of the contract. A search through every directory above would let
-    whoever can write to one of them, such as a shared temporary directory
-    holding an installed package, supply the libraries this process loads."""
+    """The checkout this package runs from. Only this binding's own position in
+    a checkout counts, the directory that holds its copy of the contract. A
+    search through every directory above would let whoever can write to one of
+    them, such as a shared temporary directory holding an installed package,
+    supply the libraries this process loads."""
     here = _package_dir() if package_dir is None else package_dir
     contract = _contract()
-    for copy in contract["package_copies"]:
-        position = pathlib.PurePosixPath(copy).parent.parts
-        if here.parts[-len(position) :] != position:
-            continue
-        root = here.parents[len(position) - 1]
-        if (root / contract["checkout_marker"]).is_file() and (root / contract["version_header"]).is_file():
-            return root
+    position = pathlib.PurePosixPath(contract["package_copies"]["python"]).parent.parts
+    if here.parts[-len(position) :] != position:
+        return None
+    root = here.parents[len(position) - 1]
+    if (root / contract["checkout_marker"]).is_file() and (root / contract["version_header"]).is_file():
+        return root
     return None
 
 

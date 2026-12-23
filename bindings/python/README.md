@@ -218,13 +218,10 @@ program never loads the iroh or WebRTC library.
 A `keyed-relay` locator names a peer that opens no socket of its own. Instead,
 a relay holds inbound connections for it under its key.
 
-- When the locator carries a `rendezvous-relay` hint, `Runtime.connect` routes
-  through the relay provider.
-- For a bare locator, use `relay.connector(config)`. The route comes from the
-  locator's hint or from the connector's configuration, as in every binding.
-  Connections go through the connector only when your code creates one.
-- The connector's client is the one optional dependency: install
-  `glowcap[rendezvous]`.
+- Install `relay.provider(config)` on the Runtime to dial it. There is no
+  extra package to install.
+- A locator's `rendezvous-relay` hint names the route. A locator without one
+  goes through the relay URL in the provider's configuration.
 
 The lower-level transports are also available directly:
 

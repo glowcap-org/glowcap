@@ -23,7 +23,6 @@
          "../../private/byte-channel.rkt"
          (only-in "../../private/finalizer-diagnostics.rkt"
                   record-runtime-failure! run-ffi-finalizer!)
-         (only-in "../../private/ws-transport.rkt" ws-transport)
          (only-in "../../relay.rkt" relay-pump exn:fail:relay?
                   exn:fail:relay-primary exn:fail:relay-secondary)
          "../../private/pump.rkt"
@@ -70,7 +69,6 @@
                        "../../private/async.rkt"
                        "../../private/byte-channel.rkt"
                        "../../private/finalizer-diagnostics.rkt"
-                       "../../private/ws-transport.rkt"
                        "../../relay.rkt"
                        "../../private/pump.rkt"
                        "../../private/action.rkt"

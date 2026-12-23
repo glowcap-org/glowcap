@@ -43,7 +43,6 @@ from glowcap._failure import _RuntimeFailureQueue
 from glowcap._ffi import FfiHandle, _ChildRetiringNetlayer, _TransportChild
 from glowcap._ffi_driver import _DriverFailure
 from glowcap._host_action_gen import NeedGiftId
-from glowcap._ws import _WebSocketTransport
 
 _scenario_runtimes: ContextVar[list[Runtime] | None] = ContextVar("scenario_runtimes", default=None)
 
@@ -197,23 +196,6 @@ def _driver_failure_preserves_carrier_detail() -> None:
     assert carrier.verification_flags == 0x21
     assert carrier.peer_alert == 42
     assert carrier.engine_code == -0x2700
-
-
-async def _websocket_close_failure_is_observable() -> None:
-    failure = RuntimeError("WebSocket close handshake failed")
-
-    class RefusingWebSocket:
-        async def close(self) -> None:
-            raise failure
-
-    transport = _WebSocketTransport(RefusingWebSocket())
-    transport.close()
-    try:
-        await transport.wait_closed()
-    except RuntimeError as observed:
-        assert observed is failure
-    else:
-        raise AssertionError("WebSocket close failure disappeared")
 
 
 async def _host_owns_async_behavior_settlement_failure() -> None:

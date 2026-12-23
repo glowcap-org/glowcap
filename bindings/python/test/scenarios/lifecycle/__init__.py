@@ -505,6 +505,7 @@ async def _session_close_joins_owned_transport_release() -> None:
     session._host = HostStub()
     session._transport = transport
     session._close_deadline = None
+    session._close_expired = False
     session._closing = False
     session._failure_ledger = TerminalFailures()
     session._released = True
@@ -544,6 +545,7 @@ async def _session_repeated_close_joins_published_failure() -> None:
     session._host = HostStub()
     session._transport = object()
     session._close_deadline = None
+    session._close_expired = False
     session._closing = True
     session._failure_ledger = TerminalFailures()
     session._released = True
@@ -607,6 +609,7 @@ async def _session_close_retains_every_terminal_failure() -> None:
     session._host = HostStub()
     session._transport = TransportStub()
     session._close_deadline = None
+    session._close_expired = False
     session._released = True
     session._release_pending = False
     session._wire_failure = primary

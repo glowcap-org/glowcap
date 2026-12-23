@@ -7,6 +7,7 @@ import { bareNameRefused, findDevRoot, isCompleteCachePath } from "../internal/f
 import { ffi } from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
+import contract from "../internal/ffi/c-abi-resolve.json" with { type: "json" };
 import cases from "../../../../tools/c-abi/c-abi-resolve-cases.json" with { type: "json" };
 
 /** A path no library is at: its directory does not exist. */
@@ -29,9 +30,18 @@ Deno.test("a module is in a checkout only at its own position in one", () => {
 	assert(here != null, "this test runs from a file");
 	const checkout = path.resolve(here, "../../../..");
 	assertEquals(findDevRoot(), checkout);
+	const siblings = Object.entries(contract.package_copies)
+		.filter(([binding]) => binding !== "ts")
+		.map(([, copy]) => path.dirname(copy));
 	for (const { id, package: location, checkout: found } of cases.checkout_cases) {
-		const moduleDir = path.join(checkout, location.replace("{position}", "bindings/ts/runtime/internal/ffi"));
-		assertEquals(`${id}: ${findDevRoot(moduleDir)}`, `${id}: ${found ? checkout : null}`);
+		for (const sibling of location.includes("{sibling}") ? siblings : [""]) {
+			const position = location.replace("{position}", "bindings/ts/runtime/internal/ffi").replace(
+				"{sibling}",
+				sibling,
+			);
+			const outcome = findDevRoot(path.join(checkout, position));
+			assertEquals(`${id} ${sibling}: ${outcome}`, `${id} ${sibling}: ${found ? checkout : null}`);
+		}
 	}
 });
 

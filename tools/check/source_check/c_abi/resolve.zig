@@ -175,17 +175,17 @@ pub fn checkCAbiResolve(
     // Package copies must be byte-identical to the canonical contract.
     if (getField(parsed.value, "package_copies")) |copies_val| {
         switch (copies_val) {
-            .array => |arr| {
+            .object => |copies| {
                 const canonical = root.readFileAlloc(io, contract_path, gpa, .limited(1 << 20)) catch |err| {
                     try appendViolation(gpa, violations, "{s}: failed to re-read for copy check with {s}", .{ contract_path, @errorName(err) });
                     return;
                 };
                 defer gpa.free(canonical);
-                for (arr.items) |item| {
+                for (copies.values()) |item| {
                     const copy_path = switch (item) {
                         .string => |s| s,
                         else => {
-                            try appendViolation(gpa, violations, "{s}: `package_copies` entries must be strings", .{contract_path});
+                            try appendViolation(gpa, violations, "{s}: `package_copies` values must be strings", .{contract_path});
                             continue;
                         },
                     };
@@ -199,7 +199,7 @@ pub fn checkCAbiResolve(
                     }
                 }
             },
-            else => try appendViolation(gpa, violations, "{s}: `package_copies` must be an array", .{contract_path}),
+            else => try appendViolation(gpa, violations, "{s}: `package_copies` must name each binding's copy", .{contract_path}),
         }
     } else {
         try appendViolation(gpa, violations, "{s}: missing `package_copies`", .{contract_path});
