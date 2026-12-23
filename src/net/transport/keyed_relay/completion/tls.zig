@@ -127,6 +127,9 @@ pub fn Machine(
 
         fn driveInner(backend: *Backend, c: *RelayConn) !void {
             const secure = backend.secure.get(c.id) orelse return;
+            // The plain carrier's rule in `Send.drive`: no write follows a
+            // queued close of the descriptor.
+            if (c.inner_close != .open) return;
             // Every pass that continues took ciphertext or plaintext from a
             // bounded buffer, or moved the connection one state on, so the
             // loop ends with the bytes this connection holds.
@@ -225,7 +228,9 @@ pub fn Machine(
                 if (c.state == .closing) return Access.advanceClose(backend, c);
                 if (c.external_send_ud != null) {
                     try Access.stageSend(backend, c);
-                    if (!has(backend, c)) return;
+                    // Staging drives the frame, and a failure there retires
+                    // the TLS client this loop reads.
+                    if (!has(backend, c) or c.state == .closing) return;
                     if (c.ws_send_kind != .none) continue;
                 }
 

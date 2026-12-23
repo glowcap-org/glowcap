@@ -196,6 +196,91 @@ test "completion WSS close asked for during the upgrade request stays a close" {
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
+test "completion WSS send settles when its frame fails behind bytes the TLS client wrote for itself" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+    const write = try selfWrittenInFlight(&backend, &fake, fd);
+
+    try backend.submitSend(151, fd, "payload");
+    fake.fail_phase = .transmit;
+    backend.platform.pending_send = write;
+    var sent: ?i32 = null;
+    for (0..4) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion| {
+            if (completion.user_data == 151) sent = completion.result;
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+        }
+    }
+    try std.testing.expectEqual(@as(?i32, -1), sent);
+}
+
+test "completion WSS send waits behind a control reply the platform refused to write" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    // The pong is staged and its write refused, so no send is armed while
+    // the frame still holds the seat.
+    try backend.submitRecv(160, fd);
+    backend.platform.fail_send = true;
+    var ping = [_]u8{ 0x89, 0 };
+    try backend.platform.completeRecv(&ping);
+    _ = try backend.poll(&completions, 0);
+    try std.testing.expect(backend.platform.pending_send == null);
+
+    try backend.submitSend(161, fd, "payload");
+    backend.platform.fail_send = false;
+    var sent: ?i32 = null;
+    for (0..6) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion| {
+            if (completion.user_data == 161) sent = completion.result;
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+        }
+    }
+    try std.testing.expectEqual(@as(?i32, 7), sent);
+}
+
+test "completion WSS writes nothing more once its socket close is queued" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    // The relay takes one byte of the goodbye, and the close's grace runs
+    // out before that write is reaped.
+    try backend.submitClose(171, fd);
+    backend.platform.pending_send.?.result = 1;
+    backend.conns.get(1).?.close.grace_due_ms = 0;
+    const writes = backend.platform.send_submits;
+
+    _ = try closeResult(&backend, 171);
+    try std.testing.expectEqual(writes, backend.platform.send_submits);
+    try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
+}
+
 /// Poll until the close `user_data` names settles and return its result,
 /// recycling every borrowed completion met on the way.
 fn closeResult(backend: *AdmissionBackend, user_data: u64) !i32 {
