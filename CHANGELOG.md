@@ -88,6 +88,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- In the TypeScript binding, a Host that listens or dials through a provider can send to its own actors with `Host.tell` and `Host.send` and still close. Before, the first such delivery recorded a session that did not exist, and `Host.close` and `Server.close` then failed with `glowcap error -1`.
 - A driver loop step returns to its embedder after each finite slice of Host work. Before, a step ran local deliveries until none were left, so actors that kept sending to each other held the embedder's thread and its other work for as long as they ran. `glowcap_driver_step` answers `GLOWCAP_OK` and raises the readiness descriptor while work remains, so a loop that steps until `GLOWCAP_ERR_WOULD_BLOCK` needs no change.
 - The Rust binding's driver loop runs at most 16 steps for each turn of the tokio reactor. Before, it stepped until the loop went idle, so a partner that kept sending held every other task on the thread, timers and sockets included.
 - The Python binding's driver loop runs at most 16 steps in one pass and then returns to asyncio, and Host verbs called before a scheduled step runs share that one step. Before, the loop stepped until it went idle and every verb scheduled its own pass, so actors that kept sending to each other held asyncio's timers and sockets.

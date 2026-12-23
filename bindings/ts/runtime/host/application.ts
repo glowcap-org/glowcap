@@ -552,8 +552,10 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 
 	/** Project the ingress session a callback turn names onto its public wrapper.
 	 * A driver may have opened the session without an application-facing shell,
-	 * so loop-owned sessions are adopted lazily. Binding-internal. */
+	 * so loop-owned sessions are adopted lazily. A turn the application itself
+	 * originated names no session. Binding-internal. */
 	turnSession(ptr: Ptr): Session | null {
+		if (ptr === NULL) return null;
 		const existing = this._sessions.get(ptr);
 		if (existing !== undefined) return existing;
 		return this._driverLoop?.adoptSession(ptr) ?? null;
