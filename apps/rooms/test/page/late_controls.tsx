@@ -1,6 +1,6 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
@@ -27,6 +27,8 @@ import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { DescribedControl } from "../../web/ui/session/managed/held_control.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import type { EndingListener } from "../../web/ui/session/managed/effects.ts";
+import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { ArchiveHolding, HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
@@ -57,6 +59,7 @@ export type LateControl =
 	| "sessionData"
 	| "operator"
 	| "deployment"
+	| "recovery"
 	| "search"
 	| "bridgeRead"
 	| "sweep"
@@ -181,6 +184,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	const [open, setOpen] = useState(true);
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
+	const verified = useRef(false);
 	const [session] = useState(() => {
 		const ready = Object.fromEntries(
 			Object.entries(deploymentReview.conditions).map((
@@ -193,6 +197,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 					...deploymentReview,
 					conditions: { ...ready, "bot/desk": { ...ready["bot/desk"], status: "pending" } },
 					offers: { "bot/desk": true },
+					receipts: verified.current ? [{ request: "a".repeat(32), node: "bot/desk", verified: true }] : [],
 					revision: "a".repeat(32),
 					updated: Date.now(),
 					summary: "1 item needs attention.",
@@ -209,7 +214,49 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 		<RoomsSessionProvider value={session}>
 			{open && <Deployment selection={selection} />}
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
+			<button type="button" id="deploymentVerify" onClick={() => void (verified.current = true)}>Verify</button>
 		</RoomsSessionProvider>
+	);
+}
+
+/** The one answer that also ends the change, as a lost receipt does. */
+const CHANGE_ENDED = "nobody can say";
+
+/** The card of unresolved changes over one that waits to be finished. */
+function Recovery({ ask }: { ask: () => Promise<void> }) {
+	const [open, setOpen] = useState(true);
+	const [session] = useState(() => {
+		const listeners = new Set<EndingListener>();
+		return fakeHandle<ManagedRoomsSession>({
+			subscribe: () => () => {},
+			pending: ["change"],
+			recoverable: ["change"],
+			pendingOperations: fakeHandle<ManagedRoomsSession["pendingOperations"]>([]),
+			updatesRetrying: false,
+			updatesFailure: null,
+			actions: fakeHandle<ManagedRoomsSession["actions"]>({ pending: [], recoverable: [], diagnostics: [] }),
+			effects: fakeHandle<ManagedRoomsSession["effects"]>({
+				diagnostics: [],
+				onEnded: (listener) => {
+					listeners.add(listener);
+					return () => listeners.delete(listener);
+				},
+			}),
+			request: () => Promise.resolve([]) as Promise<never>,
+			completeOperation: (id) =>
+				ask().catch((error: Error) => {
+					if (error.message === CHANGE_ENDED) {
+						for (const heard of listeners) heard(id, "receipt-lost", error);
+					}
+					throw error;
+				}),
+		});
+	});
+	return (
+		<ManagedSessionProvider value={session}>
+			<button type="button" id="recoveryOpen" onClick={() => setOpen(true)}>Unresolved changes</button>
+			<SessionRecoveryModal open={open} onClose={() => setOpen(false)} dismissWhenEmpty={false} />
+		</ManagedSessionProvider>
 	);
 }
 
@@ -396,6 +443,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 			</OperatorActivityProvider>
 		),
 		deployment: () => <DeploymentPane ask={ask} />,
+		recovery: () => <Recovery ask={ask} />,
 		search: () => <Search ask={ask} />,
 		bridgeRead: () => <BridgeRead ask={ask} />,
 		sweep: () => <Sweep ask={ask} />,

@@ -11,6 +11,7 @@ import {
 	modalClose,
 } from "../../lib/text/controls.ts";
 import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { recoveryPickUp } from "../../lib/text/recovery.ts";
 import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";
 
@@ -82,6 +83,26 @@ export async function putAwayRefusals(
 		fail("the session's data card opened with an old refusal");
 	}
 	await show({ late: null });
+	// A change picked up from its card is refused after the card closes, whether
+	// the refusal leaves the change open or ends it.
+	for (const why of [WHY, "nobody can say"]) {
+		await show({ late: "recovery" });
+		await page.getByRole("button", { name: recoveryPickUp, exact: true }).click();
+		await page.keyboard.press("Escape");
+		await page.locator("dialog[open]").waitFor({ state: "detached" });
+		await page.evaluate((said) => notices.refuseActs(said), why);
+		await page.locator(".toast-text", { hasText: why }).waitFor()
+			.catch((error) => fail(`a change refused behind its closed card was not said: ${error}`));
+		if (await page.locator(".toast").count() !== 1) fail("one refused change raised more than one notice");
+		await gone();
+		await page.click("#recoveryOpen");
+		await page.getByRole("button", { name: recoveryPickUp, exact: true }).waitFor();
+		if (await page.locator("dialog").getByText(why).count() > 0) {
+			fail("the card of unresolved changes opened with an old refusal");
+		}
+		await page.keyboard.press("Escape");
+		await show({ late: null });
+	}
 	// A history hand-over refused behind its closed card is not on the next one.
 	for (const place of ["room", "direct"]) {
 		await show({ acts: true });

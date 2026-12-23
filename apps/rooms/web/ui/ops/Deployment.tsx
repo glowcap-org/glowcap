@@ -78,7 +78,13 @@ export function Deployment({ selection }: { selection: string }) {
 		}
 		const refusal: DeploymentFailure | null = failure;
 		if (refusal == null) return;
-		setInteraction((current) => failed(current, sent, refusal));
+		// The host's own answer can land first, and then this one says nothing.
+		let answered = false;
+		setInteraction((current) => {
+			answered = current != null && current !== sent;
+			return failed(current, sent, refusal);
+		});
+		if (answered) return;
 		const about = resource(approval.node, report.target, report.conditions);
 		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, about));
 	}

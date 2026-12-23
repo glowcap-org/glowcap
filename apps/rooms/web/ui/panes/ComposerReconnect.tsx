@@ -28,27 +28,31 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
 
-/** A join this composer's press asked for, keyed on its room, and whether the
+/** A join this composer's press asked for, keyed on its room, with why the room
+ * was not joined when it was pressed, and whether the
  * join has been seen under way. Asking settles once the request is taken,
  * before the room is joined, so the join itself is what ends it. */
 export interface StartedJoin {
 	readonly room: string;
+	readonly issue: string;
 	readonly seen: boolean;
 }
 
 /** `started` as the composer now shows `room`, whose join is under way when
  * `joiningNow`: held until the join has been seen to run and end, and dropped
- * once the room is `joined` or for another room. */
+ * once the room is `joined` or for another room. A join can end between two
+ * reports, so a new `issue` ends it too. */
 export function followStartedJoin(
 	started: StartedJoin | null,
 	room: string | null,
 	joiningNow: boolean,
 	joined: boolean,
+	issue: string,
 ): StartedJoin | null {
 	if (started == null) return null;
 	if (started.room !== room || joined) return null;
-	if (joiningNow) return started.seen ? started : { room: started.room, seen: true };
-	return started.seen ? null : started;
+	if (joiningNow) return started.seen ? started : { ...started, seen: true };
+	return started.seen || (issue !== "" && issue !== started.issue) ? null : started;
 }
 
 /** Whether the press stands while a join may be under way: at once for one
@@ -81,6 +85,7 @@ export function useComposerReconnect(
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
 	const joined = room?.membership === "joined";
+	const issue = room?.membershipIssue ?? "";
 	const shown = useRef<string | null>(null);
 	const surface = useRef(true);
 	surface.current = useContext(SurfaceShown);
@@ -95,10 +100,10 @@ export function useComposerReconnect(
 		if (joiningNow) setRefusal(null);
 	}, [joiningNow, room?.key]);
 	useLayoutEffect(() => {
-		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined);
+		const next = followStartedJoin(started, room?.key ?? null, joiningNow, joined, issue);
 		if (next !== started) setStarted(next);
 		if (joined || (refusal != null && refusal.room !== room?.key)) setRefusal(null);
-	}, [started, refusal, room?.key, joiningNow, joined]);
+	}, [started, refusal, room?.key, joiningNow, joined, issue]);
 	if (
 		room == null || room.membership === "joined" || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
@@ -120,7 +125,7 @@ export function useComposerReconnect(
 		if (wait.holds()) return;
 		setRecovering((was) => new Set(was).add(room.key));
 		setRefusal(null);
-		setStarted({ room: room.key, seen: false });
+		setStarted({ room: room.key, issue, seen: false });
 		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
 			setRecovering((was) => new Set([...was].filter((key) => key !== room.key)));
 			if (refused === "") return;

@@ -252,7 +252,13 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 		const follow = () => {
 			const room = opening.current();
 			const dirs = opening.page.projection.get().dirs;
-			started = followStartedJoin(started, room.key, store.roomJoiningNow(room, dirs), false);
+			started = followStartedJoin(
+				started,
+				room.key,
+				store.roomJoiningNow(room, dirs),
+				false,
+				room.membershipIssue,
+			);
 		};
 		for (const round of [1, 2]) {
 			opening.report(uncertain);
@@ -263,14 +269,38 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 			assertEquals(props.busy, false);
 			props.onPress();
 			await opening.settled(round);
-			started = { room: opening.room.key, seen: false };
+			started = { room: opening.room.key, issue: opening.current().membershipIssue, seen: false };
 			// The session reports the retry under way as it begins.
 			opening.report({ failures: [] });
 			assertEquals(opening.current().membership, "joining");
 			follow();
-			assertEquals(started, { room: opening.room.key, seen: true }, "the press follows the join");
+			assertEquals(started, {
+				room: opening.room.key,
+				issue: failureSaid(JOIN_UNCERTAIN),
+				seen: true,
+			}, "the press follows the join");
 		}
 		assertEquals(opening.retried, ["general-id", "general-id"]);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a join from an ended membership frees the press when its outcome is unknown", async () => {
+	const opening = await opened(false);
+	try {
+		const { key } = opening.room;
+		store.setRoomMembership(opening.page.projection, key, "unavailable", "Membership ended");
+		const pressed: StartedJoin = { room: key, issue: opening.current().membershipIssue, seen: false };
+		const follow = () => {
+			const room = opening.current();
+			const joining = store.roomJoiningNow(room, opening.page.projection.get().dirs);
+			return followStartedJoin(pressed, key, joining, false, room.membershipIssue);
+		};
+		assertEquals(follow(), pressed, "the join has not answered");
+		// The join ran and ended before the page read a report of it.
+		opening.report(uncertain);
+		assertEquals(follow(), null, "the press is free to join again");
 	} finally {
 		await opening.close();
 	}

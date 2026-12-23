@@ -74,4 +74,16 @@ export async function lateDeployment(
 		.catch((error) => fail(`the deployment page did not show a refusal it came back to: ${error}`));
 	if (await page.locator(".toast").count() > 0) fail("a refusal shown on return was also a notice");
 	await show({ late: null });
+
+	// The host verified the repair before its own call failed, so nothing says
+	// that the repair did not go through.
+	await show({ late: "deployment" });
+	await restore();
+	await page.click("#deploymentVerify");
+	await page.getByText(copy.verified).waitFor();
+	await page.click("#deploymentLeave");
+	await refuse();
+	await page.waitForTimeout(100);
+	if (await page.locator(".toast").count() > 0) fail("a repair the host verified was announced as refused");
+	await show({ late: null });
 }
