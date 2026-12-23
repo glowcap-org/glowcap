@@ -382,7 +382,6 @@ export function createManagedController(
 		...managedWorkspaceActions(page, session, () => history.refresh()),
 		...managedOperations(page, session),
 		...managedArchiveReading(page, session, files),
-		directoryReady: Promise.resolve(),
 		pickRoom: (id, name, key) => {
 			const row = key == null ? null : store.getConv(projection, key);
 			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });

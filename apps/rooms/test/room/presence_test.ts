@@ -55,6 +55,8 @@ Deno.test("a roster removes absent names, preserves current away state and reset
 			seat: { state: "linked", nick: "bo_irc", network: "Libera", badge: "IRC", said: "Linked" },
 		}],
 	]);
+	const joined = applyRoomPresence(current, { kind: "join", name: "bo" });
+	assertEquals(joined.get("bo"), { online: true, away: "" });
 	const roster = applyRoomPresence(current, { kind: "roster", names: ["bo", "cy"] });
 	assertEquals([...roster], [["bo", { online: true, away: "reading" }], ["cy", { online: true, away: "" }]]);
 	assertEquals([...applyRoomPresence(roster, { kind: "roster", names: [] })], []);

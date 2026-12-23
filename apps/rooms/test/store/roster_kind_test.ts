@@ -80,7 +80,7 @@ function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, strin
 }
 
 Deno.test("a member wears the kind it declares in the room, and nothing a history suggests", () => {
-	let members: Map<string, RoomMemberState> = applyRoomPresence(new Map(), {
+	let members = applyRoomPresence(new Map(), {
 		kind: "roster",
 		names: ["helper", "ada", "pat", "sam"],
 	});

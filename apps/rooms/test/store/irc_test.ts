@@ -3,79 +3,66 @@
 import "../support/match_media.ts";
 import "../support/browser_application.ts";
 import { assert } from "../assert.ts";
-// IRC identity and presence projections in the Rooms UI store.
 
 const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
+const { ActivityRosters } = await import("../../web/ui/session/managed/rosters.ts");
+const { changedRoomPresentation } = await import("../../web/ui/session/managed/room_presentation.ts");
+const { room: intent } = await import("../session/managed_projection/fixture.ts");
 
-// Unknown-seat admission and roster reset are exercised by the host/Wasm
-// contract in rust/proofs/src/room_view.rs. This seam receives complete views.
-function view(state?: "rooms" | "connecting" | "linked" | "failed"): import("../../web/ui/store.ts").RoomViewUpdate {
-	return {
-		members: [
-			["alice", {
-				online: true,
-				away: "",
-				...(state == null ? {} : {
-					seat: {
-						state,
-						nick: "alice_irc",
-						network: "Libera",
-						badge: "SEAT",
-						said: `seat ${state}`,
-					},
-				}),
-			}],
-			["irc/bo", { online: true, away: "" }],
-		],
-		subject: null,
-		lineBytes: null,
-		// IRC holds no bytes, keeps no previews, and relays no typing: the
-		// facet is withheld and the statement names nothing.
-		carries: { previews: false, typing: false },
-		canSetSubject: false,
-		canPostFiles: false,
-		canModerate: false,
-		bridge: { prefix: "irc/", badge: "IRC", said: "IRC only", scope: "Libera" },
-	};
-}
-
-Deno.test("a bridged room withholds files and states what it carries, and the page draws from both", () => {
-	const room = store.ensureRoom(projection, dirId("irc-carries"), "bridge");
-	store.setRoomView(projection, room.key, view());
+Deno.test("file authority and the bridge’s message policy arrive independently", () => {
+	const projection = new store.PageProjection();
+	const row = intent();
+	const dir = dirId(row.directory);
+	const room = store.ensureRoom(projection, dir, row.name);
+	store.setCarries(projection, room.key, { previews: false, typing: false });
 	const bridged = store.getConv(projection, room.key);
-	assert(bridged?.type === "room", "the room is a room");
-	assert(!bridged.grants.has("files"), "a withheld files facet is no files grant");
-	assert(bridged.carries?.previews === false && bridged.carries.typing === false, "the statement was kept");
-	// The same room, once it holds the facet and says it carries everything.
-	store.setRoomView(projection, room.key, {
-		...view(),
-		carries: { previews: true, typing: true },
-		canPostFiles: true,
-	});
-	const roomConv = store.getConv(projection, room.key);
-	assert(roomConv?.type === "room" && roomConv.grants.has("files"), "holding the facet is the files grant");
-	assert(roomConv.carries?.previews === true, "the statement moved with the view");
-	// A view that stops carrying the statement clears it rather than leaving
-	// the previous snapshot's word standing.
-	store.setRoomView(projection, room.key, { ...view(), carries: null });
-	const unsaid = store.getConv(projection, room.key);
-	assert(unsaid?.type === "room" && unsaid.carries === undefined, "an unsaid statement is absent, not false");
+	assert(bridged?.type === "room" && !bridged.grants.has("files"), "the room started with file access");
+	assert(bridged.carries?.previews === false && bridged.carries.typing === false, "the bridge policy was lost");
+	const granted = changedRoomPresentation(bridged, { ...row, files: "files" }, null, false);
+	assert(
+		granted != null && granted.grants.has("files") && granted.carries === bridged.carries,
+		"granting files changed the bridge policy",
+	);
+	store.put(projection, granted);
+	store.setCarries(projection, room.key, { previews: true, typing: true });
+	const current = store.getConv(projection, room.key);
+	assert(
+		current?.type === "room" && current.carries?.previews && current.grants.has("files"),
+		"changing the policy lost file access",
+	);
+	const revoked = changedRoomPresentation(current, row, null, false);
+	assert(revoked != null && !revoked.grants.has("files"), "the removed files facet remained available");
+	store.forgetConv(projection, room.key);
+	assert(
+		store.ensureRoom(projection, dir, row.name).carries === undefined,
+		"a new conversation inherited the old policy",
+	);
 });
 
-Deno.test("IRC snapshots update seat progress and retire stale identity", () => {
+Deno.test("IRC seat changes keep one roster entry until the next roster replaces it", () => {
+	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("irc-seat-state"), "bridge");
+	const rosters = new ActivityRosters(projection);
+	const roster = { kind: "roster" as const, names: ["alice", "irc/bo"] };
+	rosters.apply(room.key, roster, false);
 	for (const state of ["connecting", "linked", "failed", "rooms"] as const) {
-		store.setRoomView(projection, room.key, view(state));
-		const roster = store.membersOf(projection, room.key);
-		assert(roster.size === 2, "a seat projection minted another roster member");
-		assert(roster.get("alice")?.seat?.state === state, `the ${state} seat was not shown`);
-		assert(roster.get("alice")?.seat?.nick === "alice_irc", "the IRC nick was lost");
+		rosters.apply(room.key, {
+			kind: "seat",
+			name: "alice",
+			state,
+			nick: "alice_irc",
+			network: "Libera",
+			badge: "SEAT",
+			said: `seat ${state}`,
+		}, false);
+		const members = store.membersOf(projection, room.key);
+		assert(
+			members.size === 2 && members.get("alice")?.seat?.state === state,
+			"a seat update changed the roster or lost its state",
+		);
+		assert(members.get("alice")?.seat?.nick === "alice_irc", "the IRC nick was lost");
 	}
-	store.setRoomView(projection, room.key, view());
-	assert(
-		store.membersOf(projection, room.key).get("alice")?.seat === undefined,
-		"a complete view kept a stale seat projection",
-	);
+	rosters.apply(room.key, roster, false);
+	assert(store.membersOf(projection, room.key).get("alice")?.seat === undefined, "the new roster kept a stale seat");
 });

@@ -25,7 +25,7 @@ const RECHECK_MS = 5_000;
  * files, an unsaved form, a refused join kept to retry, a change still being
  * prepared or uploading. Other work the session holds a record of is not on it, because the
  * reloaded page adopts that work again. */
-export interface ReloadLoss {
+interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
 	loses(): boolean;
 	/** Call `listener` whenever that may have changed. Returns the stop. */
@@ -92,7 +92,7 @@ export function pageReloadLoss(
 }
 
 /** Calls `tick` on every beat until the returned stop. */
-export type Beat = (tick: () => void) => () => void;
+type Beat = (tick: () => void) => () => void;
 
 /** The one owner of a build reload. */
 export interface BuildReload {

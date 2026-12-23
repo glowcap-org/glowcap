@@ -45,7 +45,7 @@ export function livePlace(poster: string, conv: Conv | undefined, reader = ""): 
 }
 
 /** The nick this reader goes by in the conversation at `convKey`, or "". */
-export function readerIn(state: Readonly<State>, convKey: string): string {
+function readerIn(state: Readonly<State>, convKey: string): string {
 	const conv = state.convs.get(convKey);
 	return conv == null ? "" : state.dirs.get(conv.dir)?.nick ?? "";
 }

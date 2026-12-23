@@ -10,7 +10,7 @@
 /** How long no step has come before history is moved. */
 const STILL_MS = 50;
 
-export interface HeldPage {
+interface HeldPage {
 	/** Whether the step the browser just took is one to ask about. */
 	holds(): boolean;
 	/** Ask, and call `step` to take the step after all. */

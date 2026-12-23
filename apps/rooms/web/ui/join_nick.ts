@@ -14,12 +14,12 @@ export interface JoinNickTarget {
 	readonly room: string;
 }
 
-export type JoinNickAvailability =
+type JoinNickAvailability =
 	| { readonly kind: "unknown" }
 	| { readonly kind: "available" }
 	| { readonly kind: "taken"; readonly source: "directory" | "room"; readonly suggestion: string };
 
-export interface JoinNickAnswer {
+interface JoinNickAnswer {
 	/** The available name drawn in an empty field. */
 	readonly placeholder: string;
 	/** The exact name pressing Join will request. */
@@ -28,7 +28,7 @@ export interface JoinNickAnswer {
 	readonly availability: JoinNickAvailability;
 }
 
-export interface JoinNickRefusal {
+interface JoinNickRefusal {
 	/** A newer replacement for the implicit offer this answer is reconciling. */
 	readonly suggestion: string;
 }

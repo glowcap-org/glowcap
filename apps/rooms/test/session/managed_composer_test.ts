@@ -50,7 +50,7 @@ for (const outcome of ["committed", "refused", "unknown", "terminal"] as const) 
 				outcome === "committed" ? undefined : outcome === "refused" ? "failed" : "unconfirmed",
 			);
 			if (outcome === "terminal") assertEquals(f.session.pending, []);
-			assertEquals(store.activeDraft(f.page.projection).text, "new conversation draft");
+			assertEquals(store.draftFor(f.page.projection).text, "new conversation draft");
 			assertEquals(f.commands.length, 1);
 		} finally {
 			f.close();
@@ -63,7 +63,7 @@ Deno.test("delayed command refusal stays in the originating conversation and res
 	const f = fixture({ joinLink: () => reply.promise });
 	try {
 		f.actions.setDraft("/join ocapn://127.0.0.1%3A1234.tcp/s/room/garden");
-		const original = store.activeDraft(f.page.projection).text;
+		const original = store.draftFor(f.page.projection).text;
 		f.actions.send();
 		await tick();
 		store.switchTo(f.page.projection, f.second.key);
@@ -75,7 +75,7 @@ Deno.test("delayed command refusal stays in the originating conversation and res
 			["That link did not open a room: the peer did not answer"],
 		);
 		assertEquals(store.draftFor(f.page.projection, f.first.key).text, original);
-		assertEquals(store.activeDraft(f.page.projection).text, "later typing");
+		assertEquals(store.draftFor(f.page.projection).text, "later typing");
 		assertEquals(f.page.projection.get().toasts.length, 0);
 		assertEquals(f.linesLeft, [], "a command is not a line, so its typing stop is still owed");
 	} finally {
@@ -89,19 +89,19 @@ for (const outcome of ["accepted", "refused", "newer"] as const) {
 		const f = fixture({ unignore: () => command.promise, say: () => {} });
 		try {
 			f.actions.setDraft("/unignore ada");
-			const original = store.activeDraft(f.page.projection);
+			const original = store.draftFor(f.page.projection);
 			f.actions.send();
-			assertEquals(store.activeDraft(f.page.projection).text, "");
+			assertEquals(store.draftFor(f.page.projection).text, "");
 			assertEquals(f.drafts.at(-1), ["first", ""]);
 			if (outcome === "newer") f.actions.setDraft("@bo");
 			if (outcome === "accepted") command.resolve(true);
 			else command.reject(new Error("refused"));
 			await tick();
 			assertEquals(
-				store.activeDraft(f.page.projection).text,
+				store.draftFor(f.page.projection).text,
 				outcome === "accepted" ? "" : outcome === "newer" ? "@bo" : original.text,
 			);
-			if (outcome === "refused") assertEquals(store.activeDraft(f.page.projection) === original, true);
+			if (outcome === "refused") assertEquals(store.draftFor(f.page.projection) === original, true);
 		} finally {
 			f.close();
 		}
@@ -124,16 +124,16 @@ Deno.test("queued command clears at submission, executes in order and preserves 
 		await tick();
 		f.actions.setDraft("/unignore ada");
 		f.actions.send();
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		assertEquals(calls, 0);
 		f.actions.setDraft("@bo");
 		f.completion.resolve();
 		await tick();
 		assertEquals(calls, 1);
-		assertEquals(store.activeDraft(f.page.projection).text, "@bo");
+		assertEquals(store.draftFor(f.page.projection).text, "@bo");
 		command.resolve(true);
 		await tick();
-		assertEquals(store.activeDraft(f.page.projection).text, "@bo");
+		assertEquals(store.draftFor(f.page.projection).text, "@bo");
 	} finally {
 		f.close();
 	}
@@ -153,13 +153,13 @@ Deno.test("command waits for its draft clear admission before mutating the works
 		f.session.drafts.flush = () => saved.promise;
 		f.actions.setDraft("/unignore ada");
 		f.actions.send();
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		await tick();
 		assertEquals(calls, 0);
 		saved.resolve();
 		await tick();
 		assertEquals(calls, 1);
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 	} finally {
 		f.close();
 	}
@@ -179,7 +179,7 @@ for (const newer of [false, true]) {
 			f.completion.resolve();
 			await tick();
 			assertEquals(f.acquisitions(), 1);
-			assertEquals(store.activeDraft(f.page.projection).text, "keep this");
+			assertEquals(store.draftFor(f.page.projection).text, "keep this");
 			assertEquals(store.draftFor(f.page.projection, f.first.key).text, newer ? "keep this" : "");
 		} finally {
 			f.close();
@@ -197,13 +197,13 @@ Deno.test("managed composer retains the next submitted draft while the previous 
 		f.actions.send();
 		f.actions.send();
 		assertEquals(f.commands.length, 1);
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		f.completion.resolve();
 		await tick();
 		await tick();
 		assertEquals(f.commands.map(([, args]) => args[1]), ["first", "second"]);
 		assertEquals(f.acquisitions(), 2);
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		assertEquals(
 			[f.linesLeft, f.linesSettled],
 			[["first", "first"], [["first", true], ["first", true]]],
@@ -225,7 +225,7 @@ Deno.test("managed refused send preserves the complete original draft", async ()
 		f.completion.reject(new Error("refused by the exact source"));
 		await tick();
 		assertEquals(store.draftFor(f.page.projection, f.first.key).text, "retained caption");
-		assertEquals(store.activeDraft(f.page.projection).text, "other draft");
+		assertEquals(store.draftFor(f.page.projection).text, "other draft");
 		assertEquals(f.acquisitions(), 0);
 		assertEquals(
 			[f.linesLeft, f.linesSettled],
@@ -272,7 +272,7 @@ Deno.test("typing after a queued submission preserves both the send and the newe
 		await tick();
 		await tick();
 		assertEquals(f.commands.map(([, args]) => args[1]), ["first", "queued"]);
-		assertEquals(store.activeDraft(f.page.projection).text, "keep this");
+		assertEquals(store.draftFor(f.page.projection).text, "keep this");
 		assertEquals(
 			[f.linesLeft, f.linesSettled],
 			[["first", "first"], [["first", true], ["first", true]]],
@@ -292,7 +292,7 @@ Deno.test("managed acknowledgement followed by draft-save refusal cannot resend 
 		f.session.drafts.flush = () => Promise.reject(new Error("storage unavailable"));
 		f.completion.resolve();
 		await tick();
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		f.actions.send();
 		await tick();
 		assertEquals(f.commands.length, 1);
@@ -316,7 +316,7 @@ Deno.test("managed mention and recall stage exact text; directory drafts stay in
 		store.switchTo(f.page.projection, view.key);
 		const writes = f.drafts.length;
 		f.actions.setDraft("/help");
-		assertEquals(store.activeDraft(f.page.projection).text, "/help");
+		assertEquals(store.draftFor(f.page.projection).text, "/help");
 		assertEquals(f.drafts.length, writes);
 		await tick();
 	} finally {
@@ -381,17 +381,17 @@ for (const refused of [false, true]) {
 			f.actions.setDraft("first text");
 			f.actions.send();
 			await tick();
-			assertEquals(store.activeDraft(f.page.projection).text, "");
+			assertEquals(store.draftFor(f.page.projection).text, "");
 			store.addDraftFiles(f.page.projection, [file]);
 			f.actions.send();
-			assertEquals(store.activeDraft(f.page.projection).files, []);
+			assertEquals(store.draftFor(f.page.projection).files, []);
 			f.actions.setDraft("later typing");
 			f.completion.resolve();
 			for (let i = 0; i < 5; i++) await tick();
 			assertEquals(upload, { conversation: "first", caption: "", sources: 1 });
 			assertEquals(reserved, [["say", ["first"], true]], "its files hold a reload back");
 			assertEquals(f.commands.map(([, args]) => args[1]), ["first text"]);
-			assertEquals(store.activeDraft(f.page.projection).text, "later typing");
+			assertEquals(store.draftFor(f.page.projection).text, "later typing");
 			// The text line is its own typing stop. The file line waits on its
 			// upload, so its stop is sent apart from it, and typing hears of the
 			// line when it lands because it ends what the member typed meanwhile.
@@ -431,7 +431,7 @@ Deno.test("a file attached in the session's composer posts on a thread line and 
 		store.put(f.page.projection, { ...room, grants: new Set(["files"]) });
 		const thread = store.draftKey(f.first.key, "t1");
 		store.addDraftFiles(f.page.projection, [file], thread);
-		assertEquals(store.activeDraft(f.page.projection).files, [], "the conversation's own draft holds no file");
+		assertEquals(store.draftFor(f.page.projection).files, [], "the conversation's own draft holds no file");
 		f.actions.send("t1");
 		assertEquals(store.draftFor(f.page.projection, thread).files, [], "the thread's draft gave up its file");
 		f.completion.resolve();
@@ -532,7 +532,7 @@ for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 				undefined,
 				outcome === "refuse",
 			]);
-			assertEquals(store.activeDraft(f.page.projection).text, "newer input");
+			assertEquals(store.draftFor(f.page.projection).text, "newer input");
 		} finally {
 			f.close();
 		}

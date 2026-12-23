@@ -27,7 +27,7 @@ for (const queued of ["line", "edit"] as const) {
 		f.completion.reject(limited());
 		await settled();
 		assertEquals(said(f), ["say"], "only the first was asked");
-		assertEquals(store.activeDraft(projection).text, "second");
+		assertEquals(store.draftFor(projection).text, "second");
 		assertEquals(projection.get().waitingSends.size, 0);
 		assertEquals(projection.get().actionRefusals.size, 1);
 	});
@@ -45,7 +45,7 @@ Deno.test("a command sent during a wait does not end it", async () => {
 	f.submit("again");
 	await settled();
 	assertEquals(said(f), ["say"]);
-	assertEquals(store.activeDraft(f.page.projection).text, "again");
+	assertEquals(store.draftFor(f.page.projection).text, "again");
 });
 
 Deno.test("a wait holds a line a command words, and a command nobody knows says so", async () => {
@@ -58,10 +58,10 @@ Deno.test("a wait holds a line a command words, and a command nobody knows says 
 	const before = said();
 	f.submit("/me waves");
 	await settled();
-	assertEquals([store.activeDraft(projection).text, said()], ["/me waves", before]);
+	assertEquals([store.draftFor(projection).text, said()], ["/me waves", before]);
 	f.submit("/nosuch");
 	await settled();
-	assertEquals([store.activeDraft(projection).text, said()], ["/nosuch", before + 1]);
+	assertEquals([store.draftFor(projection).text, said()], ["/nosuch", before + 1]);
 	assertEquals(f.commands.length, 1, "nothing was asked during the wait");
 });
 
@@ -80,7 +80,7 @@ for (const when of ["at once", "behind a send"] as const) {
 		f.submit("/unignore ada", file);
 		f.completion.resolve();
 		await settled();
-		assertEquals([store.activeDraft(projection).text, store.activeDraft(projection).files], ["", [file]]);
+		assertEquals([store.draftFor(projection).text, store.draftFor(projection).files], ["", [file]]);
 	});
 }
 

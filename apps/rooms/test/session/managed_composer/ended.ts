@@ -38,7 +38,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 			const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 			assert(line?.kind === "chat", "the line is still shown");
 			assertEquals(
-				[line.state, line.operation, store.activeDraft(f.page.projection).text],
+				[line.state, line.operation, store.draftFor(f.page.projection).text],
 				verdict === "result-expired" ? [undefined, undefined, ""] : ["unconfirmed", undefined, ""],
 				"a delivered send is confirmed, and a lost one keeps its words on its line",
 			);
@@ -73,7 +73,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 						f.actions.send();
 						await tick();
 					}
-					const draft = store.activeDraft(f.page.projection);
+					const draft = store.draftFor(f.page.projection);
 					const presses = entry === "retry" && verdict === "receipt-lost"
 						? 2
 						: verdict === "receipt-lost"
@@ -119,7 +119,7 @@ for (
 			f.actions.setDraft("/unignore ada");
 			f.actions.send();
 			await tick();
-			assertEquals(store.activeDraft(f.page.projection).text, back);
+			assertEquals(store.draftFor(f.page.projection).text, back);
 			const said = store.historyOf(f.page.projection, f.first.key).map((item) => item.text);
 			const why = refusalText(says == null ? ended : new LocalRefusal(says, { cause: ended }));
 			assertEquals([said, f.page.projection.get().toasts.length], [[why], 0]);
@@ -153,7 +153,7 @@ Deno.test("a command that shows its own failure gets its text back and says noth
 		f.actions.setDraft("/edit the corrected words");
 		f.actions.send();
 		await tick();
-		assertEquals(store.activeDraft(f.page.projection).text, "/edit the corrected words");
+		assertEquals(store.draftFor(f.page.projection).text, "/edit the corrected words");
 		assertEquals(f.page.projection.get().toasts.length, 0);
 		assertEquals(store.historyOf(f.page.projection, f.first.key).length, 0);
 	} finally {

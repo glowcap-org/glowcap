@@ -50,7 +50,7 @@ interface EffectRecord {
  * to the link that prepared it. It reads the handle after its last await, and
  * a link replaced before then throws a loss, so the change is prepared again
  * over the new link. */
-export type Preparation = (workspace: () => RoomsManagedWorkspace) => Promise<RoomsManagedCommand>;
+type Preparation = (workspace: () => RoomsManagedWorkspace) => Promise<RoomsManagedCommand>;
 
 interface Environment extends LinkPort, ReleaseWait {
 	stopped(): boolean;

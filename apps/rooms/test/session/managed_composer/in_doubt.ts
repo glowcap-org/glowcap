@@ -195,7 +195,7 @@ Deno.test("a plain line sent again keeps to its composer's wait, and one it meet
 	assertEquals([sends, lines(f)[0].state], [1, "unconfirmed"]);
 	f.submit("next");
 	await settled();
-	assertEquals([sends, store.activeDraft(f.page.projection).text], [1, "next"]);
+	assertEquals([sends, store.draftFor(f.page.projection).text], [1, "next"]);
 });
 
 Deno.test("a plain line sent again is settled by the receipt the session holds for it", async () => {
@@ -243,7 +243,7 @@ for (const typed of [false, true]) {
 		);
 		const { lastSent, toasts } = f.page.projection.get();
 		assertEquals(
-			[store.activeDraft(f.page.projection).text, lastSent.get(f.first.key), toasts.length],
+			[store.draftFor(f.page.projection).text, lastSent.get(f.first.key), toasts.length],
 			typed ? ["typed since", "/unignore ada", 0] : ["/unignore ada", undefined, 0],
 		);
 	});
@@ -256,6 +256,6 @@ Deno.test("a message with a file whose answer was lost stays on its line, not in
 	f.submit("first", plan());
 	await settled();
 	assertEquals([lines(f)[0].state, lines(f)[0].unsent?.submitted.files.length], ["unconfirmed", 1]);
-	const draft = store.activeDraft(f.page.projection);
+	const draft = store.draftFor(f.page.projection);
 	assertEquals([draft.text, draft.files.length], ["", 0]);
 });

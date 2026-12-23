@@ -327,7 +327,7 @@ export type Conv =
 	})
 	| (ConvBase & { type: "directory" });
 
-export type DmLine = "introducing" | "live" | "closed";
+type DmLine = "introducing" | "live" | "closed";
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;

@@ -1,120 +1,72 @@
-// Roster projection updates membership and bridge attribution without replacing its conversation object.
+// Session activity updates the roster independently of room facts.
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import "../support/browser_application.ts";
-import { assert } from "../assert.ts";
-
-// Type-only, so it is erased rather than evaluated.
-import type { RoomMemberState } from "../../lib/room/presence.ts";
+import { assert, assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
-const { assertEquals } = await import("../assert.ts");
+const { ActivityRosters } = await import("../../web/ui/session/managed/rosters.ts");
+const projection = new store.PageProjection();
 
-function memberView(away: string): import("../../web/ui/store.ts").RoomViewUpdate {
-	return {
-		members: [["bob", { online: true, away }]],
-		subject: null,
-		lineBytes: null,
-		bridge: null,
-		carries: null,
-		canSetSubject: false,
-		canPostFiles: false,
-		canModerate: false,
-	};
-}
-
-Deno.test("roster-only snapshots do not replace the conversation", () => {
-	projection.reset();
+Deno.test("live presence changes only the roster", () => {
 	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-identity");
-	const before = store.getConv(projection, room.key);
-	store.setRoomView(projection, room.key, memberView(""));
-	assert(store.getConv(projection, room.key) === before, "a join replaced the conversation");
-	assertEquals([...store.membersOf(projection, room.key).keys()], ["bob"]);
-	store.setRoomView(projection, room.key, memberView(""));
-	assert(store.getConv(projection, room.key) === before, "a repeated join replaced the conversation");
+	const rosters = new ActivityRosters(projection);
+	const join = { kind: "join", name: "bob" } as const;
+	rosters.apply(room.key, join, false);
 	const roster = store.membersOf(projection, room.key);
-	store.setRoomView(projection, room.key, memberView(""));
+	assertEquals([...roster.keys()], ["bob"]);
+	rosters.apply(room.key, join, false);
 	assert(store.membersOf(projection, room.key) === roster, "a repeated join replaced the roster");
-	store.setRoomView(projection, room.key, memberView("lunch"));
-	assert(store.getConv(projection, room.key) === before, "an away word replaced the conversation");
+	rosters.apply(room.key, { kind: "away", name: "bob", reason: "lunch" }, false);
+	assert(store.getConv(projection, room.key) === room, "an away message replaced the conversation");
 	assertEquals(store.membersOf(projection, room.key).get("bob")?.away, "lunch");
+	rosters.apply(room.key, join, false);
+	assertEquals(store.membersOf(projection, room.key).get("bob"), { online: true, away: "" });
 });
 
-Deno.test("an attached snapshot can refresh the roster without replacing the conversation", () => {
-	projection.reset();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-snapshot");
-	store.setRoomMembership(projection, room.key, "joined");
+Deno.test("catching up publishes the roster once and preserves room facts", () => {
+	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-replay");
+	const rosters = new ActivityRosters(projection);
+	store.setSubject(projection, room.key, { description: "Shared work" });
+	store.setLineBytes(projection, room.key, 4096);
 	const before = store.getConv(projection, room.key);
-	const shared = {
-		subject: { description: "Shared work" },
-		lineBytes: 4096,
-		bridge: null,
-		carries: { previews: true, typing: true },
-		canSetSubject: true,
-		canPostFiles: true,
-		canModerate: true,
-	};
-	store.setRoomView(projection, room.key, { ...shared, members: [["ada", { online: true, away: "" }]] });
-	const afterSubject = store.getConv(projection, room.key);
-	assert(afterSubject !== before, "the first view left the joining conversation in place");
-	assertEquals(afterSubject?.type === "room" ? afterSubject.subject?.description : null, "Shared work");
-	const both: [string, RoomMemberState][] = [["ada", { online: true, away: "" }], ["bo", {
-		online: true,
-		away: "",
-	}]];
-	store.setRoomView(projection, room.key, { ...shared, members: both });
-	assert(store.getConv(projection, room.key) === afterSubject, "a roster-only snapshot replaced the conversation");
-	assertEquals([...store.membersOf(projection, room.key).keys()], ["ada", "bo"]);
-	store.setRoomView(projection, room.key, { ...shared, members: both });
-	assert(store.getConv(projection, room.key) === afterSubject, "an identical snapshot replaced the conversation");
+	rosters.apply(room.key, { kind: "roster", names: ["ada"] }, true);
+	rosters.apply(room.key, { kind: "join", name: "bo" }, true);
+	assertEquals(store.membersOf(projection, room.key).size, 0);
+	rosters.caughtUp();
+	const roster = store.membersOf(projection, room.key);
+	assertEquals([...roster.keys()], ["ada", "bo"]);
+	rosters.caughtUp();
+	assert(store.membersOf(projection, room.key) === roster, "an empty catch-up replaced the roster");
+	assert(store.getConv(projection, room.key) === before, "the replay replaced the conversation");
 });
 
-// The bug this covers: a bridged room drew its foreign members under bare row
-// keys after a reload, because bridge facts reached a live reader on the
-// welcome line and an attached reader rebuilds from the snapshot instead.
-Deno.test("an attached snapshot carries the bridge behind a room, and lets it go", () => {
-	projection.reset();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-bridge");
-	store.setRoomMembership(projection, room.key, "joined");
-	const view = {
-		members: [["irc/ada", { online: true, away: "" }]] as [string, RoomMemberState][],
-		subject: null,
-		lineBytes: null,
-		carries: null,
-		canSetSubject: false,
-		canPostFiles: false,
-		canModerate: false,
-	};
+Deno.test("a repeated bridge announcement leaves the conversation in place", () => {
+	const dir = dirId("test-dir");
+	const room = store.ensureRoom(projection, dir, "roster-bridge");
 	const bridge = { prefix: "irc/", badge: "IRC", said: "Bridged from libera.", scope: "Libera" };
-	store.setRoomView(projection, room.key, { ...view, bridge });
+	store.setBridgeFacts(projection, room.key, bridge);
 	const bridged = store.getConv(projection, room.key);
 	assertEquals(bridged?.type === "room" ? bridged.bridge?.badge : null, "IRC");
-
-	const again = store.getConv(projection, room.key);
-	store.setRoomView(projection, room.key, { ...view, bridge: { ...bridge } });
-	assert(store.getConv(projection, room.key) === again, "an equal bridge rewrote the conversation");
-
-	// A room that stops naming a bridge has stopped being bridged. Leaving the
-	// previous snapshot's facts standing would keep drawing badges for it.
-	store.setRoomView(projection, room.key, { ...view, bridge: null });
-	const plain = store.getConv(projection, room.key);
-	assertEquals(plain?.type === "room" ? plain.bridge : "unset", undefined);
-});
-
-Deno.test("forgetting a conversation forgets who was in it", () => {
-	projection.reset();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-forget");
-	store.setRoomView(projection, room.key, memberView(""));
+	store.setBridgeFacts(projection, room.key, { ...bridge });
+	assert(store.getConv(projection, room.key) === bridged, "an equal bridge replaced the conversation");
 	store.forgetConv(projection, room.key);
-	assertEquals([...store.membersOf(projection, room.key)], []);
-	store.setRoomView(projection, room.key, memberView(""));
-	assertEquals([...store.membersOf(projection, room.key)], []);
+	assertEquals(store.ensureRoom(projection, dir, room.id).bridge, undefined);
 });
 
-// A subject that drops its link must not keep the old one, and a subject
-// taken down leaves nothing behind.
+Deno.test("late activity cannot restore a forgotten conversation's roster", () => {
+	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-forget");
+	const rosters = new ActivityRosters(projection);
+	rosters.apply(room.key, { kind: "join", name: "bob" }, false);
+	rosters.apply(room.key, { kind: "join", name: "ada" }, true);
+	store.forgetConv(projection, room.key);
+	const after = projection.get().members;
+	assertEquals(store.membersOf(projection, room.key).size, 0);
+	rosters.caughtUp();
+	assert(projection.get().members === after, "late activity republished the roster");
+});
+
 Deno.test("a subject replaces its link exactly, and taking it down clears both", () => {
 	projection.reset();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "subject-link");

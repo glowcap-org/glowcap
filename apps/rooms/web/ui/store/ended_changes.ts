@@ -6,7 +6,7 @@ import { confirmSentOperations, releaseSentLine } from "./sent_lines.ts";
 
 /** How a change ended: it went through, or it did not or may not have, with the
  * words a line shows for that. */
-export type ChangeEnd = { readonly committed: true } | {
+type ChangeEnd = { readonly committed: true } | {
 	readonly committed: false;
 	readonly refusal: string;
 	/** The session answered that the change never left. */

@@ -83,7 +83,7 @@ Deno.test("the viewer steps through conversation images in message order", () =>
 	]);
 	store.deliver(projection, room.key, gone);
 	store.updateItem(projection, room.key, gone.id, { lineId: 77 });
-	store.applyLineChange(projection, room.key, 77, { withdrawn: true });
+	store.updateItem(projection, room.key, gone.id, { withdrawn: true });
 
 	store.openViewer(projection, room.key, second.id);
 	assert(
@@ -105,16 +105,16 @@ Deno.test("a draft changing a line keeps hold of which line while it is emptied"
 	const mine = store.chatItem(projection, "me", "frist post", true);
 	store.deliver(projection, room.key, mine);
 	store.startChange(projection, mine.id, "frist post");
-	assert(store.activeDraft(projection).changing === mine.id, "the draft did not take the line it is changing");
-	assert(store.activeDraft(projection).text === "frist post", "the line's words did not reach the composer");
+	assert(store.draftFor(projection).changing === mine.id, "the draft did not take the line it is changing");
+	assert(store.draftFor(projection).text === "frist post", "the line's words did not reach the composer");
 	// Selecting everything and retyping empties the box for a moment. A draft
 	// dropped there would leave the words being retyped belonging to nothing,
 	// and the next Enter would post them as a new message instead.
 	store.setDraft(projection, "");
-	assert(store.activeDraft(projection).changing === mine.id, "emptying the box forgot which line was being changed");
+	assert(store.draftFor(projection).changing === mine.id, "emptying the box forgot which line was being changed");
 	store.resumeDraft(projection);
-	assert(store.activeDraft(projection).changing === undefined, "cancelling left the line attached to the draft");
-	assert(store.activeDraft(projection).text === "", "cancelling left words in the composer");
+	assert(store.draftFor(projection).changing === undefined, "cancelling left the line attached to the draft");
+	assert(store.draftFor(projection).text === "", "cancelling left words in the composer");
 });
 
 Deno.test("an authoritative withdrawal settles only the matching edit intent", () => {
@@ -126,9 +126,9 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 
 	store.startRefile(projection, mine.id, "file caption", []);
 	store.setDraft(projection, "");
-	store.applyLineChange(projection, room.key, 91, { withdrawn: true });
+	store.updateItem(projection, room.key, mine.id, { withdrawn: true });
 	assert(
-		store.activeDraft(projection).changing === undefined,
+		store.draftFor(projection).changing === undefined,
 		"the completed withdrawal left its edit intent active",
 	);
 
@@ -137,10 +137,10 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 	store.updateItem(projection, room.key, another.id, { lineId: 92 });
 	store.startChange(projection, another.id, "older line");
 	store.setDraft(projection, "new message after the race");
-	store.applyLineChange(projection, room.key, 92, { withdrawn: true });
-	assert(store.activeDraft(projection).changing === undefined, "a withdrawn target stayed attached to newer input");
+	store.updateItem(projection, room.key, another.id, { withdrawn: true });
+	assert(store.draftFor(projection).changing === undefined, "a withdrawn target stayed attached to newer input");
 	assert(
-		store.activeDraft(projection).text === "new message after the race",
+		store.draftFor(projection).text === "new message after the race",
 		"retiring the withdrawn target erased the reader's newer words",
 	);
 });
@@ -269,7 +269,7 @@ Deno.test("an ignored line does not count at the reader, and their own always do
 
 	// And the unread count follows the same answer. The conversation is not the
 	// active one, so a counted line would light its badge.
-	store.ignore(projection, "alice");
+	projection.set({ ignored });
 	const room = store.ensureRoom(projection, dirId("test-dir"), "ignored-count");
 	store.switchTo(projection, store.ensureRoom(projection, dirId("test-dir"), "elsewhere").key);
 	store.deliver(projection, room.key, store.chatItem(projection, "Alice", "never drawn", false));
@@ -282,7 +282,7 @@ Deno.test("an ignored line does not count at the reader, and their own always do
 		store.unreadOf(projection, room.key).kind === "unread",
 		"the reader's own line stopped counting because their name is on their ignore list",
 	);
-	store.unignore(projection, "alice");
+	projection.set({ ignored: new Set() });
 });
 
 Deno.test("clearing a conversation hands back what its lines were holding", () => {

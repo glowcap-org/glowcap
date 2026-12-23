@@ -32,7 +32,7 @@ import type { PageProjection, State } from "./projection.ts";
  * going away, or landing on the card after leaving the last room, is not
  * somebody asking for anything, so the last real act keeps standing and
  * whatever the reader had typed stays where they left it. */
-export function reach(projection: PageProjection, act: Reach): void {
+function reach(projection: PageProjection, act: Reach): void {
 	const { reaching, edits } = projection.get();
 	const seq = reaching.seq + 1;
 	const next = { ...act, seq };

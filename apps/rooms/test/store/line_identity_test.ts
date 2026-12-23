@@ -18,7 +18,9 @@ Deno.test("a retired room generation cannot retarget a reused line number", () =
 	store.retireRoomLineIds(projection, room.key);
 	const newLine = { ...store.chatItem(projection, "alice", "new generation", false), lineId: 1 };
 	store.deliver(projection, room.key, newLine);
-	store.applyLineChange(projection, room.key, 1, { text: "new generation edited", edited: true });
+	const named = store.lineByLineId(store.historyOf(projection, room.key), 1);
+	assertEquals(named?.id, newLine.id);
+	store.updateItem(projection, room.key, newLine.id, { text: "new generation edited", edited: true });
 
 	const history = store.historyOf(projection, room.key);
 	const oldAfter = history.find((item) => item.id === oldLine.id);

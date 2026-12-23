@@ -18,7 +18,7 @@ export interface Waits {
 	readonly keeps: JoinError;
 }
 
-export interface Asked {
+interface Asked {
 	readonly address: string;
 	readonly room: string;
 	readonly nick: string;

@@ -28,7 +28,7 @@ export interface DeploymentFailure {
 }
 
 /** How a directory is reached. */
-export interface ReachOptions {
+interface ReachOptions {
 	/** Make it the home directory, which counts only for a session with none. */
 	home?: boolean;
 	signal?: AbortSignal;
@@ -49,8 +49,7 @@ export type JoinNicknameIntent =
 	| { readonly kind: "exact"; readonly name: string }
 	| { readonly kind: "automatic"; readonly base: string };
 
-export interface RoomsDirectoryController {
-	readonly directoryReady: Promise<void>;
+interface RoomsDirectoryController {
 	// Each verb below settles when its work does and never rejects; its
 	// failure has already been told. A control awaits one to show it busy.
 	/** This and the next settle to whether the room opened. */

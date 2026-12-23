@@ -575,28 +575,6 @@ export function clearHistory(projection: PageProjection, key: string): void {
 	// reader who had just asked for the room to be emptied.
 	projection.letLinesGo(key, gone);
 }
-/** Find the line a room names, and change it.
- *
- * By the room's own id rather than ours, because that is the only name both
- * sides share. A line nobody has (one that arrived before this tab did, or was
- * already cleared from this window) is not an error: the room said something
- * about a line we do not hold, and the right answer is to do nothing. The
- * change itself goes through `updateItem`, the one seam that keeps history
- * accurate: a room saying a line was edited or withdrawn must reach the archive
- * recorder exactly as a reader's own edit does, or the kept copy outlives the
- * takedown it claims to follow. */
-export function applyLineChange(
-	projection: PageProjection,
-	key: string,
-	lineId: number,
-	change: { text?: string; edited?: boolean; withdrawn?: boolean },
-): void {
-	if (getConv(projection, key) === null) return;
-	const item = lineByLineId(historyOf(projection, key), lineId);
-	if (item === undefined) return;
-	updateItem(projection, key, item.id, change);
-}
-
 /** Retire the mutation names granted by one room membership without erasing
  * what the reader saw. A recreated room starts its line counter again, so an
  * old id must not survive to name an unrelated line in the next generation. */

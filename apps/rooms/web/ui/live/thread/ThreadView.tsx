@@ -40,7 +40,7 @@ import { missingTurns, named, originAside, refKeys } from "./origin.tsx";
  * conversation every line, and the names its settings go by. The
  * conversation's own notices (who joined, what this device keeps) stay in
  * the main chat. */
-export function threadPlace(thread: Thread, direct: boolean): LogPlace {
+function threadPlace(thread: Thread, direct: boolean): LogPlace {
 	const said = new Set(
 		thread.turns.flatMap((turn) => [...turn.asks, ...(turn.line == null ? [] : [turn.line])]).flatMap(refKeys),
 	);

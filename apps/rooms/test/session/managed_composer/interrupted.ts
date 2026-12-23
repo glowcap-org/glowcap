@@ -8,7 +8,7 @@ import { WorkspaceConflict } from "../../../web/ui/session/managed/operation.ts"
 type Fixture = ReturnType<typeof fixture>;
 const picked = () => new File(["x"], "plan.txt");
 const held = (f: Fixture) => {
-	const { text, files, changing } = store.activeDraft(f.page.projection);
+	const { text, files, changing } = store.draftFor(f.page.projection);
 	return [text, files.length, changing];
 };
 function posted(f: Fixture, text: string, lineId: number): number {
@@ -152,7 +152,7 @@ Deno.test("a reload asks for a withdrawn line's words until the session keeps th
 	const line = posted(f, "said earlier", 7);
 	store.startChange(projection, line, "said earlier");
 	f.actions.setDraft("said better");
-	store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+	store.updateItem(projection, f.first.key, line, { withdrawn: true });
 	assertEquals([held(f)[0], f.drafts, loses()], ["said better", [], true]);
 	f.actions.setDraft("said better still");
 	assertEquals([f.drafts.at(-1)?.[1], loses()], ["said better still", false]);
@@ -196,7 +196,7 @@ for (const ending of ["backed out", "sent"] as const) {
 		store.startChange(projection, line, "said earlier");
 		f.actions.setDraft("said better");
 		f.actions.startCommand("/unignore ada");
-		store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+		store.updateItem(projection, f.first.key, line, { withdrawn: true });
 		if (ending === "backed out") f.actions.resumeDraft();
 		else f.actions.send();
 		await tick();
@@ -212,7 +212,7 @@ Deno.test("a change nobody touched goes with its line when that is withdrawn", (
 	const line = posted(f, "said earlier", 7);
 	store.startChange(projection, line, "said earlier");
 	assertEquals(held(f), ["said earlier", 0, line]);
-	store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+	store.updateItem(projection, f.first.key, line, { withdrawn: true });
 	assertEquals(held(f), ["", 0, undefined], "Enter has nothing to post again");
 });
 
@@ -223,7 +223,7 @@ Deno.test("a change whose line is withdrawn keeps its words and the draft under 
 	f.actions.setDraft("half written");
 	store.startChange(projection, line, "said earlier");
 	f.actions.setDraft("said better");
-	store.applyLineChange(projection, f.first.key, 7, { withdrawn: true });
+	store.updateItem(projection, f.first.key, line, { withdrawn: true });
 	assertEquals(held(f), ["said better", 0, undefined]);
 	f.actions.resumeDraft();
 	assertEquals(held(f), ["half written", 0, undefined]);

@@ -348,7 +348,7 @@ for (const command of ["/join plans", `/join ${LINK}`]) {
 			row,
 		) => row.text);
 		assertEquals(said.map((text) => /in (\d+)s/.exec(text)?.[1]), ["60", "20"], "each says the time left");
-		assertEquals(store.activeDraft(projection).text, command, "and the command is offered again");
+		assertEquals(store.draftFor(projection).text, command, "and the command is offered again");
 		assertEquals(standingRefusedJoins(projection.get()).length, 1);
 		assertEquals(projection.get().toasts.length, 0);
 	});

@@ -9,14 +9,8 @@ import { type Draft, NO_DRAFT, type PageProjection } from "./projection.ts";
  *
  * Every reader of a draft goes through here, so "no row yet" and "a row that has
  * been emptied" are one answer rather than two the callers each have to handle. */
-export function draftFor(projection: PageProjection, key: string | null): Draft {
+export function draftFor(projection: PageProjection, key: string | null = projection.get().activeKey): Draft {
 	return (key === null ? undefined : projection.get().drafts.get(key)) ?? NO_DRAFT;
-}
-
-/** The draft of the conversation on screen. The composer only exists inside one,
- * so this is what it reads and what its verbs below write. */
-export function activeDraft(projection: PageProjection): Draft {
-	return draftFor(projection, projection.get().activeKey);
 }
 
 /** Each edit has its own immutable identity, including an explicit clear.
