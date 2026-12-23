@@ -120,8 +120,26 @@
 
 (define (record-iroh-loop-failure! lp error)
   (box-cas-strong! (iroh-loop-failure lp) #f error)
+  (define first-failure (unbox (iroh-loop-failure lp)))
   (wake-all! lp)
-  (unbox (iroh-loop-failure lp)))
+  (settle-dials! lp (cons 'error first-failure))
+  first-failure)
+
+;; End every pending dial with `outcome` and cancel its connect. Nothing reads
+;; a connect's completion once the readiness thread has stopped, so a dial
+;; left pending would wait with no deadline. Each waiter leaves the table by
+;; its own key, so a dial admitted during the sweep keeps its entry.
+(define (settle-dials! lp outcome)
+  (for ([entry (in-list (hash->list (iroh-loop-dials lp)))])
+    (define request-id (car entry))
+    (define w (cdr entry))
+    (hash-remove! (iroh-loop-dials lp) request-id)
+    (with-handlers ([exn:fail?
+                     (lambda (error)
+                       (box-cas-strong! (iroh-loop-failure lp) #f error))])
+      (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
+    (set-box! (dial-waiter-result w) outcome)
+    (semaphore-post (dial-waiter-sema w))))
 
 (define (loop-dial! lp node-id hints)
   (define request-id (iroh-loop-next-request lp))
@@ -132,6 +150,10 @@
                    (lambda (e)
                      (hash-remove! (iroh-loop-dials lp) request-id)
                      (raise e))])
+    ;; The waiter is registered first, so a failure recorded after this read
+    ;; finds it in the sweep.
+    (define failed (unbox (iroh-loop-failure lp)))
+    (when failed (raise failed))
     (iroh-netlayer-start-connect (iroh-loop-netlayer lp) request-id node-id hints))
   (define completed? #f)
   ;; `current-pump-deadline`, when set, bounds the connect; a dial still
@@ -189,7 +211,7 @@
 (define (wake-all! lp)
   (set-iroh-loop-accept-closed?! lp #t)
   (semaphore-post (iroh-loop-accept-sema lp))
-  (for ([(_k w) (in-hash (iroh-loop-conns lp))]) (wake-closed! w)))
+  (for ([w (in-list (hash-values (iroh-loop-conns lp)))]) (wake-closed! w)))
 
 ;; Stop the loop and join its readiness thread, waking every waiter so parked
 ;; pumps unwind, then release every connection still registered (TS/Python
@@ -201,17 +223,10 @@
     (set-iroh-loop-stop?! lp #t)
     (semaphore-post (iroh-loop-stop-sema lp))
     (wake-all! lp)
-    (for ([(_k w) (in-hash (iroh-loop-conns lp))])
+    (for ([w (in-list (hash-values (iroh-loop-conns lp)))])
       (release-conn-once! w))
     (hash-clear! (iroh-loop-conns lp))
-    (for ([(request-id w) (in-hash (iroh-loop-dials lp))])
-      (with-handlers ([exn:fail?
-                       (lambda (error)
-                         (box-cas-strong! (iroh-loop-failure lp) #f error))])
-        (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
-      (set-box! (dial-waiter-result w) (cons 'closed #f))
-      (semaphore-post (dial-waiter-sema w)))
-    (hash-clear! (iroh-loop-dials lp))
+    (settle-dials! lp (cons 'closed #f))
     (define t (iroh-loop-thread lp))
     (when t (thread-wait t)))
   (define failure (unbox (iroh-loop-failure lp)))
