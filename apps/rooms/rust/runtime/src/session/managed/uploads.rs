@@ -2,12 +2,12 @@
 mod admission;
 mod direct;
 mod held;
-pub(super) use held::Held;
 mod transfer;
 use super::content::refuse;
 use super::executor::Ending;
 pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
+pub(super) use held::{FileCopy, Held};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
 use rooms_application::content::session::{
 	effects::OBSERVATION_MS,
@@ -30,23 +30,21 @@ pub(super) enum Route {
 /// Which of a message's files another process serves, by position. That
 /// process may leave once its send settles.
 #[derive(Clone, Copy)]
-pub(super) struct Elsewhere(u8);
-const _: () = assert!(MAX_MESSAGE_FILES <= u8::BITS as usize);
+pub(super) struct Elsewhere([bool; MAX_MESSAGE_FILES]);
 impl Elsewhere {
 	/// Ask the Host of each source as the request delivered it, before any
 	/// scope is laid over it. The answer holds only within the admitting
-	/// call, while the request keeps each source's session open.
+	/// call, while the request keeps each source's session open. A source the
+	/// Host names no session for counts as served here and is lent.
 	pub fn read(host: &glowcap::Host, sources: &[Ref]) -> Result<Self> {
-		let mut files = 0;
-		for (index, source) in sources.iter().enumerate() {
-			if host.reference_session(source)?.is_some() {
-				files |= 1 << index;
-			}
+		let mut files = [false; MAX_MESSAGE_FILES];
+		for (file, source) in files.iter_mut().zip(sources) {
+			*file = host.reference_session(source)?.is_some();
 		}
 		Ok(Self(files))
 	}
 	pub fn serves(self, index: usize) -> bool {
-		self.0 & (1 << index) != 0
+		self.0.get(index).copied().unwrap_or(false)
 	}
 }
 /// `length` bytes of a file, asked of its source at `offset`. Projecting the
@@ -73,8 +71,7 @@ pub(super) enum Pipeline {
 	Direct(direct::Pipeline),
 }
 impl Pipeline {
-	/// Build the upload. A direct one reserves the session's hold here, and
-	/// the second answer is `direct::Pipeline::new`'s.
+	/// Build the upload. A direct one reserves the session's hold here.
 	pub fn new<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		host: glowcap::Host,
 		continuation: loam::Continuation,
@@ -83,22 +80,31 @@ impl Pipeline {
 		reply_bytes: usize,
 		route: Route,
 		held: &Held<P>,
-	) -> Result<(Self, Vec<(usize, Ref)>)> {
-		match route {
-			Route::Direct { number, elsewhere } => {
-				direct::Pipeline::new(host, continuation, intent, reply_bytes, number, elsewhere, held)
-					.map(|(pipeline, copies)| (Self::Direct(pipeline), copies))
-			}
-			Route::Room => Ok((
-				Self::Room(transfer::Pipeline::new(
-					host,
-					continuation,
-					intent,
-					released,
-					reply_bytes,
-				)),
-				Vec::new(),
+	) -> Result<Self> {
+		Ok(match route {
+			Route::Direct { number, elsewhere } => Self::Direct(direct::Pipeline::new(
+				host,
+				continuation,
+				intent,
+				reply_bytes,
+				number,
+				elsewhere,
+				held,
+			)?),
+			Route::Room => Self::Room(transfer::Pipeline::new(
+				host,
+				continuation,
+				intent,
+				released,
+				reply_bytes,
 			)),
+		})
+	}
+	/// The files the session copies for this upload. A room upload has none.
+	pub fn copies(&self) -> &[FileCopy] {
+		match self {
+			Self::Room(_) => &[],
+			Self::Direct(pipeline) => pipeline.copies(),
 		}
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.

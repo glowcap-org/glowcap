@@ -23,7 +23,7 @@ use std::{
 /// offset afterwards.
 type Bytes = Rc<RefCell<Vec<u8>>>;
 /// One file being copied into the hold.
-pub(in crate::session::managed) struct Copy {
+pub(in crate::session::managed) struct FileCopy {
 	/// The file's place in its message.
 	pub index: usize,
 	/// The capability the copy is read through.
@@ -51,7 +51,7 @@ impl Reader for Stored {
 /// gives the room back and expires the capabilities.
 pub(in crate::session::managed) struct Reservation {
 	/// The files in the order asked for.
-	pub copies: Vec<Copy>,
+	pub copies: Vec<FileCopy>,
 	charge: Charge,
 	lease: Box<dyn Any>,
 }
@@ -87,14 +87,20 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			next: Cell::new(0),
 		}
 	}
+	/// Whether `charge` fits beside everything in the pool that no kept message
+	/// can give up: files being copied, and a dropped message still being read.
+	fn fits(&self, charge: Charge) -> bool {
+		let pool = self.sources.usage();
+		let (files, bytes) = self.kept.borrow().iter().fold((0, 0), |(files, bytes), message| {
+			(files + message.charge.files, bytes + message.charge.bytes)
+		});
+		pool.files.saturating_sub(files) + charge.files <= policy::MAX_SOURCES
+			&& pool.bytes.saturating_sub(bytes) + charge.bytes <= policy::MAX_BYTES
+	}
 	/// Reserve room for `files`, dropping the oldest kept messages while the
-	/// pool is full. The dropped messages stay dropped if the copy then fails.
-	/// Only a kept message gives its room up, so a request that cannot fit
-	/// beside everything else in the pool is refused before any is dropped.
-	/// A kept message someone is reading when it is dropped keeps its room
-	/// until that read ends, and the request is then refused after the drop.
-	/// The new buffers are reserved before any message is dropped, so both
-	/// stand until this call returns.
+	/// pool is full and dropping one more can still help. The dropped messages
+	/// stay dropped if the copy then fails. The new buffers are reserved
+	/// before any message is dropped, so both stand until this call returns.
 	pub fn reserve(&self, host: &Host, files: &[(usize, FileDescription)]) -> Result<Reservation> {
 		let charge = Charge {
 			files: files.iter().filter(|(_, file)| file.size() > 0).count(),
@@ -102,17 +108,6 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 		};
 		if charge.bytes > policy::MAX_BYTES {
 			return Err(super::refuse(&policy::Error::Bytes.to_string()));
-		}
-		let pool = self.sources.usage();
-		let (kept_files, kept_bytes) = self.kept.borrow().iter().fold((0, 0), |(files, bytes), message| {
-			(files + message.charge.files, bytes + message.charge.bytes)
-		});
-		if pool.files.saturating_sub(kept_files) + charge.files > policy::MAX_SOURCES
-			|| pool.bytes.saturating_sub(kept_bytes) + charge.bytes > policy::MAX_BYTES
-		{
-			return Err(super::refuse(
-				"direct files being copied or read leave no room for these, so send them again shortly",
-			));
 		}
 		let mut copies = Vec::with_capacity(files.len());
 		for (_, file) in files {
@@ -135,7 +130,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 							.iter()
 							.zip(lent.roots())
 							.zip(copies)
-							.map(|(((index, file), root), bytes)| Copy {
+							.map(|(((index, file), root), bytes)| FileCopy {
 								index: *index,
 								root: root.clone(),
 								bytes,
@@ -147,7 +142,12 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 					});
 				}
 				Err(client::Error::Sources(policy::Error::Capacity))
-					if self.kept.borrow_mut().pop_front().is_some() => {}
+					if self.fits(charge) && self.kept.borrow_mut().pop_front().is_some() => {}
+				Err(client::Error::Sources(policy::Error::Capacity)) => {
+					return Err(super::refuse(
+						"direct files being copied or read leave no room for these, so send them again shortly",
+					));
+				}
 				Err(error) => return Err(super::refuse(&error.to_string())),
 			}
 		}
@@ -250,7 +250,11 @@ mod tests {
 			let newest = copied(held, host, 1);
 			let kept = newest.copies[0].root.clone();
 			held.keep(newest);
+			let second = copied(held, host, MAX_MESSAGE_FILES);
+			let later = second.copies[0].root.clone();
+			held.keep(second);
 			assert!(read(host, &root).await.is_err(), "the oldest message made room");
+			assert!(read(host, &later).await.is_ok(), "only the oldest did");
 			assert!(matches!(read(host, &kept).await, Ok(Argument::Bytes(bytes)) if bytes == [7]));
 		});
 	}

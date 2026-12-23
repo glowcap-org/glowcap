@@ -7,8 +7,9 @@ use super::session_rig::{attach, host, run_within};
 use serde_json::json;
 use std::{path::Path, time::Duration};
 
-/// The first attached file the session behind `link` shows, read to the end.
-fn read_back(link: &str, destination: &Path) -> Result<Vec<u8>, String> {
+/// The attached file at `place` in the line the session behind `link` shows,
+/// read to the end.
+fn read_back(link: &str, place: usize, destination: &Path) -> Result<Vec<u8>, String> {
 	run_within(Duration::from_secs(25), async {
 		let runtime = host().await;
 		let view = attach(&runtime, link).await;
@@ -17,7 +18,7 @@ fn read_back(link: &str, destination: &Path) -> Result<Vec<u8>, String> {
 			.events
 			.iter()
 			.find(|event| !event.attachments.is_empty())
-			.map(|event| event.attachments[0].clone())
+			.map(|event| event.attachments[place].clone())
 			.expect("the session shows the line with the file");
 		let read = view.fetch(&attachment, destination, std::future::pending()).await;
 		runtime.close(glowcap::PendingWork::Cancel).await.unwrap();
@@ -26,9 +27,9 @@ fn read_back(link: &str, destination: &Path) -> Result<Vec<u8>, String> {
 	})
 }
 
-/// Ask the bot to send `content` as a file in the direct conversation. The
-/// answer is the conversation's work directory.
-fn send_picture(world: &World, content: &[u8]) -> std::path::PathBuf {
+/// Ask the bot to send each of `contents` as a file in the direct
+/// conversation. The answer is the conversation's work directory.
+fn send_pictures(world: &World, contents: &[&[u8]]) -> std::path::PathBuf {
 	world.dm("reply:ready");
 	world.await_line("direct", "ready");
 	let work = std::fs::read_dir(world.rig.dir.join("work"))
@@ -37,12 +38,13 @@ fn send_picture(world: &World, content: &[u8]) -> std::path::PathBuf {
 		.next()
 		.unwrap()
 		.path();
-	std::fs::write(work.join("picture.bin"), content).unwrap();
-	let send = action(
-		"send",
-		json!({"text": ["a picture"], "file": [work.join("picture.bin")]}),
-		&[],
-	);
+	let files: Vec<_> = (0..contents.len())
+		.map(|place| work.join(format!("picture-{place}.bin")))
+		.collect();
+	for (file, content) in files.iter().zip(contents) {
+		std::fs::write(file, content).unwrap();
+	}
+	let send = action("send", json!({"text": ["a picture"], "file": files}), &[]);
 	world.dm(&format!("act:{}", json!([send])));
 	work
 }
@@ -51,16 +53,21 @@ fn send_picture(world: &World, content: &[u8]) -> std::path::PathBuf {
 fn a_file_sent_in_a_direct_conversation_is_read_after_the_verb_exits() {
 	let world = World::new("bot-direct-file");
 	let bot = world.serve();
-	// More than one read of the source, so the copy is assembled in order.
-	let content: Vec<u8> = (0..150_000usize).map(|at| (at % 251) as u8).collect();
-	send_picture(&world, &content);
+	// More than one read of the first source, so its copy is assembled in
+	// order, and a second file, so each copy lands in its own place.
+	let first: Vec<u8> = (0..150_000usize).map(|at| (at % 251) as u8).collect();
+	let contents: [&[u8]; 2] = [&first, &[3; 700]];
+	send_pictures(&world, &contents);
 	// The reply follows the verb's exit, so its process is gone by now.
 	world.await_line("direct", "exit=0");
 	// The friend's session holds the line as received. The bot's own session
 	// holds it as sent.
-	for (peer, name) in [(1, "received.bin"), (0, "sent.bin")] {
-		let read = read_back(&world.fixture.peers[peer].link, &world.fixture.temp.join(name));
-		assert_eq!(read, Ok(content.clone()), "{name}");
+	for (peer, name) in [(1, "received"), (0, "sent")] {
+		for (place, content) in contents.iter().enumerate() {
+			let destination = world.fixture.temp.join(format!("{name}-{place}.bin"));
+			let read = read_back(&world.fixture.peers[peer].link, place, &destination);
+			assert_eq!(read.as_deref(), Ok(*content), "{name} {place}");
+		}
 	}
 	world.stopped(bot);
 	world.finish();
@@ -76,7 +83,7 @@ fn a_file_whose_send_paused_and_was_given_back_is_still_read() {
 	world.restart_in_room("expire-line-observation@3");
 	let bot = world.serve();
 	let content = vec![9; 1000];
-	let work = send_picture(&world, &content);
+	let work = send_pictures(&world, &[&content]);
 	world.await_line("direct", "a picture");
 	let said = super::rig::eventually("the verb to report", || {
 		std::fs::read_to_string(work.join("act-0.out"))
@@ -85,7 +92,11 @@ fn a_file_whose_send_paused_and_was_given_back_is_still_read() {
 	});
 	assert!(said.contains(r#""receipt":"released""#), "{said}");
 	world.stopped(bot);
-	let read = read_back(&world.fixture.peers[1].link, &world.fixture.temp.join("received.bin"));
+	let read = read_back(
+		&world.fixture.peers[1].link,
+		0,
+		&world.fixture.temp.join("received.bin"),
+	);
 	assert_eq!(read, Ok(content));
 	world.finish();
 }
@@ -96,7 +107,7 @@ fn refused(name: &str, fault: &str) {
 	let mut world = World::new(name);
 	world.restart_in_room(fault);
 	let bot = world.serve();
-	let work = send_picture(&world, &[7; 1000]);
+	let work = send_pictures(&world, &[&[7; 1000]]);
 	world.await_line("direct", "exit=1");
 	let said = std::fs::read_to_string(work.join("act-0.err")).unwrap();
 	assert!(said.contains("the session did not apply the command: unsent"), "{said}");

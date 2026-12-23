@@ -267,9 +267,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 											&owner.held,
 										)
 									})
-									.and_then(|(pipeline, copies)| {
+									.and_then(|pipeline| {
 										if let Some(capture) = &mut work.outgoing {
-											capture.hold(copies)?;
+											capture.hold(pipeline.copies())?;
 											capture.prepare()?;
 										}
 										Ok(pipeline)

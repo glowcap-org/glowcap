@@ -3,7 +3,7 @@
 //! is copied. A source another process serves is copied into the session's
 //! hold first, because that process may leave once its send settles.
 use super::super::results::{Prepared, Settlement};
-use super::held::{Copy, Held, Kept, Reservation};
+use super::held::{FileCopy, Held, Kept, Reservation};
 use super::*;
 use crate::session::managed::executor::paused;
 use glowcap::{
@@ -33,9 +33,7 @@ pub(in crate::session::managed) struct Pipeline {
 	phase: Phase,
 }
 impl Pipeline {
-	/// Reserve the hold's room for the files `elsewhere` names. The second
-	/// answer is each such file's place in the message and the capability its
-	/// copy is read through, for the sender's own record of the line.
+	/// Reserve the hold's room for the files `elsewhere` names.
 	pub fn new<P: Deadline + Tasks + Clone + 'static>(
 		host: Host,
 		continuation: Continuation,
@@ -44,7 +42,7 @@ impl Pipeline {
 		number: Option<rooms_application::room::message::LineId>,
 		elsewhere: Elsewhere,
 		held: &Held<P>,
-	) -> Result<(Self, Vec<(usize, Ref)>)> {
+	) -> Result<Self> {
 		let files = intent
 			.files
 			.as_slice()
@@ -58,55 +56,67 @@ impl Pipeline {
 		} else {
 			Some(held.reserve(&host, &files)?)
 		};
-		let copies = reservation
-			.iter()
-			.flat_map(|reservation| &reservation.copies)
-			.map(|copy| (copy.index, copy.root.clone()))
-			.collect();
-		let pipeline = Self {
+		Ok(Self {
 			host,
 			continuation,
 			intent,
 			reply_bytes,
 			number,
 			phase: Phase::Copying(reservation),
-		};
-		Ok((pipeline, copies))
+		})
 	}
-	/// Read each file from its source into its copy, a chunk at a time. A
-	/// source answers a read within one observation, with exactly the bytes
-	/// asked for.
-	async fn copy<P: Deadline>(
-		platform: &P,
-		host: &Host,
-		continuation: &Continuation,
-		source_start: usize,
-		copies: &[Copy],
-	) -> Result<()> {
-		for copy in copies {
-			loop {
-				let written = copy.bytes.borrow().len();
-				if written == copy.size {
-					break;
-				}
-				let length = files::CHUNK_BYTES.min(copy.size - written);
-				let read = read_chunk(host, continuation, source_start + copy.index, written, length);
-				let mut chunk = platform
-					.within(OBSERVATION_MS, read)
-					.await
-					.ok_or_else(|| refuse("the sender stopped answering while the session copied its files"))??;
-				if crate::session::fault::shortens_direct_copy() {
-					chunk.pop();
-				}
-				if chunk.len() != length {
-					return Err(refuse("upload source returned a piece of the wrong length"));
-				}
-				copy.bytes.borrow_mut().extend_from_slice(&chunk);
-			}
+	/// The files being copied, until the line is sent.
+	pub fn copies(&self) -> &[FileCopy] {
+		match &self.phase {
+			Phase::Copying(Some(reservation)) => &reservation.copies,
+			_ => &[],
 		}
-		Ok(())
 	}
-	fn start(&self, copies: &[Copy]) -> Result<EffectExecution> {
+	/// Read each file from its source into its copy, a chunk at a time, in
+	/// the time its remaining bytes are allowed. A source answers a read
+	/// within one observation, with exactly the bytes asked for. The bytes
+	/// stay in the phase, so a dropped wait resumes the copy where it stopped.
+	async fn copy<P: Deadline>(&self, platform: &P) -> Result<()> {
+		let copies = self.copies();
+		let remaining = copies.iter().map(|copy| copy.size - copy.bytes.borrow().len()).sum();
+		let reads = async {
+			for copy in copies {
+				loop {
+					let written = copy.bytes.borrow().len();
+					if written == copy.size {
+						break;
+					}
+					let length = files::CHUNK_BYTES.min(copy.size - written);
+					let source = self.intent.target_count() + copy.index;
+					let read = read_chunk(&self.host, &self.continuation, source, written, length);
+					let mut chunk = platform
+						.within(OBSERVATION_MS, read)
+						.await
+						.ok_or_else(|| refuse("the sender stopped answering while the session copied its files"))??;
+					if crate::session::fault::shortens_direct_copy() {
+						chunk.pop();
+					}
+					if chunk.len() != length {
+						return Err(refuse("upload source returned a piece of the wrong length"));
+					}
+					copy.bytes.borrow_mut().extend_from_slice(&chunk);
+				}
+			}
+			Ok(())
+		};
+		let copied = if crate::session::fault::expires_direct_copy() {
+			None
+		} else {
+			platform.within(direct_copy_ms(remaining), reads).await
+		};
+		copied.unwrap_or_else(|| {
+			Err(refuse(
+				"the session did not finish copying the files in the time their size allows",
+			))
+		})
+	}
+	fn start(&self) -> Result<EffectExecution> {
+		let copies = self.copies();
 		let intent = &self.intent;
 		let mut args = Vec::with_capacity(
 			1 + intent.keep.as_slice().len()
@@ -191,54 +201,28 @@ impl Pipeline {
 		platform: &P,
 		held: &Held<P>,
 	) -> Result<Option<Ending>> {
-		if let Phase::Copying(reservation) = &self.phase {
-			let copies = reservation.as_ref().map_or(&[][..], |reservation| &reservation.copies);
-			// The bytes stay in the phase, so a dropped wait resumes the copy
-			// where it stopped, with the time its remaining bytes are allowed.
-			let remaining = copies.iter().map(|copy| copy.size - copy.bytes.borrow().len()).sum();
-			let failure = {
-				let copy = Self::copy(
-					platform,
-					&self.host,
-					&self.continuation,
-					self.intent.target_count(),
-					copies,
-				);
-				let copied = if crate::session::fault::expires_direct_copy() {
-					None
-				} else {
-					platform.within(direct_copy_ms(remaining), copy).await
-				};
-				match copied {
-					Some(Ok(())) => None,
-					Some(Err(error)) => Some(error),
-					None => Some(refuse(
-						"the sender sent its files too slowly for the session to copy them",
-					)),
-				}
+		if matches!(self.phase, Phase::Copying(_)) {
+			let started = match self.copy(platform).await {
+				Ok(()) => self.start(),
+				Err(error) => Err(error),
 			};
-			if let Some(failure) = failure {
-				return self.settle(Settlement::refused(&failure));
-			}
 			let Phase::Copying(reservation) = std::mem::replace(&mut self.phase, Phase::Finished) else {
 				unreachable!("the phase was matched as copying")
 			};
-			let copies = reservation.as_ref().map_or(&[][..], |reservation| &reservation.copies);
-			match self.start(copies) {
+			self.phase = match started {
 				// The line may arrive from here on, so its files are kept from
 				// here on, whatever becomes of this job.
-				Ok(execution) => {
-					self.phase = Phase::Sending {
-						execution,
-						kept: reservation.map(|reservation| held.keep(reservation)),
-					}
-				}
+				Ok(execution) => Phase::Sending {
+					execution,
+					kept: reservation.map(|reservation| held.keep(reservation)),
+				},
 				Err(error) => return self.settle(Settlement::refused(&error)),
-			}
+			};
 		}
-		let Phase::Sending { execution, .. } = &mut self.phase else {
+		let Phase::Sending { execution, kept } = &mut self.phase else {
 			return Ok(None);
 		};
+		let kept = *kept;
 		let observed = (self.intent.upload == Kind::Post).then_some(crate::session::fault::Observed::Line);
 		let waited = if crate::session::fault::expires_observation(observed) {
 			None
@@ -246,9 +230,6 @@ impl Pipeline {
 			platform.within(OBSERVATION_MS, execution.completed()).await
 		};
 		let outcome = waited.ok_or_else(|| paused("upload observation deadline expired"))??;
-		let Phase::Sending { kept, .. } = std::mem::replace(&mut self.phase, Phase::Finished) else {
-			unreachable!("the phase was matched as sending")
-		};
 		let ending = match outcome {
 			EffectResult::Ready(value) => {
 				let reply = if self.intent.upload == Kind::Post {

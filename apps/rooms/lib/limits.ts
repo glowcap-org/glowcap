@@ -442,7 +442,8 @@ export const REQUEST_TIMEOUT_MS = APPLICATION_DATA.REQUEST_TIMEOUT_MS;
 export const CALL_BOUND_MS = APPLICATION_DATA.CALL_BOUND_MS;
 /** The longest a receipt's job runs after the session answers a release with
  * `running`. The job settles or pauses by itself within it, and a release
- * asked after that is answered `released`. */
+ * asked after that is answered `released`. An upload still moving its files
+ * can run longer. */
 export const RUNNING_BOUND_MS = APPLICATION_DATA.RUNNING_BOUND_MS;
 
 /** How many reads one file will hold parked at once.

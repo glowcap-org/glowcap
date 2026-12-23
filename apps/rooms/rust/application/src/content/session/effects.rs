@@ -174,7 +174,9 @@ pub enum Release {
 	/// starting: it settles the receipt, pauses, or stops and leaves the
 	/// receipt unresolved. A release asked again after that is answered
 	/// released. The run of an upload filling its files after the post is the
-	/// exception: it settles when its fill ends, however long that takes. So is a direct upload copying its files, which ends within [`direct_copy_ms`]. A request whose commit is still pending answers running too,
+	/// exception: it settles when its fill ends, however long that takes.
+	/// So is a direct upload copying its files, which ends within
+	/// [`direct_copy_ms`]. A request whose commit is still pending answers running too,
 	/// when the source's paused job waits on it and no receipt is held yet: it
 	/// may still install, and the release asked again after the commit settles
 	/// either retires the job or finds the receipt.
@@ -219,13 +221,15 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// upload's fill after its post is acknowledged never pauses. It runs in
 /// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
 /// its length follows the bytes it moves, and a receipt that answers running
-/// past this bound has a fill whose rounds still finish. The Rooms
+/// past this bound has a copy still within its time or a fill whose rounds
+/// still finish. The Rooms
 /// proofs' `session_executor/upload_bound.rs` holds an upload whose staging
 /// wait expires to a pause that only its source's resume runs again, and
 /// `upload_fill.rs` holds a fill longer than this bound in rounds within it.
 pub const RUNNING_BOUND_MS: u64 = OBSERVATION_PHASES * OBSERVATION_MS;
 
-/// The slowest a direct upload's source may send the files the session copies.
+/// The rate that sets how much time a direct upload's copy gets for its size,
+/// on top of one observation.
 pub const DIRECT_COPY_BYTES_PER_SECOND: u64 = 128 * 1024;
 
 /// How long a direct upload's copy of `bytes` from another process lasts at
@@ -387,7 +391,14 @@ where
 
 #[cfg(test)]
 mod tests {
-	use super::{Holder, Release};
+	use super::{Holder, OBSERVATION_MS, Release, direct_copy_ms};
+
+	#[test]
+	fn a_direct_copy_gets_one_observation_and_a_second_for_each_128_kib() {
+		assert_eq!(direct_copy_ms(0), OBSERVATION_MS);
+		assert_eq!(direct_copy_ms(128 * 1024), OBSERVATION_MS + 1_000);
+		assert_eq!(direct_copy_ms(64 * 1024 * 1024), OBSERVATION_MS + 512_000);
+	}
 
 	#[test]
 	fn each_holder_reads_back_from_its_wire_word_and_no_other_word_reads() {

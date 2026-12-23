@@ -404,10 +404,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 	/// Record the copies this session holds as the line's submitted files, by
 	/// each file's place among them. The record is still this capture's alone:
 	/// its file actors do not exist yet.
-	pub(super) fn hold(&mut self, copies: Vec<(usize, Ref)>) -> Result<()> {
-		if copies.is_empty() {
-			return Ok(());
-		}
+	pub(super) fn hold(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
 		let event = self
 			.event
 			.as_mut()
@@ -415,9 +412,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		let event = Rc::get_mut(&mut event.event).ok_or_else(|| loam::refusal("outgoing event is already prepared"))?;
 		for (file, selected) in event.files.iter_mut().zip(self.update.files.as_slice()) {
 			if let FileSource::Submitted(index) = selected
-				&& let Some((_, copy)) = copies.iter().find(|(held, _)| held == index)
+				&& let Some(copy) = copies.iter().find(|copy| copy.index == *index)
 			{
-				file.blob = copy.clone();
+				file.blob = copy.root.clone();
 			}
 		}
 		Ok(())
