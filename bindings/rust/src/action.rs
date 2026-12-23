@@ -309,7 +309,7 @@ mod tests {
 		assert!(
 			failures
 				.iter()
-				.any(|failure| failure.operation == "handoff.gift" && failure.scope == crate::FailureScope::Host),
+				.any(|failure| failure.operation == "handoff.gift" && failure.layer == crate::FailureLayer::Binding),
 			"the refusal reached the Host's failure journal: {failures:?}",
 		);
 	}
