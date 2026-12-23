@@ -355,17 +355,29 @@
   (when (box-cas-strong! (loop-server-closed? s) #f #t)
     (define lp (loop-server-lp s))
     (when (loop-running? lp)
-      (define accepts (loop-listener-close! lp (loop-server-listener s)))
+      (define listener (loop-server-listener s))
+      (define close-error #f)
+      (with-handlers ([exn? (lambda (e) (set! close-error e))])
+        (loop-listener-close! lp listener))
+      ;; A close that left the listener open committed nothing, so the server
+      ;; stays open and the caller may close it again.
+      (when (and close-error
+                 (not (eq? (unbox (loop-listener-state listener)) 'failed)))
+        (set-box! (loop-server-closed? s) #f)
+        (raise close-error))
       ;; The C ABI preserves committed accepts. This server has no
       ;; acceptor, so release every unclaimed handle before publishing terminal
       ;; state; sessions already wrapped live in the Host registry and remain.
-      (when accepts
-        (let drain ()
-          (define item (async-channel-try-get accepts))
-          (when item
-            (unless (eq? item accepts-terminal)
-              (hash-remove! (driver-loop-closed-ptrs lp) (session-key item))
-              (loop-session-release! lp item))
-            (drain))))
+      ;; A failed listener also queued its failure here, which owns no handle.
+      (define accepts (loop-listener-accepts listener))
+      (let drain ()
+        (define item (async-channel-try-get accepts))
+        (when item
+          (unless (or (eq? item accepts-terminal) (exn? item))
+            (call-with-host/allow-released
+             (driver-loop-host lp)
+             (lambda () (loop-session-release! lp item))))
+          (drain)))
       (when (loop-server-retire-loop? s)
-        (driver-loop-retire! lp)))))
+        (driver-loop-retire! lp))
+      (when close-error (raise close-error)))))

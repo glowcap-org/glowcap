@@ -13,7 +13,10 @@
                   loop-listen! loop-listener-ready! loop-listener-locator
                   loop-listener-restoration-state loop-listener-advertise!
                   loop-listener-select! loop-listener-close!)
-         (only-in "../../private/loop/stepper.rkt" loop-listener)
+         (only-in "../../private/loop/stepper.rkt"
+                  loop-listener loop-listener-id listener-failed! driver-loop-state)
+         (only-in "../../private/loop/listeners.rkt" make-loop-server loop-server-close!)
+         (only-in "../../private/driver-failure.rkt" driver-failure)
          racket/async-channel
          "../../private/constants.rkt"
          "../../private/errors.rkt"
@@ -72,6 +75,24 @@
           (format "released session: published-ref answered ~s instead of ERR-CLOSED" code))
   (server-close! server))
 (printf "racket test OK: a released session's verbs refuse with ERR-CLOSED\n")
+
+;; A listener that fails while it serves queues its failure for the next
+;; accept. Closing its server passes over that failure and still retires the
+;; loop the server owns.
+(let-values ([(lp listener) (open-tcp-loop-listener)])
+  (define server (make-loop-server lp listener #f #t))
+  (listener-failed! lp (loop-listener-id listener)
+                    (driver-failure ERR-TIMEOUT "" 0 0 "" #f))
+  (define outcome
+    (with-handlers ([exn:fail? exn-message])
+      (loop-server-close! server)
+      'closed))
+  (expect (eq? outcome 'closed)
+          (format "closing a server whose listener failed raised ~s" outcome))
+  (expect (not (eq? (unbox (driver-loop-state lp)) 'open))
+          "a server whose listener failed did not retire its loop at close")
+  (host-close! (driver-loop-host lp)))
+(printf "racket test OK: a server whose listener failed still closes\n")
 
 ;; A listener close may step the loop, so a thread holding the Host lock is
 ;; refused before anything is claimed, and the same listener closes normally
