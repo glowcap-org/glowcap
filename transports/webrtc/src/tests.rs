@@ -21,7 +21,7 @@ fn full_inbound() -> Arc<(Mutex<Inbound>, Condvar)> {
 	Arc::new((
 		Mutex::new(Inbound {
 			packets: VecDeque::new(),
-			queued_bytes: INBOUND_BUFFER_BOUND,
+			charged_bytes: INBOUND_BUFFER_BOUND,
 			closed: false,
 			failed: false,
 		}),
@@ -32,7 +32,7 @@ fn full_inbound() -> Arc<(Mutex<Inbound>, Condvar)> {
 fn empty_inbound() -> Inbound {
 	Inbound {
 		packets: VecDeque::new(),
-		queued_bytes: 0,
+		charged_bytes: 0,
 		closed: false,
 		failed: false,
 	}
@@ -105,7 +105,7 @@ async fn a_full_buffer_makes_the_next_message_wait_for_the_reader() {
 	assert!(!waiting.is_finished());
 
 	// A receive frees space, exactly as `conn_try_receive_packet` does.
-	inbound.0.lock().unwrap().queued_bytes -= 1024;
+	inbound.0.lock().unwrap().charged_bytes -= 1024;
 	drained.notify_one();
 	assert!(waiting.await.unwrap());
 }
@@ -115,7 +115,7 @@ async fn a_message_waits_until_the_whole_message_fits_under_the_inbound_bound() 
 	let inbound = Arc::new((
 		Mutex::new(Inbound {
 			packets: VecDeque::new(),
-			queued_bytes: INBOUND_BUFFER_BOUND - 8,
+			charged_bytes: INBOUND_BUFFER_BOUND - Inbound::charge(16) + 8,
 			closed: false,
 			failed: false,
 		}),
@@ -132,7 +132,7 @@ async fn a_message_waits_until_the_whole_message_fits_under_the_inbound_bound() 
 	tokio::time::sleep(Duration::from_millis(50)).await;
 	assert!(!waiting.is_finished());
 
-	inbound.0.lock().unwrap().queued_bytes -= 8;
+	inbound.0.lock().unwrap().charged_bytes -= 8;
 	drained.notify_one();
 	assert!(waiting.await.unwrap());
 }
@@ -247,24 +247,33 @@ fn the_exported_readiness_half_cannot_be_written() {
 
 #[test]
 fn inbound_packet_read_preserves_boundaries() {
-	let mut state = Inbound {
-		packets: VecDeque::new(),
-		queued_bytes: 3,
-		closed: false,
-		failed: false,
-	};
-	state.packets.push_back(BytesMut::from(&b"abc"[..]));
+	let mut state = empty_inbound();
+	state.push(BytesMut::from(&b"abc"[..]));
 	let mut short = [std::mem::MaybeUninit::<u8>::uninit(); 2];
 	assert_eq!(take_inbound_packet(&mut state, &mut short), BUFFER_TOO_SMALL as isize);
-	assert_eq!(state.queued_bytes, 3);
+	assert_eq!(state.charged_bytes, Inbound::charge(3));
 	assert_eq!(state.packets.len(), 1);
 
 	let mut dest = [std::mem::MaybeUninit::<u8>::uninit(); 3];
 	assert_eq!(take_inbound_packet(&mut state, &mut dest), 3);
 	// SAFETY: `take_inbound_packet` returned 3, so it initialized all three slots.
 	assert_eq!(unsafe { dest.map(|slot| slot.assume_init()) }, *b"abc");
-	assert_eq!(state.queued_bytes, 0);
+	assert_eq!(state.charged_bytes, 0);
 	assert!(state.packets.is_empty());
+}
+
+#[test]
+fn one_byte_messages_fill_the_inbound_bound_by_their_packet_charge() {
+	// The far peer picks the message size. Counting payload alone would admit
+	// one packet per byte of the bound, each with its own queue entry and heap
+	// block.
+	let mut state = empty_inbound();
+	while state.has_room(1) {
+		state.push(BytesMut::from(&b"x"[..]));
+	}
+	assert_eq!(state.packets.len(), INBOUND_BUFFER_BOUND / Inbound::charge(1));
+	assert!(state.packets.len() * std::mem::size_of::<BytesMut>() < INBOUND_BUFFER_BOUND);
+	assert!(state.charged_bytes <= INBOUND_BUFFER_BOUND);
 }
 
 #[test]
