@@ -80,9 +80,9 @@ points! {
 	/// Every read of a direct upload's copy comes back one byte short, as a
 	/// broken source's does.
 	ShortDirectCopy = "short-direct-copy",
-	/// A direct upload's copy outlasts its time at once, as a slow source's
-	/// does.
-	SlowDirectCopy = "slow-direct-copy",
+	/// The wait for a direct upload's copy expires at once, as a slow
+	/// source's does.
+	ExpireDirectCopy = "expire-direct-copy",
 }
 
 #[cfg(feature = "test-support")]
@@ -116,9 +116,9 @@ pub(crate) fn shortens_direct_copy() -> bool {
 	armed() == Some(SessionFault::ShortDirectCopy)
 }
 
-/// Whether [`SessionFault::SlowDirectCopy`] is armed.
+/// Whether [`SessionFault::ExpireDirectCopy`] is armed.
 pub(crate) fn expires_direct_copy() -> bool {
-	armed() == Some(SessionFault::SlowDirectCopy)
+	armed() == Some(SessionFault::ExpireDirectCopy)
 }
 
 /// Which requests of an observation point's kind it fires on.

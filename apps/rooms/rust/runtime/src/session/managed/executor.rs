@@ -264,12 +264,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 											released,
 											reply_bytes,
 											route,
-											&owner.held,
+											&owner.direct_files,
 										)
 									})
 									.and_then(|pipeline| {
 										if let Some(capture) = &mut work.outgoing {
-											capture.hold(pipeline.copies())?;
+											capture.read_from(pipeline.copies())?;
 											capture.prepare()?;
 										}
 										Ok(pipeline)
@@ -309,12 +309,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 					Phase::Uploading(pending) => {
 						// The pipeline bounds each of its steps itself: the fill after
 						// an acknowledged post must not pause on the observation.
-						let pool = owner
-							.upgrade()
-							.ok_or_else(|| loam::refusal("outgoing session has closed"))?
-							.held
-							.clone();
-						let outcome = pending.advance(platform, &pool).await?;
+						let outcome = pending.advance(platform).await?;
 						let Some(mut outcome) = outcome.and_then(|ending| ending.settlement(id, writer)) else {
 							*held = None;
 							return Ok(());

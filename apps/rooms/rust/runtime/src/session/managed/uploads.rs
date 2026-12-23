@@ -1,13 +1,13 @@
 //! Composite file ingress borrows exact source custody beside scalar intent.
 mod admission;
 mod direct;
-mod held;
+mod pool;
 mod transfer;
 use super::content::refuse;
 use super::executor::Ending;
 pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
-pub(super) use held::{FileCopy, Held};
+pub(super) use pool::{FileCopy, Pool};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
 use rooms_application::content::session::{
 	effects::OBSERVATION_MS,
@@ -71,7 +71,7 @@ pub(super) enum Pipeline {
 	Direct(direct::Pipeline),
 }
 impl Pipeline {
-	/// Build the upload. A direct one reserves the session's hold here.
+	/// Build the upload. A direct one reserves the session's pool here.
 	pub fn new<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		host: glowcap::Host,
 		continuation: loam::Continuation,
@@ -79,7 +79,7 @@ impl Pipeline {
 		released: std::rc::Rc<std::cell::Cell<bool>>,
 		reply_bytes: usize,
 		route: Route,
-		held: &Held<P>,
+		pool: &Pool<P>,
 	) -> Result<Self> {
 		Ok(match route {
 			Route::Direct { number, elsewhere } => Self::Direct(direct::Pipeline::new(
@@ -89,7 +89,7 @@ impl Pipeline {
 				reply_bytes,
 				number,
 				elsewhere,
-				held,
+				pool,
 			)?),
 			Route::Room => Self::Room(transfer::Pipeline::new(
 				host,
@@ -111,11 +111,10 @@ impl Pipeline {
 	pub async fn advance<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		&mut self,
 		platform: &P,
-		held: &Held<P>,
 	) -> Result<Option<Ending>> {
 		match self {
 			Self::Room(pipeline) => pipeline.advance(platform).await,
-			Self::Direct(pipeline) => pipeline.advance(platform, held).await,
+			Self::Direct(pipeline) => pipeline.advance(platform).await,
 		}
 	}
 }

@@ -1,4 +1,4 @@
-//! Direct files this session holds in memory for the people it sent them to.
+//! Direct files this session keeps in memory for the people it sent them to.
 //! A client that sends through a session access may leave when its send
 //! settles, so the session copies each of its files once and serves the copy
 //! until the session ends or newer files need the room. Nothing is stored.
@@ -12,17 +12,17 @@ use rooms_glowcap::client::{
 };
 use std::{
 	any::Any,
-	cell::{Cell, RefCell},
+	cell::RefCell,
 	collections::VecDeque,
 	future::{Future, ready},
 	pin::Pin,
-	rc::Rc,
+	rc::{Rc, Weak},
 };
 
 /// One file's bytes, appended by the upload that copies them and read by
 /// offset afterwards.
 type Bytes = Rc<RefCell<Vec<u8>>>;
-/// One file being copied into the hold.
+/// One file being copied into the pool.
 pub(in crate::session::managed) struct FileCopy {
 	/// The file's place in its message.
 	pub index: usize,
@@ -54,6 +54,29 @@ pub(in crate::session::managed) struct Reservation {
 	pub copies: Vec<FileCopy>,
 	charge: Charge,
 	lease: Box<dyn Any>,
+	messages: Messages,
+}
+impl Reservation {
+	/// Keep a copied message's files readable from here on, and drop the oldest
+	/// kept messages past the pool's file limit. The pool does not count an
+	/// empty file, so this count is what bounds them.
+	pub fn keep(self) -> Kept {
+		let message = Rc::new(Message {
+			files: self.copies.len(),
+			charge: self.charge,
+			_lease: self.lease,
+		});
+		let kept = Kept {
+			message: Rc::downgrade(&message),
+			messages: self.messages.clone(),
+		};
+		let mut messages = self.messages.borrow_mut();
+		messages.push_back(message);
+		while messages.iter().map(|message| message.files).sum::<usize>() > policy::MAX_SOURCES {
+			messages.pop_front();
+		}
+		kept
+	}
 }
 /// What a message's files take from the pool, which counts no empty file.
 #[derive(Clone, Copy, Default)]
@@ -61,30 +84,39 @@ struct Charge {
 	files: usize,
 	bytes: usize,
 }
-/// A kept message, named so the send that kept it can give it up.
-pub(in crate::session::managed) type Kept = u64;
 struct Message {
-	id: Kept,
 	/// Every file, empty ones included.
 	files: usize,
 	charge: Charge,
 	/// Dropping the lease expires the files.
 	_lease: Box<dyn Any>,
 }
-/// The session's one pool of held direct files, under the same file, byte and
-/// read limits a sending client's pool has.
-pub(in crate::session::managed) struct Held<P: Tasks> {
-	sources: Sources<P>,
-	/// Kept messages, oldest first.
-	kept: RefCell<VecDeque<Message>>,
-	next: Cell<Kept>,
+/// Kept messages, oldest first.
+type Messages = Rc<RefCell<VecDeque<Rc<Message>>>>;
+/// A kept message, held by the send that kept it.
+pub(in crate::session::managed) struct Kept {
+	message: Weak<Message>,
+	messages: Messages,
 }
-impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
+impl Kept {
+	/// Give the message up, because its line was never sent.
+	pub fn forget(&self) {
+		self.messages
+			.borrow_mut()
+			.retain(|message| !std::ptr::eq(Rc::as_ptr(message), self.message.as_ptr()));
+	}
+}
+/// The session's one pool of copied direct files, under the same file, byte
+/// and read limits a sending client's pool has.
+pub(in crate::session::managed) struct Pool<P: Tasks> {
+	sources: Sources<P>,
+	kept: Messages,
+}
+impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 	pub fn new(platform: P) -> Self {
 		Self {
 			sources: Sources::new(platform),
-			kept: RefCell::new(VecDeque::new()),
-			next: Cell::new(0),
+			kept: Messages::default(),
 		}
 	}
 	/// Whether `charge` fits beside everything in the pool that no kept message
@@ -98,9 +130,11 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			&& pool.bytes.saturating_sub(bytes) + charge.bytes <= policy::MAX_BYTES
 	}
 	/// Reserve room for `files`, dropping the oldest kept messages while the
-	/// pool is full and dropping one more can still help. The dropped messages
-	/// stay dropped if the copy then fails. The new buffers are reserved
-	/// before any message is dropped, so both stand until this call returns.
+	/// pool is full and the files fit beside the rest. The dropped messages
+	/// stay dropped if the copy then fails. A kept message someone is reading
+	/// when it is dropped keeps its room until that read ends, and the request
+	/// is then refused after the drop. The new buffers are reserved before any
+	/// message is dropped, so both stand until this call returns.
 	pub fn reserve(&self, host: &Host, files: &[(usize, FileDescription)]) -> Result<Reservation> {
 		let charge = Charge {
 			files: files.iter().filter(|(_, file)| file.size() > 0).count(),
@@ -139,6 +173,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 							.collect(),
 						charge,
 						lease: Box::new(lent),
+						messages: self.kept.clone(),
 					});
 				}
 				Err(client::Error::Sources(policy::Error::Capacity))
@@ -152,32 +187,10 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			}
 		}
 	}
-	/// Keep a copied message's files readable from here on, and drop the oldest
-	/// kept messages past the pool's file limit. The pool does not count an
-	/// empty file, so this count is what bounds them.
-	pub fn keep(&self, reservation: Reservation) -> Kept {
-		let id = self.next.get();
-		self.next.set(id + 1);
-		let mut kept = self.kept.borrow_mut();
-		kept.push_back(Message {
-			id,
-			files: reservation.copies.len(),
-			charge: reservation.charge,
-			_lease: reservation.lease,
-		});
-		while kept.len() > 1 && kept.iter().map(|message| message.files).sum::<usize>() > policy::MAX_SOURCES {
-			kept.pop_front();
-		}
-		id
-	}
-	/// Give up a kept message whose line was never sent.
-	pub fn forget(&self, id: Kept) {
-		self.kept.borrow_mut().retain(|message| message.id != id);
-	}
 }
 #[cfg(test)]
 mod tests {
-	//! The hold's room is taken, kept, given up, and reclaimed oldest first.
+	//! The pool's room is taken, kept, given up, and reclaimed oldest first.
 	use super::*;
 	use glowcap::{Argument, PendingWork, Runtime, RuntimeConfig, tcp};
 	use rooms_application::{protocol_data::READ, room::line::MAX_MESSAGE_FILES};
@@ -208,8 +221,8 @@ mod tests {
 			.collect()
 	}
 	/// Reserve `count` one-byte files and fill each, as a finished copy has.
-	fn copied(held: &Held<Platform>, host: &Host, count: usize) -> Reservation {
-		let reservation = held.reserve(host, &files(count, 1)).unwrap();
+	fn copied(pool: &Pool<Platform>, host: &Host, count: usize) -> Reservation {
+		let reservation = pool.reserve(host, &files(count, 1)).unwrap();
 		for copy in &reservation.copies {
 			copy.bytes.borrow_mut().push(7);
 		}
@@ -219,14 +232,14 @@ mod tests {
 		host.send(root, READ, &[Argument::Integer(0), Argument::Integer(1)])
 			.await
 	}
-	async fn scenario(test: impl AsyncFnOnce(&Held<Platform>, &Host)) {
+	async fn scenario(test: impl AsyncFnOnce(&Pool<Platform>, &Host)) {
 		let runtime = Runtime::open(RuntimeConfig::providers([tcp::provider(tcp::Config::default())]))
 			.await
 			.unwrap();
-		test(&Held::new(Platform), runtime.host()).await;
+		test(&Pool::new(Platform), runtime.host()).await;
 		runtime.close(PendingWork::Cancel).await.unwrap();
 	}
-	fn run(test: impl AsyncFnOnce(&Held<Platform>, &Host)) {
+	fn run(test: impl AsyncFnOnce(&Pool<Platform>, &Host)) {
 		tokio::runtime::Builder::new_current_thread()
 			.enable_all()
 			.build()
@@ -239,58 +252,60 @@ mod tests {
 
 	#[test]
 	fn a_kept_message_is_read_until_newer_files_need_its_room() {
-		run(async |held, host| {
-			let oldest = copied(held, host, MAX_MESSAGE_FILES);
-			let root = oldest.copies[0].root.clone();
-			held.keep(oldest);
-			for _ in 1..policy::MAX_SOURCES / MAX_MESSAGE_FILES {
-				held.keep(copied(held, host, MAX_MESSAGE_FILES));
+		run(async |pool, host| {
+			let mut roots = Vec::new();
+			for _ in 0..policy::MAX_SOURCES / MAX_MESSAGE_FILES {
+				let message = copied(pool, host, MAX_MESSAGE_FILES);
+				roots.push(message.copies[0].root.clone());
+				message.keep();
 			}
-			assert!(matches!(read(host, &root).await, Ok(Argument::Bytes(bytes)) if bytes == [7]));
-			let newest = copied(held, host, 1);
-			let kept = newest.copies[0].root.clone();
-			held.keep(newest);
-			let second = copied(held, host, MAX_MESSAGE_FILES);
-			let later = second.copies[0].root.clone();
-			held.keep(second);
-			assert!(read(host, &root).await.is_err(), "the oldest message made room");
-			assert!(read(host, &later).await.is_ok(), "only the oldest did");
-			assert!(matches!(read(host, &kept).await, Ok(Argument::Bytes(bytes)) if bytes == [7]));
+			let reads = async |root| matches!(read(host, root).await, Ok(Argument::Bytes(bytes)) if bytes == [7]);
+			assert!(reads(&roots[0]).await, "a full pool still reads its oldest message");
+			// One file needs one message's room, and a whole message then needs
+			// one more.
+			copied(pool, host, 1).keep();
+			assert!(!reads(&roots[0]).await, "the oldest message made room");
+			assert!(reads(&roots[1]).await, "only the oldest did");
+			let newest = copied(pool, host, MAX_MESSAGE_FILES);
+			let root = newest.copies[0].root.clone();
+			newest.keep();
+			assert!(!reads(&roots[1]).await, "the next oldest made room");
+			assert!(reads(&roots[2]).await, "only the next oldest did");
+			assert!(reads(&root).await);
 		});
 	}
 	#[test]
 	fn a_message_being_copied_is_not_dropped_for_another() {
-		run(async |held, host| {
-			let kept = copied(held, host, 1);
+		run(async |pool, host| {
+			let kept = copied(pool, host, 1);
 			let root = kept.copies[0].root.clone();
-			held.keep(kept);
+			kept.keep();
 			let most = files(3, rooms_application::files::MAX_FILE_BYTES);
 			let rest = files(2, rooms_application::files::MAX_FILE_BYTES);
-			let copying = held.reserve(host, &most).unwrap();
-			let refusal = held.reserve(host, &rest).err().expect("no room beside the copy");
+			let copying = pool.reserve(host, &most).unwrap();
+			let refusal = pool.reserve(host, &rest).err().expect("no room beside the copy");
 			assert!(refusal.to_string().contains("being copied or read"), "{refusal}");
 			assert!(read(host, &root).await.is_ok(), "the refusal dropped nothing");
 			drop(copying);
-			held.reserve(host, &rest).unwrap();
+			pool.reserve(host, &rest).unwrap();
 		});
 	}
 	#[test]
 	fn empty_files_are_bounded_by_their_count() {
-		run(async |held, host| {
+		run(async |pool, host| {
 			for _ in 0..2 * policy::MAX_SOURCES / MAX_MESSAGE_FILES {
-				held.keep(held.reserve(host, &files(MAX_MESSAGE_FILES, 0)).unwrap());
+				pool.reserve(host, &files(MAX_MESSAGE_FILES, 0)).unwrap().keep();
 			}
-			let files: usize = held.kept.borrow().iter().map(|message| message.files).sum();
+			let files: usize = pool.kept.borrow().iter().map(|message| message.files).sum();
 			assert_eq!(files, policy::MAX_SOURCES);
 		});
 	}
 	#[test]
 	fn a_forgotten_message_expires() {
-		run(async |held, host| {
-			let message = copied(held, host, 1);
+		run(async |pool, host| {
+			let message = copied(pool, host, 1);
 			let root = message.copies[0].root.clone();
-			let kept = held.keep(message);
-			held.forget(kept);
+			message.keep().forget();
 			assert!(read(host, &root).await.is_err());
 		});
 	}

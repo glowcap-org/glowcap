@@ -48,7 +48,7 @@ pub(super) struct Post<'a> {
 /// settlement. Borrowing invocation arguments cannot survive either wait.
 /// Re-reading current intent would change sender identity or file selection.
 /// The existing eight-worker limit bounds these copies. File bytes remain at
-/// their source or in the session's hold of direct files. Neither capture nor
+/// their source or in the session's pool of direct files. Neither capture nor
 /// its persisted plan materializes them.
 pub(super) struct Capture<P: Tasks> {
 	update: Update,
@@ -401,10 +401,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			.ok_or_else(|| loam::refusal("outgoing event is already committed"))?;
 		event.prepare_files()
 	}
-	/// Record the copies this session holds as the line's submitted files, by
-	/// each file's place among them. The record is still this capture's alone:
+	/// Record the session's copies as the line's submitted files, by each
+	/// file's place among them. The record is still this capture's alone:
 	/// its file actors do not exist yet.
-	pub(super) fn hold(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
+	pub(super) fn read_from(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
 		let event = self
 			.event
 			.as_mut()

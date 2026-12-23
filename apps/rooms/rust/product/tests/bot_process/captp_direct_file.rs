@@ -123,5 +123,5 @@ fn a_file_whose_source_answers_short_is_not_sent() {
 
 #[test]
 fn a_file_copied_too_slowly_is_not_sent() {
-	refused("bot-direct-file-slow", "slow-direct-copy");
+	refused("bot-direct-file-slow", "expire-direct-copy");
 }

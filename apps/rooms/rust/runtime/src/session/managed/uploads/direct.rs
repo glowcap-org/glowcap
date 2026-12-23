@@ -1,9 +1,9 @@
 //! Direct delivery sends each file's reader with its line. A source this
 //! process serves is lent through a restricted shared read scope and nothing
 //! is copied. A source another process serves is copied into the session's
-//! hold first, because that process may leave once its send settles.
+//! pool first, because that process may leave once its send settles.
 use super::super::results::{Prepared, Settlement};
-use super::held::{FileCopy, Held, Kept, Reservation};
+use super::pool::{FileCopy, Kept, Pool, Reservation};
 use super::*;
 use crate::session::managed::executor::paused;
 use glowcap::{
@@ -17,7 +17,7 @@ enum Phase {
 	/// Nothing is sent yet, so a failed copy refuses the message whole. A
 	/// message whose files this process serves reserved nothing.
 	Copying(Option<Reservation>),
-	/// The line is dispatched, and `kept` names its copies in the hold.
+	/// The line is dispatched, and `kept` names its copies in the pool.
 	Sending {
 		execution: EffectExecution,
 		kept: Option<Kept>,
@@ -33,7 +33,7 @@ pub(in crate::session::managed) struct Pipeline {
 	phase: Phase,
 }
 impl Pipeline {
-	/// Reserve the hold's room for the files `elsewhere` names.
+	/// Reserve the pool's room for the files `elsewhere` names.
 	pub fn new<P: Deadline + Tasks + Clone + 'static>(
 		host: Host,
 		continuation: Continuation,
@@ -41,7 +41,7 @@ impl Pipeline {
 		reply_bytes: usize,
 		number: Option<rooms_application::room::message::LineId>,
 		elsewhere: Elsewhere,
-		held: &Held<P>,
+		pool: &Pool<P>,
 	) -> Result<Self> {
 		let files = intent
 			.files
@@ -54,7 +54,7 @@ impl Pipeline {
 		let reservation = if files.is_empty() {
 			None
 		} else {
-			Some(held.reserve(&host, &files)?)
+			Some(pool.reserve(&host, &files)?)
 		};
 		Ok(Self {
 			host,
@@ -182,30 +182,18 @@ impl Pipeline {
 		Ok(Some(ending))
 	}
 	/// A line that was not sent gives its copies up.
-	fn unsent<P: Deadline + Tasks + Clone + 'static>(
-		&mut self,
-		held: &Held<P>,
-		kept: Option<Kept>,
-		error: &glowcap::Error,
-	) -> Result<Option<Ending>> {
-		if let Some(kept) = kept {
-			held.forget(kept);
+	fn unsent(&mut self, error: &glowcap::Error) -> Result<Option<Ending>> {
+		if let Phase::Sending { kept: Some(kept), .. } = &self.phase {
+			kept.forget();
 		}
 		self.settle(Settlement::refused(error))
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended. A
 	/// copy that stops refuses the message, because nothing is sent before it
 	/// completes. Only the wait for the sent line's answer can pause.
-	pub async fn advance<P: Deadline + Tasks + Clone + 'static>(
-		&mut self,
-		platform: &P,
-		held: &Held<P>,
-	) -> Result<Option<Ending>> {
+	pub async fn advance<P: Deadline>(&mut self, platform: &P) -> Result<Option<Ending>> {
 		if matches!(self.phase, Phase::Copying(_)) {
-			let started = match self.copy(platform).await {
-				Ok(()) => self.start(),
-				Err(error) => Err(error),
-			};
+			let started = self.copy(platform).await.and_then(|()| self.start());
 			let Phase::Copying(reservation) = std::mem::replace(&mut self.phase, Phase::Finished) else {
 				unreachable!("the phase was matched as copying")
 			};
@@ -214,15 +202,14 @@ impl Pipeline {
 				// here on, whatever becomes of this job.
 				Ok(execution) => Phase::Sending {
 					execution,
-					kept: reservation.map(|reservation| held.keep(reservation)),
+					kept: reservation.map(Reservation::keep),
 				},
 				Err(error) => return self.settle(Settlement::refused(&error)),
 			};
 		}
-		let Phase::Sending { execution, kept } = &mut self.phase else {
+		let Phase::Sending { execution, .. } = &mut self.phase else {
 			return Ok(None);
 		};
-		let kept = *kept;
 		let observed = (self.intent.upload == Kind::Post).then_some(crate::session::fault::Observed::Line);
 		let waited = if crate::session::fault::expires_observation(observed) {
 			None
@@ -246,9 +233,9 @@ impl Pipeline {
 					Err(cause) => Ending::Unresolved(cause),
 				}
 			}
-			EffectResult::Unsent(error) => return self.unsent(held, kept, &error),
+			EffectResult::Unsent(error) => return self.unsent(&error),
 			EffectResult::Unknown(error) if rooms_glowcap::client::binding_admission_refusal(&error).is_some() => {
-				return self.unsent(held, kept, &error);
+				return self.unsent(&error);
 			}
 			EffectResult::Unknown(cause) => Ending::Unresolved(cause),
 			EffectResult::Pending => unreachable!("completed direct upload"),
