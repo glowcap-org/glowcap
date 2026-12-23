@@ -100,7 +100,15 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await close();
 	await keep.click().catch(waiting("closing dropped bridge details unasked"));
 	if (await nick.inputValue() !== "typed-nick") fail("staying lost the bridge details");
-	await page.locator("#seated").getByRole("button", { name: "Link" }).click();
+	const seated = page.locator("#seated");
+	await seated.getByRole("button", { name: "Link" }).click();
+	await page.evaluate(() => notices.refuseActs("the name is taken"));
+	await seated.getByText("the name is taken").waitFor().catch(waiting("a refused bridge form said nothing"));
+	await nick.fill("another-nick");
+	if (await seated.getByText("the name is taken").count() > 0) {
+		fail("a bridge form kept a refusal over changed details");
+	}
+	await seated.getByRole("button", { name: "Link" }).click();
 	await close();
 	await page.evaluate(() => notices.landActs());
 	await closed.waitFor().catch(waiting("bridge details that were taken held their card"));

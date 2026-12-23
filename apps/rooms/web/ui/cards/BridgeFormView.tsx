@@ -143,17 +143,23 @@ export function BridgeFormView(
 	};
 	const commit = useCommitSettling();
 	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
-	const setAnswer = (id: string, value: string) => setValues((current) => ({ ...current, [id]: value }));
-	const setToggle = (id: string, on: boolean) =>
+	const [why, setWhy] = useState("");
+	// A refusal answered the entries as they were.
+	const setAnswer = (id: string, value: string) => {
+		setWhy("");
+		setValues((current) => ({ ...current, [id]: value }));
+	};
+	const setToggle = (id: string, on: boolean) => {
+		setWhy("");
 		setToggles((current) => {
 			const next = new Set(current);
 			if (on) next.add(id);
 			else next.delete(id);
 			return next;
 		});
+	};
 	const [working, setWorking] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string | null>(null);
-	const [why, setWhy] = useState("");
 	const sayLate = useSayLate();
 	const request = useRef(0);
 	useEffect(() => () => {
