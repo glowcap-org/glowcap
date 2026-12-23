@@ -25,6 +25,7 @@ const { workspaceChosen } = await import("../../web/ui/workspace_choice.ts");
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { managedWorkspaceActions } = await import("../../web/ui/session/managed/workspace.ts");
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
+const { finishCoveredReload } = await import("../../web/ui/boot.ts");
 const { openOn } = await import("../../web/ui/session/managed/open.ts");
 
 /** A session whose selection and settings land, then whose teardown refuses:
@@ -52,6 +53,16 @@ function brokenAttachedSession() {
 	} as unknown as ManagedRoomsSession;
 	return { session, calls };
 }
+
+Deno.test("a page sent to the front starts there, over the address its last session stood at", async () => {
+	await withPageGlobals((reloads, kept) => {
+		Object.assign(location, { pathname: "/room/lobby", href: "https://rooms.test/room/lobby" });
+		finishCoveredReload(true);
+		assertEquals(reloads(), 1);
+		assertEquals(kept(), null, "the router reads a kept entry as a front the reader chose, and closes the room");
+		return Promise.resolve();
+	});
+});
 
 for (const move of ["leaveRoomsSession", "useLocalRoomsSession", "attachRoomsSession"] as const) {
 	Deno.test(`a committed ${move} reloads even when the session's teardown refuses`, async () => {

@@ -88,4 +88,46 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await inRoom("slow").catch(() => fail("a room that opened behind typed words is not in the sidebar"));
 	await tab.locator("#roomList").getByText("departures", { exact: true }).click();
 	await inRoom("departures");
+
+	// Back to a room that has to open again. The address goes first, and comes
+	// back to the room the page keeps, whether the words are in the message
+	// field or the header.
+	const row = (room: string) => tab.locator("#roomList li").filter({ has: tab.getByText(room, { exact: true }) });
+	const message = "typed to the room on screen";
+	await tab.locator("#roomList").getByText("slow", { exact: true }).click();
+	await inRoom("slow");
+	await tab.locator("#roomList").getByText("departures", { exact: true }).click();
+	await inRoom("departures");
+	await row("slow").locator(".room-leave").click();
+	await row("slow").waitFor({ state: "detached" });
+	Deno.kill(server, "SIGSTOP");
+	try {
+		await tab.evaluate(() => history.back());
+		await tab.waitForFunction(() => location.pathname.endsWith("/room/slow"));
+		await tab.fill("#line", message);
+	} finally {
+		Deno.kill(server, "SIGCONT");
+	}
+	await tab.waitForFunction(() => location.pathname.endsWith("/room/departures"), undefined, { timeout: 20_000 })
+		.catch(() => fail("the page kept its room under the address of the one that opened late"));
+	await inRoom("departures").catch(() => fail("a room that opened late took the page from a typed message"));
+	if (await tab.inputValue("#line") !== message) fail("a room that opened late dropped a typed message");
+	await tab.fill("#line", "");
+
+	// The open room's own row leaves by its card, which asks about the header.
+	await tab.click("#roomStanding");
+	await tab.fill(REASON, "typed before leaving");
+	await tab.keyboard.press("Escape");
+	await row("departures").locator(".room-leave").click();
+	await tab.click("#convcardLeave").catch(() => fail("a sidebar row left the open room over typed words unasked"));
+	await asked.click().catch(() => fail("leaving the open room dropped typed words unasked"));
+	await asked.waitFor({ state: "detached" });
+	await tab.click("#convcardLeaveStay");
+	await tab.keyboard.press("Escape");
+	await tab.locator("dialog[open]").first().waitFor({ state: "detached" });
+	await inRoom("departures").catch(() => fail("keeping typed words left the room"));
+	await tab.locator(REASON).or(tab.locator("#roomStanding")).first().waitFor();
+	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
+	await tab.fill(REASON, "");
+	await tab.keyboard.press("Escape");
 }

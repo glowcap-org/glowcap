@@ -216,6 +216,9 @@ open over the move, so nothing asks about them.
 moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
 as well, so it asks with `"everything"`.
 
+Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
+first when there is something to ask about.
+
 These move without asking:
 
 - a command typed in the message field, such as `/join`
@@ -225,7 +228,8 @@ These move without asking:
 - the links between **Operator** and **Deployment**, because neither page holds a form that would ask
 
 A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
-as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`).
+as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`). If the address had
+already moved to that room, it comes back.
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.

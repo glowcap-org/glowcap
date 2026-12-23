@@ -87,12 +87,18 @@ export async function toggleNotify(page: RoomsPageContext): Promise<string | nul
 
 /** Called as a press starts to open a conversation. What it returns is called
  * once that is ready, and says whether the reader has begun typing on the page
- * since. The page then keeps their words, and a notice says where to look. */
-export function keepsTyped(page: Pick<RoomsPageContext, "projection" | "unsavedForms">): () => boolean {
+ * since. The page then keeps their words, calls `kept`, and says in a notice
+ * where to look. */
+export function keepsTyped(
+	page: Pick<RoomsPageContext, "projection" | "unsavedForms">,
+	kept: () => void = () => {},
+): () => boolean {
 	const typed = page.unsavedForms.since();
+	const written = store.writtenSince(page.projection);
 	return () => {
-		if (!typed()) return false;
+		if (!typed() && !written()) return false;
 		store.toast(page.projection, "success", openedWhileTyping);
+		kept();
 		return true;
 	};
 }

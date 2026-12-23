@@ -106,7 +106,7 @@ function standing(): string {
  * place, so a private room never keeps the address of a listed one. */
 export function bindRoomsRouting(page: RoomsPageContext): void {
 	routingPage = page;
-	installRouting({ navigateTo, addressOfActive });
+	installRouting({ navigateTo, addressOfActive, standOnActive });
 	const heldOf = (active: string | null): boolean | null => {
 		const conv = active === null ? null : page.projection.get().convs.get(active) ?? null;
 		return conv?.type === "room" ? conv.held : null;
@@ -175,6 +175,12 @@ export function addressOfActive(): string {
 function replaceWith(path: string): void {
 	if (path === standing()) return;
 	void router.navigate(path, { replace: true });
+}
+
+/** The page kept the conversation it shows, so an address that moved ahead to
+ * another one comes back to it. Operations keeps its own. */
+function standOnActive(): void {
+	if (!onOperations(router.state.location.pathname)) replaceWith(addressOfActive());
 }
 
 /** One dispatch per arrival at an address. A route's intent may have to wait

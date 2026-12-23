@@ -24,7 +24,7 @@ import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLeavePage } from "../commitment.tsx";
+import { useLeavePage, usePageHolds } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -138,10 +138,13 @@ function SidebarPane(
 	const rooms = useRoomsSession();
 	const projection = useRoomsProjection();
 	const leavePage = useLeavePage();
+	const pageHolds = usePageHolds();
 	const navigate = useNavigate();
 	/** Move to a conversation, asking first what the page would drop. The one
 	 * already on the page drops nothing. */
 	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
+	/** The directory of the conversation on the page. */
+	const pageDir = activeKey !== null && standsIn(activeKey, activeKey) ? convs.get(activeKey)?.dir : undefined;
 	const show = (key: string, open: () => Promise<boolean | void>) =>
 		void goTo(key, () => void browser.showActiveConversation(open()));
 	const about = (dir: DirId) => leavePage(() => browser.showDirectory(dir));
@@ -201,10 +204,11 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
-	/** Leave a conversation from its row. One holding something not sent
+	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
-		if (!leavingDrops(projection.get(), key)) return await go();
+		const drops = leavingDrops(projection.get(), key) || (standsIn(key, activeKey) && pageHolds());
+		if (!drops) return await go();
 		await goTo(key, async () => {
 			await browser.showActiveConversation(rooms.showConv(key));
 			if (projection.get().activeKey === key) browser.aboutConversation("about", true);
@@ -455,7 +459,7 @@ function SidebarPane(
 							onAbout={about}
 							onJoinOn={(dir) => reach(dir)}
 							onLeaveDir={(dir) =>
-								leavingDropsOn(projection.get(), dir)
+								leavingDropsOn(projection.get(), dir) || (pageDir === dir && pageHolds())
 									? browser.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>

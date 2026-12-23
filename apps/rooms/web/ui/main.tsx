@@ -13,7 +13,7 @@ import { bootCodeMissing } from "../../lib/text/boot.ts";
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { addressOfActive, navigateTo } from "./routing_api.ts";
+import { addressOfActive, navigateTo, standOnActive } from "./routing_api.ts";
 import {
 	loadEstablished,
 	loadOpsPage,
@@ -111,7 +111,7 @@ function openWorkspace(selection: "saved" | "local" = "saved"): ReturnType<typeo
 	const failed = (error: unknown, origin: OpenOrigin) => store.noteSessionOpenFailure(page.projection, error, origin);
 	return openingWorkspace ??= openManagedSession(report, selection, failed, setupTarget).then((opened) => {
 		page.managedSession = opened.session;
-		opened.session.openings.keepsPage = () => keepsTyped(page);
+		opened.session.openings.keepsPage = () => keepsTyped(page, standOnActive);
 		openedWorkspaceId = opened.id;
 		addEventListener("pagehide", () => {
 			void opened.session.close().catch((error) =>

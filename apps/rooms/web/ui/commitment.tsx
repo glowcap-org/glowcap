@@ -298,6 +298,12 @@ export function useLeavePage(leaving: "page" | "everything" = "page"): (move: ()
 	return (move) => boundary == null ? void move() : boundary.request(move, { leaving });
 }
 
+/** Whether moving the page would ask about its forms, or wait for one. */
+export function usePageHolds(): () => boolean {
+	const boundary = useContext(CommitmentContext);
+	return () => boundary?.holds({ leaving: "page" }) === true;
+}
+
 /** An act the reader confirms before it is requested, such as leaving a room.
  * Pass `act` with the request. While a save in flight holds it, `waiting` says
  * so for the question to show, and answering the question the other way

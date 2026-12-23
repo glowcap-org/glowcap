@@ -48,7 +48,8 @@ import {
 } from "../../../lib/text/conversation.ts";
 import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
-import { useCloseForm } from "../commitment.tsx";
+import { useCloseForm, useCommitments } from "../commitment.tsx";
+import { standsIn } from "../ops/address.ts";
 import { heldNickname } from "../join_nick.ts";
 
 /** Stays mounted through the close transition so the card can leave the way
@@ -182,6 +183,10 @@ function DirectoryDialog(
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
 	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
+	const commitments = useCommitments();
+	const onPage = useRoomsState(({ activeKey, convs }) =>
+		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
+	);
 	const leaving = useAsyncAction(
 		() => session.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),
@@ -278,7 +283,11 @@ function DirectoryDialog(
 									setAsking(false);
 									if (askingLeave) browser.aboutDirectory(dir.id);
 								}}
-								onCommit={() => void leaving.run()}
+								onCommit={() =>
+									commitments.request(
+										() => leaving.run(),
+										onPage ? { leaving: "everything" } : { only: [STANDING_GROUP] },
+									)}
 							/>
 						)
 						: (

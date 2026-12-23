@@ -288,7 +288,8 @@ function LeaveControls(
 						leaving.clear();
 						setAsking(false);
 					}}
-					onCommit={() => commitments.request(() => leaving.run(), { act: confirmed.act })}
+					onCommit={() =>
+						commitments.request(() => leaving.run(), { act: confirmed.act, leaving: "everything" })}
 				/>
 				{leaving.why !== "" && <Said id="convcardLeaveWhy" kind="failure">{leaving.why}</Said>}
 			</>
