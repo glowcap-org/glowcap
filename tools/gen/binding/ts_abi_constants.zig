@@ -468,6 +468,7 @@ pub const groups = [_]Group{
         .entries = &.{
             kp("BINDING_UNOBSERVED_OUTCOME_CAP", "unobserved_outcome_cap"),
             kp("BINDING_READINESS_DRAIN_CAP", "readiness_drain_cap"),
+            kp("BINDING_LOOP_STEP_BURST", "loop_step_burst"),
             kp("BINDING_STREAM_READ_CHUNK_BYTES", "stream_read_chunk_bytes"),
             kp("BINDING_TRACE_PAYLOAD_CAP_BYTES", "trace_payload_cap_bytes"),
             kp("BINDING_SECONDARY_FAILURE_CAP", "secondary_failure_cap"),

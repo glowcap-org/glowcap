@@ -338,6 +338,8 @@ export const WEBRTC_DATA_CHANNEL_QUEUE_BYTES = 1048576;
 export const BINDING_UNOBSERVED_OUTCOME_CAP = 1024;
 /** A resource policy the language bindings own, with no C declaration behind it. Readiness records a binding pulls from a transport endpoint per drain call. */
 export const BINDING_READINESS_DRAIN_CAP = 64;
+/** A resource policy the language bindings own, with no C declaration behind it. Zero-timeout driver steps a binding runs in one pass before it posts the loop's wake and returns to its reactor, so a loop that never goes idle cannot starve the tasks beside it. */
+export const BINDING_LOOP_STEP_BURST = 16;
 /** A resource policy the language bindings own, with no C declaration behind it. Bytes one binding-owned byte-stream read asks its language runtime for. */
 export const BINDING_STREAM_READ_CHUNK_BYTES = 65536;
 /** A resource policy the language bindings own, with no C declaration behind it. Default message-frame bytes a binding trace producer forwards per event. */

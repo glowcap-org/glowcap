@@ -93,6 +93,9 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	protected _terminalRelease: TerminalDriverRelease | null = null;
 	protected _stepping = false;
 	protected _stepScheduled = false;
+	// A stepping pass reached `BINDING_LOOP_STEP_BURST` and posted the wake.
+	// The parker clears it once the runtime's event loop has turned.
+	protected _passSpent = false;
 	protected _scheduledStep: Promise<void> | null = null;
 	protected _parkExited: Promise<void> | null = null;
 	protected _closing: Promise<void> | null = null;

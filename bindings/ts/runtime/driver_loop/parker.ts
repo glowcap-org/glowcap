@@ -11,7 +11,7 @@ const PARK_MS = 1_000;
 export interface ParkedDriverLoop {
 	parkWake(): void;
 	parkWantsExit(): boolean;
-	stepNow(): void;
+	stepFromPark(): void;
 }
 
 interface ParkedRow {
@@ -90,7 +90,7 @@ async function runParker(): Promise<void> {
 		for (const row of rows) {
 			if (row.loop.parkWantsExit()) continue;
 			try {
-				row.loop.stepNow();
+				row.loop.stepFromPark();
 			} catch (error) {
 				row.failed(error);
 			}
