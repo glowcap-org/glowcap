@@ -17,47 +17,8 @@
          require-archive-fingerprint!
          install-resolution-note-sink!)
 
-;; The resolver prints only the notice that it is downloading. A soft failure
-;; or the bare-name fallback becomes a resolution note: an archive that then
-;; fails to load names the notes in its error, and once the package has loaded,
-;; `take-runtime-failures!` returns them as `library-resolution` events. Notes
-;; wait here, capped, until the failure journal installs its sink.
-(define note-cap 16)
-(define notes-gate (make-semaphore 1))
-(define pending-notes '()) ; newest first
-(define note-sink #f)
-;; Each open also keeps the notes its own resolution makes, so a load that
-;; then fails names them whether or not the journal's sink took them.
-(define notes-per-open 8)
-(define open-notes (make-parameter #f)) ; a box of newest-first notes, or #f
-
-(define (note! msg)
-  (define collecting (open-notes))
-  (when (and collecting (< (length (unbox collecting)) notes-per-open))
-    (set-box! collecting (cons msg (unbox collecting))))
-  (define sink
-    (call-with-semaphore
-     notes-gate
-     (lambda ()
-       (or note-sink
-           (begin
-             (when (< (length pending-notes) note-cap)
-               (set! pending-notes (cons msg pending-notes)))
-             #f)))))
-  (when sink (sink msg)))
-
-(define (install-resolution-note-sink! sink)
-  (define backlog
-    (call-with-semaphore
-     notes-gate
-     (lambda ()
-       (begin0 (reverse pending-notes)
-               (set! pending-notes '())
-               (set! note-sink sink)))))
-  (for-each sink backlog))
-
-(define (pending-resolution-notes)
-  (call-with-semaphore notes-gate (lambda () (reverse pending-notes))))
+;; Resolution notes, the record of a soft failure or a bare-name fallback.
+(require "resolution-notes.rkt")
 
 (define (require-archive-fingerprint! who read expected)
   (define actual (read))
