@@ -388,10 +388,10 @@ int32_t glowcap_uri_parse_sturdyref_in(GlowcapContext *context, uint32_t captp_v
    required length and returns GLOWCAP_ERR_BUFFER_TOO_SMALL. */
 int32_t glowcap_uri_format_peer(const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len, const uint8_t **hint_keys, const size_t *hint_key_lens, const uint8_t **hint_vals, const size_t *hint_val_lens, size_t hint_count, uint8_t *out, size_t cap, size_t *out_len);
 /* Format a sturdyref under the selected GLOWCAP_CAPTP_* profile into a
-   caller-owned buffer. out_len is mandatory and receives the required byte length,
-   excluding any NUL terminator. A null output is allowed only with cap == 0 to
-   query that length; a short buffer reports the required length and returns
-   GLOWCAP_ERR_BUFFER_TOO_SMALL. */
+   caller-owned buffer. swissnum may be null when swissnum_len is 0. out_len is
+   mandatory and receives the required byte length, excluding any NUL terminator.
+   A null output is allowed only with cap == 0 to query that length; a short
+   buffer reports the required length and returns GLOWCAP_ERR_BUFFER_TOO_SMALL. */
 int32_t glowcap_uri_format_sturdyref(uint32_t captp_version, const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len, const uint8_t *swissnum, size_t swissnum_len, const uint8_t **hint_keys, const size_t *hint_key_lens, const uint8_t **hint_vals, const size_t *hint_val_lens, size_t hint_count, uint8_t *out, size_t cap, size_t *out_len);
 /* Construct an owned OCapN peer locator. */
 int32_t glowcap_locator_new(const uint8_t *transport, size_t transport_len, const uint8_t *designator, size_t designator_len, uint32_t hint_wire_form, GlowcapLocator **out_locator);

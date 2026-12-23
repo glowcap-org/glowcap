@@ -399,6 +399,42 @@ test "format refuses an excessive hint count before touching hint arrays" {
     ));
 }
 
+test "a sturdyref with an empty swissnum formats from a null pointer and parses back" {
+    const transport = "tcp";
+    const designator = "d";
+    const expected = "ocapn://d.tcp/s/";
+    for ([_]u32{ c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_CAPTP_NEXT }) |version| {
+        var buf: [expected.len]u8 = undefined;
+        var len: usize = 0;
+        try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_uri_format_sturdyref(
+            version,
+            transport.ptr,
+            transport.len,
+            designator.ptr,
+            designator.len,
+            null,
+            0,
+            null,
+            null,
+            null,
+            null,
+            0,
+            &buf,
+            buf.len,
+            &len,
+        ));
+        try std.testing.expectEqualStrings(expected, buf[0..len]);
+
+        var sturdyref: ?*c.GlowcapSturdyRef = null;
+        try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_uri_parse_sturdyref(version, &buf, len, &sturdyref));
+        defer c.glowcap_sturdyref_release(sturdyref);
+        var swiss_ptr: ?[*]const u8 = undefined;
+        var swiss_len: usize = 1;
+        try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_sturdyref_swissnum(sturdyref, &swiss_ptr, &swiss_len));
+        try std.testing.expectEqual(@as(usize, 0), swiss_len);
+    }
+}
+
 test "format probes report the needed URI length without an output buffer" {
     const transport = "tcp";
     const designator = "127.0.0.1:9000";
