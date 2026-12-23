@@ -93,6 +93,24 @@ pub fn decodedEqual(left: []const u8, right: []const u8) bool {
     return left_at == left.len and right_at == right.len;
 }
 
+/// Whether `bytes` decodes to UTF-8, with no decoding allocated. A raw
+/// delimiter is one whole character, so a span checked whole agrees with its
+/// delimited parts checked one by one.
+pub fn decodedIsUtf8(bytes: []const u8) bool {
+    var at: usize = 0;
+    while (at < bytes.len) {
+        var sequence: [4]u8 = undefined;
+        sequence[0] = decodedByte(bytes, &at);
+        const len = std.unicode.utf8ByteSequenceLength(sequence[0]) catch return false;
+        for (sequence[1..len]) |*byte| {
+            if (at == bytes.len) return false;
+            byte.* = decodedByte(bytes, &at);
+        }
+        if (!std.unicode.utf8ValidateSlice(sequence[0..len])) return false;
+    }
+    return true;
+}
+
 /// How many bytes `bytes` decodes to.
 pub fn decodedLen(bytes: []const u8) usize {
     var at: usize = 0;
