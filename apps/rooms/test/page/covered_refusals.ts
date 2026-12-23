@@ -24,19 +24,19 @@ export async function coveredRefusals(
 	gone: () => Promise<void>,
 ) {
 	// A refused rejoin or reconnect is said where it was pressed, and in a
-	// notice as well once the rooms list covers it.
+	// notice as well once the rooms list covers it or the reader is elsewhere.
 	for (
 		const [way, said] of [["#rejoin", composerJoinRefused("annex", "")], [
 			"#reconnect",
 			directReconnectRefused("cy", ""),
 		]]
 	) {
-		for (const state of ["shown", "hidden"] as const) {
+		for (const state of ["shown", "hidden", "moved"] as const) {
 			await show({ rejoin: "shown" });
 			await page.click(`${way} button`);
 			await show({ rejoin: state });
 			await page.evaluate((why) => notices.refuseActs(why), WHY);
-			if (state === "hidden") await page.locator(".toast-text", { hasText: said.trim() }).waitFor();
+			if (state !== "shown") await page.locator(".toast-text", { hasText: said.trim() }).waitFor();
 			else {
 				await page.locator(way).getByText(WHY).waitFor();
 				if (await page.locator(".toast").count() > 0) fail(`a refusal in ${way} on screen was also a notice`);

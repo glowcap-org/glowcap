@@ -159,12 +159,13 @@ export function DirectCard({ projection, directory, peers }: {
 }
 
 /** The composer's ways back into a room and a direct conversation, behind the
- * phone's list of rooms or in front of it. */
-export function Rejoin({ projection, directory, direct, hidden }: {
+ * phone's list of rooms, in front of it, or once the reader is on another
+ * conversation, which the same composer serves. */
+export function Rejoin({ projection, directory, direct, at }: {
 	projection: PageProjection;
 	directory: DirId;
 	direct: DmConv;
-	hidden: boolean;
+	at: "shown" | "hidden" | "moved";
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const [conv] = useState(() =>
@@ -175,9 +176,9 @@ export function Rejoin({ projection, directory, direct, hidden }: {
 		})
 	);
 	return (
-		<SurfaceScope hidden={hidden} returnTo="act">
-			<RejoinPress conv={conv} field={field} />
-			<ReconnectPress projection={projection} direct={direct} />
+		<SurfaceScope hidden={at === "hidden"} returnTo="act">
+			<RejoinPress conv={at === "moved" ? direct : conv} field={field} />
+			<ReconnectPress projection={projection} direct={direct} moved={at === "moved"} />
 			<textarea ref={field} />
 		</SurfaceScope>
 	);
@@ -193,10 +194,12 @@ function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAre
 	);
 }
 
-function ReconnectPress({ projection, direct }: { projection: PageProjection; direct: DmConv }) {
+function ReconnectPress(
+	{ projection, direct, moved }: { projection: PageProjection; direct: DmConv; moved: boolean },
+) {
 	useEffect(() => store.put(projection, { ...direct, line: "closed" }), []);
 	const conv = useRoomsState((state) => state.convs.get(direct.key));
-	const { reconnect, why } = useDirectAttempt(conv ?? null);
+	const { reconnect, why } = useDirectAttempt(moved ? null : conv ?? null);
 	return (
 		<div id="reconnect">
 			<button type="button" onClick={reconnect}>Reconnect</button>

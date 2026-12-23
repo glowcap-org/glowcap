@@ -166,12 +166,10 @@ Deno.test("every archive-unavailable sentence names the retry control and where 
 });
 
 Deno.test("a retry's reply leaves the card once a later read changes the status", () => {
-	const reply = { text: "choose the retry", under: "unavailable" } as const;
-	assertEquals(standingReply(reply, "unavailable"), "choose the retry");
-	assertEquals(standingReply(reply, "connected"), "", "the retry control is gone, so its advice goes too");
+	assertEquals(standingReply("choose the retry", "unavailable", "unavailable"), "choose the retry");
 	assertEquals(
-		standingReply({ text: "the switch failed", under: null }, "connected"),
-		"the switch failed",
-		"a read settling does not answer the switch",
+		standingReply("choose the retry", "unavailable", "connected"),
+		"",
+		"the retry control is gone, so its advice goes too",
 	);
 });

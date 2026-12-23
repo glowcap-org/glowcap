@@ -1,5 +1,6 @@
 // A draft the session never took is this page's alone, so a conversation closed
-// from another tab, or access that stops, says that the words went with it.
+// from another tab, or access that is withdrawn, says that the words went with
+// it. A pause that ends gives them back, so it says nothing of them.
 import { assertEquals } from "../../assert.ts";
 import { unsentGone, unsentGoneWithAccess } from "../../../lib/text/conversation.ts";
 import { snapshot, viewer } from "../../support/managed_viewer.ts";
@@ -16,7 +17,7 @@ for (
 		["emptied before the session refused it", " ", "refused"],
 	] as const
 ) {
-	for (const how of ["a room closed elsewhere", "access that stopped"] as const) {
+	for (const how of ["a room closed elsewhere", "access that stopped", "access paused for a while"] as const) {
 		Deno.test(`${how} over a draft ${draft}`, async () => {
 			let current = snapshot();
 			const row = room();
@@ -45,8 +46,13 @@ for (
 				session.drafts.stage(row.id, words);
 				const [written] = await Promise.allSettled([session.drafts.flush(row.id)]);
 				assertEquals(written.status, status === "refused" ? "rejected" : "fulfilled");
-				if (how === "access that stopped") {
-					Object.defineProperties(session, { current: { value: null }, freshness: { value: "paused" } });
+				const paused = how === "access paused for a while";
+				if (how !== "a room closed elsewhere") {
+					Object.defineProperties(session, {
+						current: { value: null, configurable: true },
+						freshness: { value: "unavailable", configurable: true },
+						access: { value: { status: paused ? "paused" : "revoked" }, configurable: true },
+					});
 				} else {
 					current = {
 						...current,
@@ -60,7 +66,24 @@ for (
 				assertEquals(convs.size, 0);
 				const gone = how === "access that stopped" ? unsentGoneWithAccess : unsentGone("#garden");
 				const lost = status === "refused" && words.trim() !== "";
-				assertEquals(toasts.map((notice) => notice.text), lost ? [gone] : []);
+				assertEquals(toasts.map((notice) => notice.text), lost && !paused ? [gone] : []);
+				if (!paused) return;
+				for (const name of ["current", "freshness", "access"]) Reflect.deleteProperty(session, name);
+				if (status === "committed") {
+					current = {
+						...current,
+						revision: "99",
+						intent: { ...current.intent, conversations: [{ ...row, draft: words }] },
+					};
+					await session.readNow();
+				}
+				projection.apply();
+				const [back] = page.projection.get().convs.keys();
+				assertEquals(
+					page.projection.get().drafts.get(back)?.text ?? "",
+					words,
+					"a pause that ends brings it back",
+				);
 			} finally {
 				files.close();
 				await session.close();

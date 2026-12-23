@@ -384,7 +384,7 @@ surface around it is hidden (`SurfaceScope`) or its card is closing, becomes a n
 surface that shows its own refusals gives each to `useSayLate` for the same notice. A partial file send retains its
 posted line, and its recovery never makes a replacement message from the bubble's text.
 
-A form that is typed into and saved from a card uses `useFormSave`, which joins those with the wait on closing: a
+A form on a card with one save uses `useFormSave`, which joins those with the wait on closing: a
 refusal keeps the card open to say why, becomes a notice once the card has gone, and is not there when the card opens
 again. The form gives the `settling` it returns to its `useChangeGroup`.
 

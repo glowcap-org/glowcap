@@ -245,7 +245,8 @@ export const leaveDropsUnsent = "What you haven’t sent there goes too.";
 export function unsentGone(where: string): string {
 	return `${where} was closed, and what you hadn’t sent there went with it.`;
 }
-/** The same for every conversation, once a shared session lets this page read none. */
+/** The same for every conversation, once a shared session lets this page read
+ * none. A pause drops messages not sent and files, but keeps a typed draft. */
 export const unsentGoneWithAccess =
 	"Your access to this session stopped, and what you hadn’t sent in it went with your access.";
 export const leaveDmCommit = "Close";

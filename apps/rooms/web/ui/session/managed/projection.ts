@@ -92,7 +92,8 @@ export class ManagedProjection {
 	}
 	#holdsAlone(row: Conv): boolean {
 		return store.holdsUnsentIn(this.#page.projection.get(), row.key) ||
-			(isSessionConv(row) && this.#session.drafts.holdsAlone(row.persistId));
+			(isSessionConv(row) && this.#session.access.status !== "paused" &&
+				this.#session.drafts.holdsAlone(row.persistId));
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
@@ -177,13 +178,12 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			// Access paused or withdrawn. A session this page closes says nothing.
-			const { convs } = projection.get();
-			if (
-				this.#session.freshness !== "closed" &&
-				[...convs.values()].some((row) => this.#holdsAlone(row))
-			) store.toast(projection, "failure", unsentGoneWithAccess);
-			for (const row of [...convs.values()]) this.#forgetConversation(row.key);
+			// Access paused or withdrawn. A draft waits out a pause. A session this page closes says nothing.
+			const shown = [...projection.get().convs.values()];
+			if (this.#session.freshness !== "closed" && shown.some((row) => this.#holdsAlone(row))) {
+				store.toast(projection, "failure", unsentGoneWithAccess);
+			}
+			for (const row of shown) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
 			this.#active = undefined;

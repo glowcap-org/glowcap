@@ -230,7 +230,8 @@ for (const verb of ["pickRoom", "a held room", "startDm"] as const) {
 					verb === "pickRoom" ? "created" : "held",
 					verb === "pickRoom" ? undefined : held.key,
 				));
-				assertEquals(opened, !refused);
+				// A held room shows at the press, whether or not the session keeps the choice.
+				assertEquals(opened, verb === "a held room" || !refused);
 			} finally {
 				await session.openings.close();
 				f.close();

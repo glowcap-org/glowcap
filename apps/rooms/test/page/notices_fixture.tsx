@@ -61,7 +61,7 @@ interface View {
 	/** An operations links tab. */
 	links: boolean;
 	/** The composer's way back into a room. */
-	rejoin: "shown" | "hidden" | "gone";
+	rejoin: "shown" | "hidden" | "moved" | "gone";
 	/** A direct message's card that can move to another. */
 	directs: boolean;
 	/** The join card's own account of the join the sidebar kept. */
@@ -318,7 +318,7 @@ function Page() {
 					projection={projection}
 					directory={directory}
 					direct={direct}
-					hidden={view.rejoin === "hidden"}
+					at={view.rejoin}
 				/>
 			)}
 			{view.links && <LinksCard />}

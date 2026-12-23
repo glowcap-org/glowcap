@@ -42,8 +42,8 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal, useAsyncAction } from "../async_action.ts";
-import { useLateRefusal, useSayLate } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -54,7 +54,6 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Submodal } from "../Submodal.tsx";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { pressRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
@@ -79,15 +78,10 @@ function historySaid(
 	return historyPeerUnavailableSaid(archiveTarget.label);
 }
 
-/** What a press answered. A retry's reply is given under the archive status
- * it answered. The switch's reply is about no read, so it has none. */
-export type PressReply = { readonly text: string; readonly under: ArchiveTargetView["status"] | null };
-
-/** A retry's reply stands only while the status it was given under holds,
- * because a read that settled since says more. Any other reply stands until
- * the next press. */
-export function standingReply(reply: PressReply, status: ArchiveTargetView["status"]): string {
-	return reply.under == null || reply.under === status ? reply.text : "";
+/** A retry's reply stands only while the archive status it was asked under
+ * holds, because a read that settled since says more. */
+export function standingReply(why: string, under: ArchiveTargetView["status"], status: typeof under): string {
+	return under === status ? why : "";
 }
 
 export function HistorySettings(
@@ -99,32 +93,25 @@ export function HistorySettings(
 	},
 ) {
 	const session = useRoomsSession();
-	const [busy, setBusy] = useState(false);
-	const [reply, setReply] = useState<PressReply>({ text: "", under: null });
-	const sayLate = useSayLate();
-	const failure = standingReply(reply, archiveTarget.status) || archiveTarget.error;
-	const toggle = async () => {
-		setBusy(true);
-		setReply({ text: "", under: null });
-		try {
-			await session.setKeepHistory(!keepHistory);
-		} catch (error) {
-			const text = refusalText(error);
-			setReply({ text, under: null });
-			sayLate(text, (why) => pressRefused(historyKeepLabel, why));
-		} finally {
-			setBusy(false);
-		}
+	const [under, setUnder] = useState(archiveTarget.status);
+	const keep = useAsyncAction(
+		() => session.setKeepHistory(!keepHistory),
+		useLateRefusal((why) => pressRefused(historyKeepLabel, why)),
+	);
+	const again = useAsyncAction(
+		() => session.retryHistory(),
+		useLateRefusal((why) => pressRefused(historyReadAgain, why)),
+	);
+	const busy = keep.busy || again.busy;
+	const failure = keep.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;
+	const toggle = () => {
+		again.clear();
+		void keep.run();
 	};
-
-	const retry = async () => {
-		setBusy(true);
-		const under = archiveTarget.status;
-		setReply({ text: "", under });
-		const text = await actionRefusal(() => session.retryHistory());
-		setReply({ text, under });
-		sayLate(text, (why) => pressRefused(historyReadAgain, why));
-		setBusy(false);
+	const retry = () => {
+		keep.clear();
+		setUnder(archiveTarget.status);
+		void again.run();
 	};
 
 	return (
@@ -141,7 +128,7 @@ export function HistorySettings(
 							label={historyKeepLabel}
 							busy={busy}
 							aria-labelledby="keepHistoryLegend"
-							onClick={() => void toggle()}
+							onClick={toggle}
 						/>
 					</div>
 				)}
@@ -151,7 +138,7 @@ export function HistorySettings(
 						<Button
 							id="historyReadAgain"
 							busy={busy}
-							onClick={() => void retry()}
+							onClick={retry}
 						>
 							{historyReadAgain}
 						</Button>

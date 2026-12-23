@@ -57,7 +57,7 @@ Releases before 0.1.7 are in the
 - In Rooms, pressing **Escape** while a changed message is being saved no longer loses the new words if the change is refused. They come back to the message box, or the message says why once you have typed something else.
 - In Rooms, closing your own card over a half-written introduction, a room's card over bridge details you have changed, or an agent's turn over an unsent answer, asks before it discards them. Closing one again while it is still saving asks too, and pressing **Escape** twice no longer hides it. Choosing to stay in a room keeps what you typed on its card. If the bot refuses an answer or a **Stop** after you closed its view, a notice says so.
 - In Rooms, an answer you are writing to an agent stays in its field when the connection drops for a moment. Before, it was erased.
-- When access to a shared Rooms session is paused or withdrawn, a notice says if anything you had not sent went with it.
+- When access to a shared Rooms session is paused or withdrawn, a notice says if anything you had not sent went with it. A draft comes back when a pause ends.
 - On a phone, **Send** in Rooms works for a command while the room asks you to wait before the next message. A command Rooms doesn't know says so at once, instead of after the wait.
 - In Rooms, a message whose answer was lost says **Not confirmed** until the answer is known. **Send again** warns when it may post twice, which it can for a message with files and for any direct message.
 - In Rooms, a command acts on the conversation you typed it in, even if you have opened another since. One refused after you have typed something else can be recalled with the up arrow. When a send is told to wait, a message queued behind it waits too.

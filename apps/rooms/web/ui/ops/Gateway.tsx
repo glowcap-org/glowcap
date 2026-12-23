@@ -263,6 +263,7 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 				: (
 					<div className="irc-connection-actions">
 						<Button
+							id={`gatewayClose-${connection.id}`}
 							variant="quiet"
 							onClick={() => ask(true)}
 						>
@@ -337,6 +338,7 @@ function Lease(
 							</Button>
 						)}
 						<Button
+							id={`gatewayRemove-${connection.id}-${lease.id}`}
 							variant="quiet"
 							disabled={closing}
 							onClick={() => ask(true)}

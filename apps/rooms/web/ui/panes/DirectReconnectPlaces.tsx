@@ -13,12 +13,13 @@
 // place stays mounted while the line is open, so the press is already there
 // when it closes. The attempt reaches the chunk as a prop, so
 // the chunk shares no code with the session shell but what other chunks share.
-import { lazy, type ReactNode, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef } from "react";
 import { directReconnectRefused } from "../../../lib/text/controls.ts";
 import { directReconnectPart } from "../../../lib/text/conversation.ts";
 import { loadDirectReconnect } from "../chunks.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection } from "../hooks.ts";
+import { toast } from "../store/chrome.ts";
 import { put } from "../store/convs.ts";
 import type { Conv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -36,12 +37,17 @@ export interface DirectAttempt {
 const IDLE = { busy: false, why: "" };
 
 /** Direct conversation `conv`'s attempt, or an idle one for any other. A
- * refusal is a notice as well while the phone's rooms list covers it. */
+ * refusal is a notice as well once the reader is on another conversation, or
+ * while the phone's rooms list covers it. */
 export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 	const session = useRoomsSession();
 	const projection = useRoomsProjection();
-	const sayLate = useSayLate();
 	const key = conv?.key;
+	const sayLate = useSayLate();
+	const shown = useRef(key);
+	useLayoutEffect(() => {
+		shown.current = key;
+	}, [key]);
 	const attempt = conv?.type === "dm" ? conv.reconnectAttempt : undefined;
 	return {
 		...(attempt ?? IDLE),
@@ -60,7 +66,9 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 				if (current?.type !== "dm" || current.reconnectAttempt !== pending) return;
 				if (retried && why === "") return;
 				put(projection, { ...current, reconnectAttempt: why === "" ? undefined : { busy: false, why } });
-				sayLate(why, (why) => directReconnectRefused(current.id, why));
+				const said = (why: string) => directReconnectRefused(current.id, why);
+				if (why !== "" && shown.current !== key) toast(projection, "failure", said(why));
+				else sayLate(why, said);
 			});
 		},
 	};
