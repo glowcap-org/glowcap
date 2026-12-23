@@ -222,10 +222,12 @@
 ;; Spawn/publish hosting mint (`register-hosted-actor!`) lives in
 ;; `trampoline.rkt`.
 
-;; Spawn a local actor and return its opaque Host capability to hand a partner.
+;; Spawn a local actor and return an owned Host capability to hand a partner.
 ;; `(session-spawn c ^name arg …)` constructs like `spawn`. Wire export
 ;; positions stay inside glowcap. Callable from inside a served turn (a
-;; factory's `create` minting the task it replies with).
+;; factory's `create` minting the task it replies with). The actor is collected
+;; once the collector or `session-release!` spends the reference and every
+;; exported copy is gone.
 (define (session-spawn c constructor . args)
   (define actor (with-vat (session-vat c) (apply spawn constructor args)))
   (register-hosted-actor! c actor))
