@@ -17,7 +17,10 @@
 //! that caused it and starts the replacement before the turn sleeps.
 //!
 //! A relay that refuses or drops registration is retried every
-//! `registration_retry_ms` for as long as the listener is open.
+//! `registration_retry_ms` for as long as the listener is open. A relay that
+//! accepts a leg and then says nothing would hold the listener unreachable
+//! with no retry, so a leg that has not parked within the configured
+//! `handshake_ms` is closed and replaced the same way.
 
 const std = @import("std");
 
@@ -49,6 +52,8 @@ pub const State = struct {
     close_ud: ?u64 = null,
     /// Monotonic time before which no replacement leg starts.
     retry_at_ms: i64 = 0,
+    /// Monotonic time by which the current leg must have parked.
+    leg_deadline_ms: i64 = 0,
     /// A turn could not reserve its completion seats. The next turn retries.
     owed: bool = false,
 
@@ -59,6 +64,7 @@ pub const State = struct {
         /// The listening Host's key as a designator, set when the listener
         /// opens.
         id: [crypto.PeerKey.designator_len]u8 = undefined,
+        handshake_ms: i64,
     };
 
     pub fn init(
@@ -71,6 +77,7 @@ pub const State = struct {
         return .{ .config = .{
             .url_bytes = url_bytes,
             .url = try route.RelayUrl.parse(url_bytes),
+            .handshake_ms = configured.handshake_ms,
         } };
     }
 
@@ -174,6 +181,9 @@ pub fn Machine(
                 return;
             };
             reg.owed = false;
+            if (handshakeRemainingMs(backend)) |remaining| {
+                if (remaining <= 0) releaseTracked(backend, &reg.leg.?);
+            }
             if (reg.leg) |*leg| if (!track(backend, leg)) {
                 reg.leg = null;
                 reg.retry_at_ms = clock.nowMonotonicMs() + options.registration_retry_ms;
@@ -195,10 +205,27 @@ pub fn Machine(
         pub fn waitMs(backend: *const Backend) ?i32 {
             const reg = &backend.registration;
             if (reg.owed) return operation_retry_ms;
+            if (handshakeRemainingMs(backend)) |remaining| return clampWait(remaining);
             if (!reg.listening or reg.leg != null or reg.unaccepted_len == max_unaccepted)
                 return null;
-            const remaining = reg.retry_at_ms - clock.nowMonotonicMs();
+            return clampWait(reg.retry_at_ms - clock.nowMonotonicMs());
+        }
+
+        fn clampWait(remaining: i64) i32 {
             return @intCast(std.math.clamp(remaining, 0, std.math.maxInt(i32)));
+        }
+
+        /// Time left for the current leg to park, or null when no leg is
+        /// still on its way there. A pending dial has no connection row yet.
+        fn handshakeRemainingMs(backend: *const Backend) ?i64 {
+            const reg = &backend.registration;
+            const leg = reg.leg orelse return null;
+            if (leg.released) return null;
+            if (backend.conns.get(leg.id)) |c| switch (c.state) {
+                .connecting, .tls_handshake, .sending_upgrade, .reading_upgrade => {},
+                .parked, .open, .closing => return null,
+            };
+            return reg.leg_deadline_ms - clock.nowMonotonicMs();
         }
 
         fn stop(backend: *Backend) void {
@@ -265,6 +292,7 @@ pub fn Machine(
                 return;
             };
             reg.leg = .{ .id = Identity.idFromFd(fd).? };
+            reg.leg_deadline_ms = now + config.handshake_ms;
         }
     };
 }

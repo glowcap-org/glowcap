@@ -30,10 +30,19 @@ pub fn Machine(
         /// submits nothing.
         fn collect(backend: *Backend, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (idle(backend)) return completion.passThrough(&backend.platform, out, wait_ms);
+            // A pending dial owes its connect record and its close record, and
+            // a finished lookup or a retried close below can settle any number
+            // of dials before the pass reservation. The room admission made
+            // covers only a dial that settles inside its own admission.
+            backend.ready.ensureUnusedCapacity(backend.allocator, backend.pending_dials.count() * 2) catch {
+                if (backend.ready.len() > 0) return backend.ready.drain(out);
+                return error.OutOfMemory;
+            };
             serviceResolver(backend);
             Access.retryPendingDialCloses(backend);
             Access.retryPendingSecureSends(backend);
             Access.retryPendingCloses(backend);
+            Access.endOverdueCloses(backend);
             Access.serviceRegistration(backend);
             // Pool starvation is an owed platform arm, but polling does not
             // create capacity. Retry only after a wrapped buffer is recycled.
@@ -131,10 +140,11 @@ pub fn Machine(
 
         fn effectiveTimeout(backend: *const Backend, has_ready: bool, requested: i32) i32 {
             if (has_ready) return 0;
-            const bounded = if (Access.registrationWaitMs(backend)) |limit|
-                if (requested < 0) limit else @min(requested, limit)
-            else
-                requested;
+            var bounded = requested;
+            for ([_]?i32{ Access.registrationWaitMs(backend), Access.closeGraceWaitMs(backend) }) |timer| {
+                const limit = timer orelse continue;
+                bounded = if (bounded < 0) limit else @min(bounded, limit);
+            }
             return retryTimeout(backend, bounded);
         }
 

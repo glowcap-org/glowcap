@@ -236,6 +236,15 @@ pub fn Machines(
                 return Send.refuseExternalBorrowed(backend, c, comp, phase);
             }
 
+            pub fn endWithoutTls(
+                backend: *Self,
+                c: *RelayConn,
+                phase: carrier_failure.Phase,
+                cause: ?anyerror,
+            ) void {
+                Lifecycle.endWithoutTls(backend, c, phase, cause);
+            }
+
             pub fn beginPlatformClose(backend: *Self, c: *RelayConn) void {
                 Lifecycle.beginPlatformClose(backend, c);
             }
@@ -311,6 +320,15 @@ pub fn Machines(
 
             pub fn onPlaintext(backend: *Self, c: *RelayConn) !void {
                 try Dispatch.onBytes(backend, c);
+            }
+
+            pub fn endWithoutTls(
+                backend: *Self,
+                c: *RelayConn,
+                phase: carrier_failure.Phase,
+                cause: ?anyerror,
+            ) void {
+                Lifecycle.endWithoutTls(backend, c, phase, cause);
             }
 
             pub fn beginPlatformClose(backend: *Self, c: *RelayConn) void {
