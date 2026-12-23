@@ -1,5 +1,12 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, fresh, receipt, reviewClosed, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
+import {
+	advance,
+	fresh,
+	nextRead,
+	receipt,
+	reviewClosed,
+	unanswered,
+} from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
@@ -204,6 +211,22 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	};
 	const pending = { request, node };
 	const review = { review: pending };
+	// A controller waits a minute between reports and then surveys the host. A
+	// page that reads now and then still sees each before the last goes stale.
+	for (const survey of [0, 2_000, 10_000, 20_000]) {
+		const cycle = 60_000 + survey;
+		for (let begun = 0; begun < cycle; begun += 700) {
+			let now = begun;
+			while (now < begun + 20 * cycle) {
+				const held = { ...report, updated: Math.floor(now / cycle) * cycle };
+				const wait = nextRead(30_000, held, now) + 400;
+				assertEquals(fresh(held, now + wait), true, `a ${survey} ms survey read at ${now}`);
+				now += wait;
+			}
+		}
+	}
+	assertEquals(nextRead(30_000, report, 190_000), 30_000);
+	assertEquals(nextRead(3_000, report, 100_000), 3_000);
 	assertEquals(fresh(report, 189_999), true);
 	assertEquals(fresh(report, 190_000), false);
 	assertEquals(fresh(report, 10_000), false);

@@ -111,7 +111,10 @@ export function OperatorSearch(
 					ref={field}
 					onChange={(event) => setTyped(event.currentTarget.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && !busy && (why !== "" || typed !== search)) {
+						if (
+							event.key === "Enter" && !event.nativeEvent.isComposing && !busy &&
+							(why !== "" || typed !== search)
+						) {
 							submit(
 								typed,
 								asked.current.referenceKind,

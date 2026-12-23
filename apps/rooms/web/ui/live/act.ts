@@ -105,6 +105,8 @@ export function useAct(
 	const conv = place?.conv;
 	const line = place?.line;
 	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
+	const drawn = useRef(ready);
+	drawn.current = ready;
 	const target = useRef<string | null>(null);
 	const current = useRef(confirms);
 	const late = useLateRefusal(refused[verb]);
@@ -117,8 +119,9 @@ export function useAct(
 			target.current = null;
 			// Its control or its view went while the line was posting, so nothing
 			// draws the refusal.
-			if (signal.aborted && !current.current?.(taken)) late(refusalText(error));
-			throw error;
+			if (drawn.current && !signal.aborted) throw error;
+			if (!current.current?.(taken)) late(refusalText(error));
+			return;
 		}
 		if (current.current?.(taken)) {
 			target.current = null;
@@ -128,15 +131,19 @@ export function useAct(
 			return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
 		}
 	});
-	// The question closing or the turn stopping withdraws its control. A
-	// change of target also ends the old wait while the view remains mounted.
+	// The turn stopping withdraws its control. A change of target also ends the
+	// old wait while the view remains mounted. An answer waits on through a break
+	// in the connection: the question is still open after it, and a control that
+	// came back as if nothing was sent would send the answer twice.
+	const asks = verb === "answer" || ready;
+	const through = verb === "answer" ? null : word;
 	useEffect(() => {
 		press.clear();
 		return () => {
 			target.current = null;
 			press.cancel();
 		};
-	}, [press, ready, session, conv, line, verb, word]);
+	}, [press, asks, session, conv, line, verb, through]);
 	useEffect(() => {
 		current.current = confirms;
 		if (target.current == null || !confirms?.(target.current)) return;

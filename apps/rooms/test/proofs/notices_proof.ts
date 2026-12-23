@@ -410,7 +410,7 @@ try {
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
 	const late: Record<
-		Exclude<LateControl, "accessName" | "deployment" | "search" | "bridgeRead">,
+		Exclude<LateControl, "accessName" | "deployment" | "search" | "bridgeRead" | "sweep">,
 		readonly [presses: readonly string[], said: string]
 	> = {
 		operator: [

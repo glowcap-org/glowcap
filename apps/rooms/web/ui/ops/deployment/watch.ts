@@ -3,7 +3,7 @@
 // schedule allows, and each reader of it needs the same answer to which.
 import { useEffect, useState } from "react";
 import { useRoomsSession } from "../../controller/session.ts";
-import { fresh, reportLifetime } from "./interaction.ts";
+import { fresh, nextRead, reportLifetime } from "./interaction.ts";
 import { parseReport, type Report } from "./report.ts";
 
 export interface ReportWatch {
@@ -16,7 +16,7 @@ export interface ReportWatch {
 	readonly stale: boolean;
 }
 
-/** Read the report every `every` milliseconds while the page is seen. */
+/** Read the report at least every `every` milliseconds while the page is seen. */
 export function useDeploymentReport(selection: string, every: number): ReportWatch {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
@@ -35,6 +35,7 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 		if (hidden) return;
 		let done = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		let held: Report | null | undefined;
 		async function read() {
 			let next: Report | null | undefined;
 			try {
@@ -43,10 +44,10 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 				// tolerant: a read that failed is a report that did not come, said as `lost`.
 			}
 			if (done) return;
-			if (next !== undefined) setReport(next);
+			if (next !== undefined) setReport(held = next);
 			setLost(next === undefined);
 			setClock(Date.now());
-			timer = setTimeout(read, every);
+			timer = setTimeout(read, nextRead(every, held, Date.now()));
 		}
 		void read();
 		return () => {

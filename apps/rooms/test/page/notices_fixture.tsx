@@ -38,7 +38,7 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
 import { type LeftSave, LeftSaves } from "./left_saves.tsx";
-import { AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
+import { AskedInThread, AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
 /** What is on the page. Each part is put on fresh, or taken off. */
@@ -71,7 +71,7 @@ interface View {
 	/** A room's card, open and asking whether to leave. */
 	leaveCard: boolean;
 	/** An agent's question answered in writing, while its connection holds or not. */
-	question: "in its view" | "reached" | "cut off" | "settled" | null;
+	question: "in its thread" | "in its view" | "reached" | "cut off" | "settled" | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
@@ -331,7 +331,10 @@ function Page() {
 			{view.ownCard && <OwnCard projection={projection} directory={directory} />}
 			{view.leaveCard && <LeaveCard projection={projection} directory={directory} />}
 			{view.question === "in its view" && <OpenedTurn ask={ask} />}
-			{view.question != null && view.question !== "in its view" && (
+			{view.question === "in its thread" && (
+				<AskedInThread projection={projection} directory={directory} ask={ask} />
+			)}
+			{view.question != null && view.question !== "in its view" && view.question !== "in its thread" && (
 				<AskedInWriting at={view.question} sent={page.pressed} />
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}

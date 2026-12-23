@@ -1,7 +1,7 @@
 // Two forms for the notices proof whose words must outlast what happens around
 // them: an introduction on the reader's own card, a link on a room's card that
 // asked about leaving, and an answer to an agent whose connection breaks.
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import type { TranscriptEntry } from "../../lib/live/transcript.ts";
@@ -10,7 +10,9 @@ import { MemberCard } from "../../web/ui/cards/MemberCard.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
-import { Request, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
+import { Request, RequestAsker, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
+import { LivePlaceProvider } from "../../web/ui/live/place.ts";
+import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { LiveOpened } from "../../web/ui/live/LiveOpened.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
@@ -163,6 +165,84 @@ export function OpenedTurn({ ask }: { ask: () => Promise<void> }) {
 				<CommitmentPrompt />
 			</CommitmentProvider>
 		</ManagedSessionProvider>
+	);
+}
+
+/** A question answered by a line in its thread, from a room whose seat can go. */
+export function AskedInThread({ projection, directory, ask }: {
+	projection: PageProjection;
+	directory: DirId;
+	ask: () => Promise<void>;
+}) {
+	const [session] = useState(() =>
+		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({ act: () => ask() })
+	);
+	const [seated, setSeated] = useState(true);
+	const [key] = useState(() =>
+		store.ensureRoom(projection, directory, "workshop", { persistId: "workshop", policy: OPEN_ROOM_POLICY }).key
+	);
+	useEffect(() => {
+		const { managedAccess } = projection.get();
+		projection.set({
+			managedAccess: {
+				status: "active",
+				effective: { permissions: ["interactWorkspace"] },
+			} as typeof managedAccess,
+		});
+		return () => projection.set({ managedAccess });
+	}, []);
+	useEffect(() => {
+		store.setRoomMembership(projection, key, seated ? "joined" : "unavailable", "", "workshop");
+		const conv = projection.get().convs.get(key);
+		if (conv?.type !== "room") throw new Error("the workshop is a room");
+		projection.set({ convs: new Map(projection.get().convs).set(key, { ...conv, membershipKind: "participant" }) });
+	}, [seated]);
+	const place = {
+		poster: "builder",
+		room: "workshop",
+		reader: "ada",
+		seatAuthor: seated ? "ada" : undefined,
+		conv: key,
+		line: "turn",
+		lineThread: "thread",
+	};
+	return (
+		<RoomsSessionProvider value={session}>
+			<LivePlaceProvider value={place}>
+				<button type="button" id="seat" onClick={() => setSeated((held) => !held)}>Seat</button>
+				<div id="question">
+					<RequestAsker.Provider value={seated}>
+						<Request
+							request={{
+								prompt: "Which port?",
+								choices: [],
+								free_text: true,
+								answer: null,
+								control: null,
+							}}
+							entry={fakeHandle<TranscriptEntry>({
+								id: 1,
+								title: "Question",
+								label: "question",
+								status: "pending",
+								ended: null,
+								content: {
+									body: {
+										request: {
+											prompt: "Which port?",
+											choices: [],
+											free_text: true,
+											answer: null,
+											control: null,
+										},
+									},
+								},
+							} as unknown as Partial<TranscriptEntry>)}
+						/>
+					</RequestAsker.Provider>
+				</div>
+			</LivePlaceProvider>
+		</RoomsSessionProvider>
 	);
 }
 

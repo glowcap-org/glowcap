@@ -56,18 +56,18 @@ export function BridgeIdentityForm(
 		};
 	}, [session, conv.key, stateKey, attempt]);
 
-	if (form == null) {
-		return fetchWhy === "" ? null : (
-			<div className="group well">
-				<Said id="convcardBridgeWhy" kind="failure">{fetchWhy}</Said>
-				<div className="actions">
-					<Button variant="quiet" busy={reading} onClick={() => setAttempt((value) => value + 1)}>
-						{partTryAgain}
-					</Button>
-				</div>
+	// Under a form already read, what it says may have changed since.
+	const unread = fetchWhy !== "" && (
+		<>
+			<Said id="convcardBridgeUnread" kind="failure">{fetchWhy}</Said>
+			<div className="actions">
+				<Button variant="quiet" busy={reading} onClick={() => setAttempt((value) => value + 1)}>
+					{partTryAgain}
+				</Button>
 			</div>
-		);
-	}
+		</>
+	);
+	if (form == null) return unread && <div className="group well">{unread}</div>;
 	return (
 		<div className="group well" role="group" aria-label={form.title}>
 			<p className="group-label">{form.title}</p>
@@ -78,10 +78,11 @@ export function BridgeIdentityForm(
 				idPrefix="convcardBridge"
 				group="bridge-identity"
 				connected={connected}
-				standingIssue={fetchWhy !== "" ? fetchWhy : conv.bridgeIssue}
+				standingIssue={conv.bridgeIssue}
 				onAct={(action, answers, secrets) =>
 					session.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
 			/>
+			{unread}
 		</div>
 	);
 }

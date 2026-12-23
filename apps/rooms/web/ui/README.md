@@ -441,7 +441,8 @@ the draft all the while and never hears the edit or command, so what comes back 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
 (`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
 this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
-first over the same work (`build_reload.ts`), an upload, an unsaved form or a refused join.
+first over the same work (`build_reload.ts`), an upload, an unsaved form or a refused join
+the reader would have to fill in again.
 
 How each kind of change shows while it is pending:
 

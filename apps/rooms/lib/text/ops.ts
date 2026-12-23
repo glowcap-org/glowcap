@@ -150,6 +150,10 @@ export function sweepConfirmation(
 export function sweepStopped(past: string, retired: number, subject: string): string {
 	return `Stopped. ${sweepDone(past, retired, subject)}`;
 }
+/** For a reader who left the page while rows were still going. */
+export function sweepLeft(past: string, retired: number, subject: string, left: number): string {
+	return `Stopped when you left the page. ${sweepDone(past, retired, subject)} ${left} still match.`;
+}
 export function sweepDone(past: string, retired: number, subject: string): string {
 	return `${past} ${retired} ${subject}.`;
 }

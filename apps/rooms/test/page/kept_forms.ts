@@ -6,7 +6,7 @@ import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { liveAnswerRefused } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
-import { liveAnswerField, liveAnswerSend, liveDecline } from "../../lib/text/live_opened.ts";
+import { liveAnswerField, liveAnswerSend, liveAnswerUnconfirmed, liveDecline } from "../../lib/text/live_opened.ts";
 import { unsavedSavingLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
@@ -184,5 +184,26 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.evaluate(() => notices.refuseActs("The agent went away."));
 	await page.getByText(liveAnswerRefused(refusalText(new Error("The agent went away.")))).waitFor()
 		.catch(waiting("an answer refused after its view closed was not said"));
+	await show({ question: null });
+
+	// A break in the connection after the line went out neither offers the
+	// answer again nor takes away that nothing confirmed it.
+	const seat = page.locator("#seat");
+	await show({ question: "in its thread" });
+	await answer.fill("the usual");
+	await send.click();
+	await page.evaluate(() => notices.landActs());
+	await seat.click();
+	await seat.click();
+	await page.waitForTimeout(50);
+	if (await send.isEnabled()) fail("an answer sent before a break could be sent again after it");
+	await page.getByText(liveAnswerUnconfirmed).waitFor({ timeout: 15_000 })
+		.catch(waiting("an answer nothing confirmed did not say so after a break"));
+	await answer.fill("the other");
+	await send.click();
+	await seat.click();
+	await page.evaluate(() => notices.refuseActs("The thread closed."));
+	await page.getByText(liveAnswerRefused(refusalText(new Error("The thread closed.")))).waitFor()
+		.catch(waiting("an answer refused during a break was not said"));
 	await show({ question: null });
 }

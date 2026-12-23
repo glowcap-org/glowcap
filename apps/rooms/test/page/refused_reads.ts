@@ -1,8 +1,9 @@
 // Reads a person asked for that were refused. Each says why with its own way
-// to ask again, and one that then answers takes the reason away.
+// to ask again, and one that then answers takes the reason away. A sweep whose
+// page was left says in a notice how far it got.
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
-import { operatorCountsMatching } from "../../lib/text/ops.ts";
+import { operatorCountsMatching, sweepLeft, sweepRefused } from "../../lib/text/ops.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
@@ -46,5 +47,28 @@ export async function refusedReads(
 	await page.locator("#late").getByText("Your libera identity").first().waitFor()
 		.catch(() => fail("Try again did not read the identity form"));
 	if (await why.count() > 0) fail("an identity form that was read kept its old refusal");
+	// Read again as the seat moves, a form already drawn stays and says the same.
+	await page.click("#seatMoves");
+	await refuse();
+	await again.click().catch(() => fail("a form that could not be read again offered no way to ask"));
+	if (await page.locator("#late").getByText("Your libera identity").count() === 0) {
+		fail("a refused read took the form");
+	}
+	await land();
+	await why.waitFor({ state: "detached" }).catch(() => fail("a form read again kept its refusal"));
 	await show({ late: null });
+
+	// A sweep stops when its page is left, with rows still to go or refused.
+	for (const refused of [true, false]) {
+		await show({ late: "sweep" });
+		await page.click("#operatorSweepAsk-references");
+		await page.click("#operatorSweepGo-references");
+		await show({ late: null });
+		await (refused ? refuse() : land());
+		const said = refused
+			? sweepRefused(WHY, "Released", 0, "references")
+			: sweepLeft("Released", 100, "references", 500);
+		await page.locator(".toast-text", { hasText: said }).waitFor()
+			.catch(() => fail(`a sweep whose page was left did not say "${said}"`));
+	}
 }

@@ -12,6 +12,13 @@ export function resumed(held: Interaction): Interaction {
 	return held != null && "request" in held ? held : null;
 }
 export const reportLifetime = 90_000;
+/** How long to wait before the next read. One held long enough to go out of
+ * date is read again first, so a report that came on time is never called
+ * late for having been read too early. */
+export function nextRead(every: number, report: Report | null | undefined, now: number): number {
+	const left = report ? report.updated + reportLifetime - now : 0;
+	return left > 0 ? Math.min(every, Math.max(3_000, left - 5_000)) : every;
+}
 export function fresh(report: Report, now: number) {
 	return Math.abs(now - report.updated) < reportLifetime;
 }

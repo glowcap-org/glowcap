@@ -15,6 +15,8 @@ import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from 
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
+import type { RoomsOperatorState } from "../../web/ui/ops/capabilities.ts";
+import { OperatorSweep } from "../../web/ui/ops/OperatorSweep.tsx";
 import { OperatorSearch } from "../../web/ui/ops/OperatorSearch.tsx";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
@@ -52,7 +54,8 @@ export type LateControl =
 	| "operator"
 	| "deployment"
 	| "search"
-	| "bridgeRead";
+	| "bridgeRead"
+	| "sweep";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -203,17 +206,55 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 	);
 }
 
+/** A sweep of the references a search matched, whose first batch leaves some. */
+function Sweep({ ask }: { ask: () => Promise<void> }) {
+	const [session] = useState(() =>
+		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+			operatorActivity: createOperatorActivity(),
+			prepareOperatorSweep: () => ({
+				search: "old",
+				referenceKind: null,
+				retireBatch: () =>
+					ask().then(() => ({ retired: 100, remaining: 500, refused: "" }), (error: Error) => error.message),
+				refresh: () => Promise.resolve(),
+			}),
+		})
+	);
+	return (
+		<RoomsSessionProvider value={session}>
+			<OperatorActivityProvider>
+				<OperatorSweep
+					category="references"
+					act="Release"
+					past="Released"
+					subject="references"
+					effect=""
+					inventory={fakeHandle<RoomsOperatorState>({
+						selection: "first",
+						search: "old",
+						referenceKind: null,
+						totals: { ...fakeHandle<RoomsOperatorState["totals"]>({}), references: 600 },
+					})}
+					scopeReady
+				/>
+			</OperatorActivityProvider>
+		</RoomsSessionProvider>
+	);
+}
+
 /** A bridged room's identity form, whose first read has still to answer. */
 function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 	const [session] = useState(() =>
 		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({ bridgeForm: () => ask().then(() => form) })
 	);
+	const [seat, setSeat] = useState(0);
 	return (
 		<RoomsSessionProvider value={session}>
+			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
 				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined, bridgeIssue: "" })}
 				connected
-				stateKey="on"
+				stateKey={String(seat)}
 			/>
 		</RoomsSessionProvider>
 	);
@@ -300,6 +341,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		deployment: () => <DeploymentPane ask={ask} />,
 		search: () => <Search ask={ask} />,
 		bridgeRead: () => <BridgeRead ask={ask} />,
+		sweep: () => <Sweep ask={ask} />,
 	};
 	return (
 		<MemoryRouter>
