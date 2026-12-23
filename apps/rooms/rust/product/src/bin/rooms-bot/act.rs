@@ -52,6 +52,7 @@ pub enum Verb {
 	Send,
 	Workspace,
 	Members,
+	Fetch,
 	Command,
 	Actions,
 	TaskCheckpoint,
@@ -67,11 +68,12 @@ pub enum Verb {
 impl Verb {
 	/// The verbs, in the order the prompt shows them. A safe Claude run may
 	/// run these and no other glowcap command.
-	pub const ALL: [Self; 15] = [
+	pub const ALL: [Self; 16] = [
 		Self::Say,
 		Self::Send,
 		Self::Workspace,
 		Self::Members,
+		Self::Fetch,
 		Self::Command,
 		Self::Actions,
 		Self::TaskCheckpoint,
@@ -115,6 +117,7 @@ impl Verb {
 			Self::Send => "send",
 			Self::Workspace => "workspace",
 			Self::Members => "members",
+			Self::Fetch => "fetch",
 			Self::Command => "command",
 			Self::Actions => "actions",
 			Self::TaskCheckpoint => "task-checkpoint",
@@ -144,6 +147,7 @@ impl Verb {
 			Self::Schedule => &["id", "at", "in", "task", "every", "count"],
 			Self::CancelReminder | Self::Backgrounds | Self::StopBackground => &["id"],
 			Self::Background => &["id", "command"],
+			Self::Fetch => verbs::FETCH,
 			Self::Command => verbs::COMMAND,
 		}
 	}
@@ -228,14 +232,16 @@ impl Turn {
 	fn working_directory(&self) -> Result<PathBuf, Error> {
 		Ok(match &self.workdir {
 			Some(workdir) => workdir.clone(),
-			None => store::work_dir(
-				&store::directory(&self.bot)?,
-				&store::data_stem(
-					&ConversationId::new(self.conversation.as_str()),
-					self.private_scope.as_ref(),
-				),
-			),
+			None => store::work_dir(&store::directory(&self.bot)?, &self.data_stem()),
 		})
+	}
+
+	/// The name the bot keeps this conversation's files under.
+	fn data_stem(&self) -> String {
+		store::data_stem(
+			&ConversationId::new(self.conversation.as_str()),
+			self.private_scope.as_ref(),
+		)
 	}
 
 	/// The bot's log, which every verb of the turn writes to.
@@ -444,6 +450,7 @@ async fn perform(verb: Verb, request: &Request, mut turn: Turn) -> Result<Value,
 		Verb::Command => verbs::command(request, &turn).await?,
 		Verb::Workspace => verbs::workspace(&turn).await?,
 		Verb::Members => verbs::members(&turn).await?,
+		Verb::Fetch => verbs::fetch(request, &turn).await?,
 		Verb::Actions => verbs::actions(&turn)?,
 		Verb::TaskCheckpoint => {
 			let root = store::directory(&turn.bot)?;

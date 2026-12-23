@@ -20,7 +20,9 @@
 //! | `task-checkpoints/handles.json` | task checkpoints keyed by handle and scoped to Rooms access, atomically replaced under `task-checkpoints/lock` |
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
-//! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |
+//! | `addressed-context/<conversation>.json` | the ring of recent lines the bot took as requests |
+//! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent or fetched |
+//! | `inbox-locks/<turn>` | the lock on the turn's inbox, there while `serve` or the turn's `fetch` command holds it |
 //! | `harness/<adapter>/<conversation>/` | an adapter's own state, out of the model's reach |
 //! | `groups/<conversation>` | the process group of a running harness, including one that waits between turns |
 //! | `turns/<conversation>.json` | the turn under way, which a turn verb reads |
@@ -32,26 +34,23 @@
 //! | `lock` | the lease one running `serve` holds, whose file also shows the directory was served |
 //! | `bot.log` | diagnostics |
 //!
-//! A conversation's state is spread over `context`, `work`, `harness`,
-//! `groups`, and `turns`, each named by [`data_stem`]: the conversation's
-//! [`file_stem`], with a suffix of its own for each direct scope. A group
-//! record lives only while its harness runs, and a turn file only while its
-//! turn does. [`Store::forget_conversation`] removes the context, work, and
-//! harness state of every scope.
+//! A conversation's state is spread over `context`, `addressed-context`,
+//! `work`, `harness`, `groups`, and `turns`, each named by [`data_stem`]:
+//! the conversation's [`file_stem`], with a suffix of its own for each direct
+//! scope. A group record lives only while its harness runs, and a turn file
+//! only while its turn does. [`Store::forget_conversation`] removes the
+//! context, work, and harness state of every scope.
 use super::{error::Error, ledger::TurnId, rooms::ConversationId, stamp};
 use rooms_platform::storage::{self, Directory, Reading, StorageError, atomic};
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
 	cell::{Cell, RefCell},
-	collections::BTreeMap,
 	fs::{File, OpenOptions},
 	io::Write,
 	path::{Path, PathBuf},
-	rc::{Rc, Weak},
 	time::Duration,
 };
-use tokio::sync::RwLock;
 
 const LEASE: &str = "lock";
 const LOG: &str = "bot.log";
@@ -73,8 +72,6 @@ pub struct Store {
 	/// Drop the published snapshot before releasing the directory lease.
 	status: Cell<Option<File>>,
 	lease: Directory,
-	/// The lock on each turn's inbox that something holds, by turn.
-	inboxes: RefCell<BTreeMap<TurnId, Weak<RwLock<()>>>>,
 	/// The inboxes of finished turns, by stem and turn, until the serving
 	/// loop takes them to remove after their writes in flight.
 	removals: RefCell<Vec<(String, TurnId)>>,
@@ -143,7 +140,6 @@ impl Store {
 			Ok(lease) => Ok(Self {
 				status: Cell::default(),
 				lease,
-				inboxes: RefCell::default(),
 				removals: RefCell::default(),
 			}),
 			Err(StorageError::InUse(path)) => Err(Error::Lease(path)),
@@ -212,22 +208,6 @@ impl Store {
 		read_document(&self.root().join(subdirectory), name)
 	}
 
-	/// The lock on the inbox of `turn`, one for as long as anything holds it.
-	/// A fetch holds it for reading from before its first file step until it
-	/// settles, and a clear holds it for writing, so a clear waits for the
-	/// writes in flight. The lock is fair, so a fetch that starts while a
-	/// clear waits saves into the cleared directory.
-	pub fn inbox(&self, turn: TurnId) -> Rc<RwLock<()>> {
-		let mut inboxes = self.inboxes.borrow_mut();
-		if let Some(lock) = inboxes.get(&turn).and_then(Weak::upgrade) {
-			return lock;
-		}
-		inboxes.retain(|_, lock| lock.strong_count() > 0);
-		let lock = Rc::new(RwLock::new(()));
-		inboxes.insert(turn, Rc::downgrade(&lock));
-		lock
-	}
-
 	/// Ask that the inbox of the finished turn `turn` be removed once the
 	/// writes in flight there settle, which the serving loop waits for beside
 	/// its other work ([`Store::removals`]). Asked before serving, it waits for
@@ -262,7 +242,7 @@ impl Store {
 		harness_adapter(self.root(), adapter).join(stem)
 	}
 
-	/// Remove one conversation's context ring, working directory, and every
+	/// Remove one conversation's context rings, working directory, and every
 	/// adapter's state for it. A conversation with a running harness is never
 	/// forgotten, so its group record is not touched.
 	pub fn forget_conversation(&self, conversation: &ConversationId) -> Result<(), Error> {
@@ -540,20 +520,6 @@ mod tests {
 			"{kept}"
 		);
 		assert!(kept.len() < MAX_LOG_LINE_BYTES + 40);
-	}
-
-	/// A turn's lock is one lock while anything holds it, and its entry goes
-	/// at the next new lock once nothing does.
-	#[test]
-	fn a_turns_inbox_lock_leaves_the_map_once_nothing_holds_it() {
-		let dir = Scratch::create("bot-store-inbox-locks");
-		let store = Store::open(&dir).unwrap();
-		let held = store.inbox(TurnId(1));
-		assert!(Rc::ptr_eq(&held, &store.inbox(TurnId(1))));
-		drop(store.inbox(TurnId(2)));
-		let _new = store.inbox(TurnId(3));
-		let turns: Vec<_> = store.inboxes.borrow().keys().copied().collect();
-		assert_eq!(turns, [TurnId(1), TurnId(3)]);
 	}
 
 	#[test]

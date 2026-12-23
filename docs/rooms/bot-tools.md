@@ -96,6 +96,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 | `task-checkpoint` | Create a named task or use a provided handle to read or update it, with a revision check on writes. |
 | `workspace` | List the bot’s saved conversations and its own nickname. |
 | `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
+| `fetch` | Save a file from a recent message in the conversation, with `--line` and, when the line has several files, `--index`. It takes no action slot. |
 | `command` | Run any other session command the access's rights allow, such as editing or withdrawing a line, or closing a direct message. |
 | `remind` | Save a text reminder with `--id`, `--text`, and either `--in` or `--at`. |
 | `schedule` | Save a future agent turn with `--task` in place of `--text`. Both forms accept `--every` and `--count` together. |
@@ -155,6 +156,37 @@ starts it. Here’s how the agents handle long commands.
 separate operating system sessions. We verified this with Claude Code
 and Codex and checked Pi’s source. Rooms commands stop within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->.
 For other commands, arrange a separate way to stop them.
+
+### Can the bot read a file on an earlier message?
+
+Yes, when the message is among the [recent messages the bot keeps](bot.md#what-the-agent-remembers)
+for the conversation. It can be a request the bot took or a message that did
+not address it. A request the bot refused at its hourly limit isn't kept, so
+send that one again. The bot doesn't keep track of files on its own
+messages, on an edit of a message, or on a message in a thread other than its
+own, so it can't fetch those.
+
+The agent runs `fetch --line <line>` with the `line` its prompt showed for the
+message, and adds `--index <index>` when the message has several files. In a
+turn that answers a message, the prompt lists the earlier requests that
+carried files, except when the message is one of the agent's own commands,
+which it receives as written. `fetch` saves the file in the turn's inbox and
+prints its absolute path in `saved`. The [limits](bot.md#limits) say how long
+that copy lasts, and a later turn can fetch the file again.
+
+- The bot's access link needs permission to [open attachments](bot.md#first-run).
+  Without it, `fetch` names the permission to add.
+- `fetch` reaches only the conversation of the current turn.
+- A file posted before the bot's session last restarted can't be fetched. Ask
+  for it to be posted again.
+- A file that is too old can't be fetched either, because its room dropped it
+  to make space or its message left what the bot's session keeps. Ask for it
+  to be posted again.
+- After a message is withdrawn, its files can't be fetched in a room. In a
+  direct message they still can, until the sender's session drops them or
+  restarts, or the conversation closes.
+- When a file's holder is offline, nothing is saved and the error gives the
+  cause.
 
 ## After a timeout
 

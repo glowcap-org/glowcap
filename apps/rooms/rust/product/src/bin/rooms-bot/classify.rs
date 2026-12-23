@@ -119,7 +119,7 @@ impl ActLine {
 	}
 }
 
-/// A line in a conversation that does not address the bot.
+/// A line of a conversation that the bot keeps for later turns.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextLine {
 	/// Only ordinary room context has this provenance. Older, unmarked entries
@@ -128,8 +128,33 @@ pub struct ContextLine {
 	pub ambient: bool,
 	pub seq: Seq,
 	pub event: Cursor,
+	/// The line's id in its conversation, empty on an entry stored without one.
+	/// A stored line keeps the id it came with. Where a newer line came with
+	/// the same id, [`context`](super::context) clears it as it reads the line
+	/// for a prompt or the `fetch` command.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub line: String,
 	pub from: Option<String>,
 	pub text: String,
+	/// The files the line carries, as the session described them. The bot keeps
+	/// no copy, and a turn's `fetch` command saves one from here.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub files: Vec<Attachment>,
+}
+
+/// A request a turn held, kept as a line.
+impl From<&Trigger> for ContextLine {
+	fn from(trigger: &Trigger) -> Self {
+		Self {
+			ambient: false,
+			seq: trigger.seq,
+			event: trigger.event.clone(),
+			line: trigger.line.clone(),
+			from: trigger.from.clone(),
+			text: trigger.text.clone(),
+			files: trigger.files.clone(),
+		}
+	}
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -244,8 +269,10 @@ pub fn classify(event: &Incoming, seq: Seq, own: Option<ThreadWord>) -> Class {
 			ambient: true,
 			seq,
 			event: event.cursor.clone(),
+			line: line.id.clone(),
 			from,
 			text: line.text.clone(),
+			files: line.files.clone(),
 		})
 	}
 }
@@ -343,6 +370,31 @@ mod tests {
 		assert!(matches!(named, Class::Trigger(t) if t.from.as_deref() == Some("ann")));
 	}
 
+	fn file(index: usize, name: &str) -> Attachment {
+		Attachment {
+			token: "t".into(),
+			index,
+			name: name.into(),
+			mime: "text/plain".into(),
+			size: 1,
+			width: 0,
+			height: 0,
+		}
+	}
+
+	#[test]
+	fn a_line_that_does_not_address_the_bot_keeps_its_id_and_files() {
+		let mut incoming = event(Kind::Room, member("ann"), Change::Said, Mentions::default());
+		let Body::Line(line) = &mut incoming.body else {
+			unreachable!()
+		};
+		line.files = vec![file(2, "plan.pdf")];
+		let files = line.files.clone();
+		assert!(
+			matches!(classify(&incoming, Seq(1), None), Class::Context(line) if line.line == "l7" && line.files == files)
+		);
+	}
+
 	#[test]
 	fn a_timer_post_stays_context_even_when_it_addresses_another_bot() {
 		for (kind, sender) in [(Kind::Direct, Sender::Peer), (Kind::Room, member("other-bot"))] {
@@ -392,15 +444,7 @@ mod tests {
 		let mut filed = event(Kind::Direct, Sender::Peer, Change::Said, Mentions::default());
 		if let Body::Line(line) = &mut filed.body {
 			line.text = String::new();
-			line.files = vec![Attachment {
-				token: "t".into(),
-				index: 0,
-				name: "a".into(),
-				mime: "text/plain".into(),
-				size: 1,
-				width: 0,
-				height: 0,
-			}];
+			line.files = vec![file(0, "a")];
 		}
 		assert!(matches!(classify(&filed, Seq(1), None), Class::Trigger(_)));
 	}
@@ -414,18 +458,7 @@ mod tests {
 		assert!(matches!(classify(&long, Seq(1), None), Class::Malformed(_)));
 		let mut files = event(Kind::Direct, Sender::Peer, Change::Said, Mentions::default());
 		if let Body::Line(line) = &mut files.body {
-			line.files = vec![
-				Attachment {
-					token: "t".into(),
-					index: 0,
-					name: "a".into(),
-					mime: "text/plain".into(),
-					size: 1,
-					width: 0,
-					height: 0,
-				};
-				MAX_MESSAGE_FILES + 1
-			];
+			line.files = vec![file(0, "a"); MAX_MESSAGE_FILES + 1];
 		}
 		assert!(matches!(classify(&files, Seq(1), None), Class::Malformed(_)));
 		let nameless = event(Kind::Room, Sender::Peer, Change::Said, MENTIONED);

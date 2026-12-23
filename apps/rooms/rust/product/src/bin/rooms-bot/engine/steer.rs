@@ -13,6 +13,7 @@
 use super::feed::Feed;
 use crate::bot::{
 	classify::{Seq, Trigger},
+	context,
 	error::Error,
 	fault::{self, Fail},
 	inbox::Fetched,
@@ -173,7 +174,9 @@ impl Steers {
 		if !trigger.files.is_empty() && !steer.saved.contains_key(&trigger.seq) {
 			return Ok(Told::Fetch(steer.turn, steer.run));
 		}
-		let told = steer.told(trigger, |turn| ledger.steer(store, turn, trigger.clone()))?;
+		let told = steer.told((store, conversation), trigger, |turn| {
+			ledger.steer(store, turn, trigger.clone())
+		})?;
 		Ok(if told.is_some() { Told::Yes } else { Told::Not })
 	}
 
@@ -194,7 +197,7 @@ impl Steers {
 	) -> Result<bool, Error> {
 		let told = match self.open.borrow_mut().get_mut(conversation) {
 			Some(steer) if steer.run == run && ledger.can_steer_from(waiting, steer.turn, &trigger.event) => steer
-				.told(trigger, |turn| {
+				.told((store, conversation), trigger, |turn| {
 					let failed = |code| {
 						Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(
 							code,
@@ -219,11 +222,13 @@ impl Steers {
 
 impl Steer {
 	/// Tell the run `trigger` once the ledger write `hold` makes the turn hold
-	/// it: send the line with the files kept for it, take them, and show it
-	/// as asked in the turn's record. A run that takes nothing more leaves
-	/// everything as it was, and so does a write that fails.
+	/// it: remember the line, so the run's `fetch` finds it, send it with the
+	/// files kept for it, take them, and show it as asked in the turn's
+	/// record. A run that takes nothing more leaves everything as it was, and
+	/// so does a write that fails.
 	fn told<T>(
 		&mut self,
+		(store, conversation): (&Store, &ConversationId),
 		trigger: &Trigger,
 		hold: impl FnOnce(TurnId) -> Result<T, Error>,
 	) -> Result<Option<T>, Error> {
@@ -231,6 +236,7 @@ impl Steer {
 			return Ok(None);
 		};
 		let held = hold(self.turn)?;
+		context::remember(store, conversation, std::slice::from_ref(trigger));
 		let fetched = self.saved.remove(&trigger.seq);
 		room.send(prompt::said(trigger, fetched.as_deref().unwrap_or_default()));
 		if let Some(feed) = &self.feed {

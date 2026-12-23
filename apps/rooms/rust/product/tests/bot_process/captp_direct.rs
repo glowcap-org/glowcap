@@ -225,12 +225,17 @@ pub(super) fn replies(world: &World) -> Vec<String> {
 /// What the action at `at` of the latest turn printed, in whichever
 /// conversation's working directory it ran.
 pub(super) fn output(world: &World, at: usize) -> Value {
-	let path = eventually("the turn's output", || {
-		let work = std::fs::read_dir(world.rig.dir.join("work")).unwrap().flatten();
+	serde_json::from_slice(&std::fs::read(output_file(world, at)).unwrap()).unwrap()
+}
+
+/// The file that holds [`output`], in the working directory of its turn.
+pub(super) fn output_file(world: &World, at: usize) -> std::path::PathBuf {
+	eventually("the turn's output", || {
+		// No working directory is there before the first turn starts.
+		let work = std::fs::read_dir(world.rig.dir.join("work")).ok()?.flatten();
 		work.map(|conversation| conversation.path().join(format!("act-{at}.out")))
 			.find(|path| path.exists())
-	});
-	serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+	})
 }
 
 /// Remove the outputs earlier turns left, so the next turn's are the only ones.

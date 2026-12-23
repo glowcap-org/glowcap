@@ -124,6 +124,11 @@ pub const commands = [_]types.Command{
     .{ .name = "members", .short_help = "During a turn, show the current room’s members and introductions", .flags = &.{
         turn,
     }, .run = during_turn("members") },
+    .{ .name = "fetch", .short_help = "During a turn, save a file from a recent message in the conversation", .flags = &.{
+        turn,
+        value("line", "The earlier line, by its line in the prompt (required)"),
+        value("index", "The file's index in the prompt. Required when the line has several files"),
+    }, .run = during_turn("fetch") },
     .{ .name = "remind", .short_help = "Post a saved message in this conversation when due", .flags = &(schedule ++ [_]Flag{ turn, value("text", "The message to post") }), .run = during_turn("remind") },
     .{ .name = "schedule", .short_help = "Run an agent turn in this conversation when due, using the model budget", .flags = &(schedule ++ [_]Flag{ turn, value("task", "What the agent should do when the turn starts") }), .run = during_turn("schedule") },
     .{ .name = "reminders", .short_help = "List reminders and scheduled tasks for this conversation", .flags = &schedule_control, .run = front("rooms-bot", null, "reminders") },

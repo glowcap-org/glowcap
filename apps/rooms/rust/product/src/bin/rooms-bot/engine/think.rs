@@ -168,11 +168,7 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 		if let Some(step) = super::checkins::before_thinking(env, id, stop).await? {
 			return Ok(step);
 		}
-		if let Err(error) = context::remember(env.store, &asked) {
-			// tolerant: a later check-in then lacks these lines as context.
-			env.store
-				.log(&format!("could not keep recent messages for a check-in: {error}"));
-		}
+		context::remember(env.store, &asked.conversation, &asked.triggers);
 		if env.ledger.borrow().scheduled(id).is_some() && (progress != Progress::Ready || stored_spent > 0) {
 			let cause = Cause::decided(
 				None,
@@ -207,17 +203,6 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 		match run.under_stop(called_off) {
 			Run::Answer(text) => {
 				env.facts.borrow_mut().answered();
-				// What its asker said while the run worked joined the turn after
-				// the turn's asking was last kept.
-				if let Some(Phase::Running { asked: now, .. }) = env.ledger.borrow().phase(id)
-					&& now.triggers.len() > asked.triggers.len()
-					&& let Err(error) = context::remember(env.store, now)
-				{
-					// tolerant: a later check-in then lacks these lines as
-					// context, and the answer they shaped still goes out.
-					env.store
-						.log(&format!("could not keep recent messages for a check-in: {error}"));
-				}
 				let parts = answer_parts(env, id, &text)?;
 				return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 			}

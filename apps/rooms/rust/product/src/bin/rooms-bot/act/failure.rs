@@ -3,7 +3,7 @@
 //! with the operation and base added when the write may have landed, so the
 //! caller can observe it instead of sending it again.
 use super::super::{error::Error, rooms::captp::Failure as Dialing};
-use rooms_application::failure::Retry;
+use rooms_application::failure::{FailureCode, Retry};
 use rooms_services::session::{
 	attached,
 	control::{CONFLICT, Failure},
@@ -56,6 +56,19 @@ pub fn nothing_sent() -> Error {
 			"unreachable",
 			Retry::Soon,
 			"this command's time ran out before it reached the session: nothing was sent",
+		),
+		None,
+	)
+}
+
+/// A `fetch` the verb's budget ended, which removed what it wrote.
+pub fn fetch_spent() -> Error {
+	let code = FailureCode::SessionRequestTimedOut;
+	action(
+		&Failure::new(
+			code.wire(),
+			code.definition().retry,
+			"this command's time ran out before the whole file arrived, so nothing was saved",
 		),
 		None,
 	)

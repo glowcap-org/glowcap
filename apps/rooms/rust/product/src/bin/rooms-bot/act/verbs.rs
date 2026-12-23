@@ -9,6 +9,7 @@ use crate::bot::{
 };
 pub(super) use claim::with_refusal;
 use claim::{FILES_AFTER_EXIT, Report, act, decided, looked_spent};
+pub use fetch::{FETCH, fetch};
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};
 use std::path::{Component, Path};
@@ -631,6 +632,7 @@ pub async fn members(turn: &Turn) -> Result<Value, Error> {
 }
 
 mod claim;
+mod fetch;
 #[cfg(test)]
 mod tests;
 mod text;

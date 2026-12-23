@@ -588,6 +588,6 @@ impl Ledger {
 }
 
 #[cfg(test)]
-mod size;
+pub(in crate::bot) mod size;
 #[cfg(test)]
 mod tests;

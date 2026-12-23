@@ -43,8 +43,7 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 	let asked = request();
 	let id = env.ledger.borrow_mut().begin(&parts.store, asked.clone()).unwrap();
 	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
-	let lock = parts.store.inbox(id);
-	let _writing = lock.read().await;
+	let _writing = crate::bot::inbox::tests::holding(&parts.store, id);
 	let (_stop, mut stop) = watch::channel(false);
 	let ends = Instant::now() + Duration::from_secs(60);
 	let before = Runs {

@@ -5,7 +5,7 @@ use super::fault;
 use std::{future::Future, time::Duration};
 use tokio::{
 	sync::watch,
-	time::{Instant, sleep_until, timeout_at},
+	time::{Instant, sleep_until},
 };
 
 /// How long a verb runs at most, from its own start: connecting, opening a
@@ -158,14 +158,30 @@ impl Budget {
 		self.held_ms > SETTLE_TAIL_MS
 	}
 
+	/// Whether the client stopped waiting for the verb's answer.
+	pub fn is_curtailed(&self) -> bool {
+		self.curtailed
+			.as_ref()
+			.is_some_and(|curtailed| curtailed.at().is_some())
+	}
+
+	/// Wait until the steps before the look must stop: their share of the
+	/// budget ends, or the budget is curtailed. A step that has to clean up
+	/// takes this as its stop, where [`Budget::within`] drops it.
+	pub async fn main_ends(&self) {
+		let Some(curtailed) = &self.curtailed else {
+			return sleep_until(self.main_end).await;
+		};
+		tokio::select! {
+			() = sleep_until(self.main_end) => {}
+			_ = curtailed.when() => {}
+		}
+	}
+
 	/// What the steps before the look have left, in milliseconds. A curtailed
 	/// budget has none.
 	pub fn main_ms(&self) -> u64 {
-		if self
-			.curtailed
-			.as_ref()
-			.is_some_and(|curtailed| curtailed.at().is_some())
-		{
+		if self.is_curtailed() {
 			return 0;
 		}
 		self.main_end.saturating_duration_since(Instant::now()).as_millis() as u64
@@ -181,16 +197,13 @@ impl Budget {
 		if step == Step::Look {
 			return self.until_look_ends(work).await;
 		}
-		let Some(curtailed) = &self.curtailed else {
-			return timeout_at(self.main_end, work).await.ok();
-		};
-		if curtailed.at().is_some() {
+		if self.is_curtailed() {
 			return None;
 		}
 		tokio::select! {
 			biased;
-			ended = timeout_at(self.main_end, work) => ended.ok(),
-			_ = curtailed.when() => None,
+			done = work => Some(done),
+			() = self.main_ends() => None,
 		}
 	}
 

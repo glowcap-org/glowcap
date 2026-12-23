@@ -284,6 +284,7 @@ test "Rooms bot rows offer exactly the flags rooms-bot reads" {
         .{ .verb = "workspace", .flags = &.{"turn"}, .positionals = 0 },
         .{ .verb = "join", .flags = &.{ "turn", "room" }, .positionals = 0 },
         .{ .verb = "members", .flags = &.{"turn"}, .positionals = 0 },
+        .{ .verb = "fetch", .flags = &.{ "turn", "line", "index" }, .positionals = 0 },
         .{ .verb = "remind", .flags = &.{ "turn", "id", "in", "at", "every", "count", "text" }, .positionals = 0 },
         .{ .verb = "schedule", .flags = &.{ "turn", "id", "in", "at", "every", "count", "task" }, .positionals = 0 },
         .{ .verb = "reminders", .flags = &.{ "turn", "dir", "conversation" }, .positionals = 0 },

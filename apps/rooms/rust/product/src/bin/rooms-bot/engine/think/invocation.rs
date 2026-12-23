@@ -442,11 +442,6 @@ pub(super) async fn attempt<R: Rooms>(
 		}
 	};
 	let state = env.store.harness_state(name, whose.record());
-	let ring = if scheduled {
-		context::check_in(env.store, &stem)?
-	} else {
-		context::lines(env.store, &stem)?
-	};
 	if inbox.is_some() {
 		for files in &mut fetched {
 			inbox::use_absolute_paths(&managed_workdir, files);
@@ -460,12 +455,13 @@ pub(super) async fn attempt<R: Rooms>(
 		));
 	}
 	// Every run after the turn's first is told what the bot's own claims say
-	// the earlier runs' actions did, whatever ended them. The claims are read
-	// as each run starts, so a run that follows another within the attempt
-	// reads what the loop settled meanwhile.
+	// the earlier runs' actions did, whatever ended them. The claims and the
+	// conversation's recent lines are read as each run starts, so a run that
+	// follows another within the attempt reads what the loop settled and kept
+	// meanwhile.
 	let turn_prompt = |history: bool| {
 		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
-			return Ok(prompt::check_in(&ring, &scheduled.task));
+			return Ok(prompt::check_in(&context::check_in(env.store, &stem)?, &scheduled.task));
 		}
 		// A line that opens with a command the agent offers is asked as
 		// written, so the agent runs its command. It is a turn of its own.
@@ -478,9 +474,10 @@ pub(super) async fn attempt<R: Rooms>(
 		}
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
+		let recent = context::recent(env.store, &stem)?;
 		let mut prompt = prompt::turn(
 			&listing,
-			&ring,
+			&recent,
 			&triggers,
 			&fetched,
 			earlier.then_some(prompt::Earlier {

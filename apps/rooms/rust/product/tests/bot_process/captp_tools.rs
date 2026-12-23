@@ -238,6 +238,7 @@ fn a_schema_requires_exactly_the_arguments_its_verb_enforces() {
 	for verb in [
 		"say",
 		"send",
+		"fetch",
 		"command",
 		"join",
 		"remind",

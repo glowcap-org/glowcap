@@ -11,7 +11,7 @@ use super::{InboxOrigin, ReceivedLine};
 use crate::wall_clock::WallClock;
 use glowcap::{Ref, Result, loam};
 pub use origin::Origin;
-use rooms_application::{content::session::custody, room::attachment::Attachment};
+use rooms_application::{content::session::custody, failure::FailureCode, room::attachment::Attachment};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{
 	cell::{Cell, RefCell},
@@ -23,7 +23,7 @@ use tokio::sync::Notify;
 /// The refusal for a cursor or token from an earlier run of this journal. The
 /// page reads it as `activity-cursor-stale` and opens the session again.
 fn stale_cursor(detail: &str) -> glowcap::Error {
-	loam::refusal(rooms_application::failure::FailureCode::ActivityCursorStale.line(detail))
+	loam::refusal(FailureCode::ActivityCursorStale.line(detail))
 }
 
 /// The most events activity keeps. A reader further behind meets a gap.
@@ -345,10 +345,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 			.ok_or_else(|| loam::refusal("activity reader is not initialized"))
 	}
 	pub(super) fn file(&self, id: u64, index: usize) -> Result<Ref> {
-		with_id(&self.entries.borrow(), id)
-			.and_then(|entry| entry.files.get(index))
+		let entries = self.entries.borrow();
+		let entry = with_id(&entries, id)
+			.ok_or_else(|| loam::refusal(FailureCode::BlobExpired.line("activity file token has expired")))?;
+		entry
+			.files
+			.get(index)
 			.cloned()
-			.ok_or_else(|| loam::refusal("activity file token has expired"))
+			.ok_or_else(|| loam::refusal("activity file index is absent"))
 	}
 	pub(in crate::session::managed) fn event(&self, id: u64) -> Result<Rc<Event<P>>> {
 		with_id(&self.entries.borrow(), id)

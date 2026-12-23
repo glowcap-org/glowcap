@@ -73,7 +73,14 @@ async fn a_search_by_id_is_exact_after_the_front_has_been_popped() {
 		drop(entries);
 		assert!(activity.event(4).is_ok());
 		assert!(activity.event(2).is_err());
-		assert!(activity.file(2, 0).is_err());
+		let refused = |id, index| activity.file(id, index).err().unwrap().message().unwrap().to_owned();
+		let code = |line: &str| rooms_application::failure::Failure::parse(line).map(|failure| failure.code);
+		assert_eq!(
+			code(&refused(2, 0)),
+			Some(FailureCode::BlobExpired),
+			"a file whose event has left is told as gone"
+		);
+		assert_eq!(code(&refused(4, 0)), None, "a file the event never had is not");
 	})
 	.await;
 }
