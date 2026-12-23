@@ -39,7 +39,6 @@ export const recoverySpentListed =
 export const recoveryLinkLabel = "Current room link";
 
 /** Saving, and how it can fail. */
-export const settingsConnectionRefused = "Rooms couldn't save the connection choice. Try again in a moment.";
 
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";

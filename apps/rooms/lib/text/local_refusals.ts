@@ -330,7 +330,6 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-issuance-busy": { summary: accessAnswers.issueBusy, retry: "soon" },
 	"manager-recovery-needs-membership": { summary: recoverManagerJoinFirst, retry: "after-state-change" },
-	"connection-setting-busy": { summary: "Wait for the connection setting to finish saving.", retry: "soon" },
 	"conversation-not-open": { summary: conversationNoLongerOpen, retry: "after-state-change" },
 	"registration-ended": { summary: cannotSendRegistrationEnded, retry: "after-request-change" },
 	"acquisition-conflict": { summary: managedSessionText.acquisitionConflict, retry: "after-state-change" },

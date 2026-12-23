@@ -222,7 +222,7 @@ Deno.test("applied settings reload even when the session's teardown refuses", as
 		const page = new RoomsPage();
 		const { session, calls } = brokenAttachedSession();
 		const actions = managedWorkspaceActions(page, session, () => Promise.resolve());
-		assertEquals(await actions.applySettings({ dm: "webrtc" }), true);
+		await actions.applySettings({ dm: "webrtc" });
 		assert(calls.some((call) => call[0] === "chooseConnection"), "the setting was committed before the reload");
 		assertEquals(reloads(), 1);
 	});

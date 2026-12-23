@@ -169,7 +169,7 @@ export interface RoomsRoomController {
 }
 
 export interface RoomsWorkspaceController {
-	applySettings(next: { dm?: DmMode }): Promise<boolean>;
+	applySettings(next: { dm?: DmMode }): Promise<void>;
 	exportRoomsState(includeCapabilities?: boolean): Promise<string>;
 	importRoomsState(raw: string): Promise<string>;
 	clearRoomsState(): Promise<string>;
