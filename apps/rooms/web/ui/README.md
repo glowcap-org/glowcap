@@ -239,6 +239,7 @@ can wait behind a message still sending. A name half typed in the sidebar stays 
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.
+A press that names only a directory changes where the typed room would open.
 
 A card waits for a form being saved. After a second of that wait it asks, because a save can wait as long as a lost
 connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.

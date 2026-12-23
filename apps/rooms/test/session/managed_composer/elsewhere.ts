@@ -170,7 +170,9 @@ Deno.test("a command refused at once says so where it was typed", async () => {
 	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
 });
 
-for (const meanwhile of ["waited", "typed", "began a form", "sent another"] as const) {
+for (
+	const meanwhile of ["waited", "typed", "typed elsewhere", "went elsewhere", "began a form", "sent another"] as const
+) {
 	Deno.test(`/join waiting behind a send, for a reader who ${meanwhile}`, async () => {
 		using f = twoRooms();
 		const { projection, unsavedForms } = f.page;
@@ -220,10 +222,14 @@ for (const meanwhile of ["waited", "typed", "began a form", "sent another"] as c
 		f.submit("/join garden");
 		await tick();
 		if (meanwhile === "typed") f.actions.setDraft("half a mess");
+		if (meanwhile === "typed elsewhere" || meanwhile === "went elsewhere") {
+			store.switchTo(projection, f.elsewhere.key);
+			if (meanwhile === "typed elsewhere") f.actions.setDraft("half a mess");
+		}
 		if (meanwhile === "began a form") unsavedForms.mark(Symbol("away"), true, null, true);
 		f.completion.resolve();
 		await settled();
 		await tick();
-		assertEquals(moved, meanwhile === "waited" ? ["garden"] : []);
+		assertEquals(moved, meanwhile === "waited" || meanwhile === "went elsewhere" ? ["garden"] : []);
 	});
 }

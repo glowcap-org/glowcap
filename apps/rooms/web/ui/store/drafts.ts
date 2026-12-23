@@ -118,13 +118,13 @@ export function holdsWork(draft: Draft): boolean {
 }
 
 /** Asked now, and answered whenever it is called: whether the reader has
- * written to the conversation on screen since, and is still on it. */
+ * since written to the conversation then on screen. */
 export function writtenSince(projection: PageProjection): () => boolean {
-	const { activeKey, drafts } = projection.get();
+	const { drafts } = projection.get();
 	return () => {
-		const now = projection.get();
-		return activeKey !== null && now.activeKey === activeKey &&
-			[...now.drafts].some(([key, draft]) =>
+		const { activeKey, drafts: now } = projection.get();
+		return activeKey !== null &&
+			[...now].some(([key, draft]) =>
 				draftConv(key) === activeKey && draft.text.trim() !== "" && !untouched.has(draft) &&
 				draft.text !== (drafts.get(key)?.text ?? "")
 			);

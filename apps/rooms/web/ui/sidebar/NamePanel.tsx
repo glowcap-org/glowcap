@@ -410,7 +410,10 @@ export function NamePanel(
 						setRefused(why);
 						return;
 					}
+					const field = e.currentTarget;
 					const submit = () => {
+						// The page may have waited for a save, and the name changed since.
+						if (field.value !== named) return;
 						close();
 						onSubmit(named, roomPreset);
 					};

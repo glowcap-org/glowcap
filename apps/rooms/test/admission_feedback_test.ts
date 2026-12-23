@@ -366,6 +366,29 @@ Deno.test("following the same link back keeps what was typed on its card, and an
 	assertEquals(card(), untyped);
 });
 
+Deno.test("a press on a directory keeps the room and nickname typed, and one on a room does not", () => {
+	const projection = new PageProjection();
+	const press = (address: string, room?: string) =>
+		store.showJoinFor(projection, {
+			source: "press",
+			address: named(address),
+			...(room != null && { room: named(room) }),
+		});
+	const card = () => {
+		const { room, address, nick, roomPreset } = store.answers(projection);
+		return [room.value, address.value, nick.value, roomPreset.value];
+	};
+	store.editJoin(projection, { room: "plans", address: "typed.example", nick: "ada", roomPreset: "private" });
+	press("other.example");
+	assertEquals(card(), ["plans", "other.example", "ada", "private"]);
+	press("other.example", "garden");
+	assertEquals(card().slice(0, 2), ["garden", "other.example"]);
+	assertEquals(card()[2] === "ada", false);
+	store.editJoin(projection, store.SPENT_JOIN);
+	press("other.example");
+	assertEquals(store.answers(projection).nick.from === "edited", false, "a join that worked is over");
+});
+
 Deno.test("a refused link is called by the name it was given", () => {
 	const page = new RoomsPage();
 	const { projection } = page;
