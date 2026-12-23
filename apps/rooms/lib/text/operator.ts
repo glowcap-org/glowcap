@@ -46,14 +46,14 @@ export const operatorResetRuntime: OperatorReset = {
 	act: "Reset",
 	label: "Reset directory runtime",
 	effect:
-		"All rooms, other peer sessions, their nickname claims, and current trouble are retired. Durable room entry links, server identity, and the operator's own connection and nickname remain.",
+		"All rooms, other peer sessions, their nickname claims, and current trouble are retired. Durable room entry links, server identity, and the operator’s own connection and nickname remain.",
 };
 export const operatorResetAll: OperatorReset = {
 	subject: "Rooms authority",
 	act: "Factory reset",
 	label: "Factory reset Rooms authority",
 	effect:
-		"The secret behind every room link is rotated. Active links, records of revoked links, and moderator and manager links are cleared. Then all rooms, other peer sessions, their nickname claims, and current trouble are retired. Server identity, retained message history, and the operator's own connection and nickname remain. Revoked links stay revoked, and room names can mint unrelated new links.",
+		"The secret behind every room link is rotated. Active links, records of revoked links, and moderator and manager links are cleared. Then all rooms, other peer sessions, their nickname claims, and current trouble are retired. Server identity, retained message history, and the operator’s own connection and nickname remain. Revoked links stay revoked, and room names can mint unrelated new links.",
 };
 
 /** The two chips on a room row: what kind of room it is, and how its origin
@@ -222,17 +222,17 @@ export const operatorIssuing = "Issuing…";
 export const operatorIssueManager = "Issue manager link";
 export const operatorIssueModerator = "Issue moderator link";
 export function operatorCopyManager(title: string): string {
-	return `Copy ${title}'s room manager link`;
+	return `Copy ${title}’s room manager link`;
 }
 export function operatorCopyModerator(title: string): string {
-	return `Copy ${title}'s room moderator link`;
+	return `Copy ${title}’s room moderator link`;
 }
 export const operatorManagerRevoke = "Revoke manager link";
 export const operatorManagerRevokeEffect =
-	"Every copy of this room's manager link stops working at once, including its maker's. The room keeps its name, members and moderator link, and you can issue a new one here.";
+	"Every copy of this room’s manager link stops working at once, including its maker’s. The room keeps its name, members and moderator link, and you can issue a new one here.";
 export const operatorModeratorRevoke = "Revoke moderator link";
 export const operatorModeratorRevokeEffect =
-	"Every copy of this room's moderator link stops working at once, even where it is in use. The room keeps its name, members and manager link, and you can issue a new one here.";
+	"Every copy of this room’s moderator link stops working at once, even where it is in use. The room keeps its name, members and manager link, and you can issue a new one here.";
 
 /** Directory trouble: the failures diagnostics reports. */
 export const operatorTroubleTitle = "Directory trouble";

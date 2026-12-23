@@ -7,15 +7,18 @@
 import { type ReactNode, useState } from "react";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
+import { classNames } from "../classes.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { opsRefresh, opsRefreshing, opsUnread } from "../../../lib/text/ops.ts";
 
-export function OpsHead({ cap, held = false, children }: {
+export function OpsHead({ cap, held = false, status = false, children }: {
 	cap: OperationsCapability;
 	/** A sweep or a read under way owns the next answer, so there is nothing to ask. */
 	held?: boolean;
+	/** The words say how things stand now, rather than what the pane is for. */
+	status?: boolean;
 	children: ReactNode;
 }) {
 	const session = useRoomsSession();
@@ -24,7 +27,7 @@ export function OpsHead({ cap, held = false, children }: {
 	return (
 		<div className="ops-head">
 			<div className="ops-head-copy">
-				<p className="lead">{children}</p>
+				<p className={classNames("lead", !status && "guidance")}>{children}</p>
 				{/* Gone while the pane is asked again, so the same answer is seen to be new. */}
 				<Said kind="failure">{asking ? "" : why}</Said>
 			</div>
@@ -53,7 +56,7 @@ export function OpsHead({ cap, held = false, children }: {
 export function OpsUnread({ cap, what }: { cap: OperationsCapability; what: string }) {
 	return (
 		<div className="ops-pane">
-			<OpsHead cap={cap}>{opsUnread(what)}</OpsHead>
+			<OpsHead cap={cap} status>{opsUnread(what)}</OpsHead>
 		</div>
 	);
 }

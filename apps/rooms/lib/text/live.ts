@@ -12,13 +12,13 @@ import type {
 } from "../application_data.ts";
 
 export const liveRetry = "Try again";
-export const liveUnreachable = "Can't be reached right now.";
+export const liveUnreachable = "Can’t be reached right now.";
 /** Whoever shares it answered, and said no for a reason that may pass. */
 export const liveRefused = "Updates were refused for now.";
 /** It is shared over a kind of connection this session does not make. */
 export const liveUndialed = "This session has no way to connect to it.";
 /** What was sent is not something this session reads as the kind the line names. */
-export const liveUnread = "This session can't read what was shared.";
+export const liveUnread = "This session can’t read what was shared.";
 export const livePaused = "Updates are paused.";
 export const liveOpenedFallback = "Live record";
 /** The opened view as a part of the page that can fail on its own. */
@@ -105,14 +105,14 @@ export const liveWaitingOnYou = "Waiting for your answer";
 export const liveWaitingOnOriginalAsker = "The original asker or the bot operator can answer";
 /** How a turn waiting on an approval stands for a reader whose copy cannot
  * answer it: only the bot's operator approves. */
-export const liveWaitingOnOperator = "Waiting for the bot's operator";
+export const liveWaitingOnOperator = "Waiting for the bot’s operator";
 /** How a turn waiting on a question stands for everyone else, by the names
  * of the members who asked the turn, any of whom can answer it. */
 export const liveWaitingOnAskers = (askers: readonly string[]) =>
 	`Waiting for ${
 		askers.length < 2 ? askers.join("") : `${askers.slice(0, -1).join(", ")} or ${askers.slice(-1).join("")}`
 	} to answer`;
-export const liveDirectContinuationUnconfirmed = "Couldn't finish reconnecting to a pending question.";
+export const liveDirectContinuationUnconfirmed = "Couldn’t finish reconnecting to a pending question.";
 export const liveDirectContinuationChecking = "Checking for pending questions…";
 export const liveDirectContinuationRetrying = "Reconnecting to pending questions…";
 export const liveDirectContinuationFound = "Found records for pending questions.";

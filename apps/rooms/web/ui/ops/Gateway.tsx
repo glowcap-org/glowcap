@@ -130,8 +130,8 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 				{state.connections.length === 0
 					? (
 						<div className="irc-connections-empty well">
-							<p>{gatewayNoneYet(state.connectionNounPlural)}</p>
-							<p className="hint">{gatewayOpenOneBelow(state.leaseNoun)}</p>
+							<p className="empty">{gatewayNoneYet(state.connectionNounPlural)}</p>
+							<p className="hint guidance">{gatewayOpenOneBelow(state.leaseNoun)}</p>
 						</div>
 					)
 					: (

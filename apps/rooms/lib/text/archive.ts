@@ -48,10 +48,10 @@ export function archiveDmLead(nick: string): string {
 	return `Hand ${nick} a read-only copy of what your archive kept of this conversation. It reaches nothing else you have.`;
 }
 export const archiveRoomLead =
-	"A room keeps no past of its own, so what you have of this one is yours. Hand a read-only copy to one member in a direct message. It doesn't put them in the room.";
+	"A room keeps no past of its own, so what you have of this one is yours. Hand a read-only copy to one member in a direct message. It doesn’t put them in the room.";
 export const archivePeerHintNobody =
 	"Nobody in this room can receive one. That needs a member registered for direct messages here.";
-export const archivePeerHint = "A member's nickname. It reaches nothing else of yours.";
+export const archivePeerHint = "A member’s nickname. It reaches nothing else of yours.";
 export const archiveWhatTitle = "What to hand over";
 export const archiveWhatLine = "What was said here";
 export const archiveWhatLineSaid = "The messages from this room that your archive kept.";

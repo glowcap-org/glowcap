@@ -16,6 +16,7 @@ import { LiveStatus } from "../LiveStatus.tsx";
 import { StillRunning } from "./Beneath.tsx";
 import { isClosed, progressText, progressWord, tookWhole } from "./progress.ts";
 import { Step } from "./Step.tsx";
+import { titleOf } from "./title.ts";
 import { RequestAsker, RequestCall } from "./Request.tsx";
 import { askedTurn } from "../act.ts";
 import { useLivePlace } from "../place.ts";
@@ -36,7 +37,7 @@ export function TranscriptStatus({ value, call, under, readOnly }: LiveDrawn<Tra
 			said={word === "waiting" ? waiting : progressText(head.progress)}
 			took={tookWhole(value)}
 			stop={stop}
-			title={head.title}
+			title={titleOf(value)}
 			opens={under != null && (
 				within != null
 					? <WithinChip opened={within} under={under} />

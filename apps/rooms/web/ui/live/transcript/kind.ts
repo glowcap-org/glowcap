@@ -3,11 +3,12 @@ import { parseTranscript, type Transcript } from "../../../../lib/live/transcrip
 import { defineLineKind, type LineParts } from "../kind.ts";
 import { progressText, progressWord } from "./progress.ts";
 import { lastSaid, outlinedProse } from "./prose.ts";
+import { titleOf } from "./title.ts";
 import { liveStepNow, TranscriptLine } from "./TranscriptLine.tsx";
 
 export const transcriptLine: LineParts<Transcript> = {
 	parse: parseTranscript,
-	title: (transcript) => transcript.head.title,
+	title: titleOf,
 	icon: "steps",
 	stands: (transcript) => progressText(transcript.head.progress),
 	progress: (transcript) => progressWord(transcript.head.progress),

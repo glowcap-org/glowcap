@@ -367,7 +367,7 @@ try {
 	await told(ada, notRegisteredForDirect("nobody-9"), "/invite to a name nobody holds did not say so");
 	await say(ada, `/join ${shown}`);
 	await ada.waitForFunction(
-		() => (document.getElementById("log")?.textContent ?? "").includes("You're already in this room."),
+		() => (document.getElementById("log")?.textContent ?? "").includes("You’re already in this room."),
 		undefined,
 		{ timeout: 15_000 },
 	).catch(() => fail("joining a room this tab is already in did not say so"));
@@ -446,7 +446,7 @@ try {
 	await cy.waitForFunction(
 		() =>
 			[...document.querySelectorAll("#log .sys")].some((row) =>
-				(row.textContent ?? "").includes("That link didn't open a room") &&
+				(row.textContent ?? "").includes("That link didn’t open a room") &&
 				(row.textContent ?? "").includes("WebSocket closed by the peer (code 1011)")
 			),
 		undefined,
@@ -473,7 +473,7 @@ try {
 	await cy.waitForFunction(
 		() =>
 			[...document.querySelectorAll("#log .sys")].some((row) =>
-				(row.textContent ?? "").includes("That link didn't open a room") &&
+				(row.textContent ?? "").includes("That link didn’t open a room") &&
 				(row.textContent ?? "").includes("unknown swissnum")
 			),
 		undefined,

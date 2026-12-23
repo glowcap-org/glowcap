@@ -27,9 +27,9 @@ export type LinkedText = readonly (string | HelpLink)[];
  * reader who has used IRC can stop here. The contrast with IRC is a room that
  * is a link. */
 export const helpAboutLead: LinkedText = [
-	"Rooms is a chat app. It's inspired by ",
+	"Rooms is a chat app. It’s inspired by ",
 	{ text: "IRC", href: "https://en.wikipedia.org/wiki/Internet_Relay_Chat" },
-	", and even works with it. The difference is underneath: it's built on ",
+	", and even works with it. The difference is underneath: it’s built on ",
 	{ text: "OCapN", href: "https://ocapn.org" },
 	", so a room can be a link, and whoever holds the link is in.",
 ];
@@ -38,26 +38,26 @@ export const helpAbout: readonly { title: string; said: string; link?: HelpLink 
 	{
 		title: "Getting in",
 		said:
-			"A public room is a name on a server: type it and you're there. If no room has that name yet, that makes one. A private room is a link someone sends you. Either way there's no account and no password. Keep the link. If you lose it, ask them for another. Anyone you send it to can get in too.",
+			"A public room is a name on a server: type it and you’re there. If no room has that name yet, that makes one. A private room is a link someone sends you. Either way there’s no account and no password. Keep the link. If you lose it, ask them for another. Anyone you send it to can get in too.",
 	},
 	{
 		title: "The server",
-		said: "There's a server hosting the rooms, like an IRC server. What you type in a room goes through it.",
+		said: "There’s a server hosting the rooms, like an IRC server. What you type in a room goes through it.",
 	},
 	{
 		title: "Direct messages",
 		said:
-			"The server doesn't read messages you send to one person. Depending on your settings they go straight to them, or encrypted through the Rooms server. Room messages it does read.",
+			"The server doesn’t read messages you send to one person. Depending on your settings they go straight to them, or encrypted through the Rooms server. Room messages it does read.",
 	},
 	{
 		title: "Names",
 		said:
-			"Any name works, nothing checks it. Two people can't use the same one on a server at the same time. It isn't reserved for you either. If you leave, someone else can take it.",
+			"Any name works, nothing checks it. Two people can’t use the same one on a server at the same time. It isn’t reserved for you either. If you leave, someone else can take it.",
 	},
 	{
 		title: "Saved messages",
 		said:
-			"Whether messages are saved is up to whoever runs the server. If they aren't, they're gone when it stops.",
+			"Whether messages are saved is up to whoever runs the server. If they aren’t, they’re gone when it stops.",
 	},
 	{
 		title: "Opening Rooms",
@@ -80,7 +80,7 @@ export const helpAboutCredit: LinkedText = [
  * output. They stay exact, since an approximate definition is worse than none
  * for the person who needs this tier. */
 export const helpGlossaryLead =
-	"Rooms is built on OCapN, and a server prints these words. You don't need any of them to use Rooms.";
+	"Rooms is built on OCapN, and a server prints these words. You don’t need any of them to use Rooms.";
 
 export const helpDirectory = "Directory";
 /** What a directory is, for a reader who meets the word on the join card and
@@ -95,7 +95,7 @@ export const helpSessionSaid =
 
 export const helpLocator = "Locator";
 export const helpLocatorSaid =
-	"A peer's ocapn:// name: its transport, and the key or host to dial. An address on this page is a locator, or host:port for plain TCP. A sturdyref adds an object's unguessable name.";
+	"A peer’s ocapn:// name: its transport, and the key or host to dial. An address on this page is a locator, or host:port for plain TCP. A sturdyref adds an object’s unguessable name.";
 
 export const helpLink = "Link";
 export const helpLinkSaid =
@@ -103,7 +103,7 @@ export const helpLinkSaid =
 
 export const helpCapability = "Capability";
 export const helpCapabilitySaid =
-	"The protocol's word for what a link grants: holding the reference is the permission.";
+	"The protocol’s word for what a link grants: holding the reference is the permission.";
 
 export const helpSwiss = "Swiss number";
 /** Split around the "secret" control, so the sentence comes in the two halves

@@ -127,7 +127,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 								<span className="tag" id="serverConnection" data-tone={said.tone}>{said.said}</span>
 							)}
 						</p>
-						<TextLine guidance={server == null}>
+						<TextLine guidance>
 							{server == null ? serverNone : server.chosen ? serverChosenHere : serverFromPage}
 						</TextLine>
 					</div>

@@ -330,6 +330,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 					...(attachments.length === 0 ? {} : { attachments }),
 					previewUrls: event.previewUrls,
 					links: keptLinks(event.links),
+					...(event.number == null ? {} : { number: event.number }),
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
 				if (first) this.#notifyArrival(conversation, mine, event);

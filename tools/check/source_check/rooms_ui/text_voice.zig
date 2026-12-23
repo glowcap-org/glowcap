@@ -1,5 +1,6 @@
 //! Rooms' visible text reads like the rest of the reader pages: no semicolon,
-//! no em dash, and none of glowcap's own working words. Screen readers speak
+//! no em dash, and none of glowcap's own working words. Its apostrophes are
+//! curled, because two marks for one thing show side by side on a card. Screen readers speak
 //! these strings aloud, so a label is held as closely as a sentence.
 //!
 //! The text catalog check keeps every reader-facing string in
@@ -116,6 +117,16 @@ const Literals = struct {
     }
 };
 
+/// Whether `text` holds a typewriter apostrophe inside a word, or opens with
+/// one that finishes the word a hole ended.
+fn straightApostrophe(text: []const u8) bool {
+    for (text, 0..) |byte, at| {
+        if (byte != '\'' or at + 1 == text.len or !std.ascii.isAlphabetic(text[at + 1])) continue;
+        if (at == 0 or std.ascii.isAlphanumeric(text[at - 1])) return true;
+    }
+    return false;
+}
+
 fn inspect(
     gpa: std.mem.Allocator,
     violations: *std.ArrayList([]const u8),
@@ -124,6 +135,14 @@ fn inspect(
 ) !void {
     var literals: Literals = .{ .body = body };
     while (literals.next()) |segment| {
+        if (straightApostrophe(segment.text)) {
+            try appendViolation(
+                gpa,
+                violations,
+                "{s}:{d}: a straight apostrophe in Rooms text; write \u{2019}",
+                .{ path, segment.line },
+            );
+        }
         if (std.mem.findScalar(u8, segment.text, ' ') == null) continue;
         switch (reader_voice.proseFlaw(segment.text, .{ .insiders = true })) {
             .none => {},
@@ -206,4 +225,13 @@ test "literal text is read across holes and lines, and code and comments are not
     try std.testing.expectEqual(@as(usize, 5), lines.items[2]);
     try std.testing.expect(reader_voice.proseFlaw(texts.items[0], .{ .insiders = true }) == .insider);
     try std.testing.expect(reader_voice.proseFlaw(texts.items[2], .{ .insiders = true }) == .insider);
+}
+
+test "an apostrophe inside a word is curled, and a quoted word is left alone" {
+    for ([_][]const u8{ "It can't be reached.", "'s link", "this server's" }) |text| {
+        try std.testing.expect(straightApostrophe(text));
+    }
+    for ([_][]const u8{ "It can\u{2019}t be reached.", "use 'all' or none", "'", "" }) |text| {
+        try std.testing.expect(!straightApostrophe(text));
+    }
 }

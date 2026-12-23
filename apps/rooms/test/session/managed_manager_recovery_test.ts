@@ -132,7 +132,7 @@ Deno.test("a no-entrance recovery is held with its own advice when the seat is l
 			/Let go/.test(view?.summary ?? "") && /rejoin/.test(view?.summary ?? ""),
 			"advice names the next action",
 		);
-		assert(/doesn't revoke/.test(view?.summary ?? ""), "advice does not claim revocation");
+		assert(/doesn’t revoke/.test(view?.summary ?? ""), "advice does not claim revocation");
 	}
 });
 

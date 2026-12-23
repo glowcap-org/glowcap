@@ -12,7 +12,7 @@ export const managedAccessText = {
 	"ownControl": "This session",
 	"ownSaid": "Your own access",
 	"ownEditLead":
-		"Your own access to this session. Everything you share comes from it, so it can't be paused or revoked.",
+		"Your own access to this session. Everything you share comes from it, so it can’t be paused or revoked.",
 	"advancedSaid": "Onward sharing and future changes",
 	"sharingLead":
 		"Give a person or device its own link to this session, allowing only what you choose. Pause or revoke it any time.",
@@ -27,7 +27,7 @@ export const managedAccessText = {
 	"revokeAsk": "Revoke…",
 	"revokeConfirm": "Revoke this access?",
 	"revokeSaid":
-		"Anyone using its link loses access at once, and so does any access created from it. This can't be undone. It leaves your list, and stays on record as revoked under the access it came from.",
+		"Anyone using its link loses access at once, and so does any access created from it. This can’t be undone. It leaves your list, and stays on record as revoked under the access it came from.",
 	"keep": "Keep it",
 	"revoke": "Revoke",
 	"reapply": "Save mine instead",
@@ -37,14 +37,14 @@ export const managedAccessText = {
 		"Create a link that lets someone else manage this access. They can do only what you choose here, and you keep your own control.",
 	"shareEdit": "Change its permissions",
 	"shareEditSaid": "Up to the limit your own access has.",
-	"uninspectable": "This link can't see the access it manages, so its permissions aren't shown.",
+	"uninspectable": "This link can’t see the access it manages, so its permissions aren’t shown.",
 	"powerless":
-		"This access was created without any way to manage it, so it can't be changed, paused or revoked from here.",
+		"This access was created without any way to manage it, so it can’t be changed, paused or revoked from here.",
 	"copyControl": "Copy management link",
 	"giveUpControl": "Give it up",
 	"observeWorkspace": "See the session",
 	"interactWorkspace": "Act in the session",
-	"replaceWorkspace": "Replace the session's rooms and settings",
+	"replaceWorkspace": "Replace the session’s rooms and settings",
 	"manageCustody": "Add or remove keys and links",
 	"resolvePending": "Finish interrupted changes",
 	"useOperations": "Use the Operations pages",
@@ -67,7 +67,7 @@ export const managedAccessText = {
 	"issuePendingAsk": "Resume new access…",
 	"issueTitle": "New access",
 	"noDelegation":
-		"Your access can't pass management on, so this new access can't be paused, changed or revoked once it exists.",
+		"Your access can’t pass management on, so this new access can’t be paused, changed or revoked once it exists.",
 	"activeLabel": "Active",
 	"statusLabel": "Status",
 	"activeSaid": "Works now. Turn it off to pause it.",
@@ -84,15 +84,15 @@ export const managedAccessText = {
 	"removeSaid":
 		"Anyone using this access keeps it. To manage it here again, you’ll need a management link for this entry. The access it came from can’t restore it.",
 	"removeUnconfirmedSaid":
-		"Your last change to it was sent, but no answer came back. Removing it stops Rooms checking whether that change was made, and doesn't undo it.",
+		"Your last change to it was sent, but no answer came back. Removing it stops Rooms checking whether that change was made, and doesn’t undo it.",
 	"endedSaid": "It no longer works. Removing it only tidies your list.",
 	"descendantsTitle": "Created from this access",
 	"loadingDescendants": "Reading…",
 	"labelTooLong": "That label is too long.",
-	"labelMalformed": "That label has text Rooms can't save.",
-	"labelPlaceholder": "Like Sam's laptop",
+	"labelMalformed": "That label has text Rooms can’t save.",
+	"labelPlaceholder": "Like Sam’s laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
-	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
+	"issuePausedSaid": "Created paused. Turn it on from its card when you’re ready.",
 	"depth": "Onward sharing",
 	"depthRefused": "Onward sharing needs a whole number. Enter 0 to keep the access with its holder.",
 	"depthSaid": "How many times its holder can pass it on. 0 keeps it with them.",
@@ -110,7 +110,7 @@ export const managedAccessText = {
 	"issueNoneSaid": "No access can be created from it.",
 	"ceilingNone": "Not allowed",
 	"ceilingWithin": "Within these permissions",
-	"ceilingWithinSaid": "You can remove and restore what's set above.",
+	"ceilingWithinSaid": "You can remove and restore what’s set above.",
 	"ceilingAll": "Up to what you can grant",
 	"ceilingAllSaid": "You can widen it later, as far as your own access allows.",
 	"ceilingCustomSaid": "Choose the most it could ever allow.",
@@ -121,12 +121,12 @@ export const managedAccessText = {
 	"manageIssued": "To manage this access, choose Manage beside its name in Session access.",
 	"copyAccessOnce": "Copy the link now. It’s shown only once. To use it, paste it in the Session link field.",
 	"copyAccess": "Copy access link",
-	"issueLinkPending": "Its link isn't made yet, so nobody can use it. Finish setting it up to get the link.",
+	"issueLinkPending": "Its link isn’t made yet, so nobody can use it. Finish setting it up to get the link.",
 	"issueAnswerPending": "Waiting for the session to answer. You can close this, and the share goes on.",
 	"issueSourceUnreached":
-		`Rooms can't reach the access you're sharing from right now. Choose ${sessionTryNow} on it in the list of access, and this share goes on from there.`,
+		`Rooms can’t reach the access you’re sharing from right now. Choose ${sessionTryNow} on it in the list of access, and this share goes on from there.`,
 	"issueSourceGone":
-		"Rooms can't reach the access you're sharing from, so nothing can be shared from it. Share from another access.",
+		"Rooms can’t reach the access you’re sharing from, so nothing can be shared from it. Share from another access.",
 	"descriptive":
 		"To change an entry, choose Manage beside it in Session access. If it’s missing there, add its management link.",
 	"unlabelled": "Unnamed access",
@@ -140,7 +140,7 @@ export const managedAccessText = {
 /** A narrower control whose answer was lost, which the next press asks for
  * again with the same choices. */
 export const narrowerPending =
-	`Rooms couldn't confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks for that same link, and ${managedAccessText.giveUpControl} lets you choose again. If it was made, no one has seen it.`;
+	`Rooms couldn’t confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks for that same link, and ${managedAccessText.giveUpControl} lets you choose again. If it was made, no one has seen it.`;
 export const issueLead = (label: string): string =>
 	`You’re sharing from “${label}”. Choose which permissions to pass on.`;
 /** A row's short account of its access: the picker's names, side by side. */

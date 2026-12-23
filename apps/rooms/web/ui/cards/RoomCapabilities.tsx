@@ -160,7 +160,7 @@ export function RoomCapabilities(
 		: linkBearer == null
 		? "none"
 		: "held";
-	const notShown = <p className="hint">{linksNotShownHere}</p>;
+	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
 
 	return (
 		<div className="group" role="group" aria-label={roomCapabilitiesTitle}>
@@ -172,7 +172,7 @@ export function RoomCapabilities(
 				{conv.managerToken == null
 					? !managerTakeShown
 						? (
-							<p className="hint">
+							<p className="hint guidance">
 								{bridgeHasNoManagerLead} {
 									/* The card is a layer over the page, and a route change under it
 								    leaves it standing: the address would move to IRC operations
@@ -262,7 +262,7 @@ export function RoomCapabilities(
 									</>
 								)}
 								{directoryOperatorPossessed && !directoryOperatorCanManage && (
-									<p className="hint">{roomManagerSourceOwned}</p>
+									<p className="hint guidance">{roomManagerSourceOwned}</p>
 								)}
 							</form>
 						)

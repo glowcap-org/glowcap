@@ -469,7 +469,7 @@ try {
 	// And it says so once, in the line where a card explains itself, rather
 	// than annotating each field it filled.
 	const gateSays = await back.evaluate(() => document.querySelector("#joinForm .lead")?.textContent ?? "");
-	if (!gateSays.includes(`#${FIRST}`) || !gateSays.includes("this page's directory")) {
+	if (!gateSays.includes(`#${FIRST}`) || !gateSays.includes("this page’s directory")) {
 		fail(`the gate did not say what it was gating: ${JSON.stringify(gateSays)}`);
 	}
 	// Nothing named, so what this browser used last is exactly what to offer.

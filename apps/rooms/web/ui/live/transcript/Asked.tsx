@@ -5,16 +5,20 @@
 // stands on the left with their avatar, their name over it and the time they
 // said it under it. An entry that names no line, such as a prompt sent from
 // the session, is never the reader's in a room. The entry's title is the
-// words asked, so a share that keeps the body back still shows them.
+// words asked, so a share that keeps the body back still shows them. The files
+// come from the line itself, because the record holds none.
 import type { LineRef } from "../../../../lib/live/line_ref.ts";
 import type { TranscriptEntry } from "../../../../lib/live/transcript.ts";
-import { liveYouAsked } from "../../../../lib/text/live_opened.ts";
+import { liveAskedFiles, liveYouAsked } from "../../../../lib/text/live_opened.ts";
 import { Avatar } from "../../Avatar.tsx";
 import { LineRow } from "../../panes/LineRow.tsx";
 import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
-import { type LivePlace, useLivePlace } from "../place.ts";
+import { LineFiles } from "../../message/attach.tsx";
+import type { ChatItem } from "../../conversation.ts";
+import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
+import { titleAtBound } from "./title.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
  * came from, or null when the record names none: the reader's own with no
@@ -43,6 +47,49 @@ export function askerAvatar(mine: boolean, who: string | null) {
 	return who == null ? <span className="avatar-chip live-avatar-gap" aria-hidden="true" /> : <Avatar name={who} />;
 }
 
+/** The words asked. A record that holds none was asked with files alone. */
+function AskedWords({ text, nick }: { text: string; nick: string }) {
+	return text.trim() === "" ? <p>{liveAskedFiles}</p> : <RichText text={text} nick={nick} />;
+}
+
+/** `text` on one line, as a record titles what was asked. */
+function flat(text: string): string {
+	return text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
+}
+
+/** The names of the files `line` carries, as a record of files alone titles them. */
+function fileNames(line: ChatItem): string {
+	return flat((line.attachments ?? []).map(({ name }) => name).join(", "));
+}
+
+/** The ask with the files its line carries, while this page holds that line.
+ * A record of files alone goes by their names, which the files say themselves.
+ * Words the reader has since taken out of the line were still asked. */
+function AskedLine({ text, place, convKey, said }: {
+	text: string;
+	place: LivePlace;
+	convKey: string;
+	said: LineRef;
+}) {
+	const asked = flat(text);
+	const namesFiles = (line: ChatItem) => {
+		const names = fileNames(line);
+		return asked === names || (titleAtBound(text) && names.startsWith(asked));
+	};
+	// An edited line no longer says what was asked, and nothing else tells.
+	const line = useSaidLine(convKey, said, place.room != null, (line) => {
+		const words = flat(line.text);
+		return line.edited === true || namesFiles(line) || (asked === "" ? words === "" : words.startsWith(asked));
+	});
+	const filesAlone = line != null && (line.attachments?.length ?? 0) > 0 && (asked === "" || namesFiles(line));
+	return (
+		<>
+			{!filesAlone && <AskedWords text={text} nick={place.reader} />}
+			{line != null && <LineFiles item={line} convKey={convKey} />}
+		</>
+	);
+}
+
 export function Asked({ entry }: { entry: TranscriptEntry }) {
 	const place = useLivePlace();
 	const said = entry.said ?? null;
@@ -59,7 +106,9 @@ export function Asked({ entry }: { entry: TranscriptEntry }) {
 			>
 				{mine && <span className="unseen">{liveYouAsked}</span>}
 				<div className="bubble">
-					<RichText text={text} nick={place?.reader ?? ""} />
+					{place?.conv == null || said == null
+						? <AskedWords text={text} nick={place?.reader ?? ""} />
+						: <AskedLine text={text} place={place} convKey={place.conv} said={said} />}
 				</div>
 				{sent != null && <time className="time" dateTime={sent.toISOString()}>{fmtTime(sent)}</time>}
 			</LineRow>

@@ -31,12 +31,12 @@ export const LOCAL_REFUSALS = {
 	"mentions-members": { summary: "Choose each member once and leave out your own name.", retry: "never" },
 	"mentions-limit": { summary: `Choose up to ${MAX_ROOM_AUDIENCE} members per room.`, retry: "never" },
 	"session-startup-failed": {
-		summary: "Rooms couldn't open or cleanly close this session. Reload the page before opening it again.",
+		summary: "Rooms couldn’t open or cleanly close this session. Reload the page before opening it again.",
 		retry: "never",
 	},
 	"tab-identity-invalid": {
 		summary:
-			"Rooms can't use the session identity saved in this tab. Open Rooms in a new tab, then close this one.",
+			"Rooms can’t use the session identity saved in this tab. Open Rooms in a new tab, then close this one.",
 		retry: "never",
 	},
 	"workspace-deleting": {
@@ -49,7 +49,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"retained-result-unreadable": {
 		summary:
-			`This saved change has a result this version of Rooms can't read. Under ${sessionChangesName}, choose ${recoveryLetGoAsk} when you no longer need its result. The change itself is not undone.`,
+			`This saved change has a result this version of Rooms can’t read. Under ${sessionChangesName}, choose ${recoveryLetGoAsk} when you no longer need its result. The change itself is not undone.`,
 		retry: "never",
 	},
 	"access-unavailable": {
@@ -58,20 +58,20 @@ export const LOCAL_REFUSALS = {
 	},
 	"archive-invalid": {
 		summary:
-			`Rooms couldn't read your saved messages. Choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}. Messages already shown are kept.`,
+			`Rooms couldn’t read your saved messages. Choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}. Messages already shown are kept.`,
 		retry: "after-state-change",
 	},
 	"history-unavailable": {
 		summary:
-			`Rooms couldn't read every conversation's saved messages. Choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}. Messages already shown are kept.`,
+			`Rooms couldn’t read every conversation’s saved messages. Choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}. Messages already shown are kept.`,
 		retry: "after-state-change",
 	},
 	"clipboard-unavailable": {
-		summary: "This browser couldn't copy the text. Select it and copy it yourself.",
+		summary: "This browser couldn’t copy the text. Select it and copy it yourself.",
 		retry: "never",
 	},
 	"conversation-details-unavailable": {
-		summary: "Rooms couldn't load this conversation's details. Check your connection and try again.",
+		summary: "Rooms couldn’t load this conversation’s details. Check your connection and try again.",
 		retry: "soon",
 	},
 	"not-room-entry": {
@@ -79,7 +79,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-request-change",
 	},
 	"workspace-unavailable": {
-		summary: "Rooms hasn't loaded this session yet. Wait for it to open.",
+		summary: "Rooms hasn’t loaded this session yet. Wait for it to open.",
 		retry: "after-state-change",
 	},
 	"operations-access-missing": {
@@ -88,11 +88,11 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"capability-unsavable": {
-		summary: "One of these links can't be saved. Ask its owner for a link that can be shared.",
+		summary: "One of these links can’t be saved. Ask its owner for a link that can be shared.",
 		retry: "never",
 	},
 	"history-invalid": {
-		summary: "Rooms couldn't read this history. Ask whoever shared it to check their archive.",
+		summary: "Rooms couldn’t read this history. Ask whoever shared it to check their archive.",
 		retry: "never",
 	},
 	"preview-unreadable": {
@@ -100,7 +100,7 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"capability-set-unreadable": {
-		summary: "Rooms couldn't read these operations links.",
+		summary: "Rooms couldn’t read these operations links.",
 		retry: "after-request-change",
 	},
 	"result-needs-recovery": { summary: managedSessionText.resultAcquisition, retry: "after-state-change" },
@@ -118,24 +118,24 @@ export const LOCAL_REFUSALS = {
 	},
 	"invite-unsent": {
 		summary:
-			"The direct conversation opened, but Rooms couldn't read it to send the invitation. Try inviting again.",
+			"The direct conversation opened, but Rooms couldn’t read it to send the invitation. Try inviting again.",
 		retry: "soon",
 	},
 	"archive-unsent": {
-		summary: "The direct conversation opened, but Rooms couldn't read it to share the archive. Try sharing again.",
+		summary: "The direct conversation opened, but Rooms couldn’t read it to share the archive. Try sharing again.",
 		retry: "soon",
 	},
 	"session-unread": {
-		summary: "Rooms couldn't read the session while its connection is away.",
+		summary: "Rooms couldn’t read the session while its connection is away.",
 		retry: "soon",
 	},
 	"receipt-lost": {
 		summary:
-			"Rooms couldn't confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
+			"Rooms couldn’t confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
 		retry: "after-request-change",
 	},
 	"directory-changed": {
-		summary: "This directory's access changed. Check it, then try again.",
+		summary: "This directory’s access changed. Check it, then try again.",
 		retry: "after-state-change",
 	},
 	"directory-gone": {
@@ -157,7 +157,7 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"direct-not-opened": {
-		summary: "This direct message didn't open. Start it again from the directory.",
+		summary: "This direct message didn’t open. Start it again from the directory.",
 		retry: "never",
 	},
 	"acquisition-gone": {
@@ -183,16 +183,16 @@ export const LOCAL_REFUSALS = {
 	},
 	"old-manager-recovery": {
 		summary:
-			`An older version of Rooms started this manager recovery, and this version can't finish it. Under ${sessionChangesName}, choose ${recoveryLetGoAsk}, then ask for the manager link again. Letting go doesn't revoke a link that was already issued.`,
+			`An older version of Rooms started this manager recovery, and this version can’t finish it. Under ${sessionChangesName}, choose ${recoveryLetGoAsk}, then ask for the manager link again. Letting go doesn’t revoke a link that was already issued.`,
 		retry: "never",
 	},
 	"recovery-seat-lost": {
 		summary:
-			`This room's seat was lost or replaced, and no entrance holds the room, so this manager link can't be finished. Under ${sessionChangesName}, choose ${recoveryLetGoAsk}, rejoin the room, then ask for the manager link again. Letting go doesn't revoke a link that was already issued.`,
+			`This room’s seat was lost or replaced, and no entrance holds the room, so this manager link can’t be finished. Under ${sessionChangesName}, choose ${recoveryLetGoAsk}, rejoin the room, then ask for the manager link again. Letting go doesn’t revoke a link that was already issued.`,
 		retry: "never",
 	},
 	"registration-unfinished": {
-		summary: `Registering in this directory didn't finish. Pick it up from ${sessionChangesName}.`,
+		summary: `Registering in this directory didn’t finish. Pick it up from ${sessionChangesName}.`,
 		retry: "after-state-change",
 	},
 	"several-saved": {
@@ -208,7 +208,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-request-change",
 	},
 	"not-directory": {
-		summary: "This address isn't a directory. Check it, or paste a room link instead.",
+		summary: "This address isn’t a directory. Check it, or paste a room link instead.",
 		retry: "after-request-change",
 	},
 	"pick-conversation": {
@@ -217,10 +217,10 @@ export const LOCAL_REFUSALS = {
 	},
 	"export-incomplete": {
 		summary:
-			`Rooms can't export every link here, because one of them can't be saved. Export without "${sessionDataIncludeCapabilities}" to keep the rest.`,
+			`Rooms can’t export every link here, because one of them can’t be saved. Export without "${sessionDataIncludeCapabilities}" to keep the rest.`,
 		retry: "never",
 	},
-	"not-export": { summary: "This file isn't a Rooms session export.", retry: "after-request-change" },
+	"not-export": { summary: "This file isn’t a Rooms session export.", retry: "after-request-change" },
 	"access-management-link": {
 		summary:
 			"This link doesn’t support management. If you copied it from New access, paste it in Session link instead.",
@@ -230,7 +230,7 @@ export const LOCAL_REFUSALS = {
 		summary: "Rooms keeps this entry so you can revoke the access you created. Revoking it also removes the entry.",
 		retry: "after-state-change",
 	},
-	"access-own-stays-held": { summary: "Your own access to this session can't be removed.", retry: "never" },
+	"access-own-stays-held": { summary: "Your own access to this session can’t be removed.", retry: "never" },
 	"access-change-unfinished": {
 		summary: "Save or discard the change to this access first.",
 		retry: "after-state-change",
@@ -240,7 +240,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"access-share-source": {
-		summary: "You're sharing a new access from this one. Finish sharing it before removing this access.",
+		summary: "You’re sharing a new access from this one. Finish sharing it before removing this access.",
 		retry: "after-state-change",
 	},
 	"access-share-made-unsaved": {
@@ -249,21 +249,21 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-share-unread": {
 		summary:
-			"The new access was made, but this browser couldn't read it, so it can't be revoked on its own from here. Ask whoever runs the session to revoke it, then share again.",
+			"The new access was made, but this browser couldn’t read it, so it can’t be revoked on its own from here. Ask whoever runs the session to revoke it, then share again.",
 		retry: "after-request-change",
 	},
 	"access-share-unconfirmed": {
-		summary: "Rooms couldn't confirm the access you started sharing. Check it again before finishing.",
+		summary: "Rooms couldn’t confirm the access you started sharing. Check it again before finishing.",
 		retry: "after-state-change",
 	},
 	"access-share-unpublished": {
-		summary: "Get the new access's link before finishing.",
+		summary: "Get the new access’s link before finishing.",
 		retry: "after-state-change",
 	},
 	"access-share-unsaved": { summary: "Save the new access before finishing.", retry: "after-state-change" },
 	"access-share-lost": {
 		summary:
-			"The new access was made, but Rooms lost hold of it before this browser saved it, so it can't be revoked on its own from here. Ask whoever runs the session to revoke it, then share again.",
+			"The new access was made, but Rooms lost hold of it before this browser saved it, so it can’t be revoked on its own from here. Ask whoever runs the session to revoke it, then share again.",
 		retry: "after-request-change",
 	},
 	"access-share-lost-removed": {
@@ -273,12 +273,12 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-share-lost-unknown": {
 		summary:
-			"Rooms couldn't confirm the new access, so it may have been made, and it can't be revoked on its own from here. Ask whoever runs the session to look for it and revoke it, then share again.",
+			"Rooms couldn’t confirm the new access, so it may have been made, and it can’t be revoked on its own from here. Ask whoever runs the session to look for it and revoke it, then share again.",
 		retry: "after-request-change",
 	},
 	"access-share-unsent": {
 		summary:
-			"Nothing was sent, and Rooms can't reach the access you shared from. Share again from an access that works.",
+			"Nothing was sent, and Rooms can’t reach the access you shared from. Share again from an access that works.",
 		retry: "after-request-change",
 	},
 	"access-share-revoked": {
@@ -288,7 +288,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-share-unlinked": {
 		summary:
-			"The new access was made and saved, but Rooms lost hold of it before its link was shown. It is listed with this session's other access, where you can revoke it.",
+			"The new access was made and saved, but Rooms lost hold of it before its link was shown. It is listed with this session’s other access, where you can revoke it.",
 		retry: "never",
 	},
 	"access-share-unheld": {
@@ -303,7 +303,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-narrower-unconfirmed": {
 		summary:
-			`Rooms couldn't confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${accessAnswers.prepareControl} again to make a new one.`,
+			`Rooms couldn’t confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${accessAnswers.prepareControl} again to make a new one.`,
 		retry: "after-request-change",
 	},
 	"access-edit-unfinished": {
@@ -315,12 +315,12 @@ export const LOCAL_REFUSALS = {
 		retry: "soon",
 	},
 	"access-edit-unconfirmed": {
-		summary: "Rooms couldn't confirm whether your change was saved. Check it again before discarding it.",
+		summary: "Rooms couldn’t confirm whether your change was saved. Check it again before discarding it.",
 		retry: "after-state-change",
 	},
 	"access-edit-lost": {
 		summary:
-			"Rooms couldn't confirm whether your change was saved, and can't check it now. Look at this access to see whether it changed.",
+			"Rooms couldn’t confirm whether your change was saved, and can’t check it now. Look at this access to see whether it changed.",
 		retry: "after-state-change",
 	},
 	"storage-blocked": { summary: storageBlocked, retry: "after-state-change" },
@@ -354,7 +354,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"room-authority-changed": {
-		summary: "This room's manager or moderator access changed. Review its settings before removing access.",
+		summary: "This room’s manager or moderator access changed. Review its settings before removing access.",
 		retry: "after-state-change",
 	},
 	"room-access-changed": {
@@ -416,7 +416,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"result-held": {
-		summary: "This change's result is still in use. Finish that work before releasing it.",
+		summary: "This change’s result is still in use. Finish that work before releasing it.",
 		retry: "after-state-change",
 	},
 	"change-busy": {
@@ -425,7 +425,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"release-unconfirmed": {
 		summary:
-			`Rooms couldn't confirm that this change was let go. Check it under ${sessionChangesName}, then let it go again if it is still there.`,
+			`Rooms couldn’t confirm that this change was let go. Check it under ${sessionChangesName}, then let it go again if it is still there.`,
 		retry: "after-state-change",
 	},
 	"change-replay-required": {
@@ -435,7 +435,7 @@ export const LOCAL_REFUSALS = {
 	"room-made": { summary: roomMade, retry: "never" },
 	"room-unconfirmed": { summary: roomMayExist, retry: "after-state-change" },
 	"change-unconfirmed": {
-		summary: `Rooms couldn't confirm this change. Check it under ${sessionChangesName} before continuing.`,
+		summary: `Rooms couldn’t confirm this change. Check it under ${sessionChangesName} before continuing.`,
 		retry: "after-state-change",
 	},
 	"result-saving": {
@@ -447,7 +447,7 @@ export const LOCAL_REFUSALS = {
 		retry: "soon",
 	},
 	"session-switch-unconfirmed": {
-		summary: "The previous session switch hasn't finished. Continue it before choosing another session.",
+		summary: "The previous session switch hasn’t finished. Continue it before choosing another session.",
 		retry: "after-state-change",
 	},
 	"access-change-retained": {
@@ -460,7 +460,7 @@ export const LOCAL_REFUSALS = {
 		retry: "after-state-change",
 	},
 	"message-edit-unfinished": {
-		summary: "An earlier edit to this message hasn't finished. Finish it before changing the text again.",
+		summary: "An earlier edit to this message hasn’t finished. Finish it before changing the text again.",
 		retry: "after-state-change",
 	},
 	"live-control-unheld": { summary: "The live update paused before that was sent. Try again.", retry: "soon" },

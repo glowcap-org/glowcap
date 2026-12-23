@@ -75,10 +75,7 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 			}
 			tokio::task::yield_now().await;
 			if person {
-				for (index, id) in ["ready", "failed", "pending", "retiring", "absent"]
-					.into_iter()
-					.enumerate()
-				{
+				for id in ["ready", "failed", "pending", "retiring", "absent"] {
 					// A pending worker is under way without the retry.
 					assert_eq!(memberships.retry(id), matches!(id, "failed" | "pending"), "{id}");
 				}

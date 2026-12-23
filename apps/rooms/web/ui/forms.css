@@ -438,6 +438,11 @@
 	font-weight: 700;
 	white-space: nowrap;
 }
+/* In a choice's name it centers on the words and keeps the row's height. */
+.choice strong > .tag {
+	margin: -2px 0 -2px 2px;
+	vertical-align: 1px;
+}
 .tag[data-tone="quiet"] {
 	border-color: var(--rule);
 	background: color-mix(in srgb, var(--ink) 4%, transparent);

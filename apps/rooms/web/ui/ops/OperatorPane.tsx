@@ -46,7 +46,7 @@ function OperatorInventoryPending() {
 	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
 	const waiting = status.reading || status.sweeping;
 	return (
-		<OpsHead cap="operator" held={waiting}>
+		<OpsHead cap="operator" held={waiting} status>
 			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
 		</OpsHead>
 	);
@@ -86,7 +86,7 @@ export function OperatorPane(
 									<OperatorBody state={operator} />
 									{inspectHeld && unread && (rows == null
 										? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-										: <OpsHead cap="diagnostics">{opsWorkBudgetsKept}</OpsHead>)}
+										: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
 									{inspectHeld && rows != null && (
 										<InspectSection
 											id="operatorWorkBudgets"

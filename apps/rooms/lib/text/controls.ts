@@ -2,7 +2,7 @@
 
 export const subjectChange = "Change the subject";
 export const subjectClear = "Take the subject down";
-export const subjectCopyLink = "Copy the subject's link";
+export const subjectCopyLink = "Copy the subject’s link";
 export const jumpToLatest = "Jump to latest messages";
 export const composerStopEditing = "Stop editing this message";
 export const composerReturnsDraft = "Your draft comes back once you send this";
@@ -27,7 +27,7 @@ export const discardChangesTitle = "Discard unsaved changes?";
 export const archiveShareCopy = "Copy the archive link";
 export const archiveShareWith = "Share with";
 export const archiveHistoryTitle = "Archive history";
-export const avatarLabel = "Your avatar. Choosing one isn't available.";
+export const avatarLabel = "Your avatar. Choosing one isn’t available.";
 export const toastShow = "Show";
 /** On text held to its lines: show the rest where it stands, and take it back. */
 export const clampMore = "More";
@@ -66,7 +66,7 @@ export const composerMessage = "Message";
 export const composerCommand = "Command";
 export const composerMessageUnavailable = "Message unavailable";
 export const composerEmptiesLine = "Nothing left on this message: sending takes it back";
-export const composerEditingFiles = "Editing this message's files";
+export const composerEditingFiles = "Editing this message’s files";
 export const composerEditingMessage = "Editing a message";
 export const composerJoining = "Joining…";
 export const composerRestoreAccess = "Restore access…";

@@ -34,10 +34,11 @@ be expressive on arrival. Rooms and ocapnviz carry that character into the
 details where people read, work, and make decisions.
 
 - Use italics for the maintainer's voice in the interface. Captions, field
-  hints, conversation introductions, and guidance in an empty panel can speak
+  hints, conversation introductions, and what an empty panel says can speak
   directly to the reader. On the Rooms splash, “Lighting the lantern.” speaks
-  in that voice. Use upright text for labels, live status, and recovery so the
-  reader can scan them. Set protocol values and commands in monospace.
+  in that voice. Use upright text for labels, live status, recovery, and what
+  a confirmation says will happen, so the reader can scan them. Set protocol
+  values and commands in monospace.
 - Use links for navigation and buttons for actions. Use tabs to reveal
   related views and switches for settings that apply when toggled. When help
   text names an existing setting or view, make that phrase an inline way to

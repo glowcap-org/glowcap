@@ -250,7 +250,7 @@ Deno.test("unreadable import is refused before session actions", async () => {
 	const actions = managedWorkspaceActions(page, session, () => Promise.resolve());
 	for (const raw of ["not JSON", "null", "{}", "[]"]) {
 		const why = await actions.importRoomsState(raw);
-		assert(why.startsWith("This file isn't a Rooms session export."), "invalid import escaped its catalog refusal");
+		assert(why.startsWith("This file isn’t a Rooms session export."), "invalid import escaped its catalog refusal");
 		if (raw === "not JSON") assert(why.includes("local-not-export"), "syntax detail retains its refusal code");
 	}
 	assertEquals(calls, []);

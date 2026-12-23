@@ -103,7 +103,7 @@ export function BotOperator() {
 			<h3 className="well-title overline" id="botOperatorLegend">{holdingsBotTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="botOperatorLegend">
 				{mode === "hidden"
-					? <p className="hint">{holdingsBotHidden}</p>
+					? <p className="hint guidance">{holdingsBotHidden}</p>
 					: <BotList key={mode} mayEdit={mode === "edit"} />}
 			</div>
 		</>

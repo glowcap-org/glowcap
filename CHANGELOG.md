@@ -47,6 +47,7 @@ Releases before 0.1.7 are in the
 - In Rooms, **Deployment** is a page of its own at `/ops/operator/deployment`, so you can link to it, reload it and leave it with Back. Update bookmarks that end in `#deployment`, which now open **Operator**. The **Operator** page shows whether anything there needs attention. Each problem or change is one row with its state, and the review opens under the row it is about.
 - In Rooms, dialogs close faster than they open, folded steps turn smoothly, and loading rows shimmer without a jump. A live record that loses its session sets the message clear of the title, short step output no longer fades at the top, and status words show their whole letters.
 - In Rooms, what loads after a wait fades in where its placeholder stood, and an agent's turn opens once instead of twice. Starting a direct message shows its row in the sidebar at once, with a way to stop it.
+- In Rooms, captions that explain a setting or an operator page, and lines that say a list is empty, are in italics like other captions. Apostrophes in the page’s own words are curled.
 - In Rooms **Settings**, **Saved on this device** and **This session** have each moved under the heading they belong to, and one button sets up a separate workspace.
 - In Rooms, a reload you ask for, such as setting up another workspace, plays the opening mushroom through like any other opening. An open card no longer shows behind the loading words.
 - In Rooms, a refused action says why where you pressed it, and the reason goes once you edit what it was about. If you closed the card, hid the sidebar or moved to another conversation first, a notice says it and names what it was about. A failure's notice stays up longer, waits while the page is in another tab, is not stacked twice, and is not pushed out by successes. A notice also stays when the card you were on goes away with a dialog still open.
@@ -117,6 +118,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- In Rooms, a message of files alone shows its pictures at the top of the agent's turn, and the turn goes by the file names. Before, both were blank. Update the bot for the names. A turn from an older bot says **Files only**.
 - A follow-up you send a Rooms bot while its agent starts is answered even when the agent cannot resume its session and the bot tries again with a new one. Before, the reply could leave the follow-up out, and the bot never came back to it.
 - A file that a bot, a command, or a page attached to a shared session sends in a direct conversation stays readable after the sender exits. The session it was sent through now copies the file into memory before sending the message, and drops the oldest copies past 64 MiB or 128 files. The copy may take 20 seconds plus one second for each 128 KiB, and a sender that takes longer has the message refused. Before, the file failed to open with `UnknownCapability`.
 - A Rooms bot command the session refused prints the session's `reason` beside `unsent`, where it printed only `unsent` before. [After a timeout](docs/rooms/bot-tools.md#after-a-timeout) lists the results.

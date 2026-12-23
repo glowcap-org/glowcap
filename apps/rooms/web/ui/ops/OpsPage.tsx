@@ -99,14 +99,14 @@ function GateCard({ pane, caps = pane.caps, canEdit }: {
 			{single !== null
 				? (
 					<>
-						<p>{single.lead}</p>
+						<p className="guidance">{single.lead}</p>
 						<p className="hint guidance">{opsMintedWithFlag(single.flag)}</p>
 					</>
 				)
 				: caps.map((cap) => (
 					<div className="ops-gate-cap" key={cap}>
 						<h3>{OPS_CATALOG[cap].label}</h3>
-						<p>{OPS_CATALOG[cap].lead}</p>
+						<p className="guidance">{OPS_CATALOG[cap].lead}</p>
 						<p className="hint guidance">{opsMintedWithFlag(OPS_CATALOG[cap].flag)}</p>
 					</div>
 				))}
@@ -124,7 +124,7 @@ function GateCard({ pane, caps = pane.caps, canEdit }: {
 						</Button>
 					</div>
 				)
-				: <p className="hint">{opsNeedsAdmin}</p>}
+				: <p className="hint guidance">{opsNeedsAdmin}</p>}
 		</section>
 	);
 }
@@ -244,7 +244,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 				)}
 				{segment === null && heldPanes.length === 0 && (
 					<>
-						<p className="lead" data-arrival="fade">{opsNothingHeld}</p>
+						<p className="lead guidance" data-arrival="fade">{opsNothingHeld}</p>
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
 					</>
 				)}

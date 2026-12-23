@@ -25,7 +25,7 @@ export const peeringPublishingAction = "Publishing…";
 export const opsRefresh = "Refresh";
 export const opsRefreshing = "Refreshing";
 export function opsUnread(what: string): string {
-	return `Rooms couldn't load ${what}.`;
+	return `Rooms couldn’t load ${what}.`;
 }
 export const opsWorkBudgetsKept = "These work budgets are from the last time Rooms could read them.";
 export const tracePublishing = "Publishing";
@@ -110,15 +110,15 @@ export const referencesSignaling = "Signaling routes";
 export const referencesSignalExchange = "Signaling exchanges";
 export const referencesTitle = "Retained references";
 export const referencesLead =
-	"Live connections this server is holding. Releasing one frees this server's copy and leaves anyone else's alone.";
+	"Live connections this server is holding. Releasing one frees this server’s copy and leaves anyone else’s alone.";
 export const referencesEmpty = "This server holds no independently releasable references.";
 export function referencesSearchFor(label: string): string {
 	return `Search this directory for ${label}`;
 }
-export const referenceReleaseEffect = "Frees this server's copy only.";
-export const referenceRelease = "Release this server's copy";
+export const referenceReleaseEffect = "Frees this server’s copy only.";
+export const referenceRelease = "Release this server’s copy";
 export const referencesSweepSubject = "references";
-export const referencesSweepEffect = "Only this server's copies are released. Whoever else holds one can still use it.";
+export const referencesSweepEffect = "Only this server’s copies are released. Whoever else holds one can still use it.";
 
 /** The operator search box, and what the lists below it count. */
 export const operatorSearching = "Searching this directory…";
@@ -184,7 +184,7 @@ export function listenerBringUp(transport: string): string {
 	return `Bring the ${transport} listener up`;
 }
 export function listenerCopyLocator(transport: string): string {
-	return `Copy the ${transport} listener's locator`;
+	return `Copy the ${transport} listener’s locator`;
 }
 
 /** The peering page. */
@@ -212,7 +212,7 @@ export const opsEditCapabilitySet = "Edit operations links";
 export const opsNeedsAdmin = "Only a link that can administer this session can change these.";
 export const opsNotFoundTitle = "Nothing answers this address";
 export function opsNotFoundSaid(segment: string): string {
-	return `/ops/${segment} isn't one of the operations pages.`;
+	return `/ops/${segment} isn’t one of the operations pages.`;
 }
 /** The sentence naming every pane, whole, so it reads in one place. Each
  * pane is passed through untouched, so the caller can make it a link. */
@@ -237,7 +237,7 @@ export function gatewayNoneYet(connectionsNoun: string): string {
 	return `No ${connectionsNoun} yet.`;
 }
 export function gatewayOpenOneBelow(leaseNoun: string): string {
-	return `Open one below. A ${leaseNoun} isn't required.`;
+	return `Open one below. A ${leaseNoun} isn’t required.`;
 }
 export function gatewayNoLeases(leasesNoun: string, connectionNoun: string): string {
 	return `No ${leasesNoun}. This ${connectionNoun} is kept, but not connected.`;

@@ -73,7 +73,7 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 			<div className="group well" role="group" aria-labelledby="issuedArchiveSharesLegend">
 				<p className="hint guidance">{archiveSharesLead}</p>
 				{shares === null
-					? unread === "" && <p className="empty">{archiveSharesReading}</p>
+					? unread === "" && <p className="empty" role="status">{archiveSharesReading}</p>
 					: shares.length === 0
 					? <p className="empty">{archiveSharesEmpty}</p>
 					: (

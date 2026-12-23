@@ -36,7 +36,7 @@ export const roomModeratorDiscard = "Discard room moderator link";
 export const roomModerationRevokeAll = "Revoke room moderation for everyone";
 export const roomManagerDiscardSay = "This session gives up its manager link. Other copies still work.";
 export const roomNameReleaseSay =
-	"No one can come in by the public name any more. The room, the people in it and your links all stay. Changing the room's access registers it again.";
+	"No one can come in by the public name any more. The room, the people in it and your links all stay. Changing the room’s access registers it again.";
 export const roomLinkRevokeSay =
 	"This link and the current moderator link stop working for everyone right away. People already in the room stay in, and you can make new ones afterwards.";
 export const roomModeratorDiscardSay =
@@ -68,8 +68,8 @@ export const roomManagerRecoverHint =
 	"This session also holds the directory operator link, which can recover management for this exact room.";
 export const roomManagerRecover = "Recover manager link";
 export const roomManagerSourceOwned =
-	"This room's source owns its management link. This directory's operator can't create it.";
-export const roomManagerHeldHint = `${managerLinkPower} This server's operator can recover a lost copy.`;
+	"This room’s source owns its management link. This directory’s operator can’t create it.";
+export const roomManagerHeldHint = `${managerLinkPower} This server’s operator can recover a lost copy.`;
 export const roomManagerDiscarded = "This session discarded its room manager link.";
 export function roomNameReleaseLabel(room: string): string {
 	return `Release the registered name #${room}`;
@@ -81,7 +81,7 @@ export const roomManagerDiscardAsk = "Discard manager…";
 export const roomNameReleaseAsk = "Release registered name…";
 export const roomLinkTitle = "Room link";
 export const roomLinkCreateHint = `${roomLinkPower} It keeps working across server restarts until it is revoked.`;
-export const roomLinkSaveHint = "Save the IRC bridge's room link to return to this exact publication.";
+export const roomLinkSaveHint = "Save the IRC bridge’s room link to return to this exact publication.";
 export const roomLinkSaving = "Saving room link…";
 export const roomLinkCreating = "Creating room link…";
 export const roomLinkSave = "Save room link";
@@ -111,7 +111,7 @@ export const roomModeratorRevokeAllAsk = "Revoke for everyone…";
 
 /** Room moderation: asking somebody to leave, and unbridging. */
 export const moderationKickHint =
-	"Asking somebody to leave doesn't ban them. A room link or public room name still lets them return.";
+	"Asking somebody to leave doesn’t ban them. A room link or public room name still lets them return.";
 export const moderationNobodyElse = "Nobody else is here right now.";
 export const moderationKickAsk = "Ask to leave…";
 export function moderationKickLabel(name: string): string {

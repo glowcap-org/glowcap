@@ -57,6 +57,11 @@ import { useFormSave } from "../form_save.ts";
 import { pressRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
+/** The peer that keeps the messages can't be reached, which is news and not guidance. */
+function archiveLost({ kind, status }: ArchiveTargetView): boolean {
+	return kind === "peer" && status !== "connected" && status !== "denied";
+}
+
 /** Where history is written now, said once. What the switch would change is
  * said only to a reader who is shown the switch. */
 function historySaid(
@@ -71,7 +76,7 @@ function historySaid(
 		return canConfigure ? `${historyOnSession} ${historyOnSessionOff}` : historyOnSession;
 	}
 	// What this access may read does not change who keeps the messages.
-	if (archiveTarget.status === "connected" || archiveTarget.status === "denied") {
+	if (!archiveLost(archiveTarget)) {
 		const kept = historyKeptBy(archiveTarget.label);
 		return canConfigure ? `${kept} ${historyKeptByOff}` : kept;
 	}
@@ -132,7 +137,9 @@ export function HistorySettings(
 						/>
 					</div>
 				)}
-				<TextLine id="historyWhere">{historySaid(keepHistory, archiveTarget, canConfigure)}</TextLine>
+				<TextLine id="historyWhere" guidance={!(keepHistory && archiveLost(archiveTarget))}>
+					{historySaid(keepHistory, archiveTarget, canConfigure)}
+				</TextLine>
 				{canRead && archiveTarget.status === "unavailable" && (
 					<div className="actions">
 						<Button
@@ -168,7 +175,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 					</span>
 					{onPeer && <span className="tag">{historyPeerSaved}</span>}
 				</div>
-				<TextLine>
+				<TextLine guidance={!onPeer}>
 					{onPeer
 						? archiveTarget.status === "unavailable"
 							? historyPeerUnavailable

@@ -49,7 +49,7 @@ export const writingMore: LinkedText = [
 	"The rest works too: footnotes, reference links, nested quotes, headings of every size. Raw HTML is shown as text rather than run, and an image is a link until you choose to open it. The exact grammar is ",
 	{ text: "CommonMark", href: "https://spec.commonmark.org/" },
 	" with ",
-	{ text: "GitHub's additions", href: "https://github.github.com/gfm/" },
+	{ text: "GitHub’s additions", href: "https://github.github.com/gfm/" },
 	".",
 ];
 

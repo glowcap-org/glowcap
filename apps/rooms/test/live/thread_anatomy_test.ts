@@ -11,11 +11,13 @@ import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THREAD_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_OPERATES, THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
+import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import type { LinePlace } from "../../lib/room/thread_line.ts";
 import { liveThreadStatusWords } from "../../lib/text/live.ts";
 import {
 	liveAskedDirect,
 	liveAskedDirectSession,
+	liveAskedFiles,
 	liveAskedHere,
 	liveAskedInRoom,
 	liveAskedSchedule,
@@ -34,6 +36,8 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
+import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
+import { titleOf } from "../../web/ui/live/transcript/title.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
@@ -172,9 +176,11 @@ function onPage(
 	history: readonly Item[],
 	typers: readonly string[] = [],
 	canPost = false,
+	ignored: readonly string[] = [],
 ): string {
 	const projection = new PageProjection();
 	projection.set({
+		ignored: new Set(ignored),
 		convs: new Map([[conv.key, conv]]),
 		histories: new Map([[conv.key, history]]),
 		typers: new Map([[conv.key, new Set(typers)]]),
@@ -262,6 +268,80 @@ Deno.test("a session in a room marks each ask by where it was said, and the chec
 	assert(marks(rowOf(html, "On it")).length === 0, "an answer is not an ask");
 	assert(!html.includes("lunch, anyone?"), "a line that asked nothing in the room stays in the main chat");
 	assert(!/live-ask-where[^>]*aria-hidden/.test(html), "a screen reader reads where an ask was said");
+});
+
+/** The ask a turn's record opens on, titled `title`, from ann's line 41. */
+function askOf(
+	title: string,
+	line: Partial<Extract<Item, { kind: "chat" }>> | null,
+	ignored: readonly string[] = [],
+	conv: Conv = room,
+): string {
+	const entry: TranscriptEntry = {
+		id: 1,
+		voice: "person",
+		label: "Asked",
+		title,
+		status: "done",
+		outlined: false,
+		began: 41,
+		ended: 41,
+		content: "withheld",
+		said: ref(41, "ann"),
+	};
+	const history = line == null
+		? []
+		: [{ kind: "chat" as const, id: 41, lineId: 41, at: 41, from: "ann", mine: true, text: "", ...line }];
+	return onPage(h(Asked, { entry }), conv, history, [], false, ignored);
+}
+const picture = { id: 7, name: "map.png", mime: "image/png", size: 9, url: "blob:map" };
+
+Deno.test("an ask of files alone shows the files its line carries, and is never blank", () => {
+	for (const title of ["map.png", ""]) {
+		const held = askOf(title, { attachments: [picture] });
+		assert(held.includes('class="attachment-set') && held.includes("blob:map"), held);
+		assert(!held.includes("<p"), "the picture stands without the name its record goes by");
+		for (const gone of [null, { attachments: [picture], withdrawn: true }]) {
+			const html = askOf(title, gone);
+			assert(!html.includes("attachment-set"), "a line this page lacks, or one taken back, shows no file");
+			assert(html.includes(title === "" ? liveAskedFiles : title), html);
+		}
+	}
+	const both = askOf("where is this?", { text: "where is this?", attachments: [picture] });
+	assert(both.includes("where is this?") && both.includes("blob:map"), both);
+	const reworded = askOf("where is this?", { attachments: [picture], edited: true });
+	assert(reworded.includes("where is this?"), "words taken out of the line later were still asked");
+	const leaving = askOf("map.png", { attachments: [picture], withdrawal: "sent" });
+	assert(!leaving.includes("blob:map"), "a line on its way out shows no file, as in the conversation");
+	const ignored = askOf("map.png", { attachments: [picture], mine: false }, ["ann"]);
+	assert(!ignored.includes("attachment-set"), "someone the reader ignores shows no file, which nothing fetches");
+	const many = Array.from({ length: 8 }, (_, id) => ({ ...picture, id, name: `${"long".repeat(9)}${id}.png` }));
+	const cut = askOf(many.map(({ name }) => name).join(", ").slice(0, 200), { attachments: many });
+	assert(!cut.includes("<p"), "names cut at the title's bound are still the files' own");
+	// macOS puts a narrow no-break space, three bytes long, in a screenshot's name.
+	const shots = Array.from(
+		{ length: 6 },
+		(_, id) => ({ ...picture, id, name: `Screenshot 2026-12-23 at 9.41.0${id}\u202fAM.png` }),
+	);
+	const names = shots.map(({ name }) => name).join(", ");
+	let title = names;
+	while (new TextEncoder().encode(title).length > 200) title = title.slice(0, -1);
+	assert(askOf(title, { attachments: shots }).includes("blob:map"), "a cut title is measured as it was cut");
+	assertEquals(titleOf({ head: { title: " " } } as Transcript), liveAskedFiles);
+	assertEquals(titleOf({ head: { title: "map.png" } } as Transcript), "map.png");
+	const said = { attachments: [picture], lineId: undefined, number: 41 };
+	assert(askOf("map.png", said, [], direct).includes("blob:map"), "a direct line is found by its number");
+	for (const asked of ["old.png", "fix the build"]) {
+		const reused = askOf(asked, { attachments: [picture] });
+		assert(reused.includes(asked) && !reused.includes("blob:map"), "a room's next line 41 is not the one asked");
+	}
+	const captioned = askOf("map", { text: "map", attachments: [picture] });
+	assert(captioned.includes("<p"), "a caption that begins the file's name is still the words asked");
+	assert(!askOf("", { text: "lunch?", attachments: [picture] }).includes("blob:map"), "a blank ask had no words");
+	const long = askOf("where", { text: "where\nis this?", attachments: [picture] });
+	assert(long.includes("blob:map"), "a title holds only the first line asked");
+	const archived = askOf("map.png", { attachments: [picture], lineId: undefined, order: 41, at: 9 });
+	assert(archived.includes("blob:map"), "a row read back from an archive is found by its place in the room");
 });
 
 Deno.test("a direct session distinguishes asks from its composer and the conversation", () => {

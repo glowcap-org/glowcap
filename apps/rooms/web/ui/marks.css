@@ -72,7 +72,6 @@
 .bridge-chip {
 	background: var(--irc);
 }
-.choice-mark,
 .bridge-chip[data-network="rooms"] {
 	background: color-mix(in srgb, var(--ink-soft) 24%, transparent);
 	color: var(--ink);

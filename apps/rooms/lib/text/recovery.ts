@@ -11,8 +11,8 @@ export function recoveryTitle(count: number): string {
 export function recoveryLead(count: number): string {
 	if (count === 0) return "There are no unfinished changes to review.";
 	return count === 1
-		? "Something you started didn't finish. Its row says where it stands."
-		: "Some things you started didn't finish. Each row says where it stands.";
+		? "Something you started didn’t finish. Its row says where it stands."
+		: "Some things you started didn’t finish. Each row says where it stands.";
 }
 
 export const recoveryKeep = "Go back";
@@ -32,7 +32,7 @@ export const recoveryRowHint: Record<"pending" | "committed" | "unknown" | "unse
 	committed: "Finish to keep what it returned in this session.",
 	unknown: "Pick it back up to resume waiting for the original reply.",
 	unsent: "It never left this session.",
-	saving: "It's saved in the session. Finish to show it here.",
+	saving: "It’s saved in the session. Finish to show it here.",
 	working: "Rooms is still working on this one. It waits here in case it stops.",
 };
 export const recoveryPickUp = "Pick back up";
@@ -42,9 +42,9 @@ export const recoveryLetGoLabel = "Let this go?";
 /** What letting a row go costs, by where it stands. Nothing here is undone. */
 export const recoveryLetGoSay: Record<"committed" | "unknown" | "unsent" | "saving", string> = {
 	unknown:
-		"Rooms stops asking and won't send it again. If it already went through, it stays done, and Rooms won't find out.",
+		"Rooms stops asking and won’t send it again. If it already went through, it stays done, and Rooms won’t find out.",
 	committed:
-		"It went through, but what it returned won't be kept in this session. A room, link, or access it made won't be held here.",
+		"It went through, but what it returned won’t be kept in this session. A room, link, or access it made won’t be held here.",
 	saving:
 		"It went through and stays saved in the session. Rooms stops trying to show it here until the page next reads the session.",
 	unsent: "It never went out. Rooms forgets it.",
@@ -121,10 +121,10 @@ export const recoveryOperationDetails = "Operation details";
 /** The list could not be read while the link is being replaced. The rows
  * stay, and the list reads again on its own once a link is back. */
 export const recoveryListAway =
-	"Rooms is reconnecting to this session, so the rest of its unfinished changes can't be read yet. They show here once it is back.";
+	"Rooms is reconnecting to this session, so the rest of its unfinished changes can’t be read yet. They show here once it is back.";
 
 /** The full list could not be read, so the list below is only what this tab
  * still holds and the count in the lead would be a guess. */
 export function recoveryListUnread(failure: string): string {
-	return `Rooms couldn't read the rest of this session's unfinished changes. ${failure}`;
+	return `Rooms couldn’t read the rest of this session’s unfinished changes. ${failure}`;
 }

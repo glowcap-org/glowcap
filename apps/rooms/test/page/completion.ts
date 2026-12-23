@@ -448,7 +448,7 @@ export async function run(tab: Page, second: Page): Promise<void> {
 		const board = "ocapn://board.tcp/s/Ym9hcmQ";
 		await tab.fill("#line", `/subject ${board} the board`);
 		await tab.press("#line", "Enter");
-		await second.waitForSelector(`#subject:has-text("the board") [aria-label="Copy the subject's link"]`, {
+		await second.waitForSelector(`#subject:has-text("the board") [aria-label="Copy the subject’s link"]`, {
 			timeout: 30_000,
 		}).catch(() => fail("a linked subject reached the other peer without its link"));
 		await tab.click('#subject [aria-label="Change the subject"]');

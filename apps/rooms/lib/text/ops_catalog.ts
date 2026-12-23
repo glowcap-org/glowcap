@@ -5,7 +5,7 @@
 
 export const opsListenersLabel = "Administer listeners";
 export const opsListenersShort = "Listeners";
-export const opsListenersLead = "Lists this server's live listeners and lets you bring them up or down.";
+export const opsListenersLead = "Lists this server’s live listeners and lets you bring them up or down.";
 export const opsDiagnosticsLabel = "Inspect this server";
 export const opsDiagnosticsShort = "Inspect";
 export const opsDiagnosticsLead = "Lists what this server is holding.";

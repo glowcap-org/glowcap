@@ -238,7 +238,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await owner.locator(".bubble").filter({ hasText: "Uploaded with collaborator access" }).locator("img")
 			.waitFor();
 		const upload = observer.locator(".bubble").filter({ hasText: "Uploaded with collaborator access" });
-		await upload.locator(".attach .why").filter({ hasText: "This access doesn't allow that action." }).waitFor();
+		await upload.locator(".attach .why").filter({ hasText: "This access doesn’t allow that action." }).waitFor();
 		await say(observer, "After an unopened collaborator file");
 		await owner.locator(".bubble").filter({ hasText: "After an unopened collaborator file" }).waitFor();
 		await waitForPostedLine(observer, "After an unopened collaborator file");
