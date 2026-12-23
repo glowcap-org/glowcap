@@ -104,6 +104,9 @@
   (define hooks (make-GlowcapHostPumpHooks #f arm-cb arm-cb arm-cb arm-cb arm-cb))
   (define-values (callback-failure rc _drained yielded)
     (call-latching-callbacks (lambda () (glowcap_host_pump_drain (host-ptr m) hooks))))
+  ;; The hooks struct is memory the collector does not trace, so nothing else
+  ;; holds the arm while the drain calls it.
+  (void/reference-sink arm arm-cb hooks)
   ;; The drain may also run a resumed behavior turn, whose failure is its own.
   (when callback-failure (raise callback-failure))
   (check/host rc)
