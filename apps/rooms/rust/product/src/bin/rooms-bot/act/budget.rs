@@ -158,7 +158,8 @@ impl Budget {
 		self.held_ms > SETTLE_TAIL_MS
 	}
 
-	fn is_curtailed(&self) -> bool {
+	/// Whether the client stopped waiting for the verb's answer.
+	pub fn is_curtailed(&self) -> bool {
 		self.curtailed
 			.as_ref()
 			.is_some_and(|curtailed| curtailed.at().is_some())

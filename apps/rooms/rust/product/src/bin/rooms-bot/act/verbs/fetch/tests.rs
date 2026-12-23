@@ -44,21 +44,25 @@ fn a_line_and_an_index_choose_one_file() {
 	assert_eq!(choose(&[("line", "8"), ("index", "1")]).unwrap(), "8-1.txt");
 }
 
-/// The rings outlive a session whose line ids start over, so two kept lines
-/// can share an id, in either ring order.
+/// A direct conversation's line ids start over with its session, so both of
+/// the bot's rings can be given one id.
 #[test]
-fn a_repeated_line_id_chooses_the_newest_line() {
+fn a_line_id_that_came_again_chooses_the_newer_lines_file() {
+	let scratch = rooms_testing::scratch::Scratch::create("bot-fetch-reused");
+	let store = store::Store::open(&scratch).unwrap();
 	let mut request = Request::tool("fetch");
 	request.named.insert("line".into(), vec!["7".into()]);
-	let older = line("7", &[1]);
-	let newer = ContextLine {
-		seq: Seq(2),
-		event: Cursor::new("event-newer").unwrap(),
-		..line("7", &[2])
-	};
-	for kept in [[older.clone(), newer.clone()], [newer, older]] {
-		assert_eq!(chosen(&request, &kept).unwrap().name, "7-2.txt");
+	for seq in [1, 2] {
+		let direct = ContextLine {
+			seq: Seq(seq),
+			event: Cursor::new(format!("event-{seq}")).unwrap(),
+			from: None,
+			..line("7", &[seq as usize])
+		};
+		context::append(&store, "dm", vec![direct]).unwrap();
 	}
+	let recent = context::fetchable(store.root(), "dm").unwrap();
+	assert_eq!(chosen(&request, &recent).unwrap().name, "7-2.txt");
 }
 
 #[test]
@@ -96,12 +100,17 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 }
 
 /// A file listed before the session restarted, and one that is no longer held,
-/// are each told as that with what to ask for. Any other cause, a fetch that
-/// the command's end cut among them, keeps the session's words.
+/// are each told as that with what to ask for. A fetch cut by
+/// the command's own time says so, and any other cause, a client's stop among
+/// them, keeps the session's words.
 #[test]
 fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
+	use super::super::super::curtailing;
 	use rooms_services::session::attached::ClientError;
-	let peer = |line: String| unfetched(&ViewError::Peer(ClientError::RefusedObservation(line))).to_string();
+	let (curtail, curtailed) = curtailing();
+	let budget = Budget::starting(None).curtailed_by(curtailed);
+	let unfetched = |cause| super::unfetched(&cause, &budget);
+	let peer = |line: String| unfetched(ViewError::Peer(ClientError::RefusedObservation(line))).to_string();
 	let restarted = peer(FailureCode::ActivityCursorStale.line("the token"));
 	assert!(
 		restarted.contains("session restarted") && restarted.contains("Ask for it to be posted again"),
@@ -115,9 +124,16 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 	);
 	let other = peer(FailureCode::PeerOffline.line("nobody holds it"));
 	assert!(other.contains("nobody holds it"), "{other}");
-	let cut = unfetched(&ViewError::Cancelled).to_string();
-	assert!(cut.contains(&ViewError::Cancelled.to_string()), "{cut}");
-	let access = unfetched(&ViewError::CannotOpenFiles).to_string();
+	let Error::Action { response, message } = unfetched(ViewError::Cancelled) else {
+		panic!("a cut fetch is told as a failed action");
+	};
+	assert!(message.contains("this command's time ran out"), "{message}");
+	assert_eq!(response["error"]["class"], "session-request-timed-out");
+	assert_eq!(response["error"]["retry"], "soon");
+	curtail.now();
+	let stopped = unfetched(ViewError::Cancelled).to_string();
+	assert!(stopped.contains(&ViewError::Cancelled.to_string()), "{stopped}");
+	let access = unfetched(ViewError::CannotOpenFiles).to_string();
 	assert!(access.contains("--allow=readFile"), "{access}");
 }
 
@@ -126,7 +142,6 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 /// still running gets its inbox.
 #[tokio::test]
 async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
-	use super::super::super::Budget;
 	use crate::bot::{
 		classify::Trigger,
 		ledger::{Asked, Ledger},

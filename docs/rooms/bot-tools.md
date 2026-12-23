@@ -166,11 +166,12 @@ send that one again. Rooms [saves files sent to the bot](bot.md#limits) only
 for the turn that answers them, so a later turn fetches such a file again.
 
 The agent runs `fetch --line <line>` with the `line` its prompt showed for the
-message, and adds `--index <index>` when the message has several files. Each
-prompt lists the earlier requests that carried files, except when the message
-is one of the agent's own commands, which it receives as written. `fetch`
-saves the file in the turn's inbox and prints its absolute path in `saved`.
-The bot removes the inbox when the turn ends.
+message, and adds `--index <index>` when the message has several files. In a
+turn that answers a message, the prompt lists the earlier requests that
+carried files, except when the message is one of the agent's own commands,
+which it receives as written. `fetch` saves the file in the turn's inbox and
+prints its absolute path in `saved`. The bot removes the inbox when the turn
+ends.
 
 - The bot's access link needs permission to [open attachments](bot.md#first-run).
   Without it, `fetch` names the permission to add.

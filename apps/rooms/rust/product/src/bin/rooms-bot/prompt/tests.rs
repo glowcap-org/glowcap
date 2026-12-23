@@ -378,6 +378,38 @@ fn every_run_lists_the_earlier_requests_that_carried_files() {
 	}
 }
 
+/// Two direct requests that carried files came with one id, on either side of
+/// the session's restart. The prompt shows the id for the newer alone.
+#[test]
+fn a_line_id_that_came_again_is_listed_once() {
+	use crate::bot::{context, rooms::ConversationId, store::Store};
+	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-reused");
+	let store = Store::open(&scratch).unwrap();
+	let conversation = ConversationId::new("c1");
+	for (seq, name) in [(1, "other.pdf"), (2, "plan.pdf")] {
+		let asked = Trigger {
+			event: Cursor::new(format!("e{seq}")).unwrap(),
+			line: "3".into(),
+			files: vec![file(0, name, "application/pdf")],
+			..trigger(seq, None, "read it")
+		};
+		context::remember(&store, &conversation, &[asked]);
+	}
+	let start = Start {
+		addressed: &context::addressed(&store, conversation.as_str()).unwrap(),
+		..Start::default()
+	};
+	let listed = objects(
+		&turn(&Listing::default(), &[], &[trigger(4, None, "again")], &[], start),
+		FILED_HEADER,
+	);
+	assert_eq!(listed.len(), 1, "{listed:?}");
+	assert_eq!(
+		(&listed[0]["line"], &listed[0]["files"][0]["name"]),
+		(&"3".into(), &"plan.pdf".into())
+	);
+}
+
 /// A check-in has no `fetch` command, so its lines name nothing to fetch.
 #[test]
 fn a_check_in_shows_lines_without_their_files() {

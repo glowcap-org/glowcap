@@ -11,8 +11,7 @@ use super::{InboxOrigin, ReceivedLine};
 use crate::wall_clock::WallClock;
 use glowcap::{Ref, Result, loam};
 pub use origin::Origin;
-use rooms_application::failure::FailureCode;
-use rooms_application::{content::session::custody, room::attachment::Attachment};
+use rooms_application::{content::session::custody, failure::FailureCode, room::attachment::Attachment};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{
 	cell::{Cell, RefCell},

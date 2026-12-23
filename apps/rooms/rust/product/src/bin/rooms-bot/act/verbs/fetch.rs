@@ -1,7 +1,7 @@
 //! `fetch` saves one file of an earlier line of the turn's conversation. The
 //! bot saves only the files of the messages a turn answers, and removes them
 //! with that turn, so an agent that needs another file asks for it here.
-use super::super::{Turn, failure, required, with_view};
+use super::super::{Budget, Turn, failure, required, with_view};
 use crate::bot::{
 	classify::ContextLine,
 	context::{self, MAX_LINES},
@@ -44,13 +44,10 @@ pub async fn fetch(request: &Request, turn: &Turn) -> Result<Value, Error> {
 /// conversation.
 fn chosen<'a>(request: &Request, recent: &'a [ContextLine]) -> Result<&'a Attachment, Error> {
 	let id = required(request, LINE)?;
-	// A direct conversation's line ids start over with its session, so a kept
-	// older line can share this id, and the prompt's newest one is meant.
-	let named = recent.iter().filter(|line| line.line == id).max_by_key(|line| line.seq);
-	let line = named.ok_or_else(|| {
+	let line = recent.iter().find(|line| line.line == id).ok_or_else(|| {
 		Error::Usage(format!(
 			"the bot does not keep line {id:?} of this conversation, or no longer does. It keeps the newest \
-			 {MAX_LINES} lines that address it and the newest {MAX_LINES} that do not. {FROM_PROMPT}"
+			 {MAX_LINES} requests it took and the newest {MAX_LINES} lines that did not address it. {FROM_PROMPT}"
 		))
 	})?;
 	match (request.single(INDEX)?, line.files.as_slice()) {
@@ -95,7 +92,7 @@ async fn saved(live: &Live, turn: &Turn, root: &Path, file: &Attachment) -> Resu
 			let told = format!("{} was not saved: {limit}", file.name);
 			Err(failure::refused(&limit.explained(told)))
 		}
-		Err(Unsaved::Unfetched(cause)) => Err(unfetched(&cause)),
+		Err(Unsaved::Unfetched(cause)) => Err(unfetched(&cause, &turn.budget)),
 	}
 }
 
@@ -112,9 +109,11 @@ async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Fill
 }
 
 /// A failed fetch, in words for the agent where the session's own do not say
-/// what became of the file or what to do.
-fn unfetched(cause: &ViewError) -> Error {
+/// what became of the file or what to do. The end of `budget` stopped a fetch
+/// that was cancelled, and the session's words are for a client's own stop.
+fn unfetched(cause: &ViewError, budget: &Budget) -> Error {
 	let told = match cause {
+		ViewError::Cancelled if !budget.is_curtailed() => return failure::fetch_spent(),
 		ViewError::Peer(peer) if peer.failure_code() == Some(FailureCode::ActivityCursorStale) => {
 			"the bot's session restarted since this file was posted. Ask for it to be posted again"
 		}
