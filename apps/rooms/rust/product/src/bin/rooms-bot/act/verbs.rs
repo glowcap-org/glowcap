@@ -379,7 +379,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 		&(caption, files, &turn.budget, &standing, sends),
 		&|live, conversation, operation, (caption, files, budget, standing, sends)| {
 			Box::pin(async move {
-				// The room gets what the budget leaves when the call starts.
+				// The send gets what the budget leaves when the call starts.
 				let uploaded = live
 					.view
 					.send_files(operation, conversation, *sends, caption, files, budget.main_ms())

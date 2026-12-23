@@ -218,9 +218,9 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// serves lasts [`direct_copy_ms`] at most, before its line is sent. A room
 /// upload's fill after its post is acknowledged never pauses. It runs in
 /// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
-/// its length follows the bytes it moves, and a receipt that answers running
-/// past this bound has a copy still within its time or a fill whose rounds
-/// still finish. The Rooms proofs' `session_executor/upload_bound.rs` holds
+/// its length follows the bytes it moves. A receipt that answers running past
+/// this bound belongs to an upload that is still moving its files, or has
+/// moved them and is finishing its remaining observations. The Rooms proofs' `session_executor/upload_bound.rs` holds
 /// an upload whose staging wait expires to a pause that only its source's
 /// resume runs again, and `upload_fill.rs` holds a fill longer than this
 /// bound in rounds within it.
