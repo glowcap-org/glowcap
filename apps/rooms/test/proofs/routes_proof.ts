@@ -38,6 +38,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-routes`.
 
 import { type Browser, chromium, type Page } from "playwright";
+import { lateOpenings } from "../page/late_openings.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
@@ -322,6 +323,8 @@ try {
 	await closeCards();
 	await tab.evaluate(() => history.forward());
 	await inRoom(SECOND);
+
+	await lateOpenings(tab, front.pid, inRoom);
 
 	// ── A private room's key is not in its address ───────────────────────
 	await tab.click("#newRoomBtn");

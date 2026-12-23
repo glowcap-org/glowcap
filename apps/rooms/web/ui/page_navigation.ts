@@ -7,6 +7,7 @@ import type { MemberRef } from "./member_ref.ts";
 import type { Reach } from "./intent.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
 import { notificationsBlocked, notificationsUnsupported } from "../../lib/text/attached.ts";
+import { openedWhileTyping } from "../../lib/text/page.ts";
 export { dirAddress, directoryId } from "./page_bootstrap.ts";
 export { addFiles } from "./composer/files.ts";
 export { draftPreviewRequests } from "./composer/previews.ts";
@@ -82,4 +83,16 @@ export async function toggleNotify(page: RoomsPageContext): Promise<string | nul
 	}
 	store.setNotify(page.projection, true);
 	return null;
+}
+
+/** Called as a press starts to open a conversation. What it returns is called
+ * once that is ready, and says whether the reader has begun typing on the page
+ * since. The page then keeps their words, and a notice says where to look. */
+export function keepsTyped(page: Pick<RoomsPageContext, "projection" | "unsavedForms">): () => boolean {
+	const typed = page.unsavedForms.since();
+	return () => {
+		if (!typed()) return false;
+		store.toast(page.projection, "success", openedWhileTyping);
+		return true;
+	};
 }

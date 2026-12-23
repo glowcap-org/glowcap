@@ -12,6 +12,7 @@ export interface RoomsPageContext {
 	readonly typing: PageTyping;
 	readonly controllerSelection: ControllerSelection;
 	readonly projection: PageProjection;
+	readonly unsavedForms: UnsavedForms;
 	managedSession: ManagedRoomsSession | null;
 }
 export class RoomsPage implements RoomsPageContext {

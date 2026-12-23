@@ -212,10 +212,15 @@ content area, where the conversation and the Operations panes are drawn, the sta
 conversation's card. Every `useChangeGroup` under it is covered. Settings, a directory's card and a member's card stay
 open over the move, so nothing asks about them.
 
-`holdHistory` holds Back and Forward, and puts the address back until the question is answered. Any other control that
+`holdHistory` holds Back and Forward, and puts the address back until the question is answered. An address the reader
+edits in the address bar moves without asking. Any other control that
 moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
 as well, so it asks with `"everything"`. A command typed in the message field, such as `/join`, moves without asking. So
-does a tab whose session is open in another one, which follows the room picked there.
+does a tab whose session is open in another one, which follows the room picked there. The links between **Operator**
+and **Deployment** do not ask either, because neither page holds a form that would.
+
+A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
+as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`).
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.

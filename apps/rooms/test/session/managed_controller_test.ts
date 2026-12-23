@@ -1,6 +1,7 @@
 // Production join gestures reuse exact directory custody and classify room
 // links before invoking any directory acquisition.
 /// <reference lib="dom" />
+import { openedWhileTyping } from "../../lib/text/page.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
 import { completeResult } from "../../web/ui/session/managed/completion.ts";
@@ -151,6 +152,14 @@ Deno.test("showing the current address preserves a pending room acquisition; lea
 		assertEquals(navigated, [], "nothing opened, so the page stays");
 		await browser.showActiveConversation(Promise.resolve(true));
 		assertEquals(navigated, [active]);
+		// Words typed on the page while it opens keep the page.
+		const opened = deferred<void>();
+		const showing = browser.showActiveConversation(opened.promise);
+		f.page.unsavedForms.mark(Symbol("reason"), true, null, true);
+		opened.resolve();
+		await showing;
+		assertEquals(navigated, [active]);
+		assertEquals(f.page.projection.get().toasts.map(({ text }) => text), [openedWhileTyping]);
 	} finally {
 		release.resolve();
 		await pending;

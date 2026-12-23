@@ -16,6 +16,7 @@ import type { Browser, Page } from "playwright";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { HINT_RENDEZVOUS_RELAY } from "../../lib/doors.ts";
 import { roomsIdentityDoors, roomsIdentityRoute } from "../support/routes.ts";
+import { memberProfileText } from "../../lib/text/conversation.ts";
 import { routeRelay } from "../../lib/text/directory.ts";
 import { doorUnreachable } from "../../lib/text/failure.ts";
 import { serverAskAfterDoor } from "../../lib/text/session.ts";
@@ -48,7 +49,7 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 		const address = await roomLocator(port, "the front with a relay door");
 		const open = await bare.newPage();
 		at("reaching the directory through its relay door");
-		await open.goto(`${host.origin}/`);
+		await open.goto(`${host.page}/`);
 		await establishLocalSession(open);
 		await fillSettled(open, "#joinAddressField", address);
 		await fillSettled(open, "#nick", "door");
@@ -74,9 +75,11 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 		at("opening the directory's card");
 		await open.click("#roomAbout");
 		await open.click("#convcardDir", { timeout: 10_000 });
-		await open.waitForFunction(() => location.pathname === "/directory", { timeout: 10_000 }).catch(() =>
+		await open.waitForFunction(() => location.pathname.endsWith("/app/directory"), { timeout: 10_000 }).catch(() =>
 			fail("the directory named on the room's card did not open that directory")
 		);
+		at("walking back below the published page's own path");
+		await keepsAddresses(open);
 		await openDirectoryCard(open);
 		await open.waitForFunction(
 			(route) => document.getElementById("dirfactRoute")?.textContent === route,
@@ -90,16 +93,16 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 			)
 		);
 		at("re-routing the held directory through its bare relay door");
-		await reroutesHeldDirectory(open, host.origin, address);
+		await reroutesHeldDirectory(open, host.page, address);
 		at("naming a relay door nothing answers at");
 		const newcomer = await browser.newPage();
 		try {
-			await deadDoorsAreNamed(newcomer, host.origin, address);
+			await deadDoorsAreNamed(newcomer, host.page, address);
 		} finally {
 			await newcomer.close();
 		}
 		at("attaching to a shared session through its relay door");
-		await attachesThroughRelayDoor(browser, `http://127.0.0.1:${port}`, host.origin);
+		await attachesThroughRelayDoor(browser, `http://127.0.0.1:${port}`, host.page);
 	} finally {
 		await bare.close();
 		await host.close();
@@ -107,10 +110,53 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 	}
 }
 
+/** Where the page stands, below the path the site publishes it at. */
+const FRONT = "/rooms/app/";
+
+/** From the directory's page: a member's card stays open with its words over a
+ * Back to a directory that is not this page's own. The entry the tab loaded on
+ * is the front page, so Back to it asks, and then closes the room. */
+async function keepsAddresses(open: Page): Promise<void> {
+	const at = (path: string) =>
+		open.waitForFunction((to) => location.pathname === to, FRONT + path, { timeout: 10_000 });
+	const room = async () => {
+		await at("room/garden").catch(async () =>
+			fail(`the room stands at ${await open.evaluate(() => location.href)}`)
+		);
+		await open.waitForFunction(() => document.title.includes("#garden"));
+	};
+	await open.locator("#roomList").getByText("garden", { exact: true }).click();
+	await room();
+	await open.locator("#members button", { hasText: "door" }).first().click();
+	await open.getByRole("button", { name: memberProfileText.add, exact: true }).click();
+	const introduction = open.locator("#roomProfileAbout");
+	await introduction.fill("Keeps the gate");
+	await open.evaluate(() => history.back());
+	await at("directory").catch(() => fail("back to another directory was held over a member's card"));
+	if (await introduction.count() === 0 || await introduction.inputValue() !== "Keeps the gate") {
+		fail("back to another directory dropped a half-written introduction");
+	}
+	await introduction.fill("");
+	await open.keyboard.press("Escape");
+	await introduction.waitFor({ state: "detached" });
+	await open.evaluate(() => history.forward());
+	await room();
+	const loaded = await open.evaluate(() => -(history.state.idx as number));
+	await open.click("#roomStanding");
+	await open.fill(".standing-why input", "at lunch");
+	await open.evaluate((by) => history.go(by), loaded);
+	await open.click("#settingsUnsavedDiscard").catch(() => fail("back to the front dropped an away reason unasked"));
+	await at("").catch(async () => fail(`the front stands at ${await open.evaluate(() => location.href)}`));
+	await open.waitForSelector("#joinForm", { timeout: 10_000 })
+		.catch(() => fail("back to the page the tab loaded on left the room open"));
+	await open.evaluate((by) => history.go(-by - 1), loaded);
+	await at("directory");
+}
+
 /** A session shared from a browser on the front's own page is a relay door
  * keyed to that browser, so the static page attaches to it with no Rooms
  * server and is never asked for one. */
-async function attachesThroughRelayDoor(browser: Browser, front: string, origin: string): Promise<void> {
+async function attachesThroughRelayDoor(browser: Browser, front: string, page: string): Promise<void> {
 	const hosting = await browser.newContext();
 	const attaching = await browser.newContext();
 	try {
@@ -119,7 +165,7 @@ async function attachesThroughRelayDoor(browser: Browser, front: string, origin:
 		await establishLocalSession(host);
 		const link = await shareThroughSettings(host);
 		const open = await attaching.newPage();
-		await open.goto(`${origin}/`);
+		await open.goto(`${page}/`);
 		await open.waitForSelector("#sessionSetupCapability", { timeout: 60_000 });
 		await fillSettled(open, "#sessionSetupCapability", link);
 		await open.click("#sessionAttach");
@@ -149,11 +195,11 @@ async function attachesThroughRelayDoor(browser: Browser, front: string, origin:
 /** The directory is held through the address it was first reached by. Its
  * bare relay door typed on the join card re-routes it through that door
  * alone, so the page reaches it again with no Rooms server asked for. */
-async function reroutesHeldDirectory(open: Page, origin: string, address: string): Promise<void> {
+async function reroutesHeldDirectory(open: Page, page: string, address: string): Promise<void> {
 	const relay = roomsIdentityDoors(parseLocator(address)).find((door) => door.transport === TRANSPORT_NOISE_RELAY);
 	if (relay == null) fail(`the front's address did not list a relay door: ${address}`);
 	// The page is in the room it reached; the join card is the join route.
-	await open.goto(`${origin}/join`);
+	await open.goto(`${page}/join`);
 	await open.waitForSelector("#joinAddressField", { timeout: 60_000 }).catch(() =>
 		fail("the join card did not come back for a page already in a room")
 	);
@@ -175,12 +221,35 @@ async function reroutesHeldDirectory(open: Page, origin: string, address: string
 	if (await open.locator("#serverAddress").count() !== 0) {
 		fail("re-routing a held directory through a door the browser opens itself asked for a Rooms server");
 	}
+	// The card this leaves still holds the link that opened it, and the front
+	// page keeps its own address over it.
+	await open.click(".wordmark-link");
+	await open.waitForSelector("#joinForm");
+	await open.waitForFunction((front) => `${location.pathname}/` === front, FRONT, { timeout: 10_000 })
+		.catch(async () => fail(`the front page link stands at ${await open.evaluate(() => location.href)}`));
+	await open.evaluate(() => history.back());
+	await open.waitForFunction((room) => location.pathname === room, `${FRONT}room/garden`, { timeout: 10_000 })
+		.catch(() => fail("Back from the front page did not return to the room"));
+	// Operations opened by its address stays there while the room is restored
+	// behind it.
+	await open.goto(`${page}/ops`);
+	const garden = open.locator("#roomList").getByText("garden", { exact: true });
+	await garden.waitFor({ timeout: 60_000 });
+	await open.waitForFunction(() => document.title.includes("#garden"), undefined, { timeout: 60_000 }).catch(
+		() => {},
+	);
+	await open.waitForTimeout(500);
+	const operations = await open.evaluate(() => location.pathname);
+	if (!operations.startsWith(`${FRONT}ops`)) fail(`Operations opened by its address stands at ${operations}`);
+	await garden.click();
+	await open.waitForFunction((room) => location.pathname === room, `${FRONT}room/garden`, { timeout: 10_000 })
+		.catch(() => fail("a room pressed over Operations did not open"));
 }
 
 /** The same directory's address with its relay door moved to a port nothing
  * listens on: alone, the join card names the relay, and beside the TCP door,
  * the page asks for a Rooms server and says the relay is why. */
-async function deadDoorsAreNamed(open: Page, origin: string, address: string): Promise<void> {
+async function deadDoorsAreNamed(open: Page, page: string, address: string): Promise<void> {
 	const route = parseLocator(address);
 	const doors = roomsIdentityDoors(route);
 	const relay = doors.find((door) => door.transport === TRANSPORT_NOISE_RELAY);
@@ -189,7 +258,7 @@ async function deadDoorsAreNamed(open: Page, origin: string, address: string): P
 	const silent = `127.0.0.1:${nonEphemeralPort()}`;
 	const dead = formatLocatorUri({ ...relay, hints: new Map([[HINT_RENDEZVOUS_RELAY, `ws://${silent}/relay`]]) });
 	const said = doorUnreachable("directory", silent, "");
-	await open.goto(`${origin}/`);
+	await open.goto(`${page}/`);
 	await establishLocalSession(open);
 	await fillSettled(open, "#nick", "door");
 	// The relay door alone: the refusal stays on the card and names the relay.

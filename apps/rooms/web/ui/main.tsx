@@ -30,6 +30,7 @@ import {
 	startOpeningMark,
 } from "./boot.ts";
 import { clearBootDelay, noteBootDelay, noteBootPhase } from "./boot_note.ts";
+import { keepsTyped } from "./page_navigation.ts";
 import { refusePageScaling } from "./gestures.ts";
 import { reserveSelectionForAddress } from "./page_bootstrap.ts";
 import { RoomsPage } from "./page.ts";
@@ -110,6 +111,7 @@ function openWorkspace(selection: "saved" | "local" = "saved"): ReturnType<typeo
 	const failed = (error: unknown, origin: OpenOrigin) => store.noteSessionOpenFailure(page.projection, error, origin);
 	return openingWorkspace ??= openManagedSession(report, selection, failed, setupTarget).then((opened) => {
 		page.managedSession = opened.session;
+		opened.session.openings.keepsPage = () => keepsTyped(page);
 		openedWorkspaceId = opened.id;
 		addEventListener("pagehide", () => {
 			void opened.session.close().catch((error) =>

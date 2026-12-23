@@ -12,10 +12,11 @@ export function opsAddressOf(
 	return { on: true, segment: word(at[1]), page: word(at[2]) };
 }
 
-/** Whether an Operations page is what is drawn. It stays there while another
+/** Whether an Operations page is what is drawn, at the address bar's path or
+ * another the browser gave. It stays there while another
  * conversation is selected behind it, so that drops none of its fields. */
-export function onOperations(): boolean {
-	return opsAddressOf(pagePath()).on;
+export function onOperations(pathname?: string): boolean {
+	return opsAddressOf(pagePath(pathname)).on;
 }
 
 /** Whether `key` is the conversation on the page now. Under an Operations

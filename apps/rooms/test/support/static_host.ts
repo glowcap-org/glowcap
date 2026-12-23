@@ -17,13 +17,14 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 interface StaticHost {
-	/** The page's origin, with no trailing slash. */
-	readonly origin: string;
+	/** Where the page is, with no trailing slash. */
+	readonly page: string;
 	close(): Promise<void>;
 }
 
-/** Export the prepared generation and serve it until closed. */
-export async function serveStaticExport(): Promise<StaticHost> {
+/** Export the prepared generation and serve it until closed, below `base` as
+ * the site publishes it. */
+export async function serveStaticExport(base = "/rooms/app/"): Promise<StaticHost> {
 	const root = await Deno.makeTempDir({ prefix: "rooms-static-" });
 	const output = await Deno.makeTempDir({ dir: root });
 	const assets = Deno.realPathSync(`${ROOT}zig-out/rooms-web/current`);
@@ -37,9 +38,13 @@ export async function serveStaticExport(): Promise<StaticHost> {
 		throw new Error(`rooms-web --export-static failed: ${new TextDecoder().decode(exported.stderr)}`);
 	}
 	const page = `${output}/page`;
-	const index = await Deno.readFile(`${page}/index.html`);
+	const built = await Deno.readTextFile(`${page}/index.html`);
+	const index = built.replace('<base href="/"', `<base href="${base}"`);
+	if (index === built) throw new Error("the exported page names no base to move");
 	const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (request) => {
-		const path = decodeURIComponent(new URL(request.url).pathname);
+		const asked = decodeURIComponent(new URL(request.url).pathname);
+		if (!`${asked}/`.startsWith(base)) return new Response("not here\n", { status: 404 });
+		const path = `/${asked.slice(base.length)}`;
 		const found = await Deno.realPath(`${page}${path}`).catch(() => null);
 		const file = found != null && found.startsWith(`${page}/`) && (await Deno.stat(found)).isFile ? found : null;
 		if (file == null) {
@@ -58,7 +63,7 @@ export async function serveStaticExport(): Promise<StaticHost> {
 		return new Response(await Deno.readFile(file), { headers: { "content-type": type } });
 	});
 	return {
-		origin: `http://127.0.0.1:${server.addr.port}`,
+		page: `http://127.0.0.1:${server.addr.port}${base.replace(/\/$/, "")}`,
 		async close() {
 			await server.shutdown();
 			await Deno.remove(root, { recursive: true });

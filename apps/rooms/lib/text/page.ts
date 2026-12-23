@@ -34,6 +34,9 @@ export const unsavedPageLead =
 	"The page will reload. Files you picked, text it hasn’t saved, and joins waiting to be retried will be lost.";
 export const unsavedKeep = "Keep editing";
 export const unsavedDiscard = "Discard changes";
+/** What a reader asked to open was ready only after they began typing. */
+export const openedWhileTyping =
+	"The conversation you opened is in the sidebar. This page stayed because you were typing.";
 
 /** The notices a shared session can raise over the page. */
 export const sessionEffectOne = "A session operation needs your decision.";

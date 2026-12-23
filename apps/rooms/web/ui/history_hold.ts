@@ -23,7 +23,8 @@ export interface HeldPage {
  * its listeners in the order they came, and a held step has to stop here.
  * Returns what to call each time the page arrives at an entry. */
 export function holdHistory(page: HeldPage): () => void {
-	// The router numbers its entries. One without a number is not its own.
+	// The router numbers the entries it makes. An address edited in place makes
+	// one without a number, which is given the next as the page arrives there.
 	const entry = (): number | null => history.state?.idx ?? null;
 	/** The entry the page is on, and the one the reader was going to. */
 	let home = null as ReturnType<typeof entry>, target = home;
@@ -61,6 +62,7 @@ export function holdHistory(page: HeldPage): () => void {
 	addEventListener("popstate", popped);
 	return () => {
 		clearTimeout(still);
+		if (entry() === null) history.replaceState({ ...history.state, idx: (home ?? -1) + 1 }, "");
 		home = entry();
 		away = answered = false;
 		going = false;

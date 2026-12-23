@@ -66,7 +66,8 @@ import {
 	withPageSearch,
 } from "./route_address.ts";
 import type { RoomsPageContext } from "./page.ts";
-import { routerBasename } from "./page_base.ts";
+import { pagePath, routerBasename } from "./page_base.ts";
+import { onOperations } from "./ops/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../lib/text/page.ts";
 import { sameName } from "../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../lib/text/session.ts";
@@ -79,6 +80,13 @@ let stopAddressMirror: (() => void) | null = null;
 function routing(): RoomsPageContext {
 	invariant(routingPage != null, "rooms: routing started before the page existed");
 	return routingPage;
+}
+
+/** The address the page stands at, below its base, as every address here is
+ * written. The router keeps the browser's own path, base and all. */
+function standing(): string {
+	const { pathname, search, hash } = router.state.location;
+	return addressAt({ pathname: pagePath(pathname), search, hash });
 }
 
 /** Bind the one page this tab's address mirror and route elements act on.
@@ -121,11 +129,10 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 		// restoration may select or retire a conversation; neither may overwrite a
 		// deep link. Explicit room and join acts leave through the browser
 		// controller, which navigates after changing the active conversation.
-		if (router.state.location.pathname.startsWith("/ops")) return;
+		if (onOperations(router.state.location.pathname)) return;
 		const want = addressOfActive();
-		const at = router.state.location;
 		// The front already stands for the card, whatever filled its fields.
-		if (want === addressAt(at) || (active === null && at.pathname === "/")) return;
+		if (want === standing() || (active === null && pagePath(router.state.location.pathname) === "/")) return;
 		void router.navigate(want, { replace: active === null || settled });
 	});
 }
@@ -166,8 +173,7 @@ export function addressOfActive(): string {
  * `router` is declared below and read only when this runs, which is after the
  * module has finished loading. */
 function replaceWith(path: string): void {
-	const at = router.state.location;
-	if (path === addressAt(at)) return;
+	if (path === standing()) return;
 	void router.navigate(path, { replace: true });
 }
 
@@ -398,6 +404,9 @@ function DirectoryRoute() {
 	return null;
 }
 
+/** Whether the page has moved since it loaded. */
+let moved = false;
+
 /** The front page, which a reader reaches two ways that mean opposite things.
  *
  * Going there closes what was open, and that is the act this clears. Loading
@@ -407,15 +416,14 @@ function DirectoryRoute() {
  * one it is on for every tab sharing it. So clearing on the first arrival
  * closes the conversation the page was in the middle of opening.
  *
- * `key` tells the two apart. Every navigation gets its own, and the entry a tab
- * loads with is the router's `default`. */
+ * Coming back to the entry the tab loaded on is going there. */
 function IndexRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
 		if (arrival.done) return;
 		arrival.mark();
-		if (routed.key === "default") return;
+		if (!moved) return;
 		routing().managedSession?.openings.dismiss();
 		if (routing().projection.get().activeKey !== null) store.clearConv(routing().projection);
 	}, [arrival, routed.key]);
@@ -476,7 +484,12 @@ function RouteCrash() {
  * save in flight lands. Every other way out is a control that asks for itself
  * (`useLeavePage`). */
 const arrived = holdHistory({
-	holds: () => addressAt(location) !== addressAt(router.state.location) && asks?.holds({ leaving: "page" }) === true,
+	holds: () => {
+		const to = addressAt({ pathname: pagePath(), search: location.search, hash: location.hash });
+		if (to === standing() || asks?.holds({ leaving: "page" }) !== true) return false;
+		// Another way of writing the address of what is open moves nothing.
+		return onOperations(router.state.location.pathname) || to !== addressOfActive();
+	},
 	ask: (step) => asks?.request(step, { leaving: "page" }),
 	recall: (step) => asks?.recall(step),
 });
@@ -512,6 +525,7 @@ let stood = router.state.location;
 router.subscribe(({ location: now }) => {
 	if (now === stood) return;
 	stood = now;
+	moved = true;
 	arrived();
 });
 

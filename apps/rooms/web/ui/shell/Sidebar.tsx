@@ -284,6 +284,11 @@ function SidebarPane(
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
 			);
 		},
+		shown: (name, preset) => {
+			const conv = activeKey === null ? undefined : convs.get(activeKey);
+			return preset === "open" && conv?.type === "room" && !conv.held && conv.dir === here && conv.id === name &&
+				standsIn(conv.key, activeKey);
+		},
 		// With the join card on screen, this field and that form name one room:
 		// one draft, one lock, and Enter submits the form itself, so the address
 		// and name the reader filled in over there are honored rather than

@@ -67,6 +67,7 @@ export class ConversationOpening {
 		readonly session: ManagedRoomsSession,
 		readonly consumed: () => void = () => {},
 		readonly cancel?: AbortSignal,
+		readonly keepsPage: () => boolean = () => false,
 	) {
 		this.#cancel = () => this.abort();
 		cancel?.addEventListener("abort", this.#cancel, { once: true });
@@ -155,8 +156,10 @@ export class ConversationOpening {
 		// opening, so a subsequent cancellation still owns late cleanup.
 		this.consumed();
 	}
+	/** Show what opened, unless the page keeps what it shows. */
 	select(id: string): Promise<void> {
 		this.accept();
+		if (this.keepsPage()) return Promise.resolve();
 		return this.session.navigation.selectAfterCommit(id);
 	}
 	async drain(): Promise<void> {
@@ -167,6 +170,9 @@ export class ConversationOpening {
 export class ManagedOpenings {
 	#current: { attempt: ConversationOpening; target: AcquisitionTarget | null } | null = null;
 	readonly #workers = new Set<Promise<unknown>>();
+	/** Called as an opening starts. What it returns is called once the
+	 * conversation is ready, and says whether the page keeps what it shows. */
+	keepsPage: () => () => boolean = () => () => false;
 	#stopped = false;
 	constructor(
 		readonly session: ManagedRoomsSession,
@@ -190,10 +196,15 @@ export class ManagedOpenings {
 			return Promise.reject(new LocalRefusal("busy"));
 		}
 		this.dismiss();
-		const attempt = new ConversationOpening(this.session, () => {
-			if (this.#current?.attempt === attempt) this.#current = null;
-			this.changed();
-		}, cancel);
+		const attempt = new ConversationOpening(
+			this.session,
+			() => {
+				if (this.#current?.attempt === attempt) this.#current = null;
+				this.changed();
+			},
+			cancel,
+			this.keepsPage(),
+		);
 		this.#current = { attempt, target };
 		this.changed();
 		const task = (async () => {

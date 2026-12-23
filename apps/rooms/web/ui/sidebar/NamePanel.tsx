@@ -53,6 +53,9 @@ export interface AddField {
 	 * a refused name stays in the field with its reason above it. */
 	refusal?: (value: string, preset: RoomPreset) => string | null;
 	onSubmit: (value: string, preset: RoomPreset) => void;
+	/** Whether this names what the page already shows, so opening it moves
+	 * nothing and nothing is asked first. */
+	shown?: (value: string, preset: RoomPreset) => boolean;
 	/** Present while this field is another form's remote control: the value and
 	 * lock live there, typing here writes there, and Enter submits that form
 	 * instead of `onSubmit`. Closing the panel then keeps what was typed,
@@ -161,6 +164,7 @@ export function NamePanel(
 		offers,
 		sigil,
 		where,
+		shown,
 	}: AddField,
 ) {
 	const field = useRef<HTMLInputElement>(null);
@@ -388,10 +392,12 @@ export function NamePanel(
 						setRefused(why);
 						return;
 					}
-					leavePage(() => {
+					const submit = () => {
 						close();
 						onSubmit(named, roomPreset);
-					});
+					};
+					if (shown?.(named, roomPreset) === true) submit();
+					else leavePage(submit);
 				}}
 			/>
 			{

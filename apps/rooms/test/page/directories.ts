@@ -8,7 +8,7 @@
 import type { Page } from "playwright";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
-import { openDirectoryCardFromCaption, openDirectoryCardFromSettings } from "./harness.ts";
+import { openDirectoryCardFromCaption, openDirectoryCardFromSettings, outlastsBackAndForward } from "./harness.ts";
 import { proveDirectoryCommands } from "./directory_commands.ts";
 import { run as dirColorsRun } from "./dir_colors.ts";
 import { run as filteringRun } from "./filtering.ts";
@@ -324,6 +324,7 @@ export async function run(
 	if (homeAt.full === otherAt.full) {
 		fail(`this directory and the other shared ${homeAt.full}`);
 	}
+	await outlastsBackAndForward(tab, "#dircardTitle");
 	const cardSaid = await tab.evaluate(() => ({
 		title: document.getElementById("dircardTitle")?.textContent?.trim() ?? "",
 		locator: document.getElementById("dircardAddress")?.textContent?.trim() ?? "",

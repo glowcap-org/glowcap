@@ -363,15 +363,15 @@ export function useCommitSettling(): {
  * leave without being asked. One that asks before it is left registers with `useChangeGroup`,
  * which says this too. A form drawn outside a session, such as the setup
  * screen's, has nobody to tell. */
-export function useUnsavedForm(unsaved: boolean, name: string | null = null): void {
+export function useUnsavedForm(unsaved: boolean, name: string | null = null, onPage = false): void {
 	const mark = useContext(CommitmentContext)?.mark;
 	const token = useRef(Symbol("form"));
 	useLayoutEffect(() => {
 		if (!unsaved || mark == null) return;
 		const owned = token.current;
-		mark(owned, true, name);
+		mark(owned, true, name, onPage);
 		return () => mark(owned, false);
-	}, [mark, unsaved, name]);
+	}, [mark, unsaved, name, onPage]);
 }
 
 /** Register one form-owned draft. The getter stays current without replacing
@@ -387,9 +387,9 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const boundary = useContext(CommitmentContext);
 	const register = boundary?.register;
 	const unregister = boundary?.unregister;
-	useUnsavedForm(group.dirty, key);
-	const token = useRef(Symbol(key ?? "form"));
 	const onPage = useContext(GoesWithPage);
+	useUnsavedForm(group.dirty, key, onPage);
+	const token = useRef(Symbol(key ?? "form"));
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
 	const settling = useRef(group.settling);

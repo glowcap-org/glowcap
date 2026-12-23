@@ -270,3 +270,19 @@ Deno.test("a move the page no longer has to make takes its question with it", as
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assertEquals(ran, ["step"], "nor to run once a save lands");
 });
+
+Deno.test("only a form of the page, started after a press, is newer than it", () => {
+	const forms = new UnsavedForms();
+	const [first, card, later] = [Symbol("first"), Symbol("card"), Symbol("later")];
+	forms.mark(first, true, "why", true);
+	const newer = forms.since();
+	forms.mark(card, true, "card");
+	assertEquals(newer(), false, "typed before the press, or on a card that stays");
+	forms.mark(later, true, null, true);
+	assertEquals([newer(), forms.since()()], [true, false]);
+	forms.mark(later, false);
+	assertEquals(newer(), false, "emptied again");
+	forms.mark(first, false);
+	forms.mark(first, true, "why", true);
+	assertEquals(newer(), true, "started over");
+});

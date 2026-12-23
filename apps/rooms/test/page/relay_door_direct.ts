@@ -36,8 +36,8 @@ export async function run(browser: Browser): Promise<void> {
 	const contexts = [await browser.newContext(), await browser.newContext()];
 	try {
 		const address = await roomLocator(await webPort(front), "the front with a relay door");
-		const alice = await join(contexts[0], host.origin, address, "alice");
-		await join(contexts[1], host.origin, address, "bob");
+		const alice = await join(contexts[0], host.page, address, "alice");
+		await join(contexts[1], host.page, address, "bob");
 		await alice.locator('#members li:has-text("bob") button.dm-btn').waitFor({ timeout: 20_000 });
 		await alice.locator('#members li:has-text("bob") button.dm-btn').click();
 		const dialog = alice.locator('dialog[aria-labelledby="serverAskTitle"]');
@@ -76,12 +76,12 @@ export async function run(browser: Browser): Promise<void> {
 
 async function join(
 	context: Awaited<ReturnType<Browser["newContext"]>>,
-	origin: string,
+	page: string,
 	address: string,
 	nick: string,
 ): Promise<Page> {
 	const tab = await context.newPage();
-	await tab.goto(`${origin}/`);
+	await tab.goto(`${page}/`);
 	await establishLocalSession(tab);
 	await fillSettled(tab, "#joinAddressField", address);
 	await fillSettled(tab, "#nick", nick);
