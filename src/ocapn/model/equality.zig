@@ -161,10 +161,13 @@ fn hashHandoff(h: *std.hash.Wyhash, handoff: anytype) void {
 /// one hasher can confirm with either comparison. Process-local
 /// grouping only (duplicate detection inside one frame). Never a wire
 /// artifact.
-pub fn argumentHash(arg: model.Argument) u64 {
-    // Hashing never compares elements or materializes hints, so the only
-    // failure arms are the lazy-view ones an owned projection cannot reach.
-    return viewArgumentHash(.fromOwned(&arg)) catch unreachable;
+pub fn argumentHash(arg: model.Argument, budget: *CompareBudget) error{CompareBudgetExhausted}!u64 {
+    return viewArgumentHash(.fromOwned(&arg), budget) catch |err| switch (err) {
+        // Hashing materializes no hints, and an owned projection has no
+        // lazy view to find malformed.
+        error.MalformedView => unreachable,
+        error.CompareBudgetExhausted => return error.CompareBudgetExhausted,
+    };
 }
 
 /// Structural hash on a borrowed `view.Argument`, consistent with
@@ -173,12 +176,27 @@ pub fn argumentHash(arg: model.Argument) u64 {
 /// their children commutatively, because equality on both is order-independent.
 /// That also means a partner can search for two distinct values that hash
 /// alike, so confirming is bounded work rather than trusted work.
-pub fn viewArgumentHash(arg: model.view.Argument) model.view.ProjectError!u64 {
-    return viewArgumentHashDepth(arg, 0);
+///
+/// The walk is free until it enters a nested set. That set's own uniqueness
+/// fold hashes the elements inside it, so each visit from there on reads an
+/// element another fold also reads, and it charges `budget`. Without the
+/// charge, sets nested to the depth cap have their innermost elements hashed
+/// once for every enclosing set, and a wire-backed view parses them again
+/// each time.
+pub fn viewArgumentHash(arg: model.view.Argument, budget: *CompareBudget) HashError!u64 {
+    return viewArgumentHashDepth(arg, 0, .first, budget);
 }
 
-fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize) model.view.ProjectError!u64 {
+/// What hashing may fail with: a malformed view, or a partner whose nested
+/// sets asked for more repeated hashing than one message is allowed to buy.
+pub const HashError = model.view.ProjectError || error{CompareBudgetExhausted};
+
+/// Whether another set's fold also hashes the element being visited.
+const Reading = enum { first, repeated };
+
+fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Reading, budget: *CompareBudget) HashError!u64 {
     if (depth > model.max_value_depth) return 0;
+    if (reading == .repeated) try budget.charge();
     var h = std.hash.Wyhash.init(@backingInt(arg));
     switch (arg) {
         .bytes => |x| h.update(x),
@@ -199,7 +217,7 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize) model.view.Proj
         .list => |items| {
             var it = items.iterator();
             while (try it.next()) |item| {
-                const child = try viewArgumentHashDepth(item, depth + 1);
+                const child = try viewArgumentHashDepth(item, depth + 1, reading, budget);
                 h.update(std.mem.asBytes(&child));
             }
         },
@@ -207,14 +225,14 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize) model.view.Proj
             h.update(tagged.tag);
             var it = tagged.value.iterator();
             while (try it.next()) |item| {
-                const child = try viewArgumentHashDepth(item, depth + 1);
+                const child = try viewArgumentHashDepth(item, depth + 1, reading, budget);
                 h.update(std.mem.asBytes(&child));
             }
         },
         .set => |items| {
             var sum: u64 = 0;
             var it = items.iterator();
-            while (try it.next()) |item| sum +%= try viewArgumentHashDepth(item, depth + 1);
+            while (try it.next()) |item| sum +%= try viewArgumentHashDepth(item, depth + 1, .repeated, budget);
             h.update(std.mem.asBytes(&sum));
         },
         .@"struct" => |entries| {
@@ -223,7 +241,7 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize) model.view.Proj
             while (try it.next()) |entry| {
                 var eh = std.hash.Wyhash.init(0);
                 eh.update(entry.key);
-                const value_hash = try viewArgumentHashDepth(entry.value, depth + 1);
+                const value_hash = try viewArgumentHashDepth(entry.value, depth + 1, reading, budget);
                 eh.update(std.mem.asBytes(&value_hash));
                 sum +%= eh.final();
             }
@@ -238,7 +256,10 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize) model.view.Proj
 /// comparison work than one message is allowed to buy.
 pub const CompareError = model.view.Error || error{CompareBudgetExhausted};
 
-/// The work one inbound message's comparisons may spend, in element visits.
+/// The work one inbound message's set checks may spend, in element visits.
+///
+/// Hashing a nested set's elements again for each set around it charges here
+/// (`viewArgumentHash`), and so does every comparison.
 ///
 /// Set equality is multiset equality, so comparing two sets of width N can cost
 /// on the order of N² visits, and reordered struct keys can require a scan.

@@ -1,9 +1,11 @@
 //! Set uniqueness for owned values and lazy borrowed sequences.
 //!
 //! Hashes select candidates. Only equality can refuse a duplicate. Every
-//! confirmation shares the caller's per-message comparison allowance. A
-//! deliberately colliding nested set can demand quadratic comparisons, so
-//! exhaustion is a typed refusal rather than unbounded partner work.
+//! confirmation shares the caller's per-message comparison allowance, and so
+//! does hashing an element again for each further set around it. A
+//! deliberately colliding nested set can demand quadratic comparisons, and
+//! sets nested to the depth cap can demand that many hashes of one element,
+//! so exhaustion is a typed refusal rather than unbounded partner work.
 
 const std = @import("std");
 const model = @import("model");
@@ -54,7 +56,7 @@ pub fn checkBorrowed(
         // sort uninitialized rows or overrun the stack if they disagree.
         if (initialized >= count) return error.MalformedMessage;
         rows[initialized] = .{
-            .hash = try model.equality.viewArgumentHash(element),
+            .hash = try model.equality.viewArgumentHash(element, budget),
             .position = checkpoint,
         };
         initialized += 1;
@@ -125,7 +127,7 @@ pub fn checkOwned(
         stack_rows[0..elements.len];
     defer if (spilled) scratch.free(rows);
     for (elements, 0..) |element, idx| {
-        rows[idx] = .{ .hash = model.equality.argumentHash(element), .position = idx };
+        rows[idx] = .{ .hash = try model.equality.argumentHash(element, budget), .position = idx };
     }
     std.mem.sort(OwnedRow, rows, {}, OwnedRow.lessThan);
     var run_start: usize = 0;

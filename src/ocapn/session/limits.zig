@@ -53,8 +53,10 @@ pub const SessionLimits = struct {
     /// oldest because a miss costs one bootstrap fetch, not correctness. A
     /// `u32`, because the cache links its rows by `u32` index.
     max_sturdyref_cache_entries: u32 = 256,
-    /// Max element visits spent proving set/struct uniqueness after equal-hash
-    /// grouping. This bounds the adversarial multiset-compare case.
+    /// Max element visits one message's set and struct uniqueness checks may
+    /// spend: comparing equal-hashed elements, and hashing a nested set's
+    /// elements again for each set around it. An element inside N nested sets
+    /// costs N - 1 visits, and a message that needs more is refused.
     max_compare_visits: usize = 1 << 16,
     /// Max inbound frame bytes. Peer enforces this before whole-frame copying
     /// or queueing, packet admission, and stream materialization.

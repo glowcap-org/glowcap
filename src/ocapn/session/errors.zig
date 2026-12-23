@@ -96,12 +96,14 @@ pub const Error = error{
     /// session stays open: the partner sent nothing wrong. A partner's value
     /// that deep is `NestingTooDeep`.
     ValueTooDeep,
-    /// One inbound message asked for more equality-comparison work than
+    /// One message asked its set checks for more work than
     /// `SessionLimits.max_compare_visits` allows. Comparing two sets is
     /// comparing two multisets, so a pair of equal-hashed wide sets can cost on
     /// the order of the square of their width, and the commutative set hash
-    /// lets a partner construct that pair. The bound is what keeps a single
-    /// frame from buying unbounded CPU. Projects to `resource_exhausted`.
+    /// lets a partner construct that pair. Sets nested inside sets cost one
+    /// more hash of each inner element for every set around it. The bound is
+    /// what keeps a single frame from buying unbounded CPU. Projects to
+    /// `resource_exhausted`.
     CompareBudgetExhausted,
     /// This session handed out every export position in the range its host
     /// gave it. The range is what keeps one session's capabilities from

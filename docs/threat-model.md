@@ -126,7 +126,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
   - `max_local_deliveries`: `engine/peer/pipeline/fail_closed_test.zig` and `engine/resolve_window_test.zig` (`LocalDeliveryCapExceeded` closes the session with an abort)
   - `max_retained_sent_answer_bytes`: `engine/node/answer_settlement_test.zig` (`RetainedAnswerCapExceeded`)
   - `max_queued_call_bytes`: `session/resolver_test.zig` (`QueuedCallBytesExceeded` refuses the call that would carry the session's queued pipelined calls past the budget, and draining an answer's queue returns its charge)
-  - `max_compare_visits`: `session/set_uniqueness_test.zig` (`CompareBudgetExhausted`)
+  - `max_compare_visits`: `session/set_uniqueness_test.zig` (`CompareBudgetExhausted` refuses a wide pair of sets that hash alike, and a wide set wrapped in a chain of sets)
   - The collector's pacing: `engine/peer/pipeline_local_promise_test.zig` (a release flood traces once per interval, and a projection nothing holds is reclaimed by the next trace)
   - A `near` the partner never received or has released: `session/grant_test.zig`, `engine/resolver_export_test.zig` and `engine/peer/v1_translation/gc_test.zig` (every door holds it to the partner's wire hold, so a resolver callback at a guessed or released export is refused `InvalidReference` like any other reference)
   - A `desc:answer` with no live question, or an unheld `near`: `session/answer_test.zig` (held to the asker's live questions as a target, an argument, or a payload, in every nesting shape on every carrier, with no table row changed by the refusal)

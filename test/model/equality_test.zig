@@ -366,7 +366,7 @@ test "view equality and hash agree with the owned spine across every argument ar
         const view_arg = try view_args.at(i);
         try std.testing.expect(model.equality.argumentsEqual(owned_arg, owned_arg));
         try std.testing.expect(try model.equality.viewArgumentsEqualBounded(view_arg, view_arg, ctx));
-        try std.testing.expectEqual(model.equality.argumentHash(owned_arg), try model.equality.viewArgumentHash(view_arg));
+        try std.testing.expectEqual(try model.equality.argumentHash(owned_arg, &budget), try model.equality.viewArgumentHash(view_arg, &budget));
     }
 
     // Per pair: the two equality predicates agree, and an equal pair hashes
@@ -382,12 +382,12 @@ test "view equality and hash agree with the owned spine across every argument ar
             try std.testing.expectEqual(owned_eq, view_eq);
             if (owned_eq) {
                 try std.testing.expectEqual(
-                    model.equality.argumentHash(owned_a),
-                    model.equality.argumentHash(owned_b),
+                    try model.equality.argumentHash(owned_a, &budget),
+                    try model.equality.argumentHash(owned_b, &budget),
                 );
                 try std.testing.expectEqual(
-                    try model.equality.viewArgumentHash(try view_args.at(i)),
-                    try model.equality.viewArgumentHash(try view_args.at(j)),
+                    try model.equality.viewArgumentHash(try view_args.at(i), &budget),
+                    try model.equality.viewArgumentHash(try view_args.at(j), &budget),
                 );
             }
         }
@@ -395,6 +395,9 @@ test "view equality and hash agree with the owned spine across every argument ar
 }
 
 test "distinct values in a hashed arm do not collapse onto one hash" {
+    // No value here holds a set, so hashing reads each element once and has
+    // nothing to charge.
+    var hash_budget = model.equality.CompareBudget.init(0);
     // Callers group by hash and only then confirm with the equality predicate,
     // so an arm that hashed to its tag alone would put every value of that arm
     // in a single group and turn the confirmation into a quadratic scan. An
@@ -403,7 +406,7 @@ test "distinct values in a hashed arm do not collapse onto one hash" {
     const floats = [_]f64{ 0.0, 1.0, 2.5, -3.75, 1e300, -1e-300 };
     var seen: [floats.len]u64 = undefined;
     for (floats, 0..) |f, i| {
-        seen[i] = model.equality.argumentHash(.{ .float64 = f });
+        seen[i] = try model.equality.argumentHash(.{ .float64 = f }, &hash_budget);
         for (seen[0..i]) |earlier| try std.testing.expect(earlier != seen[i]);
     }
 
@@ -411,8 +414,8 @@ test "distinct values in a hashed arm do not collapse onto one hash" {
     // (it keeps the sign for round-trip stability), so they must not share a
     // hash either.
     try std.testing.expect(
-        model.equality.argumentHash(.{ .float64 = 0.0 }) !=
-            model.equality.argumentHash(.{ .float64 = -0.0 }),
+        try model.equality.argumentHash(.{ .float64 = 0.0 }, &hash_budget) !=
+            try model.equality.argumentHash(.{ .float64 = -0.0 }, &hash_budget),
     );
 
     // Every NaN is one Equal class, so every NaN has to hash alike.
@@ -420,22 +423,22 @@ test "distinct values in a hashed arm do not collapse onto one hash" {
     const nan_b: f64 = @bitCast(@as(u64, 0x7ff8_0000_dead_beef));
     try std.testing.expect(std.math.isNan(nan_b));
     try std.testing.expectEqual(
-        model.equality.argumentHash(.{ .float64 = nan_a }),
-        model.equality.argumentHash(.{ .float64 = nan_b }),
+        try model.equality.argumentHash(.{ .float64 = nan_a }, &hash_budget),
+        try model.equality.argumentHash(.{ .float64 = nan_b }, &hash_budget),
     );
 
     // The same property for the other arms, which must not hash to their tag.
     try std.testing.expect(
-        model.equality.argumentHash(.{ .@"error" = .{ .message = "one" } }) !=
-            model.equality.argumentHash(.{ .@"error" = .{ .message = "two" } }),
+        try model.equality.argumentHash(.{ .@"error" = .{ .message = "one" } }, &hash_budget) !=
+            try model.equality.argumentHash(.{ .@"error" = .{ .message = "two" } }, &hash_budget),
     );
     try std.testing.expect(
-        model.equality.argumentHash(.{ .reference = .{ .broken = .{ .message = "one" } } }) !=
-            model.equality.argumentHash(.{ .reference = .{ .broken = .{ .message = "two" } } }),
+        try model.equality.argumentHash(.{ .reference = .{ .broken = .{ .message = "one" } } }, &hash_budget) !=
+            try model.equality.argumentHash(.{ .reference = .{ .broken = .{ .message = "two" } } }, &hash_budget),
     );
     try std.testing.expect(
-        model.equality.argumentHash(.{ .reference = .{ .far = .{ .import_position = .from(1) } } }) !=
-            model.equality.argumentHash(.{ .reference = .{ .far = .{ .import_position = .from(2) } } }),
+        try model.equality.argumentHash(.{ .reference = .{ .far = .{ .import_position = .from(1) } } }, &hash_budget) !=
+            try model.equality.argumentHash(.{ .reference = .{ .far = .{ .import_position = .from(2) } } }, &hash_budget),
     );
 }
 
