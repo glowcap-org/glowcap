@@ -10,11 +10,7 @@ use glowcap::{
 	Host,
 	loam::{Continuation, EffectExecution, EffectResult, ReadInterface, ReadMethod},
 };
-use rooms_application::{
-	content::session::effects::FILL_ROUND_MS,
-	files::{self, transfer::UploadProgress},
-	session::effect::Reply,
-};
+use rooms_application::{content::session::effects::DIRECT_COPY_MS, files, session::effect::Reply};
 use rooms_glowcap::client::{Deadline, Tasks};
 
 /// One file being copied into the hold.
@@ -23,7 +19,7 @@ struct Copy {
 	index: usize,
 	root: Ref,
 	bytes: Bytes,
-	progress: UploadProgress,
+	size: usize,
 }
 /// A message's copies in file order, and the room they take in the hold. A
 /// message whose files this process serves has neither.
@@ -93,31 +89,30 @@ impl Pipeline {
 		}
 	}
 	fn fill<P: Deadline + Tasks + Clone + 'static>(&self, held: &Held<P>) -> Result<Fill> {
-		let mut remote = Vec::new();
-		let mut progress = Vec::new();
-		for (index, description) in self.intent.files.as_slice().iter().enumerate() {
-			if !self.elsewhere.serves(index) {
-				continue;
-			}
-			let file = description.file().map_err(|error| refuse(&error.to_string()))?;
-			progress.push((
-				index,
-				UploadProgress::new(file.size()).map_err(|error| refuse(&error.to_string()))?,
-			));
-			remote.push(file);
-		}
+		let (places, remote): (Vec<_>, Vec<_>) = self
+			.intent
+			.files
+			.as_slice()
+			.iter()
+			.enumerate()
+			.filter(|(index, _)| self.elsewhere.serves(*index))
+			.map(|(index, description)| Ok((index, description.file().map_err(|error| refuse(&error.to_string()))?)))
+			.collect::<Result<Vec<_>>>()?
+			.into_iter()
+			.unzip();
 		if remote.is_empty() {
 			return Ok(Fill::default());
 		}
 		let reservation = held.reserve(&self.host, &remote)?;
-		let copies = progress
+		let copies = places
 			.into_iter()
+			.zip(&remote)
 			.zip(&reservation.files)
-			.map(|((index, progress), (root, bytes))| Copy {
+			.map(|((index, file), (root, bytes))| Copy {
 				index,
 				root: root.clone(),
 				bytes: bytes.clone(),
-				progress,
+				size: file.size(),
 			})
 			.collect();
 		Ok(Fill {
@@ -125,21 +120,25 @@ impl Pipeline {
 			reservation: Some(reservation),
 		})
 	}
-	/// One chunk of every unfinished file, read from its source into its copy.
-	/// Every chunk but a file's last is whole. A source that answered with
-	/// less could hold this job's seat and the hold's room for as long as it
-	/// liked, so it is refused.
-	async fn round(host: &Host, continuation: &Continuation, source_start: usize, copies: &mut [Copy]) -> Result<()> {
-		for copy in copies.iter_mut().filter(|copy| !copy.progress.complete()) {
-			let whole = files::CHUNK_BYTES.min(copy.progress.remaining());
-			let chunk = read_chunk(host, continuation, source_start + copy.index, &mut copy.progress).await?;
-			if chunk.len() != whole {
-				return Err(refuse("upload source returned a short chunk"));
+	/// Read each file from its source into its copy, a chunk at a time. A
+	/// source answers a read with exactly the bytes asked for.
+	async fn copy(host: &Host, continuation: &Continuation, source_start: usize, copies: &[Copy]) -> Result<()> {
+		for copy in copies {
+			loop {
+				let written = copy.bytes.borrow().len();
+				if written == copy.size {
+					break;
+				}
+				let length = files::CHUNK_BYTES.min(copy.size - written);
+				let mut chunk = read_chunk(host, continuation, source_start + copy.index, written, length).await?;
+				if crate::session::fault::shortens_direct_copy() {
+					chunk.pop();
+				}
+				if chunk.len() != length {
+					return Err(refuse("upload source returned a piece of the wrong length"));
+				}
+				copy.bytes.borrow_mut().extend_from_slice(&chunk);
 			}
-			copy.progress
-				.acknowledge()
-				.map_err(|_| refuse("upload source returned an invalid chunk"))?;
-			copy.bytes.borrow_mut().extend_from_slice(&chunk);
 		}
 		Ok(())
 	}
@@ -233,21 +232,18 @@ impl Pipeline {
 			let refusal = Settlement::refused(error);
 			return self.settle(refusal);
 		}
-		// The copy stays in the phase across each wait, so a dropped observation
-		// resumes it where it stopped.
-		while let Phase::Copying(fill) = &mut self.phase {
-			if fill.copies.iter().any(|copy| !copy.progress.complete()) {
-				let round = Self::round(
-					&self.host,
-					&self.continuation,
-					self.intent.target_count(),
-					&mut fill.copies,
-				);
-				let failure = match platform.within(FILL_ROUND_MS, round).await {
-					Some(Ok(())) => continue,
-					Some(Err(error)) => error,
-					None => refuse(&round_overran()),
-				};
+		if let Phase::Copying(fill) = &self.phase {
+			// The bytes stay in the phase, so a dropped wait resumes the copy
+			// where it stopped.
+			let copy = Self::copy(&self.host, &self.continuation, self.intent.target_count(), &fill.copies);
+			let failure = match platform.within(DIRECT_COPY_MS, copy).await {
+				Some(Ok(())) => None,
+				Some(Err(error)) => Some(error),
+				None => Some(refuse(&format!(
+					"the files were not copied into the session within {DIRECT_COPY_MS} ms"
+				))),
+			};
+			if let Some(failure) = failure {
 				return self.settle(Settlement::refused(&failure));
 			}
 			let Phase::Copying(fill) = std::mem::replace(&mut self.phase, Phase::Finished) else {

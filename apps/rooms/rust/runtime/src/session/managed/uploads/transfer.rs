@@ -8,7 +8,7 @@ use glowcap::{
 };
 use rooms_application::{
 	content::session::effects::{FILL_ROUND_MS, OBSERVATION_MS},
-	files::transfer::UploadProgress,
+	files::{self, transfer::UploadProgress},
 	room::place,
 	session::effect::Reply,
 };
@@ -341,7 +341,9 @@ async fn fill<P: Deadline>(
 				break;
 			}
 			None => {
-				failure = Some(round_overran());
+				failure = Some(format!(
+					"a round of one piece of each file did not finish within {FILL_ROUND_MS} ms"
+				));
 				break;
 			}
 		}
@@ -367,7 +369,19 @@ async fn round<P: Deadline>(
 		if upload.progress.complete() {
 			continue;
 		}
-		let bytes = read_chunk(host, continuation, source_start + index, &mut upload.progress).await?;
+		let length = files::CHUNK_BYTES.min(upload.progress.remaining());
+		let bytes = read_chunk(
+			host,
+			continuation,
+			source_start + index,
+			upload.progress.written(),
+			length,
+		)
+		.await?;
+		upload
+			.progress
+			.begin(bytes.len())
+			.map_err(|_| refuse("upload source returned an invalid chunk"))?;
 		if let Some(delay) = crate::session::fault::upload_write_delay_ms() {
 			// tolerant: the pause ends at its deadline by design.
 			let _ = platform.within(delay, std::future::pending::<()>()).await;

@@ -212,16 +212,23 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// Every wait of a run is one such observation, and the executor pauses when
 /// one expires. An upload's staging and post, an archive share, and a bridge
 /// each run inside a single observation. Only the request's source starts
-/// another run, by resuming a paused executor. Two runs are longer: a room
-/// upload's fill after its post is acknowledged, and a direct upload's copy
-/// of files another process serves, before its line is sent. Neither pauses.
-/// Each runs in rounds of [`FILL_ROUND_MS`] and ends when a round does not
-/// finish, so its length follows the bytes it moves, and a receipt that
-/// answers running past this bound has rounds that still finish. The Rooms
+/// another run, by resuming a paused executor. One run is longer: a room
+/// upload's fill after its post is acknowledged. It never pauses. It runs in
+/// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
+/// its length follows the bytes it moves, and a receipt that answers running
+/// past this bound has a fill whose rounds still finish. The Rooms
 /// proofs' `session_executor/upload_bound.rs` holds an upload whose staging
 /// wait expires to a pause that only its source's resume runs again, and
 /// `upload_fill.rs` holds a fill longer than this bound in rounds within it.
 pub const RUNNING_BOUND_MS: u64 = OBSERVATION_PHASES * OBSERVATION_MS;
+
+/// How long a direct upload's copy of the files another process serves lasts
+/// at most. The copy is one wait of the run, before the line is sent, and a
+/// copy that outlasts it refuses the message. The run's other waits confirm
+/// the receipt, observe the sent line's answer, and settle, so the run stays
+/// within [`RUNNING_BOUND_MS`].
+pub const DIRECT_COPY_MS: u64 = 3 * OBSERVATION_MS;
+const _: () = assert!(DIRECT_COPY_MS + 3 * OBSERVATION_MS <= RUNNING_BOUND_MS);
 
 /// How long one round of an upload's fill lasts at most. A round appends one
 /// chunk of every unfinished file. The room renews a file's lease

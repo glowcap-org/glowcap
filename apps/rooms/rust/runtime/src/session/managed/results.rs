@@ -79,6 +79,10 @@ impl Settlement {
 				&& rooms_glowcap::client::binding_failure(error)
 					.is_some_and(|failure| failure.code == rooms_application::failure::FailureCode::NickTaken))
 	}
+	/// Whether this settles a refusal or an unknown outcome, not a result.
+	pub(super) fn failed(&self) -> bool {
+		matches!(failure_reason(&self.0), Ok(Some(_)))
+	}
 	/// The original receipt owns the reason through cold restoration. It grants no replay.
 	pub(super) fn refused(error: &glowcap::Error) -> Self {
 		Self(Argument::List(vec!["refused".into(), Self::reason(error)]))

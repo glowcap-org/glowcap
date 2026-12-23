@@ -43,35 +43,22 @@ impl Reader for Stored {
 pub(in crate::session::managed) struct Reservation {
 	/// Each file's read capability and its bytes, in the order asked for.
 	pub files: Vec<(Ref, Bytes)>,
+	charge: Charge,
 	lease: Box<dyn Any>,
-	_copying: Copying,
 }
-/// What the messages still being copied take from the pool. No kept message
-/// can make room for them.
+/// What a message's files take from the pool, which counts no empty file.
 #[derive(Clone, Copy, Default)]
 struct Charge {
 	files: usize,
 	bytes: usize,
 }
-struct Copying {
-	total: Rc<Cell<Charge>>,
-	charge: Charge,
-}
-impl Drop for Copying {
-	fn drop(&mut self) {
-		let total = self.total.get();
-		self.total.set(Charge {
-			files: total.files - self.charge.files,
-			bytes: total.bytes - self.charge.bytes,
-		});
-	}
-}
 /// A kept message, named so the send that kept it can give it up.
 pub(in crate::session::managed) type Kept = u64;
 struct Message {
 	id: Kept,
-	/// Every file, empty ones included, which the pool does not count.
+	/// Every file, empty ones included.
 	files: usize,
+	charge: Charge,
 	/// Dropping the lease expires the files.
 	_lease: Box<dyn Any>,
 }
@@ -82,7 +69,6 @@ pub(in crate::session::managed) struct Held<P: Tasks> {
 	/// Kept messages, oldest first.
 	kept: RefCell<VecDeque<Message>>,
 	next: Cell<Kept>,
-	copying: Rc<Cell<Charge>>,
 }
 impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 	pub fn new(platform: P) -> Self {
@@ -90,14 +76,14 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			sources: Sources::new(platform),
 			kept: RefCell::new(VecDeque::new()),
 			next: Cell::new(0),
-			copying: Rc::default(),
 		}
 	}
 	/// Reserve room for `files`, dropping the oldest kept messages while the
 	/// pool is full. The dropped messages stay dropped if the copy then fails.
-	/// A message being copied is never dropped for another, so a request those
-	/// messages leave no room for is refused before any kept message is
-	/// dropped.
+	/// Only a kept message gives its room up, so a request that cannot fit
+	/// beside everything else in the pool is refused before any is dropped.
+	/// A kept message someone is reading when it is dropped keeps its room
+	/// until that read ends, and the request is then refused after the drop.
 	pub fn reserve(&self, host: &Host, files: &[FileDescription]) -> Result<Reservation> {
 		let charge = Charge {
 			files: files.iter().filter(|file| file.size() > 0).count(),
@@ -106,10 +92,15 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 		if charge.bytes > policy::MAX_BYTES {
 			return Err(super::refuse(&policy::Error::Bytes.to_string()));
 		}
-		let copying = self.copying.get();
-		if copying.files + charge.files > policy::MAX_SOURCES || copying.bytes + charge.bytes > policy::MAX_BYTES {
+		let pool = self.sources.usage();
+		let (kept_files, kept_bytes) = self.kept.borrow().iter().fold((0, 0), |(files, bytes), message| {
+			(files + message.charge.files, bytes + message.charge.bytes)
+		});
+		if pool.files.saturating_sub(kept_files) + charge.files > policy::MAX_SOURCES
+			|| pool.bytes.saturating_sub(kept_bytes) + charge.bytes > policy::MAX_BYTES
+		{
 			return Err(super::refuse(
-				"direct files still being copied leave no room for these, so send them again shortly",
+				"direct files being copied or read leave no room for these, so send them again shortly",
 			));
 		}
 		let mut copies = Vec::with_capacity(files.len());
@@ -128,17 +119,10 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 				.collect();
 			match self.sources.hold_local(host, sources) {
 				Ok(lent) => {
-					self.copying.set(Charge {
-						files: copying.files + charge.files,
-						bytes: copying.bytes + charge.bytes,
-					});
 					return Ok(Reservation {
 						files: lent.roots().iter().cloned().zip(copies).collect(),
+						charge,
 						lease: Box::new(lent),
-						_copying: Copying {
-							total: self.copying.clone(),
-							charge,
-						},
 					});
 				}
 				Err(client::Error::Sources(policy::Error::Capacity))
@@ -157,6 +141,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 		kept.push_back(Message {
 			id,
 			files: reservation.files.len(),
+			charge: reservation.charge,
 			_lease: reservation.lease,
 		});
 		while kept.len() > 1 && kept.iter().map(|message| message.files).sum::<usize>() > policy::MAX_SOURCES {
@@ -255,7 +240,7 @@ mod tests {
 			let rest = files(2, rooms_application::files::MAX_FILE_BYTES);
 			let copying = held.reserve(host, &most).unwrap();
 			let refusal = held.reserve(host, &rest).err().expect("no room beside the copy");
-			assert!(refusal.to_string().contains("still being copied"), "{refusal}");
+			assert!(refusal.to_string().contains("being copied or read"), "{refusal}");
 			assert!(read(host, &root).await.is_ok(), "the refusal dropped nothing");
 			drop(copying);
 			held.reserve(host, &rest).unwrap();

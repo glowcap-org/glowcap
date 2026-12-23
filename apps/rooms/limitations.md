@@ -90,8 +90,8 @@ the password is stored.
 - A file sent in a direct conversation through a shared session, from a bot, a
   command, or a page attached to that session, is copied into the session's
   memory before the message is sent, and served from there. The message waits
-  for the copy, and a sender that leaves or stalls before it finishes has the
-  message refused. The session keeps up to
+  for the copy, and a sender that leaves before it finishes, or sends too slowly,
+  has the message refused. The session keeps up to
   <!-- value rust/application/src/files/sources.rs MAX_BYTES bytes -->64 MiB<!-- /value -->
   and
   <!-- value rust/application/src/files/sources.rs MAX_SOURCES -->128<!-- /value -->

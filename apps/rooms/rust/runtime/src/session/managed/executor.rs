@@ -203,16 +203,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 					Phase::Preparing { continuation, action } => {
 						// Confirmation transfers once. Fallible actor preparation keeps
 						// that exact observer here until preparation succeeds on retry.
-						// A direct upload whose files another process serves prepares
-						// when it starts, once the session's copies are reserved.
-						let copied = matches!(
-							action,
-							Some(Action::Upload {
-								route: super::uploads::Route::Direct { elsewhere, .. },
-								..
-							}) if !elsewhere.is_empty()
-						);
-						if !copied && let Some(capture) = &mut work.outgoing {
+						// An upload prepares when it starts, once the session's copies
+						// of its files are reserved.
+						if !matches!(action, Some(Action::Upload { .. }))
+							&& let Some(capture) = &mut work.outgoing
+						{
 							capture.prepare()?;
 						}
 						let continuation = continuation
@@ -290,21 +285,29 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 					Phase::Uploading(pending) => {
 						// The pipeline bounds each of its steps itself: the fill after
 						// an acknowledged post must not pause on the observation.
-						let files = owner
+						let pool = owner
 							.upgrade()
 							.ok_or_else(|| loam::refusal("outgoing session has closed"))?
 							.held
 							.clone();
-						if let Some(capture) = &mut work.outgoing {
-							capture.hold(pending.reserve(&files))?;
-							capture.prepare()?;
-						}
-						let outcome = pending.advance(platform, &files).await?;
+						// Nothing is sent yet, so a failure here refuses the upload.
+						// A pause would keep the room it reserved.
+						let prepared = match &mut work.outgoing {
+							Some(capture) => capture.hold(pending.reserve(&pool)).and_then(|()| capture.prepare()),
+							None => Ok(()),
+						};
+						let outcome = match prepared {
+							Ok(()) => pending.advance(platform, &pool).await?,
+							Err(error) => Some(Ending::Settled(Settlement::refused(&error))),
+						};
 						let Some(mut outcome) = outcome.and_then(|ending| ending.settlement(id, writer)) else {
 							*held = None;
 							return Ok(());
 						};
-						if let Some(capture) = &mut work.outgoing {
+						// Only a sent line has an occurrence to record.
+						if !outcome.failed()
+							&& let Some(capture) = &mut work.outgoing
+						{
 							let provenance = owner
 								.upgrade()
 								.ok_or_else(|| loam::refusal("outgoing session has closed"))
