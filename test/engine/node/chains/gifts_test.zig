@@ -5,6 +5,7 @@
 //! the last is its head.
 
 const std = @import("std");
+const handoff_fixtures = @import("../../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
@@ -231,7 +232,7 @@ test "a batch that finishes leaves its recipient's chain" {
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
 
     // The gift id finishes the tail batch.
-    _ = try node.provideGiftId(tickets[0], &@as([glowcap.ocapn.model.handoff_gift_id_bytes]u8, @splat(0x6f)));
+    try handoff_fixtures.heard(try node.provideGiftId(tickets[0], &@as([glowcap.ocapn.model.handoff_gift_id_bytes]u8, @splat(0x6f))));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, other));
 

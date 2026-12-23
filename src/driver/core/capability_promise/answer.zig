@@ -161,7 +161,7 @@ fn liftSettled(
 /// `max_lifted_answer_bytes`. A value can name one settled answer many times
 /// in a few bytes each, and each mention is a row, so the rows are charged
 /// whatever they settled to.
-pub const settled_row_bytes = @sizeOf(Row);
+const settled_row_bytes = @sizeOf(Row);
 
 /// A row that holds its settlement from the start. It subscribes to nothing,
 /// and the application's retains are its lifetime. The session is charged for
@@ -176,12 +176,17 @@ fn settledRow(self: *Host, session: *HostSession, origin: Row.Origin, state: Row
     return reservation.commit(self, .{ .origin = .{ .answer = charged }, .state = state });
 }
 
-/// Return the charge a settled answer's row took, as the row leaves. A row can
-/// outlive its session, whose count went with it.
+/// Return the charge a settled answer's row took, as the row leaves.
 pub fn returnSeat(self: *Host, answer: Answer) void {
-    if (answer.seat_charge == 0) return;
-    const session = self.sessions.get(answer.peer_handle) orelse return;
-    session.served.port.peer.session_state.returnHostData(answer.seat_charge);
+    returnCharge(self, answer.peer_handle, answer.seat_charge);
+}
+
+/// Return `bytes` to the session that was charged them. A row can outlive
+/// that session, whose count went with it.
+fn returnCharge(self: *Host, origin_peer: engine.PeerHandle, bytes: u32) void {
+    if (bytes == 0) return;
+    const session = self.sessions.get(origin_peer) orelse return;
+    session.served.port.peer.session_state.returnHostData(bytes);
 }
 
 /// Subscribe a new promise to a pending answer: the session's subscription,
@@ -423,12 +428,9 @@ pub fn releaseData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.Pee
 }
 
 /// Free settled data whose capabilities another owner releases, and return
-/// its charge to the origin session that took it. A row can outlive that
-/// session, whose count went with it.
+/// its charge to the origin session that took it.
 pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
-    if (data.charge != 0) if (self.sessions.get(origin_peer.?)) |session| {
-        session.served.port.peer.session_state.returnHostData(data.charge);
-    };
+    if (data.charge != 0) returnCharge(self, origin_peer.?, data.charge);
     data.arena.deinit();
 }
 

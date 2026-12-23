@@ -89,11 +89,9 @@ fn cloneValue(
         .capability => |ref| blk: {
             // A send lowers a promise that settled to data as that data, at the
             // depth the capability sits, so the data must fit there.
-            if (room) |send_room| {
-                if (self.capabilities.resolve(ref) == null) return error.UnknownCapability;
-                const reading: settled_data.Reading = .{ .host = self, .room = send_room };
-                try reading.fits(&value, depth);
-            }
+            // A reference the Host does not hold reads as nothing here, and
+            // the retain below refuses it.
+            if (room) |send_room| try settled_data.fits(self, send_room, &value, depth);
             const owned = try self.capabilities.retainResolved(ref);
             errdefer _ = self.capabilities.release(self.allocator, owned, 1) catch unreachable;
             try retained.append(allocator, owned);

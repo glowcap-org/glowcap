@@ -4,6 +4,7 @@
 //! admission failures publishing no orphan deposit.
 
 const std = @import("std");
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
@@ -98,7 +99,7 @@ test "mixed object and promise projections publish only after gift entropy" {
     try std.testing.expectEqual(engine.StepOutcome.idle, try recipient.step());
     try std.testing.expectEqual(engine.StepOutcome.idle, try home.step());
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x84));
-    _ = try node.provideGiftId(ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ticket, &gift_id));
 
     var flushes: usize = 0;
     while (node.nextAction()) |action| switch (action) {
@@ -399,7 +400,7 @@ test "inline gift recipient refusal publishes no prepared deposit" {
     // its rewritten message. None of those preparations may become visible.
     recipient.outbound_budget = 1;
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa3));
-    _ = try node.provideGiftId(ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ticket, &gift_id));
     const failure = node.nextAction().?.fail;
     try std.testing.expectEqual(recipient_id, failure.dest.answer.recipient_peer);
     try std.testing.expectEqual(answer, failure.dest.answer.answer);
@@ -433,7 +434,7 @@ test "origination fails closed when the gift's home connection is gone" {
     const ask = node.nextAction().?;
     node.removePeer(elsewhere);
     const gift_id = @as([32]u8, @splat(0xAB));
-    _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ask.need_gift_id.ticket, &gift_id));
     const action = node.nextAction().?;
     try std.testing.expectEqual(here, action.fail.dest.served_answer.recipient_peer);
     try std.testing.expectEqual(
@@ -477,7 +478,7 @@ test "recipient admission failure publishes no orphan deposit" {
     // leave a real deposit queued here with no give that could ever name it.
     node.peer(recipient).?.outbound_budget = 1;
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x6d));
-    _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ask.need_gift_id.ticket, &gift_id));
     const failed = node.nextAction().?;
     try std.testing.expectEqual(recipient, failed.fail.dest.served_answer.recipient_peer);
     try std.testing.expectEqual(

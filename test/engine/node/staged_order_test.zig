@@ -3,6 +3,7 @@
 //! order, and a closing recipient discards the row instead of waiting on it.
 
 const std = @import("std");
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
@@ -163,7 +164,7 @@ test "a committed turn's staged send filled inside a later window survives its r
             .answer = (try recipient.allocateAnswer()).position,
         } });
         const ticket = fixture.node.nextAction().?.need_gift_id.ticket;
-        _ = try fixture.node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x94)));
+        try handoff_fixtures.heard(try fixture.node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x94))));
         const Retractions = struct {
             count: usize = 0,
             fn record(ctx: *anyopaque, _: engine.OutboundAnswerTarget) void {

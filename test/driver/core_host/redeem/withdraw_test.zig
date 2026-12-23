@@ -8,6 +8,7 @@
 //! live exporter session is reused instead of dialing a duplicate.
 
 const BreakCause = @import("glowcap").foundation.break_cause.BreakCause;
+const handoff_fixtures = @import("../../../support/handoff_fixtures.zig");
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../../support/core_host.zig");
@@ -100,7 +101,7 @@ fn runMissingGifterRedeem(adopt_in_failure_listener: bool) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
+            try handoff_fixtures.heard(try gifter.provideGiftId(needed.ticket, &gift_id));
             provided = true;
         },
         else => return error.UnexpectedAction,
@@ -208,7 +209,7 @@ fn runEarlyWithdrawComposition(outcome: EarlyWithdrawOutcome) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
+            try handoff_fixtures.heard(try gifter.provideGiftId(needed.ticket, &gift_id));
             provided = true;
         },
         else => return error.UnexpectedAction,
@@ -319,7 +320,7 @@ fn runEarlyWithdraws(comptime count: usize, outcome: EarlyWithdrawOutcome) !void
         .flush => {},
         .need_gift_id => |needed| {
             if (provided == gift_ids.len) return error.UnexpectedAction;
-            _ = try gifter.provideGiftId(needed.ticket, &gift_ids[provided]);
+            try handoff_fixtures.heard(try gifter.provideGiftId(needed.ticket, &gift_ids[provided]));
             provided += 1;
         },
         else => return error.UnexpectedAction,

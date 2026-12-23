@@ -533,6 +533,40 @@ test "completion WSS close settles when the read fails before its close frame is
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
+test "completion WSS close settles when a write outlives the failed client" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+    try backend.submitRecv(115, fd);
+    try backend.submitSend(116, fd, "payload");
+    // The kernel finishes the write, and the turn that fails the read does
+    // not reap it.
+    const write = backend.platform.pending_send.?;
+    backend.platform.pending_send = null;
+    backend.platform.pending_recv = .{
+        .user_data = backend.platform.armed_recv_ud.?,
+        .result = -1,
+        .failure = error.ConnectionResetByPeer,
+    };
+    const count = try backend.poll(&completions, 0);
+    for (completions[0..count]) |completion|
+        if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+
+    // The close waits on the write, whose success is all that is left to
+    // carry the row to its socket close.
+    try backend.submitClose(121, fd);
+    backend.platform.pending_send = write;
+    _ = try closeResult(&backend, 121);
+    try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
+}
+
 /// Poll until the close `user_data` names settles and return its result,
 /// recycling every borrowed completion met on the way.
 fn closeResult(backend: *AdmissionBackend, user_data: u64) !i32 {
