@@ -84,7 +84,7 @@ crate::error_slot::error_slot!(
 );
 
 mod sync;
-use sync::lock_iroh;
+use sync::{join_iroh_task, lock_iroh};
 
 mod release;
 use release::NetlayerRaw;

@@ -316,7 +316,7 @@ impl IrohLoop {
 		// and the close registration runs this on a multi-thread runtime.
 		let handle = lock_iroh(&self.task, "iroh-loop-task-lock-poison").take();
 		if let Some(h) = handle {
-			h.await.map_err(|_| Error::from_code(sys::ERR_INTERNAL))?;
+			join_iroh_task(h, "iroh readiness task").await?;
 		}
 		Ok(())
 	}
