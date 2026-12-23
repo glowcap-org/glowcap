@@ -102,11 +102,10 @@ export async function leftSaves(
 		await input.fill(typed).catch(at("takes nothing"));
 		await (name === "links" ? page.click("#opsCapabilitySetSave") : input.press("Enter"));
 		await page.click(close);
-		await page.waitForTimeout(1100);
+		await page.waitForTimeout(500);
 		if (await question.count() > 0) {
 			fail(`the ${name} form asked before its save had taken long: ${await page.locator("#left").innerText()}`);
 		}
-		await page.click(close);
 		await page.getByText(unsavedSavingLead).waitFor().catch(at("asked nothing over a long save"));
 		await question.click();
 		await form.waitFor({ state: "detached" }).catch(at("did not let go of its save"));
@@ -157,8 +156,6 @@ export async function leftSaves(
 	await page.click(open);
 	await page.fill(field, LEFT_LINK);
 	await page.press(field, "Enter");
-	await page.click(close);
-	await page.waitForTimeout(1100);
 	await page.click(close);
 	await question.click();
 	await question.waitFor({ state: "detached" });

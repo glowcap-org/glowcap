@@ -81,7 +81,6 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await asked.click().catch(() => fail("back past an edited address dropped typed words"));
 	await tab.waitForFunction(() => location.hash === "#edited");
 
-	await tab.click("#roomStanding");
 	await tab.fill(REASON, "");
 	await tab.keyboard.press("Escape");
 	await tab.locator("#roomList").getByText("slow", { exact: true }).click();
@@ -122,6 +121,7 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await tab.click("#convcardLeave").catch(() => fail("a sidebar row left the open room over typed words unasked"));
 	await asked.click().catch(() => fail("leaving the open room dropped typed words unasked"));
 	await asked.waitFor({ state: "detached" });
+	if (await tab.locator(REASON).count() > 0) fail("the header's menu opened over the card that asked");
 	await tab.click("#convcardLeaveStay");
 	await tab.keyboard.press("Escape");
 	await tab.locator("dialog[open]").first().waitFor({ state: "detached" });

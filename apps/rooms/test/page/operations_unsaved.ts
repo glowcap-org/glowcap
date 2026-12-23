@@ -91,6 +91,32 @@ export async function proveOperationsKeepsTypedFields(tab: Page): Promise<void> 
 	await answer(tab, "Discard", "a second Back");
 	await at(tab, "/ops/operator", "discarding after Back");
 
+	// Leaving a room from its card moves no page here, so it asks about nothing
+	// on this one. A room whose link is held can open its card over this page.
+	await tab.click("#newRoomBtn");
+	await tab.click(".newroom-private");
+	await tab.fill("#newRoomInput", "passing");
+	await tab.press("#newRoomInput", "Enter");
+	await at(tab, "/room/passing", "opening a room");
+	await openSettings(tab);
+	await tab.click("#opsBtn");
+	await tab.click("#listenersOpsLink");
+	await at(tab, "/ops/admin-listeners", "returning to the listeners pane");
+	await tab.fill(PORT, "4821");
+	await openSettings(tab);
+	await tab.click("#holdingsTab");
+	await tab.locator("#holdingsPanel li", { hasText: "passing" })
+		.getByRole("button", { name: holdingsOpenRoomControls }).click();
+	await tab.click("#convcardAboutTab");
+	await tab.click("#convcardLeaveAsk");
+	await tab.click("#convcardLeave");
+	const passing = tab.locator("#roomList li", { hasText: "passing" });
+	await passing.waitFor({ state: "detached", timeout: 10_000 })
+		.catch(() => fail("leaving a room from Operations was held by a field it does not drop"));
+	await at(tab, "/ops/admin-listeners", "leaving a room from Operations");
+	if (await tab.inputValue(PORT) !== "4821") fail("leaving a room from Operations lost the field");
+	await tab.fill(PORT, "");
+
 	await tab.click("#ircOpsLink");
 	await at(tab, "/ops/irc", "opening the bridges pane");
 	await tab.fill(NAME, "libera");

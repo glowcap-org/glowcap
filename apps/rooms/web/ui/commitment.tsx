@@ -54,12 +54,13 @@ interface ChangeGroup {
 	 * that settles to true was refused, and the action is dropped, so the form
 	 * stays to say why. */
 	settling?(): Promise<unknown> | null;
+	/** Show what is typed, once the reader has chosen to keep it. For a form that
+	 * holds it while closed. */
+	reveal?(): void;
 }
 
-interface ChangeGroupInput {
+interface ChangeGroupInput extends Pick<ChangeGroup, "discard" | "settling" | "reveal"> {
 	readonly dirty: boolean;
-	discard(): void | Promise<void>;
-	settling?(): Promise<unknown> | null;
 }
 
 export interface CommitmentSelection {
@@ -88,10 +89,10 @@ interface PendingCommitment {
 	readonly waiting?: { readonly since: number; readonly asked: boolean };
 }
 
-/** How long a request to leave waits quietly on a save. Asked again after
- * that, it puts the question, since a save sent over a lost connection can wait
- * as long as the connection does. With nothing typed there is nothing to ask,
- * and the wait ends by itself. */
+/** How long a request to leave waits quietly on a save. After that it puts the
+ * question, since a save sent over a lost connection can wait as long as the
+ * connection does. With nothing typed there is nothing to ask, and the request
+ * goes on without the save. */
 const QUIET_WAIT_MS = 1000;
 
 interface CommitmentBoundary {
@@ -147,6 +148,14 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [lead, setLead] = useState(unsavedLead);
+	// A menu opens in the top dialog, so it waits for the question's to close.
+	const revealing = useRef<readonly ChangeGroup[]>([]);
+	useLayoutEffect(() => {
+		if (pending !== null) return;
+		const kept = revealing.current;
+		revealing.current = [];
+		for (const group of kept) if (group.dirty()) group.reveal?.();
+	}, [pending]);
 	const register = useCallback((token: symbol, group: ChangeGroup) => void groups.current.set(token, group), []);
 	const unregister = useCallback((token: symbol) => void groups.current.delete(token), []);
 
@@ -193,29 +202,31 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			const typed = selected.some((group) => group.dirty());
 			if (settling.length > 0) {
 				const since = held?.waiting?.since ?? performance.now();
-				const waited = performance.now() - since;
-				const asked = selection.act == null && waited >= QUIET_WAIT_MS && typed;
-				const waiting = { proceed, selection, waiting: { since, asked } };
+				let waiting = { proceed, selection, waiting: { since, asked: false } };
 				pendingRef.current = waiting;
 				setWaitingAct(selection.act ?? null);
-				if (asked) {
-					setError("");
-					setLead(unsavedSavingLead);
-					setPending(waiting);
-				}
 				const over = (refused: boolean) => {
 					if (pendingRef.current !== waiting) return;
 					drop();
 					if (!refused) boundary.request(proceed, selection);
 				};
-				// An act the reader confirmed, and a reload, wait for as long as it takes.
-				const patience = typed || selection.act != null || selection.losesOnReload != null
+				// An act the reader confirmed waits for as long as it takes, and so does
+				// a reload over nothing typed.
+				const patience = selection.act != null || (!typed && selection.losesOnReload != null)
 					? undefined
 					: setTimeout(() => {
 						if (pendingRef.current !== waiting) return;
+						if (typed) {
+							waiting = { ...waiting, waiting: { since, asked: true } };
+							pendingRef.current = waiting;
+							setError("");
+							setLead(unsavedSavingLead);
+							setPending(waiting);
+							return;
+						}
 						for (const save of settling) leftBehind.current.add(save);
 						over(false);
-					}, QUIET_WAIT_MS - waited);
+					}, since + QUIET_WAIT_MS - performance.now());
 				void Promise.allSettled(settling).then((settled) => {
 					clearTimeout(patience);
 					over(settled.some((save) => save.status === "fulfilled" && save.value === true));
@@ -249,8 +260,10 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		},
 		keep: () => {
 			if (busy) return;
+			const kept = pendingRef.current;
 			setError("");
 			drop();
+			if (kept !== null) revealing.current = selectedGroups(groups.current, kept.selection);
 		},
 		discard: async () => {
 			const asked = pendingRef.current;
@@ -399,11 +412,13 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const dirty = useRef(group.dirty);
 	const discard = useRef(group.discard);
 	const settling = useRef(group.settling);
+	const reveal = useRef(group.reveal);
 	dirty.current = group.dirty;
 	useLayoutEffect(() => {
 		discard.current = group.discard;
 		settling.current = group.settling;
-	}, [group.discard, group.settling]);
+		reveal.current = group.reveal;
+	}, [group.discard, group.settling, group.reveal]);
 	useLayoutEffect(() => {
 		const owned = token.current;
 		return () => unregister?.(owned);
@@ -417,6 +432,7 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 				dirty: () => dirty.current,
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,
+				reveal: () => reveal.current?.(),
 			});
 		},
 		[register, key, onPage],

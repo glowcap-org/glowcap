@@ -216,15 +216,18 @@ open over the move, so nothing asks about them.
 moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
 as well, so it asks with `"everything"`.
 
+Words in a menu that has closed count too. **Keep editing** opens that menu again (`reveal`), so the reader sees what
+the question was about. Under a card it stays closed, since the menu would open over that card.
+
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
 first when there is something to ask about.
 
 These move without asking:
 
 - a command typed in the message field, such as `/join`
-- an address the reader edits in the address bar
+- a change after the `#` in the address bar. Any other edit there reloads the page, so the browser asks
 - a tab whose session is open in another one, which follows the room picked there
-- the sidebar row of the room already open, which goes nowhere
+- the sidebar row of the conversation already open, or its name typed in the field above, which goes nowhere
 - the links between **Operator** and **Deployment**, because neither page holds a form that would ask
 
 A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
@@ -234,8 +237,8 @@ already moved to that room, it comes back.
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.
 
-A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
-as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
+A card waits for a form being saved. After a second of that wait it asks, because a save can wait as long as a lost
+connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
 A save left behind holds nothing after that, and the card opens again without what was typed.
 A change of room access, an answer already sent and a link already being added hold no card. All of these go on, and a
 refusal then arrives as a notice.

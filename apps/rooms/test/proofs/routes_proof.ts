@@ -255,6 +255,7 @@ try {
 	await tab.locator("#roomList").getByText(FIRST, { exact: true }).click();
 	await tab.click("#settingsUnsavedKeep").catch(() => fail("a room in the sidebar dropped an away reason unasked"));
 	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await tab.inputValue(REASON) !== words) fail("keeping an away reason did not show it");
 	await inRoom(SECOND);
 	// The row of the room on the page goes nowhere, so it asks nothing.
 	await tab.locator("#roomList").getByText(SECOND, { exact: true }).click();

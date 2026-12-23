@@ -99,6 +99,7 @@ export function StandingMenu(
 		await onSay(next);
 	}, (why) => standingRefused(about, why));
 	// A closed menu keeps what was typed in it, and moving the page drops that.
+	// Kept, the words are shown again, since the question did not say which.
 	useChangeGroup(card, {
 		dirty: reason.trim() !== "",
 		discard: () => {
@@ -107,6 +108,11 @@ export function StandingMenu(
 			action.clear();
 		},
 		settling,
+		reveal: () => {
+			// Under a card the menu would open over it, among things it is not about.
+			const within = holder.current?.closest("dialog[open]") ?? null;
+			if (within !== null || document.querySelector("dialog[open]") === null) setOpen(true);
+		},
 	});
 	const busy = action.busy || pending;
 	const progress = useProgress(busy);

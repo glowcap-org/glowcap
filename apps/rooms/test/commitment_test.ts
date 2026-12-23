@@ -73,12 +73,9 @@ Deno.test("a confirmed act waiting on a save outlasts a close, and does not run 
 	}
 });
 
-Deno.test("asked again over a long save, the reader can leave without it", async () => {
-	const { now } = performance;
-	let time = 0;
-	performance.now = () => time;
-	try {
-		for (const ending of ["left", "kept", "refused", "taken"] as const) {
+Deno.test("a long save puts the question by itself, and the reader can leave without it", async () => {
+	await Promise.all(
+		(["left", "kept", "refused", "taken"] as const).map(async (ending) => {
 			const held = boundary();
 			const save = Promise.withResolvers<boolean>();
 			const discarded = Promise.withResolvers<void>();
@@ -96,11 +93,12 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			});
 			const left: string[] = [];
 			held.request(() => void left.push("first"));
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			// The wait is counted from the first request, and the last one runs.
 			held.request(() => void left.push("second"));
-			time += 5000;
-			held.request(() => void left.push("third"));
+			await new Promise((resolve) => setTimeout(resolve, 600));
 			// The question is up, so nothing takes its place.
-			held.request(() => void left.push("fourth"));
+			held.request(() => void left.push("third"));
 			const answered = ending === "left" ? held.discard() : null;
 			if (ending === "kept") held.keep();
 			saving = null;
@@ -109,11 +107,9 @@ Deno.test("asked again over a long save, the reader can leave without it", async
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			discarded.resolve();
 			await answered;
-			assertEquals(left, ending === "left" || ending === "taken" ? ["third"] : [], ending);
-		}
-	} finally {
-		performance.now = now;
-	}
+			assertEquals(left, ending === "left" || ending === "taken" ? ["second"] : [], ending);
+		}),
+	);
 });
 
 Deno.test("a save that is refused drops the request to leave, so the form stays to say why", async () => {

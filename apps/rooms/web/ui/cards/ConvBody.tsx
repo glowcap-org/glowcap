@@ -27,6 +27,7 @@ import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { memberStanding } from "../../../lib/text/conversation.ts";
 import { directoryLeaveKeep } from "../../../lib/text/conversation.ts";
@@ -289,7 +290,12 @@ function LeaveControls(
 						setAsking(false);
 					}}
 					onCommit={() =>
-						commitments.request(() => leaving.run(), { act: confirmed.act, leaving: "everything" })}
+						// On Operations the page stays, so only what is typed for this
+						// conversation goes with it.
+						commitments.request(
+							() => leaving.run(),
+							onOperations() ? { act: confirmed.act } : { act: confirmed.act, leaving: "everything" },
+						)}
 				/>
 				{leaving.why !== "" && <Said id="convcardLeaveWhy" kind="failure">{leaving.why}</Said>}
 			</>
