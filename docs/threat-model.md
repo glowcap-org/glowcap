@@ -368,6 +368,13 @@ law states them.
   `Host.Options.thread_policy`: `driver.checked_threads` for the same refusal,
   or `.unchecked` when the embedder enforces confinement. Freestanding Wasm
   explicitly chooses unchecked confinement because it has no OS threads.
+- **The time a long integer takes to convert.** An OCapN integer has no size
+  limit. Every binding but Rust hands a program its language's own integer,
+  and converting decimal digits to one takes time that grows faster than the
+  digit count. So one integer that fills a frame costs more processor time
+  than its size suggests. `max_frame_bytes` is the bound, and a program that
+  takes integers from peers it does not trust can lower it. The Rust binding
+  keeps the digits and converts nothing.
 - **A storage directory it did not write.** Loam reads its own files and
   stays running on a short or failed read, and it recovers from the restore
   locators its controller names. A data directory another program crafted is
