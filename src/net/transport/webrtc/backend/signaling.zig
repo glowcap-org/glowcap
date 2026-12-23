@@ -97,8 +97,6 @@ pub const Options = struct {
     /// Time an adopted answerer has to open its channel. An exchange still
     /// short of open at that point is closed and its accept fails with
     /// `TimedOut`, so a peer that offers and goes quiet cannot keep a seat.
-    /// The default is the deadline the iroh sidecar gives a connection to
-    /// establish (`CONNECT_TIMEOUT` in `transports/iroh/src/lib.rs`).
     establish_ms: u32 = 30_000,
 };
 

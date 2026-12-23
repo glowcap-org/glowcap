@@ -105,6 +105,8 @@ Releases before 0.1.7 are in the
 - A Rooms bot's ACP adapter answers `session/prompt` with the prompt's message ID before it echoes the prompt as a user message of that ID. Rooms reads an echo whose ID no answer named as the agent's own message, which joins no turn. An adapter that echoed first must answer first. [Requests and updates in a shared workspace](docs/rooms/acp-conformance.md#requests-and-updates-in-a-shared-workspace)
 - A setting a member changes in a Rooms bot's session while the agent exits answers `The agent did not confirm whether the setting changed.`, because the agent may have taken the change. Before, the bot answered `The agent refused the change.`
 - A release page's `gh attestation verify` commands name the release workflow at the release's tag as the only signer they accept. Other workflows in the repository can sign too, and the earlier commands accepted any of them. The scanner that writes the Rooms image's bill of materials now runs in a job that cannot sign or publish.
+- TypeScript: `openWebSocketChannel` is exported from `@glowcap/runtime` alone. `@glowcap/runtime/transport` no longer exports it, so import it from the package root.
+- TypeScript: `listen` in `@glowcap/relay` leaves the relay URL to the library, which already refused a malformed one. The refusal's text is now the library's.
 
 ### Removed
 

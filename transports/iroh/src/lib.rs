@@ -77,7 +77,7 @@ const ALPN: &[u8] = b"ocapn/glowcap/1";
 /// in-process dials complete in
 /// milliseconds, so this bounds only the public-discovery path, where it keeps a
 /// failed dial from hanging a gate or a caller.
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(constants_gen::CONNECT_TIMEOUT_MS);
 
 /// The connection-level idle timeout when the caller names none. What the
 /// setting is for is documented once, on the C ABI's `GlowcapIrohConfig`. This

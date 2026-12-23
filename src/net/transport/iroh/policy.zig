@@ -6,6 +6,11 @@
 /// stashes up to the same number of claimed connections for its accept.
 pub const accept_queue_bound: usize = 128;
 
+/// Time a dial or an arriving connection has to open its stream when the
+/// endpoint names no deadline of its own. It bounds the public-discovery
+/// path, where a partner that stalls would otherwise hold its place.
+pub const connect_timeout_ms: u64 = 30_000;
+
 /// Raw bytes a non-blocking iroh reader asks from one QUIC chunk at a time.
 /// The sidecar uses it as its zero-copy `read_chunk` cap, and bindings use the
 /// generated mirror for their C-facing read buffers.

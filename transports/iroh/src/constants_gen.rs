@@ -8,6 +8,7 @@
 pub(crate) const ACCEPT_QUEUE_BOUND: usize = 128;
 pub(crate) const READ_CHUNK_BYTES: usize = 65536;
 pub(crate) const NB_STEADY_BYTES: usize = 16384;
+pub(crate) const CONNECT_TIMEOUT_MS: u64 = 30000;
 pub(crate) const WOULD_BLOCK: isize = -2;
 pub(crate) const DIAL_TEXT_BYTES: usize = 256;
 pub(crate) const REACH_DIRECT: u32 = 0;

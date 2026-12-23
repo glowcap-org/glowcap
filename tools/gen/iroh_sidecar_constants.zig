@@ -17,9 +17,11 @@ pub const outputs = [_]Output{
 fn generate(gpa: std.mem.Allocator) ![]u8 {
     const accept_queue_bound = comptime iroh_policy.accept_queue_bound;
     const read_chunk_bytes = comptime iroh_policy.read_chunk_bytes;
+    const connect_timeout_ms = comptime iroh_policy.connect_timeout_ms;
     const steady_outbound_bytes = comptime frame_stream.steady_outbound_bytes;
     if (accept_queue_bound == 0) @compileError("iroh sidecar accept queue cannot be empty");
     if (read_chunk_bytes == 0) @compileError("iroh sidecar read chunk cannot be empty");
+    if (connect_timeout_ms == 0) @compileError("iroh sidecar connect deadline cannot be zero");
     if (steady_outbound_bytes == 0) @compileError("iroh sidecar steady buffer cannot be empty");
 
     var out: std.ArrayList(u8) = .empty;
@@ -35,8 +37,9 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\pub(crate) const ACCEPT_QUEUE_BOUND: usize = {d};
         \\pub(crate) const READ_CHUNK_BYTES: usize = {d};
         \\pub(crate) const NB_STEADY_BYTES: usize = {d};
+        \\pub(crate) const CONNECT_TIMEOUT_MS: u64 = {d};
         \\
-    , .{ accept_queue_bound, read_chunk_bytes, steady_outbound_bytes });
+    , .{ accept_queue_bound, read_chunk_bytes, steady_outbound_bytes, connect_timeout_ms });
     try reflect.printRustConst(gpa, &out, "WOULD_BLOCK", isize, iroh_sidecar.would_block);
     try reflect.printRustConst(gpa, &out, "DIAL_TEXT_BYTES", usize, iroh_sidecar.dial_text_bytes);
     try reflect.printRustTags(gpa, &out, iroh_policy.Reachability, "REACH_");
