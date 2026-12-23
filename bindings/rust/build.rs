@@ -17,6 +17,8 @@ struct Contract {
 	release_tag_template: String,
 	cache_layout: String,
 	version_header: String,
+	checkout_marker: String,
+	package_copies: Vec<String>,
 	marker_static: String,
 	user_agent: String,
 	max_tarball_bytes: u64,
@@ -164,7 +166,11 @@ fn resolve_lib_dir(manifest_dir: &Path) -> Option<PathBuf> {
 	}
 
 	let contract = load_contract();
-	let dev_root = checkout::find_dev_root(manifest_dir);
+	let dev_root = checkout::find_dev_root(
+		manifest_dir,
+		&contract.package_copies,
+		[&contract.checkout_marker, &contract.version_header],
+	);
 	let version = abi_version(dev_root.as_deref(), &contract);
 	let (target, checkout_lib) = sdk_target();
 	let zig_out = dev_root.as_ref().map(|r| r.join(checkout_lib));

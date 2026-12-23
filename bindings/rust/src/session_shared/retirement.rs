@@ -1,5 +1,6 @@
 //! A channel's physical retirement precedes its Session release and belongs to
 //! the Host's existing owned-task barrier. A cancelled observer cannot cancel it.
+//! The session's close deadline ends one the channel never finishes.
 use super::*;
 
 impl SessionShared {
@@ -19,12 +20,18 @@ impl SessionShared {
 		let task = crate::host::try_spawn_local_handle(async move {
 			let _registration = registration;
 			let mut close = owner.close.borrow_mut().take().expect("one channel close owner");
-			let outcome =
-				crate::channel::catch_io_panic("channel close", std::future::poll_fn(|cx| close.poll_close(cx))).await;
+			let closing =
+				crate::channel::catch_io_panic("channel close", std::future::poll_fn(|cx| close.poll_close(cx)));
+			let outcome = match crate::execution::timeout(owner.outbound.close_time_left(), closing).await {
+				Ok(closed) => closed.map_err(io_err),
+				Err(_) => Err(Error::with_detail(
+					sys::ERR_TIMEOUT,
+					"the channel did not finish closing before its deadline".to_string(),
+				)),
+			};
 			drop(close);
 			owner.close_started.set(false);
 			if let Err(error) = outcome {
-				let error = io_err(error);
 				shared.record_wire_failure(error.clone());
 				shared.host.record_retirement_failure(error);
 			}

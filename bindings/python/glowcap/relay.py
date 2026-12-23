@@ -7,9 +7,11 @@ all connection, listener, readiness, and session lifetime after registration.
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import ipaddress
 import ssl
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Never
 from urllib.parse import urlsplit
@@ -299,7 +301,9 @@ def connector(config: RelayConfig | str) -> Connector:
     """Build the byte-fed connector for either relay security profile.
 
     The WebSocket remains a byte channel.  For ``noise-relay`` the shared Host
-    applies end-to-end sealing after the channel is established.
+    applies end-to-end sealing after the channel is established.  The Runtime's
+    handshake timeout covers the whole dial, so a relay that stays silent at
+    any step holds it no longer than a silent partner does.
     """
     if isinstance(config, str):
         config = RelayConfig(config)
@@ -316,9 +320,23 @@ def connector(config: RelayConfig | str) -> Connector:
         from ._session import Session
         from ._ws import connect_websocket
 
-        channel = await connect_websocket(_dial_url(route, locator.designator), trust)
+        url = _dial_url(route, locator.designator)
+        remaining_ms = handshake_timeout_ms or None
+        started = time.monotonic()
+        try:
+            async with asyncio.timeout(remaining_ms and remaining_ms / 1000) as opening:
+                channel = await connect_websocket(url, trust)
+        except TimeoutError:
+            # The kernel's own connect timeout is a TimeoutError too.
+            if not opening.expired():
+                raise
+            raise GlowcapError(
+                _c.ERR_TIMEOUT, f"the server did not open the WebSocket within {handshake_timeout_ms}ms"
+            ) from None
+        if remaining_ms:
+            remaining_ms = max(1, remaining_ms - int((time.monotonic() - started) * 1000))
         return await Session.establish_dialed_locator(
-            host, locator, channel, handshake_timeout_ms, verified_channel_key=None, pending_dial=pending_dial
+            host, locator, channel, remaining_ms, verified_channel_key=None, pending_dial=pending_dial
         )
 
     return Connector((_c.TRANSPORT_KEYED_RELAY, _c.TRANSPORT_NOISE_RELAY), realize)

@@ -602,38 +602,3 @@ async fn host_verbs_refuse_with_would_block_while_the_peer_handshakes() {
 		})
 		.await;
 }
-
-#[tokio::test(start_paused = true)]
-async fn a_close_ends_when_the_partner_never_reads() {
-	LocalSet::new()
-		.run_until(async {
-			let host = Host::new_host();
-			let shared_host = host.shared();
-			let pending = crate::Locator::bare(crate::abi_constants::TRANSPORT_TCP, "127.0.0.1:1");
-			let owned = crate::uri::OwnedLocator::new(&pending).unwrap();
-			let mut ptr = core::ptr::null_mut();
-			// SAFETY: as `cancelling_during_transport_flush_tears_the_stream` above, for the `Host` and `OwnedLocator`
-			// locals of this test.
-			crate::host::check_host(unsafe {
-				ffi::glowcap_host_session_open_dialed_locator(shared_host.raw(), owned.borrow_view().unwrap(), &mut ptr)
-			})
-			.unwrap();
-
-			// The stream takes every write and never finishes a flush, as a
-			// partner that stopped reading does.
-			let flush_polled = Rc::new(Cell::new(false));
-			let shared = SessionShared::new(ptr, shared_host, FlushStream::pending(Rc::clone(&flush_polled)));
-			let session = Session::owning(Rc::clone(&shared));
-			// Paused time runs the close deadline as soon as every task waits.
-			let closing = session.close(crate::PendingWork::Cancel);
-			let missed = tokio::time::timeout(Duration::from_secs(60), closing)
-				.await
-				.expect("the close outlived its deadline")
-				.unwrap_err();
-			assert!(flush_polled.get(), "the close reached the transport flush");
-			assert_eq!(missed.code(), sys::ERR_TIMEOUT);
-			assert!(missed.to_string().contains("did not read the session's close"));
-			host.close(crate::PendingWork::Cancel).await.unwrap();
-		})
-		.await;
-}

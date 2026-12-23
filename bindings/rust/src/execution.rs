@@ -10,6 +10,26 @@ pub(crate) use tokio::time::{sleep, timeout};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web_time::Instant;
 
+/// The clock `sleep` and `timeout` wait on, which a Tokio test may pause.
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::time::Instant as TimerInstant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant as TimerInstant;
+
+/// A fixed end that several waits share.
+#[derive(Clone, Copy)]
+pub(crate) struct Deadline(TimerInstant);
+
+impl Deadline {
+	pub(crate) fn after(duration: std::time::Duration) -> Self {
+		Self(TimerInstant::now() + duration)
+	}
+
+	pub(crate) fn remaining(self) -> std::time::Duration {
+		self.0.saturating_duration_since(TimerInstant::now())
+	}
+}
+
 pub(crate) fn monotonic_ms() -> i64 {
 	static EPOCH: OnceLock<Instant> = OnceLock::new();
 	i64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(i64::MAX)

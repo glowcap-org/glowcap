@@ -1,6 +1,7 @@
-import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
+import { TIMEOUT, TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 import type { Host, Locator } from "@glowcap/runtime";
 import routeCorpusJson from "../../../../test/net/fixtures/relay_routes.json" with { type: "json" };
+import { GlowcapError } from "@glowcap/runtime";
 import { connector } from "../transport.ts";
 import { dialUrl, keyed, noise, routeFromLocator } from "../route.ts";
 import { assert, rejects } from "../../test/assert.ts";
@@ -65,6 +66,37 @@ Deno.test("relay locators admit bounded WSS routes before any I/O", async () => 
 		assert(sockets === 0, "invalid relay input opened a WebSocket");
 	} finally {
 		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
+	}
+});
+
+Deno.test("a relay that never opens the socket ends the dial at its handshake budget", async () => {
+	const realWebSocket = globalThis.WebSocket;
+	let closed = false;
+	class SilentWebSocket {
+		readyState: number = realWebSocket.CONNECTING;
+		onclose: ((event: CloseEvent) => void) | null = null;
+		close(): void {
+			closed = true;
+			this.readyState = realWebSocket.CLOSED;
+			this.onclose?.(new CloseEvent("close", { code: 1006 }));
+		}
+	}
+	// No dial here reaches the Host.
+	const host: Host = Object.create(null);
+	const locator = keyed.locator(DESIGNATOR, "wss://relay.example.test/");
+	const dial = (handshakeTimeoutMs: number | null, signal?: AbortSignal) =>
+		connector().connect(host, locator, { introducer: null, redeem: false, handshakeTimeoutMs, signal })
+			.then(() => null, (error) => error);
+	try {
+		Reflect.set(globalThis, "WebSocket", Object.assign(SilentWebSocket, { CLOSED: realWebSocket.CLOSED }));
+		const failure = await dial(20);
+		assert(failure instanceof GlowcapError && failure.code === TIMEOUT, `wrong refusal: ${failure}`);
+		assert(closed, "the timed-out dial left its socket open");
+		// The caller's own cancellation keeps its cause beside the budget.
+		const reason = new Error("the caller gave up");
+		assert(await dial(60_000, AbortSignal.abort(reason)) === reason, "cancellation lost its cause");
+	} finally {
+		Reflect.set(globalThis, "WebSocket", realWebSocket);
 	}
 });
 
