@@ -43,6 +43,8 @@ export const liveThreadNoTurns = "Nothing asked yet.";
 export const liveThreadConversationUnavailable =
 	"To read or send messages, open this session from its room or direct message.";
 export const liveThreadTurns = "Session turns";
+/** Stands for the words of an ask that was files alone. */
+export const liveAskedFiles = "Files only";
 export const liveYouAsked = "You asked";
 /** Said after that while the reader can ask, naming who will read the ask. */
 export const liveThreadAskHere = (room: string | null) =>

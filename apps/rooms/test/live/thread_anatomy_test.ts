@@ -11,11 +11,13 @@ import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THREAD_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_OPERATES, THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
+import type { TranscriptEntry } from "../../lib/live/transcript.ts";
 import type { LinePlace } from "../../lib/room/thread_line.ts";
 import { liveThreadStatusWords } from "../../lib/text/live.ts";
 import {
 	liveAskedDirect,
 	liveAskedDirectSession,
+	liveAskedFiles,
 	liveAskedHere,
 	liveAskedInRoom,
 	liveAskedSchedule,
@@ -34,6 +36,7 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
+import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
@@ -262,6 +265,42 @@ Deno.test("a session in a room marks each ask by where it was said, and the chec
 	assert(marks(rowOf(html, "On it")).length === 0, "an answer is not an ask");
 	assert(!html.includes("lunch, anyone?"), "a line that asked nothing in the room stays in the main chat");
 	assert(!/live-ask-where[^>]*aria-hidden/.test(html), "a screen reader reads where an ask was said");
+});
+
+/** The ask a turn's record opens on, titled `title`, from ann's line 41. */
+function askOf(title: string, line: Partial<Extract<Item, { kind: "chat" }>> | null): string {
+	const entry: TranscriptEntry = {
+		id: 1,
+		voice: "person",
+		label: "Asked",
+		title,
+		status: "done",
+		outlined: false,
+		began: 41,
+		ended: 41,
+		content: "withheld",
+		said: ref(41, "ann"),
+	};
+	const history = line == null
+		? []
+		: [{ kind: "chat" as const, id: 41, lineId: 41, at: 41, from: "ann", mine: true, text: "", ...line }];
+	return onPage(h(Asked, { entry }), room, history);
+}
+const picture = { id: 7, name: "map.png", mime: "image/png", size: 9, url: "blob:map" };
+
+Deno.test("an ask of files alone shows the files its line carries, and is never blank", () => {
+	for (const title of ["map.png", ""]) {
+		const held = askOf(title, { attachments: [picture] });
+		assert(held.includes('class="attachment-set') && held.includes("blob:map"), held);
+		assert(!held.includes("<p"), "the picture stands without the name its record goes by");
+		for (const gone of [null, { attachments: [picture], withdrawn: true }]) {
+			const html = askOf(title, gone);
+			assert(!html.includes("attachment-set"), "a line this page lacks, or one taken back, shows no file");
+			assert(html.includes(title === "" ? liveAskedFiles : title), html);
+		}
+	}
+	const both = askOf("where is this?", { text: "where is this?", attachments: [picture] });
+	assert(both.includes("where is this?") && both.includes("blob:map"), both);
 });
 
 Deno.test("a direct session distinguishes asks from its composer and the conversation", () => {

@@ -5,16 +5,18 @@
 // stands on the left with their avatar, their name over it and the time they
 // said it under it. An entry that names no line, such as a prompt sent from
 // the session, is never the reader's in a room. The entry's title is the
-// words asked, so a share that keeps the body back still shows them.
+// words asked, so a share that keeps the body back still shows them. The files
+// come from the line itself, because the record holds none.
 import type { LineRef } from "../../../../lib/live/line_ref.ts";
 import type { TranscriptEntry } from "../../../../lib/live/transcript.ts";
-import { liveYouAsked } from "../../../../lib/text/live_opened.ts";
+import { liveAskedFiles, liveYouAsked } from "../../../../lib/text/live_opened.ts";
 import { Avatar } from "../../Avatar.tsx";
 import { LineRow } from "../../panes/LineRow.tsx";
 import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
-import { type LivePlace, useLivePlace } from "../place.ts";
+import { LineFiles } from "../../message/attach.tsx";
+import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
  * came from, or null when the record names none: the reader's own with no
@@ -43,6 +45,29 @@ export function askerAvatar(mine: boolean, who: string | null) {
 	return who == null ? <span className="avatar-chip live-avatar-gap" aria-hidden="true" /> : <Avatar name={who} />;
 }
 
+/** The words asked. A record that holds none was asked with files alone. */
+function AskedWords({ text, nick }: { text: string; nick: string }) {
+	return text.trim() === "" ? <p>{liveAskedFiles}</p> : <RichText text={text} nick={nick} />;
+}
+
+/** The ask with the files its line carries, while this page holds that line.
+ * A line of files alone shows them without the names its record goes by. */
+function AskedLine({ text, place, convKey, said }: {
+	text: string;
+	place: LivePlace;
+	convKey: string;
+	said: LineRef;
+}) {
+	const line = useSaidLine(convKey, said, place.room != null);
+	const files = line?.attachments !== undefined;
+	return (
+		<>
+			{!(files && line?.text.trim() === "") && <AskedWords text={text} nick={place.reader} />}
+			{line != null && <LineFiles item={line} convKey={convKey} />}
+		</>
+	);
+}
+
 export function Asked({ entry }: { entry: TranscriptEntry }) {
 	const place = useLivePlace();
 	const said = entry.said ?? null;
@@ -59,7 +84,9 @@ export function Asked({ entry }: { entry: TranscriptEntry }) {
 			>
 				{mine && <span className="unseen">{liveYouAsked}</span>}
 				<div className="bubble">
-					<RichText text={text} nick={place?.reader ?? ""} />
+					{place?.conv == null || said == null
+						? <AskedWords text={text} nick={place?.reader ?? ""} />
+						: <AskedLine text={text} place={place} convKey={place.conv} said={said} />}
 				</div>
 				{sent != null && <time className="time" dateTime={sent.toISOString()}>{fmtTime(sent)}</time>}
 			</LineRow>

@@ -40,7 +40,7 @@ import { LineRow } from "./LineRow.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { useCopy } from "../Copy.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
-import { Attached, mediaLayouts } from "../message/attach.tsx";
+import { LineFiles } from "../message/attach.tsx";
 /** Everything else one message can be asked to do.
  *
  * A menu rather than a row of marks, because the list holds two kinds
@@ -237,7 +237,6 @@ function Bubble(
 		const addressed = lineMentions(item.from, displayed, nick);
 		return addressed.member || addressed.room;
 	}, [item.mine, item.from, displayed, nick]);
-	const layouts = item.attachments === undefined ? undefined : mediaLayouts(item.attachments);
 	// A withdrawn line shows nothing of what it said. Keeping the text and
 	// striking it through would be a worse lie than deleting it: it would leave
 	// the words readable while claiming they had been taken back.
@@ -256,20 +255,7 @@ function Bubble(
 					lineThread={item.place?.kind === "opens" || item.place?.kind === "in" ? item.place.word : undefined}
 				/>
 			)}
-			{item.attachments !== undefined && (
-				<div className={`attachment-set${layouts === undefined ? "" : " image-grid"}`}>
-					{item.attachments.map((file, at) => (
-						<Attached
-							key={file.id}
-							file={file}
-							convKey={convKey}
-							mine={item.mine}
-							sending={item.state === "sending"}
-							layout={layouts?.[at] ?? "natural"}
-						/>
-					))}
-				</div>
-			)}
+			<LineFiles item={item} convKey={convKey} />
 		</>
 	);
 	const className = "bubble" + (highlight ? " hl" : "") +

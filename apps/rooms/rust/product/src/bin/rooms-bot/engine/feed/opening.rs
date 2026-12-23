@@ -3,6 +3,7 @@
 //! the turn with an ordinary reply. A committed line stays with delivery.
 use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, Slot, answers::Answers};
 use crate::bot::{
+	classify::Trigger,
 	config::Config,
 	engine::{
 		Env,
@@ -105,8 +106,8 @@ async fn begin<R: Rooms>(
 	(id, asked): (TurnId, &Asked),
 	preparation: Option<Instant>,
 ) -> Result<Feed, String> {
-	let said: Vec<&str> = asked.triggers.iter().map(|trigger| trigger.text.as_str()).collect();
-	let said = said.join("\n\n");
+	let words: Vec<_> = asked.triggers.iter().map(Trigger::shown).collect();
+	let said = words.join("\n\n");
 	let stem = store::data_stem(&asked.conversation, env.ledger.borrow().scope(id));
 	let managed = store::work_dir(env.store.root(), &stem);
 	let workdir = env.config.agent_directory(env.store.root(), &managed);
@@ -121,7 +122,8 @@ async fn begin<R: Rooms>(
 	let mut asks: Vec<(&str, Option<LineRef>)> = asked
 		.triggers
 		.iter()
-		.map(|trigger| (trigger.text.as_str(), trigger.said.clone()))
+		.zip(&words)
+		.map(|(trigger, words)| (words.as_ref(), trigger.said.clone()))
 		.collect();
 	let first = if asks.is_empty() {
 		(said.as_str(), None)

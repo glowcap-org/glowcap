@@ -9,7 +9,7 @@ import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import type { Conv, Item, RoomConv } from "../conversation.ts";
+import type { ChatItem, Conv, Item, RoomConv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { State } from "../store/projection.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
@@ -131,15 +131,28 @@ export function useLivePlace(): LivePlace | null {
 	return useContext(Place);
 }
 
-/** Resolve the exact public watch. A known line or withdrawal is authoritative.
- * A standing session supplies the posted link when this page has no line. */
-export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, retained?: string): string | undefined {
-	const item = history.findLast((item) =>
+/** The line `ref` names in a conversation's history, whoever it says said it. */
+function lineNamed(history: readonly Item[], ref: LineRef, room: boolean): ChatItem | undefined {
+	return history.findLast((item): item is ChatItem =>
 		item.kind === "chat" &&
 		(room ? item.lineId === ref.id : item.number === ref.id && sameName(item.from, ref.from))
 	);
+}
+
+/** The line `ref` names, while this page holds it and it still stands. */
+export function useSaidLine(convKey: string, ref: LineRef, room: boolean): ChatItem | null {
+	return useRoomsState((state) => {
+		const item = lineNamed(state.histories.get(convKey) ?? [], ref, room);
+		return item == null || item.withdrawn || !sameName(item.from, ref.from) ? null : item;
+	});
+}
+
+/** Resolve the exact public watch. A known line or withdrawal is authoritative.
+ * A standing session supplies the posted link when this page has no line. */
+export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, retained?: string): string | undefined {
+	const item = lineNamed(history, ref, room);
 	if (item == null) return retained;
-	if (item.kind !== "chat" || item.withdrawn || !sameName(item.from, ref.from)) return undefined;
+	if (item.withdrawn || !sameName(item.from, ref.from)) return undefined;
 	const posted = item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1];
 	return retained == null || retained === posted ? posted : undefined;
 }

@@ -14,6 +14,7 @@ use rooms_application::{
 	},
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// The longest line id or attachment token the bot keeps.
 pub const MAX_NAME_BYTES: usize = 128;
@@ -58,6 +59,16 @@ impl Trigger {
 			from: self.from.as_deref(),
 			author: self.said.as_ref().and_then(LineRef::author),
 		}
+	}
+
+	/// What the line is shown as saying: its words, or the names of its files
+	/// when it carries files alone.
+	pub fn shown(&self) -> Cow<'_, str> {
+		if !self.text.trim().is_empty() {
+			return Cow::Borrowed(&self.text);
+		}
+		let names: Vec<&str> = self.files.iter().map(|file| file.name.as_str()).collect();
+		Cow::Owned(names.join(", "))
 	}
 
 	/// The name of the agent's command this line opens with, for a line to
@@ -380,6 +391,27 @@ mod tests {
 			width: 0,
 			height: 0,
 		}
+	}
+
+	#[test]
+	fn a_line_of_files_alone_is_shown_by_their_names() {
+		let mut incoming = event(Kind::Direct, Sender::Peer, Change::Said, Mentions::default());
+		let shown = |incoming: &Incoming| match classify(incoming, Seq(1), None) {
+			Class::Trigger(trigger) => trigger.shown().into_owned(),
+			other => panic!("not a trigger: {other:?}"),
+		};
+		let said = shown(&incoming);
+		assert!(!said.is_empty());
+		let Body::Line(line) = &mut incoming.body else {
+			unreachable!()
+		};
+		line.files = vec![file(0, "plan.pdf"), file(1, "map.png")];
+		assert_eq!(shown(&incoming), said, "words are shown as they were said");
+		let Body::Line(line) = &mut incoming.body else {
+			unreachable!()
+		};
+		line.text = " \n".into();
+		assert_eq!(shown(&incoming), "plan.pdf, map.png");
 	}
 
 	#[test]

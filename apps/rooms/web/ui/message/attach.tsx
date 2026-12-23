@@ -2,7 +2,7 @@
 // transfer. The bubble asks this how to draw them.
 
 import { useEffect, useId, useState } from "react";
-import type { AttachmentView } from "../conversation.ts";
+import type { AttachmentView, ChatItem } from "../conversation.ts";
 import { AUTO_IMAGE_BYTES } from "../limits.ts";
 import { fileSize, kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
@@ -59,7 +59,7 @@ function shapeOf(file: AttachmentView, layout: MediaLayout): { aspectRatio: stri
  * grid divides evenly into thirds, halves, or one full-width tile. A non-image
  * attachment ends the run because pairing images across it would make the
  * visual order lie. */
-export function mediaLayouts(files: readonly AttachmentView[]): readonly MediaLayout[] | undefined {
+function mediaLayouts(files: readonly AttachmentView[]): readonly MediaLayout[] | undefined {
 	let imageCount = 0;
 	for (const file of files) {
 		if (presentedKind(file) === "image" && ++imageCount === 2) break;
@@ -366,7 +366,7 @@ function AttachedFile(
 /** One file in a message, drawn the way its kind is meant to be met. Its own id
  * keeps fetch progress and controls independent from every sibling in the same
  * bubble. */
-export function Attached(
+function Attached(
 	{ file, convKey, mine, sending, layout }: {
 		file: AttachmentView;
 		convKey: string;
@@ -399,4 +399,25 @@ export function Attached(
 		default:
 			return <AttachedFile file={file} id={file.id} convKey={convKey} mine={mine} viewer={viewer} />;
 	}
+}
+
+/** Every file `item` carries, pictures in rows, or nothing when it has none. */
+export function LineFiles({ item, convKey }: { item: ChatItem; convKey: string }) {
+	const files = item.attachments;
+	if (files === undefined) return null;
+	const layouts = mediaLayouts(files);
+	return (
+		<div className={`attachment-set${layouts === undefined ? "" : " image-grid"}`}>
+			{files.map((file, at) => (
+				<Attached
+					key={file.id}
+					file={file}
+					convKey={convKey}
+					mine={item.mine}
+					sending={item.state === "sending"}
+					layout={layouts?.[at] ?? "natural"}
+				/>
+			))}
+		</div>
+	);
 }

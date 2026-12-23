@@ -16,6 +16,7 @@ import { LiveWork } from "../LiveWork.tsx";
 import { isProducing, progressText, progressWord, tookWhole } from "./progress.ts";
 import { outlinedText } from "./prose.ts";
 import { useStop } from "./Stop.tsx";
+import { titleOf } from "./title.ts";
 import { useWaiting, waitingNotice } from "./waiting.ts";
 
 /** The step a line names in its title's place: the newest one while the
@@ -49,10 +50,10 @@ export function TranscriptLine({ value, call, readOnly }: LiveDrawn<Transcript>)
 					said={word === "waiting" ? waiting : progressText(head.progress)}
 					took={tookWhole(value)}
 					stop={stop}
-					title={head.title}
+					title={titleOf(value)}
 				>
 					{step == null
-						? <ClampLabel as="strong" className="live-title">{head.title}</ClampLabel>
+						? <ClampLabel as="strong" className="live-title">{titleOf(value)}</ClampLabel>
 						: (
 							<span className="live-step" data-code={namedAsCode(step) ? "" : undefined} ref={drawn}>
 								<ClampLabel className="live-label">{step.label}</ClampLabel>

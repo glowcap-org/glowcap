@@ -212,7 +212,7 @@ impl Steer {
 		room.send(prompt::said(trigger, &files));
 		self.files.record(trigger, files);
 		if let Some(feed) = &self.feed {
-			feed.asked(&trigger.text, trigger.said.clone());
+			feed.asked(&trigger.shown(), trigger.said.clone());
 		}
 		Ok(Some(held))
 	}
