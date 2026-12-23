@@ -13,8 +13,11 @@ pub struct GlowcapTransportProvider {
 	pub entry_count: usize,
 	pub lease_ctx: *mut c_void,
 	pub same_configuration: Option<unsafe extern "C" fn(ctx: *mut c_void, other_ctx: *mut c_void) -> c_uchar>,
-	pub retain: Option<unsafe extern "C" fn(ctx: *mut c_void) -> c_int>,
-	pub release: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+	/// Acquire one registration lease. `out_failure` is a
+	/// `GlowcapProviderFailure` the callee fills on refusal.
+	pub retain: Option<unsafe extern "C" fn(ctx: *mut c_void, out_failure: *mut c_void) -> c_int>,
+	/// Release the registration lease, with the same failure slot.
+	pub release: Option<unsafe extern "C" fn(ctx: *mut c_void, out_failure: *mut c_void) -> c_int>,
 }
 
 const _: () = {
