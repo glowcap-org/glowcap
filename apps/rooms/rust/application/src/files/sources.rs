@@ -1,5 +1,6 @@
-//! Sender-held direct files. One owner spans conversations. Expired in-flight
-//! reads stay charged until their leases drop. No I/O or task ownership lives here.
+//! Direct files one owner serves across all its conversations: a client's own
+//! or a session's copies. Expired in-flight reads stay charged until their
+//! leases drop. No I/O or task ownership lives here.
 use super::{CHUNK_BYTES, FileArgument, FileDescription};
 use crate::room::line::MAX_MESSAGE_FILES;
 use alloc::{collections::VecDeque, rc::Rc, vec::Vec};

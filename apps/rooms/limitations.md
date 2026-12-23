@@ -100,7 +100,8 @@ the password is stored.
   runs.
 - A file already delivered this way stays readable by the person who received
   it after the access that sent it is paused or revoked, and after its message
-  is withdrawn, until the session drops it or restarts.
+  is withdrawn. It stays readable while the conversation is open, until the
+  session drops it or restarts.
 - Room-link invitations are saved with the session. A browser session and a
   shared session both keep the link until the reader accepts or dismisses it.
 - Received archive shares last only while the session runs. A live share ends

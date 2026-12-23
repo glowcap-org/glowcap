@@ -148,8 +148,9 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 	/// pool is full and the files fit beside the rest. The dropped messages
 	/// stay dropped if the copy then fails. A kept message someone is reading
 	/// when it is dropped keeps its space until that read ends, and the request
-	/// is then refused after the drop. The new buffers are reserved before any
-	/// message is dropped, so both stand until this call returns.
+	/// is then refused after the drop. The new buffers are allocated before any
+	/// message is dropped, because allocation can fail and a drop cannot be
+	/// undone.
 	pub fn reserve(&self, host: &Host, files: &[(usize, FileDescription)]) -> Result<Reservation> {
 		let size = Size {
 			files: files.iter().filter(|(_, file)| file.size() > 0).count(),

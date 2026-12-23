@@ -12,7 +12,7 @@
 //! | Executor | `effect-status` | `release-effect` |
 //! | --- | --- | --- |
 //! | running | pending | running, and the session changes nothing |
-//! | copying | pending | running, until the copy ends and the line is sent |
+//! | copying | pending | running, until the copy ends |
 //! | filling | pending | running, until the fill ends |
 //! | paused | unknown | released: the session retires the executor and settles the receipt unknown |
 //! | none | the receipt's outcome | released |
