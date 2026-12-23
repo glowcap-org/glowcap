@@ -538,6 +538,13 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		void settled(retirement);
 	}
 
+	/** Give a session's failed ending to the Host close that is waiting for it.
+	 * A session that ends while its Host stays open reports to its own callers.
+	 * Binding-internal. */
+	recordRetirementFailure(failure: unknown): void {
+		if (this._releaseStarted) this.recordBackgroundFailure(failure);
+	}
+
 	/** Stop tracking this released wrapper. FFI addresses may be recycled;
 	 * stale teardown must never delete a newer Session registered at the same
 	 * address. The operation is identity over the exact registered instance,

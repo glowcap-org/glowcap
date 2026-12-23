@@ -63,7 +63,7 @@ pub const symbols = [_]Symbol{
         .section = "Step, wake, events.",
     },
     .{ .name = "glowcap_driver_detach_thread" },
-    .{ .name = "glowcap_driver_wake", .nonblocking = true },
+    .{ .name = "glowcap_driver_wake" },
     .{ .name = "glowcap_driver_next_event", .out_params = &.{1} },
     .{ .name = "glowcap_driver_claim_reference_exporter", .out_params = &.{2} },
     .{ .name = "glowcap_driver_claim_exporter_session" },

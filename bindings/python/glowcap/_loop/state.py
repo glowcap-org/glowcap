@@ -23,6 +23,7 @@ class DriverLoopState(Protocol):
     _aio: asyncio.AbstractEventLoop | None
     _fd: int | None
     _stepping: bool
+    _step_scheduled: bool
     _pending_dials: dict[int, asyncio.Future[int]]
     _progress_timer: asyncio.TimerHandle | None
     _completions: dict[int, asyncio.Future[bool]]

@@ -15,7 +15,8 @@ export interface Channel {
 	read(): Promise<Uint8Array | null>;
 	/** Write every byte of `data`, awaiting the runtime's flush/backpressure. */
 	write(data: Uint8Array): Promise<void>;
-	/** Stop I/O immediately. A returned promise is the FFI release barrier. */
+	/** Stop I/O immediately, settling a pending `read` and `write`. A Host's
+	 * close waits for both. A returned promise is the FFI release barrier. */
 	close(): void | Promise<void>;
 }
 

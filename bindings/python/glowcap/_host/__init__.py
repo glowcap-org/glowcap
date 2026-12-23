@@ -75,12 +75,6 @@ _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
 _HOST_FRAME_CAP = _abi.DEFAULT_FRAME_CAP
 
 
-# Async behavior tasks one Host runs at once before it refuses another told
-# behavior. It matches the default answer cap of one session, which bounds the
-# tasks answered calls can hold.
-BEHAVIOR_TASK_CAP = 65_536
-
-
 def _discard_unstarted(pending: Awaitable[object]) -> None:
     """Close a coroutine nothing will await, so it runs none of its body."""
     close = getattr(pending, "close", None)
@@ -477,11 +471,13 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
             # tell holds nothing, so only this bound keeps a partner that
             # tells faster than the behavior finishes from growing the task
             # set without limit.
-            if len(self._behavior_tasks) >= BEHAVIOR_TASK_CAP:
+            if len(self._behavior_tasks) >= _abi.BINDING_BEHAVIOR_TASK_CAP:
                 _discard_unstarted(pending)
                 self._record_callerless_failure(
                     "tell.behavior",
-                    GlowcapError(_abi.WOULD_BLOCK, f"{BEHAVIOR_TASK_CAP} async behaviors are already running"),
+                    GlowcapError(
+                        _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
+                    ),
                 )
                 return False
 

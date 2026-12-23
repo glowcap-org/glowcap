@@ -38,6 +38,9 @@ pub fn canonicalProviderProfile(profile: model.transport.Metadata) !model.transp
 pub const default_wire_buffer_bytes: usize = 16 << 10;
 pub const default_max_pending_opens: usize = 256;
 pub const default_listener_setup_ms: i64 = 10_000;
+/// How long a closed session's partner has to read its final frames before
+/// the transport is ended under it, in milliseconds.
+pub const transport_close_ms: i32 = 5_000;
 
 pub const FailureObserver = struct {
     ctx: *anyopaque,

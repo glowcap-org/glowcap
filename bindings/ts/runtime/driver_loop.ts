@@ -53,8 +53,9 @@ import { DriverLoopConnections } from "./driver_loop/connections.ts";
  *
  * Construct with `open` on the thread that will drive it, `start()` to park on
  * the readiness descriptor, and `close()` before dropping it. One thread
- * drives one loop; `glowcap_driver_wake` is the one cross-thread call, and the
- * park task is the only place it is needed here. */
+ * drives one loop. Only the park's `poll` leaves that thread, and it holds a dup
+ * of the readiness descriptor instead of the loop, so a release never meets a
+ * call still inside the loop. */
 export class DriverLoop extends DriverLoopConnections {
 	private constructor(handle: Ptr, wrapper: Host) {
 		super(handle, wrapper);

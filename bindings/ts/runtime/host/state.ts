@@ -13,6 +13,7 @@
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
 import {
+	BINDING_BEHAVIOR_TASK_CAP,
 	BINDING_UNOBSERVED_OUTCOME_CAP,
 	CLOSED,
 	DEFAULT_FRAME_CAP,
@@ -20,6 +21,7 @@ import {
 	INVALID_ARGUMENT,
 	LOCAL_TURN_BUDGET_DEFAULT,
 	OK,
+	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { encodeArgs } from "../abi_value.ts";
 import { describeThrown } from "../cleanup.ts";
@@ -103,11 +105,11 @@ export abstract class HostState {
 	abstract awaitVow(vow: bigint): Promise<Argument>;
 	abstract abandonVow(vow: bigint): void;
 	abstract discardGcArgument(value: Argument): void;
+	abstract send(target: Ref, verb: string | null, args?: Argument[]): Promise<Argument>;
 	abstract adoptOwnedRef(id: bigint): Ref;
 	abstract trackVowOutcome(vow: bigint): void;
 	protected readonly _context: Context;
 	protected readonly _diagnosticId: bigint;
-	/** The host's retained durable identity seed. Each read returns a copy. */
 	// The durable identity seed sits in a private field behind an accessor, so
 	// inspecting or logging a Host does not print it.
 	readonly #seed: Uint8Array;
@@ -159,6 +161,9 @@ export abstract class HostState {
 	// every admitted drain under Host teardown so none can resume after FFI
 	// Host storage is released.
 	protected readonly _actionDrains: Set<Promise<void>> = new Set();
+	// Async behaviors a tell started that have not settled. No answer bounds
+	// them, so `deferAtTellCap` does.
+	protected _toldRunning = 0;
 	// Each session's writer task. A CLOSE leaves the transport close to its
 	// writer, so Host release waits for every writer to exit. Session teardown
 	// barriers never join them: a write blocked on a slow partner must not
@@ -496,27 +501,64 @@ export abstract class HostState {
 	 * with the refusal, and the already-started behavior's rejection is
 	 * recorded as a callerless failure. */
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean {
-		const resolverOut = new Uint8Array(8);
-		if (hostS.glowcap_host_turn_defer_if_answer(turn, ab(resolverOut)) !== OK) {
+		const resolver = this._deferTurn(turn);
+		if (resolver === null) {
 			void Promise.resolve(pending).then(
 				undefined,
 				(error) => this.recordCallerlessFailure("behavior.refused-deferral", error),
 			);
 			return false;
 		}
-		const resolver = outU64(resolverOut);
-		if (resolver === 0n) {
-			void Promise.resolve(pending).then(
-				undefined,
-				(error) => this.recordCallerlessFailure("tell.behavior", error),
-			);
+		if (resolver !== 0n) {
+			this.settleDeferred(resolver, pending);
 			return true;
 		}
+		this._toldRunning++;
+		void Promise.resolve(pending).then(
+			() => void this._toldRunning--,
+			(error) => {
+				this._toldRunning--;
+				this.recordCallerlessFailure("tell.behavior", error);
+			},
+		);
+		return true;
+	}
+
+	/** Classify `turn` before its behavior runs, while `BINDING_BEHAVIOR_TASK_CAP` told
+	 * behaviors are still running. `0n` is a tell, which `refuseTell` ends. Any
+	 * other id is the resolver that now owns the turn's answer, for
+	 * `settleDeferred`. Null means the turn runs as usual: the Host is below
+	 * the cap, or the turn's caller waits for its return. Asking defers an
+	 * answered turn, so a Host below the cap never asks. Binding-internal. */
+	deferAtTellCap(turn: Ptr): bigint | null {
+		return this._toldRunning < BINDING_BEHAVIOR_TASK_CAP ? null : this._deferTurn(turn);
+	}
+
+	/** Record a tell refused at the cap and release the references it carried.
+	 * Returns the refusal. Binding-internal. */
+	refuseTell(args: Argument[]): GlowcapError {
+		const refusal = new GlowcapError(
+			WOULD_BLOCK,
+			`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
+		);
+		this.recordCallerlessFailure("tell.behavior", refusal);
+		for (const value of args) this.discardGcArgument(value);
+		return refusal;
+	}
+
+	/** The resolver now holding `turn`'s answer, `0n` for a tell, or null when
+	 * the deferral refused and left the turn unchanged. */
+	protected _deferTurn(turn: Ptr): bigint | null {
+		const out = new Uint8Array(8);
+		return hostS.glowcap_host_turn_defer_if_answer(turn, ab(out)) === OK ? outU64(out) : null;
+	}
+
+	/** Settle a deferred answer when `pending` does. Binding-internal. */
+	settleDeferred(resolver: bigint, pending: PromiseLike<Argument | void>): void {
 		void Promise.resolve(pending).then(
 			(value) => this._settleResolver(resolver, value === undefined ? null : value),
 			(err) => this._breakResolver(resolver, err instanceof Error ? err.message : String(err)),
 		);
-		return true;
 	}
 
 	protected _settleResolver(resolver: bigint, value: Argument): void {

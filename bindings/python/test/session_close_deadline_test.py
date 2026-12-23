@@ -54,7 +54,7 @@ class SessionCloseDeadlineTest(unittest.TestCase):
                 await host.kick_actions()
                 session.request_flush()
                 await asyncio.wait_for(channel.write_started.wait(), 3)
-                with patch.object(_abi, "BINDING_SESSION_CLOSE_TIMEOUT_MS", 20):
+                with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
                     with self.assertRaises(GlowcapError) as closed:
                         await asyncio.wait_for(host.close(), 3)
                 self.assertEqual(closed.exception.code, _abi.ERR_TIMEOUT)
@@ -74,7 +74,7 @@ class SessionCloseDeadlineTest(unittest.TestCase):
             session = Session._open_dialed_locator(
                 host, Locator(_abi.TRANSPORT_TCP, tcp.address_designator("127.0.0.1", 1), {}, "boolean-false"), channel
             )
-            with patch.object(_abi, "BINDING_SESSION_CLOSE_TIMEOUT_MS", 20):
+            with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
                 session.close_transport()
                 await asyncio.wait_for(session._await_terminal(), 3)
                 await asyncio.sleep(0.05)

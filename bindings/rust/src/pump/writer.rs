@@ -29,6 +29,8 @@ pub(crate) struct Outbound {
 	wanted: Notify,
 	// Signaled after every pass and when the writer exits.
 	progress: Notify,
+	// Signaled when a CLOSE arrives while the writer runs.
+	closing: Notify,
 	started: Cell<u64>,
 	finished: Cell<u64>,
 }
@@ -39,6 +41,7 @@ impl Outbound {
 			phase: Cell::new(Phase::Idle),
 			wanted: Notify::new(),
 			progress: Notify::new(),
+			closing: Notify::new(),
 			started: Cell::new(0),
 			finished: Cell::new(0),
 		}
@@ -102,11 +105,24 @@ pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 	request_flush(shared)?;
 	let outbound = &shared.pump()?.outbound;
 	match outbound.phase.get() {
-		Phase::Running => outbound.phase.set(Phase::Closing),
+		Phase::Running => {
+			outbound.phase.set(Phase::Closing);
+			outbound.closing.notify_one();
+		}
 		Phase::Exited => shared.close_transport(),
 		Phase::Idle | Phase::Closing => {}
 	}
 	Ok(())
+}
+
+/// Ends `DRIVER_TRANSPORT_CLOSE_MS` after a CLOSE reaches a running
+/// writer, so a partner that stops reading cannot hold the final write open.
+/// The driver gives its own transports the same time to close.
+async fn close_deadline(outbound: &Outbound) {
+	if outbound.phase.get() != Phase::Closing {
+		outbound.closing.notified().await;
+	}
+	crate::execution::sleep(std::time::Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64)).await;
 }
 
 /// Each wake drains everything queued, so FLUSH actions coalesce. Taken frames
@@ -114,6 +130,9 @@ pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 /// schedules a drain for the work that pressure parked.
 async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::ChannelWire) {
 	let outbound = &channel.outbound;
+	// One deadline for the whole close, however many passes it takes.
+	let deadline = close_deadline(outbound);
+	tokio::pin!(deadline);
 	loop {
 		let closed = shared.closed.notified();
 		tokio::pin!(closed);
@@ -130,7 +149,14 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 		// permit, so the next pass drains its frames and then closes.
 		let closing = outbound.phase.get() == Phase::Closing;
 		outbound.started.set(outbound.started.get() + 1);
-		let drained = super::flush_outbound(&shared).await;
+		let drained = tokio::select! {
+			biased;
+			drained = super::flush_outbound(&shared) => drained,
+			() = &mut deadline => Err(Error::with_detail(
+				sys::ERR_TIMEOUT,
+				"the partner did not read the session's close before its deadline".to_string(),
+			)),
+		};
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();
 		match drained {

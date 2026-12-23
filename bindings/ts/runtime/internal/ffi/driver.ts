@@ -48,7 +48,7 @@ export const loopS = lazySymbols(() => libPath("glowcap_driver"), {
 	// Step, wake, events.
 	glowcap_driver_step: { parameters: [P, I], result: I },
 	glowcap_driver_detach_thread: { parameters: [P], result: I },
-	glowcap_driver_wake: { parameters: [P], result: I, nonblocking: true },
+	glowcap_driver_wake: { parameters: [P], result: I },
 	glowcap_driver_next_event: { parameters: [P, B], result: I, outBuffers: [1] },
 	glowcap_driver_claim_reference_exporter: { parameters: [P, B, B], result: I, outBuffers: [2] },
 	glowcap_driver_claim_exporter_session: { parameters: [P, P], result: I },

@@ -91,6 +91,10 @@ pub(crate) struct LoopShared {
 	/// nothing to do.
 	step_scheduled: Cell<bool>,
 	parked: Cell<bool>,
+	/// A stepping pass reached `BINDING_LOOP_STEP_BURST` and posted the wake.
+	/// The readiness task clears it when the reactor resumes that task, and
+	/// until then `step_now` runs nothing while that task is running.
+	pass_spent: Cell<bool>,
 	park: RefCell<Option<tokio::task::AbortHandle>>,
 	pending_dials: RefCell<HashMap<u64, oneshot::Sender<Result<*mut ffi_host::GlowcapHostSession>>>>,
 	pending_listeners: RefCell<HashMap<u64, oneshot::Sender<Result<()>>>>,
@@ -141,6 +145,23 @@ impl Drop for PendingListenerSetup {
 			return;
 		}
 		self.lp.cancel_listener_setup(self.listener);
+	}
+}
+
+/// One scheduled step, from its spawn until it starts. Dropping it lets the
+/// next kick schedule its own, so a task that never ran holds none back.
+struct ScheduledStep(Rc<LoopShared>);
+
+impl ScheduledStep {
+	fn new(lp: &Rc<LoopShared>) -> ScheduledStep {
+		lp.step_scheduled.set(true);
+		ScheduledStep(Rc::clone(lp))
+	}
+}
+
+impl Drop for ScheduledStep {
+	fn drop(&mut self) {
+		self.0.step_scheduled.set(false);
 	}
 }
 
@@ -223,6 +244,7 @@ impl LoopShared {
 			stepping: Cell::new(false),
 			step_scheduled: Cell::new(false),
 			parked: Cell::new(false),
+			pass_spent: Cell::new(false),
 			park: RefCell::new(None),
 			pending_dials: RefCell::new(HashMap::new()),
 			pending_listeners: RefCell::new(HashMap::new()),
@@ -402,6 +424,8 @@ impl LoopShared {
 					if lp.released.get() {
 						return;
 					}
+					// The reactor resolved this wait, so the loop is owed a pass.
+					lp.pass_spent.set(false);
 					if let Err(error) = lp.step_now() {
 						lp.fail_background(error);
 						return;
@@ -414,8 +438,9 @@ impl LoopShared {
 							));
 							return;
 						};
-						// Clear only after step_now reached WOULD_BLOCK, preserving
-						// the edge-triggered drain contract.
+						// Clear only after step_now returned: the loop reached
+						// WOULD_BLOCK or posted its wake, which preserves the
+						// edge-triggered drain contract.
 						guard.clear_ready();
 					}
 					if lp.released.get() {
@@ -443,25 +468,43 @@ impl LoopShared {
 
 	/// Schedule one loop step soon: how a wrapper verb's kick reaches the
 	/// drain. Deferred through a task, so a kick from inside a behavior turn
-	/// steps only after the enclosing step (or feed) unwinds.
-	pub(crate) fn schedule_step(self: &Rc<Self>) {
-		if self.released.get() || self.step_scheduled.replace(true) {
-			return;
+	/// steps only after the enclosing step (or feed) unwinds. Without a running
+	/// `LocalSet` the step is refused, and the driver keeps its queued work for a
+	/// later step.
+	pub(crate) fn schedule_step(self: &Rc<Self>) -> Result<()> {
+		if self.released.get() || self.step_scheduled.get() {
+			return Ok(());
 		}
-		let lp = Rc::clone(self);
-		if !try_spawn_local(async move {
+		let scheduled = ScheduledStep::new(self);
+		if try_spawn_local(async move {
+			let lp = Rc::clone(&scheduled.0);
 			// Cleared before stepping, so a kick from inside this step
 			// schedules the next one rather than being lost.
-			lp.step_scheduled.set(false);
+			drop(scheduled);
 			if let Err(error) = lp.step_now() {
 				lp.fail_background(error);
 			}
 		}) {
-			self.step_scheduled.set(false);
-			self.fail_background(Error::with_detail(
-				sys::ERR_INTERNAL,
-				"the driver loop needs a running LocalSet to schedule progress".to_string(),
-			));
+			return Ok(());
+		}
+		Err(Error::with_detail(
+			sys::ERR_INTERNAL,
+			"driver progress requires a running LocalSet; queued work was not discarded".to_string(),
+		))
+	}
+
+	/// Schedule a step for work already committed, where a refusal must not read
+	/// as the work's own failure. The wrapper Host retains the refusal for its
+	/// next verb head. A loop with no Host has no later verb to report it, so
+	/// the refusal ends that loop.
+	pub(crate) fn schedule_step_or_record(self: &Rc<Self>) {
+		let Err(error) = self.schedule_step() else {
+			return;
+		};
+		let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
+		match host {
+			Some(host) => host.record_background_failure(error),
+			None => self.fail_background(error),
 		}
 	}
 
@@ -504,13 +547,17 @@ impl LoopShared {
 		// scheduled is the Host's to report, not a refusal of this call.
 		match host {
 			Some(host) => host.schedule_served_kick(),
-			None => self.schedule_step(),
+			None => self.schedule_step_or_record(),
 		}
 		Ok(())
 	}
 }
 
 #[cfg(test)]
+mod fairness_tests;
+#[cfg(test)]
 mod finish_tests;
+#[cfg(test)]
+mod kick_tests;
 #[cfg(test)]
 mod tests;

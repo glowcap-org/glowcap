@@ -2,8 +2,8 @@
 // hosting operations borrow this object directly; no per-operation adapters.
 
 import {
-	BINDING_SESSION_CLOSE_TIMEOUT_MS,
 	CLOSED,
+	DRIVER_TRANSPORT_CLOSE_MS,
 	HANDSHAKE_TIMEOUT_MS,
 	HOST_OUTBOUND_PREFIX_CAP,
 	INVALID_ARGUMENT,
@@ -287,7 +287,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				this.recordWireFailure(failure);
 				this.#host.recordRetirementFailure(failure);
 				void settled(this.closeTransport());
-			}, BINDING_SESSION_CLOSE_TIMEOUT_MS);
+			}, DRIVER_TRANSPORT_CLOSE_MS);
 		}
 		this.#outbound.closeAfterFlush(result);
 	}
@@ -509,7 +509,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			timer = setTimeout(() => {
 				expired = true;
 				reject(new GlowcapError(TIMEOUT, "the channel did not finish closing before its deadline"));
-			}, BINDING_SESSION_CLOSE_TIMEOUT_MS);
+			}, DRIVER_TRANSPORT_CLOSE_MS);
 		});
 		const observed = closing.catch((error: unknown) => {
 			if (!expired) throw error;

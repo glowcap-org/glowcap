@@ -52,6 +52,7 @@ from scenarios import (
     host_lifecycle,
     iroh_failures,
     lifecycle,
+    loop_fairness,
     reference_ownership,
     runtime,
     transports,
@@ -163,6 +164,7 @@ def main() -> int:
     allocator_failures._callback_exceptions_are_contained()
     print("python test OK: allocator callback exceptions stay nonfatal and observable")
     driver_release.run()
+    loop_fairness.run()
     print("python test OK: refused live driver releases stay owned and recur")
     runtime.run_managed(runtime._missing_connector_retains_cause())
     runtime.run_managed(runtime._connector_install_is_transactional())
