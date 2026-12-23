@@ -6,6 +6,9 @@ export interface BehaviorEntry {
 	/** Resolve a local Host capability id to its entry, or null before the entry
 	 * joins the Host's local-composition index. */
 	resolveLocal: ((refId: bigint) => BehaviorEntry | undefined) | null;
+	/** The Host capability a session spawn indexed this entry under, so the
+	 * library's free callback retires that row with the entry. */
+	hostedId?: bigint;
 }
 
 // A live Host strongly owns its entries; the process-wide index stays weak so

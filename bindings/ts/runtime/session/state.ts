@@ -22,7 +22,7 @@ import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import type { Argument, SessionProfile } from "../value.ts";
+import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
 
@@ -161,8 +161,11 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	recordBackgroundFailure(failure: unknown): void {
 		this.#host.recordBackgroundFailure(failure);
 	}
-	registerBehavior(entry: BehaviorEntry): bigint {
-		return this.#host.registerHostedBehavior(entry);
+	registerBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
+		return this.#host.registerHostedBehavior(entry, ffiOwned);
+	}
+	adoptOwnedRef(id: bigint): Ref {
+		return this.#host.adoptOwnedRef(id);
 	}
 	unregisterBehavior(id: bigint): void {
 		this.#host.unregisterHostedBehavior(id);

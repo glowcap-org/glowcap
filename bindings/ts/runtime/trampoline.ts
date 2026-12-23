@@ -498,56 +498,54 @@ export interface HostingHandle {
 	guardOpen(): void;
 	readonly ptr: Ptr;
 	readonly hosted: Map<bigint, bigint>;
-	registerBehavior(entry: BehaviorEntry): bigint;
+	/** `ffiOwned` hands the entry to the library's free callback. */
+	registerBehavior(entry: BehaviorEntry, ffiOwned?: boolean): bigint;
 	unregisterBehavior(id: bigint): void;
+	/** Own the retain a fresh capability carries. */
+	adoptOwnedRef(id: bigint): Ref;
 	/** Host identity used to select turn-time spawn on whichever Port arrived. */
 	readonly hostOwner: object;
 }
 
-/** Register `behavior` in the trampoline registry as an actor of this
- * connection, so a Forward whose target this side hosts composes in
- * process and a turn it runs can spawn turn-time. */
-function registerActor(h: HostingHandle, behavior: Behavior): bigint {
+/** The entry for `behavior` as an actor of this connection, so a Forward
+ * whose target this side hosts composes in process and a turn it runs can
+ * spawn turn-time. */
+function actorEntry(h: HostingHandle, behavior: Behavior): BehaviorEntry {
 	const hosted = h.hosted;
-	const entry: BehaviorEntry = {
+	return {
 		run: behavior,
 		resolveLocal: (refId: bigint): BehaviorEntry | undefined => {
 			const id = hosted.get(refId);
 			return id === undefined ? undefined : entryFor(id);
 		},
 	};
-	return h.registerBehavior(entry);
 }
 
 /** Register + mint a top-level or turn-time spawn; records the Host identity in
- * `hosted` so local Forward composition finds it. */
+ * `hosted` so local Forward composition finds it. The reference is owned: the
+ * library frees the entry once it and every exported copy are gone. */
 export function spawnHosted(h: HostingHandle, behavior: Behavior): Ref {
 	const turn = currentTurnFor(h.hostOwner);
 	if (turn === null) h.guardOpen();
-	const ctx = registerActor(h, behavior);
-	// free = NULL: the host never owns the row, so a refused mint must
-	// unregister it here or it pins the behavior for the process's life.
-	let refId: bigint;
+	const entry = actorEntry(h, behavior);
+	const ctx = h.registerBehavior(entry, true);
+	const out = new Uint8Array(8);
+	// The library frees an admitted registration on failure and leaves a null
+	// or reentry refusal here. Unregistering is idempotent with that free.
 	try {
-		if (turn !== null) {
-			refId = turnSpawn(turn, ctx);
-		} else {
-			const out = new Uint8Array(8);
-			checkHost(hostS.glowcap_host_session_spawn(
-				h.ptr,
-				trampolinePointer(),
-				ctx,
-				NULL,
-				ab(out),
-			));
-			refId = outU64(out);
-		}
+		checkHost(
+			turn === null
+				? hostS.glowcap_host_session_spawn(h.ptr, trampolinePointer(), ctx, hostedFreePointer(), ab(out))
+				: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), ab(out)),
+		);
 	} catch (err) {
 		h.unregisterBehavior(ctx);
 		throw err;
 	}
+	const refId = outU64(out);
+	entry.hostedId = refId;
 	h.hosted.set(refId, ctx);
-	return refFromId(refId);
+	return h.adoptOwnedRef(refId);
 }
 
 /** Register + publish by swiss name; records the Host identity in `hosted`. */
@@ -558,7 +556,7 @@ export function publishHosted(
 ): Ref {
 	h.guardOpen();
 	const swiss = encodeWireText(name);
-	const ctx = registerActor(h, behavior);
+	const ctx = h.registerBehavior(actorEntry(h, behavior));
 	const out = new Uint8Array(8);
 	// free = NULL: the host never owns the row, so a refused publish must
 	// unregister it here or it pins the behavior for the process's life.
@@ -579,12 +577,4 @@ export function publishHosted(
 	const refId = outU64(out);
 	h.hosted.set(refId, ctx);
 	return refFromId(refId);
-}
-
-/** Spawn a hosted object from INSIDE a turn. This is the turn-time form the host
- * allows where the top-level spawn is refused. Returns its opaque Host id. */
-function turnSpawn(turn: Ptr, ctxId: bigint): bigint {
-	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctxId, NULL, ab(out)));
-	return outU64(out);
 }
