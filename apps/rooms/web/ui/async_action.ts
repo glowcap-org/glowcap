@@ -83,6 +83,9 @@ export class ActionRun<A extends unknown[]> {
 		const controller = new AbortController();
 		this.#running = controller;
 		this.#why = "";
+		// A late refusal is about what this press asked for, so its words are the
+		// ones the control had then, whatever its fields hold by the answer.
+		const late = this.#late();
 		const work = this.#work();
 		let begin!: (value: unknown) => void;
 		let refuse!: (reason: unknown) => void;
@@ -103,7 +106,7 @@ export class ActionRun<A extends unknown[]> {
 			this.#pending = null;
 			if (this.#open) this.#changed();
 			// A hidden control keeps its refusal for when it is shown again.
-			if (this.#why !== "" && !(this.#open && this.#shown())) this.#late()?.(this.#why);
+			if (this.#why !== "" && !(this.#open && this.#shown())) late?.(this.#why);
 		});
 		this.#changed();
 		try {

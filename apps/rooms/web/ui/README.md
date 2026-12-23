@@ -224,8 +224,8 @@ menu under a card stays closed, since it would open over that card. So does one 
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
 first when there is something to ask about.
 
-**Discard changes** drops the words before the move is tried, so a `/join` or `/msg` that is then refused does not bring
-them back. While a confirmed **Leave** waits for a save, Back stays on the page, and **Stay** on the card withdraws the
+**Discard changes** drops the words before the move is tried, so a move that is then refused, such as a `/join` or an
+invitation, does not bring them back. While a confirmed **Leave** waits for a save, Back stays on the page, and **Stay** on the card withdraws the
 leave.
 
 These move without asking:
@@ -238,8 +238,10 @@ These move without asking:
 
 A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
 as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`). If the
-address had already moved to that room, it comes back. A `/join` or `/msg` counts from when it was submitted, though it
-can wait behind a message still sending. A name half typed in the sidebar stays there whatever the page shows.
+address had already moved to that room, it comes back, and that history entry is the page's own again. A `/join` or
+`/msg` counts from when it was submitted, though it can wait behind a message still sending. A name half typed in the
+sidebar stays there whatever the page shows.
+The page waits for one opening at a time: a later press, an invitation included, gives up the one still under way.
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.
