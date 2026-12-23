@@ -113,7 +113,7 @@ export function Foot(
 		</span>
 	);
 	return (
-		<div className="sidebar-foot">
+		<div className="sidebar-foot" data-arrival="fade">
 			<StandingMenu
 				id="standingBtn"
 				own={standing}

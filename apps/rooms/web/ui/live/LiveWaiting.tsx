@@ -6,5 +6,5 @@
 import { liveLoading } from "../../../lib/text/live_parts.ts";
 
 export function LiveWaitingCard() {
-	return <div className="live-card" data-form="waiting" aria-live="off">{liveLoading}</div>;
+	return <div className="live-card" data-form="waiting" data-arrival="fade" aria-live="off">{liveLoading}</div>;
 }

@@ -184,6 +184,7 @@ export function JoinPress(
 		<Button
 			ref={button}
 			id="roomReconnect"
+			data-arrival="rise"
 			type="button"
 			busy={busy}
 			disabled={disabled}

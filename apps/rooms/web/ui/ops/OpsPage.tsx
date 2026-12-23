@@ -211,7 +211,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 	const canEdit = useSessionPermission("useOperations");
 
 	return (
-		<section className="ops-main" id="opsPage" aria-label={operationsTitle}>
+		<section className="ops-main" data-arrival="fade" id="opsPage" aria-label={operationsTitle}>
 			{heldPanes.length > 1 && (
 				<OpsNav panes={heldPanes} selected={paneHeld ? pane : null} below={under !== undefined} held={held} />
 			)}

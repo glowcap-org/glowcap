@@ -244,7 +244,7 @@ export function RoomRow(
 					)
 					: conv.membership !== "joined" && (conv.membership !== "joining" || joining)
 					? (
-						<span className="rcount room-state">
+						<span className="rcount room-state" data-arrival="fade">
 							{joiningNow ? rowJoiningStatus : rowRetryStatus}
 						</span>
 					)
@@ -265,6 +265,7 @@ export function RoomRow(
 				<Button
 					variant="caption"
 					className="rwhere"
+					data-arrival="fade"
 					title={directory ?? undefined}
 					aria-label={dirCaptionSaid(directoryName(conv.dir, home), phase)}
 					onClick={() => onAbout(conv.dir)}
@@ -415,7 +416,13 @@ export function EmptyDirRow(
 					</Button>
 				)
 				: (
-					<Button variant="caption" className="rwhere" aria-label={said} onClick={() => onAbout(dir.id)}>
+					<Button
+						variant="caption"
+						className="rwhere"
+						data-arrival="fade"
+						aria-label={said}
+						onClick={() => onAbout(dir.id)}
+					>
 						<span className="rwhere-how">{standing}</span>
 					</Button>
 				)}

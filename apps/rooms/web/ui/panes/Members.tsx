@@ -17,7 +17,7 @@ import {
 	type Standing,
 } from "../conversation.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused } from "../hooks.ts";
-import { arrive } from "../motion.ts";
+import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
@@ -220,9 +220,12 @@ function MembersPane(
 		const key = conv?.key ?? null;
 		const names = roster.rows.map(([name]) => name);
 		const rise = arrivals(previous.current, key, names);
+		// The first of a room's members come all at once, in place of the wait for them.
+		const first = previous.current.key === key && previous.current.names.size === 0 && names.length > 0;
 		previous.current = { key, names: new Set(names) };
 		const rows = list.current;
 		if (!shown || rows == null) return;
+		if (first) fillIn(rows, .65);
 		for (const at of rise) {
 			const row = rows.children[at];
 			if (row != null) arrive(row);

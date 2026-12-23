@@ -156,6 +156,7 @@ function DmRow(
 				<Button
 					variant="caption"
 					className="rwhere"
+					data-arrival="fade"
 					title={where.name ?? undefined}
 					aria-label={dirCaptionSaid(directoryName(conv.dir, home), phase)}
 					onClick={() => onAbout(conv.dir)}
