@@ -88,6 +88,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A Rust iroh `Stream` read asks the library once more before it honors a close. A final frame that arrived together with the close was dropped and the read reported a clean end of stream. A close that leaves the library with no bytes and no end of stream now fails the read with `ConnectionAborted`, as the Python and TypeScript bindings report it.
 - A follow-up you send a Rooms bot while its agent starts is answered even when the agent cannot resume its session and the bot tries again with a new one. Before, the reply could leave the follow-up out, and the bot never came back to it.
 - A file that a bot, a command, or a page attached to a shared session sends in a direct conversation stays readable after the sender exits. The session it was sent through now copies the file into memory before sending the message, and drops the oldest copies past 64 MiB or 128 files. The copy may take 20 seconds plus one second for each 128 KiB, and a sender that takes longer has the message refused. Before, the file failed to open with `UnknownCapability`.
 - A Rooms bot command the session refused prints the session's `reason` beside `unsent`, where it printed only `unsent` before. [After a timeout](docs/rooms/bot-tools.md#after-a-timeout) lists the results.

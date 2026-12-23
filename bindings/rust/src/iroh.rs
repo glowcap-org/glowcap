@@ -419,7 +419,7 @@ pub fn connector(config: Config) -> crate::Result<crate::Connector> {
 }
 
 mod reactor;
-use reactor::{ConnPtr, IrohLoop};
+use reactor::{ConnPtr, IrohLoop, ReadGate};
 
 /// A byte stream over one iroh QUIC connection: the iroh sibling of a
 /// `TcpStream` for the [`Session`] driver. Inbound bytes

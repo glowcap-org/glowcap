@@ -46,6 +46,46 @@ pub(super) struct LoopState {
 	closed: bool,
 }
 
+/// What a reader does after the library reported no buffered bytes.
+#[derive(Debug, PartialEq)]
+pub(super) enum ReadGate {
+	/// A readiness record arrived first: ask the library again.
+	Probe,
+	/// Nothing is recorded: the waker is stored for the next record.
+	Park,
+	/// Local teardown ended the connection.
+	End,
+	/// The connection closed and the library still holds no bytes and no end of stream.
+	Lost,
+}
+
+impl LoopState {
+	/// Decide a read that found nothing buffered. A recorded edge is spent on one more probe before a close
+	/// counts, because a close record also marks the slot readable and the library returns buffered bytes
+	/// ahead of its end of stream. Checking the close first would drop a final frame that arrived with it.
+	pub(super) fn read_gate(&mut self, key: usize, waker: &Waker) -> ReadGate {
+		let loop_closed = self.closed;
+		match self.conns.get_mut(&key) {
+			None => ReadGate::End,
+			Some(slot) if slot.readable => {
+				slot.readable = false;
+				ReadGate::Probe
+			}
+			Some(slot) if slot.closed => {
+				if loop_closed {
+					ReadGate::End
+				} else {
+					ReadGate::Lost
+				}
+			}
+			Some(slot) => {
+				slot.read_waker = Some(waker.clone());
+				ReadGate::Park
+			}
+		}
+	}
+}
+
 /// The per-netlayer readiness dispatcher for the iroh loop surface (ADR-0019).
 ///
 /// It registers the netlayer's single readiness fd with tokio's reactor (an
@@ -457,5 +497,26 @@ mod tests {
 
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 2);
+	}
+
+	#[test]
+	fn a_close_record_is_probed_before_it_ends_a_read() {
+		let count = Arc::new(AtomicUsize::new(0));
+		let waker = count_waker(&count);
+		let mut state = LoopState::default();
+		state.conns.insert(3, ConnSlot::default());
+		assert_eq!(state.read_gate(3, &waker), ReadGate::Park);
+
+		// The final frame and the close can arrive as one record.
+		let mut wakers = ReadyWakers::default();
+		dispatch(&mut state, 3, GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED, &mut wakers);
+		wakers.wake_all();
+		assert_eq!(count.load(Ordering::Relaxed), 1);
+		assert_eq!(state.read_gate(3, &waker), ReadGate::Probe);
+		assert_eq!(state.read_gate(3, &waker), ReadGate::Lost);
+
+		state.closed = true;
+		assert_eq!(state.read_gate(3, &waker), ReadGate::End);
+		assert_eq!(state.read_gate(4, &waker), ReadGate::End);
 	}
 }
