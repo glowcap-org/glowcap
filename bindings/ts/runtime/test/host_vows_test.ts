@@ -66,7 +66,7 @@ Deno.test("fetch cleanup failure remains secondary to invalid native result", ()
 	const cleanup = new Error("tracking refused");
 	let failed: unknown = null;
 	try {
-		finishFetch([], "invalid publication", {
+		finishFetch([], "fetch", {
 			discardGcArgument() {
 				throw cleanup;
 			},

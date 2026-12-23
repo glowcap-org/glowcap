@@ -122,8 +122,8 @@ export async function runForeignFetch(managed: Runtime): Promise<void> {
 		}
 		assert(failed !== null, "a non-capability fetch rejects with FetchFailed");
 		assert(
-			failed.capabilityName === "not-a-capability",
-			`FetchFailed names the capability, got ${failed.capabilityName}`,
+			failed.operation === "fetch" && !failed.message.includes("not-a-capability"),
+			`FetchFailed names the operation and never the swissnum, got ${failed.message}`,
 		);
 		await session.close();
 	}

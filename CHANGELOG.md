@@ -41,6 +41,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- **Breaking (Python, TypeScript, Racket):** a fetch or enliven that settles with something other than a capability no longer repeats the name or sturdyref in its error. That text holds a swissnum, and an error's text can travel on as a break reason or into a log. Python's `FetchFailed.name` and TypeScript's `FetchFailed.capabilityName` are replaced by `operation` (`"fetch"` or `"enliven"`), and Racket's messages name the operation alone. Read the name from the call you made.
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.

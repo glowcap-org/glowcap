@@ -440,7 +440,8 @@ async def _fetch_failed_is_typed() -> None:
             await session.fetch("not-a-capability")
             raise AssertionError("a non-capability fetch must raise FetchFailed")
         except FetchFailed as exc:
-            assert exc.name == "not-a-capability", exc
+            assert exc.operation == "fetch", exc
+            assert "not-a-capability" not in str(exc), "the failure text repeats the swissnum"
         await session.close()
         await asyncio.wait_for(serve_task, timeout=5)
     finally:

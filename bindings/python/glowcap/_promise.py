@@ -65,17 +65,17 @@ async def _await_minted(host, vow: int, *, track_gc: bool, session=None):
     return result
 
 
-def _classify_live_ref(gc, result, label: str) -> Ref:
+def _classify_live_ref(gc, result, operation: str) -> Ref:
     """Classify a settled mint as an opaque Host capability -- the shared
     verdict under ``_fetch_like`` and the host-level select-or-dial enliven."""
     if not isinstance(result, Ref):
-        failure = FetchFailed(label)
+        failure = FetchFailed(operation)
         gc.discard_after_failure(result, failure)
         raise failure
     return result
 
 
-async def _fetch_like(session, swiss: bytes, label: str, mint, track: bool) -> Ref:
+async def _fetch_like(session, swiss: bytes, operation: str, mint, track: bool) -> Ref:
     # The one mint/await/classify body under `fetch` and `enliven`: mint
     # the host vow with `mint`, await its drain-routed completion, and
     # classify: only an opaque Host reference is a live capability this
@@ -88,7 +88,7 @@ async def _fetch_like(session, swiss: bytes, label: str, mint, track: bool) -> R
     out = ctypes.c_uint64()
     _check_host(mint(session.raw, ptr, len(swiss), ctypes.byref(out)))
     result = await _await_minted(session.host, out.value, track_gc=track and session.gc_enabled, session=session)
-    return _classify_live_ref(session.gc, result, label)
+    return _classify_live_ref(session.gc, result, operation)
 
 
 def _promise_for(session, vow: int, *, pipelineable: bool = True) -> RemotePromise:
