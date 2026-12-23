@@ -85,8 +85,9 @@ export interface PumpHandle {
  * Host-owned resume step. Otherwise a pipelined fetch would answer before
  * the object it names exists. Abandonment on failure stays on Session's
  * establish wrapper. */
-async function driveHandshake(h: PumpHandle): Promise<void> {
+async function driveHandshake(h: PumpHandle, onFirstInbound?: () => void): Promise<void> {
 	await h.kickActions();
+	let waitingForPartner = true;
 	while (!h.sessionOpen) {
 		const chunk = await h.read();
 		if (chunk === null) {
@@ -95,19 +96,31 @@ async function driveHandshake(h: PumpHandle): Promise<void> {
 				"connection closed during the OCapN handshake",
 			);
 		}
+		if (waitingForPartner) {
+			waitingForPartner = false;
+			onFirstInbound?.();
+		}
 		await feed(h, chunk);
 	}
 }
 
+/** How long a handshake may take. A number of milliseconds counts from the
+ * start, and `null` or zero sets no limit. `afterFirstInboundMs` counts from
+ * the partner's first bytes, for a connection that waits an unknown time for
+ * its partner to arrive, such as a relay registration. */
+export type HandshakeBudget = number | null | { readonly afterFirstInboundMs: number };
+
 /** Drive the handshake under its caller-selected anti-hang budget. */
-export function runHandshake(h: PumpHandle, timeoutMs: number | null): Promise<void> {
-	const handshake = driveHandshake(h);
-	if (!timeoutMs) return handshake;
+export function runHandshake(h: PumpHandle, budget: HandshakeBudget): Promise<void> {
+	const parked = typeof budget === "object" && budget !== null;
+	const timeoutMs = parked ? budget.afterFirstInboundMs : budget;
+	if (!timeoutMs) return driveHandshake(h);
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	const bound = new Promise<never>((_resolve, reject) => {
+	const bound = Promise.withResolvers<never>();
+	const arm = () => {
 		timer = setTimeout(
 			() =>
-				reject(
+				bound.reject(
 					new GlowcapError(
 						TIMEOUT,
 						`the partner did not finish the OCapN handshake within ${timeoutMs}ms`,
@@ -115,8 +128,10 @@ export function runHandshake(h: PumpHandle, timeoutMs: number | null): Promise<v
 				),
 			timeoutMs,
 		);
-	});
-	return Promise.race([handshake, bound]).finally(() => clearTimeout(timer));
+	};
+	if (!parked) arm();
+	const handshake = driveHandshake(h, parked ? arm : undefined);
+	return Promise.race([handshake, bound.promise]).finally(() => clearTimeout(timer));
 }
 
 /** Run the inbound loop: read transport packets, hand them to the Host

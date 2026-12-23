@@ -12,12 +12,14 @@ import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs 
 import { type MintAwaitHandle, type PromiseFactoryHandle } from "../promise.ts";
 import {
 	flushOutbound as pumpFlushOutbound,
+	type HandshakeBudget,
 	lastAbort as pumpLastAbort,
 	type PumpHandle,
 	readPartnerAbort,
 	runHandshake,
 	serveLoop,
 } from "../pump.ts";
+export type { HandshakeBudget };
 import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
@@ -194,8 +196,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	// The construction boundary in Session retires the connection on failure.
-	establish(handshakeTimeoutMs: number | null = HANDSHAKE_TIMEOUT_MS): Promise<void> {
-		return runHandshake(this, handshakeTimeoutMs);
+	establish(budget: HandshakeBudget = HANDSHAKE_TIMEOUT_MS): Promise<void> {
+		return runHandshake(this, budget);
 	}
 
 	// ── The pump (choreography in pump.ts) ──────────────────────────────────────
