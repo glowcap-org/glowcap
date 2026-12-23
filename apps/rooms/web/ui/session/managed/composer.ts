@@ -137,6 +137,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		const cleared = plan?.kind === "command" || plan?.kind === "send"
 			? clearSubmission(row, thread, draft, plan)
 			: undefined;
+		const keepsPage = sinceSubmitted();
 		store.setSendWaiting(projection, key, true);
 		const runQueued = () => {
 			if (putAway.has(draft)) return;
@@ -148,13 +149,20 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			// A change goes as it was submitted, whatever was typed into it since.
 			if (cleared == null && draft.changing == null && store.draftFor(projection, key) !== draft) return;
-			return start(row, thread, place, draft, plan, cleared);
+			return start(row, thread, place, draft, plan, cleared, keepsPage);
 		};
 		// An uncertain earlier receipt retains its own recovery. It cannot
 		// cancel the distinct gesture already submitted behind it.
 		const task = previous.task.then(runQueued, runQueued);
 		previous.queued = { draft, task };
 		return task;
+	}
+	/** Asked as a command leaves the composer: whether, by the time it opens a
+	 * conversation, the reader has typed on the page or gone elsewhere. */
+	function sinceSubmitted(): () => boolean {
+		const { activeKey } = projection.get();
+		const typed = session.openings.keepsPage();
+		return () => projection.get().activeKey !== activeKey || typed();
 	}
 	function clearSubmission(
 		row: Conv,
@@ -217,6 +225,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		draft: Draft,
 		plan?: ComposerPlan,
 		cleared?: Draft,
+		keepsPage?: () => boolean,
 	): Promise<void> {
 		// `submit` planned every draft that is not an edit, so one with no
 		// plan here changes a line it already sent.
@@ -224,6 +233,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		if ((plan?.kind === "command" || plan?.kind === "send") && !retained.has(draft)) {
 			cleared ??= clearSubmission(row, thread, draft, plan);
 		}
+		if (plan?.kind === "command") keepsPage ??= sinceSubmitted();
 		// A line with nothing to upload first ends this member's typing where
 		// it arrives, so the conversation's typing waits for it from here. A
 		// line that waits on its files, and one still queued behind another
@@ -237,7 +247,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			linesOut.add(cleared);
 		}
 		if (refusals.waitOf(key) === 0) refusals.clear(key);
-		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
+		const task = perform(row, thread, place, draft, plan, cleared, keepsPage).catch((error: unknown) => {
 			if (plan?.kind === "command") throw error;
 			const under = putAway.get(draft);
 			// A change put away before its answer comes back with the refusal.
@@ -263,6 +273,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		draft: Draft,
 		plan?: ComposerPlan,
 		cleared?: Draft,
+		keepsPage?: () => boolean,
 	): Promise<void> {
 		const key = store.draftKey(row.key, thread);
 		const original = retained.get(draft);
@@ -334,7 +345,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				}
 			}
 		}
-		const powers = powersIn(row);
+		const powers = powersIn(row, keepsPage);
 		const prepared = applyComposerPlan(plan ?? planComposerSend(row, draft, powers), row, powers);
 		if (prepared.kind === "nothing") return;
 		if (prepared.kind === "refused") {

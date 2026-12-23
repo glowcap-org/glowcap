@@ -301,10 +301,14 @@ export function Composer(
 	// A wait holds messages. A command goes through it, and Enter already
 	// sends one where a finger has only this button.
 	const commands = changing == null && agentCommands == null;
-	const submit = () => {
+	const submit = (text = draft) => {
 		const send = () => session.send(thread, agentCommands != null);
-		if (commands && movesPage(draft, conv)) leavePage(send);
-		else send();
+		// The question can wait on a save, and words changed meanwhile were not sent.
+		if (commands && movesPage(text, conv)) {
+			leavePage(() => {
+				if (field.current?.value === text) send();
+			});
+		} else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
@@ -536,7 +540,7 @@ export function Composer(
 									// send it. `setDraft` is synchronous at the view boundary for both
 									// local and attached controllers.
 									setDraft(e.currentTarget.value);
-									submit();
+									submit(e.currentTarget.value);
 								}
 							}}
 						/>

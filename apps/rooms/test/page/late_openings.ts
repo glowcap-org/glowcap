@@ -133,10 +133,18 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
 
 	await tab.keyboard.press("Escape");
+	await tab.waitForSelector("#line");
 	const say = async (line: string) => {
 		await tab.fill("#line", line);
 		await tab.press("#line", "Enter");
 	};
+	await say("see[^1]\n\n[^1]: the note");
+	await tab.locator(".markdown-footnote-ref a").last().click();
+	if (!await tab.evaluate(() => document.activeElement?.matches(".markdown-footnote"))) {
+		fail("a footnote's number did not go to its note");
+	}
+	await inRoom("departures").catch(() => fail("a footnote's number left the room"));
+
 	await say("/join departures");
 	await tab.waitForFunction(() => (document.querySelector("#line") as HTMLInputElement).value === "");
 	if (await asked.count() > 0) fail("/join asked about words over the room already open");

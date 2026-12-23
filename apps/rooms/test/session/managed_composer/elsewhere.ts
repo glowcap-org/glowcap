@@ -4,6 +4,9 @@ import { assert, assertEquals } from "../../assert.ts";
 import { fixture, settled, store, tick } from "./fixture.ts";
 import { managedCommandPowers } from "../../../web/ui/session/managed/commands.ts";
 import { managedRoomActions } from "../../../web/ui/session/managed/rooms.ts";
+import { ManagedOpenings } from "../../../web/ui/session/managed/openings.ts";
+import { roomEntries } from "../../../web/ui/session/managed/entering.ts";
+import { keepsTyped } from "../../../web/ui/page_navigation.ts";
 import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
@@ -166,3 +169,46 @@ Deno.test("a command refused at once says so where it was typed", async () => {
 	assertEquals([said(f.first.key), said(f.elsewhere.key)], [1, 0]);
 	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
 });
+
+for (const meanwhile of ["waited", "typed", "began a form", "went elsewhere"] as const) {
+	Deno.test(`/join waiting behind a send, for a reader who ${meanwhile}`, async () => {
+		using f = twoRooms();
+		const { projection, unsavedForms } = f.page;
+		f.session.current!.intent.conversations.push(heldRoom({ id: "garden", name: "garden", access: "held" }));
+		const moved: string[] = [];
+		Object.assign(f.session, {
+			navigation: { selectAfterCommit: (id: string) => Promise.resolve(void moved.push(id)) },
+		});
+		const openings = new ManagedOpenings(f.session);
+		openings.keepsPage = () => keepsTyped(f.page);
+		Object.assign(f.session, { openings });
+		const { pick, enterByLink } = roomEntries(projection, f.session);
+		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} };
+		const rooms = managedRoomActions(f.page, f.session);
+		f.commanding((conv, keepsPage) =>
+			managedCommandPowers(
+				conv,
+				f.page,
+				browser,
+				f.session,
+				rooms,
+				pick,
+				() => Promise.resolve(),
+				() => Promise.resolve(""),
+				enterByLink,
+				keepsPage,
+			)
+		);
+		f.submit("a slow line");
+		await tick();
+		f.submit("/join garden");
+		await tick();
+		if (meanwhile === "typed") f.actions.setDraft("half a mess");
+		if (meanwhile === "began a form") unsavedForms.mark(Symbol("away"), true, null, true);
+		if (meanwhile === "went elsewhere") store.switchTo(projection, f.elsewhere.key);
+		f.completion.resolve();
+		await settled();
+		await tick();
+		assertEquals(moved, meanwhile === "waited" ? ["garden"] : []);
+	});
+}

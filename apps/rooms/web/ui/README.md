@@ -228,13 +228,14 @@ These move without asking:
 
 - a change after the `#` in the address bar. Any other edit there reloads the page, so the browser asks
 - a tab whose session is open in another one, which follows the room picked there
-- the sidebar row of the conversation already open, or its name typed in the field above or after `/join`,
-  which goes nowhere
+- the sidebar row of the conversation already open, or an open room's exact name typed in the field above or after
+  `/join`, which go nowhere
 - the links between **Operator** and **Deployment**, because neither page holds a form that would ask
 
 A press can take a while to open its room, and the reader may start typing on the page meanwhile. What they type counts
-as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`). If the address had
-already moved to that room, it comes back.
+as newer than the press, so the page stays, the room waits in the sidebar, and a notice says so (`keepsTyped`). If the
+address had already moved to that room, it comes back. A `/join` or `/msg` counts from when it was submitted, though it
+can wait behind a message still sending. One submitted before the reader went elsewhere leaves them there.
 
 The join card's own fields are not asked about. What is typed there stays while the reader goes elsewhere and comes
 back, and a link to a different room replaces it. So does a press that names one, such as a room another person offered.

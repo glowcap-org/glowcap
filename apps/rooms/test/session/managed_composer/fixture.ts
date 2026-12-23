@@ -90,6 +90,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 			then,
 		),
 		finish() {},
+		openings: fakeHandle<ManagedRoomsSession["openings"]>({ keepsPage: () => () => false }),
 		actions: fakeHandle<ManagedActions>({
 			acquireLine: async (_id: string, op: ManagedOperation) => {
 				const result = await op.result();
@@ -99,7 +100,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 		}),
 	});
 	let powersIn: PowersIn = () => ({ you: () => "ada", standingHere: () => "", ...powers }) as CommandPowers;
-	const actions = managedComposer(page, session, (conv) => powersIn(conv));
+	const actions = managedComposer(page, session, (conv, keepsPage) => powersIn(conv, keepsPage));
 	/** Replace what commands act with. */
 	const commanding = (next: PowersIn) => {
 		powersIn = next;

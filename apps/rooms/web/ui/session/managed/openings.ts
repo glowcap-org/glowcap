@@ -170,7 +170,8 @@ export class ConversationOpening {
 export class ManagedOpenings {
 	#current: { attempt: ConversationOpening; target: AcquisitionTarget | null } | null = null;
 	readonly #workers = new Set<Promise<unknown>>();
-	/** Called as an opening starts. What it returns is called once the
+	/** Called as an opening starts, or as the command that asks for one is
+	 * submitted, which can wait before it runs. What it returns is called once the
 	 * conversation is ready, and says whether the page keeps what it shows. */
 	keepsPage: () => () => boolean = () => () => false;
 	#stopped = false;
@@ -189,6 +190,7 @@ export class ManagedOpenings {
 		work: (attempt: ConversationOpening) => Promise<T>,
 		target: AcquisitionTarget | null = null,
 		cancel?: AbortSignal,
+		keepsPage = this.keepsPage(),
 	): Promise<T> {
 		if (this.#stopped) return Promise.reject(new LocalRefusal("session-closed"));
 		if (cancel?.aborted) return Promise.reject(cancel.reason);
@@ -203,7 +205,7 @@ export class ManagedOpenings {
 				this.changed();
 			},
 			cancel,
-			this.keepsPage(),
+			keepsPage,
 		);
 		this.#current = { attempt, target };
 		this.changed();

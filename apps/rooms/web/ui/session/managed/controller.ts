@@ -270,18 +270,28 @@ export function createManagedController(
 	// Opening a direct line by name, for a press and for `/msg` alike. Settles
 	// to whether it opened and what a failure says. Nothing is said once the page
 	// has asked for a Rooms server or the reader has gone elsewhere.
-	const reachDm = (peer: string, at: DirId): Promise<{ opened: boolean; said: string }> => {
+	const reachDm = (
+		peer: string,
+		at: DirId,
+		keepsPage?: () => boolean,
+	): Promise<{ opened: boolean; said: string }> => {
 		const resume = () => dmAddress(peer);
 		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
-		return session.openings.run(async (opening) => {
-			const id = await session.actions.direct(at, peer, false, undefined, opening);
-			if (id != null) await opening.select(id);
-		}, { kind: "direct", peer }).then(() => ({ opened: true, said: "" }), (error: unknown) => {
+		return session.openings.run(
+			async (opening) => {
+				const id = await session.actions.direct(at, peer, false, undefined, opening);
+				if (id != null) await opening.select(id);
+			},
+			{ kind: "direct", peer },
+			undefined,
+			keepsPage,
+		).then(() => ({ opened: true, said: "" }), (error: unknown) => {
 			const left = gaveUp(error);
 			return { opened: false, said: left ? "" : dmExplained(peer)(error, resume) ?? "" };
 		});
 	};
-	const openDm = (peer: string, at = directory()): Promise<string> => reachDm(peer, at).then(({ said }) => said);
+	const openDm = (peer: string, at = directory(), keepsPage?: () => boolean): Promise<string> =>
+		reachDm(peer, at, keepsPage).then(({ said }) => said);
 	const dirAddressOf = (id: DirId) => dirAddress(projection.get().dirs, id);
 	const current = () => store.activeConv(projection);
 	const run = (name: string, ...args: string[]) => session.actions.run(name, args);
@@ -291,7 +301,19 @@ export function createManagedController(
 	const composer = managedComposer(
 		page,
 		session,
-		(conv) => managedCommandPowers(conv, page, browser, session, roomActions, pick, select, openDm, enterByLink),
+		(conv, keepsPage) =>
+			managedCommandPowers(
+				conv,
+				page,
+				browser,
+				session,
+				roomActions,
+				pick,
+				select,
+				openDm,
+				enterByLink,
+				keepsPage,
+			),
 	);
 	async function select(id: string): Promise<void> {
 		session.openings.dismiss();

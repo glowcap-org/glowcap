@@ -26,12 +26,13 @@ import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
 export function roomEntries(projection: PageProjection, session: ManagedRoomsSession) {
-	async function pick(id: DirId, name: string): Promise<void> {
-		await session.openings.run((opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, null), {
-			kind: "room",
-			directory: id,
-			name,
-		});
+	async function pick(id: DirId, name: string, keepsPage?: () => boolean): Promise<void> {
+		await session.openings.run(
+			(opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, null),
+			{ kind: "room", directory: id, name },
+			undefined,
+			keepsPage,
+		);
 	}
 	function make(id: DirId, name: string, policy: RoomPolicy): Promise<void> {
 		return session.openings.run(

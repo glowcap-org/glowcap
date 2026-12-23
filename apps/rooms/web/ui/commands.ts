@@ -159,12 +159,12 @@ function reading(): never {
  * goes nowhere, and leaving a room or directory asks on its card. */
 export function movesPage(text: string, conv: Conv | null): boolean {
 	const named = commandIn(text);
-	const to = named?.rest.trim().replace(/^[#@]/, "").toLowerCase() ?? "";
+	const to = named?.rest.trim().replace(/^[#@]/, "") ?? "";
 	switch (named?.command.name) {
 		case "join":
-			return to !== "" && !(conv?.type === "room" && roomIsListed(conv.policy) && conv.id.toLowerCase() === to);
+			return to !== "" && !(conv?.type === "room" && roomIsListed(conv.policy) && conv.id === to);
 		case "msg":
-			return to !== "" && !(conv?.type === "dm" && conv.id.toLowerCase() === to);
+			return to !== "" && !(conv?.type === "dm" && conv.id.toLowerCase() === to.toLowerCase());
 		case "leave":
 			return conv?.type === "directory";
 		default:
