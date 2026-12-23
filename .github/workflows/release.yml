@@ -3,16 +3,16 @@
 #
 # The tag names a main commit that passed full validation (contract). Each host
 # builds its archives with `zig build c-sdk-pack glowcap-pack`, stores them,
-# and reports their digest (archives). A job that builds nothing attests the
-# stored archives' build provenance (attest-archives). A job with no signing
-# permission proves the stored browser archives (browser-proof). Each
-# Linux host builds and exercises the Rooms image from its exact product
-# archive (images). One job then assembles
+# and reports their digest, and each Linux host builds and exercises the Rooms
+# image from its exact product archive (one release-host.yml call per host). A
+# job that builds nothing attests the stored archives' build provenance
+# (attest-archives). A job with no signing permission proves the stored
+# browser archives (browser-proof). One job then assembles
 # the assets, publishes the image by digest, attests the image and its SBOM,
 # renders the release page, downloads every provenance bundle, seals and
 # signs that generation, fills a draft release, and makes it public only
 # when the draft holds every asset (release). Any job can store an artifact, so
-# a job trusts stored bytes only by a signature or by a digest that the job
+# a job trusts stored bytes only by a signature or by a digest that the host
 # which made them reported as its output.
 # The public release dispatches publish.yml at the tag for the registries.
 #
@@ -83,118 +83,59 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 ci/release_notes.py --changelog "$VERSION"
 
-  # Any job of a run can store or replace an artifact, so each leg reports the
-  # digest of what it stores as its own output, which no other job can write.
-  # Every job that reads the stored archives checks them against it first.
-  archives:
+  # Each host is its own call of release-host.yml, so the digests it reports
+  # are outputs no other host's job can write. Every job that reads a host's
+  # stored archives or image checks them against those digests first.
+  ubuntu_24_04:
     needs: contract
-    timeout-minutes: 90
     permissions:
       contents: read
-    outputs:
-      ubuntu_24_04: ${{ steps.stored.outputs.ubuntu_24_04 }}
-      ubuntu_24_04_arm: ${{ steps.stored.outputs.ubuntu_24_04_arm }}
-      macos_15: ${{ steps.stored.outputs.macos_15 }}
-      macos_15_intel: ${{ steps.stored.outputs.macos_15_intel }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04 # x86_64-linux; glibc floor shared with ARM64
-            target: x86_64-linux-gnu.2.39
-          - runner: ubuntu-24.04-arm # aarch64-linux
-            target: aarch64-linux-gnu.2.39
-          - runner: macos-15 # aarch64-macos
-            target: aarch64-macos.15.0
-          - runner: macos-15-intel # x86_64-macos
-            target: x86_64-macos.15.0
-    runs-on: ${{ matrix.runner }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "15.0"
-      RELEASE_TARGET: ${{ matrix.target }}
-      RELEASE_RUNNER: ${{ matrix.runner }}
-    steps:
-      # c-sdk-pack needs no conformance submodule, so this job skips the
-      # submodules action. Nothing is restored from a cache: a
-      # release builds from the pinned downloads alone.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: ubuntu-24.04 # x86_64-linux; glibc floor shared with ARM64
+      target: x86_64-linux-gnu.2.39
+      version: ${{ needs.contract.outputs.version }}
+      image_arch: amd64
+      archive_arch: x86_64
 
-      - uses: ./.github/actions/zig
+  ubuntu_24_04_arm:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: ubuntu-24.04-arm # aarch64-linux
+      target: aarch64-linux-gnu.2.39
+      version: ${{ needs.contract.outputs.version }}
+      image_arch: arm64
+      archive_arch: aarch64
 
-      - uses: ./.github/actions/pins
-        id: pins
+  macos_15:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: macos-15 # aarch64-macos
+      target: aarch64-macos.15.0
+      version: ${{ needs.contract.outputs.version }}
 
-      # The sidecar inspection reads exports with the producing toolchain's llvm-nm.
-      - uses: ./.github/actions/rust
-        with:
-          components: llvm-tools
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ steps.pins.outputs.python }}
-
-      - name: Fetch pinned Zig dependencies
-        run: python3 ci/gates.py fetch
-
-      - name: Check release packaging contracts
-        run: zig build glowcap-package-test --summary all
-
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: ${{ steps.pins.outputs.deno }}
-
-      - name: Install the matching browser compiler
-        run: python3 ci/release_build.py browser-compiler
-
-      - name: Build the release archives
-        run: python3 ci/release_build.py archives "$RELEASE_TARGET"
-
-      - name: Build the browser bundle and WebAssembly libraries
-        if: matrix.runner == 'ubuntu-24.04'
-        run: python3 ci/release_build.py browser-archives
-
-      - name: Report the archives this leg stores
-        id: stored
-        run: python3 ci/release_build.py report "$RELEASE_RUNNER"
-
-      # Upload before any proof runs, so a proof cannot touch an archive
-      # before it is stored. A product whose proof then fails stays stored,
-      # so a corrected harness can exercise that exact archive without
-      # another build.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        timeout-minutes: 5
-        with:
-          name: archives-${{ matrix.runner }}
-          path: |
-            zig-out/release/*.tar.gz
-            zig-out/release/SHA256SUMS
-            zig-out/glowcap-release/*.tar.gz
-            zig-out/portable-release/*.tar.gz
-            zig-out/glowcap-release/SHA256SUMS
-            zig-out/portable-release/SHA256SUMS
-          if-no-files-found: error
-
-      - name: Run the Rooms bot unit tests on macOS
-        if: runner.os == 'macOS'
-        timeout-minutes: 10
-        env:
-          GLOWCAP_LIB_DIR: ${{ github.workspace }}/zig-out/lib
-          DYLD_LIBRARY_PATH: ${{ github.workspace }}/zig-out/lib
-        run: >-
-          cargo test --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product
-          --features test-support --bin rooms-bot
-
-      - name: Verify the Zig source package
-        run: zig build consumer-check --summary all
+  macos_15_intel:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: macos-15-intel # x86_64-macos
+      target: x86_64-macos.15.0
+      version: ${{ needs.contract.outputs.version }}
 
   # This job builds nothing and runs no dependency code, so the signing
   # permission never shares a runner with a compiler or a build script. It
-  # signs a leg's stored archives only after they match what the leg reported.
-  # A rehearsal runs the check and signs nothing.
+  # signs a host's stored archives only after they match what the host
+  # reported. A rehearsal runs the check and signs nothing.
   attest-archives:
-    needs: archives
+    needs: [ubuntu_24_04, ubuntu_24_04_arm, macos_15, macos_15_intel]
     timeout-minutes: 10
     permissions:
       attestations: write
@@ -203,7 +144,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        include:
+          - runner: ubuntu-24.04
+            host: ubuntu_24_04
+          - runner: ubuntu-24.04-arm
+            host: ubuntu_24_04_arm
+          - runner: macos-15
+            host: macos_15
+          - runner: macos-15-intel
+            host: macos_15_intel
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,11 +166,11 @@ jobs:
           name: archives-${{ matrix.runner }}
           path: archives
 
-      - name: Require the archives this leg reported
+      - name: Require the archives this host reported
         env:
-          STORED: ${{ toJSON(needs.archives.outputs) }}
-          RELEASE_RUNNER: ${{ matrix.runner }}
-        run: python3 ci/release_build.py stored archives "$RELEASE_RUNNER"
+          STORED: ${{ toJSON(needs) }}
+          HOST: ${{ matrix.host }}
+        run: python3 ci/release_build.py stored archives "$HOST"
 
       - name: Attest the archives' build provenance
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -230,9 +179,9 @@ jobs:
           subject-path: archives/**/*.tar.gz
 
   # The browser proof installs a browser and its system packages. It holds no
-  # signing permission and proves the archives the Linux leg reported.
+  # signing permission and proves the archives the Linux host reported.
   browser-proof:
-    needs: [contract, archives]
+    needs: [contract, ubuntu_24_04]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -269,84 +218,17 @@ jobs:
           name: archives-ubuntu-24.04
           path: zig-out
 
-      - name: Require the archives the Linux leg reported
+      - name: Require the archives the Linux host reported
         env:
-          STORED: ${{ toJSON(needs.archives.outputs) }}
-        run: python3 ci/release_build.py stored zig-out ubuntu-24.04
+          STORED: ${{ toJSON(needs) }}
+        run: python3 ci/release_build.py stored zig-out ubuntu_24_04
 
       - name: Prove the stored browser bundle and WebAssembly libraries
         run: python3 ci/release_build.py browser-proof
 
-  # Each platform reports the digest of the image it saved as its own output,
-  # and the release job publishes only those bytes.
-  images:
-    needs: [contract, archives]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    outputs:
-      amd64: ${{ steps.build.outputs.amd64 }}
-      arm64: ${{ steps.build.outputs.arm64 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            archive_arch: x86_64
-            image_arch: amd64
-          - runner: ubuntu-24.04-arm
-            archive_arch: aarch64
-            image_arch: arm64
-    runs-on: ${{ matrix.runner }}
-    env:
-      VERSION: ${{ needs.contract.outputs.version }}
-      ARCHIVE_ARCH: ${{ matrix.archive_arch }}
-      IMAGE_ARCH: ${{ matrix.image_arch }}
-      IMAGE: ghcr.io/glowcap-org/glowcap-rooms
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/pins
-        id: pins
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ steps.pins.outputs.python }}
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        timeout-minutes: 5
-        with:
-          name: archives-${{ matrix.runner }}
-          path: archive-artifact
-
-      - name: Require the archives this platform's leg reported
-        env:
-          STORED: ${{ toJSON(needs.archives.outputs) }}
-          RELEASE_RUNNER: ${{ matrix.runner }}
-        run: python3 ci/release_build.py stored archive-artifact "$RELEASE_RUNNER"
-
-      - name: Extract the verified Linux product
-        run: python3 ci/release_image.py context
-
-      - name: Build the exact Docker image artifact
-        id: build
-        run: python3 ci/release_image.py build
-
-      - name: Load and exercise the exact image artifact
-        run: python3 ci/release_image.py exercise
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        timeout-minutes: 5
-        with:
-          name: rooms-image-${{ matrix.image_arch }}
-          path: image-artifact
-          if-no-files-found: error
-
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [contract, archives, attest-archives, browser-proof, images]
+    needs: [contract, ubuntu_24_04, ubuntu_24_04_arm, macos_15, macos_15_intel, attest-archives, browser-proof]
     timeout-minutes: 25
     concurrency:
       group: release-${{ github.ref_name }}
@@ -400,6 +282,12 @@ jobs:
         with:
           path: artifacts
 
+      - name: Require the archives every host reported
+        if: steps.prepared.outputs.artifact_id == ''
+        env:
+          STORED: ${{ toJSON(needs) }}
+        run: python3 ci/release_build.py stored-hosts artifacts
+
       - name: Package the Racket binding
         if: steps.prepared.outputs.artifact_id == ''
         run: python3 ci/github_release.py racket-package "$RELEASE_TAG"
@@ -421,8 +309,8 @@ jobs:
         if: steps.prepared.outputs.artifact_id == ''
         id: image
         env:
-          IMAGE_SHA256_AMD64: ${{ needs.images.outputs.amd64 }}
-          IMAGE_SHA256_ARM64: ${{ needs.images.outputs.arm64 }}
+          IMAGE_SHA256_AMD64: ${{ needs.ubuntu_24_04.outputs.image }}
+          IMAGE_SHA256_ARM64: ${{ needs.ubuntu_24_04_arm.outputs.image }}
         run: python3 ci/release_image.py publish artifacts
 
       - name: Attest the image's build provenance

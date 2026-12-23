@@ -6,6 +6,7 @@ sources:
   - resource: /.github/workflows/pages.yml
   - resource: /.github/workflows/promote.yml
   - resource: /.github/workflows/release.yml
+  - resource: /.github/workflows/release-host.yml
   - resource: /.github/workflows/publish.yml
   - resource: /.github/workflows/validate-release.yml
   - resource: /.github/workflows/scorecard.yml
@@ -295,12 +296,13 @@ release itself is two commands and two workflows.
    stored archives, so the signing permission never runs beside a compiler or
    a dependency's build script. A job with no signing permission proves the
    stored browser archives, and each Linux host proves the Rooms image from
-   its exact product archive. All three check the stored archives against
-   the reported digest first.
+   its exact product archive.
 
    Any job of a run can store or replace an artifact, so no job trusts
-   stored bytes by their name. An archive or image is read only when its
-   bytes match the digest its build job reported.
+   stored bytes by their name. Each host runs as its own call of the
+   [host workflow](../.github/workflows/release-host.yml), so no other
+   host's job can write the digests it reports. Every job that reads an
+   archive or image checks its bytes against that digest first.
 
    One job then publishes the image by digest with its provenance and
    software bill of materials. It signs a record of every prepared file and

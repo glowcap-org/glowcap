@@ -162,7 +162,7 @@ class ReleaseNotes(unittest.TestCase):
                 NOTES.changelog_section("0.1.0", changelog)
         self.assertTrue((ROOT / "CHANGELOG.md").is_file())
         workflow = jobs(".github/workflows/release.yml")
-        self.assertLess(list(workflow).index("contract"), list(workflow).index("archives"))
+        self.assertLess(list(workflow).index("contract"), list(workflow).index("ubuntu_24_04"))
         command = run(workflow["contract"], "Require the version's changelog entry")
         self.assertIn('release_notes.py --changelog "$VERSION"', command)
 

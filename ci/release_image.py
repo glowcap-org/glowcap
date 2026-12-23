@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Build, exercise, and publish the versioned Rooms image.
 
-Callers: release.yml, from the checkout root, one verb per step.
+Callers: release-host.yml and release.yml, from the checkout root, one verb per step.
 
-  context              images job: extracts this platform's Linux product
+  context              image job: extracts this platform's Linux product
                        archive from the artifact the job has checked into
                        image-context/. Reads VERSION and ARCHIVE_ARCH.
-  build                images job: builds the exact single-platform image from
+  build                image job: builds the exact single-platform image from
                        image-context/ with the commit time as
                        SOURCE_DATE_EPOCH, saves it under image-artifact/, and
-                       appends `IMAGE_ARCH=<sha256>`, the saved file's digest,
+                       appends `image=<sha256>`, the saved file's digest,
                        to GITHUB_OUTPUT. Reads VERSION, IMAGE, IMAGE_ARCH,
                        GITHUB_REPOSITORY, and GITHUB_SHA.
-  exercise             images job: loads the saved image and runs
+  exercise             image job: loads the saved image and runs
                        tools/check/glowcap_release_image.py against it. Reads
                        VERSION, IMAGE, and IMAGE_ARCH.
   publish ARTIFACTS    release job, after the run's artifacts are downloaded.
@@ -172,7 +172,7 @@ def publish(artifacts, env):
 def context(env):
     """This platform's Linux product, extracted as the image's build context.
 
-    The step before this one held the whole artifact to what its leg reported.
+    The step before this one held the whole artifact to what its host reported.
     """
     archive = Path("archive-artifact/glowcap-release") / f"glowcap-v{env['VERSION']}-{env['ARCHIVE_ARCH']}-linux.tar.gz"
     if not archive.is_file():
@@ -234,7 +234,7 @@ def build(env):
     )
     saved = digest_of(Path(f"image-artifact/glowcap-rooms-v{version}-{arch}.docker.tar"))
     with open(env["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"{arch}={saved}\n")
+        output.write(f"image={saved}\n")
 
 
 def exercise(env):

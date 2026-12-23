@@ -14,7 +14,7 @@ stays in its workflow, where its step deadline lives.
 | Nightly, manual `suite=fuzz` | check.yml | `zig build fuzz -Dfuzz-runs=250K`, keeping a finding as an artifact |
 | `check` succeeded on a `dev` push | [promote.yml](../.github/workflows/promote.yml) | Fast-forwards `main` to that commit as the promotion app |
 | Push to `main`, manual | [pages.yml](../.github/workflows/pages.yml) | Requires the commit's `check` run and that it is still `main`'s tip, builds and deploys the site |
-| Tag `v*`, manual rehearsal | [release.yml](../.github/workflows/release.yml) | Requires the commit's `check` run, builds every archive, publishes the release and the Rooms image; a manual run builds and exercises without publishing |
+| Tag `v*`, manual rehearsal | [release.yml](../.github/workflows/release.yml) | Requires the commit's `check` run, calls [release-host.yml](../.github/workflows/release-host.yml) once per host to build its archives and Rooms image, and publishes the release and the image; a manual run builds and exercises without publishing |
 | Dispatched by release.yml once the release is public, or by hand with a tag | [publish.yml](../.github/workflows/publish.yml) | Publishes the language packages to their registries, one run per tag at a time |
 | Weekly, policy file change | [repository-policy.yml](../.github/workflows/repository-policy.yml) | Compares GitHub's settings and rulesets with the committed policy and reports the differences |
 | Weekly, manual | [validate-release.yml](../.github/workflows/validate-release.yml) | Installs the newest release from the site on Linux (macOS too on a manual run) and from each registry |
@@ -194,12 +194,12 @@ history and slot count so the three orders have identical proof coverage.
 | [`evidence.py`](evidence.py) | The record a run leaves: commit, pins, host, each gate's exit and duration | Imported by `gates.py` |
 | [`require_main_check.py`](require_main_check.py) | Whether a commit is on `main` with a successful full `check` run, and with `--tip` whether it is still `main`'s tip | Host, pages and release jobs, and the release tag front |
 | [`github_release.py`](github_release.py) | The GitHub release: the tree's, a tag's, or the newest release's version, then assemble the archives, verify attestations, fill the draft, publish | Host, release, publish, and validate-release jobs |
-| [`release_build.py`](release_build.py) | One release host's archives built on the runner: the browser compiler, the C SDK and product archives, the browser archives, the browser proof of the stored archives, and the digest every job holds stored archives to | Host, release `archives`, `attest-archives`, `browser-proof`, and `images` jobs |
+| [`release_build.py`](release_build.py) | One release host's archives built on the runner: the browser compiler, the C SDK and product archives, the browser archives, the browser proof of the stored archives, and the digest every job holds stored archives to | Host, every release job that builds or reads the stored archives |
 | [`release_signature.py`](release_signature.py) | Verifies the signed tag's name and direct commit against an administrator's public GitHub SSH signing keys | Imported by the release front and workflows |
 | [`release_version.py`](release_version.py) | The release version format every release program accepts: 0.x.y, tagged v0.x.y | Imported |
 | [`release_notes.py`](release_notes.py) | The release page, from the assembled facts and the changelog | Host, release job |
 | [`registry.py`](registry.py) | The image registry's host, and the bounded retry for a refused sign-in, pull, or push | Imported by `image.py` and `release_image.py` |
-| [`release_image.py`](release_image.py) | The Rooms image: each platform's exact image built from the verified product and exercised, then published with the versioned index | Host, images and release jobs |
+| [`release_image.py`](release_image.py) | The Rooms image: each platform's exact image built from the verified product and exercised, then published with the versioned index | Host, image and release jobs |
 | [`crate_publish.py`](crate_publish.py) | The crate publication: publish the release's version unless crates.io holds it | Host, publish job |
 | [`racket_catalog.py`](racket_catalog.py) | The Racket catalog entry: point it at the release's binding archive and wait until the catalog has read it | Host, publish job |
 | [`sarif.py`](sarif.py) | The workflow audit's verdict, read from zizmor's SARIF report | Host, `workflows` job |

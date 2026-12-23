@@ -408,7 +408,7 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
             return result, [json.loads(line) for line in calls], output.read_text() if output.exists() else None
 
     def test_the_build_steps_call_the_verbs(self):
-        images = jobs(".github/workflows/release.yml")["images"]
+        images = jobs(".github/workflows/release-host.yml")["image"]
         for name, verb in (
             ("Build the exact Docker image artifact", "build"),
             ("Load and exercise the exact image artifact", "exercise"),
@@ -456,15 +456,11 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
                 ],
             ],
         )
-        self.assertEqual(output, f"arm64={hashlib.sha256(b'image').hexdigest()}\n")
-        import release_image as RELEASE
-
-        images = jobs(".github/workflows/release.yml")["images"]
-        [build] = [found for found in images["steps"] if found.get("id") == "build"]
+        self.assertEqual(output, f"image={hashlib.sha256(b'image').hexdigest()}\n")
+        image = jobs(".github/workflows/release-host.yml")["image"]
+        [build] = [found for found in image["steps"] if found.get("id") == "build"]
         self.assertEqual(build["run"], "python3 ci/release_image.py build")
-        self.assertEqual(
-            images["outputs"], {arch: f"${{{{ steps.build.outputs.{arch} }}}}" for arch in RELEASE.PLATFORMS}
-        )
+        self.assertEqual(image["outputs"], {"image": "${{ steps.build.outputs.image }}"})
 
     def test_exercise_loads_the_saved_image_and_checks_it(self):
         result, calls, _ = self.verb("exercise")
