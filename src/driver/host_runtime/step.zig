@@ -154,7 +154,14 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
     const open_wires = self.open_wire_count;
     progressCloses(self) catch |err| return turnFailure(self, err);
     if (self.terminal_failure != null) return error.LoopTerminal;
-    if (self.closeOutcome() != .pending) return null;
+    if (self.closeOutcome() != .pending) {
+        // No later step reaches the park that reads the wake, so a wake
+        // posted before the close completed is consumed here. Left unread it
+        // would hold the readiness descriptor raised for good.
+        drainReadinessWake(self);
+        if (self.terminal_failure != null) return error.LoopTerminal;
+        return null;
+    }
     Internal.applySettleMailbox(self) catch |err| return turnFailure(self, err);
     // Input the sweep moved is progress no source reports, so a step that
     // services nothing else still answers `.idle` for it.

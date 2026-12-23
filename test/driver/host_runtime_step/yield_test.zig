@@ -55,3 +55,36 @@ test "host runtime: a stepped drain returns to the embedder at each scheduler yi
     try std.testing.expect(steps <= turns);
     try std.testing.expectEqual(@as(usize, 0), try std.posix.poll(&fds, 0));
 }
+
+test "host runtime: a close that completes over yielded work leaves the readiness descriptor quiet" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    var runtime = try driver.HostRuntime.init(allocator, threaded.io(), .{}, .ephemeral, harness.steppedQuiet());
+    defer runtime.deinit();
+    const core = runtime.core;
+
+    var remaining: usize = 16 * runtime.core.opts.host_work_quantum;
+    var own: driver_core.Capability = undefined;
+    const reservation = try core.reserveFreshCapability(null);
+    const actor = try core.vat.spawn(driver_core.Hosting(SelfTeller), .{ .inner = .{ .remaining = &remaining, .own = &own } });
+    own = core.adoptReservedLocalCapability(reservation, actor);
+    defer core.releaseCapabilityTerminal(own, null);
+
+    const call = try core.callLocalCapability(allocator, own, "again", &.{}, 512);
+    defer call.deinit();
+
+    // The first step leaves work behind and raises the wake for it. The close
+    // then completes inside a later step, and that step consumes the wake: no
+    // step after a completed close would.
+    var fds = [_]std.posix.pollfd{.{ .fd = try runtime.readinessDescriptor(), .events = std.posix.POLL.IN, .revents = 0 }};
+    try std.testing.expect((try runtime.stepAny(0)) != null);
+    try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&fds, 0));
+    runtime.beginClose(.cancel);
+    var rounds: usize = 0;
+    while (runtime.closeOutcome() == .pending and rounds < 64) : (rounds += 1) _ = try runtime.stepAny(0);
+    try std.testing.expect(runtime.closeOutcome() != .pending);
+    _ = try runtime.stepAny(0);
+    fds[0].revents = 0;
+    try std.testing.expectEqual(@as(usize, 0), try std.posix.poll(&fds, 0));
+}
