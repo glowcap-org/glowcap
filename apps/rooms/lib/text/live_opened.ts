@@ -91,6 +91,8 @@ export const liveAnswerOpen = "Answer";
 export const liveChoicesLabel = "Choices";
 /** What a screen reader calls the field a request is answered in by writing. */
 export const liveAnswerField = "Your answer";
+/** Before an answer still being written, while the view can't show its field. */
+export const liveAnswerUnsent = "Your unsent answer";
 export const liveAnswerSend = "Send";
 export const liveAnswerUnconfirmed = "The bot hasn’t confirmed sending your answer.";
 export const liveAnswerSendUnconfirmed = "The bot couldn’t confirm sending the response.";

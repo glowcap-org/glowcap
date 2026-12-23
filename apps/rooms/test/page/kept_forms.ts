@@ -146,6 +146,31 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await page.keyboard.press("Escape");
 	await discard.click();
 	await view.waitFor({ state: "detached" }).catch(waiting("discarding an answer left its view"));
+	await page.locator("#turnOpen").click();
+	await answer.waitFor();
+	if (await answer.inputValue() !== "") fail("a view opened again held the answer discarded with it");
+	await show({ question: null });
+
+	// A break in the connection takes the record and its field away. The view
+	// shows the words meanwhile, asks before it drops them, and gives them back.
+	const words = view.locator(".live-answer", { hasText: "the usual" });
+	const press = (id: string) => page.evaluate((id) => document.getElementById(id)?.click(), id);
+	await show({ question: "in its view" });
+	await answer.fill("the usual");
+	await press("turnLose");
+	await words.waitFor().catch(waiting("a broken connection took the words out of sight"));
+	await page.keyboard.press("Escape");
+	await keep.click().catch(waiting("a cut-off view dropped an answer unasked"));
+	await press("turnRelink");
+	await answer.waitFor().catch(waiting("the question did not come back with the connection"));
+	if (await answer.inputValue() !== "the usual") fail("the connection came back without the answer");
+	if (await words.count() > 0) fail("an answer in its field was shown twice");
+	await show({ question: null });
+	// A turn within another is not read again, so its words stay to be copied.
+	await show({ question: "in a view within it" });
+	await answer.fill("the usual");
+	await press("turnRelink");
+	await words.waitFor().catch(waiting("a turn that did not come back took the words with it"));
 	await show({ question: null });
 
 	// One the agent took stays in its field until the turn says so. It is not

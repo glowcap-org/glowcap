@@ -71,7 +71,7 @@ interface View {
 	/** A room's card, open and asking whether to leave. */
 	leaveCard: boolean;
 	/** An agent's question answered in writing, while its connection holds or not. */
-	question: "in its thread" | "in its view" | "reached" | "cut off" | "settled" | null;
+	question: "in its thread" | "in its view" | "in a view within it" | "reached" | "cut off" | "settled" | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
@@ -330,11 +330,13 @@ function Page() {
 			)}
 			{view.ownCard && <OwnCard projection={projection} directory={directory} />}
 			{view.leaveCard && <LeaveCard projection={projection} directory={directory} />}
-			{view.question === "in its view" && <OpenedTurn ask={ask} />}
+			{(view.question === "in its view" || view.question === "in a view within it") && (
+				<OpenedTurn key={view.question} ask={ask} nested={view.question === "in a view within it"} />
+			)}
 			{view.question === "in its thread" && (
 				<AskedInThread projection={projection} directory={directory} ask={ask} />
 			)}
-			{view.question != null && view.question !== "in its view" && view.question !== "in its thread" && (
+			{(view.question === "reached" || view.question === "cut off" || view.question === "settled") && (
 				<AskedInWriting at={view.question} sent={page.pressed} />
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}

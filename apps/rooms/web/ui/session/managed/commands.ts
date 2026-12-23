@@ -72,11 +72,11 @@ export function managedCommandPowers(
 	const projection = page.projection;
 	const active = () => store.getConv(projection, conv.key);
 	const onScreen = () => projection.get().activeKey === conv.key;
-	/** The reader is here with no card open. One opened while a command waited
+	/** The reader is here with no card, Settings or Help open. One opened while a command waited
 	 * may hold something typed, and the command would take its place. */
 	const attending = () => {
-		const { aboutConv, aboutDir, aboutMember } = projection.get();
-		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null;
+		const { aboutConv, aboutDir, aboutMember, settingsOpen, helpOpen } = projection.get();
+		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
 	};
 	const directory = () => active()?.dir;
 	/** Leave, unless that `drops` something not sent. The card asks about it

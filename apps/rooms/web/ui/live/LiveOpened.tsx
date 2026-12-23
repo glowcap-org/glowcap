@@ -18,6 +18,7 @@ import { OpenedCard } from "./OpenedCard.tsx";
 import { openedKind } from "./opened_kinds.ts";
 import { LivePlaceProvider, turnLink, useLivePlace, useTurnPlace } from "./place.ts";
 import { AnswerCard, useAnswerCard } from "./transcript/unsent_answers.ts";
+import { WrittenAnswers } from "./transcript/WrittenAnswers.tsx";
 import PublishedWithin, {
 	type PublishedSelection,
 	publishedSelectionAt,
@@ -91,7 +92,7 @@ function OpenedView(
 	);
 	const { frame, retry } = useFollowedFrame(kind, whole, open, under);
 	const { title, rest, settings, compact } = openedHead(frame);
-	const answers = useAnswerCard(onClose);
+	const { answers, close } = useAnswerCard(open, onClose);
 	return (
 		<OpenedCard
 			kind={kind}
@@ -100,10 +101,11 @@ function OpenedView(
 			settings={settings}
 			open={open}
 			compact={compact}
-			onClose={answers.close}
+			onClose={close}
 		>
-			<AnswerCard value={answers.hold}>
+			<AnswerCard value={answers}>
 				<LiveOpenedView frame={frame} onRetry={retry} />
+				{frame.form !== "reading" && <WrittenAnswers written={answers.written} />}
 			</AnswerCard>
 			{beneath != null && ("publication" in beneath
 				? (

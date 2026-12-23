@@ -535,21 +535,15 @@ export function createManagedController(
 			const explain = row?.type === "dm" ? dmExplained(row.id) : explained;
 			if (!reachableForDm(() => resume?.() ?? null)) return Promise.resolve("");
 			return session.openings.run(async (opening) => {
-				try {
-					if (row?.type !== "dm" || row.peerRegistrationId === "") {
-						return directNoRegistration;
-					}
-					const { dir, id: peer, peerRegistrationId: registration } = row;
-					const directory = session.current?.intent.directories.find((held) => held.id === dir);
-					if (directory == null) return directDirectoryUnavailable;
-					await session.directoryRegistered(directory, opening.signal);
-					opening.signal.throwIfAborted();
-					const next = await session.actions.direct(dir, peer, false, registration, opening);
-					if (next != null) await opening.select(next);
-					return "";
-				} catch (error) {
-					return explain(error, resume) ?? "";
-				}
+				if (row?.type !== "dm" || row.peerRegistrationId === "") return directNoRegistration;
+				const { dir, id: peer, peerRegistrationId: registration } = row;
+				const directory = session.current?.intent.directories.find((held) => held.id === dir);
+				if (directory == null) return directDirectoryUnavailable;
+				await session.directoryRegistered(directory, opening.signal);
+				opening.signal.throwIfAborted();
+				const next = await session.actions.direct(dir, peer, false, registration, opening);
+				if (next != null) await opening.select(next);
+				return "";
 			}).catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
 		},
 		openFile: (key, id) => files.open(key, id),

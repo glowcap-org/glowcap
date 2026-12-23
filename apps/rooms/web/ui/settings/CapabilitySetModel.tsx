@@ -276,6 +276,8 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const [state, dispatch] = useReducer(capabilitySetReducer, initialCapabilitySetState);
 	const loadGeneration = useRef(0);
 	const committing = useRef(false);
+	/** Whether the kept set changed while a commit ran. */
+	const changed = useRef(false);
 	const settling = useCommitSettling();
 	const drawn = useRef(false);
 	/** The reader left while the commit ran, so its refusal keeps no draft. */
@@ -300,8 +302,12 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		void load();
 		// The explicit commit below owns its returned snapshot. Its own change
 		// notification can arrive before that outcome and must not publish a
-		// competing "saved bundle changed" notice over a partial refusal.
-		const stop = session.watchOpsBundle(() => committing.current ? undefined : load());
+		// competing "saved bundle changed" notice over a partial refusal. The
+		// set is read again after it, because another tab may have changed it.
+		const stop = session.watchOpsBundle(() => {
+			if (committing.current) changed.current = true;
+			else void load();
+		});
 		return () => {
 			current = false;
 			loadGeneration.current += 1;
@@ -332,6 +338,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 			return;
 		}
 		committing.current = true;
+		changed.current = false;
 		settling.begin();
 		loadGeneration.current += 1;
 		dispatch({ kind: "commitStarted" });
@@ -350,6 +357,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (refused && (leftBehind.current || !drawn.current)) sayLate(refusals.join(" "));
 		if (leftBehind.current) dispatch({ kind: "discard" });
 		leftBehind.current = false;
+		if (changed.current) void read.current();
 		settling.finish(refused && drawn.current);
 	};
 

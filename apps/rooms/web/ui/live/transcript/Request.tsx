@@ -43,7 +43,7 @@ import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
 import { useUnsavedForm } from "../../commitment.tsx";
-import { useAnswerOnCard } from "./unsent_answers.ts";
+import { useAnswer, useAnswerStanding } from "./unsent_answers.ts";
 
 /** The calls the record's view makes, for the requests among its steps. */
 export const RequestCall = createContext<LiveCall | null>(null);
@@ -98,9 +98,9 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 		(answer) => answerAct(entry.id, answer),
 	);
 	const answer = control ?? act;
-	// Words being written outlast a break in the connection. They stay in their
-	// field, which sends them once the request can be answered again.
-	const [text, setText] = useState("");
+	// Words being written outlast a break in the connection. They are sent once
+	// the request can be answered again.
+	const [text, setText] = useAnswer(entry.id);
 	const written = text !== "" && request.free_text && requestOpen != null;
 	const reference = waiting?.reference ?? null;
 	const refused = answer != null && answer.why !== "";
@@ -108,7 +108,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const sending = given === "written";
 	useUnsavedForm(written && !(sending && answer?.busy !== true));
 	// One being sent holds no view open. Refused after that, a notice says so.
-	useAnswerOnCard(written && !sending);
+	useAnswerStanding(entry.id, !written ? null : sending ? "sent" : "unsent");
 	if (answer == null && !written) return <Settled request={request} entry={entry} />;
 	const pressed = sending ? null : given;
 	const busy = answer?.busy === true || decline?.busy === true || given != null;

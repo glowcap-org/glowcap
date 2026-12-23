@@ -12,6 +12,7 @@ import {
 	roomAccessRefused,
 	sessionMoveRefused,
 } from "../../lib/text/controls.ts";
+import { holdingsSetChanged } from "../../lib/text/operation_answers.ts";
 import { unsavedSavingLead } from "../../lib/text/page.ts";
 import { historyPeerCommit } from "../../lib/text/session_settings.ts";
 import { fail } from "../support/fail.ts";
@@ -136,6 +137,20 @@ export async function leftSaves(
 		await page.mouse.move(1200, 700);
 		await gone();
 	}
+	// Another tab changed the links during a save that was refused. The form says
+	// so beside the refusal, before the reader can save over them.
+	await show({ left: "links" });
+	await page.click(LEFT.links.open);
+	await page.click("#opsCapabilitySetEditText:enabled");
+	await page.fill(LEFT.links.field, `ROOMS-ADMIN-LISTENERS ${LEFT_LINK}`);
+	await page.click("#opsCapabilitySetSave");
+	await page.click("#leftElsewhere");
+	await page.evaluate((why) => notices.refuseActs(why), WHY);
+	await page.locator("#left").getByText(WHY).waitFor()
+		.catch((error) => fail(`refused operations links did not say why: ${error}`));
+	await page.locator("#left").getByText(holdingsSetChanged).waitFor()
+		.catch((error) => fail(`operations links could be saved over another tab's unseen: ${error}`));
+	await show({ left: null });
 	// A save that lands closes the card it came from and not one opened since.
 	const { open, field, close } = LEFT.hold;
 	await show({ left: "hold" });

@@ -74,13 +74,18 @@ export function LeftSaves({ shown, room, ask }: {
 	const [forms] = useState(() => new UnsavedForms());
 	const outer = useRoomsBrowser();
 	const answered = () => ask().then(() => "", (error: Error) => error.message);
+	/** The operations links the session keeps, and who hears that they moved. */
+	const [kept] = useState(() => ({ bundle: "", changed: () => {} }));
 	const [session] = useState(() =>
 		fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
 			managerRoom: answered,
 			recoverRoom: answered,
 			takeArchivePeer: answered,
-			readOpsBundle: () => Promise.resolve(""),
-			watchOpsBundle: () => () => {},
+			readOpsBundle: () => Promise.resolve(kept.bundle),
+			watchOpsBundle: (changed) => {
+				kept.changed = changed;
+				return () => {};
+			},
 			// A refused set comes back with the one that stands.
 			replaceOpsBundle: () =>
 				ask().then(
@@ -155,6 +160,16 @@ export function LeftSaves({ shown, room, ask }: {
 		),
 		links: () => (
 			<CapabilitySetProvider>
+				<button
+					type="button"
+					id="leftElsewhere"
+					onClick={() => {
+						kept.bundle = `ROOMS-ADMIN-PEERING ${LEFT_LINK}`;
+						kept.changed();
+					}}
+				>
+					Another tab
+				</button>
 				<Card>
 					<CapabilitySetForm />
 				</Card>

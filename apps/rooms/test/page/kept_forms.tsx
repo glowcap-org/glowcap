@@ -16,12 +16,15 @@ import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { LiveOpened } from "../../web/ui/live/LiveOpened.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import type { Followed } from "../../web/ui/session/managed/following.ts";
+import { ManagedFollowing, type Wanted } from "../../web/ui/session/managed/following.ts";
+import { FIRST_LINK, linkPort } from "../../web/ui/session/managed/link_port.ts";
 import * as store from "../../web/ui/store.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { RoomsError, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsManagedFollow, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 /** The reader's own card, opened from a room that carries introductions. */
 export function OwnCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
@@ -129,40 +132,91 @@ const asking = {
 		},
 	},
 };
-const turn: Followed = {
-	phase: "following",
-	calls: true,
-	copy: {
-		revision: "1",
-		state: JSON.stringify({
-			head: { title: "Set up the server", producer: "bot", progress: "waiting", stop: null, within: null },
-			entries: [asking],
-			gone: 0,
-			next: 2,
-		}),
-	},
+const turn = JSON.stringify({
+	head: { title: "Set up the server", producer: "bot", progress: "waiting", stop: null, within: null },
+	entries: [asking],
+	gone: 0,
+	next: 2,
+});
+const asked: Wanted = { kind: TRANSCRIPT_KIND, link: "turn", depth: "whole", under: [] };
+const FIRST_COPY = "0:0:0";
+const within: Wanted = {
+	...asked,
+	under: [{ number: 1, kind: TRANSCRIPT_KIND, selected: { generation: FIRST_LINK, token: FIRST_COPY } }],
 };
-const asked = { kind: TRANSCRIPT_KIND, link: "turn", depth: "whole", under: [] } as const;
 
-/** An agent's turn in its own view, which waits for an answer in writing. */
-export function OpenedTurn({ ask }: { ask: () => Promise<void> }) {
+/** The session's own following of the turn, over a connection that breaks and
+ * comes back. Its first read answers, and the next waits. */
+function followedTurn(ask: () => Promise<void>) {
+	let waiting: PromiseWithResolvers<never>[] = [];
+	const workspace = fakeHandle<RoomsManagedWorkspace>({
+		liveFollowing: () => {
+			let read = false;
+			return Promise.resolve(fakeHandle<RoomsManagedFollow>({
+				read: () => {
+					if (read) {
+						const next = Promise.withResolvers<never>();
+						waiting.push(next);
+						return next.promise;
+					}
+					read = true;
+					return Promise.resolve({
+						stopped: null,
+						current: FIRST_COPY,
+						children: FIRST_COPY,
+						copy: { revision: "1", state: turn },
+					});
+				},
+				call: () => ask().then(() => ""),
+				release: () => Promise.resolve(),
+				free() {},
+			}));
+		},
+	});
+	let link = { generation: FIRST_LINK, workspace };
+	const following = new ManagedFollowing(
+		linkPort({
+			current: () => link,
+			lost() {},
+			available: () => Promise.resolve(false),
+			ready: () => Promise.resolve(),
+		}),
+		() => true,
+	);
+	return {
+		following,
+		lose() {
+			for (const read of waiting) read.reject(new RoomsError(SESSION_UNREACHABLE, "the connection broke"));
+			waiting = [];
+		},
+		relink() {
+			link = { generation: link.generation + 1, workspace };
+			following.relink();
+		},
+	};
+}
+
+/** An agent's turn in its own view, which waits for an answer in writing. A
+ * turn `nested` in another is read through the copy of that one. */
+export function OpenedTurn({ ask, nested }: { ask: () => Promise<void>; nested: boolean }) {
 	const [forms] = useState(() => new UnsavedForms());
 	const [open, setOpen] = useState(true);
-	const [session] = useState(() => {
-		const following = {
-			read: () => turn,
-			want: () => () => {},
-			subscribe: () => () => {},
-			call: () => ask().then(() => ""),
-			retry() {},
-		};
-		return { following } as unknown as ManagedRoomsSession;
-	});
+	const [turns] = useState(() => followedTurn(ask));
+	const [session] = useState(() => fakeHandle<ManagedRoomsSession>({ following: turns.following }));
+	useEffect(() => nested ? turns.following.want(asked) : undefined, []);
 	return (
 		<ManagedSessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>
-				<LiveOpened word={TRANSCRIPT_KIND} whole={asked} open={open} onClose={() => setOpen(false)} />
+				<LiveOpened
+					word={TRANSCRIPT_KIND}
+					whole={nested ? within : asked}
+					open={open}
+					onClose={() => setOpen(false)}
+				/>
 				<CommitmentPrompt />
+				<button type="button" id="turnOpen" onClick={() => setOpen(true)}>Open</button>
+				<button type="button" id="turnLose" onClick={turns.lose}>Lose</button>
+				<button type="button" id="turnRelink" onClick={turns.relink}>Relink</button>
 			</CommitmentProvider>
 		</ManagedSessionProvider>
 	);
