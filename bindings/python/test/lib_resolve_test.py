@@ -141,6 +141,15 @@ class ResolutionNoteTest(unittest.TestCase):
             self.assertEqual(RESOLVE._resolution_notes(placed), ())
         self.assertEqual(RESOLVE._resolution_notes(bare), (f"loading bare {bare} via the OS search path",))
 
+    def test_a_bare_name_is_refused_where_the_loader_searches_the_working_directory(self):
+        for platform in ("win32", "darwin"):
+            with (
+                mock.patch.object(RESOLVE, "_lib_dir", return_value=None),
+                mock.patch.object(RESOLVE.sys, "platform", platform),
+                self.assertRaisesRegex(RuntimeError, "bare library name is refused"),
+            ):
+                RESOLVE._lib_path("glowcap_notes_probe")
+
     def test_strict_soft_failure_raises(self):
         with mock.patch.dict(os.environ, {"GLOWCAP_STRICT": "1"}):
             with self.assertRaisesRegex(RuntimeError, "^refused$"):

@@ -2,7 +2,7 @@
 ;; Internal: publishable C-ABI archive resolve + open (ADR-0023).
 ;;
 ;; Language-native cascade: GLOWCAP_LIB_DIR → abi-versioned cache → zig-out →
-;; bare name (Windows refuses bare DLLs). Mirror of
+;; bare name (refused on Windows and macOS). Mirror of
 ;; bindings/python/glowcap/_lib_resolve.py. The shared cstruct vocabulary stays
 ;; in ffi-shared.rkt. This module owns path resolution and ffi-lib only.
 (require ffi/unsafe
@@ -117,7 +117,30 @@
   ;; own resolution made.
   (check-exn
    #rx"library resolution: loading bare [^ ]*glowcap_notes_probe via the OS search path"
-   (lambda () (open-glowcap-archive "glowcap_notes_probe"))))
+   (lambda ()
+     (parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+       (environment-variables-set! (current-environment-variables) #"GLOWCAP_LIB_DIR" #f)
+       (open-glowcap-archive "glowcap_notes_probe"))))
+  ;; A set GLOWCAP_LIB_DIR is the only place searched, so an archive it lacks
+  ;; is refused even when a later step could supply it. A bare name is never
+  ;; opened from the working directory.
+  (define built (or (getenv "GLOWCAP_LIB_DIR") (zig-out-lib)))
+  (define scratch (make-temporary-file "glowcap-lib~a" 'directory))
+  (dynamic-wind
+   void
+   (lambda ()
+     (parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+       (putenv "GLOWCAP_LIB_DIR" (path->string scratch))
+       (check-exn #rx"could not load [^ ]*glowcap_ocapn from GLOWCAP_LIB_DIR"
+                  (lambda () (open-glowcap-archive "glowcap_ocapn"))))
+     (when (and built (eq? (system-type) 'unix))
+       (define suffix (bytes->string/utf-8 (system-type 'so-suffix)))
+       (copy-file (build-path built (string-append "libglowcap_ocapn" suffix))
+                  (build-path scratch (string-append "libglowcap_planted" suffix)))
+       (parameterize ([current-directory scratch]
+                      [open-notes (box '())])
+         (check-false (open-bare-archive "libglowcap_planted" (open-notes) (lambda () #f))))))
+   (lambda () (delete-directory/files scratch))))
 
 ;; Package-local contract (ADR-0023). Ships with the binding; not the monorepo.
 (define-runtime-path resolve-contract "c-abi-resolve.json")
@@ -555,8 +578,11 @@
 
 ;; Publishable cascade (ADR-0023): configure first (never downloads), then
 ;; abi-versioned cache, then optional in-tree zig-out (find-dev-root), then bare
-;; name. On Windows the shared archive is `{stem}.dll` (no `lib` prefix); refuse
-;; bare DLL names (search-order plant risk), matching Python/TS.
+;; name. A set GLOWCAP_LIB_DIR is the only place searched: an archive missing
+;; from it fails and never falls through to another source. On Windows the
+;; shared archive is `{stem}.dll` (no `lib` prefix). Windows and macOS refuse a
+;; bare name, because their loaders also search the working directory for one,
+;; matching Python/TS.
 (define (open-glowcap-archive stem #:fail [fail #f])
   (define notes (box '()))
   (parameterize ([open-notes notes])
@@ -568,25 +594,40 @@
     (case (system-type)
       [(windows) stem]
       [else (string-append "lib" stem)]))
-  (define zig-out (zig-out-lib))
-  (or (let ([dir (getenv "GLOWCAP_LIB_DIR")])
-        (and dir (try (build-path dir name))))
-      (let ([cache-dir (resolve-cache-lib! zig-out)])
-        (and cache-dir (try (build-path cache-dir name))))
-      (and zig-out (try (build-path zig-out name)))
-      (cond
-        [(eq? (system-type) 'windows)
-         (error 'glowcap
-                "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (Windows refuses bare DLL names to avoid search-order plants)"
-                name)]
-        [else
-         (note! (format "loading bare ~a via the OS search path" name))
-         (ffi-lib name #:fail
-                  (or fail
-                      (lambda ()
-                        (error 'glowcap
-                               "could not load ~a from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path~a"
-                               name
-                               (apply string-append
-                                      (for/list ([note (in-list (reverse (unbox notes)))])
-                                        (format "\n  library resolution: ~a" note)))))))])))
+  (define configured
+    (let ([dir (getenv "GLOWCAP_LIB_DIR")])
+      (and dir (not (string=? dir "")) dir)))
+  (cond
+    [configured
+     (or (try (build-path configured name))
+         (if fail
+             (fail)
+             (error 'glowcap "could not load ~a from GLOWCAP_LIB_DIR (~a)" name configured)))]
+    [else
+     (define zig-out (zig-out-lib))
+     (or (let ([cache-dir (resolve-cache-lib! zig-out)])
+           (and cache-dir (try (build-path cache-dir name))))
+         (and zig-out (try (build-path zig-out name)))
+         (open-bare-archive name notes fail))]))
+
+(define (open-bare-archive name notes fail)
+  (cond
+    [(memq (system-type) '(windows macosx))
+     (error 'glowcap
+            "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
+            name)]
+    [else
+     (note! (format "loading bare ~a via the OS search path" name))
+     ;; After the OS search, `ffi-lib` opens a relative name against
+     ;; `current-directory`. Point that at this package, so a library planted
+     ;; in the program's working directory is never the one loaded.
+     (parameterize ([current-directory package-private-dir])
+       (ffi-lib name #:fail
+                (or fail
+                    (lambda ()
+                      (error 'glowcap
+                             "could not load ~a from the abi-versioned cache, zig-out/lib, or the system library path~a"
+                             name
+                             (apply string-append
+                                    (for/list ([note (in-list (reverse (unbox notes)))])
+                                      (format "\n  library resolution: ~a" note))))))))]))

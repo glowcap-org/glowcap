@@ -46,12 +46,16 @@ Every binding uses the same order:
 1. `GLOWCAP_LIB_DIR`, when set
 2. the versioned download cache
 3. `zig-out/lib` when running from a checkout
-4. the operating system's library search on Unix.
+4. the operating system's library search on Linux.
 
-Windows does not use a bare DLL name, because its search order can load a
-library from an unintended directory. Packaging targets Linux and macOS, so
-Windows needs `GLOWCAP_LIB_DIR` or an in-tree build until its runtime and
-release path exist.
+A set `GLOWCAP_LIB_DIR` is the only place searched. An archive missing from
+it is an error, and no later step is tried.
+
+Windows and macOS never reach the fourth step, because their loaders also
+search the working directory for a library named without a path, and a file
+placed there would load. Packaging targets Linux and macOS, so Windows needs
+`GLOWCAP_LIB_DIR` or an in-tree build until its runtime and release path
+exist.
 
 Rust resolves its libraries at build time. TypeScript, Python, and
 Racket resolve shared libraries when they load. iroh is a separate

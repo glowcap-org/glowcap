@@ -3,7 +3,7 @@
 
 import { takeRuntimeFailures } from "../failure_journal.ts";
 import * as path from "node:path";
-import { isCompleteCachePath } from "../internal/ffi/load.ts";
+import { bareNameRefused, isCompleteCachePath } from "../internal/ffi/load.ts";
 import { ffi } from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
@@ -68,4 +68,10 @@ Deno.test("a clean resolution of the same path leaves its load error as it was",
 	}
 	assert(thrown instanceof Error, "the missing library loaded");
 	assert(!thrown.message.includes("library resolution noted"), "a stale note reached a clean resolution's load");
+});
+
+Deno.test("a bare library name is used only where the loader leaves out the working directory", () => {
+	assert(bareNameRefused("win32"), "Windows searches the working directory");
+	assert(bareNameRefused("darwin"), "macOS searches the working directory");
+	assert(!bareNameRefused("linux"), "Linux searches only the configured library path");
 });

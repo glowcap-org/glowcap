@@ -113,9 +113,10 @@ pub fn checkCAbiResolvePorts(
             {
                 try appendViolation(gpa, violations, "{s}: must normalize darwin/macosx → macos for c-sdk-pack targets", .{path});
             }
-            // ADR-0023: refuse bare DLL names on Windows (search-order plant risk).
-            if (std.mem.find(u8, contents, "Windows refuses bare DLL") == null) {
-                try appendViolation(gpa, violations, "{s}: must refuse bare DLL names on Windows (ADR-0023)", .{path});
+            // ADR-0023: refuse a bare library name where the loader also
+            // searches the working directory (a planted library would load).
+            if (std.mem.find(u8, contents, "a bare library name is refused on Windows and macOS") == null) {
+                try appendViolation(gpa, violations, "{s}: must refuse a bare library name on Windows and macOS (ADR-0023)", .{path});
             }
         }
         // Extract hygiene (ADR-0023): reject links/traversal before extract.

@@ -10,7 +10,8 @@
 //   2. Abi-versioned download cache: a language-native fetch (HTTP + tar) that
 //      ships inside this package; no monorepo operator shell helper required.
 //   3. In-tree `zig-out/lib` when a glowcap checkout is discoverable (dev only).
-//   4. Bare library name (OS dynamic-linker search).
+//   4. Bare library name (OS dynamic-linker search), refused on Windows and
+//      macOS, whose loaders also search the working directory for one.
 //
 // Deno without `--allow-env` / `--allow-read` / `--allow-net` / `--allow-write`
 // / `--allow-run` degrades to the next rung instead of failing.
@@ -502,6 +503,13 @@ function markerPath(dir: string, contract: Contract): string {
 	return join(dir.replace(/\/$/, ""), libFile(contract.marker_shared_stem));
 }
 
+/** Whether `platform` (a Node `process.platform` value) refuses a library
+ * named without a path. The Windows and macOS loaders search the working
+ * directory for one, so a library planted there would load. */
+export function bareNameRefused(platform: string): boolean {
+	return platform === "win32" || platform === "darwin";
+}
+
 function libDir(): string | null {
 	const override = envVar("GLOWCAP_LIB_DIR");
 	if (override !== null) return override;
@@ -575,9 +583,9 @@ export function libPath(stem: string): string {
 		const file = libFile(stem);
 		const dir = libDir();
 		if (dir !== null) return `${dir.replace(/\/$/, "")}/${file}`;
-		if (process.platform === "win32") {
+		if (bareNameRefused(process.platform)) {
 			throw new Error(
-				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (Windows refuses bare DLL names to avoid search-order plants)`,
+				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)`,
 			);
 		}
 		noteResolution(`loading bare ${file} via the OS search path`);
