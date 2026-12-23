@@ -78,17 +78,26 @@ fn portablePackages(b: *std.Build, version: std.SemanticVersion) void {
     pack.step.dependOn(&b.top_level_steps.get("wasm-archives").?.step);
     pack.has_side_effects = true;
     b.step("portable-pack", "Package prebuilt browser JavaScript, Wasm, examples, and Rust Wasm archives").dependOn(&pack.step);
+    portableProofs(b, version, b.step("portable-package-test", "Package the browser archives, run the extracted browser example and link a Rust Wasm consumer through the library downloader"), &pack.step);
+    portableProofs(b, version, b.step("portable-package-proof", "Run the extracted browser example and link a Rust Wasm consumer against the browser archives already in zig-out/portable-release"), null);
+}
+
+/// The browser archive proofs. With `pack` they follow a fresh package. With
+/// none they read the archives the install prefix already holds, so a release
+/// proves the bytes it stored.
+fn portableProofs(b: *std.Build, version: std.SemanticVersion, step: *std.Build.Step, pack: ?*std.Build.Step) void {
     const proof = commands.addRootedSystemCommand(b, .{ .browser_proof = 90 }, &.{
         "deno", "run", "--allow-all", "bindings/ts/web/test/package_test.ts",
     });
     proof.addDirectoryArg2(.{ .relative = .{ .base = .install_prefix, .sub_path = b.fmt("portable-release/glowcap-web-v{d}.{d}.{d}-browser.tar.gz", .{ version.major, version.minor, version.patch }) } }, .{ .make_absolute = true });
-    proof.step.dependOn(&pack.step);
     proof.has_side_effects = true;
     const rust_proof = commands.addRootedSystemCommand(b, .child_bounded, &.{ "python3", "tools/check/wasm_libraries.py" });
     rust_proof.addDirectoryArg2(.{ .relative = .{ .base = .install_prefix, .sub_path = "portable-release" } }, .{ .make_absolute = true });
-    rust_proof.step.dependOn(&pack.step);
     rust_proof.has_side_effects = true;
-    const step = b.step("portable-package-test", "Run the extracted browser example and link a Rust Wasm consumer through the library downloader");
+    if (pack) |pack_step| {
+        proof.step.dependOn(pack_step);
+        rust_proof.step.dependOn(pack_step);
+    }
     step.dependOn(&proof.step);
     step.dependOn(&rust_proof.step);
 }

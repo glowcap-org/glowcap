@@ -41,6 +41,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- A binding uses a checkout's `zig-out/lib` only when it runs from [its own path in that checkout](bindings/PACKAGING.md#download-behavior). A copy placed elsewhere under a checkout now resolves like an installed package. Set `GLOWCAP_LIB_DIR` for such a copy.
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.
@@ -97,6 +98,7 @@ Releases before 0.1.7 are in the
 - A relay listener on the completion loop replaces a registration that the relay accepts and never answers. The connection used to wait with no deadline, so the listener stayed unreachable until it was reopened. `Registration.handshake_ms` sets the time one attempt may take.
 - The onion C library wipes its copy of the control credential and the service key before it frees that memory.
 - `glowcap_uri_format_sturdyref` formats a sturdyref whose swissnum is empty when the caller passes a null pointer with length 0. Before, it returned `GLOWCAP_ERR_NULL_POINTER`, so a URI that parsed with an empty swissnum could not be written back from a binding that has no pointer for empty bytes.
+- The Python, TypeScript and Racket bindings no longer fall back to a library named without a path on macOS, where the loader also searches the working directory and a file placed there would load. Set `GLOWCAP_LIB_DIR` if you relied on a system-wide install there. The Racket binding also stops opening such a name from the working directory on Linux, and it treats a set `GLOWCAP_LIB_DIR` as the only place to look, as the other bindings do.
 - A follow-up you send a Rooms bot while its agent starts is answered even when the agent cannot resume its session and the bot tries again with a new one. Before, the reply could leave the follow-up out, and the bot never came back to it.
 - A file that a bot, a command, or a page attached to a shared session sends in a direct conversation stays readable after the sender exits. The session it was sent through now copies the file into memory before sending the message, and drops the oldest copies past 64 MiB or 128 files. The copy may take 20 seconds plus one second for each 128 KiB, and a sender that takes longer has the message refused. Before, the file failed to open with `UnknownCapability`.
 - A Rooms bot command the session refused prints the session's `reason` beside `unsent`, where it printed only `unsent` before. [After a timeout](docs/rooms/bot-tools.md#after-a-timeout) lists the results.

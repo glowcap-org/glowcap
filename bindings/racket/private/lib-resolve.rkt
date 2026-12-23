@@ -2,12 +2,13 @@
 ;; Internal: publishable C-ABI archive resolve + open (ADR-0023).
 ;;
 ;; Language-native cascade: GLOWCAP_LIB_DIR → abi-versioned cache → zig-out →
-;; bare name (Windows refuses bare DLLs). Mirror of
+;; bare name (refused on Windows and macOS). Mirror of
 ;; bindings/python/glowcap/_lib_resolve.py. The shared cstruct vocabulary stays
 ;; in ffi-shared.rkt. This module owns path resolution and ffi-lib only.
 (require ffi/unsafe
          json
          racket/file
+         racket/list
          racket/path
          racket/port
          racket/runtime-path
@@ -17,47 +18,8 @@
          require-archive-fingerprint!
          install-resolution-note-sink!)
 
-;; The resolver prints only the notice that it is downloading. A soft failure
-;; or the bare-name fallback becomes a resolution note: an archive that then
-;; fails to load names the notes in its error, and once the package has loaded,
-;; `take-runtime-failures!` returns them as `library-resolution` events. Notes
-;; wait here, capped, until the failure journal installs its sink.
-(define note-cap 16)
-(define notes-gate (make-semaphore 1))
-(define pending-notes '()) ; newest first
-(define note-sink #f)
-;; Each open also keeps the notes its own resolution makes, so a load that
-;; then fails names them whether or not the journal's sink took them.
-(define notes-per-open 8)
-(define open-notes (make-parameter #f)) ; a box of newest-first notes, or #f
-
-(define (note! msg)
-  (define collecting (open-notes))
-  (when (and collecting (< (length (unbox collecting)) notes-per-open))
-    (set-box! collecting (cons msg (unbox collecting))))
-  (define sink
-    (call-with-semaphore
-     notes-gate
-     (lambda ()
-       (or note-sink
-           (begin
-             (when (< (length pending-notes) note-cap)
-               (set! pending-notes (cons msg pending-notes)))
-             #f)))))
-  (when sink (sink msg)))
-
-(define (install-resolution-note-sink! sink)
-  (define backlog
-    (call-with-semaphore
-     notes-gate
-     (lambda ()
-       (begin0 (reverse pending-notes)
-               (set! pending-notes '())
-               (set! note-sink sink)))))
-  (for-each sink backlog))
-
-(define (pending-resolution-notes)
-  (call-with-semaphore notes-gate (lambda () (reverse pending-notes))))
+;; Resolution notes, the record of a soft failure or a bare-name fallback.
+(require "resolution-notes.rkt")
 
 (define (require-archive-fingerprint! who read expected)
   (define actual (read))
@@ -90,6 +52,23 @@
     (check-false (complete-cache-path? (bytes->path value 'windows))))
   (for ([value '(#"C:\\cache" #"C:/cache" #"\\\\server\\share\\cache")])
     (check-true (complete-cache-path? (bytes->path value 'windows))))
+  ;; This package finds the checkout it sits in. A directory above an
+  ;; installed package is not its checkout, whatever files it holds.
+  (check-equal? (path->directory-path (find-dev-root))
+                (simplify-path (build-path package-private-dir 'up 'up 'up) #f))
+  (define planted (make-temporary-file "glowcap-planted~a" 'directory))
+  (dynamic-wind
+   void
+   (lambda ()
+     (define installed (build-path planted "pkgs" "glowcap" "private"))
+     (define positioned (build-path planted "bindings" "racket" "private"))
+     (for ([directory (list installed positioned (build-path planted "include"))])
+       (make-directory* directory))
+     (for ([marker (list (build-path planted "build.zig") (build-path planted "include" "glowcap_ocapn.h"))])
+       (call-with-output-file marker void))
+     (check-false (find-dev-root installed))
+     (check-equal? (find-dev-root positioned) planted))
+   (lambda () (delete-directory/files planted)))
   (define temporary (make-temporary-file "glowcap-cache~a" 'directory))
   (dynamic-wind
    void
@@ -117,7 +96,43 @@
   ;; own resolution made.
   (check-exn
    #rx"library resolution: loading bare [^ ]*glowcap_notes_probe via the OS search path"
-   (lambda () (open-glowcap-archive "glowcap_notes_probe"))))
+   (lambda ()
+     (parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+       (environment-variables-set! (current-environment-variables) #"GLOWCAP_LIB_DIR" #f)
+       (open-glowcap-archive "glowcap_notes_probe"))))
+  ;; A set GLOWCAP_LIB_DIR is the only place searched, so an archive it lacks
+  ;; is refused even when a later step could supply it. The retry `ffi-lib`
+  ;; makes for a bare name skips the working directory.
+  (define built (or (getenv "GLOWCAP_LIB_DIR") (zig-out-lib)))
+  (define scratch (make-temporary-file "glowcap-lib~a" 'directory))
+  (dynamic-wind
+   void
+   (lambda ()
+     (parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+       (putenv "GLOWCAP_LIB_DIR" (path->string scratch))
+       (check-exn #rx"GLOWCAP_LIB_DIR [^ ]* holds no [^ ]*glowcap_ocapn"
+                  (lambda () (open-glowcap-archive "glowcap_ocapn"))))
+     ;; A cached archive that does not load stops the search, even where
+     ;; zig-out holds one that would.
+     (parameterize ([current-environment-variables (environment-variables-copy (current-environment-variables))])
+       (environment-variables-set! (current-environment-variables) #"GLOWCAP_LIB_DIR" #f)
+       (putenv "GLOWCAP_CACHE_DIR" (path->string scratch))
+       (define contract (load-contract))
+       (define cached
+         (build-path (cache-lib-dir contract (resolve-abi-version contract) (host-target-triple))
+                     (ocapn-shared-marker contract)))
+       (make-directory* (path-only cached))
+       (call-with-output-file cached (lambda (out) (write-string "damaged" out)))
+       (check-exn (lambda (error) (regexp-match? (regexp-quote (path->string cached)) (exn-message error)))
+                  (lambda () (open-glowcap-archive "glowcap_ocapn"))))
+     (when (and built (eq? (system-type) 'unix))
+       (define suffix (bytes->string/utf-8 (system-type 'so-suffix)))
+       (copy-file (build-path built (string-append "libglowcap_ocapn" suffix))
+                  (build-path scratch (string-append "libglowcap_planted" suffix)))
+       (parameterize ([current-directory scratch]
+                      [open-notes (box '())])
+         (check-false (open-bare-archive "libglowcap_planted" (open-notes) (lambda () #f))))))
+   (lambda () (delete-directory/files scratch))))
 
 ;; Package-local contract (ADR-0023). Ships with the binding; not the monorepo.
 (define-runtime-path resolve-contract "c-abi-resolve.json")
@@ -165,15 +180,24 @@
     "{target}" target #:all? #t)
    "{cache_base}" cache-base #:all? #t))
 
-(define (find-dev-root)
-  (let loop ([dir (simplify-path package-private-dir #f)])
-    (cond
-      [(and (file-exists? (build-path dir "build.zig"))
-            (file-exists? (build-path dir "include" "glowcap_ocapn.h")))
-       dir]
-      [else
-       (define parent (simplify-path (build-path dir 'up) #f))
-       (if (equal? parent dir) #f (loop parent))])))
+;; Where this directory sits inside a glowcap checkout.
+(define checkout-position '("bindings" "racket" "private"))
+
+;; The checkout this package runs from. Only the package's own position inside
+;; a checkout counts. A search through every directory above would let whoever
+;; can write to one of them, such as a shared temporary directory holding an
+;; installed package, supply the libraries this process loads.
+(define (find-dev-root [private-dir package-private-dir])
+  (define parts (explode-path (simplify-path private-dir #f)))
+  (define depth (length checkout-position))
+  (and (> (length parts) depth)
+       (let-values ([(above position) (split-at-right parts depth)])
+         (and (andmap path? position)
+              (equal? (map path->string position) checkout-position)
+              (let ([root (apply build-path above)])
+                (and (file-exists? (build-path root "build.zig"))
+                     (file-exists? (build-path root "include" "glowcap_ocapn.h"))
+                     root))))))
 
 (define (resolve-abi-version contract [root (find-dev-root)])
   (cond
@@ -555,38 +579,61 @@
 
 ;; Publishable cascade (ADR-0023): configure first (never downloads), then
 ;; abi-versioned cache, then optional in-tree zig-out (find-dev-root), then bare
-;; name. On Windows the shared archive is `{stem}.dll` (no `lib` prefix); refuse
-;; bare DLL names (search-order plant risk), matching Python/TS.
+;; name. A set GLOWCAP_LIB_DIR is the only place searched: an archive missing
+;; from it fails and never falls through to another source. An archive present
+;; in the cache or zig-out is the one opened, so its load failure is raised.
+;; On Windows the shared archive is `{stem}.dll` (no `lib` prefix). Windows and
+;; macOS refuse a bare name, because their loaders also search the working
+;; directory for one, matching Python/TS.
 (define (open-glowcap-archive stem #:fail [fail #f])
   (define notes (box '()))
   (parameterize ([open-notes notes])
     (open-resolved-archive stem notes fail)))
 
 (define (open-resolved-archive stem notes fail)
-  (define (try spec) (ffi-lib spec #:fail (lambda () #f)))
   (define name
     (case (system-type)
       [(windows) stem]
       [else (string-append "lib" stem)]))
-  (define zig-out (zig-out-lib))
-  (or (let ([dir (getenv "GLOWCAP_LIB_DIR")])
-        (and dir (try (build-path dir name))))
-      (let ([cache-dir (resolve-cache-lib! zig-out)])
-        (and cache-dir (try (build-path cache-dir name))))
-      (and zig-out (try (build-path zig-out name)))
-      (cond
-        [(eq? (system-type) 'windows)
-         (error 'glowcap
-                "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (Windows refuses bare DLL names to avoid search-order plants)"
-                name)]
-        [else
-         (note! (format "loading bare ~a via the OS search path" name))
-         (ffi-lib name #:fail
-                  (or fail
-                      (lambda ()
-                        (error 'glowcap
-                               "could not load ~a from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path~a"
-                               name
-                               (apply string-append
-                                      (for/list ([note (in-list (reverse (unbox notes)))])
-                                        (format "\n  library resolution: ~a" note)))))))])))
+  (define configured
+    (let ([dir (getenv "GLOWCAP_LIB_DIR")])
+      (and dir (not (string=? dir "")) dir)))
+  (cond
+    [configured
+     (or (open-present-archive configured name)
+         (if fail
+             (fail)
+             (error 'glowcap "GLOWCAP_LIB_DIR (~a) holds no ~a" configured name)))]
+    [else
+     (define zig-out (zig-out-lib))
+     (or (open-present-archive (resolve-cache-lib! zig-out) name)
+         (open-present-archive zig-out name)
+         (open-bare-archive name notes fail))]))
+
+;; Open the archive `directory` holds, raising its load failure, or return #f
+;; when the directory is absent or lacks it.
+(define (open-present-archive directory name)
+  (define file (string-append name (bytes->string/utf-8 (system-type 'so-suffix))))
+  (define path (and directory (build-path directory file)))
+  (and path (file-exists? path) (ffi-lib path)))
+
+(define (open-bare-archive name notes fail)
+  (cond
+    [(memq (system-type) '(windows macosx))
+     (error 'glowcap
+            "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
+            name)]
+    [else
+     (note! (format "loading bare ~a via the OS search path" name))
+     ;; After the OS search, `ffi-lib` opens a relative name against
+     ;; `current-directory`. Point that at this package.
+     (parameterize ([current-directory package-private-dir])
+       (ffi-lib name #:fail
+                (or fail
+                    (lambda ()
+                      (error 'glowcap
+                             "could not load ~a from the abi-versioned cache, zig-out/lib, or the system library path~a"
+                             name
+                             (apply string-append
+                                    (for/list ([note (in-list (reverse (unbox notes)))])
+                                      (format "\n  library resolution: ~a" note))))))))]))

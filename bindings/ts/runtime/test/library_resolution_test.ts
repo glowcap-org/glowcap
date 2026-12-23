@@ -3,7 +3,7 @@
 
 import { takeRuntimeFailures } from "../failure_journal.ts";
 import * as path from "node:path";
-import { isCompleteCachePath } from "../internal/ffi/load.ts";
+import { bareNameRefused, findDevRoot, isCompleteCachePath } from "../internal/ffi/load.ts";
 import { ffi } from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
@@ -20,6 +20,17 @@ Deno.test("ambient cache paths are independent of the current drive and working 
 	}
 	assertEquals(isCompleteCachePath("/cache", path.posix), true);
 	assertEquals(isCompleteCachePath("cache", path.posix), false);
+});
+
+Deno.test("a module is in a checkout only at its own position in one", () => {
+	const here = import.meta.dirname;
+	assert(here != null, "this test runs from a file");
+	const checkout = path.resolve(here, "../../../..");
+	assertEquals(findDevRoot(), checkout);
+	assertEquals(findDevRoot(path.join(checkout, "bindings/ts/runtime/internal/ffi")), checkout);
+	// A directory the checkout merely contains is not the module's position.
+	assertEquals(findDevRoot(here), null);
+	assertEquals(findDevRoot(path.join(checkout, "bindings/ts")), null);
 });
 
 Deno.test("a resolution note is a library-resolution event", () => {
@@ -68,4 +79,10 @@ Deno.test("a clean resolution of the same path leaves its load error as it was",
 	}
 	assert(thrown instanceof Error, "the missing library loaded");
 	assert(!thrown.message.includes("library resolution noted"), "a stale note reached a clean resolution's load");
+});
+
+Deno.test("a bare library name is used only where the loader leaves out the working directory", () => {
+	assert(bareNameRefused("win32"), "Windows searches the working directory");
+	assert(bareNameRefused("darwin"), "macOS searches the working directory");
+	assert(!bareNameRefused("linux"), "Linux leaves the working directory out of its search");
 });

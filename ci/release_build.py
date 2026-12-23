@@ -10,9 +10,11 @@ devcontainer, so these are the steps its image would otherwise own:
     release_build.py archives TARGET    build the C SDK and product archives
                                         for TARGET; a macOS target links
                                         against the SDK xcrun names
-    release_build.py browser-bundle     install the pinned Playwright Chromium
-                                        and build and prove the browser bundle
-                                        and WebAssembly libraries
+    release_build.py browser-archives   build the browser bundle and
+                                        WebAssembly library archives
+    release_build.py browser-proof      install the pinned Playwright Chromium
+                                        and prove the archives already built
+                                        in it, without packing them again
 
 Each command runs under its own deadline inside the job's, and a failure exits
 with the failing command's status and a `release-build:` line.
@@ -70,11 +72,15 @@ def archives(target):
     )
 
 
-def browser_bundle():
+def browser_archives():
+    run("zig", "build", "portable-pack", timeout=BUILD)
+
+
+def browser_proof():
     run(
         "npx", "--yes", f"playwright@{pin('PLAYWRIGHT_VERSION')}", "install", "--with-deps", "chromium", timeout=INSTALL
     )
-    run("zig", "build", "portable-package-test", timeout=BUILD)
+    run("zig", "build", "portable-package-proof", timeout=BUILD)
 
 
 def main(argv=None):
@@ -82,15 +88,18 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("browser-compiler")
     commands.add_parser("archives").add_argument("target")
-    commands.add_parser("browser-bundle")
+    commands.add_parser("browser-archives")
+    commands.add_parser("browser-proof")
     args = parser.parse_args(argv)
     try:
         if args.command == "browser-compiler":
             browser_compiler()
         elif args.command == "archives":
             archives(args.target)
+        elif args.command == "browser-archives":
+            browser_archives()
         else:
-            browser_bundle()
+            browser_proof()
     except subprocess.CalledProcessError as error:
         print(f"release-build: {error.cmd[0]} exited {error.returncode}", file=sys.stderr)
         return error.returncode
