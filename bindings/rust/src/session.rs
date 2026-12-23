@@ -222,6 +222,10 @@ impl Session {
 	/// is opaque and Host-scoped. Wire export positions stay inside glowcap.
 	/// Callable from inside a served turn (a factory's `create` minting the task
 	/// it replies with).
+	///
+	/// Dropping the returned `Ref` does not retire the actor. It lives until
+	/// [`Session::release`] takes that `Ref` or the Host closes. Use
+	/// [`Session::spawn_owned`] for an actor the last clone's Drop releases.
 	pub fn spawn(
 		&self,
 		behavior: impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static,
