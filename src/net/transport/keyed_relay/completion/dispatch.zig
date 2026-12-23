@@ -80,10 +80,9 @@ pub fn Machine(
                 backend.platform.recycleBorrowed(comp);
             if (comp.result < 0) {
                 const phase = phaseFor(c, .recv);
-                const cause = comp.failure orelse error.ReadFailed;
-                if (Access.isSecure(backend, c)) {
-                    Access.securePlatformFailed(backend, c, phase, comp, error.ReadFailed);
-                } else if (c.external_recv_ud) |ud| {
+                if (Access.isSecure(backend, c))
+                    return secureSocketFailed(backend, c, phase, comp, error.ReadFailed);
+                if (c.external_recv_ud) |ud| {
                     if (comp.borrowed.failureChain() != null) {
                         var borrowed = comp.borrowed;
                         if (borrowed.carrierPhase() == null)
@@ -99,7 +98,7 @@ pub fn Machine(
                         disposition = .lent_to_caller;
                     }
                 }
-                Access.endWith(backend, c, -1, phase, cause);
+                Access.endWith(backend, c, -1, phase, comp.failure orelse error.ReadFailed);
             } else if (comp.result == 0) {
                 if (Access.isSecure(backend, c))
                     Access.secureEof(backend, c)
@@ -124,13 +123,27 @@ pub fn Machine(
             }
         }
 
+        /// End a TLS row whose socket read or write failed. The failure
+        /// retires the TLS client, so a close already under way has no way
+        /// left to send its close frame and goes to the socket close here.
+        /// Without that step nothing else would finish the row.
+        fn secureSocketFailed(
+            backend: *Backend,
+            c: *RelayConn,
+            phase: carrier_failure.Phase,
+            comp: completion.Completion,
+            fallback: anyerror,
+        ) void {
+            const was_closing = c.state == .closing;
+            Access.securePlatformFailed(backend, c, phase, comp, fallback);
+            Access.endWith(backend, c, -1, phase, comp.failure orelse fallback);
+            if (was_closing) Access.beginPlatformClose(backend, c);
+        }
+
         fn onSend(backend: *Backend, c: *RelayConn, comp: completion.Completion) !bool {
             if (Access.isSecure(backend, c)) {
                 if (comp.result <= 0) {
-                    const phase = phaseFor(c, .send);
-                    const cause = comp.failure orelse error.WriteFailed;
-                    Access.securePlatformFailed(backend, c, phase, comp, error.WriteFailed);
-                    Access.endWith(backend, c, -1, phase, cause);
+                    secureSocketFailed(backend, c, phaseFor(c, .send), comp, error.WriteFailed);
                     return false;
                 }
                 try Access.secureSent(backend, c, comp.result);
