@@ -255,7 +255,7 @@ export function gatewayCloseAsk(connectionNoun: string): string {
 }
 /** Which server flag grants an operations capability. */
 export function opsMintedWithFlag(flag: string): string {
-	return `The server prints it when started with ${flag}.`;
+	return `The server prints this link when started with ${flag}.`;
 }
 export function gatewayDeleteSavedSay(connection: string, connectionNoun: string): string {
 	return `Delete the saved ${connection} ${connectionNoun}?`;

@@ -36,7 +36,7 @@ export const roomModeratorDiscard = "Discard room moderator link";
 export const roomModerationRevokeAll = "Revoke room moderation for everyone";
 export const roomManagerDiscardSay = "This session gives up its manager link. Other copies still work.";
 export const roomNameReleaseSay =
-	"The public name is released, and so is the way in that goes with it. The room, the people in it, and the links you hold all stay. You can register the room again by changing its access.";
+	"No one can come in by the public name any more. The room, the people in it and your links all stay. Changing the room's access registers it again.";
 export const roomLinkRevokeSay =
 	"This link and the current moderator link stop working for everyone right away. People already in the room stay in, and you can make new ones afterwards.";
 export const roomModeratorDiscardSay =

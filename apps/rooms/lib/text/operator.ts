@@ -122,8 +122,7 @@ export const operatorSessionsSweepEffect =
 
 /** Rooms and object capabilities: the application owners. */
 export const operatorRoomsTitle = "Rooms and their connections";
-export const operatorRoomsLead =
-	"Each row is a room or connection the directory can close. Local rooms release their membership links, peered rooms their room link, and IRC rooms disconnect through their bridge.";
+export const operatorRoomsLead = "Each row is a room or connection the directory can close.";
 export const operatorRoomsEmpty = "No room owners are live.";
 export const operatorUnnamedPrivateRoom = "Unnamed private room";
 /** The act and its effect for one room owner, by kind of owner. */
@@ -186,7 +185,7 @@ export function operatorRoomLinksCardTitle(title: string): string {
 	return `Links for ${title}`;
 }
 export const operatorRoomLinksLead =
-	"Each link gives its power to whoever holds it. Copy one for a handoff or a recovery, and revoke it to stop every copy. The room stays listed here while anyone is in it, any link stands for it, or this server keeps its name and settings.";
+	"Whoever holds a link has its power. Copy one to hand it on, or revoke it to stop every copy.";
 export const operatorManagerLinkTitle = "Manager link";
 export const operatorManagerHeldHint = managerLinkPower;
 export const operatorManagerNoneHint = "No manager link stands for this room. Issue one to copy it.";
@@ -218,7 +217,7 @@ export function operatorForgetMatchingIncomplete(count: number, reason: string):
 	return `Erasure confirmed for ${count} ${count === 1 ? "room" : "rooms"}. ${reason}`;
 }
 export const operatorForgetRoomEffect =
-	"Anyone in the room is removed and every copy of its links stops working at once. Its subject and kept messages are gone. Its name is free to use again. A later link for a room of the same name will be new.";
+	"Everyone in the room is removed, every copy of its links stops working at once, and its subject and kept messages are gone. The name is free to use again.";
 export const operatorIssuing = "Issuing…";
 export const operatorIssueManager = "Issue manager link";
 export const operatorIssueModerator = "Issue moderator link";
@@ -230,10 +229,10 @@ export function operatorCopyModerator(title: string): string {
 }
 export const operatorManagerRevoke = "Revoke manager link";
 export const operatorManagerRevokeEffect =
-	"Every copy of this room's manager link stops working at once, including the one its maker holds. The room keeps its name, members, and moderator link. A new manager link can be issued here.";
+	"Every copy of this room's manager link stops working at once, including its maker's. The room keeps its name, members and moderator link, and you can issue a new one here.";
 export const operatorModeratorRevoke = "Revoke moderator link";
 export const operatorModeratorRevokeEffect =
-	"Every copy of this room's moderator link stops working at once, including references already in use. The room keeps its name, members, and manager link. A new moderator link can be issued here.";
+	"Every copy of this room's moderator link stops working at once, even where it is in use. The room keeps its name, members and manager link, and you can issue a new one here.";
 
 /** Directory trouble: the failures diagnostics reports. */
 export const operatorTroubleTitle = "Directory trouble";
