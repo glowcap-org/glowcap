@@ -187,6 +187,8 @@ message before anything is sent.
 
 Delivery then sends one direct post or refile. The copies are readable from
 the moment it is sent until newer files need the space or the session ends.
+Pausing or revoking the access that sent them does not stop the recipient
+reading a copy. It does stop reads of a lent source.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

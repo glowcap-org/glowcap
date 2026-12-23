@@ -7,7 +7,7 @@ use super::content::refuse;
 use super::executor::Ending;
 pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
-pub(super) use pool::{FileCopy, Pool};
+pub(super) use pool::Pool;
 use rooms_application::content::session::uploads::{Description, Outcome};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
 use rooms_application::{
@@ -97,11 +97,12 @@ impl Pipeline {
 			)),
 		})
 	}
-	/// The files the session copies for this upload. A room upload has none.
-	pub fn copies(&self) -> &[FileCopy] {
+	/// The capability the session's copy of submitted file `index` is read
+	/// through. A room upload has none.
+	pub fn copy_root(&self, index: usize) -> Option<&Ref> {
 		match self {
-			Self::Room(_) => &[],
-			Self::Direct(pipeline) => pipeline.copies(),
+			Self::Room(_) => None,
+			Self::Direct(pipeline) => pipeline.copy_root(index),
 		}
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.

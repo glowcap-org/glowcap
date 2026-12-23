@@ -70,11 +70,19 @@ impl Pipeline {
 		})
 	}
 	/// The files being copied, until the line is sent.
-	pub fn copies(&self) -> &[FileCopy] {
+	fn copies(&self) -> &[FileCopy] {
 		match &self.phase {
 			Phase::Copying(Some(reservation)) => &reservation.copies,
 			_ => &[],
 		}
+	}
+	/// The capability the session's copy of submitted file `index` is read
+	/// through, until the line is sent. A lent file has none.
+	pub fn copy_root(&self, index: usize) -> Option<&Ref> {
+		self.copies()
+			.iter()
+			.find(|copy| copy.index == index)
+			.map(|copy| &copy.root)
 	}
 	/// Read each file from its source into its copy, a chunk at a time, in
 	/// the time its remaining bytes are allowed. A source answers a read
@@ -117,7 +125,6 @@ impl Pipeline {
 		})
 	}
 	fn start(&self) -> Result<EffectExecution> {
-		let copies = self.copies();
 		let intent = &self.intent;
 		let mut args = Vec::with_capacity(
 			1 + intent.keep.as_slice().len()
@@ -157,8 +164,8 @@ impl Pipeline {
 		let interfaces = [ReadInterface { methods: &methods }];
 		for (index, description) in intent.files.as_slice().iter().enumerate() {
 			let file = description.file().map_err(|error| refuse(&error.to_string()))?;
-			let reader = if let Some(copy) = copies.iter().find(|copy| copy.index == index) {
-				(&copy.root).into()
+			let reader = if let Some(root) = self.copy_root(index) {
+				root.into()
 			} else {
 				self.continuation
 					.project_reads_copying(intent.target_count() + index, &interfaces, 0)?

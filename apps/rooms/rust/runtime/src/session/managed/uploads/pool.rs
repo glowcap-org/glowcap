@@ -23,7 +23,7 @@ use std::{
 /// offset afterwards.
 type Bytes = Rc<RefCell<Vec<u8>>>;
 /// One file being copied into the pool.
-pub(in crate::session::managed) struct FileCopy {
+pub(super) struct FileCopy {
 	/// The file's place in its message.
 	pub index: usize,
 	/// The capability the copy is read through.
@@ -57,7 +57,7 @@ impl Reader for Copied {
 /// gives the space back and expires the capabilities.
 pub(in crate::session::managed) struct Reservation {
 	/// The files in the order asked for.
-	pub copies: Vec<FileCopy>,
+	pub(super) copies: Vec<FileCopy>,
 	message: Message,
 	messages: Messages,
 }
@@ -298,6 +298,12 @@ mod tests {
 			kept.keep();
 			let most = files(3, rooms_application::files::MAX_FILE_BYTES);
 			let rest = files(2, rooms_application::files::MAX_FILE_BYTES);
+			let whole = files(5, rooms_application::files::MAX_FILE_BYTES);
+			let refusal = pool.reserve(host, &whole).err().expect("more than the pool holds");
+			assert_eq!(
+				refusal.to_string(),
+				super::super::refuse(&policy::Error::Bytes.to_string()).to_string()
+			);
 			let copying = pool.reserve(host, &most).unwrap();
 			let refusal = pool.reserve(host, &rest).err().expect("no space beside the copy");
 			assert!(refusal.to_string().contains("being copied or read"), "{refusal}");
@@ -319,10 +325,14 @@ mod tests {
 	#[test]
 	fn a_forgotten_message_expires() {
 		run(async |pool, host| {
+			let other = copied(pool, host, 1);
+			let kept = other.copies[0].root.clone();
+			other.keep();
 			let message = copied(pool, host, 1);
 			let root = message.copies[0].root.clone();
 			message.keep().forget();
 			assert!(read(host, &root).await.is_err());
+			assert!(read(host, &kept).await.is_ok(), "only the forgotten message expired");
 		});
 	}
 }

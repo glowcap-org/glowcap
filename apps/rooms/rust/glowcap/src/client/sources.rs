@@ -1,4 +1,5 @@
-//! One runtime's sender-held file sources across all direct conversations.
+//! One owner's file sources: a client's for the files it sends, or a
+//! session's for the files it copies.
 //! The core owns retention and read budgets. This adapter owns hosted roots,
 //! asynchronous readers and their deferred answers.
 use super::*;

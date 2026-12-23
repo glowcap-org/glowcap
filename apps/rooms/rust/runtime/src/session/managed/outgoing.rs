@@ -405,7 +405,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 	/// copy, matched by the file's place in the message. The stored line still
 	/// names the client's reference. Call this before `prepare`, while no file
 	/// actor shares the event.
-	pub(super) fn serve_copies(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
+	pub(super) fn serve_copies(&mut self, upload: &super::uploads::Pipeline) -> Result<()> {
 		let event = self
 			.event
 			.as_mut()
@@ -413,9 +413,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		let event = Rc::get_mut(&mut event.event).ok_or_else(|| loam::refusal("outgoing event is already prepared"))?;
 		for (file, selected) in event.files.iter_mut().zip(self.update.files.as_slice()) {
 			if let FileSource::Submitted(index) = selected
-				&& let Some(copy) = copies.iter().find(|copy| copy.index == *index)
+				&& let Some(root) = upload.copy_root(*index)
 			{
-				file.blob = copy.root.clone();
+				file.blob = root.clone();
 			}
 		}
 		Ok(())
