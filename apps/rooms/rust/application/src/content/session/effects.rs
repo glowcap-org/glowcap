@@ -174,7 +174,7 @@ pub enum Release {
 	/// starting: it settles the receipt, pauses, or stops and leaves the
 	/// receipt unresolved. A release asked again after that is answered
 	/// released. The run of an upload filling its files after the post is the
-	/// exception: it settles when its fill ends, however long that takes. A request whose commit is still pending answers running too,
+	/// exception: it settles when its fill ends, however long that takes. So is a direct upload copying its files, which ends within [`direct_copy_ms`]. A request whose commit is still pending answers running too,
 	/// when the source's paused job waits on it and no receipt is held yet: it
 	/// may still install, and the release asked again after the commit settles
 	/// either retires the job or finds the receipt.
@@ -212,8 +212,11 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// Every wait of a run is one such observation, and the executor pauses when
 /// one expires. An upload's staging and post, an archive share, and a bridge
 /// each run inside a single observation. Only the request's source starts
-/// another run, by resuming a paused executor. One run is longer: a room
-/// upload's fill after its post is acknowledged. It never pauses. It runs in
+/// another run, by resuming a paused executor.
+///
+/// Two runs are longer. A direct upload's copy of the files another process
+/// serves lasts [`direct_copy_ms`] at most, before its line is sent. A room
+/// upload's fill after its post is acknowledged never pauses. It runs in
 /// rounds of [`FILL_ROUND_MS`] and ends when a round does not finish, so
 /// its length follows the bytes it moves, and a receipt that answers running
 /// past this bound has a fill whose rounds still finish. The Rooms
@@ -222,13 +225,17 @@ pub const RELEASED_UNKNOWN: &str = "released by its source before its outcome wa
 /// `upload_fill.rs` holds a fill longer than this bound in rounds within it.
 pub const RUNNING_BOUND_MS: u64 = OBSERVATION_PHASES * OBSERVATION_MS;
 
-/// How long a direct upload's copy of the files another process serves lasts
-/// at most. The copy is one wait of the run, before the line is sent, and a
-/// copy that outlasts it refuses the message. The run's other waits confirm
-/// the receipt, observe the sent line's answer, and settle, so the run stays
-/// within [`RUNNING_BOUND_MS`].
-pub const DIRECT_COPY_MS: u64 = 3 * OBSERVATION_MS;
-const _: () = assert!(DIRECT_COPY_MS + 3 * OBSERVATION_MS <= RUNNING_BOUND_MS);
+/// The slowest a direct upload's source may send the files the session copies.
+pub const DIRECT_COPY_BYTES_PER_SECOND: u64 = 128 * 1024;
+
+/// How long a direct upload's copy of `bytes` from another process lasts at
+/// most: one observation, and the time the bytes take at
+/// [`DIRECT_COPY_BYTES_PER_SECOND`]. A copy that outlasts it refuses the
+/// message, and so does a read its source leaves unanswered for one
+/// observation.
+pub const fn direct_copy_ms(bytes: usize) -> u64 {
+	OBSERVATION_MS + bytes as u64 * 1000 / DIRECT_COPY_BYTES_PER_SECOND
+}
 
 /// How long one round of an upload's fill lasts at most. A round appends one
 /// chunk of every unfinished file. The room renews a file's lease

@@ -321,7 +321,7 @@ and residency.
   retains no file assembly or second scheduling queue. Input parsing bounds the seven-field
   attachment suffix before allocating its temporary view spine.
 - **Rooms held direct files**: `uploads::Held` copies each direct file another process
-  serves into one exact-size buffer, under the session pool's `sources::MAX_BYTES`.
+  serves into one exact-size buffer, under the session pool's `sources::MAX_BYTES`. A read copies one span.
 - **Rooms sender leases**: `sources::Blob::lease` increments an inline pool
   counter and retains the existing slot without allocating.
   - `Sources::lend` owns at most eight leases and a reserved exported-root spine

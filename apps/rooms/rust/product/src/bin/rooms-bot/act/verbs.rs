@@ -409,7 +409,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 /// Say how the files of a `send` stand: that they `complete` the post, that
 /// the room stopped taking them and `incomplete` is for the `reason`, or that
 /// the wait ended before the session reported the post, so the line may or
-/// may not be posted, and the files stop when this verb exits.
+/// may not be posted, and a room stops receiving the files when this verb exits.
 fn with_files(mut line: Value, files: Option<Files>) -> Value {
 	let Some(object) = line.as_object_mut() else {
 		return line;
@@ -432,7 +432,7 @@ fn with_files(mut line: Value, files: Option<Files>) -> Value {
 		Some(Files::Unfinished) => say(
 			"unfinished",
 			Some(
-				"the session had not reported the post when the wait ended: the line may or may not be posted, and the files stop when this command exits"
+				"the session had not reported the post when the wait ended: the line may or may not be posted, and a room stops receiving the files when this command exits"
 					.into(),
 			),
 		),

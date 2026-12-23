@@ -71,7 +71,7 @@ release answers one of three words:
 | Answer | What the session did |
 | --- | --- |
 | `released` | Released it now or earlier. An unresolved receipt settles as unknown for good, an unadopted result is forfeited, and a paused executor is retired. |
-| `running` | Nothing. The executor still runs, and every run settles, pauses, or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, except a room upload filling its files after its post, which settles when its fill ends, and a history erasure, which runs until it completes. An executor of the asking source whose commit has not settled, running or paused, answers `running` too, with no receipt held yet, because the commit may install. Another source learns nothing of it. |
+| `running` | Nothing. The executor still runs, and every run settles, pauses, or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, except a room upload filling its files after its post, which settles when its fill ends, a direct upload copying its files, which is refused when its sender is slower than <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs DIRECT_COPY_BYTES_PER_SECOND bytes -->128 KiB<!-- /value --> a second, and a history erasure, which runs until it completes. An executor of the asking source whose commit has not settled, running or paused, answers `running` too, with no receipt held yet, because the commit may install. Another source learns nothing of it. |
 | `kept` | Nothing. The source already adopted the result, so the receipt holds no place. |
 
 A history erasure has no executor. Its receipt runs while the session's record names it as the pending erasure, including between a failed attempt and its retry, and it ends only when the erasure completes. A failing archive therefore costs two things. The receipt holds one of the <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> places, and a release answers `running` with no time bound. Each failed attempt reaches the session's trouble report with its cause, and closing the session fails until the erasure completes.
@@ -184,7 +184,8 @@ only the declared read methods and capability results. A source another
 process serves is first copied into the session's memory, because that
 process may leave once its send settles. A copy that fails refuses the
 message before anything is sent. Delivery then sends one direct post or
-refile, and the copies stay readable from the moment it is sent.
+refile. The copies are readable from the moment it is sent until newer files
+need their room or the session ends.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

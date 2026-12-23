@@ -1,17 +1,13 @@
 //! Outgoing recording captures admission inputs, then follows exact line custody.
 use super::allocation;
-use super::{
-	State,
-	records::{self, Field},
-	results::Settlement,
-};
+use super::{State, records, results::Settlement};
 use glowcap::{
 	Argument, Ref, Result,
 	loam::{self, Call, Invocation, ReferenceRequest},
 };
 use rooms_application::{
 	content::session::{
-		custody::{self, Coordinate, FieldKey, Outcome},
+		custody::{self, Coordinate, Outcome},
 		outgoing::{FileSource, Origin, Update},
 		uploads, workspace,
 	},

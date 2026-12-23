@@ -203,8 +203,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 					Phase::Preparing { continuation, action } => {
 						// Confirmation transfers once. Fallible actor preparation keeps
 						// that exact observer here until preparation succeeds on retry.
-						// An upload prepares when it starts, once the session's copies
-						// of its files are reserved.
+						// An upload prepares below, once the session's copies of its
+						// files are reserved.
 						if !matches!(action, Some(Action::Upload { .. }))
 							&& let Some(capture) = &mut work.outgoing
 						{
@@ -250,14 +250,38 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 								intent,
 								released,
 								route,
-							} => Phase::Uploading(Box::new(super::uploads::Pipeline::new(
-								writer.host.clone(),
-								continuation,
-								intent,
-								released,
-								reply_bytes,
-								route,
-							))),
+							} => {
+								// Nothing is sent yet, so a failure here refuses the
+								// upload and gives back the room it reserved.
+								let started = owner
+									.upgrade()
+									.ok_or_else(|| loam::refusal("outgoing session has closed"))
+									.and_then(|owner| {
+										super::uploads::Pipeline::new(
+											writer.host.clone(),
+											continuation,
+											intent,
+											released,
+											reply_bytes,
+											route,
+											&owner.held,
+										)
+									})
+									.and_then(|(pipeline, copies)| {
+										if let Some(capture) = &mut work.outgoing {
+											capture.hold(copies)?;
+											capture.prepare()?;
+										}
+										Ok(pipeline)
+									});
+								match started {
+									Ok(pipeline) => Phase::Uploading(Box::new(pipeline)),
+									Err(error) => Phase::Settling {
+										outcome: Settlement::refused(&error),
+										pending: None,
+									},
+								}
+							}
 						}
 					}
 					Phase::SharingArchive(pending) => {
@@ -290,16 +314,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							.ok_or_else(|| loam::refusal("outgoing session has closed"))?
 							.held
 							.clone();
-						// Nothing is sent yet, so a failure here refuses the upload.
-						// A pause would keep the room it reserved.
-						let prepared = match &mut work.outgoing {
-							Some(capture) => capture.hold(pending.reserve(&pool)).and_then(|()| capture.prepare()),
-							None => Ok(()),
-						};
-						let outcome = match prepared {
-							Ok(()) => pending.advance(platform, &pool).await?,
-							Err(error) => Some(Ending::Settled(Settlement::refused(&error))),
-						};
+						let outcome = pending.advance(platform, &pool).await?;
 						let Some(mut outcome) = outcome.and_then(|ending| ending.settlement(id, writer)) else {
 							*held = None;
 							return Ok(());

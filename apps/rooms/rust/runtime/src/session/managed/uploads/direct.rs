@@ -3,37 +3,20 @@
 //! is copied. A source another process serves is copied into the session's
 //! hold first, because that process may leave once its send settles.
 use super::super::results::{Prepared, Settlement};
-use super::held::{Bytes, Held, Kept, Reservation};
+use super::held::{Copy, Held, Kept, Reservation};
 use super::*;
 use crate::session::managed::executor::paused;
 use glowcap::{
 	Host,
 	loam::{Continuation, EffectExecution, EffectResult, ReadInterface, ReadMethod},
 };
-use rooms_application::{content::session::effects::DIRECT_COPY_MS, files, session::effect::Reply};
+use rooms_application::{content::session::effects::direct_copy_ms, files, session::effect::Reply};
 use rooms_glowcap::client::{Deadline, Tasks};
 
-/// One file being copied into the hold.
-struct Copy {
-	/// The file's place in the message.
-	index: usize,
-	root: Ref,
-	bytes: Bytes,
-	size: usize,
-}
-/// A message's copies in file order, and the room they take in the hold. A
-/// message whose files this process serves has neither.
-#[derive(Default)]
-struct Fill {
-	copies: Vec<Copy>,
-	reservation: Option<Reservation>,
-}
 enum Phase {
-	Admitted,
-	/// The hold has no room for the files.
-	Refused(glowcap::Error),
-	/// Nothing is sent yet, so a failed copy refuses the message whole.
-	Copying(Fill),
+	/// Nothing is sent yet, so a failed copy refuses the message whole. A
+	/// message whose files this process serves reserved nothing.
+	Copying(Option<Reservation>),
 	/// The line is dispatched, and `kept` names its copies in the hold.
 	Sending {
 		execution: EffectExecution,
@@ -47,82 +30,59 @@ pub(in crate::session::managed) struct Pipeline {
 	intent: Intent,
 	reply_bytes: usize,
 	number: Option<rooms_application::room::message::LineId>,
-	elsewhere: Elsewhere,
 	phase: Phase,
 }
 impl Pipeline {
-	pub fn new(
+	/// Reserve the hold's room for the files `elsewhere` names. The second
+	/// answer is each such file's place in the message and the capability its
+	/// copy is read through, for the sender's own record of the line.
+	pub fn new<P: Deadline + Tasks + Clone + 'static>(
 		host: Host,
 		continuation: Continuation,
 		intent: Intent,
 		reply_bytes: usize,
 		number: Option<rooms_application::room::message::LineId>,
 		elsewhere: Elsewhere,
-	) -> Self {
-		Self {
+		held: &Held<P>,
+	) -> Result<(Self, Vec<(usize, Ref)>)> {
+		let files = intent
+			.files
+			.as_slice()
+			.iter()
+			.enumerate()
+			.filter(|(index, _)| elsewhere.serves(*index))
+			.map(|(index, description)| Ok((index, description.file().map_err(|error| refuse(&error.to_string()))?)))
+			.collect::<Result<Vec<_>>>()?;
+		let reservation = if files.is_empty() {
+			None
+		} else {
+			Some(held.reserve(&host, &files)?)
+		};
+		let copies = reservation
+			.iter()
+			.flat_map(|reservation| &reservation.copies)
+			.map(|copy| (copy.index, copy.root.clone()))
+			.collect();
+		let pipeline = Self {
 			host,
 			continuation,
 			intent,
 			reply_bytes,
 			number,
-			elsewhere,
-			phase: Phase::Admitted,
-		}
-	}
-	/// Reserve room for the files another process serves, once. The answer is
-	/// each such file's place in the message and the capability its copy is
-	/// read through, for the sender's own record of the line.
-	pub fn reserve<P: Deadline + Tasks + Clone + 'static>(&mut self, held: &Held<P>) -> Vec<(usize, Ref)> {
-		if !matches!(self.phase, Phase::Admitted) {
-			return Vec::new();
-		}
-		match self.fill(held) {
-			Ok(fill) => {
-				let copies = fill.copies.iter().map(|copy| (copy.index, copy.root.clone())).collect();
-				self.phase = Phase::Copying(fill);
-				copies
-			}
-			Err(error) => {
-				self.phase = Phase::Refused(error);
-				Vec::new()
-			}
-		}
-	}
-	fn fill<P: Deadline + Tasks + Clone + 'static>(&self, held: &Held<P>) -> Result<Fill> {
-		let (places, remote): (Vec<_>, Vec<_>) = self
-			.intent
-			.files
-			.as_slice()
-			.iter()
-			.enumerate()
-			.filter(|(index, _)| self.elsewhere.serves(*index))
-			.map(|(index, description)| Ok((index, description.file().map_err(|error| refuse(&error.to_string()))?)))
-			.collect::<Result<Vec<_>>>()?
-			.into_iter()
-			.unzip();
-		if remote.is_empty() {
-			return Ok(Fill::default());
-		}
-		let reservation = held.reserve(&self.host, &remote)?;
-		let copies = places
-			.into_iter()
-			.zip(&remote)
-			.zip(&reservation.files)
-			.map(|((index, file), (root, bytes))| Copy {
-				index,
-				root: root.clone(),
-				bytes: bytes.clone(),
-				size: file.size(),
-			})
-			.collect();
-		Ok(Fill {
-			copies,
-			reservation: Some(reservation),
-		})
+			phase: Phase::Copying(reservation),
+		};
+		Ok((pipeline, copies))
 	}
 	/// Read each file from its source into its copy, a chunk at a time. A
-	/// source answers a read with exactly the bytes asked for.
-	async fn copy(host: &Host, continuation: &Continuation, source_start: usize, copies: &[Copy]) -> Result<()> {
+	/// source answers a read within one observation, with exactly the bytes
+	/// asked for.
+	async fn copy<P: Deadline>(
+		platform: &P,
+		host: &Host,
+		continuation: &Continuation,
+		source_start: usize,
+		copies: &[Copy],
+	) -> Result<()> {
 		for copy in copies {
 			loop {
 				let written = copy.bytes.borrow().len();
@@ -130,7 +90,11 @@ impl Pipeline {
 					break;
 				}
 				let length = files::CHUNK_BYTES.min(copy.size - written);
-				let mut chunk = read_chunk(host, continuation, source_start + copy.index, written, length).await?;
+				let read = read_chunk(host, continuation, source_start + copy.index, written, length);
+				let mut chunk = platform
+					.within(OBSERVATION_MS, read)
+					.await
+					.ok_or_else(|| refuse("the sender stopped answering while the session copied its files"))??;
 				if crate::session::fault::shortens_direct_copy() {
 					chunk.pop();
 				}
@@ -227,35 +191,46 @@ impl Pipeline {
 		platform: &P,
 		held: &Held<P>,
 	) -> Result<Option<Ending>> {
-		self.reserve(held);
-		if let Phase::Refused(error) = &self.phase {
-			let refusal = Settlement::refused(error);
-			return self.settle(refusal);
-		}
-		if let Phase::Copying(fill) = &self.phase {
+		if let Phase::Copying(reservation) = &self.phase {
+			let copies = reservation.as_ref().map_or(&[][..], |reservation| &reservation.copies);
 			// The bytes stay in the phase, so a dropped wait resumes the copy
-			// where it stopped.
-			let copy = Self::copy(&self.host, &self.continuation, self.intent.target_count(), &fill.copies);
-			let failure = match platform.within(DIRECT_COPY_MS, copy).await {
-				Some(Ok(())) => None,
-				Some(Err(error)) => Some(error),
-				None => Some(refuse(&format!(
-					"the files were not copied into the session within {DIRECT_COPY_MS} ms"
-				))),
+			// where it stopped, with the time its remaining bytes are allowed.
+			let remaining = copies.iter().map(|copy| copy.size - copy.bytes.borrow().len()).sum();
+			let failure = {
+				let copy = Self::copy(
+					platform,
+					&self.host,
+					&self.continuation,
+					self.intent.target_count(),
+					copies,
+				);
+				let copied = if crate::session::fault::expires_direct_copy() {
+					None
+				} else {
+					platform.within(direct_copy_ms(remaining), copy).await
+				};
+				match copied {
+					Some(Ok(())) => None,
+					Some(Err(error)) => Some(error),
+					None => Some(refuse(
+						"the sender sent its files too slowly for the session to copy them",
+					)),
+				}
 			};
 			if let Some(failure) = failure {
 				return self.settle(Settlement::refused(&failure));
 			}
-			let Phase::Copying(fill) = std::mem::replace(&mut self.phase, Phase::Finished) else {
+			let Phase::Copying(reservation) = std::mem::replace(&mut self.phase, Phase::Finished) else {
 				unreachable!("the phase was matched as copying")
 			};
-			match self.start(&fill.copies) {
+			let copies = reservation.as_ref().map_or(&[][..], |reservation| &reservation.copies);
+			match self.start(copies) {
 				// The line may arrive from here on, so its files are kept from
 				// here on, whatever becomes of this job.
 				Ok(execution) => {
 					self.phase = Phase::Sending {
 						execution,
-						kept: fill.reservation.map(|reservation| held.keep(reservation)),
+						kept: reservation.map(|reservation| held.keep(reservation)),
 					}
 				}
 				Err(error) => return self.settle(Settlement::refused(&error)),
@@ -264,10 +239,13 @@ impl Pipeline {
 		let Phase::Sending { execution, .. } = &mut self.phase else {
 			return Ok(None);
 		};
-		let outcome = platform
-			.within(OBSERVATION_MS, execution.completed())
-			.await
-			.ok_or_else(|| paused("upload observation deadline expired"))??;
+		let observed = (self.intent.upload == Kind::Post).then_some(crate::session::fault::Observed::Line);
+		let waited = if crate::session::fault::expires_observation(observed) {
+			None
+		} else {
+			platform.within(OBSERVATION_MS, execution.completed()).await
+		};
+		let outcome = waited.ok_or_else(|| paused("upload observation deadline expired"))??;
 		let Phase::Sending { kept, .. } = std::mem::replace(&mut self.phase, Phase::Finished) else {
 			unreachable!("the phase was matched as sending")
 		};

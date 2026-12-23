@@ -21,7 +21,16 @@ use std::{
 
 /// One file's bytes, appended by the upload that copies them and read by
 /// offset afterwards.
-pub(in crate::session::managed) type Bytes = Rc<RefCell<Vec<u8>>>;
+type Bytes = Rc<RefCell<Vec<u8>>>;
+/// One file being copied into the hold.
+pub(in crate::session::managed) struct Copy {
+	/// The file's place in its message.
+	pub index: usize,
+	/// The capability the copy is read through.
+	pub root: Ref,
+	pub bytes: Bytes,
+	pub size: usize,
+}
 struct Stored(Bytes);
 impl Reader for Stored {
 	fn read(
@@ -41,8 +50,8 @@ impl Reader for Stored {
 /// Room for one message's files, taken before any byte is read. Dropping it
 /// gives the room back and expires the capabilities.
 pub(in crate::session::managed) struct Reservation {
-	/// Each file's read capability and its bytes, in the order asked for.
-	pub files: Vec<(Ref, Bytes)>,
+	/// The files in the order asked for.
+	pub copies: Vec<Copy>,
 	charge: Charge,
 	lease: Box<dyn Any>,
 }
@@ -84,10 +93,12 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 	/// beside everything else in the pool is refused before any is dropped.
 	/// A kept message someone is reading when it is dropped keeps its room
 	/// until that read ends, and the request is then refused after the drop.
-	pub fn reserve(&self, host: &Host, files: &[FileDescription]) -> Result<Reservation> {
+	/// The new buffers are reserved before any message is dropped, so both
+	/// stand until this call returns.
+	pub fn reserve(&self, host: &Host, files: &[(usize, FileDescription)]) -> Result<Reservation> {
 		let charge = Charge {
-			files: files.iter().filter(|file| file.size() > 0).count(),
-			bytes: files.iter().map(FileDescription::size).sum(),
+			files: files.iter().filter(|(_, file)| file.size() > 0).count(),
+			bytes: files.iter().map(|(_, file)| file.size()).sum(),
 		};
 		if charge.bytes > policy::MAX_BYTES {
 			return Err(super::refuse(&policy::Error::Bytes.to_string()));
@@ -104,7 +115,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			));
 		}
 		let mut copies = Vec::with_capacity(files.len());
-		for file in files {
+		for (_, file) in files {
 			let mut bytes = Vec::new();
 			bytes
 				.try_reserve_exact(file.size())
@@ -115,12 +126,22 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 			let sources = files
 				.iter()
 				.zip(&copies)
-				.map(|(file, bytes)| Source::reader(file.clone(), Stored(bytes.clone())))
+				.map(|((_, file), bytes)| Source::reader(file.clone(), Stored(bytes.clone())))
 				.collect();
 			match self.sources.hold_local(host, sources) {
 				Ok(lent) => {
 					return Ok(Reservation {
-						files: lent.roots().iter().cloned().zip(copies).collect(),
+						copies: files
+							.iter()
+							.zip(lent.roots())
+							.zip(copies)
+							.map(|(((index, file), root), bytes)| Copy {
+								index: *index,
+								root: root.clone(),
+								bytes,
+								size: file.size(),
+							})
+							.collect(),
 						charge,
 						lease: Box::new(lent),
 					});
@@ -140,7 +161,7 @@ impl<P: Deadline + Tasks + Clone + 'static> Held<P> {
 		let mut kept = self.kept.borrow_mut();
 		kept.push_back(Message {
 			id,
-			files: reservation.files.len(),
+			files: reservation.copies.len(),
 			charge: reservation.charge,
 			_lease: reservation.lease,
 		});
@@ -178,16 +199,19 @@ mod tests {
 			tokio::time::timeout(Duration::from_millis(ms), work).await.ok()
 		}
 	}
-	fn files(count: usize, size: usize) -> Vec<FileDescription> {
+	fn files(count: usize, size: usize) -> Vec<(usize, FileDescription)> {
 		(0..count)
-			.map(|_| FileDescription::parse("file", "application/octet-stream", size as u64, 0, 0).unwrap())
+			.map(|index| {
+				let file = FileDescription::parse("file", "application/octet-stream", size as u64, 0, 0).unwrap();
+				(index, file)
+			})
 			.collect()
 	}
 	/// Reserve `count` one-byte files and fill each, as a finished copy has.
 	fn copied(held: &Held<Platform>, host: &Host, count: usize) -> Reservation {
 		let reservation = held.reserve(host, &files(count, 1)).unwrap();
-		for (_, bytes) in &reservation.files {
-			bytes.borrow_mut().push(7);
+		for copy in &reservation.copies {
+			copy.bytes.borrow_mut().push(7);
 		}
 		reservation
 	}
@@ -217,14 +241,14 @@ mod tests {
 	fn a_kept_message_is_read_until_newer_files_need_its_room() {
 		run(async |held, host| {
 			let oldest = copied(held, host, MAX_MESSAGE_FILES);
-			let root = oldest.files[0].0.clone();
+			let root = oldest.copies[0].root.clone();
 			held.keep(oldest);
 			for _ in 1..policy::MAX_SOURCES / MAX_MESSAGE_FILES {
 				held.keep(copied(held, host, MAX_MESSAGE_FILES));
 			}
 			assert!(matches!(read(host, &root).await, Ok(Argument::Bytes(bytes)) if bytes == [7]));
 			let newest = copied(held, host, 1);
-			let kept = newest.files[0].0.clone();
+			let kept = newest.copies[0].root.clone();
 			held.keep(newest);
 			assert!(read(host, &root).await.is_err(), "the oldest message made room");
 			assert!(matches!(read(host, &kept).await, Ok(Argument::Bytes(bytes)) if bytes == [7]));
@@ -234,7 +258,7 @@ mod tests {
 	fn a_message_being_copied_is_not_dropped_for_another() {
 		run(async |held, host| {
 			let kept = copied(held, host, 1);
-			let root = kept.files[0].0.clone();
+			let root = kept.copies[0].root.clone();
 			held.keep(kept);
 			let most = files(3, rooms_application::files::MAX_FILE_BYTES);
 			let rest = files(2, rooms_application::files::MAX_FILE_BYTES);
@@ -260,7 +284,7 @@ mod tests {
 	fn a_forgotten_message_expires() {
 		run(async |held, host| {
 			let message = copied(held, host, 1);
-			let root = message.files[0].0.clone();
+			let root = message.copies[0].root.clone();
 			let kept = held.keep(message);
 			held.forget(kept);
 			assert!(read(host, &root).await.is_err());

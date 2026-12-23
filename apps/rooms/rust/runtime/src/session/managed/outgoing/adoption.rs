@@ -1,5 +1,7 @@
 //! A settled outgoing line adopts the custody its settlement saved.
 use super::*;
+use crate::session::managed::records::Field;
+use rooms_application::content::session::custody::FieldKey;
 
 /// Settlement copies actual saved edges. A coordinate in the private payload
 /// cannot import authority or replace the initiating source of an existing line.

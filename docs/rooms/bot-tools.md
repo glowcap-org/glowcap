@@ -224,7 +224,7 @@ activity. This is the line’s **echo**. The bot records replies in
 A running request keeps its receipt. The bot checks again later.
 Each attempt finishes, pauses or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, including archive shares
 and bridges. A room upload can run longer while it fills in files after
-posting. The bot never releases a running upload’s receipt.
+posting, and so can a direct upload while the session copies its files. The bot never releases a running upload’s receipt.
 
 - **Paused.** Only the access that sent the request can resume it.
   The bot never resumes it. The session reports `unknown` and keeps

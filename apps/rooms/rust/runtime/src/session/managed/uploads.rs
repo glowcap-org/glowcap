@@ -29,7 +29,7 @@ pub(super) enum Route {
 }
 /// Which of a message's files another process serves, by position. That
 /// process may leave once its send settles.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(super) struct Elsewhere(u8);
 const _: () = assert!(MAX_MESSAGE_FILES <= u8::BITS as usize);
 impl Elsewhere {
@@ -73,42 +73,32 @@ pub(super) enum Pipeline {
 	Direct(direct::Pipeline),
 }
 impl Pipeline {
-	pub fn new(
+	/// Build the upload. A direct one reserves the session's hold here, and
+	/// the second answer is `direct::Pipeline::new`'s.
+	pub fn new<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		host: glowcap::Host,
 		continuation: loam::Continuation,
 		intent: Intent,
 		released: std::rc::Rc<std::cell::Cell<bool>>,
 		reply_bytes: usize,
 		route: Route,
-	) -> Self {
-		if let Route::Direct { number, elsewhere } = route {
-			Self::Direct(direct::Pipeline::new(
-				host,
-				continuation,
-				intent,
-				reply_bytes,
-				number,
-				elsewhere,
-			))
-		} else {
-			Self::Room(transfer::Pipeline::new(
-				host,
-				continuation,
-				intent,
-				released,
-				reply_bytes,
-			))
-		}
-	}
-	/// Reserve the session's hold for a direct message's files, once. See
-	/// `direct::Pipeline::reserve`.
-	pub fn reserve<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
-		&mut self,
 		held: &Held<P>,
-	) -> Vec<(usize, Ref)> {
-		match self {
-			Self::Room(_) => Vec::new(),
-			Self::Direct(pipeline) => pipeline.reserve(held),
+	) -> Result<(Self, Vec<(usize, Ref)>)> {
+		match route {
+			Route::Direct { number, elsewhere } => {
+				direct::Pipeline::new(host, continuation, intent, reply_bytes, number, elsewhere, held)
+					.map(|(pipeline, copies)| (Self::Direct(pipeline), copies))
+			}
+			Route::Room => Ok((
+				Self::Room(transfer::Pipeline::new(
+					host,
+					continuation,
+					intent,
+					released,
+					reply_bytes,
+				)),
+				Vec::new(),
+			)),
 		}
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.
