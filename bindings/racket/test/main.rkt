@@ -12,6 +12,7 @@
          "scenarios/host-actors.rkt"
          "scenarios/promises.rkt"
          "scenarios/listeners.rkt"
+         "scenarios/abandoned-dial.rkt"
          "scenarios/rejected-handshake.rkt"
          "scenarios/released-owners.rkt"
          "scenarios/proxies.rkt"
