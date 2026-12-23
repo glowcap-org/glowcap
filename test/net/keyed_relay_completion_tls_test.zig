@@ -316,6 +316,78 @@ test "completion WSS retries refused ciphertext submission without rollback" {
     try std.testing.expectEqual(.reading_upgrade, backend.conns.get(1).?.state);
 }
 
+test "completion WSS delivers a frame the engine yields in many small records" {
+    var fake = fake_tls.FakeRuntime{ .receive_step_bytes = 1 };
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    // One read carries a hundred one-byte records, each a step that advances.
+    const payload_len = 98;
+    var frame: [2 + payload_len]u8 = undefined;
+    frame[0..2].* = .{ 0x82, payload_len };
+    for (frame[2..], 0..) |*byte, at| byte.* = @truncate(at *% 31);
+
+    try backend.submitRecv(200, fd);
+    try backend.platform.completeRecv(&frame);
+    var delivered: usize = 0;
+    while (delivered < payload_len) {
+        try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+        const completion = completions[0];
+        try std.testing.expectEqual(@as(u64, 200), completion.user_data);
+        const bytes = completion.borrowed.recvBytes() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualSlices(u8, frame[2 + delivered ..][0..bytes.len], bytes);
+        delivered += bytes.len;
+        backend.recycleBorrowed(completion);
+        if (delivered < payload_len) try backend.submitRecv(200, fd);
+    }
+}
+
+test "completion WSS close retires a connection still owed a refused send" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+    backend.platform.fail_send = true;
+
+    // Two connections owe a retry, and the one queued last closes first.
+    _ = try backend.startDial(111, relayTarget());
+    var completions: [4]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    const closing = try backend.startDial(112, relayTarget());
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 2), backend.tls_send_retries.count);
+
+    backend.shutdownFd(closing);
+    try backend.submitClose(113, closing);
+    var close_seen = false;
+    for (0..12) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion| {
+            if (completion.user_data == 113) close_seen = true;
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+        }
+        if (close_seen) break;
+    }
+    try std.testing.expect(close_seen);
+    try std.testing.expectEqual(@as(usize, 1), backend.tls_send_retries.count);
+    try std.testing.expectEqual(@as(usize, 1), backend.secure.count());
+
+    // The survivor's retry still finds its own state.
+    backend.platform.fail_send = false;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 0), backend.tls_send_retries.count);
+    try std.testing.expectEqual(.reading_upgrade, backend.conns.get(1).?.state);
+}
+
 test "completion WSS keeps platform send primary ahead of TLS cleanup" {
     var fake = fake_tls.FakeRuntime{
         .client_cleanup = .init(error.InjectedTlsCleanupFailure),
