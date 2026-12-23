@@ -148,3 +148,74 @@ fn a_later_turn_saves_a_file_a_private_message_sent_to_an_earlier_one() {
 	world.stopped(bot);
 	world.finish();
 }
+
+/// What its asker says while a turn works joins that turn, and a file on it
+/// can be fetched by its line before the turn ends. The test runs the command
+/// as the harness's shell would.
+#[test]
+fn a_turn_saves_a_file_from_a_line_that_joined_it() {
+	let world = World::new("bot-fetch-joined");
+	let bot = world
+		.rig
+		.serve_linked(&world.fixture.peers[0].link, super::thread_lines::acp());
+	world.room("@bot-host wait-file:read it");
+	let work = eventually("the turn to start", || {
+		let mut conversations = std::fs::read_dir(world.rig.dir.join("work")).ok()?.flatten();
+		conversations.find_map(|own| own.path().join("waiting.marker").exists().then(|| own.path()))
+	});
+	let room = world.fixture.room_id(0);
+	let content = bytes(150_000);
+	let source = world.fixture.temp.join("plan.bin");
+	std::fs::write(&source, &content).unwrap();
+	let turn = std::fs::read_dir(world.rig.dir.join("turns"))
+		.unwrap()
+		.flatten()
+		.next()
+		.unwrap()
+		.path();
+	let (link, target) = (world.fixture.peers[1].link.clone(), world.fixture.room_id(1));
+	let (done, ended) = std::sync::mpsc::channel::<()>();
+	// The sender serves the bytes, so its session runs until the command ends.
+	let sender = std::thread::spawn(move || {
+		run_within(Duration::from_secs(120), async {
+			let runtime = host().await;
+			let friend = attach(&runtime, &link).await;
+			let files = [Outgoing::open(&source).unwrap()];
+			let posted = friend
+				.send_files(
+					"fetch-joined-1",
+					&target,
+					Place::Main,
+					"@bot-host see this",
+					&files,
+					15_000,
+				)
+				.await
+				.unwrap();
+			assert_eq!(posted.sent.status, EffectStatus::Committed);
+			soon("the command to end", || {
+				(ended.try_recv() != Err(std::sync::mpsc::TryRecvError::Empty)).then_some(())
+			})
+			.await;
+			runtime.close(glowcap::PendingWork::Cancel).await.unwrap();
+		});
+	});
+	let steered = eventually("the line to join the turn", || {
+		let text = std::fs::read_to_string(work.join("steered.txt")).ok()?;
+		text.contains("see this").then_some(text)
+	});
+	let (_, said) = steered.split_once('{').unwrap();
+	let said: Value = serde_json::from_str(&format!("{{{said}")).unwrap();
+	let named = json!({"line": [said["line"]]});
+	let (saved, ok) = world.rig.run_turn_at(&turn, &room, "fetch", named, &[]);
+	drop(done);
+	sender.join().unwrap();
+	assert!(ok, "{saved}");
+	let path = Path::new(saved["saved"].as_str().unwrap());
+	assert!(path.starts_with(work.join("inbox")), "{saved}");
+	assert_eq!(std::fs::read(path).unwrap(), content);
+	std::fs::write(work.join("release"), "").unwrap();
+	world.await_line("room", "read it");
+	world.stopped(bot);
+	world.finish();
+}

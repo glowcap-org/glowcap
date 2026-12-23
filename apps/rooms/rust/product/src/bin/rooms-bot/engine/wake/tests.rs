@@ -14,7 +14,7 @@ async fn a_finished_turns_inbox_goes_once_its_writes_end() {
 	let pace = ReadPace::new();
 	let own = crate::bot::store::work_dir(parts.store.root(), "c1").join("inbox/3");
 	std::fs::create_dir_all(&own).unwrap();
-	let writing = crate::bot::inbox::hold(parts.store.root(), TurnId(3)).await.unwrap();
+	let writing = crate::bot::inbox::tests::holding(&parts.store, TurnId(3));
 	parts.store.remove_inbox("c1", TurnId(3));
 	let waiting = state.wake(&mut shutdown, &mut checkins, &pace).now_or_never();
 	assert!(waiting.is_none(), "the loop woke while the write held the inbox");

@@ -308,7 +308,7 @@ fn a_stop_ends_a_files_wait_behind_a_stalled_command() {
 	let inbox = workdir.join("inbox").join(&turn);
 	assert!(!inbox.exists());
 	let locks = rig.dir.join("inbox-locks");
-	let stalled = std::fs::File::options().write(true).open(locks.join(&turn)).unwrap();
+	let stalled = std::fs::File::create(locks.join(&turn)).unwrap();
 	stalled.try_lock().unwrap();
 	sent(&rig, 2, "reply:the follow-up");
 	waiting_turn(&rig, 2);
@@ -331,7 +331,7 @@ fn a_stop_ends_a_files_wait_behind_a_stalled_command() {
 	drop(stalled);
 
 	let bot = rig.serve(acp(), None);
-	eventually("the start to remove the ended turns' lock files", || {
+	eventually("the start to remove the lock file", || {
 		(std::fs::read_dir(&locks).unwrap().count() == 0).then_some(())
 	});
 	assert!(!inbox.exists());

@@ -1,7 +1,7 @@
 //! `fetch` saves one file of an earlier line of the turn's conversation. The
 //! bot saves only the files of the messages a turn answers, and removes them
 //! with that turn, so an agent that needs another file asks for it here.
-use super::super::{Step, Turn, failure, required, with_view};
+use super::super::{Turn, failure, required, with_view};
 use crate::bot::{
 	classify::ContextLine,
 	context::{self, MAX_LINES},
@@ -99,11 +99,9 @@ async fn saved(live: &Live, turn: &Turn, root: &Path, file: &Attachment) -> Resu
 /// Hold the turn's inbox under `managed` and see how full it is. The turn may
 /// have ended while this waited, and its inbox is then not made again.
 async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Filled), Error> {
-	let held = turn
-		.budget
-		.within(Step::Call, inbox::hold(root, turn.id))
+	let held = inbox::hold(root, turn.id, turn.budget.main_ends())
 		.await
-		.ok_or_else(|| unfetched(&ViewError::Cancelled))?
+		.and_then(|held| held.ok_or_else(inbox::outwaited))
 		.map_err(|reason| failure::refused(&reason))?;
 	turn.require_running()?;
 	let filled = inbox::kept_inbox(managed, turn.id).map_err(|reason| failure::refused(&reason))?;
@@ -115,13 +113,12 @@ async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Fill
 fn unfetched(cause: &ViewError) -> Error {
 	let told = match cause {
 		ViewError::Cancelled => "the command ended before the whole file arrived, and nothing was saved",
-		ViewError::Peer(peer)
-			if matches!(
-				peer.failure_code(),
-				Some(FailureCode::ActivityCursorStale | FailureCode::BlobExpired)
-			) =>
-		{
-			"the bot's session no longer holds this file. Ask for it to be posted again"
+		ViewError::Peer(peer) if peer.failure_code() == Some(FailureCode::ActivityCursorStale) => {
+			"the bot's session restarted since this file was posted. Ask for it to be posted again"
+		}
+		// The session answers this for a file it let go, and so does a room.
+		ViewError::Peer(peer) if peer.failure_code() == Some(FailureCode::BlobExpired) => {
+			"this file is no longer held. Ask for it to be posted again"
 		}
 		cause => return failure::call(cause),
 	};

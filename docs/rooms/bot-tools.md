@@ -160,22 +160,27 @@ For other commands, arrange a separate way to stop them.
 ### Can the bot read a file on an earlier message?
 
 Yes, when the message is among the [recent messages the bot keeps](bot.md#what-the-agent-remembers)
-for the conversation. It can be one that addressed the bot or one that did
-not. Rooms [saves files sent to the bot](bot.md#limits) only for the
-turn that answers them, so a later turn fetches such a file again.
+for the conversation. It can be a request the bot took or a message that did
+not address it. A request the bot refused at its hourly limit isn't kept, so
+send that one again. Rooms [saves files sent to the bot](bot.md#limits) only
+for the turn that answers them, so a later turn fetches such a file again.
 
 The agent runs `fetch --line <line>` with the `line` its prompt showed for the
-message, and adds `--index <index>` when the message has several files. The
-command saves the file in the turn's inbox and prints its absolute path in
-`saved`. The bot removes the inbox when the turn ends.
+message, and adds `--index <index>` when the message has several files. When
+the agent starts a new session, its prompt lists the earlier requests that
+carried files. The command saves the file in the turn's inbox and prints its
+absolute path in `saved`. The bot removes the inbox when the turn ends.
 
 - The bot's access link needs permission to [open attachments](bot.md#first-run).
   Without it, `fetch` names the permission to add.
 - `fetch` reaches only the conversation of the current turn.
 - A file posted before the bot's session last restarted can't be fetched. Ask
   for it to be posted again.
-- A file its room or sender no longer holds can't be saved, and the
-  error gives the cause.
+- A file that is too old can't be fetched either, because its room dropped it
+  to make space or its message left what the bot's session keeps. Ask for it
+  to be posted again.
+- When a file's holder is offline, nothing is saved and the error gives the
+  cause.
 
 ## After a timeout
 

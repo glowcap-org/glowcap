@@ -14,8 +14,8 @@
 //! left there on an earlier attempt passes for a fetched file. The clear
 //! holds the inbox too, so a file still being saved lands before it and goes
 //! with it. When the stop comes during that wait, the turn waits and the next
-//! start clears. When the fetches' time limit comes, the attempt ends out of
-//! time before the harness sees the inbox. Once the turn is done, its removal
+//! start clears. When the fetches' time limit comes during it, the attempt ends
+//! before the harness sees the inbox. Once the turn is done, its removal
 //! waits for the write under way. A `fetch` command that gets the inbox after
 //! that finds its turn ended and makes nothing.
 use super::{
@@ -32,13 +32,13 @@ use rooms_services::session::{attached::write_under_way, control::Failure};
 use std::{
 	cell::Cell,
 	path::{Path, PathBuf},
-	pin::{Pin, pin},
+	pin::pin,
 };
 use tokio::time::{Instant, sleep_until};
 
 mod lock;
 mod sweep;
-pub use lock::{Held, hold};
+pub use lock::{Held, hold, outwaited};
 pub use sweep::sweep;
 
 /// Why a file was not saved when the share of the reply's deadline that
@@ -332,15 +332,23 @@ pub async fn fetch<R: Rooms>(
 	let mut stop = pin!(stop);
 	// Held until the files are saved, so no other writer comes between the
 	// clear and them.
-	let held = until_ended(hold(store.root(), turn), stop.as_mut(), ends).await.ok()?;
-	let filled = match &held {
-		Err(reason) => Err(reason.clone()),
-		Ok(_) if triggers.iter().any(|trigger| !trigger.files.is_empty()) => fresh_inbox(workdir, turn),
-		Ok(_) => clear(workdir, turn).map(|()| Filled::default()).inspect_err(|reason| {
-			// tolerant: this attempt has no file to list beside what stays.
-			store.log(&format!("turn {}: {reason}", turn.0));
-		}),
+	let held = tokio::select! {
+		biased;
+		() = stop.as_mut() => return None,
+		held = hold(store.root(), turn, sleep_until(ends)) => held,
 	};
+	let filed = triggers.iter().any(|trigger| !trigger.files.is_empty());
+	let filled = match &held {
+		Ok(None) => return None,
+		Ok(Some(_)) if filed => fresh_inbox(workdir, turn),
+		Ok(Some(_)) => clear(workdir, turn).map(|()| Filled::default()),
+		Err(reason) => Err(reason.clone()),
+	};
+	if !filed && let Err(reason) = &filled {
+		// tolerant: this attempt has no file to list beside what stays, and
+		// no file's own row to log the reason with.
+		store.log(&format!("turn {}: {reason}", turn.0));
+	}
 	Some(save((rooms, store), (workdir, turn), triggers, (filled, ends), stop).await)
 }
 
@@ -360,28 +368,16 @@ pub async fn fetch_more<R: Rooms>(
 ) -> Vec<Vec<Fetched>> {
 	let mut stop = pin!(stop);
 	// Held until the files are saved.
-	let held = until_ended(hold(store.root(), turn), stop.as_mut(), ends).await;
+	let held = tokio::select! {
+		biased;
+		() = stop.as_mut() => Err(refused(STOPPED)),
+		held = hold(store.root(), turn, sleep_until(ends)) => held.and_then(|held| held.ok_or_else(outwaited)),
+	};
 	let filled = match &held {
-		Ok(Ok(_)) => kept_inbox(workdir, turn),
-		Ok(Err(reason)) => Err(reason.clone()),
-		Err(why) => Err(refused(why)),
+		Ok(_) => kept_inbox(workdir, turn),
+		Err(reason) => Err(reason.clone()),
 	};
 	save((rooms, store), (workdir, turn), triggers, (filled, ends), stop).await
-}
-
-/// `holding` once it holds the inbox, unless `stop` or `ends` comes first,
-/// looked at in that order: then why, as a file not started is told.
-async fn until_ended<G>(
-	holding: impl Future<Output = G>,
-	stop: Pin<&mut impl Future<Output = ()>>,
-	ends: Instant,
-) -> Result<G, &'static str> {
-	tokio::select! {
-		biased;
-		() = stop => Err(STOPPED),
-		() = sleep_until(ends) => Err(OUT_OF_TIME),
-		held = holding => Ok(held),
-	}
 }
 
 /// The turn's inbox as it stands, made when it is not there, and how full it
@@ -475,25 +471,15 @@ async fn save<R: Rooms>(
 }
 
 /// Remove what was saved for the finished `turn` once this holds its inbox,
-/// which waits for the write under way there, and then the inbox's lock file.
-/// A `stop` that comes during the wait leaves both to the sweep at the next
-/// start, because a command's write can outlast the stop.
+/// which waits for the write under way there. A `stop` that comes during the
+/// wait leaves it to the sweep at the next start, because a command's write
+/// can outlast the stop.
 pub async fn remove_after_writes(store: &Store, stem: &str, turn: TurnId, stop: impl Future<Output = ()>) {
-	let held = tokio::select! {
-		biased;
-		held = hold(store.root(), turn) => held,
-		() = stop => return,
-	};
-	let removed = match held {
-		Ok(held) => {
-			remove(store, stem, turn);
-			held.retire()
-		}
-		Err(reason) => Err(reason),
-	};
-	if let Err(reason) = removed {
+	match hold(store.root(), turn, stop).await {
+		Ok(Some(_held)) => remove(store, stem, turn),
+		Ok(None) => {}
 		// best-effort: the sweep at the next start removes what stays.
-		store.log(&format!("turn {}: {reason}", turn.0));
+		Err(reason) => store.log(&format!("turn {}: {reason}", turn.0)),
 	}
 }
 

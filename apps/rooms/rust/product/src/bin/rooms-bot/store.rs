@@ -20,8 +20,9 @@
 //! | `task-checkpoints/handles.json` | task checkpoints keyed by handle and scoped to Rooms access, atomically replaced under `task-checkpoints/lock` |
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
+//! | `addressed-context/<conversation>.json` | the ring of recent lines the bot took as requests |
 //! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |
-//! | `inbox-locks/<turn>` | the lock on the turn's inbox that `serve` and the turn's `fetch` command take in turn |
+//! | `inbox-locks/<turn>` | the lock on the turn's inbox, there while `serve` or the turn's `fetch` command holds it |
 //! | `harness/<adapter>/<conversation>/` | an adapter's own state, out of the model's reach |
 //! | `groups/<conversation>` | the process group of a running harness, including one that waits between turns |
 //! | `turns/<conversation>.json` | the turn under way, which a turn verb reads |

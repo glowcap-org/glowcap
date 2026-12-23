@@ -15,6 +15,7 @@ mod system;
 pub use system::{Facts, system};
 
 pub const CONTEXT_HEADER: &str = "Earlier lines in this conversation, not addressed to you:";
+const FILED_HEADER: &str = "Earlier messages to you that carried files:";
 pub const TRIGGER_HEADER: &str = "New messages for you:";
 pub const MEMORY_HEADER: &str = "Your memories, newest first:";
 const NO_MEMORIES: &str = "You have no memories yet.";
@@ -113,13 +114,19 @@ fn memories(prompt: &mut String, listing: &Listing) {
 	}
 }
 
-/// What a run is told of the runs of its turn before it.
-pub struct Earlier<'a> {
-	/// Whether this run resumes a stored harness session, whose history may
-	/// then show what the earlier runs did.
-	pub history: bool,
-	/// The turn's actions, as the bot's own claims say how each ended.
-	pub actions: &'a [Action],
+/// What a run starts from.
+#[derive(Default)]
+pub struct Start<'a> {
+	/// Whether this run resumes a stored harness session, whose history then
+	/// shows the conversation's earlier requests, and may show what the
+	/// earlier runs of its turn did.
+	pub resumes: bool,
+	/// The conversation's recent requests, this turn's among them. A run that
+	/// resumes no session is shown the earlier ones that carried files.
+	pub addressed: &'a [ContextLine],
+	/// The turn's actions, as the bot's own claims say how each ended, when
+	/// the turn had an earlier run.
+	pub earlier: Option<&'a [Action]>,
 }
 
 /// A name the agent used, as a JSON string, or the words for one the bot did
@@ -153,8 +160,14 @@ fn done(action: &Action) -> String {
 /// The recent lines `context` under `heading`. A line with files names itself
 /// and them when `fetchable`, as only a turn with the `fetch` command can use
 /// them.
-fn conversation_context(prompt: &mut String, context: &[ContextLine], heading: &str, fetchable: bool) {
-	if !context.is_empty() {
+fn conversation_context<'a>(
+	prompt: &mut String,
+	context: impl IntoIterator<Item = &'a ContextLine>,
+	heading: &str,
+	fetchable: bool,
+) {
+	let mut context = context.into_iter().peekable();
+	if context.peek().is_some() {
 		prompt.push_str(heading);
 		prompt.push('\n');
 		for line in context {
@@ -189,17 +202,17 @@ pub fn turn(
 	context: &[ContextLine],
 	triggers: &[Trigger],
 	fetched: &[Vec<Fetched>],
-	earlier: Option<Earlier<'_>>,
+	start: Start<'_>,
 ) -> String {
 	let mut prompt = String::new();
-	if let Some(earlier) = earlier {
+	if let Some(actions) = start.earlier {
 		prompt.push_str(EARLIER);
-		if earlier.history {
+		if start.resumes {
 			prompt.push_str(HISTORY);
 		}
-		prompt.push_str(if earlier.actions.is_empty() { NO_RECORD } else { RECORD });
+		prompt.push_str(if actions.is_empty() { NO_RECORD } else { RECORD });
 		prompt.push('\n');
-		for action in earlier.actions {
+		for action in actions {
 			prompt.push_str(&done(action));
 		}
 		prompt.push_str(CHECK);
@@ -208,6 +221,13 @@ pub fn turn(
 	prompt.push_str(FORMAT);
 	prompt.push_str("\n\n");
 	memories(&mut prompt, listing);
+	if !start.resumes {
+		let filed = start
+			.addressed
+			.iter()
+			.filter(|line| !line.files.is_empty() && triggers.iter().all(|trigger| trigger.event != line.event));
+		conversation_context(&mut prompt, filed, FILED_HEADER, true);
+	}
 	conversation_context(&mut prompt, context, CONTEXT_HEADER, true);
 	prompt.push_str(TRIGGER_HEADER);
 	prompt.push('\n');

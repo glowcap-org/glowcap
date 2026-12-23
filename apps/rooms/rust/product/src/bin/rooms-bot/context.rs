@@ -2,9 +2,12 @@
 //! conversation, so a mention arrives with what was said just before it. The
 //! ring is advice for the harness: an unreadable ring is renamed to `.unreadable` and the
 //! conversation starts a new one, so one damaged file never stops a turn.
-use super::ledger::Asked;
-use super::store::Store;
-use super::{classify::ContextLine, error::Error, store};
+use super::{
+	classify::{ContextLine, Trigger},
+	error::Error,
+	rooms::ConversationId,
+	store::{self, Store},
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::path::Path;
 
@@ -70,18 +73,23 @@ struct Addressed {
 
 /// Booting a fresh harness for a check-in cannot recover a preceding human
 /// request from its agent session, and a turn's `fetch` command finds the
-/// files of an earlier request here. Record only messages a turn really holds.
-pub fn remember(store: &Store, asked: &Asked) -> Result<(), Error> {
-	if asked.triggers.is_empty() {
-		return Ok(());
+/// files of an earlier request here. Record only messages a turn really holds,
+/// each before the turn's agent is told it.
+pub fn remember(store: &Store, conversation: &ConversationId, triggers: &[Trigger]) {
+	if let Err(error) = keep_addressed(store, conversation, triggers) {
+		// tolerant: a later check-in or new agent session then lacks these
+		// lines, and `fetch` does not find their files.
+		store.log(&format!("could not keep recent requests of {conversation}: {error}"));
 	}
-	let stem = store::data_stem(
-		&asked.conversation,
-		asked.triggers.first().and_then(|t| t.scope.as_ref()),
-	);
+}
+
+fn keep_addressed(store: &Store, conversation: &ConversationId, triggers: &[Trigger]) -> Result<(), Error> {
+	let Some(first) = triggers.first() else {
+		return Ok(());
+	};
+	let stem = store::data_stem(conversation, first.scope.as_ref());
 	let mut history: Addressed = read(store, &stem, ADDRESSED)?;
-	let incoming = asked
-		.triggers
+	let incoming = triggers
 		.iter()
 		.filter(|t| !history.lines.iter().any(|line| line.event == t.event))
 		.map(|t| ContextLine {
@@ -101,9 +109,14 @@ pub fn remember(store: &Store, asked: &Asked) -> Result<(), Error> {
 	store.write_in(ADDRESSED, &name(&stem), &history)
 }
 
-pub fn check_in(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
+/// The recent lines a turn of the conversation held as requests.
+pub fn addressed(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	let addressed: Addressed = read(store, stem, ADDRESSED)?;
-	let mut recent = addressed.lines;
+	Ok(addressed.lines)
+}
+
+pub fn check_in(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
+	let mut recent = addressed(store, stem)?;
 	recent.extend(lines(store, stem)?.into_iter().filter(|line| line.ambient));
 	recent.sort_by_key(|line| line.seq);
 	recent.drain(..recent.len().saturating_sub(MAX_LINES));
@@ -164,34 +177,29 @@ mod tests {
 
 	#[test]
 	fn check_ins_read_only_admitted_requests_and_visible_context() {
-		use crate::bot::{classify::Trigger, rooms::Kind};
 		let dir = Scratch::create("check-in-context");
 		let store = Store::open(&dir).unwrap();
 		let here = ConversationId::new("here");
 		let other = ConversationId::new("other");
-		let asked = |room: &ConversationId, i: u64, text: &str| Asked {
-			conversation: room.clone(),
-			kind: Kind::Direct,
-			triggers: vec![Trigger {
-				thread: Default::default(),
-				opening_until: None,
-				scope: None,
-				seq: Seq(i),
-				event: Cursor::new(format!("req{i}")).unwrap(),
-				line: format!("l{i}"),
-				said: None,
-				from: None,
-				text: text.into(),
-				files: vec![],
-			}],
+		let asked = |i: u64, text: &str| Trigger {
+			thread: Default::default(),
+			opening_until: None,
+			scope: None,
+			seq: Seq(i),
+			event: Cursor::new(format!("req{i}")).unwrap(),
+			line: format!("l{i}"),
+			said: None,
+			from: None,
+			text: text.into(),
+			files: vec![],
 		};
-		let accepted = asked(&here, 2, "the due date is Friday");
+		let accepted = [asked(2, "the due date is Friday")];
 		let mut declined = line(3, "skipped request");
 		declined.ambient = false;
 		append(&store, here.as_str(), vec![line(1, "ambient"), declined]).unwrap();
-		remember(&store, &accepted).unwrap();
-		remember(&store, &accepted).unwrap();
-		remember(&store, &asked(&other, 4, "another room")).unwrap();
+		remember(&store, &here, &accepted);
+		remember(&store, &here, &accepted);
+		remember(&store, &other, &[asked(4, "another room")]);
 		let texts = |rows: Vec<ContextLine>| rows.into_iter().map(|row| row.text).collect::<Vec<_>>();
 		assert_eq!(
 			texts(check_in(&store, here.as_str()).unwrap()),
@@ -215,7 +223,6 @@ mod tests {
 	#[test]
 	fn a_full_ring_of_the_widest_files_reads_back() {
 		use crate::bot::ledger::size::{widest, widest_trigger};
-		use crate::bot::{classify::Trigger, rooms::Kind};
 		use rooms_application::room::line::MAX_MESSAGE_FILES;
 		let dir = Scratch::create("bot-context-widest");
 		let store = Store::open(&dir).unwrap();
@@ -232,16 +239,8 @@ mod tests {
 				event: event(at),
 				..widest_trigger(at as u64)
 			})
-			.collect();
-		remember(
-			&store,
-			&Asked {
-				conversation: conversation.clone(),
-				kind: Kind::Room,
-				triggers,
-			},
-		)
-		.unwrap();
+			.collect::<Vec<_>>();
+		remember(&store, &conversation, &triggers);
 		let rows = check_in(&store, conversation.as_str()).unwrap();
 		append(&store, conversation.as_str(), rows.clone()).unwrap();
 		assert_eq!(lines(&store, conversation.as_str()).unwrap(), rows);

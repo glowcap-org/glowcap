@@ -93,6 +93,11 @@ async fn fetches_end_with_their_share_of_the_replys_deadline() {
 	assert_eq!(calls.matches("fetch").count(), 1, "{calls}");
 }
 
+/// Hold the inbox of `turn`, which nothing else holds.
+pub(crate) fn holding(store: &Store, turn: TurnId) -> Held {
+	lock::try_hold(store.root(), turn).unwrap().expect("the inbox is free")
+}
+
 /// A session with the files `t-0` to `t-2`, a turn's working directory,
 /// and a line carrying one picture named `image.png` for each file.
 #[cfg(feature = "test-support")]
@@ -152,8 +157,9 @@ async fn a_later_file_numbers_after_the_highest_saved_index() {
 }
 
 /// Two saves of files with different names take turns in one inbox: with room
-/// left for either but not both, the first to hold the inbox saves it and the other is told of the limit. A
-/// cut write's sibling is no writer's, and takes no share.
+/// left for either but not both, the first to hold the inbox saves it and the
+/// other is told of the limit. A cut write's sibling is no writer's, and takes
+/// no share.
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn two_saves_at_once_keep_the_turns_limit() {
@@ -359,7 +365,7 @@ async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
 	let ends = Instant::now() + Duration::from_secs(30);
 	let first = [first];
 	fetch((&rooms, &store), &work, TurnId(1), &first, ends, pending()).await;
-	let writing = hold(store.root(), TurnId(1)).await.unwrap();
+	let writing = holding(&store, TurnId(1));
 	let stop = tokio::sync::Notify::new();
 	let second = [second];
 	let mut clear = pin!(fetch(
@@ -426,7 +432,7 @@ async fn a_removal_waits_for_the_write_in_flight() {
 	let store = Store::open(&scratch.join("bot")).unwrap();
 	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("3");
 	std::fs::create_dir_all(&own).unwrap();
-	let writing = hold(store.root(), TurnId(3)).await.unwrap();
+	let writing = holding(&store, TurnId(3));
 	let mut removing = pin!(remove_after_writes(&store, "c1", TurnId(3), pending()));
 	assert!(removing.as_mut().now_or_never().is_none(), "the removal did not wait");
 	std::fs::write(own.join("1-a.png"), "landed").unwrap();
@@ -438,16 +444,16 @@ async fn a_removal_waits_for_the_write_in_flight() {
 }
 
 /// A start that meets a command still saving in a finished turn's inbox
-/// leaves the inbox to a removal that waits for it, and the turn's lock file
-/// goes with the inbox.
+/// leaves the inbox to a removal that waits for it, and no lock
+/// file stays.
 #[tokio::test]
 async fn a_start_leaves_a_held_inbox_to_a_removal() {
 	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-sweep-held");
 	let store = Store::open(&scratch.join("bot")).unwrap();
 	let own = store::work_dir(store.root(), "c1").join(DIRECTORY).join("3");
 	std::fs::create_dir_all(&own).unwrap();
-	let saving = hold(store.root(), TurnId(3)).await.unwrap();
-	drop(hold(store.root(), TurnId(2)).await.unwrap());
+	let saving = holding(&store, TurnId(3));
+	drop(holding(&store, TurnId(2)));
 	sweep(&store, &[]);
 	assert!(own.is_dir(), "the inbox went while a command saved in it");
 	drop(saving);
@@ -468,7 +474,7 @@ async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
 	let first = [first];
 	let later = Instant::now() + Duration::from_secs(30);
 	fetch((&rooms, &store), &work, TurnId(1), &first, later, pending()).await;
-	let writing = hold(store.root(), TurnId(1)).await.unwrap();
+	let writing = holding(&store, TurnId(1));
 	let second = [second];
 	let ends = Instant::now() + Duration::from_secs(1);
 	let cleared = fetch((&rooms, &store), &work, TurnId(1), &second, ends, pending()).await;
@@ -498,15 +504,63 @@ fn a_turns_inbox_reach_follows_where_its_agent_works() {
 	assert_eq!(path(&managed), Reach::One(path(&managed)).pattern());
 }
 
-/// A waiter that opened the lock file its holder then removed holds nothing
-/// through it, and one holder at a time has the file that stands there.
-#[tokio::test]
-async fn a_removed_lock_file_holds_nothing() {
+/// A waiter may have opened the lock file its holder then removes. The lock
+/// on it holds nothing, whether or not a new file stands at the path by then,
+/// so the waiter and the next holder never both save.
+#[test]
+fn a_removed_lock_file_holds_nothing() {
 	let scratch = rooms_testing::scratch::Scratch::create("bot-inbox-lock-identity");
-	let held = hold(&scratch, TurnId(1)).await.unwrap();
-	let mut waiting = pin!(hold(&scratch, TurnId(1)));
-	assert!(waiting.as_mut().now_or_never().is_none());
-	held.retire().unwrap();
-	let _next = waiting.await.unwrap();
-	assert!(lock::try_hold(&scratch, TurnId(1)).unwrap().is_none());
+	let path = scratch.join("lock");
+	let made = || std::fs::File::create(&path).unwrap();
+	let opened = made();
+	std::fs::remove_file(&path).unwrap();
+	assert!(lock::held(opened, path.clone()).unwrap().is_none(), "no file is there");
+	let opened = made();
+	std::fs::remove_file(&path).unwrap();
+	let next = lock::held(made(), path.clone())
+		.unwrap()
+		.expect("the new file is there");
+	assert!(
+		lock::held(opened, path.clone()).unwrap().is_none(),
+		"another file is there"
+	);
+	assert!(path.exists(), "the holder's file went");
+	drop(next);
+	assert!(!path.exists(), "the holder left its file");
+}
+
+/// The lock cannot be taken, and no file of the attempt has a row to say so.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn an_attempt_without_files_logs_a_lock_that_could_not_be_taken() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [mut wordy, _, _]) = pictures("bot-inbox-lock-failure");
+	let rooms = Files::open(&scratch.join("session"));
+	std::fs::write(store.root().join(lock::DIRECTORY), "").unwrap();
+	wordy.files.clear();
+	let ends = Instant::now() + Duration::from_secs(30);
+	let work = scratch.join("work");
+	let saved = fetch((&rooms, &store), &work, TurnId(1), &[wordy], ends, pending()).await;
+	assert_eq!(saved.unwrap(), [Vec::new()]);
+	let log = std::fs::read_to_string(store.root().join("bot.log")).unwrap();
+	assert!(
+		log.contains("turn 1: the lock on the turn's inbox could not be taken"),
+		"{log}"
+	);
+}
+
+/// A follow-up's files whose time passes behind another save are told that,
+/// and not that their download was slow.
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn files_that_wait_out_their_time_behind_another_save_say_so() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, _, _]) = pictures("bot-inbox-outwaited");
+	let rooms = Files::open(&scratch.join("session"));
+	let _writing = holding(&store, TurnId(1));
+	let ends = Instant::now() + Duration::from_secs(5);
+	let work = scratch.join("work");
+	let saved = fetch_more((&rooms, &store), &work, TurnId(1), &[first], ends, pending()).await;
+	assert_eq!(saved, [[Fetched::Skipped(outwaited().message)]]);
+	assert!(!work.join(DIRECTORY).exists());
 }

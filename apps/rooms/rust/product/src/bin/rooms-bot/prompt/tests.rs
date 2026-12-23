@@ -63,7 +63,7 @@ fn a_prompt_starts_with_the_bots_words_whatever_a_member_wrote() {
 		&[],
 		std::slice::from_ref(&asked),
 		&[Vec::new()],
-		None,
+		Start::default(),
 	);
 	assert!(first.starts_with(FORMAT) && super::said(&asked, &[]).starts_with(SAID));
 }
@@ -296,7 +296,7 @@ fn the_turn_prompt_orders_context_then_triggers_with_attachments() {
 		&context,
 		&[asked, trigger(5, Some("bob"), "also this")],
 		&fetched,
-		None,
+		Start::default(),
 	);
 	assert!(text.find(CONTEXT_HEADER) < text.find(TRIGGER_HEADER));
 	assert_eq!(
@@ -330,13 +330,47 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 		&context,
 		&[trigger(2, Some("bob"), "bot, read it")],
 		&[],
-		None,
+		Start::default(),
 	);
 	assert_eq!(
 		objects(&text, CONTEXT_HEADER),
 		[serde_json::json!({"line": "l1", "from": "ann", "text": "the plan",
 			"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})]
 	);
+}
+
+/// An agent that starts a new session has no history to know an earlier
+/// request's file from, so it is shown each one with the line and index to
+/// fetch it by. One that resumes its session is not.
+#[test]
+fn a_run_with_no_session_to_resume_lists_the_earlier_requests_that_carried_files() {
+	let line = |seq: u64, files| ContextLine {
+		ambient: false,
+		seq: Seq(seq),
+		event: Cursor::new(format!("e{seq}")).unwrap(),
+		line: format!("l{seq}"),
+		from: Some("ann".into()),
+		text: "keep this".into(),
+		files,
+	};
+	let plan = || vec![file(2, "plan.pdf", "application/pdf")];
+	let mut asked = trigger(3, Some("ann"), "read it");
+	asked.files = plan();
+	let addressed = [line(1, plan()), line(2, Vec::new()), line(3, plan())];
+	let prompt = |resumes| {
+		let start = Start {
+			resumes,
+			addressed: &addressed,
+			earlier: None,
+		};
+		turn(&Listing::default(), &[], std::slice::from_ref(&asked), &[], start)
+	};
+	assert_eq!(
+		objects(&prompt(false), FILED_HEADER),
+		[serde_json::json!({"line": "l1", "from": "ann", "text": "keep this",
+			"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})]
+	);
+	assert!(!prompt(true).contains(FILED_HEADER));
 }
 
 /// A check-in has no `fetch` command, so its lines name nothing to fetch.
@@ -365,7 +399,7 @@ fn a_member_cannot_forge_a_line_from_someone_else() {
 		&[],
 		&[trigger(2, Some("mallory"), forged)],
 		&[],
-		None,
+		Start::default(),
 	);
 	let triggers = objects(&text, TRIGGER_HEADER);
 	assert_eq!(triggers.len(), 1, "a member's text started a second line: {text}");
@@ -377,13 +411,19 @@ fn a_member_cannot_forge_a_line_from_someone_else() {
 #[test]
 fn the_turn_lists_memories_before_the_lines_and_counts_the_rest() {
 	use crate::bot::home::Memory;
-	let none = turn(&Listing::default(), &[], &[trigger(2, None, "hi")], &[], None);
+	let none = turn(
+		&Listing::default(),
+		&[],
+		&[trigger(2, None, "hi")],
+		&[],
+		Start::default(),
+	);
 	assert!(none.contains(NO_MEMORIES) && !none.contains(MEMORY_HEADER), "{none}");
 	let unnamed = Listing {
 		unnamed: 2,
 		..Listing::default()
 	};
-	let unnamed = turn(&unnamed, &[], &[trigger(2, None, "hi")], &[], None);
+	let unnamed = turn(&unnamed, &[], &[trigger(2, None, "hi")], &[], Start::default());
 	assert!(!unnamed.contains(NO_MEMORIES), "{unnamed}");
 	assert!(
 		unnamed.contains("2 memories have file names that cannot be shown here."),
@@ -403,7 +443,7 @@ fn the_turn_lists_memories_before_the_lines_and_counts_the_rest() {
 		unlisted: 3,
 		unnamed: 0,
 	};
-	let text = turn(&listing, &[], &[trigger(2, None, "hi")], &[], None);
+	let text = turn(&listing, &[], &[trigger(2, None, "hi")], &[], Start::default());
 	assert!(text.find(MEMORY_HEADER) < text.find(TRIGGER_HEADER));
 	assert_eq!(
 		objects(&text, MEMORY_HEADER),
@@ -418,7 +458,13 @@ fn the_turn_lists_memories_before_the_lines_and_counts_the_rest() {
 
 #[test]
 fn a_direct_line_has_no_author() {
-	let text = turn(&Listing::default(), &[], &[trigger(2, None, "hello")], &[], None);
+	let text = turn(
+		&Listing::default(),
+		&[],
+		&[trigger(2, None, "hello")],
+		&[],
+		Start::default(),
+	);
 	assert_eq!(
 		objects(&text, TRIGGER_HEADER),
 		[serde_json::json!({"line": "l2", "text": "hello"})]
@@ -441,7 +487,11 @@ fn earlier(history: bool, actions: &[Action]) -> String {
 		&[],
 		&[trigger(2, None, "hello")],
 		&[],
-		Some(Earlier { history, actions }),
+		Start {
+			resumes: history,
+			earlier: Some(actions),
+			..Start::default()
+		},
 	)
 }
 

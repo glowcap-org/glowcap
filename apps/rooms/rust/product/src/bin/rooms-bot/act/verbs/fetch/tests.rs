@@ -78,17 +78,24 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 	}
 }
 
-/// A file the session dropped, or listed before it restarted, is told as gone
-/// with what to ask for. A fetch the command's end cut is told as that, and
+/// A file listed before the session restarted, and one that is no longer held,
+/// are each told as that with what to ask for. A fetch the command's end cut is told as that, and
 /// any other cause keeps the session's words.
 #[test]
 fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 	use rooms_services::session::attached::ClientError;
 	let peer = |line: String| unfetched(&ViewError::Peer(ClientError::RefusedObservation(line))).to_string();
-	for code in [FailureCode::ActivityCursorStale, FailureCode::BlobExpired] {
-		let gone = peer(code.line("the token"));
-		assert!(gone.contains("Ask for it to be posted again"), "{gone}");
-	}
+	let restarted = peer(FailureCode::ActivityCursorStale.line("the token"));
+	assert!(
+		restarted.contains("session restarted") && restarted.contains("Ask for it to be posted again"),
+		"{restarted}"
+	);
+	// A room answers this too, so it says nothing of the session.
+	let gone = peer(FailureCode::BlobExpired.line("the file"));
+	assert!(
+		gone.contains("no longer held. Ask for it to be posted again") && !gone.contains("session"),
+		"{gone}"
+	);
 	let other = peer(FailureCode::PeerOffline.line("nobody holds it"));
 	assert!(other.contains("nobody holds it"), "{other}");
 	let cut = unfetched(&ViewError::Cancelled).to_string();
@@ -98,7 +105,8 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 }
 
 /// A command that waited for its turn's inbox while the turn ended makes no
-/// directory there. A turn still running gets its inbox.
+/// directory there, and neither does one whose own time passed first. A turn
+/// still running gets its inbox.
 #[tokio::test]
 async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
 	use super::super::super::Budget;
@@ -130,7 +138,7 @@ async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
 	};
 	let id = ledger.begin(&store, asked).unwrap();
 	ledger.start_run(&store, id, 0).unwrap();
-	let turn = Turn {
+	let mut turn = Turn {
 		bot: store.root().into(),
 		conversation: conversation.to_string(),
 		id,
@@ -146,7 +154,11 @@ async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
 	assert!(managed.join("inbox").is_dir());
 	std::fs::remove_dir_all(managed.join("inbox")).unwrap();
 
-	let writing = inbox::hold(store.root(), id).await.unwrap();
+	let writing = inbox::tests::holding(&store, id);
+	turn.budget = Budget::starting(Some(std::time::SystemTime::now()));
+	let outwaited = entered(&turn, store.root(), &managed).await.err().unwrap().to_string();
+	assert!(outwaited.contains(&inbox::outwaited().message), "{outwaited}");
+	turn.budget = Budget::starting(None);
 	let mut entering = std::pin::pin!(entered(&turn, store.root(), &managed));
 	assert!(entering.as_mut().now_or_never().is_none(), "the command did not wait");
 	ledger.done(&store, id).unwrap();

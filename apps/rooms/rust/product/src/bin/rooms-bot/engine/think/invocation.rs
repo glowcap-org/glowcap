@@ -463,7 +463,7 @@ pub(super) async fn attempt<R: Rooms>(
 	// the earlier runs' actions did, whatever ended them. The claims are read
 	// as each run starts, so a run that follows another within the attempt
 	// reads what the loop settled meanwhile.
-	let turn_prompt = |history: bool| {
+	let turn_prompt = |resumes: bool| {
 		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
 			return Ok(prompt::check_in(&ring, &scheduled.task));
 		}
@@ -478,16 +478,12 @@ pub(super) async fn attempt<R: Rooms>(
 		}
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
-		let mut prompt = prompt::turn(
-			&listing,
-			&ring,
-			&triggers,
-			&fetched,
-			earlier.then_some(prompt::Earlier {
-				history,
-				actions: &acted,
-			}),
-		);
+		let start = prompt::Start {
+			resumes,
+			addressed: &context::addressed(env.store, &stem)?,
+			earlier: earlier.then_some(&acted),
+		};
+		let mut prompt = prompt::turn(&listing, &ring, &triggers, &fetched, start);
 		if let Some(speech) = env
 			.ledger
 			.borrow()

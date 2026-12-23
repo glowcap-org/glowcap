@@ -492,7 +492,6 @@ impl Rig {
 	/// Run a turn's verb to its end as the harness of a turn in
 	/// `conversation` would.
 	pub fn run_turn(&self, conversation: &str, verb: &str, named: Value, arguments: &[&str]) -> (Value, bool) {
-		let body = json!({"verb": verb, "state": "", "named": named, "arguments": arguments}).to_string();
 		// No turn of this id is in a ledger, so a note it writes is the
 		// serving loop's at once.
 		let turn = self.dir.join("rig-turn.json");
@@ -502,11 +501,25 @@ impl Rig {
 			json!({"id": u64::MAX, "ends": null, "tools": [verb], "generation":"fixture","serving_pid":0}).to_string(),
 		)
 		.unwrap();
+		self.run_turn_at(&turn, conversation, verb, named, arguments)
+	}
+
+	/// Run a verb to its end as the harness of the turn in `conversation` that
+	/// `turn_file` describes would.
+	pub fn run_turn_at(
+		&self,
+		turn_file: &std::path::Path,
+		conversation: &str,
+		verb: &str,
+		named: Value,
+		arguments: &[&str],
+	) -> (Value, bool) {
+		let body = json!({"verb": verb, "state": "", "named": named, "arguments": arguments}).to_string();
 		let mut command = self.command(&body);
 		command
 			.env("GLOWCAP_ROOMS_TURN_BOT", &self.dir)
 			.env("GLOWCAP_ROOMS_TURN_CONVERSATION", conversation)
-			.env("GLOWCAP_ROOMS_TURN_FILE", &turn);
+			.env("GLOWCAP_ROOMS_TURN_FILE", turn_file);
 		finish(command, None, &self.secrets.borrow())
 	}
 

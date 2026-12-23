@@ -8,8 +8,8 @@ use std::{fs::DirEntry, path::Path};
 /// stopped between finishing a turn and removing its files, and in an open
 /// turn's inbox the siblings its cut writes left of names it saves. Only a
 /// working directory and an inbox of their own are swept, so a link in
-/// either place reaches nothing. The lock files of the turns that are not
-/// open go too. What cannot be read or removed is logged and stays.
+/// either place reaches nothing. The lock files that killed holders
+/// left go too. What cannot be read or removed is logged and stays.
 pub fn sweep(store: &Store, open: &[TurnId]) {
 	// best-effort: each failure below leaves only disk, which the next start
 	// sweeps again, and the log names it.
@@ -68,7 +68,7 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 			}
 		}
 	}
-	if let Err(reason) = lock::retire_finished(store.root(), open) {
+	if let Err(reason) = lock::sweep(store.root()) {
 		failed(&store.root().join(lock::DIRECTORY), &reason);
 	}
 }

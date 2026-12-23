@@ -1,20 +1,22 @@
 //! The lock on one turn's inbox, which the serving bot and the turn's `fetch`
 //! command, a process of its own, take in turn. Its file stands outside the
-//! agent's working directory and outlives the inbox it guards, so a clear or
-//! a removal of the inbox leaves it in place.
+//! agent's working directory, so a clear or a removal of the inbox leaves it
+//! in place, and it goes when its holder lets go ([`Held`]).
 use super::unsettled;
 use crate::bot::ledger::TurnId;
+use rooms_application::failure::Retry;
 use rooms_platform::storage::LocalLock;
 use rooms_services::session::control::Failure;
 use std::{
 	ffi::OsStr,
-	fs::{OpenOptions, TryLockError},
+	fs::{File, OpenOptions, TryLockError},
 	os::unix::fs::MetadataExt,
 	path::{Path, PathBuf},
+	pin::pin,
 	time::Duration,
 };
 
-/// The directory under the bot's own that holds one lock file per turn.
+/// The directory under the bot's own for the lock file of each held inbox.
 pub(super) const DIRECTORY: &str = "inbox-locks";
 /// How long a waiter leaves the lock before it tries again.
 const RETRY: Duration = Duration::from_millis(20);
@@ -22,56 +24,82 @@ const UNLOCKED: &str = "the lock on the turn's inbox could not be taken";
 
 /// A turn's inbox, held by this one writer until it is dropped or its process
 /// ends.
+///
+/// The drop removes the lock file and only then lets go of the lock. Whoever
+/// had that file open and locks it next finds that it no longer stands at the
+/// path, holds nothing through it ([`held`]), and opens the path again. The
+/// file at the path stays the holder's until the holder removes it, because
+/// only a holder removes one. So one writer at a time holds the inbox,
+/// however many wait. A killed holder leaves its file, which the next holder
+/// removes, or the next start ([`sweep`]).
 pub struct Held {
 	_lock: LocalLock,
-	file: PathBuf,
+	path: PathBuf,
 }
 
-impl Held {
-	/// Remove the lock file of a turn that is over, after its inbox. A waiter
-	/// makes a new one, and finds the turn ended once it holds that.
-	pub(super) fn retire(self) -> Result<(), Failure> {
-		std::fs::remove_file(&self.file).map_err(unsettled("the inbox's lock file could not be removed"))
+impl Drop for Held {
+	fn drop(&mut self) {
+		// best-effort: a file that stays holds nothing once this lock is gone,
+		// and the next holder or the next start removes it.
+		let _ = std::fs::remove_file(&self.path);
 	}
 }
 
 /// Hold the inbox of `turn` in the bot directory `root`, once no other
-/// process and no other task of this one does. It waits without holding up
-/// the thread, and dropping it ends the wait.
-pub async fn hold(root: &Path, turn: TurnId) -> Result<Held, Failure> {
+/// process and no other task of this one does, or nothing when `end` comes
+/// first ([`outwaited`]). A free inbox is held whatever `end` says. The wait
+/// does not hold up the thread, and dropping it ends it.
+pub async fn hold(root: &Path, turn: TurnId, end: impl Future<Output = ()>) -> Result<Option<Held>, Failure> {
+	let mut end = pin!(end);
 	loop {
 		if let Some(held) = try_hold(root, turn)? {
-			return Ok(held);
+			return Ok(Some(held));
 		}
-		tokio::time::sleep(RETRY).await;
+		tokio::select! {
+			biased;
+			() = end.as_mut() => return Ok(None),
+			() = tokio::time::sleep(RETRY) => {}
+		}
 	}
 }
 
-/// Hold the inbox of `turn` now, or nothing while another holds it. The lock
-/// counts only on the file that stands at the path, so whoever waited on one
-/// that its holder removed ([`Held::retire`]) holds nothing.
+/// Why nothing was saved when the wait to hold the inbox ended first.
+pub fn outwaited() -> Failure {
+	Failure::new(
+		"busy",
+		Retry::Soon,
+		"another save held this turn's inbox for all the time this one had to wait, so nothing was fetched",
+	)
+}
+
+/// Hold the inbox of `turn` now, or nothing while another holds it.
 pub(super) fn try_hold(root: &Path, turn: TurnId) -> Result<Option<Held>, Failure> {
 	let directory = root.join(DIRECTORY);
 	std::fs::create_dir_all(&directory).map_err(unsettled(UNLOCKED))?;
-	let file = directory.join(turn.0.to_string());
-	let lock = OpenOptions::new()
+	let path = directory.join(turn.0.to_string());
+	let opened = OpenOptions::new()
 		.create(true)
 		.truncate(false)
 		.write(true)
-		.open(&file)
+		.open(&path)
 		.map_err(unsettled(UNLOCKED))?;
-	let opened = lock.metadata().map_err(unsettled(UNLOCKED))?;
-	match LocalLock::try_acquire(lock) {
-		Ok(lock) => match std::fs::metadata(&file) {
-			Ok(stands) if (stands.dev(), stands.ino()) == (opened.dev(), opened.ino()) => {
-				Ok(Some(Held { _lock: lock, file }))
-			}
-			Ok(_) => Ok(None),
-			Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-			Err(error) => Err(unsettled(UNLOCKED)(error)),
-		},
-		Err(TryLockError::WouldBlock) => Ok(None),
-		Err(TryLockError::Error(error)) => Err(unsettled(UNLOCKED)(error)),
+	held(opened, path)
+}
+
+/// Lock the file `opened` at `path`, or nothing while another holds it or
+/// when it is not the file that stands at `path` now.
+pub(super) fn held(opened: File, path: PathBuf) -> Result<Option<Held>, Failure> {
+	let own = opened.metadata().map_err(unsettled(UNLOCKED))?;
+	let lock = match LocalLock::try_acquire(opened) {
+		Ok(lock) => lock,
+		Err(TryLockError::WouldBlock) => return Ok(None),
+		Err(TryLockError::Error(error)) => return Err(unsettled(UNLOCKED)(error)),
+	};
+	match std::fs::metadata(&path) {
+		Ok(stands) if (stands.dev(), stands.ino()) == (own.dev(), own.ino()) => Ok(Some(Held { _lock: lock, path })),
+		Ok(_) => Ok(None),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+		Err(error) => Err(unsettled(UNLOCKED)(error)),
 	}
 }
 
@@ -81,9 +109,8 @@ pub(super) fn turn_named(name: &OsStr) -> Option<TurnId> {
 	name.to_str()?.parse().ok().map(TurnId)
 }
 
-/// Remove the lock file of every turn that is not in `open` and that nothing
-/// holds.
-pub(super) fn retire_finished(root: &Path, open: &[TurnId]) -> Result<(), Failure> {
+/// Remove the lock files killed holders left. One that is held stays.
+pub(super) fn sweep(root: &Path) -> Result<(), Failure> {
 	let unread = unsettled("the inbox locks could not be read");
 	let files = match std::fs::read_dir(root.join(DIRECTORY)) {
 		Ok(files) => files,
@@ -91,11 +118,9 @@ pub(super) fn retire_finished(root: &Path, open: &[TurnId]) -> Result<(), Failur
 		Err(error) => return Err(unread(error)),
 	};
 	for file in files {
-		let turn = turn_named(&file.map_err(&unread)?.file_name()).filter(|turn| !open.contains(turn));
-		if let Some(turn) = turn
-			&& let Some(held) = try_hold(root, turn)?
-		{
-			held.retire()?;
+		if let Some(turn) = turn_named(&file.map_err(&unread)?.file_name()) {
+			// Letting go of the lock removes its file.
+			drop(try_hold(root, turn)?);
 		}
 	}
 	Ok(())
