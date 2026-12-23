@@ -22,6 +22,21 @@ from ._ffi_ocapn import _Argument, _borrowed_byte_ptr, _Reference
 from ._value import Argument, ErrorValue, Keyword, Ref, Set, Struct, Symbol, Tagged, _ref_from_id
 
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
+
+
+def _c_uint(name: str, value: int, ctype: type, *, minimum: int = 0) -> int:
+    """Return a caller's integer if the unsigned C type ``ctype`` holds it.
+
+    ``ctypes`` keeps only the low bits of an integer that does not fit, so a
+    negative limit would reach the library as a huge one. Call this where the
+    caller's value enters, before it is stored or passed on.
+    """
+    maximum = ctype(-1).value
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise GlowcapError(_ERR_INVALID_ARGUMENT, f"{name} must be an integer between {minimum} and {maximum}")
+    return value
+
+
 _ERR_INTERNAL = _abi.ERR_INTERNAL
 _ERR_UNSUPPORTED_VALUE = _abi.ERR_UNSUPPORTED_VALUE
 

@@ -109,6 +109,33 @@ def _gift_id_completion_preserves_ffi_refusal() -> None:
     assert failed == 1, "provide refusal was misreported as entropy failure"
 
 
+async def _integers_too_wide_for_their_c_field_are_refused() -> None:
+    from glowcap.tcp import Keepalive, StreamOptions, TcpNetlayer
+
+    def refused(make) -> None:
+        try:
+            make()
+        except GlowcapError as error:
+            assert error.code == ERR_INVALID_ARGUMENT, error
+        else:
+            raise AssertionError("an integer its C field cannot hold was accepted")
+
+    # Without the check each of these wraps: -1 becomes the widest limit and
+    # port 65536 + n becomes port n.
+    refused(lambda: Host(local_turn_budget=-1))
+    refused(lambda: Host(frame_cap=-1))
+    refused(lambda: Host(frame_cap=True))
+    with TcpNetlayer() as netlayer:
+        refused(lambda: netlayer.listen("127.0.0.1", 65536 + 9))
+        refused(lambda: netlayer.connect("127.0.0.1", -1))
+        refused(lambda: netlayer.connect("127.0.0.1", 9, max_frame_bytes=-1))
+        keepalive = StreamOptions(Keepalive(idle_seconds=-1, interval_seconds=1, count=1))
+        refused(lambda: netlayer.connect("127.0.0.1", 9, options=keepalive))
+    async with Host() as host:
+        refused(lambda: host.set_session_limits(max_sessions=1 << 64))
+        refused(lambda: host.set_ingress_limits(max_pending_turns=0, max_pending_bytes=1, max_chunk_bytes=1))
+
+
 def _stale_archive_is_refused_before_use() -> None:
     class _ReadFingerprint:
         def __init__(self, value: int) -> None:

@@ -38,6 +38,7 @@ from .._abi_value import (
     _INTEROP_CODEC,
     _OWN_CAPTP_VERSION,
     _OWN_CODEC,
+    _c_uint,
     _captp_version_id,
     _codec_id,
     _feature_mask,
@@ -119,6 +120,9 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # running the Python drain, and close belongs to `DriverLoop.close`.
         if _adopt_raw is not None and _driver_loop is None:
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "loop adoption requires the DriverLoop")
+        if _adopt_raw is None:
+            _c_uint("frame_cap", frame_cap, ctypes.c_size_t)
+            _c_uint("local_turn_budget", local_turn_budget, ctypes.c_uint32)
         if profile not in (None, "interop", "glowcap"):
             raise GlowcapError(_ERR_INVALID_ARGUMENT, f"unknown Host profile {profile!r}")
         if profile is not None and (codec is not None or captp_version is not None):

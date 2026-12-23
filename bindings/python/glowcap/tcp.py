@@ -37,7 +37,7 @@ from ._constants import release_result_code
 if TYPE_CHECKING:
     from ._host import Host
 
-from ._abi_value import _DEFAULT_CODEC, _codec_id
+from ._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
 from ._constants import (
     BINDING_STREAM_READ_CHUNK_BYTES,
     HINT_DIRECT_ADDRESSES,
@@ -98,7 +98,11 @@ def _stream_options(value: StreamOptions) -> _TcpStreamOptions:
     keepalive = value.keepalive
     if keepalive is None:
         return _TcpStreamOptions()
-    return _TcpStreamOptions(keepalive.idle_seconds, keepalive.interval_seconds, keepalive.count)
+    return _TcpStreamOptions(
+        _c_uint("keepalive idle_seconds", keepalive.idle_seconds, ctypes.c_uint32),
+        _c_uint("keepalive interval_seconds", keepalive.interval_seconds, ctypes.c_uint32),
+        _c_uint("keepalive count", keepalive.count, ctypes.c_uint32),
+    )
 
 
 def _stream_options_ptr(value: StreamOptions | None):
@@ -320,6 +324,7 @@ class TcpListener(_TransportChild["TcpNetlayer"]):
         *,
         options: StreamOptions | None = None,
     ) -> TcpConnection:
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         raw_options, options_ptr = _stream_options_ptr(options)
         with self._accepts, self._ffi.lease() as raw:
             out = ctypes.c_void_p()
@@ -357,6 +362,7 @@ class TcpNetlayer(_ChildRetiringNetlayer):
 
     def listen(self, host: str, port: int = 0) -> TcpListener:
         """Bind plain ``tcp``."""
+        _c_uint("port", port, ctypes.c_uint16)
         buf, n = _str_buf(host)
         out = ctypes.c_void_p()
         with self._ffi.lease() as raw:
@@ -373,6 +379,8 @@ class TcpNetlayer(_ChildRetiringNetlayer):
         options: StreamOptions | None = None,
     ) -> TcpConnection:
         """Dial plain ``tcp``."""
+        _c_uint("port", port, ctypes.c_uint16)
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         buf, n = _str_buf(host)
         out = ctypes.c_void_p()
         raw_options, options_ptr = _stream_options_ptr(options)
