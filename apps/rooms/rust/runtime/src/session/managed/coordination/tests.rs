@@ -79,7 +79,8 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 					.into_iter()
 					.enumerate()
 				{
-					assert_eq!(memberships.retry(id), index == 1, "{id}");
+					// A pending worker is under way without the retry.
+					assert_eq!(memberships.retry(id), matches!(id, "failed" | "pending"), "{id}");
 				}
 			} else {
 				memberships.retry_failed();

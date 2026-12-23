@@ -12,14 +12,23 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Surface } from "./async_action.ts";
 import { useTopModalLayer } from "./modal.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
 const HiddenMenuOwner = createContext<string | null>(null);
 
-/** A responsive surface owns its menus even when their portal is outside it. */
-export function MenuScope({ hidden, returnTo, children }: { hidden: boolean; returnTo: string; children: ReactNode }) {
-	return <HiddenMenuOwner.Provider value={hidden ? returnTo : null}>{children}</HiddenMenuOwner.Provider>;
+/** A responsive surface that stays mounted while `hidden`. It owns its menus
+ * even when their portal is outside it, and a refusal its controls meet while
+ * it is hidden becomes a notice. */
+export function SurfaceScope(
+	{ hidden, returnTo, children }: { hidden: boolean; returnTo: string; children: ReactNode },
+) {
+	return (
+		<HiddenMenuOwner.Provider value={hidden ? returnTo : null}>
+			<Surface shown={!hidden}>{children}</Surface>
+		</HiddenMenuOwner.Provider>
+	);
 }
 
 /** Whether `event` closes an open menu. Escape is the menu's alone: the

@@ -1,13 +1,14 @@
-import { deploymentTitle } from "../../../lib/text/deployment.ts";
-import { lazy, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { deploymentLead } from "../../../lib/text/deployment.ts";
+import { useEffect, useState } from "react";
 import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
+import { DeploymentStanding } from "./deployment/Standing.tsx";
 import { OpsHead } from "./Head.tsx";
+import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { OpsDoor } from "./Subpage.tsx";
 import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
@@ -118,8 +119,6 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 	bridge: { label: operatorProofBridge, tone: "quiet" },
 };
 
-const Deployment = lazy(loadDeployment);
-
 export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
 	return (
 		<OperatorActivityProvider>
@@ -134,7 +133,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	const acts = useOperatorActs(state?.selection);
 	const [typedSearch, setTypedSearch] = useState(state?.search ?? "");
 	const [searchBusy, setSearchBusy] = useState(false);
-	const location = useLocation();
 	const openModalFrom = useOpenModal();
 	// The room whose links card is up, with the row it last drew, so a closing
 	// card keeps its subject while it leaves. The live row is read from the
@@ -143,15 +141,9 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	const [card, setCard] = useState<{ row: StewardshipView; open: boolean } | null>(null);
 	const cardLive = card === null ? null : state?.stewardships.find((row) => row.name === card.row.name) ?? null;
 	useEffect(() => {
-		if (state == null) return;
-		const id = location.hash.startsWith("#") ? location.hash.slice(1) : "";
-		if (id !== "") document.getElementById(id)?.scrollIntoView({ block: "start" });
-	}, [location.hash, state]);
-	useEffect(() => {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
 	if (state == null) return null;
-	if (location.hash === "#deployment") return <Deployment key={state.selection} selection={state.selection} />;
 	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
 	const more = (category: OperatorCategory) =>
 		state.next[category] != null && (
@@ -166,19 +158,22 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 						{operatorLoadMore}
 					</Button>
 				</div>
-				{acts.why[`more:${category}`] != null && <Said kind="failure">{acts.why[`more:${category}`]}</Said>}
+				{acts.refusal(`more:${category}`)}
 			</div>
 		);
 	return (
 		<div className="ops-pane">
-			<OpsHead
-				refresh={activity.sweeping ? undefined : () => session.refreshOpsCap("operator")}
-			>
+			<OpsHead cap="operator" held={activity.sweeping}>
 				{operatorLead}
 			</OpsHead>
-			<div>
-				<Link className="entry-name" to={{ hash: "#deployment" }}>{deploymentTitle}</Link>
-			</div>
+			<OpsDoor
+				pane={paneForCap("operator")}
+				page={DEPLOYMENT_PAGE}
+				icon="wrench"
+				lead={deploymentLead}
+				standing={<DeploymentStanding selection={state.selection} />}
+				load={loadDeployment}
+			/>
 			<OperatorSearch
 				key={state.selection}
 				selection={state.selection}
@@ -211,8 +206,8 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 											operatorLinkRemoveEffect,
 											operatorLinkRemove,
 											() => session.revokeRoomLink(row.name),
+											row.label || operatorPrivateRoom,
 										)}
-										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 									</li>
 								);
 							})}
@@ -267,8 +262,8 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 												operatorNickRemoveEffect,
 												operatorNickRemove,
 												() => session.revokeNick(row.nick, row.sessionId),
+												row.nick,
 											)}
-											{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 										</li>
 									);
 								})}
@@ -325,7 +320,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 												operatorSessionDisconnect,
 												() => session.disconnectSession(row.id),
 											)}
-											{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 										</li>
 									);
 								})}
@@ -380,8 +374,13 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 										{row.members.length > 0 && (
 											<p className="entry-meta">{operatorRoomWith(row.members)}</p>
 										)}
-										{acts.confirm(key, effect, action, () => session.removeOperatorRoom(row.id))}
-										{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
+										{acts.confirm(
+											key,
+											effect,
+											action,
+											() => session.removeOperatorRoom(row.id),
+											row.name || operatorUnnamedPrivateRoom,
+										)}
 									</li>
 								);
 							})}
@@ -500,7 +499,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 								operatorTroubleClear,
 								() => session.clearOperatorTrouble(),
 							)}
-							{acts.why["trouble:all"] != null && <Said kind="failure">{acts.why["trouble:all"]}</Said>}
 						</>
 					)}
 					{more("trouble")}
@@ -527,7 +525,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 										label,
 										() => session.resetOperatorScope(scope),
 									)}
-									{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 								</li>
 							);
 						})}

@@ -3,7 +3,7 @@
 // installed the link is live. Each owner of something kept then moves it, and
 // a failure there is that owner's own, never the link's.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { managedAccessText as text, savedControlSource } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text, savedControlSource } from "../../../../lib/text/access_answers.ts";
 import type {
 	RoomsManagedApplication,
 	RoomsManagedObservation,

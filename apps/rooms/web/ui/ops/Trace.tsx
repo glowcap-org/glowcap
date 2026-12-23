@@ -11,7 +11,6 @@ import {
 	traceRefused,
 } from "../../../lib/text/ops.ts";
 import { useRoomsController } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import type { TracePublishState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
@@ -19,13 +18,12 @@ import { SectionTitle } from "./Section.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 
 export function TracePane({ state }: { state: TracePublishState | null }) {
-	const session = useRoomsSession();
 	const controller = useRoomsController();
 	if (state === null) return null;
 	const publisher = sharedRoomsSession(controller) != null ? tracePublisherShared : tracePublisherTab;
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("trace")}>{traceLead(publisher)}</OpsHead>
+			<OpsHead cap="trace">{traceLead(publisher)}</OpsHead>
 			<section className="ops-section">
 				<SectionTitle id="traceNowLegend">{traceNowTitle}</SectionTitle>
 				<div className="group well" role="group" aria-labelledby="traceNowLegend">

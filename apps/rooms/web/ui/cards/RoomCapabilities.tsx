@@ -7,7 +7,7 @@
 // one exact bridge it administers. The tab shows only the powers this session
 // actually holds, without treating the broader gateway as room stewardship.
 
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useRoomBearer } from "../hooks.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
@@ -16,7 +16,6 @@ import {
 	bridgeHasNoManagerAfter,
 	bridgeHasNoManagerLead,
 	bridgeHasNoManagerLink,
-	linksNotShownHere,
 	roomAuthorityModerate,
 	roomAuthorityModerateHeld,
 	roomAuthorityModerateNotHeld,
@@ -36,9 +35,7 @@ import {
 	roomLinkCreate,
 	roomLinkCreateHint,
 	roomLinkCreating,
-	roomLinkHandedHint,
 	roomLinkHeldHint,
-	roomLinkNoneHint,
 	roomLinkRevoke,
 	roomLinkRevokeAsk,
 	roomLinkRevoked,
@@ -85,6 +82,7 @@ import {
 	roomRevokeAuthority,
 	roomRevokeModerator,
 } from "../../../lib/text/room_authority.ts";
+import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../lib/text/room_link_answers.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -93,6 +91,8 @@ import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { useCommitments } from "../commitment.tsx";
+import { landsHere } from "../lands_here.ts";
 import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
@@ -109,28 +109,22 @@ export function RoomCapabilities(
 ) {
 	const session = useRoomsSession();
 	const browser = useRoomsBrowser();
+	const commitments = useCommitments();
+	const navigate = useNavigate();
 	const {
+		running,
+		said,
+		forget,
+		claimSteward,
+		takeSteward,
 		directoryOperatorPossessed,
 		directoryOperatorCanManage,
 		managerPasted,
 		setManagerPasted,
-		takingManager,
-		managerSaid,
-		setManagerSaid,
 		pasted,
 		setPasted,
-		taking,
-		claimSaid,
-		takeSaid,
-		setTakeSaid,
-		linking,
-		linkSaid,
 		confirming,
-		setConfirming,
-		authorityBusy,
-		authoritySaid,
-		policyBusy,
-		policySaid,
+		ask,
 		authorityWorking,
 		held,
 		managerHeld,
@@ -138,7 +132,6 @@ export function RoomCapabilities(
 		changePolicy,
 		managerTakeShown,
 		stewardTakeShown,
-		take,
 		takeManager,
 		recoverManager,
 		createLink,
@@ -183,12 +176,19 @@ export function RoomCapabilities(
 									/* The card is a layer over the page, and a route change under it
 								    leaves it standing: the address would move to IRC operations
 								    while the reader was still looking at the room. Put it away as
-								    the link is taken, the way Operations closes Settings before
-								    it navigates. */
+								    the link is taken, once it has asked about a draft it holds,
+								    the way Operations closes Settings before it navigates. */
 								}
 								<Link
 									to={opsAddress(paneForCap("irc"))}
-									onClick={() => browser.closeAboutConversation()}
+									onClick={(press) => {
+										if (!landsHere(press)) return;
+										press.preventDefault();
+										commitments.request(() => {
+											browser.closeAboutConversation();
+											return navigate(opsAddress(paneForCap("irc")));
+										});
+									}}
 								>
 									{bridgeHasNoManagerLink}
 								</Link>
@@ -207,7 +207,7 @@ export function RoomCapabilities(
 									id="convcardManagerTake"
 									label={roomManagerTake}
 									hint={roomManagerTakeHint}
-									said={managerSaid}
+									said={said["take-manager"]}
 								>
 									{(wiring) => (
 										<Input
@@ -215,13 +215,13 @@ export function RoomCapabilities(
 											value={managerPasted}
 											onChange={(event) => {
 												setManagerPasted(event.currentTarget.value);
-												setManagerSaid("");
+												forget("take-manager");
 											}}
 											{...addressField}
 											placeholder={sturdyrefPlaceholder}
 											aria-describedby={wiring.describedBy}
 											aria-invalid={wiring.invalid}
-											busy={takingManager === "take"}
+											busy={running === "take-manager"}
 											disabled={!available || authorityWorking}
 										/>
 									)}
@@ -229,7 +229,7 @@ export function RoomCapabilities(
 								<div className="actions">
 									<Button
 										type="submit"
-										busy={takingManager === "take"}
+										busy={running === "take-manager"}
 										disabled={!available || authorityWorking || managerPasted.trim() === ""}
 									>
 										{roomManagerTakeCommit}
@@ -243,13 +243,18 @@ export function RoomCapabilities(
 												id="convcardManagerRecover"
 												type="button"
 												variant="quiet"
-												busy={takingManager === "recover"}
+												busy={running === "recover-manager"}
 												disabled={!available || authorityWorking}
 												onClick={recoverManager}
 											>
 												{roomManagerRecover}
 											</Button>
 										</div>
+										{said["recover-manager"] && (
+											<Said id="convcardManagerRecoverSaid" kind="failure">
+												{said["recover-manager"]}
+											</Said>
+										)}
 									</>
 								)}
 								{directoryOperatorPossessed && !directoryOperatorCanManage && (
@@ -274,8 +279,8 @@ export function RoomCapabilities(
 												say={roomManagerDiscardSay}
 												keep={roomKeepManagement}
 												commit={roomDiscardCapability}
-												busy={authorityBusy === "drop-manager"}
-												onKeep={() => setConfirming(null)}
+												busy={running === "drop-manager"}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -291,8 +296,8 @@ export function RoomCapabilities(
 												say={roomNameReleaseSay}
 												keep={roomKeepRegistration}
 												commit={roomReleaseName}
-												busy={authorityBusy === "unregister-room"}
-												onKeep={() => setConfirming(null)}
+												busy={running === "unregister-room"}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -307,8 +312,7 @@ export function RoomCapabilities(
 													id="convcardManagerDropAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "drop-manager", token: managerToken })}
+													onClick={() => ask({ act: "drop-manager", token: managerToken })}
 												>
 													{roomManagerDiscardAsk}
 												</Button>
@@ -318,7 +322,7 @@ export function RoomCapabilities(
 														variant="quiet"
 														disabled={authorityWorking}
 														onClick={() =>
-															setConfirming({
+															ask({
 																act: "unregister-room",
 																token: managerToken,
 															})}
@@ -328,12 +332,8 @@ export function RoomCapabilities(
 												)}
 											</div>
 										)}
-									{authoritySaid["drop-manager"] && (
-										<Said kind="failure">{authoritySaid["drop-manager"]}</Said>
-									)}
-									{authoritySaid["unregister-room"] && (
-										<Said kind="failure">{authoritySaid["unregister-room"]}</Said>
-									)}
+									{said["drop-manager"] && <Said kind="failure">{said["drop-manager"]}</Said>}
+									{said["unregister-room"] && <Said kind="failure">{said["unregister-room"]}</Said>}
 								</>
 							)}
 						</>
@@ -342,9 +342,9 @@ export function RoomCapabilities(
 			{conv.managerToken != null && (
 				<RoomAccessControl
 					policy={conv.policy}
-					busy={policyBusy}
+					busy={running === "policy"}
 					disabled={!available || authorityWorking}
-					said={policySaid}
+					said={said.policy}
 					onChange={changePolicy}
 				/>
 			)}
@@ -367,12 +367,12 @@ export function RoomCapabilities(
 								<div className="actions">
 									<Button
 										id="convcardCreateRoomLink"
-										busy={linking}
+										busy={running === "link"}
 										disabled={!available || authorityWorking}
 										aria-describedby="convcardRoomLinkHint"
 										onClick={createLink}
 									>
-										{linking
+										{running === "link"
 											? authoritySource === "bridge" ? roomLinkSaving : roomLinkCreating
 											: authoritySource === "bridge"
 											? roomLinkSave
@@ -380,7 +380,7 @@ export function RoomCapabilities(
 									</Button>
 								</div>
 							)}
-							{linkSaid !== "" && <Said id="convcardRoomLinkSaid" kind="failure">{linkSaid}</Said>}
+							{said.link && <Said id="convcardRoomLinkSaid" kind="failure">{said.link}</Said>}
 						</>
 					)
 					: (
@@ -398,8 +398,8 @@ export function RoomCapabilities(
 												say={roomLinkRevokeSay}
 												keep={roomKeepLink}
 												commit={roomRevokeAuthority}
-												busy={authorityBusy === "revoke-room"}
-												onKeep={() => setConfirming(null)}
+												busy={running === "revoke-room"}
+												onKeep={() => ask(null)}
 												onCommit={() =>
 													changeAuthority(
 														confirming,
@@ -414,16 +414,13 @@ export function RoomCapabilities(
 													id="convcardRoomLinkRevokeAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "revoke-room", token: roomToken })}
+													onClick={() => ask({ act: "revoke-room", token: roomToken })}
 												>
 													{roomLinkRevokeAsk}
 												</Button>
 											</div>
 										)}
-									{authoritySaid["revoke-room"] && (
-										<Said kind="failure">{authoritySaid["revoke-room"]}</Said>
-									)}
+									{said["revoke-room"] && <Said kind="failure">{said["revoke-room"]}</Said>}
 								</>
 							)}
 						</>
@@ -453,28 +450,28 @@ export function RoomCapabilities(
 							   one. Two solid buttons in one well ask the reader to choose
 							   between two shouts. */
 							variant="quiet"
-							busy={taking === "claim"}
+							busy={running === "claim-steward"}
 							disabled={authorityWorking}
-							onClick={() => take("claim")}
+							onClick={claimSteward}
 						>
-							{taking === "claim" ? roomModeratorIssuing : roomModeratorIssue}
+							{running === "claim-steward" ? roomModeratorIssuing : roomModeratorIssue}
 						</Button>
 					</div>
 				)}
-				{claimSaid !== "" && <Said id="convcardStewardSaid" kind="failure">{claimSaid}</Said>}
+				{said["claim-steward"] && <Said id="convcardStewardSaid" kind="failure">{said["claim-steward"]}</Said>}
 				{stewardTakeShown && (
 					<form
 						className="group"
 						onSubmit={(event) => {
 							event.preventDefault();
-							if (pasted !== "") take("form", pasted);
+							if (pasted !== "") takeSteward();
 						}}
 					>
 						<Field
 							id="convcardStewardTake"
 							label={roomModeratorTake}
 							hint={roomModeratorTakeHint}
-							said={takeSaid}
+							said={said["take-steward"]}
 						>
 							{(wiring) => (
 								<Input
@@ -484,13 +481,13 @@ export function RoomCapabilities(
 									value={pasted}
 									onChange={(event) => {
 										setPasted(event.target.value);
-										setTakeSaid("");
+										forget("take-steward");
 									}}
 									{...addressField}
 									placeholder={sturdyrefPlaceholder}
 									aria-describedby={wiring.describedBy}
 									aria-invalid={wiring.invalid}
-									busy={taking === "form"}
+									busy={running === "take-steward"}
 									disabled={!available || authorityWorking}
 								/>
 							)}
@@ -498,10 +495,10 @@ export function RoomCapabilities(
 						<div className="actions">
 							<Button
 								type="submit"
-								busy={taking === "form"}
+								busy={running === "take-steward"}
 								disabled={!available || authorityWorking || pasted.trim() === ""}
 							>
-								{taking === "form" ? roomModeratorTaking : roomModeratorTakeCommit}
+								{running === "take-steward" ? roomModeratorTaking : roomModeratorTakeCommit}
 							</Button>
 						</div>
 					</form>
@@ -524,8 +521,8 @@ export function RoomCapabilities(
 											say={roomModeratorDiscardSay}
 											keep={roomKeepCapability}
 											commit={roomDiscardCapability}
-											busy={authorityBusy === "drop-steward"}
-											onKeep={() => setConfirming(null)}
+											busy={running === "drop-steward"}
+											onKeep={() => ask(null)}
 											onCommit={() =>
 												changeAuthority(
 													confirming,
@@ -541,8 +538,8 @@ export function RoomCapabilities(
 											say={roomModerationRevokeAllSay}
 											keep={roomKeepCapability}
 											commit={roomRevokeModerator}
-											busy={authorityBusy === "revoke-steward"}
-											onKeep={() => setConfirming(null)}
+											busy={running === "revoke-steward"}
+											onKeep={() => ask(null)}
 											onCommit={() =>
 												changeAuthority(
 													confirming,
@@ -557,8 +554,7 @@ export function RoomCapabilities(
 												id="convcardStewardDropAsk"
 												variant="quiet"
 												disabled={authorityWorking}
-												onClick={() =>
-													setConfirming({ act: "drop-steward", token: stewardToken })}
+												onClick={() => ask({ act: "drop-steward", token: stewardToken })}
 											>
 												{roomModeratorDiscardAsk}
 											</Button>
@@ -567,20 +563,15 @@ export function RoomCapabilities(
 													id="convcardStewardRevokeAsk"
 													variant="quiet"
 													disabled={authorityWorking}
-													onClick={() =>
-														setConfirming({ act: "revoke-steward", token: stewardToken })}
+													onClick={() => ask({ act: "revoke-steward", token: stewardToken })}
 												>
 													{roomModeratorRevokeAllAsk}
 												</Button>
 											)}
 										</div>
 									)}
-								{authoritySaid["drop-steward"] && (
-									<Said kind="failure">{authoritySaid["drop-steward"]}</Said>
-								)}
-								{authoritySaid["revoke-steward"] && (
-									<Said kind="failure">{authoritySaid["revoke-steward"]}</Said>
-								)}
+								{said["drop-steward"] && <Said kind="failure">{said["drop-steward"]}</Said>}
+								{said["revoke-steward"] && <Said kind="failure">{said["revoke-steward"]}</Said>}
 							</>
 						)}
 					</>

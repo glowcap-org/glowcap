@@ -12,7 +12,9 @@ import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
 import { sendsAgain } from "../session/managed/send_again.ts";
 import {
 	messageCopyText,
+	messageDiscard,
 	messageEdited,
+	messageMayRepeat,
 	messageMention,
 	messageMore,
 	messageMoreFrom,
@@ -22,8 +24,7 @@ import {
 	messageSendingLong,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, canRetry, type ChatItem, isUnsent } from "../conversation.ts";
-import type { SendControlPolicy } from "../send_controls.ts";
+import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
 import type { Group } from "../log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
 import { Avatar } from "../Avatar.tsx";
@@ -70,7 +71,9 @@ function LineMenu(
 	// Changing and taking back are the reference this tab holds, not authorship.
 	const held = item.held === true && !item.withdrawn && item.withdrawal == null && item.pendingEdit == null;
 
-	if (!words && !held && item.mine) return null;
+	const unsent = discardable(item);
+
+	if (!words && !held && !unsent && item.mine) return null;
 	// The exact minute this line landed rides the same reveal as the mark: the
 	// group's stamp under the stack says when the last of them arrived, and a
 	// reader who wants one line's own time can focus or point at its actions.
@@ -164,6 +167,19 @@ function LineMenu(
 								Withdraw
 							</MenuRow>
 						)}
+						{unsent && (
+							<MenuRow
+								icon="close"
+								className="line-menu-row danger"
+								first={!words}
+								onPick={() => {
+									setOpen(false);
+									onWithdraw(item.id);
+								}}
+							>
+								{messageDiscard}
+							</MenuRow>
+						)}
 					</MenuList>
 				</MenuLayer>
 			)}
@@ -198,7 +214,7 @@ function placeLineMenu(at: DOMRect, mine: boolean): { above: boolean; inward: bo
 }
 
 function Bubble(
-	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing }: {
+	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing }: {
 		item: ChatItem;
 		nick: string;
 		convKey: string;
@@ -206,7 +222,6 @@ function Bubble(
 		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
 		onMention?: (who: string) => void;
-		sendControls: SendControlPolicy;
 		/** Whether this is the line the composer is part way through rewriting. */
 		changing: boolean;
 	},
@@ -308,21 +323,18 @@ function Bubble(
 			}
 			{isUnsent(item.state) && (
 				<div className="delivery-failure" role="status">
-					<span>{item.state === "unconfirmed" ? messageNotConfirmed : messageNotSent}</span>
-					{sendsAgain(item) && (
+					<span>
+						{item.state !== "unconfirmed"
+							? messageNotSent
+							: holdsUnsent(item) && !sendsAgain(item)
+							? messageMayRepeat
+							: messageNotConfirmed}
+					</span>
+					{item.state === "failed" && item.sendFailure && <span>{item.sendFailure}</span>}
+					{(sendsAgain(item) || holdsUnsent(item)) && (
 						<IconButton
 							icon="retry"
-							label={messageSendAgain}
-							size="small"
-							variant="ghost"
-							tone="on-accent"
-							onClick={() => onRetry(item.id)}
-						/>
-					)}
-					{sendControls.retry && item.retryable !== false && canRetry(item.state) && (
-						<IconButton
-							icon="retry"
-							label={messageRetry}
+							label={item.state === "failed" ? messageRetry : messageSendAgain}
 							size="small"
 							variant="ghost"
 							tone="on-accent"
@@ -354,7 +366,7 @@ function sameGroup(a: Group, b: Group): boolean {
 export type LineAside = (item: ChatItem) => ReactNode;
 
 export const MessageGroup = memo(function MessageGroup(
-	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, sendControls, changing, bridge, aside }: {
+	{ group, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing, bridge, aside }: {
 		group: Group;
 		nick: string;
 		/** Which conversation these lines are in, so a file's fetch names the
@@ -364,7 +376,6 @@ export const MessageGroup = memo(function MessageGroup(
 		onEdit?: (item: ChatItem) => void;
 		onWithdraw: (id: number) => void;
 		onMention?: (who: string) => void;
-		sendControls: SendControlPolicy;
 		/** The line being rewritten, so the one on screen can say it is the one. */
 		changing: number | undefined;
 		/** What the bridge behind this room calls its own, when there is one. The
@@ -404,7 +415,6 @@ export const MessageGroup = memo(function MessageGroup(
 						onEdit={onEdit}
 						onWithdraw={onWithdraw}
 						onMention={onMention}
-						sendControls={sendControls}
 						changing={item.id === changing}
 					/>
 					{aside?.(item)}
@@ -428,5 +438,4 @@ export const MessageGroup = memo(function MessageGroup(
 	prev.onEdit === next.onEdit &&
 	prev.onWithdraw === next.onWithdraw &&
 	prev.onMention === next.onMention &&
-	prev.sendControls.retry === next.sendControls.retry &&
 	sameGroup(prev.group, next.group));

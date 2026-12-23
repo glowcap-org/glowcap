@@ -3,17 +3,18 @@
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { editLine } from "./edit.ts";
-import { CommandShown } from "../../commands/types.ts";
 import type { Conv } from "../../conversation.ts";
 import { withdrawLine } from "./withdraw.ts";
 import * as store from "../../store.ts";
+import { type AskedJoin, joinLanded } from "../../admission_feedback.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
-import { directoryName, roomCalled } from "../../text.ts";
+import { convCalled, directoryName, roomCalled } from "../../text.ts";
 import {
 	inviteWithoutTheRoom,
 	KICK_WITHOUT_MODERATOR,
@@ -34,10 +35,10 @@ import {
 	roomLinkLine,
 } from "../../commands/targets.ts";
 import { roomBearer } from "../bearer.ts";
-import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_authority.ts";
-import { JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
+import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
+import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
-import { thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
+import { leaveKeepsUnsent, thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 
@@ -54,19 +55,39 @@ async function unlessUnregistered(who: string, work: () => Promise<void>): Promi
 	}
 	return null;
 }
+/** What commands typed in `conv` act with. A command can wait behind a send
+ * while the reader opens another conversation, so each acts on the one it was
+ * typed in and never on the one on screen. */
 export function managedCommandPowers(
+	conv: Conv,
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation">,
+	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
 	pick: (id: DirId, name: string) => Promise<void>,
 	select: (id: string) => Promise<void>,
-	openDm: (peer: string) => Promise<string>,
+	openDm: (peer: string, directory: DirId) => Promise<string>,
+	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 ): CommandPowers {
 	const projection = page.projection;
-	const active = () => store.activeConv(projection);
-	const directory = () =>
-		active()?.dir ?? (session.current?.intent.directories.find((row) => row.home)?.id as DirId | undefined);
+	const active = () => store.getConv(projection, conv.key);
+	const onScreen = () => projection.get().activeKey === conv.key;
+	/** The reader is here with no card, Settings or Help open. One opened while a command waited
+	 * may hold something typed, and the command would take its place. */
+	const attending = () => {
+		const { aboutConv, aboutDir, aboutMember, settingsOpen, helpOpen } = projection.get();
+		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
+	};
+	const directory = () => active()?.dir;
+	/** Leave, unless that `drops` something not sent. The card asks about it
+	 * while the reader is attending. Otherwise nothing is left, and the answer
+	 * says so where the command was typed. */
+	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
+		if (!drops) await leave();
+		else if (attending()) ask();
+		else return leaveKeepsUnsent(what);
+		return null;
+	};
 	const selected = () => {
 		const row = active();
 		return row == null || row.type === "directory" ? null : conversationById(session.current, row.persistId);
@@ -87,9 +108,7 @@ export function managedCommandPowers(
 		if (verb === "withdrawLine" && conversation != null && item != null) {
 			await withdrawLine(page, session, conversation.key, item.id);
 		} else if (verb === "editLine" && conversation != null && item != null) {
-			// The message shows why its edit did not go through, and the words
-			// typed for it are not dropped.
-			if (!(await editLine(page, session, conversation.key, item.id, text ?? ""))) throw new CommandShown();
+			await editLine(page, session, conversation.key, item.id, text ?? "");
 		} else await session.actions.run(verb, [row.id, String(line.id), ...(text == null ? [] : [text])]);
 		return null;
 	};
@@ -103,9 +122,7 @@ export function managedCommandPowers(
 	};
 	const powers: CommandPowers = {
 		setRoomAudience: rooms.setRoomAudience,
-		say: (text, key = projection.get().activeKey ?? undefined) => {
-			if (key != null) store.deliver(projection, key, store.sysItem(projection, text));
-		},
+		say: (text, key = conv.key) => store.deliver(projection, key, store.sysItem(projection, text)),
 		joinRoom: async (name) => {
 			const id = directory();
 			if (id == null) return NOT_ON_A_DIRECTORY;
@@ -118,6 +135,7 @@ export function managedCommandPowers(
 				if (destination == null) throw new LocalRefusal("not-room-entry");
 				const held = await enteredBy(link);
 				if (held != null) {
+					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
 					await select(held);
 					const key = store.convByPersistId(projection, held)?.key;
 					if (key != null) store.deliver(projection, key, store.sysItem(projection, alreadyInRoom));
@@ -127,38 +145,51 @@ export function managedCommandPowers(
 				const row = rows.find((row) => row.id === destination.directory);
 				const current = rows.find((row) => row.id === directory());
 				const nick = row?.nick ?? current?.nick ?? JOIN_DEFAULT_NICK;
+				const asked: AskedJoin = {
+					destination: { address: link, room: name },
+					nick: row?.nickAllocation === "exact"
+						? { kind: "exact", name: nick }
+						: { kind: "automatic", base: nick },
+				};
 				await session.openings.run(async (opening) => {
-					const room = await session.actions.roomLink(destination.directory, link, name, {
-						route: destination.address,
-						nick: row?.nickAllocation === "exact"
-							? { kind: "exact", name: nick }
-							: { kind: "automatic", base: nick },
-						home: row?.home ?? false,
-					}, opening);
-					if (room != null) await opening.select(room);
+					await enterByLink(asked, row?.home ?? false, opening);
 				});
 			} catch (error) {
+				if (gaveUp(error)) throw error;
 				return error instanceof LocalRefusal ? refusalText(error) : thatLinkDidNotOpen(refusalText(error));
 			}
 			return null;
 		},
 		leaveHere: async () => {
 			const row = active();
-			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			else if (row != null) await session.actions.run("leaveConversation", [row.persistId]);
+			if (row == null) return null;
+			if (row.type === "directory") {
+				store.dismissDirectoryView(projection, row.key);
+				return null;
+			}
+			return await leaving(
+				store.leavingDrops(projection.get(), row.key),
+				convCalled(row),
+				() => browser.aboutConversation("about", true),
+				() => session.actions.run("leaveConversation", [row.persistId]),
+			);
 		},
 		directMessage: async (who) => {
-			if (directory() == null) return NOT_ON_A_DIRECTORY;
-			const said = await openDm(who);
+			const id = directory();
+			if (id == null) return NOT_ON_A_DIRECTORY;
+			const said = await openDm(who, id);
 			return said === "" ? null : said;
 		},
 		setTheme: browser.setTheme,
-		showRoster: browser.showRoster,
-		aboutConversation: browser.aboutConversation,
-		clearHere: () => {
-			const key = projection.get().activeKey;
-			if (key != null) store.clearHistory(projection, key);
+		// Both open beside the conversation on screen, so neither follows a
+		// reader who has left the one that asked.
+		showRoster: (shown) => {
+			if (onScreen()) browser.showRoster(shown);
 		},
+		aboutConversation: () => {
+			if (attending()) browser.aboutConversation();
+		},
+		clearHere: () => store.clearHistory(projection, conv.key),
 		ignore: async (name) => {
 			await session.actions.run("setIgnoredName", [name, "true"]);
 		},
@@ -254,7 +285,7 @@ export function managedCommandPowers(
 			const row = active();
 			return row?.type === "room" ? row.grants : new Set();
 		},
-		liveRooms: () => liveRoomCounts(store.actingDir(projection)?.liveRooms ?? new Map()),
+		liveRooms: () => liveRoomCounts(projection.get().dirs.get(conv.dir)?.liveRooms ?? new Map()),
 		roster: (key) => {
 			const row = key == null ? active() : store.getConv(projection, key);
 			// A direct line has one person on the other end. Whether the line is
@@ -285,8 +316,12 @@ export function managedCommandPowers(
 		quitDirectory: async () => {
 			const id = directory();
 			if (id == null) return NO_DIRECTORY_TO_GIVE_BACK;
-			await session.actions.run("leaveDirectory", [id]);
-			return null;
+			return await leaving(
+				store.leavingDropsOn(projection.get(), id),
+				directoryName(id, projection.get().homeDirectory),
+				() => browser.aboutDirectory(id, true),
+				() => session.actions.run("leaveDirectory", [id]),
+			);
 		},
 	};
 	return powers;

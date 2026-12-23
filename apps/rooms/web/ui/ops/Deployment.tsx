@@ -1,75 +1,51 @@
+// The deployment page: what the host is set up to run, how far the running
+// rooms and bots have come from it, and the repairs an operator can approve.
+//
+// The host's controller publishes a report and this page reads it. Nothing
+// here changes the deployment. An approval names one offer in one report, and
+// the controller answers it in a later one.
+import { useEffect, useRef } from "react";
+import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
-import { useRoomsSession } from "../controller/session.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import { Button } from "../Button.tsx";
+import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
-import { Plan, Settings } from "./deployment/Plan.tsx";
-import { advance, fresh, type Interaction, reportLifetime, unanswered } from "./deployment/interaction.ts";
-import { parseReport, type Report } from "./deployment/report.ts";
+import { dayLabel, fmtTime } from "../text.ts";
+import { dayToday } from "../../../lib/text/directory.ts";
+import { OpsLoading } from "./Loading.tsx";
+import { SectionTitle } from "./Section.tsx";
+import { OpsSubpageHead } from "./Subpage.tsx";
+import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { Plan, Reason, Settings } from "./deployment/Plan.tsx";
+import { StandingTag } from "./deployment/Standing.tsx";
+import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
+import { useInteraction } from "./deployment/asked.ts";
 import { resource, type Row } from "./deployment/tree.ts";
+import { useDeploymentReport } from "./deployment/watch.ts";
+
+const READ_MS = 3000;
+
+function checked(at: number): string {
+	const time = fmtTime(new Date(at));
+	const day = dayLabel(at);
+	return copy.checked(day === dayToday ? time : copy.on(day, time));
+}
 
 export function Deployment({ selection }: { selection: string }) {
 	const session = useRoomsSession();
-	const [report, setReport] = useState<Report | null>();
-	const [lost, setLost] = useState(false);
-	const [interaction, setInteraction] = useState<Interaction>("");
-	const pending = typeof interaction !== "string" && "request" in interaction ? interaction : undefined;
-	const review = typeof interaction !== "string" && "review" in interaction ? interaction.review : undefined;
-	const status = useRef<HTMLElement>(null);
-	const confirmation = useRef<HTMLDivElement>(null);
+	const watch = useDeploymentReport(selection, READ_MS);
+	const { report, lost, stale } = watch;
+	const { interaction, setInteraction, sayAway } = useInteraction(selection);
+	const pending = interaction != null && "request" in interaction ? interaction : undefined;
+	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
+	const ended = interaction != null && "said" in interaction ? interaction : undefined;
+	const answers = useRef<HTMLDivElement>(null);
 	const wasReviewing = useRef(false);
-	const returnTo = useRef<string | null>(null);
 	useEffect(() => {
-		if (review) confirmation.current?.focus();
-		else if (pending || (wasReviewing.current && interaction)) status.current?.focus();
+		if (!review && (pending || (wasReviewing.current && interaction))) answers.current?.focus();
 		wasReviewing.current = !!review;
 	}, [interaction, pending, review]);
-	const [clock, setClock] = useState(Date.now);
-	useEffect(() => {
-		let done = false;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		async function poll() {
-			try {
-				if (!document.hidden) {
-					const next = parseReport(await session.deploymentSnapshot());
-					if (next === undefined) {
-						if (!done) setLost(true);
-						return;
-					}
-					if (done) return;
-					setReport(next);
-					setLost(false);
-				}
-			} catch {
-				if (!done) setLost(true);
-			} finally {
-				if (!done) {
-					setClock(Date.now());
-					timer = setTimeout(poll, 3000);
-				}
-			}
-		}
-		void poll();
-		return () => {
-			done = true;
-			clearTimeout(timer);
-		};
-	}, [session, selection]);
-	useEffect(() => {
-		if (!report) return;
-		const expire = () => setClock(Date.now());
-		const timer = setTimeout(
-			expire,
-			Math.max(0, Math.min(reportLifetime, report.updated + reportLifetime - Date.now())),
-		);
-		document.addEventListener("visibilitychange", expire);
-		return () => {
-			clearTimeout(timer);
-			document.removeEventListener("visibilitychange", expire);
-		};
-	}, [report?.updated]);
-	const stale = lost || !report || !fresh(report, clock);
 	const enabled = !stale && !pending;
 	async function request(node?: string) {
 		if (!report) return;
@@ -80,7 +56,7 @@ export function Deployment({ selection }: { selection: string }) {
 			(review?.node !== node || review.request !== report.revision || !enabled || !fresh(report, Date.now()) ||
 				!report.offers[node])
 		) {
-			setInteraction(copy.expired);
+			setInteraction(reviewClosed(stale));
 			return;
 		}
 		const sent = node ? approval : { ...approval, withdrawing: true };
@@ -89,130 +65,131 @@ export function Deployment({ selection }: { selection: string }) {
 			revision: report.revision,
 			work: node ? { action: "approve", node } : { action: "withdraw" },
 		});
-		let reason: string;
+		let failure: DeploymentFailure | null = null;
 		try {
-			reason = await session.runOperatorInventoryAction(selection, async () => {
-				const notice = await session.requestDeployment(input);
-				if (notice) setInteraction((current) => unanswered(current, sent, notice));
+			const moved = await session.runOperatorInventoryAction(selection, async () => {
+				failure = await session.requestDeployment(input);
 				return "";
 			});
+			// Another Operator link was chosen, so the request never left.
+			if (moved) failure = { why: moved, unanswered: false };
 		} catch {
-			setInteraction((current) => unanswered(current, sent, copy.unknown));
-			return;
+			failure = { why: copy.unknown, unanswered: true };
 		}
-		// A receipt or a withdrawal can arrive before the original call returns.
-		if (reason) setInteraction((current) => current === sent ? reason : current);
+		const refusal: DeploymentFailure | null = failure;
+		if (refusal == null) return;
+		// The host's own answer can land first, and then this one says nothing.
+		let answered = false;
+		setInteraction((current) => {
+			answered = current != null && current !== sent;
+			return failed(current, sent, refusal);
+		});
+		if (answered) return;
+		const about = resource(approval.node, report.target, report.conditions);
+		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, about));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
 	}, [report, stale]);
-	function repair(node: string, title: string, rows: Row[]) {
+
+	/** The button that opens the review of one offer, and the review itself. */
+	function repair(node: string, title: string, rows: readonly Row[]) {
 		if (!report?.offers[node]) return null;
-		const group = rows.length > 1;
-		const action = group ? copy.reviewAll(rows.length) : copy.review;
-		if (review?.request !== report.revision || review.node !== node) {
-			return (
+		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
+		const label = copy.reviewFor(action, title);
+		const asking = review?.request === report.revision && review.node === node;
+		return {
+			asker: (
 				<Button
 					variant="quiet"
-					disabled={!enabled || !!review}
-					ref={(button) => {
-						if (button && returnTo.current === node) {
-							returnTo.current = null;
-							button.focus();
-						}
-					}}
-					aria-label={copy.reviewFor(action, title)}
+					disabled={!enabled || asking}
+					aria-label={label}
 					onClick={() => setInteraction({ review: { request: report.revision, node } })}
 				>
 					{action}
 				</Button>
-			);
-		}
-		return (
-			<div
-				className="deployment-review"
-				role="group"
-				aria-label={copy.reviewFor(action, title)}
-				ref={confirmation}
-				tabIndex={-1}
-			>
-				<strong>{copy.savedValues}</strong>
-				{rows.map((row) => (
-					<div key={row.key}>
-						{group && <strong>{row.title}</strong>}
-						<Settings row={row} />
-						{group && row.messages.map((step, i) => <p key={i}>{step}</p>)}
-					</div>
-				))}
-				{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope}</p>}
-				<p>{copy.confirm(title)}</p>
-				<div className="actions">
-					<Button disabled={!enabled} onClick={() => void request(node)}>{copy.restore}</Button>
-					<Button
-						variant="quiet"
-						onClick={() => {
-							returnTo.current = node;
-							setInteraction("");
-						}}
-					>
-						{copy.cancel}
-					</Button>
-				</div>
-			</div>
-		);
+			),
+			question: asking && (
+				<Confirm
+					key={node}
+					label={label}
+					say={copy.confirm(title)}
+					keep={copy.cancel}
+					commit={copy.restore}
+					tone="primary"
+					commitDisabled={!enabled}
+					onKeep={() => setInteraction(null)}
+					onCommit={() => void request(node)}
+				>
+					{rows.map((row) => (
+						<div className="deployment-values" key={row.key}>
+							{rows.length > 1 && <p className="group-label">{row.title}</p>}
+							{rows.length > 1 && <Reason row={row} />}
+							<Settings row={row} />
+						</div>
+					))}
+					{(node === "bots" || node.startsWith("bot/")) && <p className="hint">{copy.botScope}</p>}
+				</Confirm>
+			),
+		};
 	}
+
+	const waiting = pending && !pending.notice && !stale && (pending.withdrawing || !report?.active)
+		? pending.withdrawing ? copy.withdrawing : copy.waiting
+		: "";
 	return (
 		<div className="ops-pane deployment">
-			<div className="deployment-head">
-				<Link to={{ hash: "" }}>{copy.directory}</Link>
-				<h2>{copy.title}</h2>
-				{report && (
+			<OpsSubpageHead
+				pane={paneForCap("operator")}
+				page={DEPLOYMENT_PAGE}
+				standing={<StandingTag watch={watch} />}
+				aside={report && (
 					<time className="entry-meta" dateTime={new Date(report.updated).toISOString()}>
-						{copy.updated} {new Date(report.updated).toLocaleString()}
+						{checked(report.updated)}
 					</time>
 				)}
-			</div>
-			<section className="ops-section deployment-status" ref={status} tabIndex={-1}>
-				{report?.active && (
-					<Button
-						variant="quiet"
-						disabled={!!pending?.withdrawing && !pending.notice}
-						onClick={() => void request()}
-					>
-						{copy.withdraw}
-					</Button>
-				)}
-				{lost
-					? (
-						<Said kind="failure">
-							{copy.lost}
-						</Said>
-					)
-					: report === undefined
-					? <p role="status">{copy.loading}</p>
-					: report === null
-					? (
-						<p>
-							{copy.empty}
-						</p>
-					)
-					: null}
-				{report && (
-					<>
-						<p role="status">{stale ? copy.stale : report.summary}</p>
-
-						{report.active && (
-							<p>{copy.stopping(resource(report.active.node, report.target, report.conditions))}</p>
-						)}
-						{report.conditions.deployment?.messages.map((m, i) => <Said key={i} kind="failure">{m}</Said>)}
-					</>
-				)}
-				{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
-				{pending && !pending.notice && !stale && (pending.withdrawing || !report?.active) && (
-					<p role="status">{pending.withdrawing ? copy.withdrawing : copy.waiting}</p>
-				)}
-				{typeof interaction === "string" && interaction && <p role="status">{interaction}</p>}
-			</section>
+			>
+				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
+				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
+				{report?.conditions.deployment?.messages.map((said, at) => <Said key={at} kind="failure">{said}</Said>)}
+				<div className="deployment-answers" ref={answers} tabIndex={-1}>
+					{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
+					{waiting !== "" && <p className="lead" role="status">{waiting}</p>}
+					{ended && (ended.kind
+						? <Said kind={ended.kind}>{ended.said}</Said>
+						: <p className="lead" role="status">{ended.said}</p>)}
+				</div>
+			</OpsSubpageHead>
+			{report === undefined && !lost && <OpsLoading what={copy.report} />}
+			{report === null && (
+				<div className="group well">
+					<p className="empty">{copy.empty}</p>
+				</div>
+			)}
+			{report?.active && (
+				<section className="ops-section" id="deploymentApproved">
+					<SectionTitle>{copy.approved}</SectionTitle>
+					<div className="group well">
+						<div className="entry">
+							<div className="entry-head" data-one-line>
+								<span className="entry-name">
+									{resource(report.active.node, report.target, report.conditions)}
+								</span>
+								<div className="actions">
+									<Button
+										variant="quiet"
+										busy={!!pending?.withdrawing && !pending.notice}
+										onClick={() => void request()}
+									>
+										{copy.withdraw}
+									</Button>
+								</div>
+							</div>
+							<p className="entry-meta">{copy.stopping}</p>
+						</div>
+					</div>
+				</section>
+			)}
 			{report?.target && (
 				<Plan
 					target={report.target}

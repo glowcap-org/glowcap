@@ -2,6 +2,9 @@
 // the exact field acquired from that receipt remains in the same membership.
 import { conversationById } from "./conversation_lookup.ts";
 import * as z from "zod/mini";
+import type { Committed } from "./committed.ts";
+import { type ManagedOperation, ResultAcquisitionError, ResultExpired } from "./operation.ts";
+import type { ManagedRoomsSession } from "./session.ts";
 import { conversationIdentity, HistoryCoordinateSchema, type WorkspaceSnapshot } from "./model.ts";
 
 /** The schema is the one definition of a command's line receipt: the type
@@ -36,4 +39,33 @@ export class CompletedLine {
 			row.lines?.some((line) => line.id === this.result?.id && line.handle === this.adoption!.handle) === true;
 		return { id: live ? this.result?.id ?? undefined : undefined, history: this.result?.history, held: live };
 	}
+}
+
+/** The partial result a failed acquisition carried, read as the line result
+ * the committed send produced. An unprovable shape claims no receipt. */
+export function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
+	const result: unknown = error.result;
+	return new CompletedLine(isLineResult(result) ? result : null);
+}
+
+/** Acquire the line a committed `command` made in `conversation` and `confirm`
+ * it. Delivery is known by then, so the line is confirmed whatever its result
+ * meets. A result that failed keeps its operation for recovery and is thrown.
+ * One that expired with an earlier session has nothing left to recover. */
+export async function confirmLine(
+	session: ManagedRoomsSession,
+	conversation: string,
+	command: ManagedOperation,
+	after: Committed,
+	confirm: (completed?: CompletedLine) => void,
+): Promise<void> {
+	let completed: CompletedLine | undefined;
+	try {
+		completed = await session.actions.acquireLine(conversation, command, after);
+	} catch (error) {
+		if (error instanceof ResultAcquisitionError) confirm(degradedCompletion(error));
+		if (!(error instanceof ResultExpired)) throw error;
+		session.finish(command);
+	}
+	confirm(completed);
 }

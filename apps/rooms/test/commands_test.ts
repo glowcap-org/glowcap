@@ -15,9 +15,12 @@ import { type Command, type CommandHere, type CommandPowers, held, hereOf, known
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
 import { NO_DIRECTORY_TO_GIVE_BACK, NOT_ON_A_DIRECTORY } from "../web/ui/commands/targets.ts";
 import { applyCommandPlan } from "../web/ui/commands/execute.ts";
-import { planComposerSend, prepareComposerSend } from "../web/ui/composer/send.ts";
+import { applyComposerPlan, planComposerSend } from "../web/ui/composer/send.ts";
 import type { ComposerDraft } from "../web/ui/composer/send.ts";
 import type { Conv } from "../web/ui/conversation.ts";
+
+const prepareComposerSend = (conv: Conv | null, draft: ComposerDraft, powers: CommandPowers) =>
+	applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
 import {
 	SESSION_COMMAND_REQUIREMENTS,
 	SESSION_CONTENT,

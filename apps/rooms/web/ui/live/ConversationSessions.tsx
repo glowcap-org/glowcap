@@ -45,7 +45,8 @@ function useStandingSessions(conversation: string) {
 			const rows: StandingSession[] = JSON.parse(encoded);
 			setRead({ id, seat, generation, rows: rows.filter((row) => row.kind === THREAD_KIND) });
 		}).catch(() => {
-			// Keep the last successful read for this exact seat and attachment.
+			// tolerant: the row draws what this seat last answered, and nothing
+			// before its first answer. The next publication, link or seat reads again.
 		});
 		return () => {
 			current = false;

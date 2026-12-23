@@ -195,8 +195,8 @@ export async function awaitBubble(tab: Page, text: string, who: string): Promise
  *
  * The page refuses a leave while a change this tab made to the same
  * conversation is unfinished, such as a line whose receipt has not settled.
- * The refusal changes nothing, so this clears the notice and confirms again
- * until the page accepts. It fails after thirty seconds. */
+ * The card says the refusal under its control and changes nothing, so this
+ * confirms again until the page accepts. It fails after thirty seconds. */
 export async function confirmTitleLeave(tab: Page): Promise<void> {
 	if (await tab.locator("#leaveBtn").isVisible()) {
 		await tab.click("#leaveBtn");
@@ -208,26 +208,26 @@ export async function confirmTitleLeave(tab: Page): Promise<void> {
 	// only while the card stands.
 	const commit = tab.locator("dialog[open]").locator("#convcardLeave, #dircardLeave");
 	await commit.waitFor({ state: "visible", timeout: 10_000 });
-	const failures = tab.locator('.toast[data-kind="failure"]');
-	const blocked = failures.filter({ hasText: LOCAL_REFUSALS["change-blocked"].summary }).first();
+	const refusals = tab.locator('#convcardLeaveWhy, #dircardLeaveWhy, .toast[data-kind="failure"]');
+	const blocked = tab.locator("#convcardLeaveWhy, #dircardLeaveWhy")
+		.filter({ hasText: LOCAL_REFUSALS["change-blocked"].summary });
 	const deadline = Date.now() + 30_000;
 	let presses = 0;
-	// Whether the last press is unanswered: the card stands, and the page has
-	// shown no refusal since.
+	// Whether the last press is unanswered: the card stands, and shows no
+	// refusal of it.
 	let pressed = false;
 	while (await commit.isVisible()) {
 		if (Date.now() > deadline) {
-			const told = (await failures.allTextContents()).join(" | ") || "nothing";
+			const told = (await refusals.allTextContents()).join(" | ") || "nothing";
 			fail(
 				`the conversation's card stayed open for thirty seconds (presses of its leave control: ${presses}), ` +
 					`and the page now says ${told}`,
 			);
 		}
-		if (await blocked.isVisible()) {
-			// The notice also leaves on its own, so a dismissal that finds it gone
-			// has nothing to do.
+		// A press clears the refusal it meets before it runs, so one that stands
+		// beside an idle control answers the last press.
+		if (pressed && await blocked.isVisible() && await commit.isEnabled({ timeout: 1_000 }).catch(() => false)) {
 			pressed = false;
-			await blocked.locator(".toast-dismiss").click({ timeout: 1_000 }).catch(() => undefined);
 		} else if (!pressed) {
 			// The card can close under a press. One that does not land is looked at
 			// again and never counted.

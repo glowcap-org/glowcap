@@ -30,10 +30,12 @@ export function Confirm(
 		id,
 		label,
 		say,
+		children,
 		keep,
 		commit,
 		tone = "danger",
 		busy = false,
+		waiting = false,
 		commitDisabled = false,
 		focusOnMount = true,
 		keepId,
@@ -47,12 +49,16 @@ export function Confirm(
 		label: string;
 		/** What happens if the reader goes ahead. */
 		say: ReactNode;
+		/** What the reader checks before answering, when a sentence cannot hold it. */
+		children?: ReactNode;
 		/** The way out, worded as what staying keeps. */
 		keep: string;
 		/** The commitment, worded as what it does. */
 		commit: string;
 		tone?: "danger" | "primary";
 		busy?: boolean;
+		/** The commitment waits on a save under way, and can still be taken back. */
+		waiting?: boolean;
 		commitDisabled?: boolean;
 		/** Static examples render the question without taking the reader’s focus. */
 		focusOnMount?: boolean;
@@ -100,9 +106,16 @@ export function Confirm(
 			}}
 		>
 			<p>{say}</p>
+			{children}
 			<div className="actions">
 				<Button ref={keepButton} id={keepId} variant="quiet" disabled={busy} onClick={back}>{keep}</Button>
-				<Button id={commitId} variant={tone} busy={busy} disabled={commitDisabled} onClick={onCommit}>
+				<Button
+					id={commitId}
+					variant={tone}
+					busy={busy || waiting}
+					disabled={commitDisabled}
+					onClick={onCommit}
+				>
 					{commit}
 				</Button>
 			</div>

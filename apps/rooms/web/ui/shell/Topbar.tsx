@@ -296,6 +296,9 @@ function TopbarPane(
 			}
 			{isRoom && conv !== null && !mobile && (
 				<StandingMenu
+					// Each room's own, so a refusal or a reason typed for one is
+					// never said for the next.
+					key={conv.key}
 					id="roomStanding"
 					own={conv.type === "room" ? conv.standing : null}
 					effective={standing}

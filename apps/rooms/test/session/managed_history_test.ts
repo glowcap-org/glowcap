@@ -561,35 +561,21 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 	const { fixture: controllerFixture } = await import("../support/managed_controller.ts");
 	const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 	const { HistorySettings } = await import("../../web/ui/settings/History.tsx");
-	const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-	const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-	const { ModalProvider } = await import("../../web/ui/modal.ts");
+	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 	const f = controllerFixture();
-	const session = f.page.managedSession;
-	assert(session != null, "the fixture has a managed session");
-	const browser = createRoomsBrowserController(
-		f.page,
-		() => {},
-		() => "/",
-		() => Promise.resolve({ session, local: true }),
-	);
 	try {
 		const html = renderToStaticMarkup(h(
-			RoomsBrowserProvider,
-			{ value: browser },
+			RoomsProjectionProvider,
+			{ value: f.page.projection },
 			h(
-				ModalProvider,
-				null,
-				h(
-					RoomsSessionProvider,
-					{ value: f.controller },
-					h(HistorySettings, {
-						canRead: true,
-						canConfigure: false,
-						keepHistory: false,
-						archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
-					}),
-				),
+				RoomsSessionProvider,
+				{ value: f.controller },
+				h(HistorySettings, {
+					canRead: true,
+					canConfigure: false,
+					keepHistory: false,
+					archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
+				}),
 			),
 		));
 		assert(!html.includes("keepHistoryToggle"), "read access cannot change recording policy");

@@ -15,7 +15,7 @@
 // already knows cannot come up says why and disables the same way. A refusal
 // lands in the row that asked, as the server's own sentence.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	listenerAbout,
 	listenerBringUp,
@@ -32,8 +32,11 @@ import { Switch } from "../Switch.tsx";
 import { identifierField } from "../field.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
-import { actionRefusal } from "../error_text.ts";
+import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
+import { useUnsavedForm } from "../commitment.tsx";
 
 /** This page's own relay endpoint, which registers rendezvous peers at
  * `/register` beside it: the natural relay for this server to ride, so a
@@ -51,54 +54,70 @@ function knobStartValue(kind: string, hint: string): string {
 }
 
 export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null }) {
-	const session = useRoomsSession();
-	/** Every transport whose verb is in flight, so each switch remains parked
-	 * until its own answer lands even when another row is asked meanwhile. */
-	const [busyOn, setBusyOn] = useState<ReadonlySet<string>>(() => new Set());
-	/** The last refusal per transport, each shown in the row that asked. */
-	const [refused, setRefused] = useState<Partial<Record<string, string>>>({});
-	/** Edits to the knob fields, keyed `transport/name`. An untouched field
-	 * shows its start value. */
-	const [fields, setFields] = useState<Partial<Record<string, string>>>({});
-
 	// The modal draws one pane per held capability, so an unheld pane is never
 	// asked for; a race with a reconnect's drop draws nothing for the
 	// one render before the modal follows.
 	if (rows === null) return null;
+	return (
+		<div className="ops-pane">
+			<OpsHead cap="listeners">{listenersLead}</OpsHead>
+			<ul id="listenersList" className="entries ops-tiles">
+				{rows.map((row) => <Listener key={row.transport} row={row} />)}
+			</ul>
+		</div>
+	);
+}
 
-	const fieldValue = (row: ListenerRow, name: string, kind: string, hint: string): string =>
-		fields[`${row.transport}/${name}`] ?? knobStartValue(kind, hint);
+/** One transport's listener: its switch, and the knobs it starts with. */
+function Listener({ row }: { row: ListenerRow }) {
+	const session = useRoomsSession();
+	/** A knob whose value cannot be sent, by name. */
+	const [knobRefused, setKnobRefused] = useState<Partial<Record<string, string>>>({});
+	/** Edits to the knob fields, by name. An untouched field shows its start
+	 * value. */
+	const [fields, setFields] = useState<Partial<Record<string, string>>>({});
+	/** The values the listener last started with. They stay in their fields for
+	 * the next start and are nothing unsaved. */
+	const [started, setStarted] = useState<Partial<Record<string, string>>>({});
+	/** The words for a refusal of the act last pressed. */
+	const refused = useRef(listenerUpRefused);
+	const flip = useAsyncAction(
+		(_signal, act: () => Promise<string>) => act(),
+		useLateRefusal((why) => refused.current(row.transport, why)),
+	);
+	const up = row.id !== null;
+	const idle = row.unavailable !== "" && !up;
 
-	const flip = (row: ListenerRow) => {
-		setRefused((prior) => ({ ...prior, [row.transport]: undefined }));
-		// The id the row carried when this was pressed, not whatever the row
-		// carries when the call runs. Reading `row.id` inside the
-		// callback would follow a later refresh to a different listener, or to
-		// null; a type-check refusal is how that showed up.
+	// A knob counts while its listener is down, where its field is drawn.
+	useUnsavedForm(
+		!up && row.takes.some((knob) => {
+			const typed = fields[knob.name];
+			return typed !== undefined && typed !== (started[knob.name] ?? knobStartValue(knob.kind, knob.hint));
+		}),
+	);
+
+	const fieldValue = ({ name, kind, hint }: ListenerRow["takes"][number]): string =>
+		fields[name] ?? knobStartValue(kind, hint);
+
+	const press = () => {
+		if (flip.busy) return;
+		flip.clear();
+		// The id the row carried when this was pressed, not whatever a later
+		// refresh puts there.
 		const id = row.id;
-		if (id !== null) {
-			setBusyOn((prior) => new Set(prior).add(row.transport));
-			void actionRefusal(() => session.listenerDown(id)).then((why) => {
-				setBusyOn((prior) => {
-					const next = new Set(prior);
-					next.delete(row.transport);
-					return next;
-				});
-				if (why !== "") setRefused((prior) => ({ ...prior, [row.transport]: why }));
-			});
-			return;
-		}
+		refused.current = id === null ? listenerUpRefused : listenerDownRefused;
+		if (id !== null) return void flip.run(() => session.listenerDown(id));
 		// Collect the filled knobs; a blank field is the server's own default.
 		const options: Record<string, string | number> = {};
 		for (const knob of row.takes) {
-			const value = fieldValue(row, knob.name, knob.kind, knob.hint);
+			const value = fieldValue(knob);
 			if (value === "") continue;
 			if (knob.kind === "port") {
-				const port = Number(value);
+				const port = value.trim() === "" ? NaN : Number(value);
 				if (!Number.isInteger(port) || port < 0 || port > 65535) {
-					setRefused((prior) => ({
+					setKnobRefused((prior) => ({
 						...prior,
-						[row.transport]: `${knob.name} is a whole number between 0 and 65535`,
+						[knob.name]: `${knob.name} is a whole number between 0 and 65535`,
 					}));
 					return;
 				}
@@ -107,123 +126,109 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 				options[knob.name] = value;
 			}
 		}
-		setBusyOn((prior) => new Set(prior).add(row.transport));
-		void actionRefusal(() =>
-			session.listenerUp(row.transport, Object.keys(options).length === 0 ? undefined : options)
-		)
-			.then((why) => {
-				setBusyOn((prior) => {
-					const next = new Set(prior);
-					next.delete(row.transport);
-					return next;
-				});
-				if (why !== "") setRefused((prior) => ({ ...prior, [row.transport]: why }));
-			});
+		const sent = Object.fromEntries(row.takes.map((knob) => [knob.name, fieldValue(knob)]));
+		void flip.run(async () => {
+			const why = await session.listenerUp(
+				row.transport,
+				Object.keys(options).length === 0 ? undefined : options,
+			);
+			if (why === "") setStarted(sent);
+			return why;
+		});
 	};
 
 	return (
-		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("listeners")}>{listenersLead}</OpsHead>
-			<ul id="listenersList" className="entries ops-tiles">
-				{rows.map((row) => {
-					const up = row.id !== null;
-					const idle = row.unavailable !== "" && !up;
-					const why = refused[row.transport];
-					return (
-						<li
-							key={row.transport}
-							className="entry well"
-							data-transport={row.transport}
-							data-up={String(up)}
-							data-idle={idle ? "true" : undefined}
-						>
-							<div className="entry-head">
-								<span className="entry-name" id={`listenerName-${row.transport}`}>
-									{row.transport}
-								</span>
-								{
-									/* The serving listener carries this very page (and the
-									    admin session with it), so its switch is disabled and
-									    the mark says why an off is not on offer. */
-								}
-								{row.serving && (
-									<span
-										className="ops-serving"
-										data-serving="true"
-										title={opsListenerServingThisPage}
-									>
-										this page
-									</span>
-								)}
-								<Switch
-									id={`listenerSwitch-${row.transport}`}
-									checked={up}
-									label={up ? listenerTakeDown(row.transport) : listenerBringUp(row.transport)}
-									disabled={row.serving || idle}
-									busy={busyOn.has(row.transport)}
-									title={row.serving
-										? opsListenerServingThisPage
-										: idle
-										? row.unavailable
-										: undefined}
-									onClick={() => flip(row)}
-								/>
-							</div>
-							<p className="hint">
-								{row.description}
-								{row.reference !== "" && (
-									<>
-										{" "}
-										<a href={row.reference} target="_blank" rel="noreferrer">
-											{listenerAbout(row.referenceName)}
-										</a>
-									</>
-								)}
-							</p>
-							{idle && <p className="hint ops-idle">{row.unavailable}</p>}
-							{up && row.locator !== null && (
-								<CopyField
-									text={row.locator}
-									label={listenerCopyLocator(row.transport)}
-								/>
-							)}
-							{!up && !idle && row.takes.map((knob) => (
-								<Field
-									key={knob.name}
-									id={`listenerOpt-${row.transport}-${knob.name}`}
-									label={knob.name}
-									layout="inline"
-									width={knob.kind === "port" ? "short" : "medium"}
-								>
-									{(wiring) => (
-										<Input
-											id={wiring.id}
-											type="text"
-											inputMode={knob.kind === "port"
-												? "numeric"
-												: knob.kind === "url"
-												? "url"
-												: "text"}
-											enterKeyHint="done"
-											value={fieldValue(row, knob.name, knob.kind, knob.hint)}
-											disabled={busyOn.has(row.transport)}
-											placeholder={knob.hint}
-											onChange={(event) =>
-												setFields((prior) => ({
-													...prior,
-													[`${row.transport}/${knob.name}`]: event.target.value,
-												}))}
-											{...identifierField}
-											aria-label={`${knob.name} for the ${row.transport} listener`}
-										/>
-									)}
-								</Field>
-							))}
-							{why !== undefined && <Said id={`listenerWhy-${row.transport}`} kind="failure">{why}</Said>}
-						</li>
-					);
-				})}
-			</ul>
-		</div>
+		<li
+			className="entry well"
+			data-transport={row.transport}
+			data-up={String(up)}
+			data-idle={idle ? "true" : undefined}
+		>
+			<div className="entry-head">
+				<span className="entry-name" id={`listenerName-${row.transport}`}>
+					{row.transport}
+				</span>
+				{
+					/* The serving listener carries this very page (and the
+					   admin session with it), so its switch is disabled and
+					   the mark says why an off is not on offer. */
+				}
+				{row.serving && (
+					<span
+						className="ops-serving"
+						data-serving="true"
+						title={opsListenerServingThisPage}
+					>
+						this page
+					</span>
+				)}
+				<Switch
+					id={`listenerSwitch-${row.transport}`}
+					checked={up}
+					label={up ? listenerTakeDown(row.transport) : listenerBringUp(row.transport)}
+					disabled={row.serving || idle}
+					busy={flip.busy}
+					title={row.serving ? opsListenerServingThisPage : idle ? row.unavailable : undefined}
+					onClick={press}
+				/>
+			</div>
+			<p className="hint">
+				{row.description}
+				{row.reference !== "" && (
+					<>
+						{" "}
+						<a href={row.reference} target="_blank" rel="noreferrer">
+							{listenerAbout(row.referenceName)}
+						</a>
+					</>
+				)}
+			</p>
+			{idle && <p className="hint ops-idle">{row.unavailable}</p>}
+			{up && row.locator !== null && (
+				<CopyField
+					text={row.locator}
+					label={listenerCopyLocator(row.transport)}
+				/>
+			)}
+			{!up && !idle && row.takes.map((knob) => (
+				<Field
+					key={knob.name}
+					id={`listenerOpt-${row.transport}-${knob.name}`}
+					label={knob.name}
+					layout="inline"
+					width={knob.kind === "port" ? "short" : "medium"}
+					said={knobRefused[knob.name]}
+				>
+					{(wiring) => (
+						<Input
+							id={wiring.id}
+							type="text"
+							inputMode={knob.kind === "port" ? "numeric" : knob.kind === "url" ? "url" : "text"}
+							enterKeyHint="go"
+							value={fieldValue(knob)}
+							busy={flip.busy}
+							placeholder={knob.hint}
+							onChange={(event) => {
+								const typed = event.target.value;
+								setFields((prior) => ({ ...prior, [knob.name]: typed }));
+								setKnobRefused((prior) => ({ ...prior, [knob.name]: undefined }));
+								flip.clear();
+							}}
+							// Enter in a knob brings the listener up, as the switch does.
+							onKeyDown={(event) => {
+								if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+								event.preventDefault();
+								press();
+							}}
+							aria-describedby={wiring.describedBy}
+							aria-invalid={wiring.invalid}
+							{...identifierField}
+							aria-label={`${knob.name} for the ${row.transport} listener`}
+						/>
+					)}
+				</Field>
+			))}
+			{flip.why !== "" && <Said id={`listenerWhy-${row.transport}`} kind="failure">{flip.why}</Said>}
+		</li>
 	);
 }

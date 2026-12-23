@@ -23,9 +23,10 @@ import {
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
 import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
-import { draftKey, NO_DRAFT } from "../store.ts";
+import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
+import { commandIn } from "../commands.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../typing.ts";
 import { type Conv, conversationTakesFiles } from "../conversation.ts";
@@ -111,22 +112,23 @@ export function Composer(
 	const draftSlot = conv == null ? null : draftKey(conv.key, thread);
 	// The draft changes on every keystroke, so this band reads it and the
 	// conversation column around it does not.
+	const held = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
 	const {
 		text: draft,
 		files: draftFiles,
 		previews: draftPreviews,
 		changing,
 		keeping: draftKeeping,
-	} = useRoomsState((state) => draftSlot == null ? NO_DRAFT : state.drafts.get(draftSlot) ?? NO_DRAFT);
+	} = held;
+	const interrupts = standsOver(held);
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
-	const cancelEdit = () => {
-		setDraft("");
-		browser.cancelChange(draftSlot);
-	};
-	const draftFailure = useDraftFailure(draftId);
+	const backOut = () => session.resumeDraft(thread);
+	// A failure to keep the reader's own draft waits until that is what shows.
+	const syncFailure = useDraftFailure(draftId);
+	const draftFailure = interrupts ? undefined : syncFailure;
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);
@@ -199,7 +201,8 @@ export function Composer(
 	// button's job.
 	const coarse = useCoarsePointer();
 	const join = useComposerReconnect(conv, nick, canInteract, field);
-	const refused = useDirectAttempt(conv).why;
+	const directWhy = useDirectAttempt(conv).why;
+	const refused = directWhy || join.why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -293,6 +296,10 @@ export function Composer(
 	// reason that disappears behind their own draft is a field that has gone
 	// quiet on them. The accessible name below carries it either way.
 	const sendCooldown = useActionCooldown(sendKey);
+	// A wait holds messages. A command goes through it, and Enter already
+	// sends one where a finger has only this button.
+	const commands = changing == null && agentCommands == null;
+	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
@@ -307,13 +314,14 @@ export function Composer(
 						dispatch({ kind: "tray", open: false });
 					}}
 				/>
-				{changing !== undefined && (
+				{interrupts && (
 					<ComposerEditContext
 						id={id("changing")}
 						empty={emptiesLine}
 						files={draftKeeping !== undefined}
+						changes={changing !== undefined}
 						dismiss={() => {
-							cancelEdit();
+							backOut();
 							field.current?.focus();
 						}}
 					/>
@@ -377,6 +385,7 @@ export function Composer(
 						failure={draftFailure}
 						files={draftFiles.length > 0}
 					/>
+					{join.wait}
 					<ActionFeedback action={sendKey} />
 					<div className="composer-input">
 						<textarea
@@ -471,11 +480,12 @@ export function Composer(
 									dispatch({ kind: "tray", open: false });
 									return;
 								}
-								// Escape backs out of rewriting a line, which is the one way
-								// out that does not need the mouse. The line stays as posted.
-								if (e.key === "Escape" && changing !== undefined) {
+								// Escape backs out of rewriting a line, or of a command that
+								// interrupted a draft, which is the one way out that does not
+								// need the mouse. The line stays as posted.
+								if (e.key === "Escape" && interrupts) {
 									e.preventDefault();
-									cancelEdit();
+									backOut();
 									return;
 								}
 								// An empty field's Up is otherwise a no-op. Fill it with the last
@@ -553,7 +563,7 @@ export function Composer(
 							)}
 						</ComposerTools>
 						<div className="composer-sessions" ref={setSessions} />
-						{join ?? (
+						{join.press ?? (
 							<DirectReconnect
 								conv={conv}
 								send={
@@ -566,7 +576,7 @@ export function Composer(
 										tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
 										shape="circle"
 										type="submit"
-										disabled={!enabled || !canSend || sendCooldown > 0 || draftFailure?.conflict}
+										disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
 										onPointerDown={(e) => e.preventDefault()}
 									/>
 								}

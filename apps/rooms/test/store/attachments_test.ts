@@ -8,16 +8,18 @@
 /// <reference lib="dom" />
 
 import "../support/match_media.ts";
-import { assert } from "../assert.ts";
+import { assert, assertEquals } from "../assert.ts";
+import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsPageContext } from "../../web/ui/page.ts";
 
 const store = await import("../../web/ui/store.ts");
 const { authorityToken } = await import("../../web/ui/store/rooms.ts");
 const projection = new store.PageProjection();
 const types = await import("../../web/ui/conversation.ts");
-const { canRetry, isUnsent } = types;
+const { isUnsent } = types;
 const { dirId } = await import("../../web/ui/directory.ts");
-const { sendControlsFor } = await import("../../web/ui/send_controls.ts");
-const { MAX_SCROLLBACK } = await import("../../lib/limits.ts");
+const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
+const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 const { roomAuthorityToken } = await import("../../lib/room/authority.ts");
 
@@ -110,7 +112,7 @@ Deno.test("a draft changing a line keeps hold of which line while it is emptied"
 	// and the next Enter would post them as a new message instead.
 	store.setDraft(projection, "");
 	assert(store.activeDraft(projection).changing === mine.id, "emptying the box forgot which line was being changed");
-	store.cancelChange(projection);
+	store.resumeDraft(projection);
 	assert(store.activeDraft(projection).changing === undefined, "cancelling left the line attached to the draft");
 	assert(store.activeDraft(projection).text === "", "cancelling left words in the composer");
 });
@@ -133,7 +135,8 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 	const another = store.chatItem(projection, "me", "older line", true);
 	store.deliver(projection, room.key, another);
 	store.updateItem(projection, room.key, another.id, { lineId: 92 });
-	store.startChange(projection, another.id, "new message after the race");
+	store.startChange(projection, another.id, "older line");
+	store.setDraft(projection, "new message after the race");
 	store.applyLineChange(projection, room.key, 92, { withdrawn: true });
 	assert(store.activeDraft(projection).changing === undefined, "a withdrawn target stayed attached to newer input");
 	assert(
@@ -142,28 +145,11 @@ Deno.test("an authoritative withdrawal settles only the matching edit intent", (
 	);
 });
 
-Deno.test("an unsent message offers a retry only where one could work", () => {
-	// The interface must never offer an action that could do harm. A line lost
-	// with a session may go the moment one comes back; a line the runtime could
-	// not confirm may already have reached the other side, so sending it again
-	// could land it twice, and the page offers no retry for it.
+Deno.test("a message is unsent once it failed or nobody confirmed it", () => {
 	assert(!isUnsent("sending"), "a line still going is not unsent");
 	assert(!isUnsent(undefined), "a line that went is not unsent");
 	assert(isUnsent("failed"), "a line that failed is unsent");
 	assert(isUnsent("unconfirmed"), "a line nobody confirmed is drawn as unsent");
-	assert(canRetry("failed"), "a line that failed may be sent again");
-	assert(!canRetry("unconfirmed"), "a line that may have landed must offer no blind retry");
-	assert(!canRetry("sending"), "a line still going needs no retry");
-	assert(!canRetry(undefined), "a line that went needs no retry");
-});
-
-Deno.test("message retry belongs only to the controller that can repeat safely", () => {
-	const local = sendControlsFor("local");
-	assert(local.retry, "local sends lost their recovery control");
-	const shared = sendControlsFor("attached");
-	assert(!shared.retry, "attached sends exposed a retry they cannot own");
-	const hosted = sendControlsFor("hosted");
-	assert(!hosted.retry, "hosted sends exposed a retry they cannot own");
 });
 
 Deno.test("room management is retained authority, never creator-connection state", () => {
@@ -492,4 +478,16 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		"a name-only room inherited IRC presentation",
 	);
 	store.forgetDir(projection, dir);
+});
+
+Deno.test("files kept on a line being changed count toward the files it may hold", () => {
+	const room = store.ensureRoom(projection, dirId("test-dir"), "kept-files");
+	projection.set({ convs: new Map(projection.get().convs).set(room.key, { ...room, grants: new Set(["files"]) }) });
+	store.switchTo(projection, room.key);
+	const named = (name: string) => ({ name, mime: "text/plain", size: 1 });
+	const kept = ["one", "two"].map((name) => store.attachmentView(projection, named(name)));
+	store.startRefile(projection, 1, "", kept);
+	const picked = Array.from({ length: MAX_MESSAGE_FILES }, (_, at) => new File(["x"], `${at}.txt`));
+	addFiles(fakeHandle<RoomsPageContext>({ projection }), picked);
+	assertEquals(store.draftFor(projection, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
 });

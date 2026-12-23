@@ -185,12 +185,6 @@
 }
 
 @media (max-width: 38rem) {
-  .apps-menu {
-    position: absolute;
-    right: calc(var(--header-inset) + var(--icon-button-size) + 0.6rem);
-    top: calc(0.7rem + var(--accent-line) - 5px);
-  }
-
   .apps-popover {
     right: calc(0px - var(--icon-button-size) - 0.6rem);
   }

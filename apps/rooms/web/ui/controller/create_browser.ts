@@ -103,7 +103,7 @@ export function createRoomsBrowserController(
 			const gesture = ++conversationGesture;
 			const arrival = globalThis.history?.state?.key;
 			try {
-				await selection;
+				if (await selection === false) return;
 			} catch (error) {
 				store.toast(projection, "failure", refusalText(error));
 				return;
@@ -126,7 +126,6 @@ export function createRoomsBrowserController(
 		changeLine: (id, text, draft) => store.startChange(projection, id, text, draft),
 		changeFiles: (id, caption, keeping, draft) => store.startRefile(projection, id, caption, keeping, draft),
 		dropKeptFile: (index, draft) => store.dropKeptFile(projection, index, draft),
-		cancelChange: (draft) => store.cancelChange(projection, draft),
 		addFiles: (files, thread) => net.addFiles(page, files, thread),
 		removeFile: (index, thread) => {
 			const key = projection.get().activeKey;

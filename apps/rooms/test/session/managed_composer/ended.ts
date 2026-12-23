@@ -4,21 +4,25 @@
 // longer holds.
 import { assert, assertEquals } from "../../assert.ts";
 import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
-import { fixture, store, tick } from "./fixture.ts";
-import { ResultExpired } from "../../../web/ui/session/managed/operation.ts";
-import { CommandShown } from "../../../web/ui/commands/types.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { fixture, lines, settled, store, tick } from "./fixture.ts";
+import {
+	ResultAcquisitionError,
+	ResultExpired,
+	TerminalObservationError,
+} from "../../../web/ui/session/managed/operation.ts";
+import { saidOnLine } from "../../../web/ui/session/managed/send_refusals.ts";
 
 /** End `id` on the page as the projection does when the session hears the
  * verdict, before the gesture hears it. */
-function hear(f: ReturnType<typeof fixture>, id: string, verdict: ReceiptVerdict): Error {
+export function hear(f: ReturnType<typeof fixture>, id: string, verdict: ReceiptVerdict): Error {
 	Object.defineProperty(f.session, "pending", { configurable: true, value: [] });
 	store.endChange(
 		f.page.projection,
 		id,
 		verdict === "result-expired"
 			? { committed: true }
-			: { committed: false, refusal: refusalText(verdictRefusal(verdict)) },
+			: { committed: false, refusal: refusalText(verdictRefusal(verdict)), notSent: verdict === "not-sent" },
 	);
 	return verdictRefusal(verdict);
 }
@@ -34,10 +38,8 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 			const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 			assert(line?.kind === "chat", "the line is still shown");
 			assertEquals(
-				[line.state, line.retryable, line.operation, store.activeDraft(f.page.projection).text],
-				verdict === "result-expired"
-					? [undefined, undefined, undefined, ""]
-					: ["unconfirmed", false, undefined, ""],
+				[line.state, line.operation, store.activeDraft(f.page.projection).text],
+				verdict === "result-expired" ? [undefined, undefined, ""] : ["unconfirmed", undefined, ""],
 				"a delivered send is confirmed, and a lost one keeps its words on its line",
 			);
 		} finally {
@@ -65,7 +67,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 					f.session.completeOperation = (id: string) => {
 						asked.push(id);
 						const refusal = hear(f, id, verdict);
-						return verdict === "result-expired" ? Promise.resolve(true) : Promise.reject(refusal);
+						return verdict === "result-expired" ? Promise.resolve() : Promise.reject(refusal);
 					};
 					for (let press = 0; press < 3; press++) {
 						f.actions.send();
@@ -94,21 +96,59 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 	}
 }
 
-Deno.test("a command whose result expired went through, so its text is not offered again", async () => {
-	const f = fixture({ unignore: () => Promise.reject(new ResultExpired()), say: () => {} });
-	try {
-		f.actions.setDraft("/unignore ada");
-		f.actions.send();
-		await tick();
-		assertEquals(store.activeDraft(f.page.projection).text, "");
-		assertEquals(f.page.projection.get().toasts.map((toast) => toast.text), [refusalText(new ResultExpired())]);
-	} finally {
-		f.close();
-	}
+for (
+	const [name, ended, back, says] of [
+		["whose result expired went through, so its text is not offered again", new ResultExpired(), "", null],
+		[
+			"whose result failed went through, so its text is not offered again",
+			new ResultAcquisitionError(null, new Error("cut off"), "effect-result"),
+			"",
+			null,
+		],
+		[
+			"whose outcome is unknown keeps its text and says to look first",
+			new TerminalObservationError("cut off"),
+			"/unignore ada",
+			"receipt-lost",
+		],
+	] as const
+) {
+	Deno.test(`a command ${name}`, async () => {
+		const f = fixture({ unignore: () => Promise.reject(ended), say: () => {} });
+		try {
+			f.actions.setDraft("/unignore ada");
+			f.actions.send();
+			await tick();
+			assertEquals(store.activeDraft(f.page.projection).text, back);
+			const said = store.historyOf(f.page.projection, f.first.key).map((item) => item.text);
+			const why = refusalText(says == null ? ended : new LocalRefusal(says, { cause: ended }));
+			assertEquals([said, f.page.projection.get().toasts.length], [[why], 0]);
+		} finally {
+			f.close();
+		}
+	});
+}
+
+Deno.test("a send that never left says that, and not what an earlier try met", async () => {
+	using f = fixture();
+	let id = "";
+	f.executing((operation) => {
+		id = operation;
+		Object.defineProperty(f.session, "pending", { configurable: true, value: [operation] });
+		return Promise.reject(new Error("the connection broke"));
+	});
+	f.submit("hello");
+	await settled();
+	const shown = () => lines(f).map((line) => [line.state, line.sendFailure]);
+	assertEquals(shown(), [["unconfirmed", refusalText(new Error("the connection broke"))]]);
+	hear(f, id, "not-sent");
+	assertEquals(shown(), [["failed", refusalText(new LocalRefusal("not-sent"))]]);
 });
 
 Deno.test("a command that shows its own failure gets its text back and says nothing more", async () => {
-	const f = fixture({ editLast: () => Promise.reject(new CommandShown()), say: () => {} });
+	const shown = new Error("refused");
+	saidOnLine(shown);
+	const f = fixture({ editLast: () => Promise.reject(shown), say: () => {} });
 	try {
 		f.actions.setDraft("/edit the corrected words");
 		f.actions.send();

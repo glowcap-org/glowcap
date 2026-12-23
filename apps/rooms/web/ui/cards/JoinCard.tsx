@@ -5,9 +5,11 @@
 // work after cancellation, so stopping releases the fields immediately without
 // discarding a receipt or selecting a late answer.
 
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
-import { joinRefusalKeys } from "../admission_feedback.ts";
-import { memo, useActionState, useEffect, useRef } from "react";
+import { useActionCooldown } from "../ActionFeedback.tsx";
+import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../admission_feedback.ts";
+import { useSayJoinLate } from "./join_late.ts";
+import { memo, useActionState, useContext, useEffect, useRef } from "react";
+import { SurfaceShown } from "../async_action.ts";
 import { avatarLabel } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
@@ -16,7 +18,7 @@ import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useCardHeight } from "../card_height.ts";
 import { useOpenModal } from "../modal.ts";
 import { useSuggest } from "../Suggest.tsx";
@@ -31,7 +33,9 @@ import {
 	JOIN_DEFAULT_ROOM,
 	type JoinAnswers,
 	joinLead,
+	joinName,
 	joinNickTarget,
+	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
 	looksLikeRoomLink,
@@ -45,6 +49,7 @@ import { answerJoinNick, joinNickAvailability, ownJoinNick } from "../join_nick.
 import { NICK_TAKEN, NO_SERVER } from "../../../lib/error_codes.ts";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
 import { JoinAddress } from "./JoinAddress.tsx";
+import { JoinFeedback } from "./JoinFeedback.tsx";
 import { Field } from "../Field.tsx";
 import { MenuLayer } from "../Menu.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
@@ -87,22 +92,14 @@ import { Said } from "../Said.tsx";
 import type { DirId, DirView } from "../directory.ts";
 import { WorkingAction } from "../WorkingAction.tsx";
 import { suggestedNickname } from "../application.ts";
-
-type JoinError = {
-	field: "address" | "room" | "nick" | "form";
-	text: string;
-	forNick?: string;
-	forTarget?: string | null;
-	implicitFor?: string;
-	suggestion?: string;
-} | null;
+import { useUnsavedForm } from "../commitment.tsx";
+import { JOIN_FORM } from "../settings/change_groups.ts";
+import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
+import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";
 
 function nickTargetKey(target: ReturnType<typeof joinNickTarget>): string | null {
 	return target === null ? null : JSON.stringify([target.directory, target.link, target.room.toLowerCase()]);
 }
-
-/** Refusals answered elsewhere, not under the form: a wait, or the server ask. */
-const ANSWERED_ELSEWHERE: ReadonlySet<string | null> = new Set(["rate-limited", "admission-busy", NO_SERVER]);
 
 export const JoinCard = memo(function JoinCard(
 	{ answers, resolved, dirs, directoryContext, canInteract }: {
@@ -132,6 +129,10 @@ export const JoinCard = memo(function JoinCard(
 	const address = answers.address.value;
 	const nick = answers.nick.value;
 	const roomPreset = answers.roomPreset.value;
+	useUnsavedForm(
+		[answers.room, answers.address, answers.nick].some(({ value, from }) => from === "edited" && value !== ""),
+		JOIN_FORM,
+	);
 	const conversations = useRoomsState((state) => state.convs);
 	const members = useRoomsState((state) => state.members);
 	const defaultDirectoryAddress = directoryContext.defaultDirectory?.address ?? null;
@@ -166,11 +167,16 @@ export const JoinCard = memo(function JoinCard(
 	// the two cannot disagree about one question.
 	const { standing } = resolved;
 	const wantedRoom = room.trim();
-	const joinFeedback = joinRefusalKeys(
-		session.directoryId(address.trim() || directoryContext.defaultDirectory?.address || "") ?? homeDirectory ?? "",
-		wantedRoom,
-	);
-	const cooldown = useActionCooldown(joinFeedback);
+	const projection = useRoomsProjection();
+	// Read from the destination a submit would ask for, so a wait filed under it
+	// is found again.
+	const refusalTarget = (address: string, room: string, { fixed }: JoinResolution) => {
+		const asked = submittedRoomDestination(address, room, answers.room.from, fixed, roomPreset);
+		const target = joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
+		return { ...target, name: joinName(asked) };
+	};
+	const joinTarget = refusalTarget(address, room, resolved);
+	const cooldown = useActionCooldown(joinRefusalKeys(joinTarget.directory, joinTarget.room));
 	// The card asks one question at a time. A directory the reader named and this
 	// tab has not reached has no listing, so there is nothing here that could
 	// tell one room from another, name a standing, or say whether a name makes a
@@ -209,10 +215,10 @@ export const JoinCard = memo(function JoinCard(
 		);
 	};
 	const halt = useRef<AbortController | null>(null);
+	const asking = useRef(false);
+	const shown = useContext(SurfaceShown);
 	useEffect(() => () => halt.current?.abort(), []);
-	const [error, join, joining] = useActionState(async (was: JoinError, form: FormData): Promise<JoinError> => {
-		if (cooldown > 0) return was;
-		halt.current?.abort();
+	const submit = async (was: JoinError, form: FormData): Promise<JoinError | Waits> => {
 		const run = new AbortController();
 		halt.current = run;
 		let failureField: "address" | "form" = "form";
@@ -263,12 +269,19 @@ export const JoinCard = memo(function JoinCard(
 			);
 			failureField = submitted.act === "connect" ? "address" : "form";
 			if (submitted.act === "connect") {
+				const { directory, room } = refusalTarget(typedText, typedRoom, submitted);
+				const waits = joinRefusalKeys(directory, room);
+				const waited = activeRefusal(projection.get().actionRefusals, waits);
 				const why = await session.reachDirectory(
 					typedText,
 					typedNick === "" ? { kind: "automatic", base: nick } : { kind: "exact", name: typedNick },
 					{ home: form.get(MAKE_HOME_FIELD) === "on", signal: run.signal },
 				);
 				if (run.signal.aborted) return null;
+				// A wait is said over the button with its countdown, once. A refusal
+				// that names no time is said on the address.
+				const waiting = activeRefusal(projection.get().actionRefusals, waits);
+				if (waiting !== waited && remaining(waiting) > 0) return { keeps: null };
 				if (why !== "") return { field: "address", text: why };
 				// Acquisition saves the choice before registration settles. Keep
 				// explicit intent through the room question and clear it after join.
@@ -307,11 +320,18 @@ export const JoinCard = memo(function JoinCard(
 					suggestion: availability.suggestion,
 				};
 			}
+			const standing = joinAnswersStanding(projection);
 			const outcome = await session.join(
 				roomDestination,
 				typedNick === "" ? { kind: "automatic", base: nick } : { kind: "exact", name: typedNick },
 				run.signal,
 			);
+			// The room it opens takes this card away, which gives the run up after
+			// it landed. Its answers are spent all the same, unless the reader is
+			// already typing others.
+			if (outcome.ok && (!run.signal.aborted || standing())) {
+				browser.editJoin(SPENT_JOIN);
+			}
 			if (run.signal.aborted) return null;
 			if (!outcome.ok) {
 				if (outcome.code === NICK_TAKEN) {
@@ -325,16 +345,12 @@ export const JoinCard = memo(function JoinCard(
 						suggestion: after.kind === "taken" ? after.suggestion : suggestedNickname(nick),
 					};
 				}
-				if (ANSWERED_ELSEWHERE.has(outcome.code)) return null;
+				// A refusal the directory filed is said over the button, and a page
+				// with no server asks for one.
+				if (admissionRefusal(outcome.failure) != null) return { keeps: null };
+				if (outcome.text === "" || outcome.code === NO_SERVER) return null;
 				return { field: "form", text: outcome.text };
 			}
-			// The lock is an intention about the room just made, and it is now
-			// spent: left pressed, the next name typed here would mint a private
-			// room nobody asked for.
-			browser.editJoin({
-				nick: "",
-				...(roomPreset === "open" ? {} : { roomPreset: "open" as const }),
-			});
 			return null;
 		} catch (err) {
 			if (run.signal.aborted) return null;
@@ -343,7 +359,22 @@ export const JoinCard = memo(function JoinCard(
 		} finally {
 			if (halt.current === run) halt.current = null;
 		}
+	};
+	const sayLate = useSayJoinLate();
+	const [error, join, joining] = useActionState(async (was: JoinError, form: FormData): Promise<JoinError> => {
+		const answer = await submit(was, form).finally(() => asking.current = false);
+		if (answer === null) return null;
+		const asked = { address, room, nick };
+		const held = heldAnswers(projection);
+		const now = { address: held.address.value, room: held.room.value, nick: held.nick.value };
+		if ("keeps" in answer) {
+			sayLate(null, joinTarget, movedOn({ field: "form", text: "" }, asked, now));
+			return answer.keeps;
+		}
+		sayLate(answer.text, joinTarget, movedOn(answer, asked, now));
+		return { ...answer, asked };
 	}, null);
+	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;
 	// The card's top stripe stays accent into teal for home, matching Settings,
 	// and swaps only the teal stop for a foreign directory's mark. The rail's
 	// room panel is aimed by the same field, and asks the same question of the
@@ -399,7 +430,19 @@ export const JoinCard = memo(function JoinCard(
 
 	return (
 		<div className="join-wrap" id="joinScreen">
-			<form id="joinForm" className="join" ref={form} data-dir={aimed.mark} action={join}>
+			<form
+				id="joinForm"
+				className="join"
+				ref={form}
+				data-dir={aimed.mark}
+				action={join}
+				// Enter here or in the sidebar while a join runs is the same
+				// press. Queued behind it, it could make a second room. A wait
+				// this card shows needs no press. Under the phone's list nothing
+				// shows it, so the press is answered there without being sent.
+				onSubmit={(event) =>
+					asking.current || (cooldown > 0 && shown) ? event.preventDefault() : (asking.current = true)}
+			>
 				<div className="join-body">
 					<h2 ref={titleRef}>{title}</h2>
 					<TextLine className="lead" guidance={canInteract}>
@@ -411,7 +454,7 @@ export const JoinCard = memo(function JoinCard(
 							label={asLink ? joinLinkLabel : joinAddressLabel}
 							optional={!asLink && !addressRequired ? joinAddressOptional : undefined}
 							hint={asLink ? undefined : addressCaption}
-							said={error?.field === "address" ? error.text : undefined}
+							said={standingError?.field === "address" ? standingError.text : undefined}
 						>
 							{(wiring) => (
 								<JoinAddress
@@ -431,7 +474,7 @@ export const JoinCard = memo(function JoinCard(
 							<Field
 								id="room"
 								label={asLink ? joinCallIt : roomFieldLabel(standing)}
-								said={error?.field === "room" ? error.text : undefined}
+								said={standingError?.field === "room" ? standingError.text : undefined}
 							>
 								{(wiring) => (
 									<div className="join-field-wrap" ref={roomWrap}>
@@ -545,15 +588,16 @@ export const JoinCard = memo(function JoinCard(
 							)}
 						</Field>
 					</div>
-					{error != null && error.field !== "address" && error.field !== "room" && error.field !== "nick" &&
-						error.text !== "" && <Said id="joinError" kind="failure">{error.text}</Said>}
+					{standingError?.field === "form" && standingError.text !== "" && (
+						<Said id="joinError" kind="failure">{standingError.text}</Said>
+					)}
 					{
 						/* The act, named as what pressing it does now. Busy is this card's
 					    own act and nothing else: the stop beside it aborts what this press
 					    started, so wearing another's work would put a stop on the card with
 					    nothing behind it. */
 					}
-					<ActionFeedback action={joinFeedback} />
+					<JoinFeedback target={joinTarget} answered={joining || standingError != null} />
 					<WorkingAction
 						type="submit"
 						id="joinBtn"
@@ -561,7 +605,8 @@ export const JoinCard = memo(function JoinCard(
 						block
 						busy={joining}
 						busyLabel={reaching ? joinConnecting : making ? joinCreating : joinJoining}
-						disabled={!canInteract || nickAvailability.kind === "taken" || cooldown > 0}
+						disabled={!canInteract || nickAvailability.kind === "taken"}
+						aria-disabled={cooldown > 0 || undefined}
 						stopId="joinStop"
 						stopLabel={reaching ? joinStopConnecting : making ? joinStopCreating : joinStopJoining}
 						onStop={() => halt.current?.abort()}

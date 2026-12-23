@@ -1,6 +1,6 @@
 // Controlled product wrappers for managed viewer recovery scenarios.
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { ObservationView, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
+import type { ObservationView, RoomIntent, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import type { LinkClock } from "../../web/ui/session/managed/link.ts";
 import { bindingHandle, fakeHandle } from "./managed_link.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -37,6 +37,21 @@ export function snapshot(): WorkspaceSnapshot {
 			peering: [],
 		},
 		addresses: [],
+	};
+}
+/** A room this session holds, on the directory the fixtures share. */
+export function heldRoom(overrides: Partial<RoomIntent> = {}): RoomIntent {
+	return {
+		kind: "room",
+		id: "first",
+		directory: "directory",
+		name: "first",
+		access: null,
+		control: null,
+		reconnect: "manual",
+		standing: null,
+		draft: "",
+		...overrides,
 	};
 }
 export function viewer(

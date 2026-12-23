@@ -9,7 +9,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { EffectView } from "./model.ts";
 import type { ManagedEffects } from "./effects.ts";
-import { verdictRefusal } from "./effects_link.ts";
 import { recoveryEnded, recoveryStatus } from "../../../../lib/text/recovery.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
@@ -99,12 +98,12 @@ export function actVerdicts(
 	said: (id: string, ended: EndedSaid) => void,
 ): { run(id: string, label: string, act: () => Promise<void>): Promise<void>; stop(): void } {
 	const acting = new Map<string, string>();
-	const stop = effects.onEnded((id, verdict) => {
+	const stop = effects.onEnded((id, verdict, refusal) => {
 		const label = acting.get(id);
 		if (label == null) return;
 		acting.delete(id);
 		said(id, {
-			words: recoveryEnded(label, refusalText(verdictRefusal(verdict))),
+			words: recoveryEnded(label, refusalText(refusal)),
 			committed: verdict === "result-expired",
 		});
 	});

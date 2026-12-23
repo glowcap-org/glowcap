@@ -17,7 +17,15 @@ import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { DmMode } from "../dm_transport.ts";
 import type { RoomDestination } from "../joining.ts";
+import type { RefusedJoin } from "../admission_feedback.ts";
 import type { RoomsError, RoomsErrorCode } from "../../../lib/error_codes.ts";
+
+/** Why a deployment request failed. One left `unanswered` may have reached the
+ * host all the same. */
+export interface DeploymentFailure {
+	readonly why: string;
+	readonly unanswered: boolean;
+}
 
 /** How a directory is reached. */
 export interface ReachOptions {
@@ -26,6 +34,8 @@ export interface ReachOptions {
 	signal?: AbortSignal;
 }
 
+/** How a join ended. One with no `text` has nothing to say: it gave way to
+ * something opened since, or the page asked for a server. */
 export type JoinOutcome =
 	| { readonly ok: true }
 	| {
@@ -43,15 +53,23 @@ export interface RoomsDirectoryController {
 	readonly directoryReady: Promise<void>;
 	// Each verb below settles when its work does and never rejects; its
 	// failure has already been told. A control awaits one to show it busy.
-	pickRoom(dir: DirId, name: string, key?: string): Promise<void>;
-	openManagedRoom(dir: DirId, label: string, policy: RoomPolicy): Promise<void>;
-	acceptInvite(id: string): Promise<void>;
-	declineInvite(id: string): Promise<void>;
+	/** This and the next settle to whether the room opened. */
+	pickRoom(dir: DirId, name: string, key?: string): Promise<boolean>;
+	openManagedRoom(dir: DirId, label: string, policy: RoomPolicy): Promise<boolean>;
+	/** Take up an invitation. Answers the refusal, or the empty string. */
+	acceptInvite(id: string): Promise<string>;
+	/** Put an invitation away. Answers the refusal, or the empty string. */
+	declineInvite(id: string): Promise<string>;
 	leaveRoom(key: string): Promise<void>;
 	leaveDirectory(dir: DirId): Promise<void>;
+	/** Open a held conversation from a control that says its own refusal. */
 	openConv(key: string): Promise<void>;
+	/** Open a held conversation. Settles to whether the page shows it, which it
+	 * can while the session refuses to keep the choice. */
+	showConv(key: string): Promise<boolean>;
 	closeDm(conv: DmConv): Promise<void>;
-	endConv(): Promise<void>;
+	/** Leave the open conversation. Answers the refusal, or the empty string. */
+	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
 	/** Mark one held directory as this session's home directory, or none.
 	 * Answers the refusal, or the empty string. */
@@ -65,6 +83,9 @@ export interface RoomsDirectoryController {
 	 * none, and then answers as nothing happened: the ask is the answer, and
 	 * the act picks up after the reload a chosen server takes. */
 	join(destination: RoomDestination, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<JoinOutcome>;
+	/** Ask again for a refused join, exactly as it was asked. Settles to whether
+	 * it landed, having said why when it was refused. */
+	retryJoin(join: RefusedJoin): Promise<boolean>;
 	/** Reach a directory without entering a room in it, so a card can offer its
 	 * listing before asking which room. An empty address names this page's own.
 	 * Answers the refusal, or the empty string when the directory is reached
@@ -73,8 +94,8 @@ export interface RoomsDirectoryController {
 }
 
 export interface RoomsConversationController {
-	/** Settles when the conversation opens. Its failure has already been told. */
-	startDm(who: string): Promise<void>;
+	/** Settles to whether the conversation opened. A failure has already been told. */
+	startDm(who: string): Promise<boolean>;
 	/** Reconnect to the exact peer registration. An empty string is success,
 	 * or the page asking for a server. */
 	recoverDm(key: string): Promise<string>;
@@ -86,6 +107,12 @@ export interface RoomsConversationController {
 	 * `send` with `toAgent` sends a line to an agent in its session, as
 	 * written, so a leading slash is the agent's command and not the room's. */
 	setDraft(text: string, thread?: string): void;
+	/** Write a command into the draft on screen for the reader to finish and
+	 * send, setting aside what they had there. */
+	startCommand(text: string): void;
+	/** Put down the change or command the composer holds, and take up what it
+	 * interrupted. */
+	resumeDraft(thread?: string): void;
 	useSessionDraft(key: string): void;
 	recallLastSent(thread?: string): string | null;
 	send(thread?: string, toAgent?: boolean): void;
@@ -142,7 +169,7 @@ export interface RoomsRoomController {
 }
 
 export interface RoomsWorkspaceController {
-	applySettings(next: { dm?: DmMode }): Promise<boolean>;
+	applySettings(next: { dm?: DmMode }): Promise<void>;
 	exportRoomsState(includeCapabilities?: boolean): Promise<string>;
 	importRoomsState(raw: string): Promise<string>;
 	clearRoomsState(): Promise<string>;
@@ -199,7 +226,8 @@ export interface RoomsOperationsController {
 	resumeSessionEffect(id: string): Promise<string>;
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
 	deploymentSnapshot(): Promise<unknown>;
-	requestDeployment(input: string): Promise<string>;
+	/** Null once the directory has the request. */
+	requestDeployment(input: string): Promise<DeploymentFailure | null>;
 	loadMoreOperator(category: OperatorCategory): Promise<string>;
 	/** Read every inventory again through one search, empty for all of them. */
 	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;

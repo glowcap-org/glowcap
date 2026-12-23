@@ -210,6 +210,10 @@
 .live-head .live-meta > .live-progress {
 	min-width: 0;
 	overflow: hidden;
+	/* Clipping sideways clips below too, so the line holds a whole descender,
+	   and the last letter keeps the pixel it draws past its own width. */
+	padding-inline-end: 1px;
+	line-height: 1.5;
 	color: var(--ink-soft);
 	font-weight: inherit;
 	text-overflow: ellipsis;
@@ -424,7 +428,7 @@ button.live-stop[data-busy] > .live-stop-glyph {
 	align-self: center;
 	width: 5px;
 	height: 5px;
-	margin: -2px calc(var(--live-side) + 1px) 0 var(--gap-tight);
+	margin: 0 calc(var(--live-side) + 1px) 0 var(--gap-tight);
 	border-right: 1.5px solid currentColor;
 	border-bottom: 1.5px solid currentColor;
 	border-radius: 1px;

@@ -10,7 +10,14 @@
 
 import { current, type Reach } from "../intent.ts";
 import type { RoomPreset } from "../room_policy.ts";
-import { type DirectoryDestinationContext, type JoinAnswers, joinAnswers } from "../joining.ts";
+import {
+	type DirectoryDestinationContext,
+	JOIN_DEFAULT_ROOM,
+	type JoinAnswers,
+	joinAnswers,
+	type RoomDestination,
+	typedRoomLink,
+} from "../joining.ts";
 import { clearConv, showJoinCard } from "./chrome.ts";
 import type { PageProjection, State } from "./projection.ts";
 
@@ -58,6 +65,30 @@ export function editJoin(projection: PageProjection, patch: {
 	// any other field.
 	const state = projection.get();
 	projection.set({ edits: { ...current(state.edits, state.reaching), ...patch } });
+}
+
+/** The answers a join that worked leaves behind. What was typed for it is
+ * spent, and the card offers it back as remembered. So is the lock: left
+ * pressed, the next name typed would make a private room nobody asked for. */
+export const SPENT_JOIN = { room: undefined, address: undefined, nick: "", roomPreset: "open" } as const;
+
+/** Watch the card's answers as they stand now. The check says whether they are
+ * still the ones a join was asked with. */
+export function joinAnswersStanding(projection: PageProjection): () => boolean {
+	const { edits, reaching } = projection.get();
+	return () => projection.get().edits === edits && projection.get().reaching === reaching;
+}
+
+/** A join worked away from the card. Its answers there are spent, unless the
+ * reader has since typed another. */
+export function joinSpent(projection: PageProjection, asked: Pick<RoomDestination, "address" | "room">): void {
+	const { room, address } = answers(projection);
+	const linked = typedRoomLink(address.value, room.value);
+	const same = linked === null
+		? (room.value.trim() || JOIN_DEFAULT_ROOM) === (asked.room.trim() || JOIN_DEFAULT_ROOM) &&
+			address.value.trim() === asked.address.trim()
+		: linked.link === asked.address;
+	if (same) editJoin(projection, SPENT_JOIN);
 }
 
 /** What this browser should offer next time, written when a join has actually

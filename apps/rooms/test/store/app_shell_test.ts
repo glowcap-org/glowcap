@@ -13,6 +13,7 @@ const { dirId } = await import("../../web/ui/directory.ts");
 const { Foot } = await import("../../web/ui/sidebar/Foot.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
+const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 
 function shellSame(
 	before: ReturnType<typeof store.appShellState>,
@@ -58,7 +59,11 @@ Deno.test("the rail foot reads the health of the directory granting its displaye
 			createElement(
 				RoomsSessionProvider,
 				{ value: {} as RoomsSessionController },
-				createElement(Foot, { dirs: view.get().dirs, home, standing: "", canInteract: true }),
+				createElement(
+					RoomsProjectionProvider,
+					{ value: view },
+					createElement(Foot, { dirs: view.get().dirs, home, standing: "", canInteract: true }),
+				),
 			),
 		));
 	assert(render().includes('title="here"'), "a foreign outage replaced the home name's standing");

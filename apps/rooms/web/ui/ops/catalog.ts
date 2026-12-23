@@ -25,7 +25,7 @@ import {
 	opsTraceLabel,
 	opsTraceLead,
 	opsTraceShort,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/ops_catalog.ts";
 
 interface OpsCapFace {
 	/** The capability-set toggle's row label and value-modal title. */

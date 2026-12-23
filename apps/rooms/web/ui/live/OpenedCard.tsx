@@ -6,8 +6,10 @@ import { Icon } from "../icons.tsx";
 import { Submodal } from "../Submodal.tsx";
 import type { LiveLineKind } from "./kind.ts";
 
-/** The opened card's class, which sets its shape before any copy arrives. */
-export function openedClass(kind: LiveLineKind): string {
+/** The opened card's class, which sets its shape before any copy arrives. A
+ * card with only words to show is compact, whatever its kind. */
+export function openedClass(kind: LiveLineKind, compact = false): string {
+	if (compact) return "live-opened live-opened-compact";
 	return kind.shape === "read" ? "live-opened" : `live-opened live-opened-${kind.shape}`;
 }
 
@@ -41,7 +43,7 @@ export function OpenedCard(
 			title={title}
 			rest={rest}
 			titleId={titleId}
-			className={compact ? "live-opened live-opened-compact" : openedClass(kind)}
+			className={openedClass(kind, compact)}
 			fixedHeight={!compact}
 			mark={<KindMark kind={kind} />}
 			actions={settings}

@@ -146,6 +146,23 @@ export function branches(cfg: Target, conditions: Conditions) {
 		return { ...group, rows, changes, current, summary: summary(group.key, rows, current) };
 	});
 }
+
+/** What the plan asks of someone: work under way, problems somebody has to look
+ * into, and the groups with changes an operator can review. A row that only
+ * waits on another is told through the one it waits on. */
+export function work(groups: readonly Branch[]) {
+	const rows = groups.flatMap((group) => group.rows);
+	const changes = groups.filter((group) => group.changes.length > 0);
+	return {
+		working: rows.filter((row) => row.state === "reconciling"),
+		problems: rows.filter((row) =>
+			row.state === "unknown" || (row.state === "blocked" && (!row.needs.length || row.messages.length > 0))
+		),
+		changes,
+		toReview: changes.reduce((sum, group) => sum + group.changes.length, 0),
+	};
+}
+
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {
 	const label = (name: string) => cfg ? sessionName(cfg, name) : name;
 	if (conditions[key]?.access) return conditions[key].access;

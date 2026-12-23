@@ -1,7 +1,8 @@
 // A new build reloads the page only when the reload loses nothing a person
 // made. An edit staged or being written, and a change still being prepared,
 // would be lost. A write or a change the session holds a receipt of is
-// adopted again by the reloaded page, so neither holds the reload back.
+// adopted again by the reloaded page, so neither holds the reload back. The
+// files a change uploads are read from this page, so they do.
 import { assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { request, timedOutOutcome } from "../support/managed_link.ts";
@@ -94,5 +95,30 @@ Deno.test("a held write the session has not confirmed holds a reload back", asyn
 	await Promise.allSettled([session.drafts.flush("dm")]);
 	assertEquals(session.pending.length, 1, "the session holds the write");
 	assertEquals(session.reloadLoses, true, "the reloaded page could not say the text landed");
+	await session.close();
+});
+
+Deno.test("a change that carries files holds a reload back until its receipt settles", async () => {
+	const session = viewer({ snapshot: () => Promise.resolve(snapshot()) });
+	await session.readNow();
+	const answer = deferred<string>();
+	session.effects.reserve("upload", "say", ["room"], true);
+	const sending = session.execute(
+		"upload",
+		() =>
+			session.perform(
+				"upload",
+				() => Promise.resolve(request(() => Promise.resolve({ status: "pending" }), () => answer.promise)),
+			),
+		(operation) => {
+			session.finish(operation);
+			return Promise.resolve();
+		},
+	);
+	await settle();
+	assertEquals([session.pending, session.reloadLoses], [["upload"], true], "this page still supplies the files");
+	answer.resolve("committed");
+	await sending;
+	assertEquals([session.pending, session.reloadLoses], [[], false]);
 	await session.close();
 });

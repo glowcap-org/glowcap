@@ -2,22 +2,22 @@
 // only that layer. An incoming update wins over an older local completion.
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import type { Committed } from "./committed.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "./operation.ts";
+import { admissionRefusal } from "../../admission_feedback.ts";
+import { saidOnLine } from "./send_refusals.ts";
 
-/** Edit line `id` of `key` to `text`, running `after` once the edit commits.
- * Says whether the edit went through, which it did without `after` running
- * when its result expired. */
+/** Edit line `id` of `key` to `text`. Returns once the edit went through, which
+ * it did when only its result expired. The line shows a refusal, unless that
+ * is a wait to count down. */
 export async function editLine(
 	page: RoomsPageContext,
 	session: ManagedRoomsSession,
 	key: string,
 	id: number,
 	text: string,
-	after: (committed: Committed) => Promise<void> = () => Promise.resolve(),
-): Promise<boolean> {
+): Promise<void> {
 	const projection = page.projection;
 	const row = store.getConv(projection, key);
 	const item = store.historyOf(projection, key).find((line) => line.id === id);
@@ -28,7 +28,8 @@ export async function editLine(
 		if (item.pendingEdit.text !== text) {
 			throw new LocalRefusal("message-edit-unfinished");
 		}
-		return await session.completeOperation(item.pendingEdit.operation);
+		await session.completeOperation(item.pendingEdit.operation);
+		return;
 	}
 	const operation = crypto.randomUUID();
 	const args = [row.persistId, String(item.lineId), text];
@@ -51,21 +52,24 @@ export async function editLine(
 		await session.press(
 			operation,
 			({ command }) => command("editLine", args, operation),
-			async (command, committed) => {
-				// Run again over the next link when a loss ends `after`, the edit is
-				// shown once and its receipt stays finished.
-				if (!command.finished) {
-					await command.result();
-					patch(true);
-					session.finish(command);
-				}
-				await after(committed);
+			async (command) => {
+				await command.result();
+				patch(true);
+				session.finish(command);
 			},
 		);
-		return true;
 	} catch (error) {
-		patch(false, refusalText(error));
-		// The line owns this refusal, including an unknown retained outcome.
-		return error instanceof ResultExpired;
+		// A wait is counted down where the change was sent from. The line owns
+		// any other refusal, including an unknown retained outcome.
+		const counted = admissionRefusal(error)?.retryAfterMs != null;
+		patch(false, counted ? undefined : refusalText(error));
+		// The session may have ended the change on its line first, reason and all.
+		const now = current();
+		if (counted && now?.kind === "chat" && now.lineId === item.lineId && now.pendingEdit == null) {
+			store.updateItem(projection, key, id, { editFailure: undefined });
+		}
+		if (error instanceof ResultExpired) return;
+		if (!counted) saidOnLine(error);
+		throw error;
 	}
 }

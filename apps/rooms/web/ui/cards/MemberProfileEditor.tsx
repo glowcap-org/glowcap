@@ -7,16 +7,23 @@ import {
 	ProfileKindSchema,
 } from "../../../lib/room/presence.ts";
 import { memberProfileLabels, memberProfileText } from "../../../lib/text/conversation.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { Field } from "../Field.tsx";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
+import { useChangeGroup } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
+import { profileRefused } from "../../../lib/text/controls.ts";
 
-export function MemberProfileEditor({ room, profile, onSave }: {
+/** What the card holding the form asks about before it closes. */
+export const INTRODUCTION_GROUP = "introduction";
+
+export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	room: string;
 	profile: MemberProfile | undefined;
+	/** Hears whether the form holds words not yet saved. */
+	onWriting: (writing: boolean) => void;
 	onSave: (kind: ProfileKind, about: string) => Promise<void>;
 }) {
 	const editButton = useRef<HTMLButtonElement>(null);
@@ -25,8 +32,20 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 	const [editing, setEditing] = useState(false);
 	const [kind, setKind] = useState<ProfileKind>("");
 	const [about, setAbout] = useState("");
-	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState("");
+	// The profile can change elsewhere under an open form, which is no edit here.
+	const [opened, setOpened] = useState({ kind, about });
+	const [refusedAbout, setRefusedAbout] = useState("");
+	const { save, settling } = useFormSave(async () => {
+		await onSave(kind, about);
+		setEditing(false);
+	}, (why) => profileRefused(room, why));
+	const writing = editing && (kind !== opened.kind || about !== opened.about);
+	useChangeGroup(INTRODUCTION_GROUP, {
+		dirty: writing,
+		discard: () => setEditing(false),
+		settling,
+	});
+	useEffect(() => onWriting(writing), [onWriting, writing]);
 	useEffect(() => {
 		if (editing) kindSelect.current?.focus();
 		else if (restoreFocus.current) editButton.current?.focus();
@@ -37,9 +56,12 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 				variant="quiet"
 				ref={editButton}
 				onClick={() => {
-					setKind(profile?.kind ?? "");
-					setAbout(profile?.about ?? "");
-					setError("");
+					const { kind = "", about = "" } = profile ?? {};
+					setKind(kind);
+					setAbout(about);
+					setOpened({ kind, about });
+					save.clear();
+					setRefusedAbout("");
 					restoreFocus.current = true;
 					setEditing(true);
 				}}
@@ -48,28 +70,19 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 			</Button>
 		);
 	}
-	async function save() {
+	function submit() {
 		if (!MemberProfileSchema.safeParse({ kind, about }).success) {
-			setError(memberProfileText.singleLine);
+			setRefusedAbout(memberProfileText.singleLine);
 			return;
 		}
-		setSaving(true);
-		setError("");
-		try {
-			await onSave(kind, about);
-			setEditing(false);
-		} catch (cause) {
-			setError(refusalText(cause));
-		} finally {
-			setSaving(false);
-		}
+		void save.run();
 	}
 	return (
 		<form
 			className="member-profile-form"
 			onSubmit={(event) => {
 				event.preventDefault();
-				void save();
+				submit();
 			}}
 		>
 			<fieldset>
@@ -81,8 +94,11 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 							id={id}
 							ref={kindSelect}
 							value={kind}
-							disabled={saving}
-							onChange={(event) => setKind(ProfileKindSchema.parse(event.currentTarget.value))}
+							disabled={save.busy}
+							onChange={(event) => {
+								setKind(ProfileKindSchema.parse(event.currentTarget.value));
+								save.clear();
+							}}
 						>
 							<option value="">{memberProfileText.undeclared}</option>
 							{(["person", "bot", "assisted"] as const).map((value) => (
@@ -91,23 +107,29 @@ export function MemberProfileEditor({ room, profile, onSave }: {
 						</Select>
 					)}
 				</Field>
-				<Field id="roomProfileAbout" label={memberProfileText.introduction}>
-					{({ id }) => (
+				<Field id="roomProfileAbout" label={memberProfileText.introduction} said={refusedAbout}>
+					{({ id, describedBy, invalid }) => (
 						<Input
 							id={id}
 							value={about}
 							maxLength={MAX_PROFILE_ABOUT}
-							busy={saving}
-							onChange={(event) => setAbout(event.currentTarget.value)}
+							busy={save.busy}
+							aria-describedby={describedBy}
+							aria-invalid={invalid}
+							onChange={(event) => {
+								setAbout(event.currentTarget.value);
+								setRefusedAbout("");
+								save.clear();
+							}}
 						/>
 					)}
 				</Field>
-				{error && <Said kind="failure">{error}</Said>}
+				{save.why !== "" && <Said kind="failure">{save.why}</Said>}
 				<div className="actions">
-					<Button variant="quiet" disabled={saving} onClick={() => setEditing(false)} type="button">
+					<Button variant="quiet" disabled={save.busy} onClick={() => setEditing(false)} type="button">
 						{memberProfileText.cancel}
 					</Button>
-					<Button variant="primary" type="submit" busy={saving} busyLabel={memberProfileText.saving}>
+					<Button variant="primary" type="submit" busy={save.busy} busyLabel={memberProfileText.saving}>
 						{memberProfileText.save}
 					</Button>
 				</div>

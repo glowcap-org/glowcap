@@ -5,6 +5,7 @@
 // never changes height under its reader.
 import { TERMINAL_STOP_VERB } from "../../../../lib/application_data.ts";
 import { ClampLabel } from "../../Clamp.tsx";
+import { terminalStopRefused } from "../../../../lib/text/controls.ts";
 import { ControlRefused, useControl } from "../control.tsx";
 import type { LiveDrawn } from "../kind.ts";
 import { LiveWork } from "../LiveWork.tsx";
@@ -12,7 +13,7 @@ import type { TerminalDrawing } from "./drawing.ts";
 import { terminalProgress, terminalStatusText } from "./status.ts";
 
 export function TerminalLine({ value, call }: LiveDrawn<TerminalDrawing>) {
-	const stop = useControl(call, value.control, TERMINAL_STOP_VERB);
+	const stop = useControl(call, value.control, TERMINAL_STOP_VERB, terminalStopRefused);
 	const word = terminalProgress(value.status);
 	return (
 		<div className="live-body" data-progress={word}>

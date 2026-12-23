@@ -1,6 +1,8 @@
 // Canonical browser addresses for Rooms presentation state.
 
 import type { Given } from "./intent.ts";
+import { type JoinAnswers, typedRoomLink } from "./joining.ts";
+import type { RoomPreset } from "./room_policy.ts";
 
 /** Keep only the page-startup choices that every navigable Rooms address
  * carries. Modal and pane state never belongs in a shared URL. */
@@ -62,23 +64,52 @@ export function roomAddress(
  * the same `dir=` a room address carries for the same fact. An empty `dir=` is
  * this page's own directory, which is how the card says "here", because the
  * store keeps that as an empty address and the address has to round-trip what
- * the store holds or the two will keep correcting each other. */
-export function joinAddress(options: { room?: string; address?: string; directory?: string } = {}): string {
+ * the store holds or the two will keep correcting each other.
+ *
+ * `nick` and `private` are the rest of what the card asks, so a join that
+ * reloads the page on its way comes back as it was typed. */
+export function joinAddress(
+	options: { room?: string; address?: string; directory?: string; nick?: string; private?: boolean } = {},
+): string {
 	const fields = new URLSearchParams();
 	if (options.room != null) fields.set("room", options.room);
 	if (options.address != null) fields.set("address", options.address);
 	if (options.directory != null) fields.set("dir", options.directory);
+	if (options.nick != null) fields.set("nick", options.nick);
+	if (options.private === true) fields.set("private", "1");
 	return withFields("/join", fields);
+}
+
+/** Whether a join address brings back everything the reader typed on the card. */
+export function joinAddressHolds(
+	at: { pathname: string; hash: string },
+	{ room, address, nick, roomPreset }: JoinAnswers,
+): boolean {
+	const fields = addressFields(at);
+	// A link typed in the room's field comes back in the address's.
+	const linked = typedRoomLink(address.value, room.value);
+	const typed = linked !== null && linked.link === room.value.trim()
+		? { address: room, nick }
+		: { room, address, nick };
+	return at.pathname.endsWith("/join") &&
+		(roomPreset.from !== "edited" || roomPreset.value !== "private" || fields.get("private") === "1") &&
+		Object.entries(typed).every(([field, { value, from }]) =>
+			from !== "edited" || value.trim() === "" || fields.get(field)?.trim() === value.trim()
+		);
 }
 
 /** The address of the card as a filed act shows it, so the address mirror can
  * keep the two in step. Only what was named or implied goes in. A field the act
  * says nothing about is a field the address says nothing about. */
-export function joinAddressOf(act: { room?: Given<string>; address?: Given<string> }): string {
+export function joinAddressOf(
+	act: { room?: Given<string>; address?: Given<string>; nick?: Given<string>; roomPreset?: Given<RoomPreset> },
+): string {
 	return joinAddress({
 		room: act.room?.firmness === "named" ? act.room.value : undefined,
 		address: act.address?.firmness === "named" ? act.address.value : undefined,
 		directory: act.address?.firmness === "implied" ? act.address.value : undefined,
+		nick: act.nick?.value,
+		private: act.roomPreset?.value === "private",
 	});
 }
 

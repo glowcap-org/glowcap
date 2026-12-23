@@ -91,6 +91,19 @@ export class ResultExpired extends LocalRefusal {
 	}
 }
 
+/** Whether the change `error` ended may have gone through all the same, so
+ * asking for it again could make it twice. */
+export function mayHaveCommitted(error: unknown): boolean {
+	return standsAfterCommit(error) || error instanceof ResultExpired || error instanceof TerminalObservationError ||
+		LocalRefusal.is(error, "receipt-lost") || LocalRefusal.is(error, "change-unconfirmed");
+}
+
+/** What became of a send when the write ahead of it met `error`. An unsure
+ * answer to that write says nothing of the send, which never left. */
+export function sendRefused(error: unknown): unknown {
+	return mayHaveCommitted(error) ? new LocalRefusal("not-sent", { cause: error }) : error;
+}
+
 export async function readResult(request: Pick<RoomsManagedCommand, "result">): Promise<unknown> {
 	let value: unknown;
 	try {

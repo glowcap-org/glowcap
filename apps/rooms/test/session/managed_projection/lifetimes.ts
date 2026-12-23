@@ -1,8 +1,10 @@
 // Live registration and entrance lifetimes do not replace a conversation.
+import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
+import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/admission_feedback.ts";
 
 for (const target of [room, direct]) {
 	for (const saved of [false, true]) {
@@ -59,7 +61,9 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 			const key = f.selected().key;
 			const original = store.historyOf(f.page.projection, key).find((item) => item.kind === "chat")!;
 			store.updateItem(f.page.projection, key, original.id, { held: true });
-			store.startChange(f.page.projection, original.id, "unfinished edit");
+			store.setDraft(f.page.projection, "half written");
+			store.startChange(f.page.projection, original.id, "old generation");
+			store.setDraft(f.page.projection, "unfinished edit");
 			if (retirement === "notice") {
 				f.projection.activity({
 					cursor: "ended",
@@ -75,6 +79,9 @@ for (const retirement of ["notice", "snapshot", "replacement"] as const) {
 			f.apply();
 			assertEquals(store.draftFor(f.page.projection, key).changing, undefined);
 			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished edit");
+			f.apply();
+			assertEquals(store.draftFor(f.page.projection, key).text, "unfinished edit", "a later snapshot keeps it");
+			assertEquals(store.draftAfter(store.draftFor(f.page.projection, key)).text, "half written");
 			const retired = store.historyOf(f.page.projection, key).find((item) => item.id === original.id);
 			assertEquals(retired?.kind === "chat" && retired.held, false);
 			line("new generation");
@@ -306,6 +313,43 @@ Deno.test("a replacement callback waits for its own seat without discarding reta
 	}
 });
 
+for (const [caughtUp, seat] of [[true, "new-seat"], [false, "new-seat"], [true, "old-seat"]] as const) {
+	const [stays, membership] = seat === "new-seat" ? ["stays", "joined"] : ["goes", "unavailable"];
+	Deno.test(`a roster ahead of a snapshot holding the ${seat} ${stays}, caught up: ${caughtUp}`, () => {
+		const row = room();
+		assert(row.kind === "room", "room fixture");
+		row.seat = "old-seat";
+		row.inbox = "old-inbox";
+		const f = fixture(row);
+		try {
+			f.projection.activity({
+				cursor: "1",
+				event: {
+					at: 1,
+					target: { kind: "room", id: row.id },
+					notice: {
+						kind: "line",
+						from: "bo",
+						text: "",
+						metadata: { presence: { kind: "roster", names: ["bo", "cy"] } },
+					},
+				},
+			}, !caughtUp);
+			row.seat = seat;
+			row.inbox = "new-inbox";
+			f.apply();
+			f.projection.activity({ cursor: "2" }, false);
+			const joined = f.selected();
+			assert(joined.type === "room", "room remains selected");
+			assertEquals(joined.membership, membership);
+			const names = [...f.page.projection.get().members.get(joined.key)?.keys() ?? []];
+			assertEquals(names, stays === "stays" ? ["bo", "cy"] : []);
+		} finally {
+			f.close();
+		}
+	});
+}
+
 Deno.test("an ended room membership empties its roster and says why", () => {
 	const row = room();
 	assert(row.kind === "room", "room fixture");
@@ -332,3 +376,116 @@ Deno.test("an ended room membership empties its roster and says why", () => {
 		f.close();
 	}
 });
+
+Deno.test("words left when their line goes stand over a draft another tab wrote", () => {
+	const row = room();
+	assert(row.kind === "room", "room fixture");
+	row.seat = "original-seat";
+	row.draft = "";
+	const f = fixture(row);
+	const { projection } = f.page;
+	const { key } = f.selected();
+	try {
+		store.startChange(projection, 42, "said earlier");
+		store.setDraft(projection, "said better");
+		row.draft = "from another tab";
+		delete row.seat;
+		f.apply();
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "said better");
+		store.resumeDraft(projection, key);
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "from another tab");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a command stays when the change under it lands with no draft below", () => {
+	const row = room();
+	row.draft = "";
+	const f = fixture(row);
+	const { projection } = f.page;
+	const { key } = f.selected();
+	try {
+		store.startChange(projection, 42, "said earlier");
+		store.setDraft(projection, "said better");
+		const change = store.draftFor(projection, key);
+		store.startCommand(projection, "/subject -", key);
+		store.finishChange(projection, key, change);
+		f.apply();
+		assertEquals(store.draftFor(projection, key).text, "/subject -");
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("a room another tab got into says nothing of the refusal it met here", async () => {
+	const row = room();
+	assert(row.kind === "room", "room fixture");
+	const f = fixture(row);
+	const { projection } = f.page;
+	f.current.intent.conversations = [];
+	f.apply();
+	try {
+		for (const scope of ["join", "room-join"]) {
+			const refusal = new RoomsError("rate-limited", `retry-after-ms=1; scope=${scope}; owner=directory`);
+			rememberJoinRefusal(projection, row.directory, row.name, refusal, null);
+		}
+		const standing = () => [projection.get().actionRefusals.size, projection.get().refusedJoins.size];
+		assertEquals(standing(), [2, 1]);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		row.seat = "seat-from-another-tab";
+		f.current.intent.conversations = [row];
+		f.apply();
+		assertEquals(standing(), [0, 0]);
+	} finally {
+		f.close();
+	}
+});
+
+for (const withdrawn of [false, true]) {
+	Deno.test(`a refused join ${withdrawn ? "goes with access taken away" : "waits out paused access"}`, () => {
+		const f = fixture();
+		const { projection } = f.page;
+		try {
+			keepRefusedJoin(projection, { directory: "directory", room: "garden", asked: null, text: "refused" });
+			f.withdraw("unavailable", withdrawn);
+			assertEquals(projection.get().refusedJoins.size, withdrawn ? 0 : 1);
+		} finally {
+			f.close();
+		}
+	});
+}
+
+for (const left of ["room", "directory", "cancelled room"] as const) {
+	Deno.test(`a ${left} gone from the session ${left === "cancelled room" ? "keeps" : "forgets"} its refused join`, () => {
+		const f = fixture();
+		const { projection } = f.page;
+		const { intent } = f.current;
+		const refuse = (directory: string, name: string) =>
+			keepRefusedJoin(projection, { directory, room: name, asked: null, text: "refused" });
+		try {
+			intent.directories.push({ ...intent.directories[0], id: "elsewhere", home: false });
+			f.apply();
+			refuse("directory", "garden");
+			refuse("elsewhere", "plans");
+			refuse("unheld", "atlas");
+			if (left === "directory") intent.directories.pop();
+			else if (left === "room") intent.conversations.length = 0;
+			else f.cancelledEffects.push("conversation");
+			f.apply();
+			const rooms = [...projection.get().refusedJoins.values()].map((join) => join.room);
+			assertEquals(
+				rooms,
+				left === "room"
+					? ["plans", "atlas"]
+					: left === "directory"
+					? ["garden", "atlas"]
+					: ["garden", "plans", "atlas"],
+			);
+		} finally {
+			f.close();
+		}
+	});
+}

@@ -23,18 +23,20 @@ import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { MenuScope } from "../Menu.tsx";
+import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
 	destination,
 	type DirectoryDestinationContext,
 	type JoinAnswers,
+	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
 	privateRoomNameRefusal,
+	submittedRoomDestination,
 } from "../joining.ts";
 import { policyForRoomPreset } from "../room_policy.ts";
 import { CAUGHT_UP, type Invitation } from "../conversation.ts";
@@ -63,13 +65,8 @@ import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { emptyDirs } from "../store.ts";
-
-/** Whether following this link stays in this tab. */
-function landsHere(press: MouseEvent<HTMLElement>): boolean {
-	if (press.defaultPrevented || press.button !== 0) return false;
-	return !press.metaKey && !press.ctrlKey && !press.shiftKey && !press.altKey;
-}
+import { landsHere } from "../lands_here.ts";
+import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
 	{
@@ -182,6 +179,27 @@ function SidebarPane(
 		// than of a field: naming the answer twice is how the panel and the card
 		// came to disagree, and this branch is the copy that was left behind.
 		: destination(here, here, dirs, directoryContext, homeDirectoryName);
+	/** Leave a conversation from its row. One holding something not sent
+	 * opens its card, which asks first. */
+	const leave = async (key: string, go: () => void | Promise<void>) => {
+		if (!leavingDrops(projection.get(), key)) return await go();
+		await browser.showActiveConversation(rooms.showConv(key));
+		if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+	};
+	// A card behind the phone's list says nothing, so the list speaks for it.
+	const onCard = linked && !(mobile && railShown)
+		? joinRefusalTarget(
+			submittedRoomDestination(
+				join.address.value,
+				join.room.value,
+				join.room.from,
+				joinResolution.fixed,
+				join.roomPreset.value,
+			),
+			directoryContext,
+			rooms.directoryId,
+		)
+		: null;
 	// At most one "+" field is open anywhere in the rail, so this is the open
 	// panel's own id rather than a flag per place that could hold one.
 	const [open, setOpen] = useState<string | null>(null);
@@ -234,21 +252,14 @@ function SidebarPane(
 		offers: roomOffers,
 		sigil: "#",
 		onOpen: opener("newRoom"),
+		refusal: (name, preset) => preset === "private" ? privateRoomNameRefusal(name, roomOffers) : null,
 		onSubmit: (name, preset) => {
-			if (preset === "private") {
-				const refusal = privateRoomNameRefusal(name, roomOffers);
-				if (refusal != null) {
-					browser.toast("failure", refusal);
-					return;
-				}
-			}
 			void browser.showActiveConversation(
 				preset === "open"
 					? rooms.pickRoom(here, name)
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
 			);
 		},
-		onError: (text: string) => browser.toast("failure", text),
 		// With the join card on screen, this field and that form name one room:
 		// one draft, one lock, and Enter submits the form itself, so the address
 		// and name the reader filled in over there are honored rather than
@@ -329,7 +340,7 @@ function SidebarPane(
 	useRailSelectionMotion(railBody, activeKey);
 
 	return (
-		<MenuScope hidden={!railShown} returnTo="roomsRailToggle">
+		<SurfaceScope hidden={!railShown} returnTo="roomsRailToggle">
 			<nav
 				id="roomsRail"
 				className="sidebar"
@@ -409,15 +420,18 @@ function SidebarPane(
 								}
 								void browser.showActiveConversation(rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
-							onLeave={rooms.leaveRoom}
+							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
 							onAbout={browser.showDirectory}
 							// The address, not the identity: what a row hands over has to be
 							// dialable, and the hints are part of what makes it so.
 							onJoinOn={(dir) =>
 								browser.reachFor({ source: "press", address: named(rooms.dirAddress(dir)) })}
-							onLeaveDir={rooms.leaveDirectory}
+							onLeaveDir={(dir) =>
+								leavingDropsOn(projection.get(), dir)
+									? browser.aboutDirectory(dir, true)
+									: rooms.leaveDirectory(dir)}
 						/>
-						<JoinRefusal />
+						<JoinRefusal onCard={onCard} />
 					</RailSection>
 					<DirectMessages
 						canInteract={canInteract}
@@ -434,11 +448,10 @@ function SidebarPane(
 						onSubmit={(name) => {
 							void browser.showActiveConversation(rooms.startDm(name));
 						}}
-						onError={(text) => browser.toast("failure", text)}
 						onSelect={(key) => {
-							void browser.showActiveConversation(rooms.openConv(key));
+							void browser.showActiveConversation(rooms.showConv(key));
 						}}
-						onClose={rooms.closeDm}
+						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
 						onAbout={browser.showDirectory}
 					/>
 				</div>
@@ -449,7 +462,7 @@ function SidebarPane(
 					standing={standing}
 				/>
 			</nav>
-		</MenuScope>
+		</SurfaceScope>
 	);
 }
 

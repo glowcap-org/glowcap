@@ -6,9 +6,10 @@
 // separately, under Message history on the tab this card opens from, and the
 // lead says so once so nobody exports a file expecting their history in it.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
 	sessionDataClearLocalAsk,
@@ -32,7 +33,6 @@ import {
 	sessionDataImportLocalHint,
 	sessionDataImportSharedHint,
 	sessionDataImportTitle,
-	sessionDataIncludeCapabilities,
 	sessionDataIncludeCapabilitiesSaid,
 	sessionDataLocalLead,
 	sessionDataLocalTitle,
@@ -41,6 +41,7 @@ import {
 	sessionDataSharedLead,
 	sessionDataSharedTitle,
 } from "../../../lib/text/session_settings.ts";
+import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
 import { Button } from "../Button.tsx";
 import { Checkbox } from "../Checkbox.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -49,8 +50,10 @@ import { FilePick } from "../FilePick.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { actionRefusal } from "../error_text.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 
 const STATE_FILE = "glowcap-rooms-state.json";
 
@@ -64,63 +67,107 @@ export function SessionDataModal(
 ) {
 	const session = useRoomsSession();
 	const commitments = useCommitments();
+	const confirmed = useConfirmedAct();
 	const [includeCapabilities, setIncludeCapabilities] = useState(false);
 	const [file, setFile] = useState<{ name: string; text: string } | null>(null);
-	const [busy, setBusy] = useState<"export" | "import" | "clear" | null>(null);
 	const [exported, setExported] = useState("");
-	const [exportError, setExportError] = useState("");
 	const [importError, setImportError] = useState("");
 	const [imported, setImported] = useState("");
-	const [clearError, setClearError] = useState("");
 	const [cleared, setCleared] = useState("");
 	const [confirming, setConfirming] = useState(false);
 	const selection = useRef(0);
 	// One data operation at a time: an export taken during an import or a
 	// clear would save a state that is in the middle of changing.
-	const operation = useRef<"export" | "import" | "clear" | null>(null);
+	const running = useRef(false);
+	const alone = async (work: () => Promise<string>): Promise<string> => {
+		if (running.current) return "";
+		running.current = true;
+		try {
+			return await work();
+		} finally {
+			running.current = false;
+		}
+	};
+	const clearCommit = sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit;
+	const exporting = useAsyncAction(
+		() =>
+			alone(async () => {
+				setExported("");
+				const blob = new Blob([await session.exportRoomsState(includeCapabilities)], {
+					type: "application/json",
+				});
+				const url = URL.createObjectURL(blob);
+				const link = document.createElement("a");
+				link.href = url;
+				link.download = STATE_FILE;
+				link.click();
+				URL.revokeObjectURL(url);
+				setExported(sessionStateSaved(STATE_FILE));
+				return "";
+			}),
+		useLateRefusal((why) => pressRefused(sessionDataExport, why)),
+		open,
+	);
+	const { save: importing, settling } = useFormSave(
+		(chosen: { name: string; text: string }) =>
+			alone(async () => {
+				setImportError("");
+				setImported("");
+				const why = await session.importRoomsState(chosen.text);
+				if (why === "") {
+					selection.current += 1;
+					setFile(null);
+					setImported(sessionDataImported(chosen.name));
+				}
+				return why;
+			}),
+		(why) => pressRefused(sessionDataImport, why),
+		open,
+	);
+	const clearing = useAsyncAction(
+		() =>
+			alone(async () => {
+				setCleared("");
+				const why = await session.clearRoomsState();
+				// The browser stays on the emptied session, so the pane says it went
+				// through and folds the question, or the row reads as still waiting.
+				if (why === "") {
+					setConfirming(false);
+					setCleared(sharedSession ? sessionDataClearSharedDone : sessionDataClearLocalDone);
+				}
+				return why;
+			}),
+		useLateRefusal((why) => pressRefused(clearCommit, why)),
+		open,
+	);
+	const busy = exporting.busy || importing.busy || clearing.busy;
+	// The card stays mounted closed, and opens without what it refused before.
+	useEffect(() => {
+		if (!open) return;
+		exporting.clear();
+		clearing.clear();
+	}, [open]);
 	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,
 		discard: () => {
-			if (operation.current !== null) throw new LocalRefusal("settings-session-data-busy");
 			selection.current += 1;
 			setFile(null);
 			setImportError("");
+			importing.clear();
 			setConfirming(false);
 		},
+		settling,
 	});
 	const close = () => {
 		selection.current += 1;
 		onClose();
 	};
 
-	const download = async () => {
-		if (operation.current !== null) return;
-		operation.current = "export";
-		setBusy("export");
-		setExportError("");
-		setExported("");
-		try {
-			const blob = new Blob([await session.exportRoomsState(includeCapabilities)], {
-				type: "application/json",
-			});
-			const url = URL.createObjectURL(blob);
-			const link = document.createElement("a");
-			link.href = url;
-			link.download = STATE_FILE;
-			link.click();
-			URL.revokeObjectURL(url);
-			setExported(sessionStateSaved(STATE_FILE));
-		} catch (cause) {
-			setExportError(refusalText(cause));
-		} finally {
-			operation.current = null;
-			setBusy(null);
-		}
-	};
 	const choose = (chosen: File | null) => {
 		const generation = ++selection.current;
 		setImportError("");
+		importing.clear();
 		setImported("");
 		setFile(null);
 		if (chosen === null) {
@@ -137,46 +184,6 @@ export function SessionDataModal(
 			},
 		);
 	};
-	const load = async () => {
-		if (file === null || operation.current !== null) return;
-		operation.current = "import";
-		setBusy("import");
-		setImportError("");
-		setImported("");
-		try {
-			const refusal = await actionRefusal(() => session.importRoomsState(file.text));
-			setImportError(refusal);
-			if (refusal === "") {
-				selection.current += 1;
-				setFile(null);
-				setImported(sessionDataImported(file.name));
-			}
-		} finally {
-			operation.current = null;
-			setBusy(null);
-		}
-	};
-	const clear = async () => {
-		if (operation.current !== null) return;
-		operation.current = "clear";
-		setBusy("clear");
-		setClearError("");
-		setCleared("");
-		try {
-			const why = await actionRefusal(() => session.clearRoomsState());
-			setClearError(why);
-			// The browser stays on the emptied session, so the pane says it went
-			// through and folds the question, or the row reads as still waiting.
-			if (why === "") {
-				setConfirming(false);
-				setCleared(sharedSession ? sessionDataClearSharedDone : sessionDataClearLocalDone);
-			}
-		} finally {
-			operation.current = null;
-			setBusy(null);
-		}
-	};
-
 	return (
 		<Submodal
 			title={dataLabel}
@@ -216,15 +223,15 @@ export function SessionDataModal(
 					<Button
 						id="stateDownload"
 						type="button"
-						busy={busy === "export"}
-						disabled={busy !== null}
-						onClick={() => void download()}
+						busy={exporting.busy}
+						disabled={busy}
+						onClick={() => void exporting.run()}
 					>
 						{sessionDataExport}
 					</Button>
 				</div>
 				{exported !== "" && <Said id="stateExported" kind="success">{exported}</Said>}
-				{exportError !== "" && <Said kind="failure">{exportError}</Said>}
+				{exporting.why !== "" && <Said kind="failure">{exporting.why}</Said>}
 			</div>
 			{canAdminister && (
 				<>
@@ -235,14 +242,16 @@ export function SessionDataModal(
 						aria-labelledby="stateImportLegend"
 						onSubmit={(event) => {
 							event.preventDefault();
-							commitments.request(load, { except: ["settings-session-data"] });
+							if (file !== null) {
+								commitments.request(() => importing.run(file), { except: ["settings-session-data"] });
+							}
 						}}
 					>
 						<Field
 							id="stateImport"
 							label={sessionStateFile}
 							hint={sharedSession ? sessionDataImportSharedHint : sessionDataImportLocalHint}
-							said={importError}
+							said={importError || importing.why}
 						>
 							{(wiring) => (
 								<FilePick
@@ -250,7 +259,7 @@ export function SessionDataModal(
 									accept="application/json,.json"
 									describedBy={wiring.describedBy}
 									invalid={wiring.invalid}
-									disabled={busy !== null}
+									disabled={busy}
 									name={file?.name ?? null}
 									onChoose={choose}
 								/>
@@ -260,8 +269,8 @@ export function SessionDataModal(
 							<Button
 								id="stateImportGo"
 								type="submit"
-								busy={busy === "import"}
-								disabled={file === null || busy !== null}
+								busy={importing.busy}
+								disabled={file === null || busy}
 							>
 								{sessionDataImport}
 							</Button>
@@ -285,12 +294,18 @@ export function SessionDataModal(
 									label={sharedSession ? sessionDataClearSharedLabel : sessionDataClearLocalLabel}
 									say={sharedSession ? sessionDataClearSharedSay : sessionDataClearLocalSay}
 									keep={sessionConfirmKeep}
-									commit={sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit}
-									busy={busy === "clear"}
+									commit={clearCommit}
+									busy={clearing.busy}
+									commitDisabled={busy && !clearing.busy}
 									keepId="stateClearKeep"
 									commitId="stateClear"
-									onKeep={() => setConfirming(false)}
-									onCommit={() => commitments.request(clear)}
+									waiting={confirmed.waiting}
+									onKeep={() => {
+										confirmed.withdraw();
+										clearing.clear();
+										setConfirming(false);
+									}}
+									onCommit={() => commitments.request(() => clearing.run(), { act: confirmed.act })}
 								/>
 							)
 							: (
@@ -299,9 +314,10 @@ export function SessionDataModal(
 										id="stateClearAsk"
 										type="button"
 										variant="quiet"
-										disabled={busy !== null}
+										disabled={busy}
 										onClick={() => {
 											setCleared("");
+											clearing.clear();
 											setConfirming(true);
 										}}
 									>
@@ -310,7 +326,7 @@ export function SessionDataModal(
 								</div>
 							)}
 						{cleared !== "" && <Said kind="success">{cleared}</Said>}
-						{clearError !== "" && <Said kind="failure">{clearError}</Said>}
+						{clearing.why !== "" && <Said kind="failure">{clearing.why}</Said>}
 					</div>
 				</>
 			)}

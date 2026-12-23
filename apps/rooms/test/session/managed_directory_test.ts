@@ -21,6 +21,22 @@ Deno.test("managed directory revisit reuses custody and nickname choice is local
 		f.close();
 	}
 });
+// Choosing a nickname registers again, which replaces the reader's seat in
+// every room, so accepting the name already held must choose nothing.
+Deno.test("an offered name the directory already granted leaves the nickname choice as it is", async () => {
+	const f = fixture();
+	try {
+		store.openDir(f.page.projection, f.id, f.route);
+		store.patchDir(f.page.projection, f.id, { nick: "ada", requestedNick: "ada" });
+		assertEquals(await f.controller.reachDirectory(f.route, { kind: "automatic", base: "ada" }), "");
+		assertEquals(f.calls, []);
+		store.patchDir(f.page.projection, f.id, { nick: "" });
+		assertEquals(await f.controller.reachDirectory(f.route, { kind: "automatic", base: "ada" }), "");
+		assertEquals(f.calls, [["chooseDirectoryNickname", [f.id, "ada", "automatic"]]], "none was granted");
+	} finally {
+		f.close();
+	}
+});
 // Retry connection on a directory the page shows disconnected, such as one
 // whose registration has an unknown outcome, asks the session to retry that
 // directory's registration. A connected directory is left alone.

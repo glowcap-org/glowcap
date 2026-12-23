@@ -141,6 +141,19 @@ try {
 	if (await first.locator('.bubble:has-text("Not confirmed")').count()) {
 		fail("refusal retained uncertain presentation");
 	}
+	// The page alone holds the picked file, so reloading asks first.
+	const asks = first.waitForEvent("dialog", { timeout: 10_000 });
+	// The open question holds the page, so it is answered before the reload settles.
+	const reloading = first.evaluate(() => {
+		location.reload();
+	});
+	const question = await asks;
+	if (question.type() !== "beforeunload") fail(`reloading raised ${question.type()}`);
+	await question.dismiss();
+	await reloading;
+	if (await first.locator('.composer-file:has-text("kept.txt")').count() !== 1) {
+		fail("a page kept from reloading lost its picked file");
+	}
 	for (const width of [1280, 390]) {
 		await first.setViewportSize({ width, height: 844 });
 		await first.evaluate(() =>

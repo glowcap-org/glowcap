@@ -1,7 +1,8 @@
 import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { takeCapability } from "./capability_set.ts";
-import { inspectLinks, inspectModerators, inspectSessions, opsDiagnosticsLabel } from "../../lib/text/ops.ts";
+import { inspectLinks, inspectModerators, inspectSessions } from "../../lib/text/ops.ts";
+import { opsDiagnosticsLabel } from "../../lib/text/ops_catalog.ts";
 
 /**
  * Take diagnostics from an active listeners pane, prove its read-only outcome

@@ -254,7 +254,7 @@ Deno.test("withdrawing access fences a workspace read already in flight", async 
 			"revocation explains the refusal",
 		);
 	}
-	assertEquals(session.access.status, "revoked");
+	assertEquals([session.access.status, session.withdrawn], ["revoked", true]);
 	assertEquals((await Promise.allSettled([session.readNow()]))[0].status, "rejected");
 	assertEquals(session.current, null);
 	poll.resolve({ ...first, changed: false });
@@ -443,7 +443,7 @@ Deno.test("managed recovery coalesces the original completion across concurrent 
 	assertEquals(recoveries, 0, "the retained committed request completes without privileged recovery");
 	assertEquals(completions, 1);
 	completion.resolve();
-	assertEquals(await first, true);
+	await first;
 	assertEquals(session.pending, []);
 	await session.close();
 });

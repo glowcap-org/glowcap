@@ -18,7 +18,7 @@ import type {
 	TracePublishState,
 } from "../ops/capabilities.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import type { ToastKind } from "../toast.ts";
+import type { ToastKind, ToastNotice } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { presentedKind } from "../media.ts";
@@ -28,16 +28,28 @@ import { type HelpTab, type PageProjection, type RoomsServerView, type State } f
 import { forgetConv, getConv, nextStandingKey } from "./convs.ts";
 import { markRead } from "./items.ts";
 
-/** How many notices the stack will hold. Past this the oldest is dropped so a
- * looping failure cannot bury the page. */
+/** How many notices the stack will hold. Past this one is dropped so a looping
+ * failure cannot bury the page. */
 const MAX_TOASTS = 5;
 
 /** Put a notice on the stack. Several may be up. A new one takes the top and
- * the others move down. */
+ * the others move down. One that repeats stays where it stands, so a reader on
+ * it keeps their place, and is raised again: it is read out and its time
+ * starts over. A full stack drops the success raised longest ago, and takes no
+ * success that would cost it a failure or a warning. */
 export function toast(projection: PageProjection, kind: ToastKind, text: string): void {
-	const notice = { id: projection.allocToastId(), kind, text };
-	const toasts = [notice, ...projection.get().toasts];
-	projection.set({ toasts: toasts.length > MAX_TOASTS ? toasts.slice(0, MAX_TOASTS) : toasts });
+	const standing = projection.get().toasts;
+	const raised = projection.allocToastId();
+	const repeats = (one: ToastNotice) => one.kind === kind && one.text === text;
+	if (standing.some(repeats)) {
+		projection.set({ toasts: standing.map((one) => repeats(one) ? { ...one, raised } : one) });
+		return;
+	}
+	const successes = standing.filter((one) => one.kind === "success");
+	if (standing.length >= MAX_TOASTS && successes.length === 0 && kind === "success") return;
+	const oldest = Math.min(...(successes.length > 0 ? successes : standing).map((one) => one.raised));
+	const kept = standing.length < MAX_TOASTS ? standing : standing.filter((one) => one.raised !== oldest);
+	projection.set({ toasts: [{ id: raised, kind, text, raised }, ...kept] });
 }
 
 /** Ask for a Rooms server on behalf of an act that needs one, with the page
@@ -258,8 +270,15 @@ export function setKeepHistory(projection: PageProjection, keep: boolean): void 
 }
 
 /** Reflect archive connection state without retaining its bearer authority in
- * the presentation store. */
+ * the presentation store. A state said again keeps its object, so a list read
+ * from that archive stands. */
 export function setArchiveTarget(projection: PageProjection, archiveTarget: ArchiveTargetView): void {
+	const standing = projection.get().archiveTarget;
+	const label = (target: ArchiveTargetView) => target.kind === "peer" ? target.label : null;
+	if (
+		standing.kind === archiveTarget.kind && standing.status === archiveTarget.status &&
+		standing.error === archiveTarget.error && label(standing) === label(archiveTarget)
+	) return;
 	projection.set({ archiveTarget });
 }
 
@@ -307,6 +326,16 @@ export function setOpsDirectory(projection: PageProjection, cap: OperationsCapab
 	if (dir == null) delete next[cap];
 	else next[cap] = dir;
 	projection.set({ opsDirs: next });
+}
+
+/** Record why a capability's newest read was refused, or "" once one lands. */
+export function setOpsRefused(projection: PageProjection, cap: OperationsCapability, why: string): void {
+	const was = projection.get().opsRefused;
+	if ((was[cap] ?? "") === why) return;
+	const next = { ...was };
+	if (why === "") delete next[cap];
+	else next[cap] = why;
+	projection.set({ opsRefused: next });
 }
 
 /** Loaded publication state. */
@@ -397,6 +426,11 @@ export function showRail(projection: PageProjection, shown: boolean): void {
 	projection.set(
 		state.mobile ? { listScreen: shown, rosterSheet: shown ? false : state.rosterSheet } : { railOpen: shown },
 	);
+}
+
+/** Whether the rooms list is on screen, on the layout in force. */
+export function railShown(state: Pick<State, "mobile" | "listScreen" | "railOpen">): boolean {
+	return state.mobile ? state.listScreen : state.railOpen;
 }
 
 /** Show or hide the roster, the same way. */

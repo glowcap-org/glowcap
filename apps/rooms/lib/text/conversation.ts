@@ -239,6 +239,20 @@ export const cannotSendJoining = "Joining this room…";
 /** Leaving a conversation from its card. */
 export const leaveDmAsk = "Close this conversation";
 export const leaveRoomAsk = "Leave this room";
+/** Added when leaving drops work this page alone holds. */
+export const leaveDropsUnsent = "What you haven’t sent there goes too.";
+/** Work that went with a conversation closed somewhere else. */
+export function unsentGone(where: string): string {
+	return `${where} was closed, and what you hadn’t sent there went with it.`;
+}
+/** The same for every conversation, once a shared session lets this page read
+ * none. A pause drops messages not sent and files, but keeps a typed draft. */
+export const unsentGoneWithAccess =
+	"Your access to this session stopped, and what you hadn’t sent in it went with your access.";
+/** The same for conversations that ended while access was paused, when the
+ * page no longer holds their names. */
+export const unsentGoneInPause =
+	"A conversation ended while your access was paused, and what you hadn’t sent there went with it.";
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";
 export function leaveDmSay(nick: string): string {
@@ -344,9 +358,20 @@ export function messageMoreFrom(from: string): string {
 	return `More for this message from ${from}`;
 }
 export const messageCopyText = "Copy text";
+export const messageDiscard = "Discard message";
+/** Why a command was refused, once the composer holds something else. */
+export function commandRefused(command: string, why: string): string {
+	return `“${command}”: ${why}`;
+}
 export const messageWithdrawn = "Message withdrawn";
 export const messageNotSent = "Not sent";
+/** A message refused while the reader is in another conversation. */
+export function messageRefusedIn(where: string, why: string): string {
+	return `Your message to ${where}: ${why}`;
+}
 export const messageNotConfirmed = "Not confirmed";
+/** For a message the conversation could not match to its first copy. */
+export const messageMayRepeat = "Not confirmed. Sending it again may post it twice.";
 
 /** The member card: who this is, what they are called where, and whether a
  * direct message can reach them. */

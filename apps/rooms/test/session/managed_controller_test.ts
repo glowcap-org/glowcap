@@ -10,6 +10,8 @@ import type { ManagedHistory } from "../../web/ui/session/managed/history.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { LocalRefusal } from "../../lib/text/failure.ts";
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
 const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
@@ -93,6 +95,23 @@ Deno.test("naming a room on a directory still registering reads its listing only
 		f.close();
 	}
 });
+Deno.test("a held conversation shows even when the session will not keep the choice", async () => {
+	const f = fixture();
+	const { projection, managedSession } = f.page;
+	store.openDir(projection, f.id, "127.0.0.1:1234");
+	const room = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
+	const other = store.ensureRoom(projection, f.id, "porch", { persistId: "porch", policy: OPEN_ROOM_POLICY });
+	managedSession!.navigation.select = () => Promise.reject(new LocalRefusal("not-directory"));
+	try {
+		assertEquals(await f.controller.pickRoom(f.id, "lobby", room.key), true);
+		assertEquals(await f.controller.showConv(other.key), true);
+		assertEquals(projection.get().activeKey, other.key);
+		assertEquals(projection.get().toasts.length > 0, true, "and the refusal is said");
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("showing the current address preserves a pending room acquisition; leaving it supersedes selection", async () => {
 	const f = fixture();
 	const prior = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -128,7 +147,9 @@ Deno.test("showing the current address preserves a pending room acquisition; lea
 		await pending;
 		assertEquals(selected, [true]);
 		active = "/directory#dir=other";
-		await browser.showActiveConversation(Promise.resolve());
+		await browser.showActiveConversation(Promise.resolve(false));
+		assertEquals(navigated, [], "nothing opened, so the page stays");
+		await browser.showActiveConversation(Promise.resolve(true));
 		assertEquals(navigated, [active]);
 	} finally {
 		release.resolve();
@@ -290,7 +311,7 @@ for (const kind of ["name", "link", "creation"] as const) {
 			const { showDirectory } = await import("../../web/ui/page_navigation.ts");
 			showDirectory(f.page, f.id);
 			completed.resolve("room");
-			if (work != null) assertEquals(await work, { ok: true });
+			if (work != null) assertEquals(await work, { ok: false, code: null, text: "" });
 			else await new Promise((resolve) => setTimeout(resolve, 0));
 			await f.page.managedSession!.openings.close();
 			assertEquals(f.page.projection.get().activeKey, directory.key);
@@ -448,7 +469,7 @@ Deno.test("managed name join canceled during its read releases the reader withou
 			{ kind: "exact", name: "ada" },
 			cancellation.signal,
 		);
-		assertEquals(result, { ok: true });
+		assertEquals(result, { ok: false, code: null, text: "" }, "nothing was joined");
 		assertEquals(f.calls, [["directoryReader", f.id], ["freeReader"]]);
 	} finally {
 		f.close();
@@ -583,7 +604,7 @@ for (const replaced of [false, true]) {
 		f.page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: f.route } });
 		const controller = createManagedController(
 			f.page,
-			{ setTheme() {}, showRoster() {}, aboutConversation() {} },
+			{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
 			session,
 			files,
 			{ refresh: () => Promise.resolve() } as unknown as ManagedHistory,
@@ -600,3 +621,28 @@ for (const replaced of [false, true]) {
 		}
 	});
 }
+
+Deno.test("an invitation and a close answer with their refusal, and with nothing once they land", async () => {
+	const f = fixture();
+	store.openDir(f.page.projection, f.id, f.route);
+	const dm = store.restoreDm(f.page.projection, f.id, "bob", "registration", "saved", true)!;
+	store.switchTo(f.page.projection, dm.key);
+	const session = f.page.managedSession!;
+	let fail: Error | null = new RoomsError(ROOM_EXISTS, "refused");
+	const land = () => fail === null ? Promise.resolve() : Promise.reject(fail);
+	session.actions.run = land as typeof session.actions.run;
+	session.actions.acceptInvitation = land as unknown as typeof session.actions.acceptInvitation;
+	const press = () =>
+		Promise.all([f.controller.acceptInvite("one"), f.controller.declineInvite("one"), f.controller.endConv()]);
+	try {
+		const refused = await press();
+		assert(refused.every((why) => why !== ""), JSON.stringify(refused));
+		assertEquals(f.page.projection.get().toasts, [], "the row that asked says it, not a toast");
+		fail = new DOMException("superseded", "AbortError");
+		assertEquals(await press(), ["", "", ""], "a stopped press has nothing to say");
+		fail = null;
+		assertEquals(await press(), ["", "", ""]);
+	} finally {
+		f.close();
+	}
+});

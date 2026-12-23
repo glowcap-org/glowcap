@@ -7,7 +7,7 @@
 import type { RoomsManagedControl } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { invariant } from "../../../../lib/invariant.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
-import { managedAccessText as text } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
 import type { ManagedAccess } from "./access.ts";
 import type { GrantView } from "./access_powers.ts";
 import { rowOffers, type RowOwner, rowShows } from "./access_row.ts";

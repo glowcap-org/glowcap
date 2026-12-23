@@ -42,15 +42,16 @@ export interface RoomsBrowserController {
 	setHelpTab(tab: HelpTab): void;
 	closeHelp(): void;
 	openOperations(): void;
-	/** Acknowledge a conversation after its selection settles, while this arrival remains current. */
-	showActiveConversation(selection: Promise<void>): Promise<void>;
+	/** Acknowledge a conversation after its selection settles, while this arrival
+	 * remains current. A selection that settles to false opened nothing, so the
+	 * page stays where it is. */
+	showActiveConversation(selection: Promise<boolean | void>): Promise<void>;
 	/** Stop waiting for the current acquisition and prevent its late navigation. */
 	cancelConversationOpening(): void;
 	setOpsPane(pane: OperationsCapability): void;
 	changeLine(id: number, text: string, draft?: string | null): void;
 	changeFiles(id: number, caption: string, keeping: readonly AttachmentView[], draft?: string | null): void;
 	dropKeptFile(index: number, draft?: string | null): void;
-	cancelChange(draft?: string | null): void;
 	/** Attach files to the draft on screen, or to its room thread `thread`'s. */
 	addFiles(files: readonly File[], thread?: string): void;
 	removeFile(index: number, thread?: string): void;

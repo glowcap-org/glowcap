@@ -11,7 +11,7 @@
 // no other directory has nothing to offer, and the form says so rather than
 // drawing an empty picker.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	opsPeeringAsLabel,
 	opsPeeringRoomLabel,
@@ -22,19 +22,29 @@ import {
 	peeringPublishedEmpty,
 	peeringPublishedTitle,
 	peeringPublishTitle,
+	peeringRevoke,
+	peeringRevokeAsk,
+	peeringRevokeKeep,
+	peeringRevokeLabel,
+	peeringRevokeSay,
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
+import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useUnsavedForm } from "../commitment.tsx";
 import { Button } from "../Button.tsx";
+import { Confirm } from "../Confirm.tsx";
 import { Field } from "../Field.tsx";
 import { Said } from "../Said.tsx";
 import { identifierField } from "../field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { actionRefusal } from "../error_text.ts";
 import {
 	peeringAsPlaceholder,
 	peeringFrom,
+	peeringPickRoom,
 	peeringPublish,
 	peeringPublishing,
 	peeringPublishingAction,
@@ -55,55 +65,35 @@ export function PeeringPane(
 	/** The published name, once the reader has touched it. An untouched field
 	 * follows the picked room's own name. */
 	const [named, setNamed] = useState<string | null>(null);
-	const [publishing, setPublishing] = useState(false);
 	const [published, setPublished] = useState("");
-	const [refused, setRefused] = useState<string | null>(null);
-	/** The last refusal per publication row, shown beside the revoke that asked. */
-	const [rowRefusals, setRowRefusals] = useState<Partial<Record<string, string>>>({});
-	const [revoking, setRevoking] = useState<ReadonlySet<string>>(new Set());
+	/** The name last asked for, which a refusal said later is about. */
+	const asked = useRef("");
+	const publish = useAsyncAction(
+		async (_signal, chosen: PeeringSource, as: string) => {
+			asked.current = as;
+			setPublished("");
+			const why = await session.publishPeeredRoom(chosen.key, as);
+			if (why !== "") return why;
+			setPublished(peeringListedAs(as));
+			setNamed(null);
+		},
+		useLateRefusal((why) => publishRefused(asked.current, why)),
+		state !== null,
+	);
+
+	// A room the reader picked or named stays the one published. If its directory
+	// goes, they pick again rather than publish another room under that name.
+	const source = picked === "" ? sources[0] ?? null : sources.find((row) => row.key === picked) ?? null;
+	useUnsavedForm(state !== null && named !== null && named !== source?.room);
 
 	// The modal draws one pane per held capability; see the listeners pane.
 	if (state === null) return null;
 
-	const source = sources.find((row) => row.key === picked) ?? sources[0] ?? null;
 	const name = named ?? source?.room ?? "";
-
-	const publish = (chosen: PeeringSource | null, entered: string) => {
-		const publishedName = entered;
-		if (chosen === null || publishedName === "") return;
-		setRefused(null);
-		setPublished("");
-		setPublishing(true);
-		void actionRefusal(() => session.publishPeeredRoom(chosen.key, publishedName)).then((why) => {
-			setPublishing(false);
-			if (why !== "") {
-				setRefused(why);
-				return;
-			}
-			setPublished(peeringListedAs(publishedName));
-			setNamed(null);
-		});
-	};
-
-	const revoke = (id: string | number) => {
-		const key = String(id);
-		if (revoking.has(key)) return;
-		setRevoking((prior) => new Set(prior).add(key));
-		setRowRefusals((prior) => ({ ...prior, [key]: undefined }));
-		void actionRefusal(() => session.revokePeeredPublication(id)).then((why) => {
-			if (why !== "") setRowRefusals((prior) => ({ ...prior, [key]: why }));
-		}).finally(() =>
-			setRevoking((prior) => {
-				const next = new Set(prior);
-				next.delete(key);
-				return next;
-			})
-		);
-	};
 
 	return (
 		<div className="ops-pane">
-			<OpsHead refresh={() => session.refreshOpsCap("peering")}>{peeringLead}</OpsHead>
+			<OpsHead cap="peering">{peeringLead}</OpsHead>
 			<section className="ops-section">
 				<SectionTitle id="peeringPublishLabel">{peeringPublishTitle}</SectionTitle>
 				<div className="group well" role="group" aria-labelledby="peeringPublishLabel">
@@ -118,7 +108,8 @@ export function PeeringPane(
 								const submitted = new FormData(event.currentTarget);
 								const sourceKey = String(submitted.get("source") ?? "");
 								const chosen = sources.find((row) => row.key === sourceKey) ?? null;
-								publish(chosen, String(submitted.get("name") ?? ""));
+								const as = String(submitted.get("name") ?? "");
+								if (chosen !== null && as !== "") void publish.run(chosen, as);
 							}}
 						>
 							<Field id="peeringSource" label={opsPeeringRoomLabel}>
@@ -128,12 +119,14 @@ export function PeeringPane(
 											id={wiring.id}
 											name="source"
 											value={source?.key ?? ""}
-											disabled={publishing}
+											disabled={publish.busy}
 											onChange={(event) => {
 												setPicked(event.target.value);
 												setNamed(null);
+												publish.clear();
 											}}
 										>
+											{source === null && <option value="" disabled>{peeringPickRoom}</option>}
 											{sources.map((row) => (
 												<option key={row.key} value={row.key}>
 													{row.room} · on {row.directory}
@@ -147,7 +140,7 @@ export function PeeringPane(
 								id="peeringName"
 								label={opsPeeringAsLabel}
 								hint={peeringAsHint}
-								said={refused ?? ""}
+								said={publish.why}
 							>
 								{(wiring) => (
 									<Input
@@ -156,8 +149,12 @@ export function PeeringPane(
 										type="text"
 										enterKeyHint="go"
 										value={name}
-										busy={publishing}
-										onChange={(event) => setNamed(event.target.value)}
+										busy={publish.busy}
+										onChange={(event) => {
+											setNamed(event.target.value);
+											if (source !== null) setPicked(source.key);
+											publish.clear();
+										}}
 										{...identifierField}
 										placeholder={peeringAsPlaceholder}
 										aria-describedby={wiring.describedBy}
@@ -169,10 +166,10 @@ export function PeeringPane(
 								<Button
 									id="peeringPublish"
 									type="submit"
-									busy={publishing}
-									disabled={name === ""}
+									busy={publish.busy}
+									disabled={name === "" || source === null}
 								>
-									{publishing ? peeringPublishingAction : peeringPublish}
+									{publish.busy ? peeringPublishingAction : peeringPublish}
 								</Button>
 							</div>
 							{published !== "" && <Said kind="success">{published}</Said>}
@@ -187,46 +184,62 @@ export function PeeringPane(
 						? <p className="empty">{peeringPublishedEmpty}</p>
 						: (
 							<ul className="entries" id="peeringList">
-								{state.publications.map((row) => (
-									<li key={row.id} className="entry" data-phase={row.phase}>
-										<div className="entry-head">
-											<span className="entry-name">{row.name}</span>
-											{
-												/* The row's own word on what is in flight. A busy Revoke
-										    while the publish is still landing would announce the
-										    wrong act, so publishing shows as a quiet word and the
-										    control arrives with the authority it names. */
-											}
-											{row.phase === "publishing"
-												? <span className="entry-meta">{peeringPublishing}</span>
-												: (
-													<div className="actions">
-														<Button
-															type="button"
-															variant="quiet"
-															busy={row.phase === "revoking" ||
-																revoking.has(String(row.id))}
-															onClick={() => revoke(row.id)}
-														>
-															Revoke
-														</Button>
-													</div>
-												)}
-										</div>
-										<p className="entry-meta">
-											{peeringFrom(row.source)}
-										</p>
-										{rowRefusals[String(row.id)] != null && (
-											<Said id={`peeringRowWhy-${row.id}`} kind="failure">
-												{rowRefusals[String(row.id)]}
-											</Said>
-										)}
-									</li>
-								))}
+								{state.publications.map((row) => <Publication key={row.id} row={row} />)}
 							</ul>
 						)}
 				</div>
 			</section>
 		</div>
+	);
+}
+
+/** One room this tab lists here, with the act that takes the listing back. */
+function Publication({ row }: { row: PeeringState["publications"][number] }) {
+	const session = useRoomsSession();
+	const { asking, ask, act: revoke, question } = useAskedAction(
+		() => session.revokePeeredPublication(row.id),
+		(why) => revokeRefused(row.name, why),
+	);
+	const revoking = revoke.busy || row.phase === "revoking";
+	return (
+		<li className="entry" data-phase={row.phase}>
+			<div className="entry-head">
+				<span className="entry-name">{row.name}</span>
+				{
+					/* The row's own word on what is in flight. A busy Revoke while the
+					   publish is still landing would announce the wrong act, so
+					   publishing shows as a quiet word and the control arrives with the
+					   authority it names. */
+				}
+				{row.phase === "publishing"
+					? <span className="entry-meta">{peeringPublishing}</span>
+					: !asking && (
+						<div className="actions">
+							<Button
+								id={`peeringRevokeAsk-${row.id}`}
+								type="button"
+								variant="quiet"
+								busy={revoking}
+								onClick={() => ask(true)}
+							>
+								{peeringRevokeAsk}
+							</Button>
+						</div>
+					)}
+			</div>
+			<p className="entry-meta">{peeringFrom(row.source)}</p>
+			{asking && row.phase !== "publishing" && (
+				<Confirm
+					label={peeringRevokeLabel(row.name)}
+					say={peeringRevokeSay}
+					keep={peeringRevokeKeep}
+					commit={peeringRevoke}
+					commitId={`peeringRevoke-${row.id}`}
+					{...question}
+					busy={revoking}
+				/>
+			)}
+			{revoke.why !== "" && <Said id={`peeringRowWhy-${row.id}`} kind="failure">{revoke.why}</Said>}
+		</li>
 	);
 }

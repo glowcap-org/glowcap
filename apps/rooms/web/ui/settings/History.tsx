@@ -34,16 +34,16 @@ import {
 	historyPeerSessionRetains,
 	historyPeerTaken,
 	historyPeerUnavailableSaid,
-	historyReadAgain,
-	historyTitle,
 	historyUsePeerAsk,
 	historyUseSessionArchive,
 } from "../../../lib/text/session_settings.ts";
+import { historyReadAgain, historyTitle } from "../../../lib/text/session_places.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal } from "../error_text.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -52,9 +52,9 @@ import { Said } from "../Said.tsx";
 import { Switch } from "../Switch.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Submodal } from "../Submodal.tsx";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
+import { pressRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
 /** Where history is written now, said once. What the switch would change is
@@ -78,15 +78,10 @@ function historySaid(
 	return historyPeerUnavailableSaid(archiveTarget.label);
 }
 
-/** What a press answered. A retry's reply is given under the archive status
- * it answered. The switch's reply is about no read, so it has none. */
-export type PressReply = { readonly text: string; readonly under: ArchiveTargetView["status"] | null };
-
-/** A retry's reply stands only while the status it was given under holds,
- * because a read that settled since says more. Any other reply stands until
- * the next press. */
-export function standingReply(reply: PressReply, status: ArchiveTargetView["status"]): string {
-	return reply.under == null || reply.under === status ? reply.text : "";
+/** A retry's reply stands only while the archive status it was asked under
+ * holds, because a read that settled since says more. */
+export function standingReply(why: string, under: ArchiveTargetView["status"], status: typeof under): string {
+	return under === status ? why : "";
 }
 
 export function HistorySettings(
@@ -98,32 +93,25 @@ export function HistorySettings(
 	},
 ) {
 	const session = useRoomsSession();
-	const [busy, setBusy] = useState(false);
-	const [reply, setReply] = useState<PressReply>({ text: "", under: null });
-	const failure = standingReply(reply, archiveTarget.status) || archiveTarget.error;
-	const toggle = async () => {
-		setBusy(true);
-		setReply({ text: "", under: null });
-		try {
-			await session.setKeepHistory(!keepHistory);
-		} catch (error) {
-			setReply({ text: refusalText(error), under: null });
-		} finally {
-			setBusy(false);
-		}
+	const [under, setUnder] = useState(archiveTarget.status);
+	const keep = useAsyncAction(
+		() => session.setKeepHistory(!keepHistory),
+		useLateRefusal((why) => pressRefused(historyKeepLabel, why)),
+	);
+	const again = useAsyncAction(
+		() => session.retryHistory(),
+		useLateRefusal((why) => pressRefused(historyReadAgain, why)),
+	);
+	const busy = keep.busy || again.busy;
+	const failure = keep.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;
+	const toggle = () => {
+		again.clear();
+		void keep.run();
 	};
-
-	const retry = async () => {
-		setBusy(true);
-		const under = archiveTarget.status;
-		setReply({ text: "", under });
-		try {
-			setReply({ text: await session.retryHistory(), under });
-		} catch (error) {
-			setReply({ text: refusalText(error), under });
-		} finally {
-			setBusy(false);
-		}
+	const retry = () => {
+		keep.clear();
+		setUnder(archiveTarget.status);
+		void again.run();
 	};
 
 	return (
@@ -140,7 +128,7 @@ export function HistorySettings(
 							label={historyKeepLabel}
 							busy={busy}
 							aria-labelledby="keepHistoryLegend"
-							onClick={() => void toggle()}
+							onClick={toggle}
 						/>
 					</div>
 				)}
@@ -150,7 +138,7 @@ export function HistorySettings(
 						<Button
 							id="historyReadAgain"
 							busy={busy}
-							onClick={() => void retry()}
+							onClick={retry}
 						>
 							{historyReadAgain}
 						</Button>
@@ -164,22 +152,12 @@ export function HistorySettings(
 export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const [peerOpen, setPeerOpen] = useState(false);
 	const onPeer = archiveTarget.kind === "peer";
-	const useOwn = async () => {
-		if (busy) return;
-		setBusy(true);
-		setWhy("");
-		try {
-			await session.useOwnedArchive();
-		} catch (error) {
-			setWhy(refusalText(error));
-		} finally {
-			setBusy(false);
-		}
-	};
+	const own = useAsyncAction(
+		() => session.useOwnedArchive(),
+		useLateRefusal((why) => pressRefused(historyUseSessionArchive, why)),
+	);
 	return (
 		<>
 			<h3 className="well-title overline" id="archiveHoldingLegend">{historyArchiveTitle}</h3>
@@ -204,8 +182,8 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 						<Button
 							type="button"
 							variant="quiet"
-							busy={busy}
-							onClick={() => void useOwn()}
+							busy={own.busy}
+							onClick={() => void own.run()}
 						>
 							{historyUseSessionArchive}
 						</Button>
@@ -214,13 +192,13 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 						id="archivePeerOpen"
 						type="button"
 						variant="quiet"
-						disabled={busy}
+						disabled={own.busy}
 						onClick={(event) => openModalFrom(event.currentTarget, () => setPeerOpen(true))}
 					>
 						{onPeer ? historyChangePeerAsk : historyUsePeerAsk}
 					</Button>
 				</div>
-				{why !== "" && <Said kind="failure">{why}</Said>}
+				{own.why !== "" && <Said kind="failure">{own.why}</Said>}
 			</div>
 			<ArchivePeerModal
 				open={peerOpen}
@@ -237,39 +215,32 @@ function ArchivePeerModal(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [link, setLink] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const [taken, setTaken] = useState("");
-	const commit = useCommitSettling();
+	const { save, settling } = useFormSave(
+		async () => {
+			setTaken("");
+			const refused = await session.takeArchivePeer(link);
+			if (refused !== "") return refused;
+			setLink("");
+			setTaken(historyPeerTaken);
+		},
+		(why) => pressRefused(historyPeerCommit, why),
+		open,
+	);
 	useChangeGroup("settings-archive-peer", {
 		dirty: link !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-archive-peer-changing");
 			setLink("");
-			setWhy("");
+			save.clear();
 			setTaken("");
 		},
-		settling: commit.current,
+		settling,
 	});
-	const take = async () => {
+	const take = () => {
 		// An archive peer is reached at the address its capability names, so
 		// one this browser cannot open on its own needs the Rooms server first.
 		if (linkNeedsServer(link.trim()) && serverGate(serverNeedAddress) == null) return;
-		commit.begin();
-		setBusy(true);
-		setWhy("");
-		setTaken("");
-		try {
-			const refused = await actionRefusal(() => session.takeArchivePeer(link));
-			setWhy(refused);
-			if (refused === "") {
-				setLink("");
-				setTaken(historyPeerTaken);
-			}
-		} finally {
-			setBusy(false);
-			commit.finish();
-		}
+		void save.run();
 	};
 	return (
 		<Submodal
@@ -285,14 +256,14 @@ function ArchivePeerModal(
 				className="group well"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void take();
+					take();
 				}}
 			>
 				<Field
 					id="archivePeerLink"
 					label={historyArchivePeerLabel}
 					hint={historyPeerLead}
-					said={why}
+					said={save.why}
 				>
 					{(wiring) => (
 						<Input
@@ -301,10 +272,10 @@ function ArchivePeerModal(
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							value={link}
-							busy={busy}
+							busy={save.busy}
 							onChange={(event) => {
 								setLink(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 								setTaken("");
 							}}
 							placeholder={sturdyrefPlaceholder}
@@ -313,7 +284,7 @@ function ArchivePeerModal(
 				</Field>
 				<TextLine guidance>{historyPeerSessionRetains}</TextLine>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={link.trim() === ""}>
+					<Button type="submit" size="large" busy={save.busy} disabled={link.trim() === ""}>
 						{historyPeerCommit}
 					</Button>
 				</div>

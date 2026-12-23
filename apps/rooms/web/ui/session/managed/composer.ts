@@ -1,31 +1,35 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
-import { conversationById } from "./conversation_lookup.ts";
-import { clearRefusal, remaining, rememberRefusal } from "../../admission_feedback.ts";
-import { conversationIdentity } from "./model.ts";
+import { admissionRefusal } from "../../admission_feedback.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
 import { postAct } from "./act.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import type { Committed } from "./committed.ts";
-import type { CommandPowers } from "../../commands.ts";
-import { CommandRefused, CommandShown } from "../../commands/types.ts";
+import { CommandRefused, type PowersIn } from "../../commands/types.ts";
 import type { RoomsConversationController } from "../../controller/session.ts";
-import { interpretComposerSend } from "../../composer/commit.ts";
-import { composerLineRefusal, type ComposerPlan, planComposerSend } from "../../composer/send.ts";
+import {
+	applyComposerPlan,
+	composerLineRefusal,
+	type ComposerPlan,
+	planComposerSend,
+	type SubmittedLine,
+} from "../../composer/send.ts";
 import { draftWithMention, recalledDraft } from "../../composer/draft.ts";
-import { type Conv, isSessionConv, type SessionConv } from "../../conversation.ts";
-import { applicationModule } from "../../application.ts";
-import { pickedSource } from "../../file_source.ts";
+import { type ChatItem, type Conv, holdsUnsent, isSessionConv, type SessionConv } from "../../conversation.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { commandRefused } from "../../../../lib/text/conversation.ts";
 import { DIRECT_SESSION_PLACE, encodePlace, type LinePlace } from "../../../../lib/room/thread_line.ts";
-import type { RoomsBrowserSource } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { type ManagedOperation, ResultAcquisitionError, ResultExpired, TerminalObservationError } from "./operation.ts";
-import { CompletedLine, isLineResult } from "./completed_line.ts";
+import { ResultAcquisitionError, ResultExpired, sendRefused, TerminalObservationError } from "./operation.ts";
+import { type CompletedLine, confirmLine } from "./completed_line.ts";
+import { gaveUp } from "./openings.ts";
 import { TYPING_SOURCE } from "./typing.ts";
-import { sendAgain } from "./send_again.ts";
+import { retainedChanges } from "./retained.ts";
+import { delivered, landed, sendAgain, sendsAgain } from "./send_again.ts";
+import { lineSays, saidOnLine, sendRefusals } from "./send_refusals.ts";
+import { showOwnDraft } from "./own_draft.ts";
+import { keptFiles, uploadLine } from "./upload.ts";
 
 type Draft = ReturnType<typeof store.draftFor>;
 interface Send {
@@ -34,91 +38,47 @@ interface Send {
 	queued?: { draft: Draft; task: Promise<void> };
 }
 
-/** How a submitted command's line result settled. `acquired` carries the
- * exact receipt; `degraded` means delivery is known but its result
- * acquisition failed, so the receipt is partial and the original operation
- * retains recovery; `expired` means the line's returned authority expired
- * with an earlier session and it stands as sent, unchangeable. */
-type LineSettlement =
-	| { kind: "acquired"; completed: CompletedLine }
-	| { kind: "degraded"; completed: CompletedLine; failure: ResultAcquisitionError }
-	| { kind: "expired" };
-
-/** The partial result a failed acquisition carried, read as the line result
- * the committed send produced. An unprovable shape claims no receipt. */
-function degradedCompletion(error: ResultAcquisitionError): CompletedLine {
-	const result: unknown = error.result;
-	return new CompletedLine(isLineResult(result) ? result : null);
-}
-
 type Composer = Pick<
 	RoomsConversationController,
-	"setDraft" | "useSessionDraft" | "send" | "mention" | "recallLastSent" | "retry" | "withdraw" | "act"
+	| "setDraft"
+	| "startCommand"
+	| "resumeDraft"
+	| "useSessionDraft"
+	| "send"
+	| "mention"
+	| "recallLastSent"
+	| "retry"
+	| "withdraw"
+	| "act"
 >;
-export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powers: CommandPowers): Composer {
+export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSession, powersIn: PowersIn): Composer {
 	const projection = page.projection;
-	const failures = (error: unknown) => {
-		store.toast(projection, "failure", refusalText(error));
-	};
+	const refusals = sendRefusals(projection);
 	const sending = new Map<string, Send>();
-	// Recovery belongs to the submitted draft. A new draft in the same
-	// conversation is a separate gesture; it cannot become an old receipt retry.
-	// The session's bounded completion registry retains uncertain submissions.
-	const retained = new WeakMap<Draft, string>();
+	const { retained, completeRetained, gesture } = retainedChanges(session);
 	/** Cleared drafts whose lines typing waits for. */
 	const linesOut = new WeakSet<Draft>();
-	/** Complete the change `draft` retains as `id`. The draft lets the id go
-	 * once the session holds it no longer, however the completion ended, so a
-	 * receipt that left the session is never asked after again. */
-	async function completeRetained(draft: Draft, id: string): Promise<void> {
-		try {
-			await session.completeOperation(id);
-		} finally {
-			if (!session.pending.includes(id)) retained.delete(draft);
-		}
+	/** Changes to a line put away after they were submitted, and what the
+	 * composer held then. */
+	const putAway = new WeakMap<Draft, Draft>();
+	/** The change `draft` made to a line went through. Unless another draft took
+	 * its place, the composer of `row` at `thread` returns to the reader's own. */
+	function clearChanged(row: Conv, thread: string | undefined, draft: Draft): void {
+		if (draft.changing == null) return;
+		if (store.finishChange(projection, store.draftKey(row.key, thread), draft)) takeUp(row, thread);
 	}
-	async function gesture(
-		draft: Draft,
-		prepare: (id: string) => Promise<ManagedOperation>,
-		complete: (command: ManagedOperation, after: Committed) => Promise<void>,
-		retain?: (id: string) => void,
-	): Promise<void> {
-		const previous = retained.get(draft);
-		if (previous != null) return await completeRetained(draft, previous);
-		const id = crypto.randomUUID();
-		retained.set(draft, id);
-		try {
-			retain?.(id);
-			await session.execute(id, () => prepare(id), async (command, after) => {
-				await complete(command, after);
-				retained.delete(draft);
-			});
-		} catch (error) {
-			if (!session.pending.includes(id)) retained.delete(draft);
-			throw error;
-		}
-	}
-	/** Clear `draft`, a change to a line, from `row` at `thread` once its change
-	 * went through, unless another draft took its place. Says whether it
-	 * cleared, so a clear already written is not written twice. */
-	function clearChanged(row: SessionConv, thread: string | undefined, draft: Draft): boolean {
+	/** Show the reader's own draft of `row` at `thread` once nothing stands over
+	 * it. Another tab may have sent or rewritten it meanwhile, so its words are
+	 * the ones the session keeps. Returns what the composer then holds. */
+	function takeUp(row: Conv, thread: string | undefined): Draft {
 		const key = store.draftKey(row.key, thread);
-		if (store.draftFor(projection, key) !== draft) return false;
-		store.cancelChange(projection, key);
-		session.drafts.stage(slot(row, thread), "");
-		return true;
+		if (isSessionConv(row) && kept(row, thread)) {
+			const id = slot(row, thread);
+			showOwnDraft(projection, session.drafts, id, key, session.drafts.shown(id));
+		}
+		return store.draftFor(projection, key);
 	}
-	/** Clear a change draft whose change went through without its own
-	 * completion running, as when its result expired, so pressing again does
-	 * not repeat it. */
-	async function settleChanged(row: Conv, thread: string | undefined, draft: Draft): Promise<void> {
-		if (draft.changing == null || !isSessionConv(row) || !clearChanged(row, thread, draft)) return;
-		await session.drafts.flush(slot(row, thread));
-	}
-	/** Whether the draft of `row` at `thread` is kept by the session, which
-	 * keeps the conversation's own and each of a room's threads'. */
-	const kept = (row: Conv, thread: string | undefined) =>
-		isSessionConv(row) && (thread == null || row.type === "room");
+	const kept = (row: Conv, thread: string | undefined) => store.sessionKeeps(row, thread);
 	/** The key the session keeps the draft of `row` at `thread` under. */
 	const slot = (row: SessionConv, thread: string | undefined) => store.draftKey(row.persistId, thread);
 	function setDraft(text: string, thread?: string): void {
@@ -128,31 +88,41 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	}
 	function writeDraft(row: Conv, thread: string | undefined, text: string): void {
 		store.setDraft(projection, text, store.draftKey(row.key, thread));
-		if (isSessionConv(row) && kept(row, thread)) {
-			session.drafts.stage(slot(row, thread), text);
-			session.drafts.sync(slot(row, thread));
-		}
+		keep(row, thread);
+	}
+	/** Give the session the reader's own words in the composer of `row` at
+	 * `thread`. What stands over them stays on this page. */
+	function keep(row: Conv, thread: string | undefined): void {
+		const draft = store.draftFor(projection, store.draftKey(row.key, thread));
+		if (!isSessionConv(row) || !kept(row, thread) || store.standsOver(draft)) return;
+		session.drafts.stage(slot(row, thread), draft.text);
+		session.drafts.sync(slot(row, thread));
 	}
 	function submit(thread?: string, toAgent = false): Promise<void> {
 		const row = store.activeConv(projection);
+		if (row == null) return Promise.resolve();
+		const key = store.draftKey(row.key, thread);
+		const draft = store.draftFor(projection, key);
 		if (
-			row == null ||
-			(isSessionConv(row) && kept(row, thread) && session.drafts.failure(slot(row, thread))?.conflict)
+			isSessionConv(row) && kept(row, thread) && !store.standsOver(draft) &&
+			session.drafts.failure(slot(row, thread))?.conflict
 		) {
 			return Promise.resolve();
 		}
-		const key = store.draftKey(row.key, thread);
-		const draft = store.draftFor(projection, key);
 		const previous = sending.get(key);
 		if (previous?.draft === draft) return previous.task;
-		const plan = draft.changing == null ? planComposerSend(row, draft, powers, toAgent) : undefined;
+		// One that came back refused is the reader's again.
+		putAway.delete(draft);
+		const plan = draft.changing == null ? planComposerSend(row, draft, powersIn(row), toAgent) : undefined;
 		const place: LinePlace | undefined = thread != null
 			? { kind: "in", word: thread }
 			: toAgent && row.type === "dm"
 			? { kind: DIRECT_SESSION_PLACE }
 			: undefined;
 		if (plan?.kind === "nothing") return Promise.resolve();
-		if (plan?.kind !== "command" && remaining(projection.get().actionRefusals.get(`send:${key}`)) > 0) {
+		// A wait holds what would be sent. A command goes through it, and a line
+		// nothing would send says why.
+		if (plan?.kind !== "command" && plan?.kind !== "refused" && refusals.waitOf(key) > 0) {
 			return Promise.resolve();
 		}
 		if (previous == null) return start(row, thread, place, draft, plan);
@@ -165,11 +135,19 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		// and files out of the editable draft. Later typing cannot cancel that
 		// submitted effect or become part of it.
 		const cleared = plan?.kind === "command" || plan?.kind === "send"
-			? clearSubmission(row, thread, draft)
+			? clearSubmission(row, thread, draft, plan)
 			: undefined;
+		store.setSendWaiting(projection, key, true);
 		const runQueued = () => {
-			if (store.getConv(projection, row.key) == null) return;
-			if (cleared == null && store.draftFor(projection, key) !== draft) return;
+			if (putAway.has(draft)) return;
+			store.setSendWaiting(projection, key, false);
+			if (store.getConv(projection, row.key) == null) {
+				// It left the composer, so losing it with its conversation is said.
+				if (cleared != null) throw new LocalRefusal("conversation-gone");
+				return;
+			}
+			// A change goes as it was submitted, whatever was typed into it since.
+			if (cleared == null && draft.changing == null && store.draftFor(projection, key) !== draft) return;
 			return start(row, thread, place, draft, plan, cleared);
 		};
 		// An uncertain earlier receipt retains its own recovery. It cannot
@@ -178,24 +156,43 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		previous.queued = { draft, task };
 		return task;
 	}
-	function clearSubmission(row: Conv, thread: string | undefined, draft: Draft): Draft | undefined {
-		const cleared: Draft = { ...draft, text: "", files: [], previews: [] };
-		if (!store.replaceDraft(projection, store.draftKey(row.key, thread), draft, cleared)) return;
-		if (isSessionConv(row) && kept(row, thread)) {
-			session.drafts.stage(slot(row, thread), "");
-			session.drafts.sync(slot(row, thread));
-		}
-		return cleared;
+	function clearSubmission(
+		row: Conv,
+		thread: string | undefined,
+		draft: Draft,
+		plan: Pick<ComposerPlan, "kind">,
+	): Draft | undefined {
+		const key = store.draftKey(row.key, thread);
+		const next = store.draftAfter(draft);
+		// A command carries no files, so any picked beside it stay for the next line.
+		const files = plan.kind === "command" ? draft.files : [];
+		const left = files.length === 0 ? next : { ...next, files: [...next.files, ...files] };
+		if (!store.replaceDraft(projection, key, draft, left)) return;
+		if (store.standsOver(draft)) return takeUp(row, thread);
+		keep(row, thread);
+		return store.draftFor(projection, key);
 	}
-	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): void {
+	function restoreSubmission(row: Conv, thread: string | undefined, cleared: Draft, draft: Draft): boolean {
 		settleLine(row, cleared, false);
-		if (
-			store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft) && isSessionConv(row) &&
-			kept(row, thread)
-		) {
-			session.drafts.stage(slot(row, thread), draft.text);
-			session.drafts.sync(slot(row, thread));
-		}
+		const restored = store.replaceDraft(projection, store.draftKey(row.key, thread), cleared, draft);
+		if (restored) keep(row, thread);
+		return restored;
+	}
+	/** Hand back a command that did not go through: to the composer, or as the
+	 * last thing sent once words typed since hold it. Says whether the composer
+	 * took it. */
+	function giveBack(row: Conv, thread: string | undefined, cleared: Draft | undefined, draft: Draft): boolean {
+		if (cleared != null && restoreSubmission(row, thread, cleared, draft)) return true;
+		store.rememberLastSent(projection, store.draftKey(row.key, thread), draft.text);
+		return false;
+	}
+	/** Say why a command was refused where it was typed, whatever refused it.
+	 * With the composer taken, the next line sent replaces it as the last, so
+	 * the refusal repeats it. */
+	function sayCommandRefused(row: Conv, command: string, returned: boolean, error: unknown): void {
+		if (store.getConv(projection, row.key) == null) throw error;
+		const why = error instanceof CommandRefused ? error.message : refusalText(error);
+		store.deliver(projection, row.key, store.sysItem(projection, returned ? why : commandRefused(command, why)));
 	}
 	/** Typing in `row` hears what became of the line `cleared` left as. When
 	 * it waited for the line it hears the first answer. A line it did not
@@ -225,7 +222,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		// plan here changes a line it already sent.
 		const key = store.draftKey(row.key, thread);
 		if ((plan?.kind === "command" || plan?.kind === "send") && !retained.has(draft)) {
-			cleared ??= clearSubmission(row, thread, draft);
+			cleared ??= clearSubmission(row, thread, draft, plan);
 		}
 		// A line with nothing to upload first ends this member's typing where
 		// it arrives, so the conversation's typing waits for it from here. A
@@ -239,9 +236,17 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			session.typing.lineLeft(row.persistId);
 			linesOut.add(cleared);
 		}
-		clearRefusal(projection, `send:${key}`);
+		if (refusals.waitOf(key) === 0) refusals.clear(key);
 		const task = perform(row, thread, place, draft, plan, cleared).catch((error: unknown) => {
-			if (!rememberRefusal(projection, `send:${key}`, error)) throw error;
+			if (plan?.kind === "command") throw error;
+			const under = putAway.get(draft);
+			// A change put away before its answer comes back with the refusal.
+			// Words typed since keep the composer, so the line says a wait too.
+			if (under != null && !store.replaceDraft(projection, key, under, draft) && draft.changing != null) {
+				store.updateItem(projection, row.key, draft.changing, { editFailure: refusalText(error) });
+				if (admissionRefusal(error)?.retryAfterMs == null) saidOnLine(error);
+			}
+			refusals.say(row, key, error);
 		}).finally(() => {
 			sending.delete(key);
 			// A line that neither landed nor came back has an outcome nobody
@@ -259,42 +264,34 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		plan?: ComposerPlan,
 		cleared?: Draft,
 	): Promise<void> {
-		const encodedPlace = place == null ? "" : encodePlace(place);
+		const key = store.draftKey(row.key, thread);
 		const original = retained.get(draft);
 		if (original != null) {
 			// The retained change went through when its completion returns.
 			await completeRetained(draft, original);
-			return await settleChanged(row, thread, draft);
+			return clearChanged(row, thread, draft);
 		}
 		if (draft.changing != null) {
 			if (!isSessionConv(row)) return;
+			refusals.holdToWait(key);
 			const item = store.historyOf(projection, row.key).find((line) => line.id === draft.changing);
 			if (item?.kind !== "chat" || item.lineId == null || !item.held) {
 				throw new LocalRefusal("message-gone");
 			}
 			const refusal = composerLineRefusal(row, draft.text);
 			if (refusal != null) throw new LocalRefusal("message-too-long", { cause: refusal });
-			// The edit went through, so the draft's clear is a second change the
-			// press finishes over the next link. Run again, it clears once and
-			// writes once more.
-			let cleared = false;
-			const draftSlot = slot(row, thread);
-			const completeDraft = async (after: Committed) => {
-				if (!cleared) cleared = clearChanged(row, thread, draft);
-				if (cleared) await after.change(() => session.drafts.flush(draftSlot));
-			};
-			if (draft.keeping == null) {
-				if (await editLine(page, session, row.key, item.id, draft.text, completeDraft)) {
-					await settleChanged(row, thread, draft);
-				}
-				return;
+			if (draft.keeping == null && draft.files.length === 0) {
+				await editLine(page, session, row.key, item.id, draft.text);
+				return clearChanged(row, thread, draft);
 			}
-			await session.drafts.flush(draftSlot);
+			const keptAt = keptFiles(draft, item.attachments ?? []);
+			if (keptAt == null) throw new LocalRefusal("message-selection-changed");
 			try {
 				await gesture(
 					draft,
 					(operation) =>
-						upload(
+						uploadLine(
+							session,
 							operation,
 							row.persistId,
 							draft.text,
@@ -302,56 +299,69 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 							draft.files,
 							"",
 							item.lineId,
-							(item.attachments ?? []).flatMap((file, i) =>
-								draft.keeping?.some((kept) => kept.id === file.id) ? [i] : []
-							),
+							keptAt,
 						),
 					async (command, after) => {
 						await session.actions.acquireLine(row.persistId, command, after);
-						await completeDraft(after);
+						clearChanged(row, thread, draft);
 					},
 				);
 			} catch (error) {
 				// A refile whose result expired went through.
 				if (!(error instanceof ResultExpired)) throw error;
-				await settleChanged(row, thread, draft);
+				clearChanged(row, thread, draft);
 			}
 			return;
 		}
 		// Draft admission and the command both mutate the same workspace. Finish
 		// this gesture's clear before starting its effect, retaining the plan.
+		let unsaved: { error: unknown } | undefined;
 		if (cleared != null && isSessionConv(row) && kept(row, thread)) {
 			try {
 				await session.drafts.flush(slot(row, thread));
-			} catch (error) {
-				restoreSubmission(row, thread, cleared, draft);
-				throw error;
+			} catch (cause) {
+				const error = sendRefused(cause);
+				// What stood over the reader's draft is no part of it, so a draft
+				// that cannot be kept holds nothing back. The composer says why.
+				if (!store.standsOver(draft)) {
+					if (plan?.kind !== "send") {
+						const returned = giveBack(row, thread, cleared, draft);
+						return sayCommandRefused(row, draft.text, returned, error);
+					}
+					if (!restoreSubmission(row, thread, cleared, draft)) unsaved = { error };
+					// A line with nowhere to return to is shown below as not sent.
+					if (unsaved == null) throw error;
+				}
 			}
 		}
-		const prepared = interpretComposerSend(projection, row, draft, powers, plan);
-		if (prepared == null) {
-			if (cleared != null) restoreSubmission(row, thread, cleared, draft);
-			return;
+		const powers = powersIn(row);
+		const prepared = applyComposerPlan(plan ?? planComposerSend(row, draft, powers), row, powers);
+		if (prepared.kind === "nothing") return;
+		if (prepared.kind === "refused") {
+			// One refused before it left the composer is still there.
+			const returned = cleared == null || giveBack(row, thread, cleared, draft);
+			return sayCommandRefused(row, draft.text, returned, new CommandRefused(prepared.why));
 		}
 		if (prepared.kind === "handled") {
 			// The submitted command owns its draft while it settles. The visible
 			// composer is ready for the next gesture; refusal restores only that
 			// untouched empty draft, never text the reader typed meanwhile.
-			cleared ??= clearSubmission(row, thread, draft);
+			cleared ??= clearSubmission(row, thread, draft, { kind: "command" });
 			try {
 				await prepared.completion;
 			} catch (error) {
-				// An expired result says the command went through, so its text is
-				// not offered again.
-				const done = error instanceof ResultExpired;
-				if (cleared != null && !done) restoreSubmission(row, thread, cleared, draft);
-				if (done) store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
-				if (error instanceof CommandShown) return;
-				if (error instanceof CommandRefused) {
-					store.deliver(projection, row.key, store.sysItem(projection, error.message));
-					return;
-				}
-				throw error;
+				// A result that failed or expired says the command went through,
+				// and one the reader left for another conversation is given up, so
+				// none of them offers its text again.
+				const left = gaveUp(error);
+				const done = left || error instanceof ResultExpired || error instanceof ResultAcquisitionError;
+				const returned = giveBack(row, thread, done ? undefined : cleared, draft);
+				if (left || lineSays(error)) return;
+				// A wait the command met is its own. Filed under this
+				// conversation it would hold ordinary lines to it.
+				const unsure = error instanceof TerminalObservationError;
+				const said = unsure ? new LocalRefusal("receipt-lost", { cause: error }) : error;
+				return sayCommandRefused(row, prepared.original, returned || done, said);
 			}
 			store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
 			return;
@@ -379,208 +389,182 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				...item,
 				...(place == null ? {} : { place }),
 				awaitingReceipt: true,
-				retryable: false,
 			});
-			let confirmed = false;
-			/** The send's own change, once the gesture has named it. */
-			let sent: string | undefined;
-			const confirm = (completed?: CompletedLine) => {
-				// A recovered result confirms again, and the line landed once.
-				if (!confirmed) settleLine(row, cleared, true);
-				confirmed = true;
-				store.confirmSentLine(
-					projection,
-					row.key,
-					item.id,
-					completed?.receipt(session.current) ?? { held: false },
-				);
-				store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
-			};
-			const settleLineAcquisition = async (
-				command: ManagedOperation,
-				after: Committed,
-			): Promise<LineSettlement> => {
+			const key = store.draftKey(row.key, thread);
+			return await sendLine(row, thread, place, draft, prepared, item.id, cleared, async () => {
+				if (unsaved != null) throw unsaved.error;
+				refusals.holdToWait(key);
 				try {
-					return {
-						kind: "acquired",
-						completed: await session.actions.acquireLine(row.persistId, command, after),
-					};
+					await session.drafts.flush(slot(row, thread));
 				} catch (error) {
-					if (error instanceof ResultAcquisitionError) {
-						return { kind: "degraded", completed: degradedCompletion(error), failure: error };
-					}
-					if (!(error instanceof ResultExpired)) throw error;
-					session.finish(command);
-					return { kind: "expired" };
+					// As above, their own draft holds back nothing written over it.
+					if (!store.standsOver(draft)) throw sendRefused(error);
 				}
-			};
-			/** A send that did not confirm still settles its presentation
-			 * exactly: delivery evidence degrades to a receipt, a commit whose
-			 * result expired was delivered, an uncertain observation retains
-			 * its recovery, and a terminal refusal restores the cleared draft.
-			 * A line the session holds no trace of restores the draft too, and
-			 * shows as unconfirmed, because it may have arrived. */
-			const settleSendFailure = (error: unknown) => {
-				if (confirmed) return;
-				if (error instanceof ResultAcquisitionError) {
-					confirm(degradedCompletion(error));
-					return;
-				}
-				// Only the send's own verdict speaks for the line: the draft's
-				// write ahead of it is a change of its own.
-				if (error instanceof ResultExpired && sent != null) {
-					confirm();
-					return;
-				}
-				// Presentation is not delivery evidence. A retained receipt
-				// keeps its original source and cannot authorize a fresh blind
-				// send.
-				const outcomeRetained = error instanceof TerminalObservationError || retained.has(draft);
-				const traceLost = LocalRefusal.is(error, "receipt-lost");
-				const unconfirmed = outcomeRetained || traceLost;
-				const line = store.historyOf(projection, row.key).find((line) => line.id === item.id);
-				const landed = line?.kind === "chat" && line.lineId != null;
-				const again = line?.kind === "chat" && line.again != null;
-				if (unconfirmed && landed) {
-					// The room's copy already named this line, so it went through.
-					store.updateItem(projection, row.key, item.id, {
-						state: undefined,
-						awaitingReceipt: undefined,
-						retryable: retained.has(draft),
-						operation: retained.get(draft),
-					});
-					return;
-				}
-				// A line that can be sent again keeps its words on the line.
-				if (cleared != null && !outcomeRetained && !(unconfirmed && again)) {
-					restoreSubmission(row, thread, cleared, draft);
-				}
-				store.updateItem(projection, row.key, item.id, {
-					state: unconfirmed ? "unconfirmed" : "failed",
-					retryable: retained.has(draft),
-					operation: retained.get(draft),
-					// A receipt that left still names the line for the room's copy.
-					...(unconfirmed && !retained.has(draft) && sent != null ? { correlation: sent } : {}),
-				});
-			};
-			try {
-				await session.drafts.flush(slot(row, thread));
-				await gesture(
-					draft,
-					(operation) =>
-						prepared.files.length !== 0
-							? upload(
-								operation,
-								row.persistId,
-								prepared.text,
-								prepared.previewUrls,
-								prepared.files,
-								encodedPlace,
-							)
-							: session.command("say", [
-								row.persistId,
-								prepared.text,
-								JSON.stringify(prepared.previewUrls),
-								...(encodedPlace === "" ? [] : ["", "", encodedPlace]),
-							], operation),
-					async (command, after) => {
-						const settlement = await settleLineAcquisition(command, after);
-						confirm(settlement.kind === "expired" ? undefined : settlement.completed);
-						// Delivery stays confirmed while the original operation
-						// retains recovery of its result. A new send is never a
-						// recovery action.
-						if (settlement.kind === "degraded") throw settlement.failure;
-					},
-					(operation) => {
-						sent = operation;
-						const args = [
-							row.persistId,
-							prepared.text,
-							JSON.stringify(prepared.previewUrls),
-							"",
-							"",
-							encodedPlace,
-						];
-						store.updateItem(projection, row.key, item.id, {
-							operation,
-							...(row.type === "room" && prepared.files.length === 0
-								? { again: { name: operation, args } }
-								: {}),
-						});
-					},
-				);
-			} catch (error) {
-				settleSendFailure(error);
-				throw error;
-			}
-			return;
+			});
 		}
 	}
-	async function upload(
-		operation: string,
-		id: string,
-		text: string,
-		previews: readonly string[],
-		files: readonly File[],
-		place: string,
-		line?: number,
-		keep: number[] = [],
-	): Promise<ManagedOperation> {
-		const original = conversationById(session.current, id);
-		if (original == null) throw new LocalRefusal("conversation-gone");
-		const identity = conversationIdentity(original);
-		const originalLine = line == null ? undefined : original.lines?.find((row) => row.id === line)?.handle;
-		session.effects.reserve(operation, line == null ? "say" : "editLine", [
-			id,
-			...(line == null ? [] : [String(line)]),
-		]);
-		return await session.perform(
-			operation,
-			async (workspace) => {
-				const snapshot = await session.readNow();
-				const current = conversationById(snapshot, id);
-				if (
-					current == null || conversationIdentity(current) !== identity ||
-					(line != null && current.lines?.find((row) => row.id === line)?.handle !== originalLine)
-				) {
-					throw new LocalRefusal("message-selection-changed");
-				}
-				// Each preparation reads the picked files again, because wasm
-				// consumes a source wrapper during argument conversion.
-				const wrappers: RoomsBrowserSource[] = [];
-				try {
-					for (const file of files) {
-						const source = await pickedSource(file);
-						wrappers.push(
-							new (applicationModule().RoomsBrowserSource)(
-								source.name,
-								source.mime,
-								source.size ?? file.size,
-								source.width ?? 0,
-								source.height ?? 0,
-								source.read,
-							),
-						);
-					}
-					return workspace().prepareUpload(
+	/** Send `submitted` as the line shown as `id`. `ready` runs before anything
+	 * leaves, and refuses the line by throwing. */
+	async function sendLine(
+		row: SessionConv,
+		thread: string | undefined,
+		place: LinePlace | undefined,
+		draft: Draft,
+		submitted: SubmittedLine,
+		id: number,
+		cleared?: Draft,
+		ready?: () => Promise<void>,
+	): Promise<void> {
+		const shown = store.historyOf(projection, row.key).find((line) => line.id === id);
+		/** The name of an earlier send of this line nobody has an answer to. It
+		 * may have arrived, whatever becomes of this one. */
+		const inDoubt = shown?.kind === "chat" ? shown.correlation : undefined;
+		const encodedPlace = place == null ? "" : encodePlace(place);
+		// Sent now, and kept on the line to be sent again.
+		const said = [row.persistId, submitted.text, JSON.stringify(submitted.previewUrls), "", "", encodedPlace];
+		let confirmed = false;
+		/** The send's own change, once the gesture has named it. */
+		let sent: string | undefined;
+		const confirm = (completed?: CompletedLine) => {
+			// A recovered result confirms again, and the line landed once.
+			if (!confirmed) settleLine(row, cleared, true);
+			confirmed = true;
+			store.confirmSentLine(
+				projection,
+				row.key,
+				id,
+				completed?.receipt(session.current) ?? { held: false },
+			);
+			store.rememberLastSent(projection, store.draftKey(row.key, thread), submitted.original);
+		};
+		/** A send that did not confirm still settles its presentation
+		 * exactly: delivery evidence degrades to a receipt, a commit whose
+		 * result expired was delivered, an uncertain observation retains
+		 * its recovery, and a terminal refusal restores the cleared draft.
+		 * A line the session holds no trace of, or an earlier send of which is
+		 * in doubt, shows as unconfirmed, because it may have arrived. Says
+		 * whether the line turned out to have landed, which leaves nothing to
+		 * report. */
+		const settleSendFailure = (error: unknown): boolean => {
+			if (confirmed) return false;
+			// Only the send's own verdict speaks for the line: the draft's
+			// write ahead of it is a change of its own.
+			if (sent != null && delivered(error, confirm)) return true;
+			// Presentation is not delivery evidence. A retained receipt
+			// keeps its original source and cannot authorize a fresh blind
+			// send.
+			const unconfirmed = error instanceof TerminalObservationError || retained.has(draft) ||
+				LocalRefusal.is(error, "receipt-lost") || inDoubt != null;
+			if (unconfirmed && landed(projection, row.key, id, retained.get(draft))) return true;
+			// A line that may have arrived keeps its words and files, beside the
+			// warning that sending it again may repeat it. Any other goes back to
+			// the composer, unless words typed since hold it.
+			const returned = !unconfirmed && cleared != null && restoreSubmission(row, thread, cleared, draft);
+			// The composer counts a wait down, so the line does not repeat it.
+			const counted = admissionRefusal(error)?.retryAfterMs != null;
+			if (!unconfirmed && !counted) saidOnLine(error);
+			store.updateItem(projection, row.key, id, {
+				state: unconfirmed ? "unconfirmed" : "failed",
+				operation: retained.get(draft),
+				unsent: returned ? undefined : { draft, submitted },
+				sendFailure: counted ? undefined : refusalText(error),
+				// A receipt that left still names the line for the room's copy.
+				...(inDoubt == null && unconfirmed && !retained.has(draft) && sent != null
+					? { correlation: sent }
+					: {}),
+			});
+			return false;
+		};
+		try {
+			await ready?.();
+			await gesture(
+				draft,
+				(operation) =>
+					submitted.files.length !== 0
+						? uploadLine(
+							session,
+							operation,
+							row.persistId,
+							submitted.text,
+							submitted.previewUrls,
+							submitted.files,
+							encodedPlace,
+						)
+						: session.command("say", said, operation),
+				(command, after) => confirmLine(session, row.persistId, command, after, confirm),
+				(operation) => {
+					sent = operation;
+					store.updateItem(projection, row.key, id, {
 						operation,
-						snapshot.revision,
-						id,
-						text,
-						JSON.stringify(previews),
-						wrappers.splice(0),
-						line == null ? undefined : String(line),
-						new Uint32Array(keep),
-						place,
-					);
-				} finally {
-					for (const wrapper of wrappers) wrapper.free();
-				}
-			},
-		);
+						...(row.type === "room" && submitted.files.length === 0
+							? { again: { name: operation, args: said } }
+							: {}),
+					});
+				},
+			);
+		} catch (error) {
+			if (!settleSendFailure(error)) throw error;
+		}
+	}
+	/** Send a line the log still offers to send, under its first name when the
+	 * room can match it by that, and afresh when it holds what it was to send.
+	 * It left the composer, so what is typed there now neither holds it back
+	 * nor goes with it. A wait the composer is under holds the line too, and
+	 * one the line meets holds the composer. Says whether it offers either. */
+	function sendFromLog(row: SessionConv, item: ChatItem): boolean {
+		const { id, again, unsent } = item;
+		const first = sendsAgain(item) ? again : undefined;
+		if (first == null && (unsent == null || !holdsUnsent(item))) return false;
+		const thread = item.place?.kind === "in" ? item.place.word : undefined;
+		const place = store.draftKey(row.key, thread);
+		const send = async () => {
+			refusals.clear(place);
+			if (first != null) return await sendAgain(page, session, row, { id, again: first });
+			if (unsent == null) return;
+			// The receipt that held this line has ended, so this send is a new one.
+			retained.delete(unsent.draft);
+			store.updateItem(projection, row.key, id, { state: "sending", awaitingReceipt: true });
+			await sendLine(row, thread, item.place, unsent.draft, unsent.submitted, id);
+		};
+		try {
+			refusals.holdToWait(place);
+			void send().catch((error: unknown) => refusals.say(row, place, error));
+		} catch (error) {
+			refusals.notice(row, error);
+		}
+		return true;
 	}
 	return {
 		setDraft,
+		startCommand: (text) => {
+			const row = store.activeConv(projection);
+			if (row == null) return;
+			// An edit the reader never typed in gives way, and the draft under it
+			// is the one the session keeps by now.
+			if (store.untouchedOver(store.draftFor(projection, row.key))) {
+				store.resumeDraft(projection, row.key);
+				takeUp(row, undefined);
+			}
+			store.startCommand(projection, text, row.key);
+			keep(row, undefined);
+		},
+		resumeDraft: (thread) => {
+			const row = store.activeConv(projection);
+			if (row == null) return;
+			const key = store.draftKey(row.key, thread);
+			const left = store.draftFor(projection, key);
+			store.resumeDraft(projection, key);
+			const under = takeUp(row, thread);
+			// The same change, even when more was typed into it since it was sent.
+			const out = sending.get(key);
+			if (out == null || left.changing == null) return;
+			if (out.draft.changing === left.changing) putAway.set(out.draft, under);
+			if (out.queued?.draft.changing !== left.changing) return;
+			// One still waiting its turn is not sent, and leaves its place.
+			putAway.set(out.queued.draft, under);
+			out.queued = undefined;
+			store.setSendWaiting(projection, key, false);
+		},
 		useSessionDraft: (key) => {
 			const row = store.getConv(projection, store.draftConv(key));
 			if (row == null || !isSessionConv(row)) return;
@@ -605,30 +589,18 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			return text;
 		},
 		send: (thread, toAgent) => {
-			void submit(thread, toAgent).catch(failures);
+			const row = store.activeConv(projection);
+			void submit(thread, toAgent).catch((error: unknown) => refusals.notice(row, error));
 		},
 		retry: (key, id) => {
-			if (sendAgain(page, session, key, id, failures)) return;
+			const row = store.getConv(projection, key);
 			const item = store.historyOf(projection, key).find((line) => line.id === id);
-			if (item?.kind !== "chat" || item.operation == null || item.state === "sending") return;
-			const { operation, state } = item;
-			// The line dims while its original observation resumes, then shows
-			// the outcome without submitting another send. A receipt the
-			// session no longer holds has already ended the line.
-			store.updateItem(projection, key, id, { state: "sending" });
-			const still = () =>
-				store.historyOf(projection, key).some((line) =>
-					line.id === id && line.kind === "chat" && line.state === "sending"
-				);
-			void session.completeOperation(operation).then(() => {
-				if (still()) store.confirmSentOperations(projection, new Set([operation]));
-			}, (error: unknown) => {
-				if (still()) store.updateItem(projection, key, id, { state });
-				failures(error);
-			});
+			if (item?.kind !== "chat") return;
+			if (row != null && isSessionConv(row)) sendFromLog(row, item);
 		},
 		act: (key, act, thread) => postAct(session, store.getConv(projection, key), thread, act),
 		withdraw: (key, id) => {
+			if (store.discardUnsent(projection, key, id)) return;
 			void withdrawLine(page, session, key, id).catch(() => {
 				// The original line retains the refusal and exact receipt.
 			});

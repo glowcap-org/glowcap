@@ -20,6 +20,7 @@ import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 
 import { gesturesConflict, gestureScope } from "./gestures.ts";
+import { type HeldIntent, heldStanding, leaving, roomStandingPending, standingVersion } from "./held_intents.ts";
 import { OperationLifecycle } from "./lifecycle.ts";
 import { CancellationRecovery } from "./cancellation.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";
@@ -31,10 +32,12 @@ interface EffectRecord {
 	 * run: the completion runs again over it, and the session is not asked for it. */
 	finished?: ManagedOperation;
 	preparing?: boolean;
+	/** It carries files only this page can read, for as long as it is held. */
+	uploads?: boolean;
 	recovering?: Promise<ManagedOperation>;
-	completing?: Promise<boolean>;
+	completing?: Promise<void>;
 	result?: Promise<unknown>;
-	intent?: { name: string; args: string[]; scope: string | null };
+	intent?: HeldIntent;
 	command?: Promise<ManagedOperation>;
 	completion?: (operation: ManagedOperation) => Promise<unknown>;
 	adopted?: boolean;
@@ -58,12 +61,15 @@ interface Environment extends LinkPort, ReleaseWait {
 	report(source: string, error: unknown): void;
 }
 
+/** Hears a change that ended without its outcome, and what its gesture is told. */
+export type EndingListener = (id: string, verdict: ReceiptVerdict, refusal: unknown) => void;
+
 export class ManagedEffects {
 	readonly #records = new Map<string, EffectRecord>();
 	#commandTail: Promise<void> = Promise.resolve();
 	readonly #inFlight = new TrackedJobs();
 	/** Who hears each change whose receipt the session no longer holds. */
-	readonly #endings = new Set<(id: string, verdict: ReceiptVerdict) => void>();
+	readonly #endings = new Set<EndingListener>();
 	/** Startup's adoption of receipts has begun and has not yet finished. */
 	#adopting = false;
 	#record(id: string): EffectRecord {
@@ -86,33 +92,16 @@ export class ManagedEffects {
 		return this.session.readNow();
 	}
 	get standingVersion(): string {
-		return [...this.#records].filter(([, record]) =>
-			["setStanding", "setDirectoryStanding", "setRoomStanding", "setEffectiveStanding"].includes(
-				record.intent?.name ?? "",
-			)
-		).map(([id]) => id).join(",");
+		return standingVersion(this.#records);
 	}
 	standing(name: string, target: string | null, accepted: string | null): string | null {
-		for (const record of this.#records.values()) {
-			const intent = record.intent;
-			if (
-				intent?.name === "setEffectiveStanding" &&
-				intent.scope === gestureScope(name, target == null ? [] : [target])
-			) {
-				return intent.args[1] ?? null;
-			}
-			if (intent?.name === name && (target == null || intent.args[0] === target)) {
-				return intent.args[target == null ? 0 : 1] ?? null;
-			}
-		}
-		return accepted;
+		return heldStanding(this.#records, name, target, accepted);
 	}
 	roomStandingPending(target: string): boolean {
-		const scope = gestureScope("setRoomStanding", [target]);
-		return [...this.#records.values()].some(({ intent }) =>
-			intent?.scope === scope &&
-			(intent.name === "setRoomStanding" || intent.name === "setEffectiveStanding")
-		);
+		return roomStandingPending(this.#records, target);
+	}
+	leaving(conversation: string, directory: string): boolean {
+		return leaving(this.#records, conversation, directory);
 	}
 	get diagnostics() {
 		return [...this.#records.values()].map((record) => record.lifecycle.inspect());
@@ -123,10 +112,10 @@ export class ManagedEffects {
 	get pendingOperations(): Iterable<ManagedOperation> {
 		return [...this.#records.values()].flatMap((record) => record.operation == null ? [] : [record.operation]);
 	}
-	/** Whether a change is being prepared and not yet submitted, so the
-	 * session holds no record of it. */
-	get preparing(): boolean {
-		return [...this.#records.values()].some((record) => record.preparing === true);
+	/** Whether a reload would drop a change: one not yet submitted, which the
+	 * session holds no record of, or one whose files this page still supplies. */
+	get reloadLoses(): boolean {
+		return [...this.#records.values()].some((record) => record.preparing === true || record.uploads === true);
 	}
 	get pending(): readonly string[] {
 		return [...this.#records].filter(([, record]) => record.operation != null || record.adopted).map(([id]) => id);
@@ -205,7 +194,7 @@ export class ManagedEffects {
 	}
 	/** Reserve conflict ownership before non-command preparation, such as reading
 	 * picked files. It follows the same command policy until the receipt retires. */
-	reserve(operation: string, name: string, args: string[]): void {
+	reserve(operation: string, name: string, args: string[], uploads = false): void {
 		let scope = gestureScope(name, args);
 		if (name === "setEffectiveStanding") {
 			const room = conversationById(this.session.current, args[0]);
@@ -229,6 +218,7 @@ export class ManagedEffects {
 		}
 		const record = this.#record(operation);
 		record.intent = { name, args: [...args], scope };
+		record.uploads = uploads;
 	}
 
 	// A gesture registers its completion before preparation. Lost admission or
@@ -260,7 +250,6 @@ export class ManagedEffects {
 		const task = this.#inFlight.track(record.lifecycle.own("preparing", async () => {
 			value = await surviving(this, operation, await prepare(), complete) as T;
 			record.adopted = true;
-			return true;
 		}));
 		record.completing = task;
 		try {
@@ -307,17 +296,17 @@ export class ManagedEffects {
 			}),
 		);
 	}
-	completeOperation(id: string): Promise<boolean> {
+	completeOperation(id: string): Promise<void> {
 		const record = this.#record(id);
 		const existing = record.completing;
 		if (existing != null) return existing;
 		const result = record.result;
-		if (result != null) return result.then(() => true);
+		if (result != null) return result.then(() => {});
 		const task = this.#inFlight.track(
 			record.lifecycle.own("completing", async () => {
 				if (record.adopted) {
 					this.#forget(record);
-					return true;
+					return;
 				}
 				const held: { operation: ManagedOperation | null } = { operation: null };
 				try {
@@ -341,7 +330,6 @@ export class ManagedEffects {
 					this.environment.report(managedText.resultRecovery, error);
 				}
 				if (record.operation == null) this.#forget(record);
-				return true;
 			}).finally(() => {
 				record.completing = undefined;
 				this.environment.changed();
@@ -506,31 +494,35 @@ export class ManagedEffects {
 		else record.finished = operation;
 		this.environment.changed();
 	}
-	/** Finish `operation`, whose receipt the session no longer holds, forget its
-	 * record with any completion it keeps, and end whatever shows it. Nothing
-	 * under its id is left to complete or decide, so a later change may take
-	 * the id. Returns the verdict. */
+	/** `finishEnded` for a receipt the session no longer holds. Returns the verdict. */
 	finishAbsent(operation: ManagedOperation): ReceiptVerdict {
 		const verdict = operation.committed ? "result-expired" : "receipt-lost";
+		this.finishEnded(operation, verdict);
+		return verdict;
+	}
+	/** Finish `operation`, whose receipt has nothing more to say, forget its
+	 * record with any completion it keeps, and end whatever shows it. Nothing
+	 * under its id is left to complete or decide, so a later change may take
+	 * the id. */
+	finishEnded(operation: ManagedOperation, verdict: ReceiptVerdict, refusal?: unknown): void {
 		const record = this.#records.get(operation.id);
 		this.finish(operation);
 		if (record != null) this.#forget(record);
-		this.end(operation.id, verdict);
-		return verdict;
+		this.end(operation.id, verdict, refusal);
 	}
 	/** Hear each change the page let go without its outcome, under its id and
 	 * verdict, before its gesture hears the verdict. */
-	onEnded(listener: (id: string, verdict: ReceiptVerdict) => void): () => void {
+	onEnded(listener: EndingListener): () => void {
 		this.#endings.add(listener);
 		return () => this.#endings.delete(listener);
 	}
 	/** End whatever shows the change `id`, which the page let go with
 	 * `verdict`. Held acquisitions end here too, so every change the page lets
 	 * go ends the same way. */
-	end(id: string, verdict: ReceiptVerdict): void {
+	end(id: string, verdict: ReceiptVerdict, refusal: unknown = verdictRefusal(verdict)): void {
 		for (const listener of this.#endings) {
 			try {
-				listener(id, verdict);
+				listener(id, verdict, refusal);
 			} catch (error) {
 				this.environment.report(managedText.resultRecovery, error);
 			}
@@ -603,8 +595,9 @@ export class ManagedEffects {
 			const status = await this.environment.overStamped(
 				link,
 				() =>
-					resumeEffect(recovered, () => {
-						if (request != null) this.finish(request);
+					resumeEffect(recovered, (refusal) => {
+						if (request != null) this.finishEnded(request, "receipt-lost", refusal);
+						else this.end(operation, "receipt-lost", refusal);
 					}, (observed) => request?.observeStatus(observed)),
 			);
 			if (this.environment.stopped()) throw new LocalRefusal("session-closed");

@@ -15,15 +15,26 @@ import type { SvgPicture } from "./svg_picture.ts";
 /** What the page knows about a line it sent: still on its way, definitely
  * nowhere, or somewhere nobody can yet confirm. "unconfirmed" is the runtime's
  * `delivery-uncertain` evidence: the send may have reached the other side, so
- * it is drawn as unsent but never offered a blind retry. */
+ * it is drawn as unsent, and sending it again warns when it could post twice. */
 export type SendState = "sending" | "failed" | "unconfirmed";
 
 export function isUnsent(state: SendState | undefined): boolean {
 	return state === "failed" || state === "unconfirmed";
 }
 
-export function canRetry(state: SendState | undefined): boolean {
-	return state === "failed";
+/** Whether this page holds a line that was not sent, to send afresh or drop.
+ * One whose receipt is still held is settled by that receipt first. */
+export function holdsUnsent(item: { unsent?: unknown; operation?: string; state?: SendState }): boolean {
+	return item.unsent != null && item.operation == null && isUnsent(item.state);
+}
+
+/** Whether a line that was not sent can be dropped from the log: one held
+ * here, or one whose words went back to the composer. */
+export function discardable(
+	item: { unsent?: unknown; operation?: string; state?: SendState },
+): boolean {
+	return holdsUnsent(item) ||
+		(item.state === "failed" && item.unsent == null && item.operation == null);
 }
 
 export interface AttachmentView {
@@ -71,9 +82,6 @@ export type Item =
 		/** The managed send still owns its original receipt. An echo alone does
 		 * not settle upload completion or confirm its result acquisition. */
 		awaitingReceipt?: boolean;
-		/** A managed send recovers its exact receipt through the session owner.
-		 * A bubble cannot manufacture a new request from descriptive text. */
-		retryable?: boolean;
 		/** The existing session receipt for this submitted line. Recovery uses
 		 * this scalar identity even after the composer accepts a newer draft. */
 		operation?: string;
@@ -83,6 +91,15 @@ export type Item =
 		/** What sends this line again while its outcome is not confirmed.
 		 * Only a room message with no files has one. */
 		again?: import("./session/managed/send_again.ts").SendAgain;
+		/** What this line was to send, files and all, while the line is the only
+		 * place that holds it: it was not sent, and words typed since hold the
+		 * composer. The line sends it afresh, or the reader discards it. */
+		unsent?: {
+			readonly draft: import("./store/projection.ts").Draft;
+			readonly submitted: import("./composer/send.ts").SubmittedLine;
+		};
+		/** Why it was not sent, while its state is failed. */
+		sendFailure?: string;
 		/** The action or notice this line's text carries, stamped by the store
 		 * when the line is made or its text changes. */
 		carried?: LineCarried;
@@ -357,4 +374,9 @@ export function conversationTakesFiles(conv: Conv | null): boolean {
 	if (conv === null || conv.type === "directory") return false;
 	if (conv.type === "dm") return true;
 	return conv.grants.has("files");
+}
+
+/** Whether a log holds a line not sent, the only copy of what it says. */
+export function holdsUnsentLine(lines: readonly Item[]): boolean {
+	return lines.some((line) => line.kind === "chat" && line.unsent != null);
 }

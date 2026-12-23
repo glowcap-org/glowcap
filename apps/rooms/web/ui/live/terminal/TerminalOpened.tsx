@@ -22,6 +22,7 @@ import {
 	liveTypeName,
 } from "../../../../lib/text/live_opened.ts";
 import { Clamp } from "../../Clamp.tsx";
+import { terminalStopRefused } from "../../../../lib/text/controls.ts";
 import { ControlRefused, useControl } from "../control.tsx";
 import type { LiveDrawn } from "../kind.ts";
 import { LiveStatus } from "../LiveStatus.tsx";
@@ -37,7 +38,7 @@ export function TerminalCommand({ value }: LiveDrawn<TerminalDrawing>) {
 }
 
 export function TerminalStatus({ value, call }: LiveDrawn<TerminalDrawing>) {
-	const stop = useControl(call, value.control, TERMINAL_STOP_VERB);
+	const stop = useControl(call, value.control, TERMINAL_STOP_VERB, terminalStopRefused);
 	return (
 		<LiveStatus
 			progress={terminalProgress(value.status)}

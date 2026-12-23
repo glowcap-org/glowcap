@@ -6,7 +6,7 @@
 // each says what stays and what goes: a session that keeps running for
 // everyone else, a browser that forgets, an archive that is not erased.
 
-import { managedAccessText } from "./managed_access.ts";
+import { accessAnswers } from "./access_answers.ts";
 
 /** Rooms and settings: what this browser works from. */
 export const currentSessionTitle = "Rooms and settings";
@@ -72,7 +72,6 @@ export const sessionDataSharedLead =
 export const sessionDataLocalLead = "The rooms, settings, and view preferences this browser keeps.";
 export const sessionDataMessagesApart = "Messages are kept separately, under Message history.";
 export const sessionDataExportTitle = "Export a copy";
-export const sessionDataIncludeCapabilities = "Include saved links";
 export function sessionDataIncludeCapabilitiesSaid(shared: boolean): string {
 	return `The file will also hold the selected links that grant access to rooms, operations, moderation, your bots, and any archive${
 		shared ? " in the shared session" : ""
@@ -112,10 +111,6 @@ export const historyKeptByOff = "Turning this off stops new messages from being 
 export function historyPeerUnavailableSaid(label: string): string {
 	return `The selected ${label} is unavailable. New messages aren't silently copied into this browser.`;
 }
-export const historyTitle = "Message history";
-export const settingsSessionTab = "Session";
-export const sessionSettingsLocation = `Settings, under ${settingsSessionTab}`;
-export const historyReadAgain = "Read saved messages again";
 export const historyArchiveTitle = "Archive link";
 export const historyOwnedSession = "Keeps this session's message history.";
 export const historyUseSessionArchive = "Use session archive";
@@ -140,8 +135,6 @@ export const holdingsEntryLink = "Entry link";
 export const holdingsModerator = "Moderator";
 export const holdingsManager = "Manager";
 export const holdingsOpenRoomControls = "Open room controls";
-export const settingsHoldingsTab = "Holdings";
-export const holdingsOpsTitle = "Operations links";
 export const holdingsBotTitle = "Your bots";
 export const holdingsBotLink = "Operator link";
 export const holdingsBotLinkHint =
@@ -154,12 +147,16 @@ export const holdingsBotAdd = "Add bot";
 export const holdingsBotEmpty = "No bot yet.";
 export const holdingsBotUnavailable = "Rooms couldn’t read the saved operator link.";
 export const holdingsBotForget = "Forget";
+export const holdingsBotForgetAsk = "Forget…";
+export const holdingsBotForgetLabel = "Forget this bot";
+export const holdingsBotForgetSay =
+	"This session drops the bot and its operator link. The bot keeps running. To list it again, paste operator.link again.";
+export const holdingsBotKeep = "Keep bot";
 /** Why a saved bot does not open: this page may not read the links it keeps. */
 export const holdingsBotHidden =
-	`To open a bot, attach to this session with the “${managedAccessText.shareCustody}” permission.`;
-/** The session card's acts, one per line like "Where this browser works":
- * what the line is about, then the act. */
-export const sessionChangesName = "Unfinished changes";
+	`To open a bot, attach to this session with the “${accessAnswers.shareCustody}” permission.`;
+/** The session card's acts. What each line is about is named in
+ * `session_places.ts` where the page says it elsewhere too. */
 export const sessionChangesAct = "Review…";
 export const sessionAccessName = "Access";
 export const sessionAccessAct = "Manage…";

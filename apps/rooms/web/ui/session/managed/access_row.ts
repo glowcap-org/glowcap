@@ -5,7 +5,7 @@
 // words name only what it offers.
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import { failureView, renderFailure } from "../../../../lib/text/failure.ts";
-import { managedAccessText as text } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
 import {
 	canTryNow,
 	described,

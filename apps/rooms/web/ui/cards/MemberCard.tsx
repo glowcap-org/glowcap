@@ -14,8 +14,9 @@
 // about names rather than about whose card this is.
 
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
-import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { useCommitments } from "../commitment.tsx";
+import { INTRODUCTION_GROUP, MemberProfileEditor } from "./MemberProfileEditor.tsx";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { Standing } from "../conversation.ts";
@@ -23,6 +24,7 @@ import { useConversationMembers, useRoomsState, useSessionPermission } from "../
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
+import { Surface } from "../async_action.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
 import { ModalHead } from "../ModalHead.tsx";
@@ -151,7 +153,11 @@ export const MemberCard = memo(function MemberCard(
 		return () => onLayer(false);
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
-	return <MemberDialog open={about !== null} onExited={onExited} view={shown} canInteract={canInteract} />;
+	return (
+		<Surface shown={about !== null}>
+			<MemberDialog open={about !== null} onExited={onExited} view={shown} canInteract={canInteract} />
+		</Surface>
+	);
 });
 
 /** One reading of how this person is: the shape the pip on their chip wears, and
@@ -186,10 +192,21 @@ function MemberDialog(
 	const session = useRoomsSession();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	useModalDialog(dialog, () => browser.aboutMember(null), close, open, onExited);
+	const commitments = useCommitments();
+	const leave = (proceed: () => void) => commitments.request(proceed, { only: [INTRODUCTION_GROUP] });
+	const requestClose = () => leave(() => browser.aboutMember(null));
+	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
-	const editorRoom = view.profileEditorRoom;
+	// A form being written stays up while the room is out of reach, and a save
+	// tried then says why it could not.
+	const [writing, setWriting] = useState(false);
+	const offered = useRef({ member: view.key, room: view.profileEditorRoom });
+	if (view.profileEditorRoom !== null) offered.current = { member: view.key, room: view.profileEditorRoom };
+	const writingRoom = writing && offered.current.member === view.key && offered.current.room?.name === view.room
+		? offered.current.room
+		: null;
+	const editorRoom = writingRoom ?? (canEditProfile ? view.profileEditorRoom : null);
 	const profile = view.room === null ? undefined : view.standing.profile;
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="membercardTitle">
@@ -209,7 +226,7 @@ function MemberDialog(
 						}
 						closeId="membercardClose"
 						closeRef={close}
-						onClose={() => browser.aboutMember(null)}
+						onClose={requestClose}
 					/>
 
 					{
@@ -255,7 +272,8 @@ function MemberDialog(
 																	id={at === 0 ? "membercardDirectory" : undefined}
 																	className="membercard-door"
 																	variant="link"
-																	onClick={() => browser.showDirectory(grant.id)}
+																	onClick={() =>
+																		leave(() => browser.showDirectory(grant.id))}
 																>
 																	{grant.where}
 																</Button>
@@ -329,11 +347,12 @@ function MemberDialog(
 									    line the roster's own button offers, said in words here because
 									    a card has room for the sentence a glyph cannot carry. */
 					}
-					{canEditProfile && editorRoom !== null && (
+					{editorRoom !== null && (
 						<MemberProfileEditor
 							key={editorRoom.key}
 							room={editorRoom.name}
 							profile={profile}
+							onWriting={setWriting}
 							onSave={(kind, about) => session.setRoomProfile(editorRoom.key, kind, about)}
 						/>
 					)}
@@ -343,10 +362,11 @@ function MemberDialog(
 								<Button
 									id="membercardBridge"
 									variant="quiet"
-									onClick={() => {
-										browser.aboutMember(null);
-										browser.manageBridgeIdentity();
-									}}
+									onClick={() =>
+										leave(() => {
+											browser.aboutMember(null);
+											browser.manageBridgeIdentity();
+										})}
 								>
 									{memberManageBridgeIdentity(view.bridgeBadge ?? "bridge")}
 								</Button>

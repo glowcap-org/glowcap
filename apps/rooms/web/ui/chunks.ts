@@ -47,6 +47,11 @@ export function loadLiveLine(): Promise<typeof import("./live/LiveLine.tsx")> {
 	return import("./live/LiveLine.tsx");
 }
 
+/** What Help's tabs say, which loads inside its open dialog. */
+export function loadHelpPanel() {
+	return import("./panes/HelpPanel.tsx").then((m) => ({ default: m.HelpPanel }));
+}
+
 export function loadKitchen(): Promise<typeof import("./KitchenBundle.tsx")> {
 	return import("./KitchenBundle.tsx");
 }

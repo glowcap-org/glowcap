@@ -1,6 +1,6 @@
 // Composer gestures keep the originating draft through delayed admission and completion.
 /// <reference lib="dom" />
-import { snapshot as managedSnapshot } from "../support/managed_viewer.ts";
+import { heldRoom, snapshot as managedSnapshot } from "../support/managed_viewer.ts";
 import { assert, assertEquals } from "../assert.ts";
 import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
@@ -9,6 +9,11 @@ import "./managed_composer/recovery.ts";
 import "./managed_composer/ended.ts";
 import "./managed_composer/again.ts";
 import "./managed_composer/previews.ts";
+import "./managed_composer/interrupted.ts";
+import "./managed_composer/elsewhere.ts";
+import "./managed_composer/waits.ts";
+import "./managed_composer/unsent.ts";
+import "./managed_composer/in_doubt.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 
@@ -44,7 +49,7 @@ for (const outcome of ["committed", "refused", "unknown", "terminal"] as const) 
 				lines[0].state,
 				outcome === "committed" ? undefined : outcome === "refused" ? "failed" : "unconfirmed",
 			);
-			if (outcome === "terminal") assertEquals([f.session.pending, lines[0].retryable], [[], false]);
+			if (outcome === "terminal") assertEquals(f.session.pending, []);
 			assertEquals(store.activeDraft(f.page.projection).text, "new conversation draft");
 			assertEquals(f.commands.length, 1);
 		} finally {
@@ -348,18 +353,7 @@ for (const refused of [false, true]) {
 		const file = new File(["queued bytes"], "queued.txt", { type: "text/plain" });
 		let upload: unknown;
 		const current = managedSnapshot();
-		current.intent.conversations.push({
-			kind: "room",
-			id: "first",
-			directory: "directory",
-			name: "first",
-			access: null,
-			seat: "seat",
-			control: null,
-			reconnect: "manual",
-			standing: null,
-			draft: "",
-		});
+		current.intent.conversations.push(heldRoom({ seat: "seat" }));
 		const reserved: unknown[] = [];
 		Object.defineProperty(f.session, "current", { value: current });
 		Object.defineProperty(f.session, "effects", {
@@ -395,7 +389,7 @@ for (const refused of [false, true]) {
 			f.completion.resolve();
 			for (let i = 0; i < 5; i++) await tick();
 			assertEquals(upload, { conversation: "first", caption: "", sources: 1 });
-			assertEquals(reserved, [["say", ["first"]]]);
+			assertEquals(reserved, [["say", ["first"], true]], "its files hold a reload back");
 			assertEquals(f.commands.map(([, args]) => args[1]), ["first text"]);
 			assertEquals(store.activeDraft(f.page.projection).text, "later typing");
 			// The text line is its own typing stop. The file line waits on its
@@ -416,18 +410,7 @@ Deno.test("a file attached in the session's composer posts on a thread line and 
 	const file = new File(["thread bytes"], "thread.txt", { type: "text/plain" });
 	let place: unknown = null;
 	const current = managedSnapshot();
-	current.intent.conversations.push({
-		kind: "room",
-		id: "first",
-		directory: "directory",
-		name: "first",
-		access: null,
-		seat: "seat",
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(heldRoom({ seat: "seat" }));
 	Object.defineProperty(f.session, "current", { value: current });
 	Object.defineProperty(f.session, "effects", { value: { reserve: () => {} } });
 	f.session.readNow = () => Promise.resolve(current);
@@ -526,7 +509,8 @@ for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 		const f = fixture();
 		const original = store.chatItem(f.page.projection, "ada", "before", true);
 		store.deliver(f.page.projection, f.first.key, { ...original, lineId: 7, held: true });
-		const task = editLine(f.page, f.session, f.first.key, original.id, "submitted");
+		const task = editLine(f.page, f.session, f.first.key, original.id, "submitted")
+			.then(() => "went through", (error: Error) => error.message);
 		const line = () => {
 			const shown = store.historyOf(f.page.projection, f.first.key).find((row) => row.id === original.id);
 			assert(shown != null, "the line is shown");
@@ -541,7 +525,7 @@ for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 			}
 			if (outcome === "refuse") f.completion.reject(new Error("refused"));
 			else f.completion.resolve();
-			await task;
+			assertEquals(await task, outcome === "refuse" ? "refused" : "went through");
 			const settled = line();
 			assertEquals(settled.kind === "chat" && [settled.text, settled.pendingEdit, !!settled.editFailure], [
 				outcome === "refuse" ? "before" : outcome === "commit" ? "submitted" : "newer accepted",

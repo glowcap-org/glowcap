@@ -109,13 +109,18 @@ export function fixture(
 	page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: route } });
 	const controller = createManagedController(
 		page,
-		{ setTheme() {}, showRoster() {}, aboutConversation() {} },
+		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
 		session,
 		files,
 		fakeHandle<ManagedHistory>({ refresh: () => Promise.resolve() }),
 	);
+	const close = () => {
+		files.close();
+		for (const key of [...page.projection.get().convs.keys()]) store.forgetConv(page.projection, key);
+	};
 	return {
 		page,
+		session,
 		id,
 		route,
 		calls,
@@ -123,9 +128,12 @@ export function fixture(
 		workspace,
 		controller,
 		readsOutside: () => readsOutside,
-		close: () => {
-			files.close();
-			for (const key of [...page.projection.get().convs.keys()]) store.forgetConv(page.projection, key);
+		close,
+		[Symbol.dispose]: close,
+		/** For a test that leaves an opening running. */
+		[Symbol.asyncDispose]: async () => {
+			await session.openings.close();
+			close();
 		},
 	};
 }

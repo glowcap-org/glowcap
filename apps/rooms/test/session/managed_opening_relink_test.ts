@@ -114,7 +114,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 		Object.defineProperty(session, "pending", { get: () => asked.length === 0 ? sent : [] });
 		session.completeOperation = (id: string) => {
 			asked.push(id);
-			return verdict === "result-expired" ? Promise.resolve(true) : Promise.reject(verdictRefusal(verdict));
+			return verdict === "result-expired" ? Promise.resolve() : Promise.reject(verdictRefusal(verdict));
 		};
 		const opening = new ConversationOpening(session);
 		await opening.acquired("room");

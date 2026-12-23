@@ -133,7 +133,6 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 			hidden={false}
 			changing={changing}
 			ignored={settings.ignored}
-			sendControls={settings.sendControls}
 			place={shown}
 			thread={thread}
 			draftActions={asking}

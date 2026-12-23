@@ -5,7 +5,7 @@ import { conversationById } from "./conversation_lookup.ts";
 import type { Committed } from "./committed.ts";
 import type { Door, ManagedRoomsSession } from "./session.ts";
 import type { ManagedOperation } from "./operation.ts";
-import type { ConversationOpening } from "./openings.ts";
+import { type ConversationOpening, gaveUp } from "./openings.ts";
 import { type OfferedDirect, roomOffer } from "./workspace_readiness.ts";
 import { acquireDirect } from "./direct.ts";
 import { createManagedRoom } from "./create_room.ts";
@@ -33,7 +33,10 @@ import type { LinkPort, Stamp } from "./link_port.ts";
 
 /** What actions use of the session: what the held acquisitions and the
  * presses it opens use, and the navigation the actions change. */
-export type ActionSession = AcquisitionSession & Door & Pick<ManagedRoomsSession, "navigation" | "whenReady">;
+export type ActionSession =
+	& AcquisitionSession
+	& Door
+	& Pick<ManagedRoomsSession, "navigation" | "whenReady" | "pending">;
 
 /** Each kind can share only a task with its own result type. */
 interface GestureResults {
@@ -278,7 +281,7 @@ export class ManagedActions {
 			// A new press waits for the cancelled attempt's cleanup. Only proved
 			// non-admission or completed cleanup permits a fresh acquisition.
 			return previous.task.then(() => this.#share(kind, identity, work, signal), (error: unknown) => {
-				if (error instanceof DOMException && error.name === "AbortError") {
+				if (gaveUp(error)) {
 					return this.#share(kind, identity, work, signal);
 				}
 				throw error;

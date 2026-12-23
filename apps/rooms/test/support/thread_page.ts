@@ -24,7 +24,6 @@ import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
 import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
-import { sendControlsFor } from "../../web/ui/send_controls.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
@@ -110,7 +109,6 @@ export const settings: ConversationSettings = {
 	composerPhase: "connected",
 	composerAvailability: "",
 	ignored: new Set(),
-	sendControls: sendControlsFor("local"),
 	Log,
 	Composer,
 	mobile: false,
@@ -124,13 +122,14 @@ export function kindOf(word: string): LiveKind {
 export const settles: LiveCall = () => Promise.resolve("");
 
 /** `node` drawn on a page whose conversation holds `history`, at `place`,
- * with `session` posting what the page posts. */
+ * with `session` posting what the page posts and `prepare` setting the rest. */
 export function onPage(
 	node: ReactNode,
 	place: LivePlace | null,
 	history: readonly Item[] = HISTORY,
 	session: Partial<RoomsSessionController> = {},
 	canPost = true,
+	prepare: (projection: PageProjection) => void = () => {},
 ): string {
 	const projection = new PageProjection();
 	projection.set({
@@ -141,6 +140,7 @@ export function onPage(
 			effective: { permissions: canPost ? ["observeWorkspace", "interactWorkspace"] : ["observeWorkspace"] },
 		},
 	});
+	prepare(projection);
 	projection.api.getInitialState = projection.api.getState;
 	try {
 		return renderToStaticMarkup(

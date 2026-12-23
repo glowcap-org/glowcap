@@ -191,7 +191,7 @@ a:hover {
 }
 
 /* The brand hairline rides with the sticky header, the way rooms' topbar
-   carries it — a stripe on the body would scroll away. Same 3px, same oklch
+   carries it. A stripe on the body would scroll away. Same 3px, same oklch
    blend of accent into teal. */
 .site-header::before {
   content: "";
@@ -293,7 +293,6 @@ html.js .hero-mark:not(.mark-shaded):not(.mark-still) > .icon-mark {
   align-items: center;
   gap: 1.1rem;
   font-size: 0.95rem;
-  flex-wrap: wrap;
 }
 
 .top-nav a {
@@ -326,7 +325,7 @@ html.js .hero-mark:not(.mark-shaded):not(.mark-still) > .icon-mark {
   background: transparent;
   border: 1px solid var(--rule);
   border-radius: var(--radius-control);
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  transition: color var(--motion-state) ease, border-color var(--motion-state) ease, background-color var(--motion-state) ease;
 }
 
 .theme-toggle:hover {

@@ -8,7 +8,7 @@
 
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useShallow } from "zustand/react/shallow";
-import { dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
+import { closeDmRefused, dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
 	dmJoinARoomFirst,
 	dmJoinFirstAction,
@@ -24,6 +24,7 @@ import {
 	railIn,
 } from "../../../lib/text/rail.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { MAX_NICK } from "../limits.ts";
 import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
@@ -33,6 +34,7 @@ import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere, no
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { Empty, heldBack, nothingMatches, RowClose } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
@@ -95,6 +97,10 @@ function DmRow(
 			</span>
 		)
 		: null;
+	const closing = useAsyncAction(
+		async () => await onClose(conv),
+		useLateRefusal((why) => closeDmRefused(conv.id, why)),
+	);
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +
@@ -161,7 +167,7 @@ function DmRow(
 				<RowClose
 					title={dmRemove}
 					said={dmRemoveSaid(conv.id)}
-					onClose={() => onClose(conv)}
+					closing={closing}
 				/>
 			)}
 		</li>
@@ -326,7 +332,6 @@ export function DirectMessages(
 		open,
 		onOpen,
 		onSubmit,
-		onError,
 		onSelect,
 		onClose,
 		onAbout,
@@ -343,7 +348,6 @@ export function DirectMessages(
 		open: boolean;
 		onOpen: (shown: boolean) => void;
 		onSubmit: (name: string) => void;
-		onError: (text: string) => void;
 		onSelect: (key: string) => void;
 		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
@@ -367,7 +371,6 @@ export function DirectMessages(
 				sigil: "@",
 				onOpen,
 				onSubmit,
-				onError,
 			}}
 		>
 			<DmRows

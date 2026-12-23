@@ -6,6 +6,7 @@
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { assert } from "../assert.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -20,6 +21,7 @@ const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomCapabilities } = await import("../../web/ui/cards/RoomCapabilities.tsx");
 
@@ -69,11 +71,15 @@ function claimButton(
 					{ value: {} as RoomsBrowserController },
 					createElement(
 						CommitmentProvider,
-						null,
+						{ unsavedForms: new UnsavedForms() },
 						createElement(
 							ManagedSessionProvider,
 							{ value: managed },
-							createElement(RoomCapabilities, { conv, available, authoritySource: "local" }),
+							createElement(
+								MemoryRouter,
+								null,
+								createElement(RoomCapabilities, { conv, available, authoritySource: "local" }),
+							),
 						),
 					),
 				),

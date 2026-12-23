@@ -33,22 +33,24 @@ export async function watchReceipt(
 			if (status === "unsent") {
 				// Admission refusal proves no dispatch and retains its exact
 				// diagnostic. A locally unsent receipt may have no such result.
+				let refusal: unknown = new LocalRefusal("not-sent");
 				try {
 					await readResult(operation.request);
 				} catch (error) {
-					if (error instanceof TerminalObservationError) {
-						throw new UnsentEffectError(error.message, error.failure);
-					}
-					throw error;
-				} finally {
-					effects.finish(operation);
+					refusal = error instanceof TerminalObservationError
+						? new UnsentEffectError(error.message, error.failure)
+						: error;
 				}
-				throw new LocalRefusal("not-sent");
+				effects.finishEnded(operation, "not-sent", refusal);
+				throw refusal;
 			}
 			// Failed observations disclose their reason through the exact
 			// original receipt, with current authority checked again.
 			if (status === "unknown") {
-				await discloseFailure(operation.request, () => effects.finish(operation));
+				await discloseFailure(
+					operation.request,
+					(refusal) => effects.finishEnded(operation, "receipt-lost", refusal),
+				);
 			}
 			throw new LocalRefusal("change-unconfirmed", {
 				cause: `retained operation is ${status}`,

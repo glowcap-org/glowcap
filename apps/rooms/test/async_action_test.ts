@@ -11,6 +11,8 @@ import { Button } from "../web/ui/Button.tsx";
 import { Switch } from "../web/ui/Switch.tsx";
 import { IconButton } from "../web/ui/IconButton.tsx";
 import { StandingMenu } from "../web/ui/Standing.tsx";
+import { RoomsProjectionProvider } from "../web/ui/hooks.ts";
+import { PageProjection } from "../web/ui/store/projection.ts";
 import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
 import { openRoomPolicy } from "../web/ui/room_policy.ts";
 import { Input } from "../web/ui/Input.tsx";
@@ -110,6 +112,33 @@ Deno.test("a closed control drops the refusal its work returns and repaints noth
 	done.resolve("too late to say");
 	await pending;
 	assertEquals([run.why, changes()], ["", before]);
+});
+
+Deno.test("a closed control with somewhere to say it lets its act finish and says its refusal there", async () => {
+	const answers = [deferred<string>(), deferred<string>()];
+	const late: string[] = [];
+	const signals: AbortSignal[] = [];
+	let press = 0;
+	let changes = 0;
+	const run = new ActionRun(
+		() => (signal: AbortSignal) => {
+			signals.push(signal);
+			return answers[press++].promise;
+		},
+		() => changes++,
+		() => (why) => late.push(why),
+	);
+	const shown = run.run();
+	answers[0].resolve("said in place");
+	await shown;
+	assertEquals([run.why, late], ["said in place", []]);
+	const left = run.run();
+	const before = changes;
+	run.close();
+	assertEquals(signals[1].aborted, false, "leaving the card is not taking the act back");
+	answers[1].resolve("the directory refused");
+	await left;
+	assertEquals([late, changes], [["the directory refused"], before]);
 });
 
 Deno.test("stop and remount retain the worker until it drains", async () => {
@@ -255,15 +284,19 @@ Deno.test("a busy control keeps the keyboard even when disabled, and an idle dis
 				? createElement(IconButton, { id: "pressed", icon: "download", label: "Save", busy, disabled })
 				: control === "switch"
 				? createElement(Switch, { id: "pressed", checked: false, label: "Save", busy, disabled })
-				: createElement(StandingMenu, {
-					id: "pressed",
-					own: null,
-					effective: "",
-					about: "you",
-					onSay: () => {},
-					pending: busy,
-					disabled,
-				}),
+				: createElement(
+					RoomsProjectionProvider,
+					{ value: new PageProjection() },
+					createElement(StandingMenu, {
+						id: "pressed",
+						own: null,
+						effective: "",
+						about: "you",
+						onSay: () => {},
+						pending: busy,
+						disabled,
+					}),
+				),
 		);
 	for (const control of ["button", "icon", "switch", "standing"] as const) {
 		assertEquals(

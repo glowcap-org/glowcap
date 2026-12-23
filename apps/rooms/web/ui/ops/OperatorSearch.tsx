@@ -21,6 +21,7 @@ import {
 	opsSearchLabel,
 	opsSearchPlaceholder,
 } from "../../../lib/text/ops.ts";
+import { partTryAgain } from "../../../lib/text/page.ts";
 import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
@@ -52,6 +53,7 @@ export function OperatorSearch(
 	const [why, setWhy] = useState("");
 	const asked = useRef({ selection, search, referenceKind });
 	const generation = useRef(0);
+	const field = useRef<HTMLInputElement>(null);
 	const submit = useCallback((wanted: string, kind: OperatorReferenceKind | null) => {
 		void (async () => {
 			const request = ++generation.current;
@@ -86,7 +88,7 @@ export function OperatorSearch(
 	useEffect(() => {
 		if (sweeping || typed === asked.current.search) return;
 		const timer = setTimeout(() => {
-			submit(typed, referenceKind);
+			if (typed !== asked.current.search) submit(typed, referenceKind);
 		}, settleMs);
 		return () => clearTimeout(timer);
 	}, [sweeping, typed, referenceKind, submit]);
@@ -106,7 +108,19 @@ export function OperatorSearch(
 					disabled={sweeping}
 					aria-label={opsSearchLabel}
 					placeholder={opsSearchPlaceholder}
+					ref={field}
 					onChange={(event) => setTyped(event.currentTarget.value)}
+					onKeyDown={(event) => {
+						if (
+							event.key === "Enter" && !event.nativeEvent.isComposing && !busy &&
+							(why !== "" || typed !== search)
+						) {
+							submit(
+								typed,
+								asked.current.referenceKind,
+							);
+						}
+					}}
 				/>
 				{(typed !== "" || referenceKind !== null) && (
 					<Button
@@ -133,7 +147,24 @@ export function OperatorSearch(
 					? operatorCountsMatching(search)
 					: operatorCountsAll}
 			</p>
-			{why !== "" && <Said kind="failure">{why}</Said>}
+			{why !== "" && (
+				<>
+					<Said kind="failure">{why}</Said>
+					<div className="actions">
+						<Button
+							variant="quiet"
+							disabled={sweeping}
+							onClick={() => {
+								// The button goes with the refusal it answers.
+								field.current?.focus();
+								submit(typed, asked.current.referenceKind);
+							}}
+						>
+							{partTryAgain}
+						</Button>
+					</div>
+				</>
+			)}
 		</div>
 	);
 }

@@ -47,11 +47,6 @@ export type CommandResult<T> = T | Promise<T>;
 /** A completed command's own refusal belongs to its originating conversation. */
 export class CommandRefused extends Error {}
 
-/** A completed command that did not go through and already shows why where
- * it acted, such as on the message it would have changed. Its text comes back
- * to the message box, and nothing more is said. */
-export class CommandShown extends Error {}
-
 export interface CommandPowers {
 	/** Say something back where the command was typed. Not sent to anyone. */
 	say(text: string, conversationKey?: string): void;
@@ -66,7 +61,7 @@ export interface CommandPowers {
 	 * tab does not hold what it needs. */
 	joinLink(link: string, label: string): CommandResult<string | null>;
 	/** Leave the conversation the command was typed in. */
-	leaveHere(): CommandResult<void>;
+	leaveHere(): CommandResult<string | null>;
 	/** Open a direct line to a member. `null` when the line was opened. A
 	 * sentence when this tab does not hold an introduction to them. */
 	directMessage(who: string): CommandResult<string | null>;
@@ -145,6 +140,9 @@ export interface CommandPowers {
 	/** Open the card about the conversation this was typed in. */
 	aboutConversation(): void;
 }
+
+/** What commands typed in one conversation act with. */
+export type PowersIn = (conv: Conv) => CommandPowers;
 
 /** What running a command comes to.
  *

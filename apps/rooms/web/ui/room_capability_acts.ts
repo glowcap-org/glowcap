@@ -1,9 +1,9 @@
 // The acts on a room card's capabilities, apart from the wells that draw them.
 //
 // Taking, recovering, and discarding a manager or moderator, minting and
-// revoking the entry link, and changing the room's access all share one
-// settling commitment and one busy flag, because the card refuses to close
-// over a paste in flight and refuses a second act while one is answering.
+// revoking the entry link, and changing the room's access all share one busy
+// flag, because the card refuses a second act while one is answering. All but
+// the last share one settling commitment, so closing waits on them.
 // That shared state is the subject here; `RoomCapabilities.tsx` is the three
 // wells that read it.
 
@@ -12,13 +12,17 @@ import { roomAccessNow } from "../../lib/text/room_authority.ts";
 import { useRoomsSession } from "./controller/session.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
 import { useRoomsState } from "./hooks.ts";
-import { actionRefusal } from "./error_text.ts";
+import { actionRefusal } from "./async_action.ts";
 import type { RoomConv } from "./conversation.ts";
 import { useChangeGroup, useCommitSettling } from "./commitment.tsx";
 import { policyForRoomPreset, type RoomPreset } from "./room_policy.ts";
-import { LocalRefusal } from "../../lib/text/failure.ts";
+import { roomAccessRefused } from "../../lib/text/controls.ts";
+import { useSayLate } from "./late_refusal.ts";
 
 type AuthorityAct = "drop-manager" | "drop-steward" | "revoke-steward" | "revoke-room" | "unregister-room";
+/** Everything the card can start. A steward is claimed with the manager held
+ * here, or taken from a pasted link. */
+type Act = AuthorityAct | "take-manager" | "recover-manager" | "claim-steward" | "take-steward" | "link" | "policy";
 
 interface AuthorityConfirmation {
 	readonly act: AuthorityAct;
@@ -36,36 +40,50 @@ export function useRoomCapabilityActs(
 	);
 	const directoryOperatorCanManage = directoryOperatorPossessed && authoritySource === "local";
 	const [managerPasted, setManagerPasted] = useState("");
-	const [takingManager, setTakingManager] = useState<"take" | "recover" | null>(null);
-	const [managerSaid, setManagerSaid] = useState("");
 	const [pasted, setPasted] = useState("");
-	const [taking, setTaking] = useState<"claim" | "form" | null>(null);
-	const [claimSaid, setClaimSaid] = useState("");
-	const [takeSaid, setTakeSaid] = useState("");
-	const [linking, setLinking] = useState(false);
-	const [linkSaid, setLinkSaid] = useState("");
 	const [confirming, setConfirming] = useState<AuthorityConfirmation | null>(null);
-	const [authorityBusy, setAuthorityBusy] = useState<AuthorityAct | null>(null);
-	const [authoritySaid, setAuthoritySaid] = useState<Readonly<Partial<Record<AuthorityAct, string>>>>({});
-	const [policyBusy, setPolicyBusy] = useState(false);
-	const [policySaid, setPolicySaid] = useState("");
+	/** The act under way. Each changes the same room's authority or access, so
+	 * while one runs the others wait rather than race it. */
+	const [running, setRunning] = useState<Act | null>(null);
+	const authorityWorking = running !== null;
+	const [said, setSaid] = useState<Readonly<Partial<Record<Act, string>>>>({});
+	/** Put away what `acts` were last refused. */
+	const forget = (...acts: Act[]) =>
+		setSaid((prior) => ({ ...prior, ...Object.fromEntries(acts.map((act) => [act, ""])) }));
+	/** Open one question, or none. The last one's refusal goes with it. */
+	const ask = (next: AuthorityConfirmation | null) => {
+		forget("drop-manager", "drop-steward", "revoke-steward", "revoke-room", "unregister-room");
+		setConfirming(next);
+	};
 	const commit = useCommitSettling();
-	// Every act here changes the same room's authority or access, so while one
-	// runs the others wait rather than race it.
-	const authorityWorking = takingManager !== null || taking !== null || linking || authorityBusy !== null ||
-		policyBusy;
+	const sayLate = useSayLate();
+	/** Start `act`. A refusal keeps the card open to say it, and a card already
+	 * gone leaves it to a notice. */
+	const run = (act: Act, work: () => Promise<string>, landed = () => {}) => {
+		if (authorityWorking) return;
+		// Changing access holds nothing typed, so the card may close over it.
+		if (act !== "policy") commit.begin();
+		setRunning(act);
+		forget(act);
+		void actionRefusal(work).then((refused) => {
+			setSaid((prior) => ({ ...prior, [act]: refused }));
+			if (refused === "") return landed();
+			commit.finish(true);
+			sayLate(refused, (why) => roomAccessRefused(conv.id, why));
+		}).finally(() => {
+			setRunning(null);
+			commit.finish();
+		});
+	};
 	const held = conv.grants.has("steward");
 	const managerHeld = conv.managerToken !== undefined;
 	const canRevoke = managerHeld || directoryOperatorCanManage;
-	const changePolicy = (next: RoomPreset) => {
-		if (authorityWorking) return;
-		setPolicyBusy(true);
-		setPolicySaid("");
-		void actionRefusal(() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next))).then((refused) => {
-			setPolicySaid(refused);
-			if (refused === "") browser.toast("success", roomAccessNow(next));
-		}).finally(() => setPolicyBusy(false));
-	};
+	const changePolicy = (next: RoomPreset) =>
+		run(
+			"policy",
+			() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next)),
+			() => browser.toast("success", roomAccessNow(next)),
+		);
 	// Whether each paste field is on screen. One authority for it, because the
 	// same answer decides two things that must agree: whether the field renders,
 	// and whether what it holds counts as an unsaved change. Read apart, a route
@@ -77,80 +95,34 @@ export function useRoomCapabilityActs(
 	useChangeGroup(`room-capabilities:${conv.key}`, {
 		dirty: (managerTakeShown && managerPasted !== "") || (stewardTakeShown && pasted !== ""),
 		discard: () => {
-			if (authorityWorking) {
-				throw new LocalRefusal("room-link-busy");
-			}
 			setManagerPasted("");
 			setPasted("");
-			setClaimSaid("");
-			setTakeSaid("");
-			setManagerSaid("");
+			forget("take-manager", "claim-steward", "take-steward");
 		},
 		settling: commit.current,
 	});
-	const take = (from: "claim" | "form", link?: string) => {
-		commit.begin();
-		setTaking(from);
-		setClaimSaid("");
-		setTakeSaid("");
-		void actionRefusal(() => session.stewardRoom(conv.key, link)).then((refused) => {
-			if (from === "claim") setClaimSaid(refused);
-			else setTakeSaid(refused);
-			if (refused === "" && from === "form") setPasted("");
-		}).finally(() => {
-			setTaking(null);
-			commit.finish();
-		});
+	const claimSteward = () => {
+		forget("take-steward");
+		run("claim-steward", () => session.stewardRoom(conv.key));
+	};
+	const takeSteward = () => {
+		forget("claim-steward");
+		run("take-steward", () => session.stewardRoom(conv.key, pasted), () => setPasted(""));
 	};
 	const takeManager = () => {
-		commit.begin();
-		setTakingManager("take");
-		setManagerSaid("");
-		void actionRefusal(() => session.managerRoom(conv.key, managerPasted)).then((refused) => {
-			setManagerSaid(refused);
-			if (refused === "") setManagerPasted("");
-		}).finally(() => {
-			setTakingManager(null);
-			commit.finish();
-		});
+		forget("recover-manager");
+		run("take-manager", () => session.managerRoom(conv.key, managerPasted), () => setManagerPasted(""));
 	};
 	const recoverManager = () => {
-		commit.begin();
-		setTakingManager("recover");
-		setManagerSaid("");
-		void actionRefusal(() => session.recoverRoomManager(conv.key)).then(setManagerSaid).finally(() => {
-			setTakingManager(null);
-			commit.finish();
-		});
+		forget("take-manager");
+		run("recover-manager", () => session.recoverRoomManager(conv.key));
 	};
-	const createLink = () => {
-		commit.begin();
-		setLinking(true);
-		setLinkSaid("");
-		void actionRefusal(() => session.createRoomLink(conv.key)).then(setLinkSaid).finally(() => {
-			setLinking(false);
-			commit.finish();
+	const createLink = () => run("link", () => session.createRoomLink(conv.key));
+	const changeAuthority = ({ act }: AuthorityConfirmation, work: () => Promise<string>, success: string) =>
+		run(act, work, () => {
+			setConfirming(null);
+			browser.toast("success", success);
 		});
-	};
-	const changeAuthority = (
-		confirmation: AuthorityConfirmation,
-		work: () => Promise<string>,
-		success: string,
-	) => {
-		commit.begin();
-		setAuthorityBusy(confirmation.act);
-		setAuthoritySaid((prior) => ({ ...prior, [confirmation.act]: "" }));
-		void actionRefusal(work).then((refused) => {
-			setAuthoritySaid((prior) => ({ ...prior, [confirmation.act]: refused }));
-			if (refused === "") {
-				setConfirming(null);
-				browser.toast("success", success);
-			}
-		}).finally(() => {
-			setAuthorityBusy(null);
-			commit.finish();
-		});
-	};
 	const roomToken = conv.linkToken ?? null;
 	const managerToken = conv.managerToken ?? null;
 	const stewardToken = conv.stewardToken ?? null;
@@ -159,27 +131,19 @@ export function useRoomCapabilityActs(
 			? session.revokeManagedRoomAuthority(conv.key, kind, token)
 			: session.revokeRoomAuthority(kind, token);
 	return {
+		running,
+		said,
+		forget,
+		claimSteward,
+		takeSteward,
 		directoryOperatorPossessed,
 		directoryOperatorCanManage,
 		managerPasted,
 		setManagerPasted,
-		takingManager,
-		managerSaid,
-		setManagerSaid,
 		pasted,
 		setPasted,
-		taking,
-		claimSaid,
-		takeSaid,
-		setTakeSaid,
-		linking,
-		linkSaid,
 		confirming,
-		setConfirming,
-		authorityBusy,
-		authoritySaid,
-		policyBusy,
-		policySaid,
+		ask,
 		authorityWorking,
 		held,
 		managerHeld,
@@ -187,7 +151,6 @@ export function useRoomCapabilityActs(
 		changePolicy,
 		managerTakeShown,
 		stewardTakeShown,
-		take,
 		takeManager,
 		recoverManager,
 		createLink,

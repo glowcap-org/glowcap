@@ -7,7 +7,6 @@ import { lazy, memo, Suspense, useRef, useState } from "react";
 import {
 	dmConnectionTitle,
 	reachAboutDirectory,
-	settingsConnectionRefused,
 	settingsDmDefault,
 	settingsDmDirectLabel,
 	settingsDmDirectSaid,
@@ -30,12 +29,12 @@ import {
 	settingsHomeServerName,
 	settingsHomeUseServer,
 } from "../../../lib/text/settings.ts";
-import { settingsHoldingsTab } from "../../../lib/text/session_settings.ts";
-import { saveAndReload } from "../../../lib/text/controls.ts";
+import { settingsHoldingsTab } from "../../../lib/text/session_places.ts";
+import { connectionChoiceRefused, homeDirectoryRefused, saveAndReload } from "../../../lib/text/controls.ts";
+import { useFormSave } from "../form_save.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { type DmMode, dmMode } from "../dm_transport.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { Button } from "../Button.tsx";
@@ -62,10 +61,12 @@ import { useSessionPermission } from "../hooks.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { settingsTitle } from "../../../lib/text/settings.ts";
 import { settingsConnectionTab } from "../../../lib/text/settings.ts";
-import { settingsSessionTab } from "../../../lib/text/session_settings.ts";
+import { settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { Surface, useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
 const Holdings = lazy(loadSettingsHoldings);
 const SessionSettings = lazy(loadSettingsSession);
@@ -107,18 +108,20 @@ export const Settings = memo(function Settings(
 	const { held, onExited } = useHeldModal(open, retain);
 	if (!held) return null;
 	return (
-		<SettingsDialog
-			open={open}
-			retain={retain}
-			onExited={onExited}
-			theme={theme}
-			notifyOn={notifyOn}
-			dir={dir}
-			opsHeld={opsHeld}
-			keepHistory={keepHistory}
-			archiveTarget={archiveTarget}
-			tab={tab}
-		/>
+		<Surface shown={open}>
+			<SettingsDialog
+				open={open}
+				retain={retain}
+				onExited={onExited}
+				theme={theme}
+				notifyOn={notifyOn}
+				dir={dir}
+				opsHeld={opsHeld}
+				keepHistory={keepHistory}
+				archiveTarget={archiveTarget}
+				tab={tab}
+			/>
+		</Surface>
 	);
 });
 
@@ -163,7 +166,6 @@ function SettingsDialog(
 		tabs.some((candidate) => candidate.id === tab) ? tab : "session",
 	);
 	const [dm, setDm] = useState<DmMode>(savedDm);
-	const [dmError, setDmError] = useState("");
 	const serverGate = useServerGate();
 	const dirs = useRoomsState((state) => state.dirs);
 	const relay = useRoomsState((state) => state.relay);
@@ -184,12 +186,19 @@ function SettingsDialog(
 			setHomeFrom(from);
 			return session.chooseHomeDirectory(id);
 		},
+		useLateRefusal(homeDirectoryRefused),
+		// Its reason is drawn on the connection tab alone.
+		pane === "connection",
 	);
 	const homeBusy = home.busy ? homeFrom : null;
 	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>
 		void home.run(id, from);
-	const [dmBusy, setDmBusy] = useState(false);
-	const dmSaving = useRef(false);
+	const { save: saveDm, settling: dmSettling } = useFormSave(
+		(next: DmMode) => session.applySettings({ dm: next }),
+		connectionChoiceRefused,
+		// Its reason is drawn on the connection tab alone.
+		pane === "connection",
+	);
 	useModalDialog(
 		dialog,
 		() => requestCloseRef.current(),
@@ -203,14 +212,19 @@ function SettingsDialog(
 	useChangeGroup("settings-direct-message", {
 		dirty,
 		discard: () => {
-			if (dmSaving.current) throw new LocalRefusal("connection-setting-busy");
 			setDm(savedDm);
-			setDmError("");
+			saveDm.clear();
 		},
+		settling: dmSettling,
 	});
+	// A tab's panel leaves with its tab, so a form that lives on the panel is
+	// asked about first. The others open cards of their own.
 	const selectPane = (next: RoomsSettingsTab) => {
-		setPane(next);
-		browser.setSettingsTab(next);
+		if (next === pane) return;
+		commitments.request(() => {
+			setPane(next);
+			browser.setSettingsTab(next);
+		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
 	const requestCloseRef = useRef(() => {});
 	const requestClose = () => {
@@ -218,26 +232,13 @@ function SettingsDialog(
 	};
 	requestCloseRef.current = requestClose;
 	const save = async (next: DmMode) => {
-		if (dmSaving.current) return;
 		if (next === savedDm) {
 			browser.closeSettings();
 			return;
 		}
 		// Reaching this browser through the relay needs a Rooms server to relay.
 		if (next === "relay" && serverGate(serverNeedDm) == null) return;
-		dmSaving.current = true;
-		setDmBusy(true);
-		setDmError("");
-		try {
-			if (!await session.applySettings({ dm: next })) {
-				setDmError(settingsConnectionRefused);
-			}
-		} catch (error) {
-			setDmError(refusalText(error));
-		} finally {
-			dmSaving.current = false;
-			setDmBusy(false);
-		}
+		await saveDm.run(next);
 	};
 
 	const requestDmChange = (next: DmMode) => requestReload(() => save(next), { except: ["settings-direct-message"] });
@@ -383,7 +384,8 @@ function SettingsDialog(
 														name={settingsHomeLabel}
 														id="settingsAboutDir"
 														act={reachAboutDirectory}
-														onClick={() => browser.showDirectory(dir.id)}
+														onClick={() =>
+															commitments.request(() => browser.showDirectory(dir.id))}
 													/>
 												)}
 											</EntryActs>
@@ -413,8 +415,11 @@ function SettingsDialog(
 															name="dm"
 															value={choice.value}
 															checked={dm === choice.value}
-															busy={dmBusy}
-															onChange={() => setDm(choice.value)}
+															busy={saveDm.busy}
+															onChange={() => {
+																setDm(choice.value);
+																saveDm.clear();
+															}}
 														>
 															<strong>
 																{choice.label}
@@ -434,9 +439,14 @@ function SettingsDialog(
 												<p className="hint guidance" id="dmReloadHint">
 													{settingsDmEncrypted} {settingsDmReload}
 												</p>
-												{dmError !== "" && <Said kind="failure">{dmError}</Said>}
+												{saveDm.why !== "" && <Said kind="failure">{saveDm.why}</Said>}
 												<div className="actions">
-													<Button id="dmSave" type="submit" busy={dmBusy} disabled={!dirty}>
+													<Button
+														id="dmSave"
+														type="submit"
+														busy={saveDm.busy}
+														disabled={!dirty}
+													>
 														{saveAndReload}
 													</Button>
 												</div>
@@ -453,14 +463,16 @@ function SettingsDialog(
 															<Said id="dmNeedsServer" kind="warning">
 																{settingsDmRelayNeedsServer}
 															</Said>
-															{dmError !== "" && <Said kind="failure">{dmError}</Said>}
+															{saveDm.why !== "" && (
+																<Said kind="failure">{saveDm.why}</Said>
+															)}
 															<p className="hint guidance" id="dmUseFastestHint">
 																{settingsDmReload}
 															</p>
 															<div className="actions">
 																<Button
 																	id="dmUseFastest"
-																	busy={dmBusy}
+																	busy={saveDm.busy}
 																	onClick={() => requestDmChange("fastest")}
 																>
 																	{settingsDmUseFastest}

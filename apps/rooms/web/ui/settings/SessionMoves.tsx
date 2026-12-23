@@ -13,8 +13,7 @@
 // enough to need its own line, with a sentence about what attaching does to
 // what is already here, is a form and not a row.
 
-import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
 	sessionCapabilityLabel,
 	sessionContinueLocally,
@@ -56,7 +55,7 @@ import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { actionRefusal, sessionCapabilityRefusal } from "../error_text.ts";
+import { sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -67,9 +66,11 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
 export function SessionMoves(
@@ -80,6 +81,7 @@ export function SessionMoves(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
+	const confirmed = useConfirmedAct();
 	const [open, setOpen] = useState(false);
 	const [asking, setAsking] = useState<"leave" | "local-copy" | "share" | null>(null);
 	// Each answer moves the whole browser, so one runs at a time and its
@@ -88,7 +90,13 @@ export function SessionMoves(
 		const why = await act();
 		if (why === "") setAsking(null);
 		return why;
-	});
+	}, useLateRefusal(sessionMoveRefused));
+	/** Open one question, or none. The last one's refusal goes with it. */
+	const ask = (next: typeof asking) => {
+		move.clear();
+		confirmed.withdraw();
+		setAsking(next);
+	};
 	const sharedSession = sessionKind === "attached" || sessionKind === "hosted";
 	const hosting = sessionKind === "hosted";
 	return (
@@ -104,8 +112,12 @@ export function SessionMoves(
 							keep={sessionKeepLocal}
 							commit={sessionShareLabel}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
-							onCommit={() => commitments.request(() => move.run(() => browser.shareRoomsSession()))}
+							waiting={confirmed.waiting}
+							onKeep={() => ask(null)}
+							onCommit={() =>
+								commitments.request(() => move.run(() => browser.shareRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: asking === "local-copy"
@@ -117,8 +129,12 @@ export function SessionMoves(
 							keep={sessionStayAttached}
 							commit={sessionContinueLocally}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
-							onCommit={() => requestReload(() => move.run(() => browser.useLocalRoomsSession()))}
+							waiting={confirmed.waiting}
+							onKeep={() => ask(null)}
+							onCommit={() =>
+								requestReload(() => move.run(() => browser.useLocalRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: asking === "leave"
@@ -137,8 +153,12 @@ export function SessionMoves(
 								? sessionDetachBrowser
 								: sessionLeaveWorkspace}
 							busy={move.busy}
-							onKeep={() => setAsking(null)}
-							onCommit={() => requestReload(() => move.run(() => browser.leaveRoomsSession()))}
+							waiting={confirmed.waiting}
+							onKeep={() => ask(null)}
+							onCommit={() =>
+								requestReload(() => move.run(() => browser.leaveRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: (
@@ -159,7 +179,7 @@ export function SessionMoves(
 										// The link sharing makes leads to this browser, which people
 										// reach through its Rooms server, so the server comes first.
 										onClick={() => {
-											if (serverGate(serverNeedLink) != null) setAsking("share");
+											if (serverGate(serverNeedLink) != null) ask("share");
 										}}
 									/>
 								)}
@@ -168,14 +188,14 @@ export function SessionMoves(
 										name={sessionMoveThisBrowser}
 										id="sessionLocalCopyAsk"
 										act={sessionContinueLocallyAsk}
-										onClick={() => setAsking("local-copy")}
+										onClick={() => ask("local-copy")}
 									/>
 								)}
 								<EntryAct
 									name={sessionStartOver}
 									id="sessionLeaveAsk"
 									act={sessionReturnToSetupAsk}
-									onClick={() => setAsking("leave")}
+									onClick={() => ask("leave")}
 								/>
 							</EntryActs>
 						</>
@@ -205,44 +225,33 @@ function AttachModal(
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
 	const [link, setLink] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
+	const { save, settling } = useFormSave(
+		async (candidate: string) => {
+			const refusal = sessionCapabilityRefusal(candidate) || await browser.attachRoomsSession(candidate);
+			if (refusal === "") setLink("");
+			return refusal;
+		},
+		sessionMoveRefused,
+		open,
+	);
 	useChangeGroup("settings-session-attach", {
 		dirty: link !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-attach-busy");
 			setLink("");
-			setWhy("");
+			save.clear();
 		},
+		settling,
 	});
-	// A ref rather than the busy flag, because two presses can reach this
-	// before React has redrawn the button that the flag disables, and attaching
-	// twice is two attempts to move this browser at once.
-	const running = useRef(false);
-	const attach = async (candidate: string) => {
-		running.current = true;
-		setBusy(true);
-		setWhy("");
-		try {
-			const refusal = await actionRefusal(() => browser.attachRoomsSession(candidate));
-			setWhy(refusal);
-			if (refusal === "") setLink("");
-		} finally {
-			running.current = false;
-			setBusy(false);
-		}
-	};
 	const submit = () => {
-		if (running.current) return;
+		if (save.busy) return;
 		const candidate = link.trim();
-		const shape = sessionCapabilityRefusal(candidate);
-		if (shape !== "") {
-			setWhy(shape);
-			return;
-		}
-		// Reusing the session's own link leaves the page and its drafts in place.
-		if (sharedRoomsSession(browser.controllerSelection.getSnapshot())?.sturdyref === candidate) {
-			void attach(candidate);
+		// A link no session has is refused where it was pasted, and the session's
+		// own leaves the page and its drafts in place. Neither reloads.
+		if (
+			sessionCapabilityRefusal(candidate) !== "" ||
+			sharedRoomsSession(browser.controllerSelection.getSnapshot())?.sturdyref === candidate
+		) {
+			void save.run(candidate);
 			return;
 		}
 		// The session is reached at the address its link names, so a link this
@@ -255,7 +264,7 @@ function AttachModal(
 		) {
 			return;
 		}
-		requestReload(() => attach(candidate), { except: ["settings-session-attach"] });
+		requestReload(() => save.run(candidate), { except: ["settings-session-attach"] });
 	};
 	return (
 		<Submodal
@@ -283,19 +292,19 @@ function AttachModal(
 						: sharedSession
 						? sessionAttachSharedHint
 						: sessionAttachLocalHint}
-					said={why}
+					said={save.why}
 				>
 					{(wiring) => (
 						<Input
 							id={wiring.id}
 							{...addressField}
 							value={link}
-							busy={busy}
+							busy={save.busy}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
 								setLink(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 							}}
 							placeholder={sturdyrefPlaceholder}
 						/>
@@ -306,7 +315,7 @@ function AttachModal(
 						id="sessionAttachGo"
 						type="submit"
 						size="large"
-						busy={busy}
+						busy={save.busy}
 						disabled={link.trim() === ""}
 					>
 						{sessionAttachCommit}

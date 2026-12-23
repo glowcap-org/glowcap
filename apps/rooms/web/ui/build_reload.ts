@@ -7,17 +7,24 @@
 // includes the wait for a first connection. Checks may overlap.
 //
 // A reload waits while it would destroy work the page alone holds: picked
-// files, or what the session it shows says a reload drops (`ReloadLoss`).
+// files, a draft no session keeps, a line waiting behind another, a form nobody
+// has saved, or what the session it shows says a reload drops (`ReloadLoss`).
 
-import type { PageProjection } from "./store/projection.ts";
+import { standingRefusedJoins } from "./admission_feedback.ts";
+import type { PageProjection, State } from "./store/projection.ts";
+import { heldHereAlone, sessionKeeps } from "./store/drafts.ts";
+import { holdsUnsentLine } from "./conversation.ts";
+import { draftConv, draftThread, getConv } from "./store/convs.ts";
 import { watchConnections } from "./connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
+import type { UnsavedForms } from "./unsaved_forms.ts";
 
 const RECHECK_MS = 5_000;
 
 /** What a reload would destroy: an edit the session holds no write of, picked
- * files, a change still being prepared. Work the session holds a record of is
- * not on it, because the reloaded page adopts that work again. */
+ * files, an unsaved form, a refused join kept to retry, a change still being
+ * prepared or uploading. Other work the session holds a record of is not on it, because the
+ * reloaded page adopts that work again. */
 export interface ReloadLoss {
 	/** Whether a reload now would destroy something. */
 	loses(): boolean;
@@ -40,19 +47,33 @@ interface ReloadingPage {
 }
 
 export function reloadLosesWork(page: ReloadingPage): boolean {
-	return page.managedSession?.reloadLoses === true ||
-		[...page.projection.get().drafts.values()].some((draft) => draft.files.length > 0);
+	const state = page.projection.get();
+	return page.managedSession?.reloadLoses === true || state.waitingSends.size > 0 ||
+		[...state.histories.values()].some(holdsUnsentLine) ||
+		[...state.drafts].some(([key, draft]) =>
+			heldHereAlone(draft) ||
+			(draft.text.trim() !== "" && !sessionKeeps(getConv(page.projection, draftConv(key)), draftThread(key)))
+		) ||
+		// One picked by its name alone is as easily picked again.
+		standingRefusedJoins(state).some((join) => join.asked !== null);
 }
 
-/** What a reload of `page` would destroy: picked files, and what its session
- * says it would drop. The session is heard as it is now, including one opened
- * after the wait began. */
-export function pageReloadLoss(page: ReloadingPage): ReloadLoss {
+/** What a reload the page starts by itself would destroy: picked files, its
+ * unsaved forms, a failure said only in a notice or on the card its **Show**
+ * opened, and what its session says it would drop. The session is heard as it
+ * is now, including one opened after the wait began. A reload the reader asks
+ * for reads `reloadLosesWork`, and its request asks about the forms. */
+export function pageReloadLoss(
+	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
+): ReloadLoss {
+	const failureShown = ({ toasts, errorDetail }: State) =>
+		errorDetail !== null || toasts.some((notice) => notice.kind === "failure");
 	return {
-		loses: () => reloadLosesWork(page),
+		loses: () => page.unsavedForms.any || reloadLosesWork(page) || failureShown(page.projection.get()),
 		subscribe: (listener) => {
 			let session = page.managedSession;
 			let stopSession = session?.subscribe(listener) ?? null;
+			const stopForms = page.unsavedForms.subscribe(listener);
 			const stopProjection = page.projection.subscribe(() => {
 				if (page.managedSession !== session) {
 					stopSession?.();
@@ -63,6 +84,7 @@ export function pageReloadLoss(page: ReloadingPage): ReloadLoss {
 			});
 			return () => {
 				stopProjection();
+				stopForms();
 				stopSession?.();
 			};
 		},

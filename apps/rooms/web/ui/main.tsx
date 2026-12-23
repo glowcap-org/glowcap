@@ -424,7 +424,7 @@ async function showEstablishedPage(
 			<PageSurface established>
 				<ManagedSessionProvider value={managed}>
 					<ModalProvider key="established-session">
-						<EstablishedSession session={session} />
+						<EstablishedSession session={session} unsavedForms={page.unsavedForms} />
 					</ModalProvider>
 				</ManagedSessionProvider>
 			</PageSurface>

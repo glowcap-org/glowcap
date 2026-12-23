@@ -2,9 +2,21 @@
 import "../support/match_media.ts";
 import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { actionSession, fakeHandle, oneLink, oneLinkDoor, ownerEntry, unread } from "../support/managed_link.ts";
+import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
+import {
+	actionSession,
+	closed,
+	fakeHandle,
+	oneLink,
+	oneLinkDoor,
+	ownerEntry,
+	unread,
+} from "../support/managed_link.ts";
+import { settle } from "../support/wait.ts";
+import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
+import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
+import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
 import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
@@ -117,6 +129,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
+		drafts: fakeHandle<ManagedDrafts>({ retireAbsent: () => false }),
 	});
 	const files = presentationFiles(page.projection, () => null);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
@@ -133,9 +146,13 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		apply();
 		assertEquals(page.projection.get().listeners, []);
 		current.intent.operations[0].handle.key = "replacement";
+		const read = page.projection.get().opsSelections.listeners;
+		store.setOpsRefused(page.projection, "listeners", "the old link was refused");
 		apply();
 		assertEquals(page.projection.get().listeners, null);
 		assertEquals(page.projection.get().opsHeld.listeners, true);
+		assertEquals(page.projection.get().opsRefused.listeners, undefined, "the old link's refusal goes with it");
+		assert(page.projection.get().opsSelections.listeners !== read, "the open pane reads through the new link");
 		current.intent.operations = [];
 		apply();
 		assertEquals(page.projection.get().opsHeld.listeners, false);
@@ -144,30 +161,43 @@ Deno.test("operations possession follows custody and replacement clears the old 
 	}
 });
 
-for (const change of ["replace", "drop", "newer"] as const) {
-	Deno.test(`managed inventory drops an answer after ${change}`, async () => {
+const LATE = (["replace", "drop", "newer"] as const).flatMap((change) =>
+	[false, true].map((refused) => ({ change, refused }))
+);
+/** A session that only reads its operations, through `door`. */
+function readingOperations(
+	current: ReturnType<typeof snapshot>,
+	door: Parameters<typeof oneLinkDoor>[0],
+	overrides: Partial<OperationsSession> = {},
+): OperationsSession {
+	return {
+		...oneLinkDoor(door),
+		reads: new ManagedReads(),
+		current,
+		candidateBeforeSending: unread("candidateBeforeSending"),
+		...ownerEntry({ current }),
+		completeOperation: unread("completeOperation"),
+		readBeforeSending: unread("readBeforeSending"),
+		subscribe: unread("subscribe"),
+		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
+		...overrides,
+	};
+}
+
+for (const { change, refused } of LATE) {
+	Deno.test(`managed inventory drops ${refused ? "a refusal" : "an answer"} after ${change}`, async () => {
 		const current = snapshot();
 		current.intent.operations = [{ kind: "listeners", handle: { role: "operations", key: "original" } }];
 		const first = deferred<unknown[]>();
 		const second = deferred<unknown[]>();
 		let reads = 0;
 		let freed = 0;
-		const session: OperationsSession = {
-			...oneLinkDoor({
-				operationsReader: () => {
-					const answer = reads++ === 0 ? first : second;
-					return Promise.resolve({ snapshot: () => answer.promise, free: () => freed++ });
-				},
-			}),
-			reads: new ManagedReads(),
-			current,
-			candidateBeforeSending: unread("candidateBeforeSending"),
-			...ownerEntry({ current }),
-			completeOperation: unread("completeOperation"),
-			readBeforeSending: unread("readBeforeSending"),
-			subscribe: unread("subscribe"),
-			actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
-		};
+		const session = readingOperations(current, {
+			operationsReader: () => {
+				const answer = reads++ === 0 ? first : second;
+				return Promise.resolve({ snapshot: () => answer.promise, free: () => freed++ });
+			},
+		});
 		const page = new RoomsPage();
 		const operations = managedOperations(page, session);
 		const old = operations.refreshOpsCap("listeners");
@@ -178,12 +208,133 @@ for (const change of ["replace", "drop", "newer"] as const) {
 			second.resolve([]);
 			await latest;
 		}
-		first.resolve([{ id: 1 }]);
-		await old;
+		if (refused) first.reject(new Error("unknown swissnum"));
+		else first.resolve([{ id: 1 }]);
+		await Promise.allSettled([old]);
 		assertEquals(page.projection.get().listeners, change === "newer" ? [] : null);
+		assertEquals(page.projection.get().opsRefused.listeners, undefined, "an old refusal is not the pane's news");
 		assertEquals(freed, change === "newer" ? 2 : 1);
 	});
 }
+
+Deno.test("a pane keeps why its newest read was refused until one lands", async () => {
+	const current = snapshot();
+	current.intent.operations = [{ kind: "listeners", handle: { role: "operations", key: "held" } }];
+	const lost = new Error("link lost");
+	const answers: (() => Promise<unknown>)[] = [
+		() => Promise.reject(new Error("unknown swissnum")),
+		() => Promise.reject(lost),
+		() => Promise.resolve([{ id: 1 }]),
+	];
+	const session = readingOperations(current, {
+		operationsReader: () => Promise.resolve({ snapshot: () => answers.shift()!(), free() {} }),
+	}, { linkEnded: (error: unknown) => error === lost });
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
+	const said = () => page.projection.get().opsRefused.listeners ?? "";
+	await Promise.allSettled([operations.refreshOpsCap("listeners")]);
+	const why = said();
+	assert(why !== "", "a refused first read says why instead of loading forever");
+	await Promise.allSettled([operations.refreshOpsCap("listeners")]);
+	assertEquals(said(), why, "a read the link ended has the link's notice and adds nothing here");
+	await operations.refreshOpsCap("listeners");
+	assertEquals(said(), "", "an answer takes the refusal down");
+	assertEquals(page.projection.get().listeners, [{ id: 1 }]);
+});
+
+Deno.test("a refused operator search answers its own field and leaves the pane unmarked", async () => {
+	const current = snapshot();
+	current.intent.operators = ["held"];
+	const session = readingOperations(current, {
+		operationsReader: () => Promise.reject(new Error("unknown swissnum")),
+	}, { linkEnded: () => false });
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection != null, "the operator link is held");
+	const why = await operations.searchOperator(selection, "bob");
+	assert(why !== "", "the search field gets the refusal");
+	assertEquals(page.projection.get().opsRefused, {}, "the pane keeps what it showed, unmarked");
+});
+
+/** An operator page over a directory that holds nothing. Each read waits for
+ * its turn in `answers`, or answers at once without one, and `asked` says what
+ * each read searched for. */
+function searchedOperator(act: (args: unknown[]) => Promise<unknown> = unread("run")) {
+	const current = snapshot();
+	current.intent.operators = ["held"];
+	const asked: string[] = [];
+	const answers: Promise<void>[] = [];
+	const every = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
+	const door = oneLinkDoor({
+		custodyRecipe: () => Promise.resolve(null),
+		operationsReader: () =>
+			Promise.resolve({
+				operatorSnapshot: async (query: string) => {
+					asked.push(query);
+					await answers.shift();
+					return { ...every([]), revision: "1", next: every(null), totals: every(0) };
+				},
+				free() {},
+			}),
+	});
+	const session = readingOperations(current, {}, {
+		...door,
+		linkEnded: () => false,
+		linkTells: () => false,
+		actions: {
+			operations: unread("operations"),
+			replace: unread("replace"),
+			run: ((_name: string, args: unknown[]) => act(args)) as unknown as OperationsSession["actions"]["run"],
+		},
+		...ownerEntry({ current, requestNow: door.request }),
+	});
+	const page = new RoomsPage();
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection != null, "the operator link is held");
+	const shown = () => page.projection.get().operator?.search;
+	return { operations: managedOperations(page, session), selection, asked, answers, shown };
+}
+
+Deno.test("an act on one operator row keeps the search that found it", async () => {
+	const f = searchedOperator(() => Promise.resolve(null));
+	await f.operations.searchOperator(f.selection, "ada");
+	assertEquals(await f.operations.revokeNick("ada", "one"), "");
+	assertEquals([f.asked, f.shown()], [["ada", "ada"], "ada"]);
+});
+
+Deno.test("a reread while a search is on its way asks for that search", async () => {
+	const f = searchedOperator();
+	await f.operations.refreshOpsCap("operator");
+	const [searched, reread, last] = [deferred<void>(), deferred<void>(), deferred<void>()];
+	f.answers.push(searched.promise, reread.promise, last.promise);
+	const search = f.operations.searchOperator(f.selection, "ada");
+	await settle();
+	const refresh = f.operations.refreshOpsCap("operator");
+	await settle();
+	searched.resolve();
+	assertEquals(await search, "");
+	const again = f.operations.refreshOpsCap("operator");
+	await settle();
+	reread.resolve();
+	last.resolve();
+	await Promise.all([refresh, again]);
+	assertEquals([f.asked, f.shown()], [["", "ada", "ada", "ada"], "ada"]);
+});
+
+Deno.test("a deployment request says whether the host may still have it", async () => {
+	const answers: [error: unknown, unanswered: boolean][] = [
+		[new Error("refresh the deployment plan first"), false],
+		[new LocalRefusal("not-sent"), false],
+		[new LocalRefusal("change-unconfirmed"), true],
+		[closed(), true],
+	];
+	for (const [error, unanswered] of answers) {
+		const f = searchedOperator(() => Promise.reject(error));
+		assertEquals(await f.operations.requestDeployment("{}"), { why: refusalText(error), unanswered });
+	}
+	assertEquals(await searchedOperator(() => Promise.resolve(null)).operations.requestDeployment("{}"), null);
+});
 
 Deno.test("peering publication and revoke update the pane from its held leases", async () => {
 	const current = snapshot();
@@ -195,18 +346,16 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		nickAllocation: "exact",
 		standing: null,
 	});
-	current.intent.conversations.push({
-		kind: "room",
-		id: "source-room",
-		directory: "foreign",
-		name: "annex",
-		source: "source",
-		access: "room-access",
-		control: null,
-		reconnect: "requested",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(
+		heldRoom({
+			id: "source-room",
+			directory: "foreign",
+			name: "annex",
+			source: "source",
+			access: "room-access",
+			reconnect: "requested",
+		}),
+	);
 	current.intent.operations = [{ kind: "peering", handle: { role: "operations", key: "publisher" } }];
 	const page = new RoomsPage();
 	const sent: [string, string[]][] = [];
@@ -237,7 +386,10 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
-		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
+		drafts: fakeHandle<ManagedDrafts>({
+			value: (_id: string, text: string) => text,
+			retireAbsent: () => false,
+		}),
 		...door,
 		...ownerEntry({ current, requestNow: door.requestNow }),
 		// The real actions, over the owner entry the pieces below stand in for.

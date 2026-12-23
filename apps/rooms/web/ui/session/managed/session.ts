@@ -44,7 +44,7 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
-import { managedAccessText as text, savedControlSource } from "../../../../lib/text/managed_access.ts";
+import { accessAnswers as text, savedControlSource } from "../../../../lib/text/access_answers.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";
 
 // New registrations and direct routes arrive on the workspace subscription.
@@ -231,15 +231,19 @@ export class ManagedRoomsSession {
 		if (this.link?.live === false || this.#observationFailure != null) return "stale";
 		return freshness;
 	}
+	/** Access was taken away, rather than paused or out of reach. */
+	get withdrawn(): boolean {
+		return this.freshness === "unavailable" && this.access.status !== "paused";
+	}
 	/** Last accepted display data. Check freshness before relying on it. */
 	get current(): WorkspaceSnapshot | null {
 		return this.#view.snapshot;
 	}
 	/** Whether a reload would drop what the person did: an edit with no write
-	 * the session holds, or a change still being prepared. Everything the
+	 * the session holds, or a change still being prepared or uploading. Everything else the
 	 * session holds a record of is adopted again by the reloaded page. */
 	get reloadLoses(): boolean {
-		return this.drafts.reloadLoses || this.effects.preparing;
+		return this.drafts.reloadLoses || this.effects.reloadLoses;
 	}
 	get access(): UseView {
 		return this.#view.access;
@@ -553,7 +557,7 @@ export class ManagedRoomsSession {
 			? this.actions.release(id).then(() => "released")
 			: this.effects.releaseOperation(id);
 	}
-	completeOperation(id: string): Promise<boolean> {
+	completeOperation(id: string): Promise<void> {
 		return this.effects.completeOperation(id);
 	}
 	completeResult(operation: ManagedOperation): Promise<unknown> {

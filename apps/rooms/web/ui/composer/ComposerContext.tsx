@@ -3,6 +3,8 @@ import {
 	composerEditingFiles,
 	composerEditingMessage,
 	composerEmptiesLine,
+	composerReturnsDraft,
+	composerReturnToDraft,
 	composerStopEditing,
 } from "../../../lib/text/controls.ts";
 import { IconButton } from "../IconButton.tsx";
@@ -25,13 +27,23 @@ export function ComposerContext({ id, children, dismissLabel, dismiss, busy }: {
 	);
 }
 
-/** Say what sending an edit will do and how to return to writing a new line. */
-export function ComposerEditContext({ id, empty, files, dismiss }: {
+/** Say what the composer holds in place of the reader's own next line, and how
+ * to return to that. */
+export function ComposerEditContext({ id, empty, files, changes, dismiss }: {
 	id: string;
 	empty: boolean;
 	files: boolean;
+	/** Whether it changes a line already posted. */
+	changes: boolean;
 	dismiss: () => void;
 }) {
+	if (!changes) {
+		return (
+			<ComposerContext id={id} dismissLabel={composerReturnToDraft} dismiss={dismiss}>
+				{composerReturnsDraft}
+			</ComposerContext>
+		);
+	}
 	return (
 		<ComposerContext id={id} dismissLabel={composerStopEditing} dismiss={dismiss}>
 			{empty ? composerEmptiesLine : files ? composerEditingFiles : composerEditingMessage}

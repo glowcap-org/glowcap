@@ -1,12 +1,13 @@
 // Directory operators review host-authored changes before requesting a repair.
-export const deploymentTitle = "Deployment";
+import { opsPageDeployment } from "./ops_catalog.ts";
+
+export const deploymentLead =
+	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
 export const deployment = {
-	title: deploymentTitle,
-	directory: "Operator",
+	title: opsPageDeployment,
+	report: "the deployment report",
 	withdraw: "Withdraw approval",
-	stopping: (target: string) =>
-		"Approval covers " + target +
-		". You can withdraw it before the next change. Work already in progress can finish.",
+	stopping: "You can withdraw it before the next change. Work already in progress can finish.",
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
@@ -16,18 +17,25 @@ export const deployment = {
 	withdrawing: "Waiting for the host to confirm withdrawal.",
 	unknown: "No acknowledgment. Check the next report before retrying.",
 	lost: "The directory couldn’t return a report. Any results below are from the last check.",
-	loading: "Reading deployment…",
+	lostFirst: "The directory couldn’t return a report. Rooms keeps asking.",
 	empty: "This directory has no report. Ask the host administrator to connect a deployment controller.",
 	expired: "Rooms checked the deployment again. Review the latest changes before approving.",
+	interrupted: "The report stopped updating, so this review closed. Review the changes again once it is back.",
 	stale: "Last known state. Check the host controller before making changes.",
-	updated: "Last checked",
+	checked: (when: string) => `Last checked ${when}`,
+	on: (day: string, time: string) => `${day} at ${time}`,
+	notSetUp: "Not set up",
+	notUpdating: "Not updating",
+	repairing: "Repair approved",
+	problems: (count: number) => count === 1 ? "1 needs attention" : `${count} need attention`,
+	toReview: (count: number) => `${count} to review`,
+	approved: "Approved repair",
 	attention: "Needs attention",
 	changes: "Changes to review",
 	working: "In progress",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action} for ${name}`,
-	savedValues: "Saved settings",
 	botScope:
 		"This repair can stop the bot, update its session and join rooms. Operator links require separate approval.",
 	savedManager: (manager: string) => `The saved configuration names ${manager} as manager.`,

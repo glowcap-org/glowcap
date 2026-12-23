@@ -9,6 +9,7 @@ import {
 	type AttachmentView,
 	CAUGHT_UP,
 	type ChatItem,
+	discardable,
 	type HistoryCoordinate,
 	type Item,
 	NO_HISTORY,
@@ -19,6 +20,7 @@ import {
 } from "../conversation.ts";
 import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
+import { detachedDraft } from "./drafts.ts";
 import { lineCarried } from "../commands.ts";
 import type { LineLink } from "../../../lib/archive/protocol.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
@@ -263,10 +265,9 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 		!silencedByIgnore(item, state.ignored) &&
 		!(item.kind === "chat" && (item.state != null || outOfMain(item.place)));
 	const history = [...historyOf(projection, key, state), item];
-	// Past the bound, the oldest go. How much a room says is the room's own
-	// choice, and this window's log grew with it for as long as the tab was open.
-	const over = history.length - MAX_SCROLLBACK;
-	const gone = over > 0 ? history.splice(0, over) : [];
+	// How much a room says is the room's own choice, and this window's log grew
+	// with it for as long as the tab was open.
+	const gone = trimHistory(history);
 	const admittedUnread = read || !counts
 		? unreadOf(projection, key, state)
 		: count(unreadOf(projection, key, state), item.id);
@@ -277,6 +278,22 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	projection.letLinesGo(key, gone);
 	const kept = item.kind !== "chat" || item.state == null;
 	if (kept) projection.recordLine(conv, item);
+}
+
+/** Whether `item` is the only copy of what it says: still on its way, or not
+ * sent. It leaves the log by landing or by the reader's own discard. */
+function onlyCopy(item: Item): boolean {
+	return item.kind === "chat" && (item.unsent != null || item.state === "sending");
+}
+
+/** Take the oldest lines past the bound off `history`, and return them. */
+function trimHistory(history: Item[]): Item[] {
+	const gone: Item[] = [];
+	for (let at = 0; history.length > MAX_SCROLLBACK && at < history.length;) {
+		if (onlyCopy(history[at])) at += 1;
+		else gone.push(...history.splice(at, 1));
+	}
+	return gone;
 }
 
 interface HistoryLine {
@@ -406,8 +423,7 @@ export function insertArchiveLines(
 		? [...rows, dividerItem, ...current]
 		: [...current.slice(0, start), ...rows, dividerItem, ...current.slice(dividerAt + 1)];
 	if (combined.length === current.length && combined.every((item, index) => item === current[index])) return;
-	const over = combined.length - MAX_SCROLLBACK;
-	const gone = over > 0 ? combined.splice(0, over) : [];
+	const gone = trimHistory(combined);
 	const unread = repairUnreadAfterDrop(unreadOf(projection, key), combined, gone);
 	writeHistory(projection, key, combined, unread);
 	projection.letLinesGo(key, gone);
@@ -447,8 +463,7 @@ export function reconcileHistory(
 	}
 	const combined = [...base, ...stood].sort(chronologicalOrder);
 	if (combined.length === current.length && combined.every((item, index) => item === current[index])) return;
-	const over = combined.length - MAX_SCROLLBACK;
-	const gone = over > 0 ? combined.splice(0, over) : [];
+	const gone = trimHistory(combined);
 	const unread = repairUnreadAfterDrop(unreadOf(projection, key), combined, gone);
 	writeHistory(projection, key, combined, unread);
 	projection.letLinesGo(key, gone);
@@ -502,18 +517,20 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 	}
 }
 
-/** Reconcile a draft aimed at authority the room has withdrawn. Empty input was
- * the withdrawal intent and is complete. New words or files belong to the
+/** Reconcile the drafts aimed at authority the room has withdrawn, those set
+ * aside among them. Empty input was the withdrawal intent and is complete. New words or files belong to the
  * reader, so preserve them while removing the stale edit target. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
 function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
 	const draftsState = projection.get().drafts;
 	let drafts: Map<string, Draft> | null = null;
 	for (const [slot, draft] of draftsState) {
-		if (draft.changing == null || draftConv(slot) !== key || !retired(draft.changing)) continue;
+		if (draftConv(slot) !== key) continue;
+		const left = detachedDraft(draft, retired);
+		if (left === draft) continue;
 		drafts ??= new Map(draftsState);
-		if (draft.text === "" && draft.files.length === 0) drafts.delete(slot);
-		else drafts.set(slot, { ...draft, changing: undefined, keeping: undefined });
+		if (left == null) drafts.delete(slot);
+		else drafts.set(slot, left);
 	}
 	if (drafts == null) return false;
 	projection.set({ drafts });
@@ -542,12 +559,14 @@ export function clearUnreadRule(projection: PageProjection, key: string): void {
  * Yours and only yours: the room keeps what was said and hands it back on the
  * way in again, so this is a window being tidied rather than anything being
  * destroyed. That is the whole reason it needs no permission. There is nothing
- * here to ask anybody about. */
+ * here to ask anybody about. A line nobody else has yet stays. */
 export function clearHistory(projection: PageProjection, key: string): void {
 	if (getConv(projection, key) === null) return;
-	const gone = historyOf(projection, key);
+	const history = historyOf(projection, key);
+	const left = history.filter(onlyCopy);
+	const gone = history.filter((item) => !onlyCopy(item));
 	if (gone.length === 0) return;
-	writeHistory(projection, key, NO_HISTORY, CAUGHT_UP);
+	writeHistory(projection, key, left.length === 0 ? NO_HISTORY : left, CAUGHT_UP);
 	// The third way lines leave the log, through the same door as the other
 	// two: the scrollback trim and a closing conversation both hand what their
 	// departing lines were holding (object URLs, blob capabilities, the
@@ -593,6 +612,16 @@ export function foldLine(projection: PageProjection, key: string, into: Item, me
 	);
 	writeHistory(projection, key, combined, repairUnreadAfterDrop(unreadOf(projection, key), combined, [gone]));
 	projection.letLinesGo(key, [into]);
+}
+
+/** Drop a line that was never sent. Says whether line `id` was one. */
+export function discardUnsent(projection: PageProjection, key: string, id: number): boolean {
+	const gone = historyOf(projection, key).find((item) => item.id === id);
+	if (gone?.kind !== "chat" || !discardable(gone)) return false;
+	const left = historyOf(projection, key).filter((item) => item !== gone);
+	writeHistory(projection, key, left, repairUnreadAfterDrop(unreadOf(projection, key), left, [gone]));
+	projection.letLinesGo(key, [gone]);
+	return true;
 }
 
 /** Retire live names and edit authority together, preserving text and drafts. */

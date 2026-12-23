@@ -1,6 +1,7 @@
 // Local refusal keys own their sentence and retry advice together.
 import { MAX_ROOM_AUDIENCE } from "../application_data.ts";
 import type { RoomsFailureRetry } from "../error_codes.ts";
+import { roomMade, roomMayExist } from "./admission.ts";
 import { recoveryFinish, recoveryLetGoAsk } from "./recovery.ts";
 import {
 	historyReadAgain,
@@ -10,12 +11,12 @@ import {
 	sessionDataIncludeCapabilities,
 	sessionSettingsLocation,
 	settingsHoldingsTab,
-} from "./session_settings.ts";
+} from "./session_places.ts";
 import { notARoomEntryLink } from "./commands.ts";
 import { managedSessionText } from "./managed_session.ts";
 import { storageBlocked } from "./page.ts";
-import { recoverManagerJoinFirst, roomCapabilityWait } from "./room_authority.ts";
-import { managedAccessText } from "./managed_access.ts";
+import { recoverManagerJoinFirst } from "./room_link_answers.ts";
+import { accessAnswers } from "./access_answers.ts";
 import { conversationNoLongerOpen } from "./attached.ts";
 import { cannotSendRegistrationEnded } from "./conversation.ts";
 import { workspaceDeletionUnfinished } from "./session.ts";
@@ -292,7 +293,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-share-unheld": {
 		summary:
-			`The new access was made, but Rooms lost hold of it. Choose ${managedAccessText.recoverReturned} and Rooms asks the session for it again.`,
+			`The new access was made, but Rooms lost hold of it. Choose ${accessAnswers.recoverReturned} and Rooms asks the session for it again.`,
 		retry: "soon",
 	},
 	"access-narrower-pending": {
@@ -302,7 +303,7 @@ export const LOCAL_REFUSALS = {
 	},
 	"access-narrower-unconfirmed": {
 		summary:
-			`Rooms couldn't confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${managedAccessText.prepareControl} again to make a new one.`,
+			`Rooms couldn't confirm the management link you asked for last. If it was made, its link was never shown, so no one has it. Choose ${accessAnswers.prepareControl} again to make a new one.`,
 		retry: "after-request-change",
 	},
 	"access-edit-unfinished": {
@@ -322,21 +323,13 @@ export const LOCAL_REFUSALS = {
 			"Rooms couldn't confirm whether your change was saved, and can't check it now. Look at this access to see whether it changed.",
 		retry: "after-state-change",
 	},
-	"settings-capability-set-saving": { summary: "Wait for the capability set to finish saving.", retry: "soon" },
-	"settings-archive-peer-changing": { summary: "Wait for the archive peer change to finish.", retry: "soon" },
-	"settings-access-holding": { summary: "Wait for this access to finish opening.", retry: "soon" },
-	"settings-session-data-busy": { summary: "Wait for the session data change to finish.", retry: "soon" },
-	"settings-attach-busy": { summary: "Wait for this browser to finish attaching.", retry: "soon" },
 	"storage-blocked": { summary: storageBlocked, retry: "after-state-change" },
-	"room-link-busy": { summary: roomCapabilityWait, retry: "soon" },
 	"capability-set-incomplete": {
 		summary: "Enter the complete link for every item you turned on.",
 		retry: "after-request-change",
 	},
-	"access-issuance-busy": { summary: managedAccessText.issueBusy, retry: "soon" },
-	"room-recovery-busy": { summary: "Wait for the room recovery to finish.", retry: "soon" },
+	"access-issuance-busy": { summary: accessAnswers.issueBusy, retry: "soon" },
 	"manager-recovery-needs-membership": { summary: recoverManagerJoinFirst, retry: "after-state-change" },
-	"connection-setting-busy": { summary: "Wait for the connection setting to finish saving.", retry: "soon" },
 	"conversation-not-open": { summary: conversationNoLongerOpen, retry: "after-state-change" },
 	"registration-ended": { summary: cannotSendRegistrationEnded, retry: "after-request-change" },
 	"acquisition-conflict": { summary: managedSessionText.acquisitionConflict, retry: "after-state-change" },
@@ -348,10 +341,10 @@ export const LOCAL_REFUSALS = {
 	},
 	"composer-busy": { summary: managedSessionText.composerBusy, retry: "soon" },
 	"acquisition-unknown": { summary: managedSessionText.acquisitionUnknown, retry: "after-state-change" },
-	"access-issue-unknown": { summary: managedAccessText.missingIssue, retry: "after-state-change" },
-	"access-edit-unknown": { summary: managedAccessText.missingEdit, retry: "after-state-change" },
-	"access-issue-conflict": { summary: managedAccessText.conflictIssue, retry: "after-state-change" },
-	"access-edit-conflict": { summary: managedAccessText.staleEdit, retry: "after-state-change" },
+	"access-issue-unknown": { summary: accessAnswers.missingIssue, retry: "after-state-change" },
+	"access-edit-unknown": { summary: accessAnswers.missingEdit, retry: "after-state-change" },
+	"access-issue-conflict": { summary: accessAnswers.conflictIssue, retry: "after-state-change" },
+	"access-edit-conflict": { summary: accessAnswers.staleEdit, retry: "after-state-change" },
 	"message-too-long": {
 		summary: "This message is too long. Shorten it before sending.",
 		retry: "after-request-change",
@@ -439,6 +432,8 @@ export const LOCAL_REFUSALS = {
 		summary: `This change has already started. Pick it up from ${sessionChangesName} instead of starting it again.`,
 		retry: "after-state-change",
 	},
+	"room-made": { summary: roomMade, retry: "never" },
+	"room-unconfirmed": { summary: roomMayExist, retry: "after-state-change" },
 	"change-unconfirmed": {
 		summary: `Rooms couldn't confirm this change. Check it under ${sessionChangesName} before continuing.`,
 		retry: "after-state-change",

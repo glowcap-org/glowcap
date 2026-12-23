@@ -42,7 +42,7 @@ import {
 } from "../page/shared_session_offline.ts";
 import { proveSharedRoomLink } from "../page/shared_room_link.ts";
 import { proveSharedDirectoryRecovery } from "../page/shared_directory_recovery.ts";
-import { proveAttachedSessionHolding, provePrivateRoomHolding } from "../page/holdings.ts";
+import { proveAttachedSessionHolding, proveBotLinkAsks, provePrivateRoomHolding } from "../page/holdings.ts";
 import { proveSessionReplacement } from "../page/shared_session_reset.ts";
 import { loginRelay } from "../support/login_relay.ts";
 
@@ -237,6 +237,7 @@ try {
 	await proveSharedSessionMoveLayout(first);
 	await proveAttachedSessionHolding(first, link);
 	await provePrivateRoomHolding(first, "mirror-one");
+	await proveBotLinkAsks(first);
 	await first.click("#sessionTab");
 	await first.click("#sessionAccessOpen");
 	await first.locator(".session-access-modal").getByText(managedAccessText.noControl, { exact: true }).waitFor();

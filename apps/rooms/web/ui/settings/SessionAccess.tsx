@@ -24,11 +24,12 @@ import { addressField } from "../field.ts";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
+import { useAccessLate } from "./access_press.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { accessHoldRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useFormSave } from "../form_save.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
@@ -65,6 +66,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	// Each row's last refused press, which its row shows by the rule
 	// `rowRefused` keeps.
 	const [refusals, setRefusals] = useState<RowRefusals>(new Map());
+	const sayLate = useAccessLate(open);
 	/** Run `press` on `control`'s row through the owner, keeping its answer. A
 	 * fault the owner reported ends the row's action, which leaves it usable. */
 	const pressOn = async (signal: AbortSignal, control: HeldControl, press: () => Promise<unknown>) => {
@@ -72,6 +74,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		setRefusals((prior) => rowPressed(prior, management, control, null));
 		const refusal = await management.answer(control, press);
 		if (!signal.aborted) setRefusals((prior) => rowPressed(prior, management, control, refusal));
+		sayLate(control, refusal?.said ?? "");
 	};
 	const saveAction = useAsyncAction((signal, control: HeldControl) =>
 		pressOn(signal, control, () => management.save(control))
@@ -89,8 +92,9 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	// Which card is up, kept apart from whether it is open so a closing card
 	// keeps its subject while it leaves. Each opening is a fresh card.
 	const [door, setDoor] = useState<Door | null>(null);
-	const [doorOpen, setDoorOpen] = useState(false);
 	const [opening, setOpening] = useState(0);
+	/** The last opening that closed. */
+	const [closed, setClosed] = useState(0);
 	const go = (event: { currentTarget: HTMLElement }, next: Opening) => {
 		// A new access that leads here works through this browser's Rooms
 		// server, so the server comes first. A pasted management link is
@@ -99,10 +103,10 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		openModalFrom(event.currentTarget, () => {
 			setDoor(next.kind === "hold" ? next : { kind: next.kind, id: next.control.id });
 			setOpening((value) => value + 1);
-			setDoorOpen(true);
 		});
 	};
-	const close = () => setDoorOpen(false);
+	// A press can end after its card has closed, and must not take the next one.
+	const close = () => setClosed((last) => Math.max(last, opening));
 	// A new card may open before the previous one finishes leaving.
 	const release = () => setDoor((current) => current === door ? null : current);
 	return (
@@ -151,13 +155,13 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 				<HeldCard
 					key={opening}
 					door={door}
-					open={doorOpen}
+					open={closed < opening}
 					onClose={close}
 					onGone={release}
 				/>
 			)}
 			{door?.kind === "hold" && (
-				<HoldControlModal key={opening} open={doorOpen} onClose={close} onExited={release} />
+				<HoldControlModal key={opening} open={closed < opening} onClose={close} onExited={release} />
 			)}
 		</Submodal>
 	);
@@ -270,36 +274,36 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [uri, setUri] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [why, setWhy] = useState("");
 	const group = "settings-session-hold";
+	const { save, settling } = useFormSave(
+		async () => {
+			try {
+				// The answer stands until the person edits the link it answered.
+				const failure = await holdPress(management, crypto.randomUUID(), uri);
+				if (failure != null) return failure;
+			} catch {
+				// tolerant: the owner reported the fault, and the card stays usable.
+				return;
+			}
+			setUri("");
+			onClose();
+		},
+		accessHoldRefused,
+		open,
+	);
 	useChangeGroup(group, {
 		dirty: open && uri !== "",
 		discard: () => {
-			if (busy) throw new LocalRefusal("settings-access-holding");
 			setUri("");
-			setWhy("");
+			save.clear();
 		},
+		settling,
 	});
-	const hold = async () => {
+	const hold = () => {
 		// The control is reached at the address its link names, so one this
 		// browser cannot open on its own needs the Rooms server first.
 		if (linkNeedsServer(uri.trim()) && serverGate(serverNeedAddress) == null) return;
-		setBusy(true);
-		setWhy("");
-		try {
-			// The answer stands until the person edits the link it answered.
-			const failure = await holdPress(management, crypto.randomUUID(), uri);
-			if (failure != null) {
-				setWhy(failure);
-				return;
-			}
-			onClose();
-		} catch {
-			// tolerant: the owner reported the fault, and the card stays usable.
-		} finally {
-			setBusy(false);
-		}
+		void save.run();
 	};
 	return (
 		<Submodal
@@ -315,28 +319,28 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 				className="group well"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void hold();
+					hold();
 				}}
 			>
-				<Field id="sessionControlUri" label={text.controlLink} hint={text.controlLinkHint} said={why}>
+				<Field id="sessionControlUri" label={text.controlLink} hint={text.controlLinkHint} said={save.why}>
 					{(wiring) => (
 						<Input
 							id={wiring.id}
 							{...addressField}
 							value={uri}
-							busy={busy}
+							busy={save.busy}
 							placeholder={sturdyrefPlaceholder}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							onChange={(event) => {
 								setUri(event.currentTarget.value);
-								setWhy("");
+								save.clear();
 							}}
 						/>
 					)}
 				</Field>
 				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={busy} disabled={uri.trim() === ""}>
+					<Button type="submit" size="large" busy={save.busy} disabled={uri.trim() === ""}>
 						{text.holdControl}
 					</Button>
 				</div>

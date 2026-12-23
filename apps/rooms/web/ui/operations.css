@@ -30,6 +30,11 @@
 	flex-direction: column;
 	gap: var(--gap-row);
 }
+/* The section's own gap already holds its title close to the well, so the
+   title takes none of the tuck a card's wider rows need. */
+.card-plane .ops-section > .well-title {
+	margin-block: 0;
+}
 .ops-head {
 	display: flex;
 	align-items: flex-start;
@@ -130,7 +135,7 @@
 		color-mix(in srgb, var(--rule) 62%, transparent) 60%
 	);
 	background-size: 240% 100%;
-	animation: ops-loading-sheen 1.35s ease-in-out infinite;
+	animation: ops-loading-sheen 1.4s ease-in-out infinite;
 }
 .ops-loading-line.lead-line {
 	width: min(78%, 620px);
@@ -143,11 +148,13 @@
 	width: min(58%, 360px);
 }
 @keyframes ops-loading-sheen {
+	/* The light is off the line at both ends, and the travel between them is
+	   one whole tile of the background, so the loop has no seam. */
 	from {
-		background-position: 100% 0;
+		background-position: 105% 0;
 	}
 	to {
-		background-position: -100% 0;
+		background-position: calc(105% - 100% * 240 / 140) 0;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

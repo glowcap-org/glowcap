@@ -99,6 +99,8 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 								placeholder={control.id === OWN_CONTROL ? text.ownControl : text.labelPlaceholder}
 								busy={running === "label"}
 								disabled={!editable || locked}
+								aria-describedby={wiring.describedBy}
+								aria-invalid={wiring.invalid}
 								onChange={(event) => setLabel(event.currentTarget.value)}
 							/>
 						)}

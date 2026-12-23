@@ -22,7 +22,7 @@ export function confirmSentOperations(projection: PageProjection, operations: Re
 				awaitingReceipt: undefined,
 				correlation: item.correlation ?? item.operation,
 				operation: undefined,
-				retryable: undefined,
+				unsent: undefined,
 			});
 		}
 	}
@@ -60,7 +60,7 @@ export function confirmSentLine(
 		awaitingReceipt: undefined,
 		operation: undefined,
 		correlation: liveId != null || receipt.history != null ? undefined : original.correlation ?? original.operation,
-		retryable: undefined,
+		unsent: undefined,
 		// An archive match may already have a live name from the current
 		// membership. An older receipt cannot take that identity away.
 		lineId: liveId ?? echo?.lineId,
@@ -74,19 +74,22 @@ export function confirmSentLine(
 	foldLine(projection, key, original, { ...echo, ...named, id, at: original.at, mine: original.mine }, echo);
 }
 
-/** The reader let a send's receipt go. Its outcome stays unknown, so the
- * bubble says it was not confirmed. The line keeps the receipt's name, so
- * the room's copy of it is still matched to this bubble. */
-export function releaseSentLine(projection: PageProjection, operation: string): void {
+/** A send's receipt is gone without a commit. Its outcome stays unknown, so
+ * the bubble says it was not confirmed, and keeps the receipt's name to match
+ * the room's copy by. One the session says never left has failed for the
+ * reason `notSent` gives, unless an earlier send of the line is still in
+ * doubt. */
+export function releaseSentLine(projection: PageProjection, operation: string, notSent?: string): void {
 	for (const [key, history] of projection.get().histories) {
 		for (const item of history) {
 			if (item.kind !== "chat" || item.operation !== operation) continue;
+			const failed = notSent != null && item.correlation == null;
 			updateItem(projection, key, item.id, {
-				state: "unconfirmed",
+				state: failed ? "failed" : "unconfirmed",
+				sendFailure: failed ? notSent : item.sendFailure,
 				awaitingReceipt: undefined,
-				correlation: item.correlation ?? item.operation,
+				correlation: item.correlation ?? (failed ? undefined : item.operation),
 				operation: undefined,
-				retryable: false,
 			});
 		}
 	}

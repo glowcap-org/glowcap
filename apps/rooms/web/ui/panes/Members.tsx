@@ -159,10 +159,10 @@ function MemberRowView(
 					{
 						/* The row's second line: an away reason, a network, or being
 				    gone. It is empty for a plain member who is here, because the
-				    pip has already said that, but it is always drawn and always
-				    holds one line's height. A roster is a live list, and rows that
-				    grew when somebody stepped away would move every other row
-				    under the reader's pointer to say it. */
+				    pip has already said that. The row holds this line's height
+				    either way (members.css), because a roster is a live list, and
+				    rows that grew when somebody stepped away would move every
+				    other row under the reader's pointer to say it. */
 					}
 					<span className={away ? "away-said" : "member-said"} title={away ? standing.away : undefined}>
 						{detail}

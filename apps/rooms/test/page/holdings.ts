@@ -22,3 +22,19 @@ export async function proveAttachedSessionHolding(page: Page, sturdyref: string)
 		fail("the attached session capability did not use the compact copy field");
 	}
 }
+
+/** A pasted bot link leaves with the Holdings tab, so changing tabs asks. */
+export async function proveBotLinkAsks(page: Page): Promise<void> {
+	const link = "ocapn://half/typed";
+	await page.fill("#botOperatorLink", link);
+	await page.click("#sessionTab");
+	await page.waitForSelector("#settingsUnsavedTitle");
+	await page.click("#settingsUnsavedKeep");
+	await page.waitForSelector("#settingsUnsavedTitle", { state: "detached" });
+	if (await page.inputValue("#botOperatorLink") !== link) fail("keeping the bot link lost what was pasted");
+	await page.click("#sessionTab");
+	await page.click("#settingsUnsavedDiscard");
+	await page.waitForSelector("#sessionPanel");
+	await page.click("#holdingsTab");
+	if (await page.inputValue("#botOperatorLink") !== "") fail("a discarded bot link came back");
+}

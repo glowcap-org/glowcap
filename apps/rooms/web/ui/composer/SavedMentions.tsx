@@ -1,4 +1,6 @@
 import { roomAudienceText as words } from "../../../lib/text/conversation.ts";
+import { savedMentionsRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useAsyncAction } from "../async_action.ts";
 import type { RoomConv } from "../conversation.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -8,7 +10,7 @@ export function SavedMentions({ room, focusDraft }: { room: RoomConv; focusDraft
 	const session = useRoomsSession();
 	const stop = useAsyncAction(async () => {
 		await session.setRoomAudience(room.key, []);
-	});
+	}, useLateRefusal((why) => savedMentionsRefused(room.id, why)));
 	const names = room.audience;
 	if (!names?.length) return null;
 	const mentions = names.map((name) => "@" + name).join(", ");

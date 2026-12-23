@@ -7,6 +7,20 @@ export function retryLimit(advice: RetryAdvice): string {
 	return `${scope}${owner}.`;
 }
 export const retryJoin = "Retry join";
+/** A room that did not open, once nothing on screen says so. */
+export function roomRefused(room: string, why: string): string {
+	return `Rooms couldn’t open ${room}. ${why}`;
+}
+/** A room that was made, and did not open. */
+export const roomMade = "The room was made. Open it from the sidebar.";
+/** A room whose making was never confirmed. */
+export const roomMayExist =
+	"The room may already have been made. Look for it in the sidebar before you ask for it again.";
+/** A refused join by a link nobody named. */
+export const refusedRoomLink = "Room link";
+export function dismissJoinRefusal(room: string): string {
+	return `Dismiss the refused join to ${room}`;
+}
 export const retryCountdown = (seconds: number) => `Try again in ${seconds}s.`;
 
 /** What the room saw under each nickname in a moment. A name that is

@@ -7,10 +7,13 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { distinctNames } from "../../../lib/limits.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
+import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/controls.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { SurfaceShown, useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
 import { useConversationPosting } from "../hooks.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useThreadWord } from "./session_thread.ts";
 import type { ControlPress } from "./control.tsx";
 import { type LivePlace, useLivePlace } from "./place.ts";
@@ -23,6 +26,12 @@ const unconfirmed: Record<LineAct["verb"], string> = {
 	answer: liveAnswerUnconfirmed,
 	stop: liveStopUnconfirmed,
 	set: liveSettingUnconfirmed,
+};
+
+const refused: Record<LineAct["verb"], (why: string) => string> = {
+	answer: liveAnswerRefused,
+	stop: liveStopRefused,
+	set: liveSettingRefused,
 };
 
 /** The post confirms delivery of a line. Only a later copy of the turn can
@@ -75,13 +84,17 @@ export function useAsked(transcript: Transcript, enabled: boolean): boolean {
 
 /** The press that posts `verb` on the view's object as an act, with the body
  * `body` makes of what the control takes, or null when the reader may not:
- * `allowed` says no, or the view stands under no line in a conversation. */
+ * `allowed` says no, or the view stands under no line in a conversation.
+ * `onLate` hears that a refusal was said by a notice, its control gone. */
 export function useAct(
 	verb: LineAct["verb"],
 	allowed: boolean,
 	body: (taken: string) => string = (taken) => taken,
-	confirms?: (taken: string) => boolean,
-	confirmation?: { ms: number; message: string },
+	{ confirms, confirmation, onLate }: {
+		confirms?: (taken: string) => boolean;
+		confirmation?: { ms: number; message: string };
+		onLate?: () => void;
+	} = {},
 ): ControlPress | null {
 	const place = useLivePlace();
 	const session = useContext(RoomsSessionContext);
@@ -96,8 +109,13 @@ export function useAct(
 	const conv = place?.conv;
 	const line = place?.line;
 	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
+	const drawn = useRef(ready);
+	drawn.current = ready;
+	const surface = useRef(true);
+	surface.current = useContext(SurfaceShown);
 	const target = useRef<string | null>(null);
 	const current = useRef(confirms);
+	const late = useLateRefusal(refused[verb]);
 	const press = useAsyncAction(async (signal, taken: string) => {
 		if (!ready || current.current?.(taken)) return;
 		if (current.current != null) target.current = taken;
@@ -105,7 +123,13 @@ export function useAct(
 			await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
 		} catch (error) {
 			target.current = null;
-			throw error;
+			const draws = drawn.current && !signal.aborted;
+			// With its control or its view gone, nothing draws the refusal. A view
+			// that is covered draws it once it is back, and a notice says it now.
+			if (!(draws && surface.current) && !current.current?.(taken)) late(refusalText(error));
+			if (draws) throw error;
+			if (!current.current?.(taken)) onLate?.();
+			return;
 		}
 		if (current.current?.(taken)) {
 			target.current = null;
@@ -115,15 +139,19 @@ export function useAct(
 			return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
 		}
 	});
-	// The question closing or the turn stopping withdraws its control. A
-	// change of target also ends the old wait while the view remains mounted.
+	// The turn stopping withdraws its control. A change of target also ends the
+	// old wait while the view remains mounted. An answer waits on through a break
+	// in the connection: the question is still open after it, and a control that
+	// came back as if nothing was sent would send the answer twice.
+	const asks = verb === "answer" || ready;
+	const through = verb === "answer" ? null : word;
 	useEffect(() => {
 		press.clear();
 		return () => {
 			target.current = null;
 			press.cancel();
 		};
-	}, [press, ready, session, conv, line, verb, word]);
+	}, [press, asks, session, conv, line, verb, through]);
 	useEffect(() => {
 		current.current = confirms;
 		if (target.current == null || !confirms?.(target.current)) return;

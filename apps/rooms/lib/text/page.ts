@@ -27,6 +27,11 @@ export const secretPromise = "Sent once, cleared here immediately, and never rem
 
 /** Leaving a form with unsaved changes. */
 export const unsavedLead = "Your unsaved changes will be lost.";
+/** What the same question says while the changes are still being saved. */
+export const unsavedSavingLead = "Your changes are still being saved. If you leave now, they may not be kept.";
+/** What a reload drops when no form is being edited. */
+export const unsavedPageLead =
+	"The page will reload. Files you picked, text it hasn’t saved, and joins waiting to be retried will be lost.";
 export const unsavedKeep = "Keep editing";
 export const unsavedDiscard = "Discard changes";
 
@@ -35,6 +40,7 @@ export const sessionEffectOne = "A session operation needs your decision.";
 export function sessionEffectMany(count: number): string {
 	return `${count} session operations need your decision.`;
 }
+export const sessionEffectReview = "Review";
 export const sessionPausedSaid = "Your access to this shared session is paused.";
 export const sessionAccessNext = {
 	paused: "Ask the person who manages your access to resume it. This page will reconnect automatically.",

@@ -6,7 +6,7 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement, isValidElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "../support/page_markup.ts";
 import {
 	ENDING_WORDS,
 	TERMINAL_KIND,
@@ -74,7 +74,7 @@ await initializeApplication();
 const WORDS = "words";
 
 function line(followed: Followed | null, onRetry = noop, hasText = true): string {
-	return renderToStaticMarkup(
+	return pageMarkup(
 		createElement(LiveLineView, { frame: frame(followed), words: WORDS, hasText, onOpen: noop, onRetry }),
 	)
 		.replaceAll("&#x27;", "'");
@@ -115,7 +115,7 @@ Deno.test("a kind this page does not draw draws nothing and follows nothing", ()
 	// Rendering a followed line outside the page's session would refuse, so an
 	// empty answer here also says no view was made to follow anything.
 	assertEquals(
-		renderToStaticMarkup(
+		pageMarkup(
 			createElement(LiveLineViews, {
 				links: [["spreadsheet", "ocapn://x"], ["nope", "y"]],
 				hasText: false,
@@ -129,7 +129,7 @@ Deno.test("a kind this page does not draw draws nothing and follows nothing", ()
 
 Deno.test("a line holds a place for each card it will draw while the code that draws them loads", () => {
 	const lines = (links: readonly LineLink[], hasText: boolean) =>
-		renderToStaticMarkup(createElement(LiveLines, { links, hasText, convKey: "room", from: "helper" }));
+		pageMarkup(createElement(LiveLines, { links, hasText, convKey: "room", from: "helper" }));
 	// The place is the card a line's object waits in, in the box and the line
 	// the loaded views stand in, so their arrival moves nothing.
 	const place = `<div class="live-line">${line(null)}</div>`;
@@ -199,13 +199,13 @@ Deno.test("pressing the owner's mark calls the stop control by its number with t
 		held.press = useStop(transcript, call);
 		return null;
 	};
-	renderToStaticMarkup(createElement(probe(withHead(briefSample, { stop: null }))));
+	pageMarkup(createElement(probe(withHead(briefSample, { stop: null }))));
 	assertEquals(held.press, null, "a copy that holds no control has nothing to press");
-	renderToStaticMarkup(createElement(probe(briefSample)));
+	pageMarkup(createElement(probe(briefSample)));
 	ok(held.press != null, "the copy holds the control");
 	const press = held.press;
 	const drawn: { mark: unknown } = { mark: null };
-	renderToStaticMarkup(createElement(() => {
+	pageMarkup(createElement(() => {
 		drawn.mark = ProgressMark({ word: "working", stop: press, title: briefSample.head.title });
 		return null;
 	}));
@@ -582,7 +582,7 @@ Deno.test("how work stands is one unit, the mark, the words, then the time, in a
 Deno.test("who does the work stands on the opened view's top line, not at its foot", () => {
 	const drawn = frame(following(briefSample, "1", false));
 	ok(drawn.form === "reading", "the copy reads");
-	const top = renderToStaticMarkup(openedHead(drawn).settings);
+	const top = pageMarkup(openedHead(drawn).settings);
 	ok(top.includes(`<span class="live-producer">${briefSample.head.producer}</span>`), top);
 	const foot = after(opened(following(briefSample, "1", false)), 'class="live-status-bar"');
 	ok(!foot.includes("live-producer") && !foot.includes("live-within"), foot);
@@ -620,12 +620,12 @@ Deno.test("a title cut short of an ask the record no longer keeps says so under 
 	ok(!titleCut(asked("short", false)), "a short title was not cut");
 	const rest = (value: Transcript) => {
 		const drawn = frame(following(value, "1", false));
-		return drawn.form === "reading" ? renderToStaticMarkup(openedHead(drawn).rest) : "";
+		return drawn.form === "reading" ? pageMarkup(openedHead(drawn).rest) : "";
 	};
 	ok(rest(asked(bound, false)).includes(liveAskNotKept), "it says the record no longer keeps the ask");
 	assertEquals(rest(asked(bound, true)), "", "a kept ask needs no line");
 	const head = (rest: string | null) =>
-		renderToStaticMarkup(createElement(ModalHead, { title: "Why does the reconnect test fail?", rest }));
+		pageMarkup(createElement(ModalHead, { title: "Why does the reconnect test fail?", rest }));
 	ok(!head(null).includes("data-cut"), "a name that reached the card whole ends as it stands");
 	ok(head("where").includes('data-cut=""') && head("where").includes('<span class="clamp-rest">where</span>'));
 });

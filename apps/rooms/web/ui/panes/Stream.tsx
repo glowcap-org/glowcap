@@ -7,7 +7,6 @@ import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../conversation.ts";
 import type { DirId, DirView, LiveRooms, SessionPhase } from "../directory.ts";
-import type { SendControlPolicy } from "../send_controls.ts";
 import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from "../joining.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
@@ -58,7 +57,6 @@ export function Stream(
 		composerPhase,
 		composerAvailability,
 		ignored,
-		sendControls,
 		mobile,
 		over,
 	}: {
@@ -82,7 +80,6 @@ export function Stream(
 		composerAvailability: string;
 		/** Names this window is not showing, straight through to the log. */
 		ignored: ReadonlySet<string>;
-		sendControls: SendControlPolicy;
 		mobile: boolean;
 		/** The shell has drawn its list or a sheet over the page on a phone. */
 		over: boolean;
@@ -105,7 +102,6 @@ export function Stream(
 		composerPhase,
 		composerAvailability,
 		ignored,
-		sendControls,
 		mobile,
 		Log,
 		Composer,
@@ -120,7 +116,6 @@ export function Stream(
 		composerPhase,
 		composerAvailability,
 		ignored,
-		sendControls,
 		mobile,
 		publications,
 	]);
@@ -250,7 +245,7 @@ export function Stream(
 
 	// What the log is given to draw. Its rows are read before a commit that
 	// replaces one of these values, and before no other.
-	const drawn = { conv, history, unread, nick, sendControls, ignored, changing, readingEarlier };
+	const drawn = { conv, history, unread, nick, ignored, changing, readingEarlier };
 	// The welcome card is the main chat's own, so it stands before the lines
 	// from here. Made once per conversation object so the log keeps its memo.
 	const intro = useMemo(() => conv == null ? null : <ConvIntro conv={conv} />, [conv]);
@@ -359,7 +354,7 @@ export function Stream(
 										label={subjectChange}
 										size="small"
 										variant="ghost"
-										onClick={() => session.setDraft(subjectDraft)}
+										onClick={() => session.startCommand(subjectDraft)}
 									/>
 								)}
 								<IconButton
@@ -367,7 +362,7 @@ export function Stream(
 									label={subjectClear}
 									size="small"
 									variant="ghost"
-									onClick={() => session.setDraft("/subject -")}
+									onClick={() => session.startCommand("/subject -")}
 								/>
 							</>
 						)}

@@ -12,16 +12,17 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { useLocation } from "react-router";
 import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
-import { loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
+import { loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { OpsLoading } from "./Loading.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { InspectSection } from "./InspectSection.tsx";
-import { OpsHead } from "./Head.tsx";
+import { OpsHead, OpsUnread } from "./Head.tsx";
+import { DEPLOYMENT_PAGE, type OpsPageFace } from "./panes.ts";
+import { useRoomsState } from "../hooks.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { opsBrowserTroubleTitle } from "../../../lib/text/ops.ts";
 import {
@@ -32,10 +33,12 @@ import {
 	opsOperatorInventoryWaiting,
 	opsOperatorPane,
 	opsOperatorStateLoading,
+	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
 
 const OperatorBody = lazy(() => loadOperatorBody());
 const DiagnosticsPane = lazy(() => loadDiagnosticsPane());
+const Deployment = lazy(() => loadDeployment());
 
 function OperatorInventoryPending() {
 	const session = useRoomsSession();
@@ -43,14 +46,16 @@ function OperatorInventoryPending() {
 	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
 	const waiting = status.reading || status.sweeping;
 	return (
-		<OpsHead refresh={waiting ? undefined : () => session.refreshOpsCap("operator")}>
+		<OpsHead cap="operator" held={waiting}>
 			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
 		</OpsHead>
 	);
 }
 
 export function OperatorPane(
-	{ operatorHeld, operator, inspectHeld, rows, trouble }: {
+	{ page, operatorHeld, operator, inspectHeld, rows, trouble }: {
+		/** The page under this pane the address names, for a tab that holds it. */
+		page: OpsPageFace | undefined;
 		operatorHeld: boolean;
 		operator: RoomsOperatorState | null;
 		inspectHeld: boolean;
@@ -58,12 +63,13 @@ export function OperatorPane(
 		trouble: readonly TroubleRow[];
 	},
 ) {
+	const deployment = page === DEPLOYMENT_PAGE;
 	useEffect(() => {
-		if (operatorHeld) prefetch(loadOperatorBody);
+		if (deployment) prefetch(loadDeployment);
+		else if (operatorHeld) prefetch(loadOperatorBody);
 		else if (inspectHeld) prefetch(loadDiagnosticsPane);
-	}, [operatorHeld, inspectHeld]);
-	const location = useLocation();
-	const deployment = operatorHeld && location.hash === "#deployment";
+	}, [deployment, operatorHeld, inspectHeld]);
+	const unread = useRoomsState((state) => state.opsRefused.diagnostics != null);
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
 	const crash = operatorHeld ? opsOperatorPane : opsInspectPane;
 	return (
@@ -71,21 +77,30 @@ export function OperatorPane(
 			<ErrorBoundary part={crash}>
 				<Suspense fallback={<OpsLoading what={wait} />}>
 					{operatorHeld
-						? (operator === null ? <OperatorInventoryPending /> : (
-							<>
-								<OperatorBody state={operator} />
-								{!deployment && inspectHeld && rows != null && (
-									<InspectSection
-										id="operatorWorkBudgets"
-										{...inspectAdmission}
-										rows={rows.filter((row) => row.kind === "admission")}
-									/>
-								)}
-							</>
-						))
+						? (operator === null
+							? <OperatorInventoryPending />
+							: deployment
+							? <Deployment key={operator.selection} selection={operator.selection} />
+							: (
+								<>
+									<OperatorBody state={operator} />
+									{inspectHeld && unread && (rows == null
+										? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+										: <OpsHead cap="diagnostics">{opsWorkBudgetsKept}</OpsHead>)}
+									{inspectHeld && rows != null && (
+										<InspectSection
+											id="operatorWorkBudgets"
+											{...inspectAdmission}
+											rows={rows.filter((row) => row.kind === "admission")}
+										/>
+									)}
+								</>
+							))
 						: inspectHeld
 						? (rows === null
-							? <OpsLoading what={opsDirectoryHoldingsLoading} />
+							? unread
+								? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+								: <OpsLoading what={opsDirectoryHoldingsLoading} />
 							: <DiagnosticsPane rows={rows} />)
 						: null}
 				</Suspense>

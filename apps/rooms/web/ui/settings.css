@@ -22,19 +22,23 @@
 	align-items: center;
 	justify-content: center;
 	opacity: 0;
+	/* A layer opens over the page's full opening and leaves sooner: its reader
+	   is already looking at what it covered. */
+	--layer-time: var(--motion-arrive);
 	transition:
-		opacity var(--motion-open) ease,
-		overlay var(--motion-open) ease allow-discrete,
-		display var(--motion-open) ease allow-discrete;
+		opacity var(--layer-time) ease,
+		overlay var(--layer-time) ease allow-discrete,
+		display var(--layer-time) ease allow-discrete;
 }
 .modal[open] {
+	--layer-time: var(--motion-open);
 	display: flex;
 	opacity: 1;
 }
 
 .modal > .modal-card {
 	transform: var(--modal-rest-shape, translateY(6px) scale(.98));
-	transition: transform var(--motion-open) var(--ease-travel);
+	transition: transform var(--layer-time) var(--ease-travel);
 }
 
 .modal > [data-fit-height] {
@@ -42,8 +46,8 @@
 	--modal-rest-radius: calc(var(--radius-sheet) + 6px);
 	border-radius: var(--modal-rest-radius);
 	transition:
-		transform var(--motion-open) var(--ease-travel),
-		border-radius var(--motion-open) var(--ease-travel);
+		transform var(--layer-time) var(--ease-travel),
+		border-radius var(--layer-time) var(--ease-travel);
 }
 
 .modal[open] > .modal-card {
@@ -103,8 +107,8 @@ html:has(.app.covered) {
 }
 .modal::backdrop {
 	opacity: 0;
-	transition: opacity var(--motion-open) ease, overlay var(--motion-open) ease allow-discrete, display
-		var(--motion-open) ease allow-discrete;
+	transition: opacity var(--layer-time) ease, overlay var(--layer-time) ease allow-discrete, display
+		var(--layer-time) ease allow-discrete;
 }
 .modal[open]::backdrop {
 	opacity: 1;

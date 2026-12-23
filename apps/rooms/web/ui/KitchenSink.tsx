@@ -26,35 +26,15 @@ import { Checkbox } from "./Checkbox.tsx";
 import { Input } from "./Input.tsx";
 import { Select } from "./Select.tsx";
 
-const swatches = [
-	["ink", "--ink"],
-	["ink-soft", "--ink-soft"],
-	["paper", "--paper"],
-	["paper-raised", "--paper-raised"],
-	["accent", "--accent"],
-	["teal", "--teal"],
-	["irc", "--irc"],
-	["danger", "--danger"],
-	["warn", "--warn"],
-	["rule", "--rule"],
-] as const;
-
-const typeRamp = [
-	["display", "--type-display"],
-	["title", "--type-title"],
-	["body", "--type-body"],
-	["ui", "--type-ui"],
-	["caption", "--type-caption"],
-	["tiny", "--type-tiny"],
-] as const;
+/** Each is the token of its name. */
+const swatches = ["ink", "ink-soft", "paper", "paper-raised", "accent", "teal", "irc", "danger", "warn", "rule"];
+const typeRamp = ["display", "title", "body", "ui", "caption", "tiny"];
 
 const iconTones: readonly IconButtonTone[] = [
 	"neutral",
 	"accent",
 	"teal",
 	"danger",
-	"inverse",
-	"on-accent",
 ];
 
 export function KitchenSink() {
@@ -63,11 +43,11 @@ export function KitchenSink() {
 	return (
 		<div id="kitchenSink" className="kitchen">
 			<p className="lead">The parts this window is made of.</p>
-			<Sample label="Colour">
+			<Sample label="Color">
 				<Row>
-					{swatches.map(([name, token]) => (
+					{swatches.map((name) => (
 						<span key={name} className="kitchen-swatch">
-							<span className="kitchen-chip" style={{ background: `var(${token})` }} />
+							<span className="kitchen-chip" style={{ background: `var(--${name})` }} />
 							{name}
 						</span>
 					))}
@@ -75,8 +55,8 @@ export function KitchenSink() {
 			</Sample>
 			<Sample label="Type">
 				<Row>
-					{typeRamp.map(([name, token]) => (
-						<span key={name} className="kitchen-type" style={{ fontSize: `var(${token})` }}>
+					{typeRamp.map((name) => (
+						<span key={name} className="kitchen-type" style={{ fontSize: `var(--type-${name})` }}>
 							{name}
 						</span>
 					))}
@@ -113,9 +93,7 @@ export function KitchenSink() {
 					<IconButton icon="retry" label="on-accent retry" variant="ghost" tone="on-accent" size="small" />
 				</Row>
 				<Row>
-					{iconTones.filter((tone) => tone !== "inverse" && tone !== "on-accent").map((tone) => (
-						<IconButton key={tone} icon="gear" label={tone} tone={tone} />
-					))}
+					{iconTones.map((tone) => <IconButton key={tone} icon="gear" label={tone} tone={tone} />)}
 				</Row>
 			</Sample>
 			<Sample

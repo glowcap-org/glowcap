@@ -19,7 +19,7 @@ import { addressField } from "../field.ts";
 import { Icon, Wordmark } from "../icons.tsx";
 import { Said } from "../Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
-import { actionRefusal, sessionCapabilityRefusal } from "../error_text.ts";
+import { actionRefusal } from "../async_action.ts";
 import { linkNeedsServer } from "../application.ts";
 import {
 	separateWorkspace,
@@ -47,7 +47,7 @@ import {
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { refusalText, sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
 import { Input } from "../Input.tsx";
 
 export interface SavedWorkspaceControls {
@@ -368,7 +368,7 @@ export function SetupAdvanced(
 	},
 ) {
 	return (
-		<details className="disclosure session-setup-advanced" data-align="center">
+		<details className="disclosure fold session-setup-advanced" data-align="center">
 			<summary>{sessionAdvanced}</summary>
 			{asking
 				? (

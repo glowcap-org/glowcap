@@ -36,9 +36,13 @@ const phases: readonly SessionPhase[] = [
 	"disconnected",
 ];
 
+/** A refusal that names a whole locator, too long for a notice or a field's line. */
+const LONG_REFUSAL = "Could not reach ocapn://abcdefghijklmnopqrstuvwxyz0123456789.onion/s/" +
+	"unreachableswissnum: the peer closed the session before the handshake finished.";
+
 export function KitchenAnswers() {
 	const browser = useRoomsBrowser();
-	const [dynamicRefusal, setDynamicRefusal] = useState("Waiting for the request.");
+	const [dynamicRefusal, setDynamicRefusal] = useState("");
 	return (
 		<>
 			<Sample
@@ -50,8 +54,7 @@ export function KitchenAnswers() {
 					<ToastCard kind="failure" text="A failure notice" onDismiss={() => undefined} />
 					<ToastCard
 						kind="failure"
-						text={"Could not reach ocapn://abcdefghijklmnopqrstuvwxyz0123456789.onion/s/" +
-							"unreachableswissnum: the peer closed the session before the handshake finished."}
+						text={LONG_REFUSAL}
 						onDismiss={() => undefined}
 					/>
 					<ToastCard kind="warning" text="A warning notice" onDismiss={() => undefined} />
@@ -70,7 +73,7 @@ export function KitchenAnswers() {
 			</Sample>
 			<Sample
 				label={kitchenBesideControl}
-				note="The field, the bell, or the meter still owns the answer. Danger marks a refusal. Warning marks a standing condition the reader can fix. A long reason stays two lines here. Show opens the rest."
+				note="The field, the bell, or the meter still owns the answer. Danger marks a refusal. Warning marks a standing condition the reader can fix. A long reason stays two lines here. More opens the rest."
 			>
 				<div className="kitchen-stack">
 					<p className="kitchen-note">A field that would not take the value</p>
@@ -95,8 +98,7 @@ export function KitchenAnswers() {
 					<Field
 						id="kitchenLong"
 						label="Locator"
-						said={"Could not reach ocapn://abcdefghijklmnopqrstuvwxyz0123456789.onion/s/" +
-							"unreachableswissnum: the peer closed the session before the handshake finished."}
+						said={LONG_REFUSAL}
 					>
 						{({ id, describedBy, invalid }) => (
 							<Input

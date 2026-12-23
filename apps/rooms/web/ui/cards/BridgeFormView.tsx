@@ -23,10 +23,22 @@ import type {
 	BridgeTextField,
 	BridgeToggleField,
 } from "../../../lib/bridge/form.ts";
-import { bridgeFormFields, bridgeFormSubmission, refreshBridgeAnswers, refreshBridgeToggles } from "../bridge_form.ts";
+import {
+	type BridgeEntries,
+	bridgeFormFields,
+	bridgeFormSubmission,
+	declaredBridgeEntries,
+	refreshBridgeAnswers,
+	refreshBridgeToggles,
+	sameBridgeEntries,
+	withoutBridgeSecrets,
+} from "../bridge_form.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
+import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
+import { useSayLate } from "../late_refusal.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 
 const SECRET_PROMISE = secretPromise;
 
@@ -89,40 +101,66 @@ function LeafField(
  * An action declaring `confirm` opens its second step before it runs, whatever
  * its tone: the declaration decides, not the button that carried it. */
 export function BridgeFormView(
-	{ form, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", onAct }: {
-		form: BridgeForm;
-		idPrefix: string;
-		connected: boolean;
-		/** Clear the fields after an action that succeeds, for a form that opens
-		 * something new rather than editing a standing identity. */
-		resetOnDone?: boolean;
-		/** How the form is laid out. A wide surface (the operations pane's
-		 * connection form) packs its fields into a `grid` with a footer. A short
-		 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
-		 * Everything else `stack`s. It is where the form is drawn, not what it asks,
-		 * so it is the caller's choice rather than the bridge's. */
-		layout?: "stack" | "grid" | "row";
-		/** A failure the owner already knows about (a bridge link that dropped),
-		 * shown in the form's own refusal line while no act has one of its own. */
-		standingIssue?: string;
-		onAct: (action: string, answers: Record<string, string>, secrets: Record<string, string>) => Promise<string>;
-	},
+	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", group = null, onAct }:
+		{
+			form: BridgeForm;
+			/** The seat a member's own form speaks for. Secrets typed for one seat are
+			 * dropped when it changes or ends, and the other entries stay. */
+			seat?: string;
+			idPrefix: string;
+			connected: boolean;
+			/** Clear the fields after an action that succeeds, for a form that opens
+			 * something new rather than editing a standing identity. */
+			resetOnDone?: boolean;
+			/** How the form is laid out. A wide surface (the operations pane's
+			 * connection form) packs its fields into a `grid` with a footer. A short
+			 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
+			 * Everything else `stack`s. It is where the form is drawn, not what it asks,
+			 * so it is the caller's choice rather than the bridge's. */
+			layout?: "stack" | "grid" | "row";
+			/** A failure the owner already knows about (a bridge link that dropped),
+			 * shown in the form's own refusal line while no act has one of its own. */
+			standingIssue?: string;
+			/** What the form is asked about by, on a card that asks before it closes
+			 * over one. Null where it may be left unasked. */
+			group?: string | null;
+			onAct: (
+				action: string,
+				answers: Record<string, string>,
+				secrets: Record<string, string>,
+			) => Promise<string>;
+		},
 ) {
-	const [values, setValues] = useState<Record<string, string>>(() => {
-		const initial: Record<string, string> = {};
-		for (const field of bridgeFormFields(form)) {
-			if (field.kind === "text" && field.value != null) initial[field.id] = field.value;
-		}
-		return initial;
-	});
-	const [toggles, setToggles] = useState<ReadonlySet<string>>(() => {
-		const on = new Set<string>();
-		for (const field of form.fields) if (field.kind === "toggle" && field.on) on.add(field.id);
-		return on;
-	});
+	/** The entries the bridge already has: what it declared, or what it last took. */
+	const [held, setHeld] = useState(() => declaredBridgeEntries(form));
+	const [values, setValues] = useState<Record<string, string>>(held.values);
+	const [toggles, setToggles] = useState(held.toggles);
+	const edited = !sameBridgeEntries({ values, toggles }, held);
+	const open = (entries: BridgeEntries) => {
+		setHeld(entries);
+		setValues(entries.values);
+		setToggles(entries.toggles);
+	};
+	const commit = useCommitSettling();
+	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
+	const [why, setWhy] = useState("");
+	// A refusal answered the entries as they were.
+	const setAnswer = (id: string, value: string) => {
+		setWhy("");
+		setValues((current) => ({ ...current, [id]: value }));
+	};
+	const setToggle = (id: string, on: boolean) => {
+		setWhy("");
+		setToggles((current) => {
+			const next = new Set(current);
+			if (on) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	};
 	const [working, setWorking] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string | null>(null);
-	const [why, setWhy] = useState("");
+	const sayLate = useSayLate();
 	const request = useRef(0);
 	useEffect(() => () => {
 		request.current += 1;
@@ -133,19 +171,28 @@ export function BridgeFormView(
 	// mid-typing stays theirs. Owners re-fetch a form when its state moves (a
 	// seat change, a snapshot refresh), so sameness is judged by content: a
 	// fresh object carrying the same declaration is the same form, and the
-	// comparison runs only when the object changes, never per keystroke.
+	// comparison runs only when the object changes, never per keystroke. An act
+	// in flight still answers here, since its own effect is often what moved the
+	// form.
 	const seeded = useRef(form);
 	useEffect(() => {
 		const previous = seeded.current;
 		if (previous === form || JSON.stringify(previous) === JSON.stringify(form)) return;
 		seeded.current = form;
-		request.current += 1;
-		setWorking(null);
 		setConfirming(null);
-		setWhy("");
+		if (working === null) setWhy("");
+		const declared = declaredBridgeEntries(form);
+		if (!edited) return open(declared);
+		setHeld(declared);
 		setValues((current) => refreshBridgeAnswers(previous, form, current));
 		setToggles((current) => refreshBridgeToggles(previous, form, current));
 	}, [form]);
+
+	const [typedFor, setTypedFor] = useState(seat);
+	if (typedFor !== seat) {
+		setTypedFor(seat);
+		setValues(withoutBridgeSecrets(form, values));
+	}
 
 	const off = !connected || working !== null;
 	const requiredMissing = bridgeFormFields(form).some((field) => {
@@ -157,39 +204,33 @@ export function BridgeFormView(
 		return (values[field.id] ?? "") === "";
 	});
 
-	const clearSecrets = () =>
-		setValues((current) => {
-			const next = { ...current };
-			for (const field of bridgeFormFields(form)) if (field.kind === "secret") delete next[field.id];
-			return next;
-		});
-
 	const act = (action: BridgeAction) => {
 		const own = ++request.current;
 		setConfirming(null);
 		const submission = bridgeFormSubmission(form, action, values, toggles);
-		clearSecrets();
 		if ("why" in submission) {
 			setWhy(submission.why);
 			return;
 		}
+		// Only the primary action sends the entries. Any other leaves them, saved
+		// or not, as they stand. No secret outlasts either.
+		const submits = action.tone === "primary";
+		const sent = withoutBridgeSecrets(form, values);
+		setValues(sent);
+		const asked = seeded.current;
+		if (submits) commit.begin();
 		setWorking(action.id);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
+			.catch(refusalText)
 			.then((refused) => {
+				sayLate(refused, (why) => pressRefused(action.label, why));
 				if (request.current !== own) return;
 				setWhy(refused);
-				if (refused === "" && resetOnDone) {
-					setValues({});
-					setToggles(() => {
-						const on = new Set<string>();
-						for (const field of form.fields) if (field.kind === "toggle" && field.on) on.add(field.id);
-						return on;
-					});
-				}
-			})
-			.catch((error) => {
-				if (request.current === own) setWhy(refusalText(error));
+				commit.finish(refused !== "");
+				if (refused !== "" || !submits) return;
+				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
+				else setHeld({ values: sent, toggles });
 			})
 			.finally(() => {
 				if (request.current === own) setWorking(null);
@@ -212,15 +253,7 @@ export function BridgeFormView(
 					checked={toggles.has(field.id)}
 					busy={submitting}
 					disabled={off}
-					onChange={(event) => {
-						const on = event.target.checked;
-						setToggles((current) => {
-							const next = new Set(current);
-							if (on) next.add(field.id);
-							else next.delete(field.id);
-							return next;
-						});
-					}}
+					onChange={(event) => setToggle(field.id, event.target.checked)}
 				/>
 				<span>{field.label}</span>
 			</label>
@@ -232,7 +265,7 @@ export function BridgeFormView(
 					value={values[leaf.id] ?? ""}
 					off={off}
 					held={submitting}
-					onChange={(value) => setValues((current) => ({ ...current, [leaf.id]: value }))}
+					onChange={(value) => setAnswer(leaf.id, value)}
 				/>
 			))}
 		</div>
@@ -246,7 +279,7 @@ export function BridgeFormView(
 			off={off}
 			held={submitting}
 			bare={layout === "row"}
-			onChange={(value) => setValues((current) => ({ ...current, [field.id]: value }))}
+			onChange={(value) => setAnswer(field.id, value)}
 		/>
 	);
 	const pending = form.actions.find((action) => action.id === confirming && action.confirm != null);
@@ -315,13 +348,7 @@ export function BridgeFormView(
 									label={field.label}
 									aria-labelledby={`${idPrefix}-${field.id}-label`}
 									disabled={off}
-									onClick={() =>
-										setToggles((current) => {
-											const next = new Set(current);
-											if (next.has(field.id)) next.delete(field.id);
-											else next.add(field.id);
-											return next;
-										})}
+									onClick={() => setToggle(field.id, !toggles.has(field.id))}
 								/>
 							</div>
 						))}

@@ -4,15 +4,44 @@
 // A press starts the work once. A second press while it runs is the same
 // press, not another request. The work receives an `AbortSignal` so a stop can
 // reach it, and a stopped run reports nothing, because stopping is the
-// reader's own answer rather than a failure. A control that goes away aborts
-// its run and drops the answer, so a closed card never repaints.
+// reader's own answer rather than a failure. A control that goes away never
+// repaints. It aborts its run and drops the answer, unless it named somewhere
+// to say a late refusal: then the act runs on and its refusal goes there.
 
-import { useEffect, useMemo, useReducer } from "react";
+import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
+
+/** Settle one UI action into the controller convention: an empty string is
+ * success and any other string is a refusal. Expected failures already arrive
+ * that way. Adapter/runtime failures can still reject, and a gesture boundary
+ * must turn those into something the control can draw instead of leaving an
+ * unhandled promise and an ambiguous outcome. */
+export async function actionRefusal(action: () => Promise<string>): Promise<string> {
+	try {
+		return await action();
+	} catch (error) {
+		return refusalText(error);
+	}
+}
+
+/** Whether the surface around a control is on screen. One that stays mounted
+ * while hidden, such as the sidebar on a phone or a card fading out, says so
+ * through `Surface`. */
+export const SurfaceShown = createContext(true);
+
+/** Something that can go off screen while its controls stay mounted. One inside
+ * another shows only while both do. */
+export function Surface({ shown, children }: { shown: boolean; children?: ReactNode }): ReactNode {
+	const around = useContext(SurfaceShown);
+	return createElement(SurfaceShown.Provider, { value: around && shown }, children);
+}
 
 /** A press's work. A non-empty string it returns is its refusal, so a work
  * with an outcome to give does not return it. */
 type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Promise<string | void>;
+
+/** Says a refusal that landed after its control went away. */
+type LateRefusal = (why: string) => void;
 
 export class ActionRun<A extends unknown[]> {
 	#running: AbortController | null = null;
@@ -21,10 +50,19 @@ export class ActionRun<A extends unknown[]> {
 	#open = true;
 	readonly #work: () => ActionWork<A>;
 	readonly #changed: () => void;
+	readonly #late: () => LateRefusal | undefined;
+	readonly #shown: () => boolean;
 
-	constructor(work: () => ActionWork<A>, changed: () => void) {
+	constructor(
+		work: () => ActionWork<A>,
+		changed: () => void,
+		late: () => LateRefusal | undefined = () => undefined,
+		shown: () => boolean = () => true,
+	) {
 		this.#work = work;
 		this.#changed = changed;
+		this.#late = late;
+		this.#shown = shown;
 	}
 
 	/** The work is running. Wire it onto the control's `busy`. */
@@ -64,6 +102,8 @@ export class ActionRun<A extends unknown[]> {
 			this.#running = null;
 			this.#pending = null;
 			if (this.#open) this.#changed();
+			// A hidden control keeps its refusal for when it is shown again.
+			if (this.#why !== "" && !(this.#open && this.#shown())) this.#late()?.(this.#why);
 		});
 		this.#changed();
 		try {
@@ -84,10 +124,11 @@ export class ActionRun<A extends unknown[]> {
 		this.#changed();
 	};
 
-	/** The control went away: stop the run and repaint nothing after it. */
+	/** The control went away: repaint nothing after it, and stop the run unless
+	 * its refusal still has somewhere to be said. */
 	close(): void {
 		this.#open = false;
-		this.#running?.abort();
+		if (this.#late() == null) this.#running?.abort();
 	}
 
 	reopen(): void {
@@ -95,11 +136,21 @@ export class ActionRun<A extends unknown[]> {
 	}
 }
 
-export function useAsyncAction<A extends unknown[]>(work: ActionWork<A>): ActionRun<A> {
+/** `late` hears a refusal that lands while the control is gone or hidden. An
+ * act that changes something kept elsewhere passes one (`useLateRefusal`).
+ * `shown` is false while its owner draws the refusal nowhere. */
+export function useAsyncAction<A extends unknown[]>(
+	work: ActionWork<A>,
+	late?: LateRefusal,
+	shown = true,
+): ActionRun<A> {
+	const surface = useContext(SurfaceShown);
 	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
-	const latest = useMemo(() => ({ work }), []);
+	const latest = useMemo(() => ({ work, late, shown: true }), []);
 	latest.work = work;
-	const action = useMemo(() => new ActionRun(() => latest.work, redraw), []);
+	latest.late = late;
+	latest.shown = surface && shown;
+	const action = useMemo(() => new ActionRun(() => latest.work, redraw, () => latest.late, () => latest.shown), []);
 	useEffect(() => {
 		action.reopen();
 		return () => action.close();

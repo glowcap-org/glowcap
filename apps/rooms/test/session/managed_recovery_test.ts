@@ -1,5 +1,6 @@
 // Recovery controls name retained tasks that have stopped, never live work.
 import "./managed_recovery/card_words.ts";
+import "./managed_recovery/ended_for_good.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
@@ -352,7 +353,7 @@ Deno.test("a committed receipt whose result expired with its session settles ins
 	await uncertain;
 	assertEquals(session.recoverable, ["expired"]);
 	status = "committed";
-	assertEquals(await session.completeOperation("expired"), true);
+	await session.completeOperation("expired");
 	assertEquals([session.pending, session.recoverable], [[], []]);
 	await session.close();
 });
@@ -632,7 +633,7 @@ Deno.test("a committed change whose result read loses its link and whose receipt
 		},
 	});
 	const completed = session.completeOperation("held").then(
-		(done) => done,
+		() => true,
 		(error: unknown) => error instanceof Error ? error.message : error,
 	);
 	await live();

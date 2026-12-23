@@ -11,13 +11,16 @@
 // answer of its own, because "here" and "here because you are" are different
 // facts and only one of them survives you stepping out.
 
+import { useUnsavedForm } from "./commitment.tsx";
 import { useAsyncAction } from "./async_action.ts";
+import { useLateRefusal } from "./late_refusal.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 import { Said } from "./Said.tsx";
 import { useTextArrival } from "./text_arrival.ts";
 import { type ReactNode, useState } from "react";
 import { MAX_AWAY, PLAIN_AWAY } from "./limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "./Menu.tsx";
+import { standingRefused } from "../../lib/text/controls.ts";
 import { standingLabel, standingWhyLabel } from "../../lib/text/conversation.ts";
 import {
 	standingAway,
@@ -89,7 +92,10 @@ export function StandingMenu(
 	const [reason, setReason] = useState("");
 	const action = useAsyncAction(async (_signal, next: string | null) => {
 		await onSay(next);
-	});
+	}, useLateRefusal((why) => standingRefused(about, why)));
+	// A reason left in a closed menu is one the reader walked away from, unless
+	// it was refused and is there to send again.
+	useUnsavedForm(reason.trim() !== "" && (open || action.busy || action.why !== ""));
 	const busy = action.busy || pending;
 	const progress = useProgress(busy);
 	const away = effective !== "";
@@ -97,7 +103,11 @@ export function StandingMenu(
 	const word = useTextArrival<HTMLSpanElement>(face === undefined ? said : undefined, true);
 	const pick = (next: string | null) => {
 		setOpen(false);
-		void action.run(next);
+		// What was typed stays until a standing is taken, so a refused one is
+		// still there to send again.
+		void action.run(next).then(() => {
+			if (action.why === "") setReason("");
+		});
 	};
 	return (
 		<div className="standing" ref={holder}>
@@ -158,10 +168,9 @@ export function StandingMenu(
 						}
 						<form
 							className="standing-why"
-							action={() => {
-								const why = reason;
-								setReason("");
-								pick(why);
+							onSubmit={(event) => {
+								event.preventDefault();
+								pick(reason);
 							}}
 						>
 							<input
@@ -172,8 +181,10 @@ export function StandingMenu(
 								enterKeyHint="done"
 								autoCapitalize="sentences"
 								aria-label={standingWhyLabel(about)}
-								onChange={(event) =>
-									setReason(event.target.value)}
+								onChange={(event) => {
+									action.clear();
+									setReason(event.target.value);
+								}}
 							/>
 							<button type="submit" className="standing-say">{standingSay}</button>
 						</form>

@@ -76,23 +76,8 @@
 }
 
 @media (max-width: 38rem) {
-  /* The links wrap under the brand on a phone, and the theme switch keeps
-     the brand row's right edge instead of trailing the last link. */
-  .site-header {
-    flex-wrap: wrap;
-    row-gap: 0.6rem;
-  }
-
   .top-nav {
-    flex-basis: 100%;
-    gap: 0.9rem;
-    padding-right: 2.75rem;
-  }
-
-  .theme-toggle {
-    position: absolute;
-    right: var(--header-inset);
-    top: calc(0.7rem + var(--accent-line) - 5px);
+    gap: 0.75rem;
   }
 
   h1 {
@@ -119,5 +104,25 @@
 
   .prose figure:has(.diagram-open) :is(.diagram, img[src$=".svg"]) {
     cursor: zoom-in;
+  }
+}
+
+/* Small phones draw the links closer, so the theme button keeps the page's
+   right edge. */
+@media (max-width: 23.5rem) {
+  .top-nav {
+    gap: 0.5rem;
+  }
+}
+
+/* The smallest phones show the mark alone, so the links beside it keep their
+   spacing. The name stays in the page for a screen reader. */
+@media (max-width: 22rem) {
+  .brand .wordmark {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

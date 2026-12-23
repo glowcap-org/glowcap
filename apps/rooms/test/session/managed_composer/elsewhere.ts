@@ -1,0 +1,155 @@
+// A command can wait behind a send while the reader opens another conversation.
+// It acts, and answers, in the one it was typed in.
+import { assert, assertEquals } from "../../assert.ts";
+import { fixture, settled, store, tick } from "./fixture.ts";
+import { managedCommandPowers } from "../../../web/ui/session/managed/commands.ts";
+import { managedRoomActions } from "../../../web/ui/session/managed/rooms.ts";
+import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
+import { dirId } from "../../../web/ui/directory.ts";
+import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
+
+/** Two joined rooms on their own directories, and what commands did there. */
+function twoRooms() {
+	const ran: string[][] = [];
+	const f = fixture();
+	const { projection } = f.page;
+	const other = dirId("other");
+	store.openDir(projection, other, "other");
+	const elsewhere = store.ensureRoom(projection, other, "elsewhere", { persistId: "elsewhere" });
+	store.setRoomMembership(projection, elsewhere.key, "joined", "");
+	const current = snapshot();
+	const subject = { subject: "subject" };
+	current.intent.conversations.push(
+		heldRoom(subject),
+		heldRoom({ ...subject, id: "elsewhere", name: "elsewhere", directory: "other" }),
+	);
+	Object.assign(f.session, { current });
+	Object.assign(f.session.actions, {
+		run: (verb: string, args: string[]) => Promise.resolve(void ran.push([verb, ...args])),
+	});
+	f.commanding((conv) =>
+		managedCommandPowers(
+			conv,
+			f.page,
+			{
+				setTheme() {},
+				showRoster: () => ran.push(["showRoster"]),
+				aboutConversation: () => ran.push(["aboutConversation"]),
+				aboutDirectory: (dir) => ran.push(["aboutDirectory", String(dir)]),
+			},
+			f.session,
+			managedRoomActions(f.page, f.session),
+			(id, name) => Promise.resolve(void ran.push(["join", id, name])),
+			() => Promise.resolve(),
+			(peer, id) => {
+				ran.push(["dm", id, peer]);
+				return Promise.resolve("");
+			},
+			() => Promise.reject(new Error("no link is entered")),
+		)
+	);
+	return { ...f, ran, elsewhere };
+}
+
+const COMMANDS: Record<string, string[][]> = {
+	"/leave": [["leaveConversation", "first"]],
+	"/quit": [["leaveDirectory", "directory"]],
+	"/subject new words": [["setRoomSubject", "first", "new words"]],
+	"/away lunch": [["setEffectiveStanding", "first", "lunch"]],
+	"/join garden": [["join", "directory", "garden"]],
+	"/msg bob": [["dm", "directory", "bob"]],
+	"/members": [],
+};
+for (const [text, expected] of Object.entries(COMMANDS)) {
+	for (const wait of ["a send", "its draft"] as const) {
+		Deno.test(`${text} acts where it was typed when it waits for ${wait} and the reader moves on`, async () => {
+			using f = twoRooms();
+			const written = Promise.withResolvers<void>();
+			if (wait === "a send") {
+				f.submit("a slow line");
+				await tick();
+			} else f.session.drafts.flush = () => written.promise;
+			f.submit(text);
+			await tick();
+			assertEquals(f.ran, [], "it waits");
+			store.switchTo(f.page.projection, f.elsewhere.key);
+			f.completion.resolve();
+			written.resolve();
+			await tick();
+			assertEquals(f.ran, expected);
+		});
+	}
+}
+
+for (
+	const [text, asks, what] of [["/leave", ["aboutConversation"], "#first"], [
+		"/quit",
+		["aboutDirectory", "directory"],
+		"directory",
+	]] as const
+) {
+	Deno.test(`${text} asks on the card before it drops a line not sent`, async () => {
+		using f = twoRooms();
+		f.submit("not sent");
+		f.actions.setDraft("typed since");
+		f.completion.reject(new Error("refused"));
+		await settled();
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, [[...asks]]);
+	});
+	Deno.test(`${text} leaves nothing when the send it waited for is refused and the reader has moved on`, async () => {
+		using f = twoRooms();
+		const { projection } = f.page;
+		f.submit("not sent");
+		await tick();
+		f.submit(text);
+		await tick();
+		store.switchTo(projection, f.elsewhere.key);
+		f.completion.reject(new Error("refused"));
+		await settled();
+		assertEquals(f.ran, []);
+		const said = store.historyOf(projection, f.first.key).flatMap((item) => item.kind === "sys" ? [item.text] : []);
+		assert(said.length === 1 && said[0].includes(leaveKeepsUnsent(what)), `it says ${JSON.stringify(said)}`);
+	});
+}
+
+for (
+	const [text, card] of [["/details", "conversation"], ["/leave", "conversation"], ["/leave", "member"], [
+		"/details",
+		"Settings",
+	], ["/leave", "Help"]] as const
+) {
+	Deno.test(`${text} that waited does not take the place of an open ${card} card`, async () => {
+		using f = twoRooms();
+		const { projection } = f.page;
+		f.submit("not sent");
+		await tick();
+		f.submit(text);
+		await tick();
+		if (card === "conversation") store.showAboutConv(projection);
+		else if (card === "Settings") store.openSettings(projection);
+		else if (card === "Help") projection.set({ helpOpen: true });
+		else projection.set({ aboutMember: { key: f.first.key, name: "bob" } as never });
+		f.completion.reject(new Error("refused"));
+		await settled();
+		assertEquals(f.ran, []);
+		const said = store.historyOf(projection, f.first.key).flatMap((item) => item.kind === "sys" ? [item.text] : []);
+		assertEquals(said.length, text === "/leave" ? 1 : 0);
+		if (text === "/leave") assert(said[0].includes(leaveKeepsUnsent("#first")), said[0]);
+	});
+}
+
+Deno.test("a command refused at once says so where it was typed", async () => {
+	using f = twoRooms();
+	const written = Promise.withResolvers<void>();
+	f.session.drafts.flush = () => written.promise;
+	f.submit("/whois nobody");
+	await tick();
+	store.switchTo(f.page.projection, f.elsewhere.key);
+	written.resolve();
+	await tick();
+	const said = (key: string) => store.historyOf(f.page.projection, key).filter((item) => item.kind === "sys").length;
+	assertEquals([said(f.first.key), said(f.elsewhere.key)], [1, 0]);
+	assert(store.draftFor(f.page.projection, f.first.key).text === "/whois nobody", "its text comes back there");
+});

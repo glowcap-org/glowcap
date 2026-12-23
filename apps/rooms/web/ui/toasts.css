@@ -32,7 +32,10 @@
 	grid-template-rows: 1fr;
 	pointer-events: none;
 }
-.toast-slot:not(.is-entering, .is-leaving) {
+.toast-slot.is-returned {
+	transition: grid-template-rows var(--motion-travel) var(--ease-travel);
+}
+.toast-slot:not(.is-entering, .is-leaving, .is-returned) {
 	/* The tray can move out of a dialog while this runs. A keyframe keeps the
 	   entrance attached to the notice when the browser recalculates layout. */
 	animation: toast-open var(--motion-travel) var(--ease-travel) backwards;
@@ -45,8 +48,12 @@
 	transition: grid-template-rows var(--motion-travel) var(--ease-travel) var(--motion-state);
 }
 @keyframes toast-open {
-	from { grid-template-rows: 0fr; }
-	to { grid-template-rows: 1fr; }
+	from {
+		grid-template-rows: 0fr;
+	}
+	to {
+		grid-template-rows: 1fr;
+	}
 }
 .toast-clip {
 	min-height: 0;

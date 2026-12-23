@@ -134,10 +134,10 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
 
 /** The opened view's card as `LiveOpened` draws it, standing in the page rather than over it. */
 function Opened({ label, kind, frame }: { label: string; kind: LiveKind; frame: Frame }) {
-	const { title, settings } = openedHead(frame);
+	const { title, settings, compact } = openedHead(frame);
 	return (
 		<Column label={label}>
-			<ModalCard fixedHeight className={`${openedClass(kind)} kitchen-live-card`}>
+			<ModalCard fixedHeight={!compact} className={`${openedClass(kind, compact)} kitchen-live-card`}>
 				<div className="modal-body">
 					<ModalHead
 						mark={<KindMark kind={kind} />}
@@ -203,7 +203,8 @@ export function KitchenLive() {
 				<Row>
 					{states.map(([label, followed]) => (
 						<Column key={label} label={label}>
-							<Line followed={followed} />
+							{/* An object that is gone speaks only in a line with no words of its own. */}
+							<Line followed={followed} hasText={label !== "gone"} />
 						</Column>
 					))}
 				</Row>

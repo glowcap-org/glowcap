@@ -169,6 +169,9 @@ one sentence what will be lost, then offers a way out and a red button that comm
 never looks like joining. Focus moves to the way out, Escape takes it without closing the card, and choosing to keep
 returns focus to the action that asked.
 
+A confirmed act that a save in flight holds back takes `useConfirmedAct`. Its button shows busy, the way out still takes
+it back, and closing the card meanwhile does not replace it.
+
 ### Lists, doors, and sections
 
 - **`entries`** is a list of things the surface knows about. Each entry has a head (the name, a short fact, and its
@@ -186,14 +189,34 @@ Settings tabs divide by subject:
 - **Holdings** holds what the session is holding: room links, archive peers and their shares, operations capabilities,
   the attached-session link, and access grants.
 
+### Pages under an Operations page
+
+A second job on an Operations page gets a page of its own, such as **Deployment** under **Operator**. `ops/panes.ts`
+lists it beside its parent with its address word and the one capability that opens it. `ops/Subpage.tsx` draws the row
+that leads there, with a tag for how it stands, and the head that leads back. The parent stays marked in the navigation.
+
 ### Sub-cards and files
 
 A form that takes a pasted capability opens its own `Submodal` instead of sitting on the tab that owns the subject:
-attaching a session, choosing an archive peer, issuing access, and replacing stored state. A label ending in an
+attaching a session, choosing an archive peer, issuing access, and replacing stored state. Adding a bot is one field
+under the list it adds to, so it stays on Holdings. A label ending in an
 ellipsis opens a card rather than committing, and the commit button is at the foot of that card.
 
-Closing Settings with an unsaved form asks first. Settings switches to the tab with the change and shows a `Confirm`
-above that form.
+Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
+about a pasted bot link and a typed server address, because each field leaves with its tab. A card asks before
+it closes over a typed server address, a member's introduction, a bridge identity or an answer to an agent, whichever
+way it is left. An untouched form is never asked about.
+
+A card waits for a form being saved. Closing it again after a second of that wait asks, because a save can wait as long
+as a lost connection does. With nothing typed there is nothing to ask, so the card closes by itself after that second.
+A save left behind holds nothing after that, and the card opens again without what was typed.
+A change of room access, an answer already sent and a link already being added hold no card. All of these go on, and a
+refusal then arrives as a notice.
+
+A form whose text would be lost by a reload says so with `useUnsavedForm`, or with `useChangeGroup` when closing it asks
+first. The page then waits before it reloads itself onto a new build. It waits as well while a failure stands in a
+notice or on the card its **Show** opened, because that may be all that says it. A notice raised behind another tab
+keeps its time for the reader's return, so that page waits for them too.
 
 A file picker is a `FilePick`: the platform's file input, made transparent and laid over a face the page draws, because
 the platform's control cannot be styled.
@@ -301,7 +324,9 @@ preference:
 2. **A system line in the conversation**, when the action has no widget of its own. The line includes the way forward.
 3. **The surface that owns the claim**, for a condition that stays true. For example, the directory card says so while
    nobody can reach you for direct messages.
-4. **A toast**, for a failure whose home is already gone.
+4. **A toast**, for a failure whose home is already gone. It stands for as long as its kind and length need, holds its
+   time under a pointer, with the focus or behind another tab. A repeat raises the one already standing: it is read out
+   and timed again.
 5. **A modal**, only when nothing can continue until the reader answers. That means the join card and taking a capability.
 
 Logging to the console a failure the reader should see hides it.
@@ -309,7 +334,7 @@ Logging to the console a failure the reader should see hides it.
 Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
 work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
 and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in
-`error_text.ts`. `zig build rooms-web-page` proves a change to the attach path.
+`async_action.ts`. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
 
@@ -353,8 +378,71 @@ result to show clears its progress at once. Neither the minimum nor a delayed sp
 settled control disabled, or postpones a failure.
 
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
-session keeps admitted work and its original receipt. A partial file send retains its posted line, and no recovery path
-creates a replacement send from the bubble's text.
+session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such
+as a leave or a revoke, passes `useLateRefusal`, so a refusal that lands after its control is gone, or while the
+surface around it is hidden (`SurfaceScope`) or its card is closing, becomes a notice saying what it was about. A
+surface that shows its own refusals gives each to `useSayLate` for the same notice. A partial file send retains its
+posted line, and its recovery never makes a replacement message from the bubble's text.
+
+A form on a card with one save uses `useFormSave`, which joins those with the wait on closing: a
+refusal keeps the card open to say why, becomes a notice once the card has gone, and is not there when the card opens
+again. The form gives the `settling` it returns to its `useChangeGroup`.
+
+A refused join is kept as it was asked for, and **Retry join** asks the same directory for exactly that again, with a
+nickname changed there since. A link is told apart by the link, never by its name. Any refusal keeps a private room
+made from the sidebar, and a wait keeps every join. It goes once the join lands, the reader dismisses it, or they leave
+that room or its directory.
+
+A room whose name is taken is not offered again. Neither is a private room that was made, or may have been, and the
+reader is told where to look for it. One the reader gave up on can be, once the page has left the room it made.
+
+The sidebar shows the join refused last. While the join card names that room, the card gives the reason instead
+(`cards/JoinFeedback.tsx`). While the sidebar is hidden, or a held room of that name stands in its place, a notice does.
+On a phone the rooms list covers the join card, so the list offers the refused join and any other refusal is a notice
+(`cards/join_late.ts`).
+
+A directory's wait holds every room it covers while it runs, and afterwards speaks only for the room it was said of.
+Opening a room still to be joined says the wait there. So does pressing its retry, which stays barred until the wait
+runs out (`useJoinWait`). A new link pasted for the room is not held.
+
+A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
+the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
+holds its composer, and the line queued behind the one that met it, until it runs out. A reply refused in a thread is
+always a notice too, because the thread may have closed over its line.
+
+Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
+sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
+discard. A line whose words went back can be discarded too. A change put away while it is sent comes back the same way,
+or its line says why.
+
+A change waiting behind another send goes as it was submitted, and what is typed into it since stays in the field. One
+put away while it waits is not sent. A line is **Not sent** as well when the draft write ahead of it ends without a sure
+answer (`test/session/managed_composer/unsent.ts`).
+
+A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
+send may have arrived. The session's receipt settles it. One that turns out to have arrived is not
+reported as refused. The room matches a plain message by the name of its first
+send, so **Send again** adds no second copy. One with files, and any direct message, has no such name. Its line says
+that it may post twice, and keeps its words and files rather than return them to the composer
+(`test/session/managed_composer/in_doubt.ts`).
+
+An answer being written to an agent stays in its field while the connection to the agent breaks, and can be sent once it
+is back (`live/transcript/Request.tsx`).
+
+A command acts on the conversation it was typed in, even when it waited behind a send while the reader opened another.
+Its refusal is a line there, and never holds that conversation's messages. What was picked beside it keeps for the next
+line.
+
+Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
+The band over the field says so. Sending, **Escape** and the band's close button bring the draft back. The session keeps
+the draft all the while and never hears the edit or command, so what comes back is what the session keeps by then
+(`test/session/managed_composer/interrupted.ts`).
+
+Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
+(`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
+this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
+first over the same work (`build_reload.ts`), an upload, an unsaved form or a refused join
+the reader would have to fill in again.
 
 How each kind of change shows while it is pending:
 

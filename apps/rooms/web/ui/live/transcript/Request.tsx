@@ -3,11 +3,11 @@
 // choice, by what they write when it takes free text, or by declining. The
 // bot settles it, and the settled copy says the answer.
 //
-// A pressed choice holds every act of the request until the followed copy
-// shows the request's control changed, or the call is refused. A control
-// call confirms the agent response was sent. A pressed choice keeps the keyboard
-// while it is held, and when the request settles and its choices go, the
-// keyboard stays in the record.
+// A pressed choice, or an answer sent in writing, holds every act of the
+// request until the followed copy shows the request's control changed, or the
+// call is refused. A control call confirms the agent response was sent. What
+// was pressed keeps the keyboard while it is held, and when the request
+// settles and its choices go, the keyboard stays in the record.
 import {
 	createContext,
 	type FormEvent,
@@ -19,6 +19,7 @@ import {
 	useState,
 } from "react";
 import { TRANSCRIPT_ANSWER_VERB, TRANSCRIPT_DECLINE_VERB } from "../../../../lib/application_data.ts";
+import { liveAnswerRefused, liveDeclineRefused } from "../../../../lib/text/controls.ts";
 import { liveStatusWords } from "../../../../lib/text/live.ts";
 import {
 	liveAnswerField,
@@ -38,9 +39,12 @@ import {
 import { Button } from "../../Button.tsx";
 import { Input } from "../../Input.tsx";
 import { RichText } from "../../panes/RichText.tsx";
-import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
+import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
+import { useUnsavedForm } from "../../commitment.tsx";
+import { useAnswer } from "./unsent_answers.ts";
+import { WrittenAnswer } from "./WrittenAnswers.tsx";
 
 /** The calls the record's view makes, for the requests among its steps. */
 export const RequestCall = createContext<LiveCall | null>(null);
@@ -60,30 +64,34 @@ export function answerAct(entry: number, answer: string): string {
 	return JSON.stringify({ entry, answer: JSON.parse(answer) });
 }
 
-/** A choice a reader pressed: the step whose request it answers, the
- * reference of the control the copy showed then, and which choice it was. */
-export type HeldChoice = { readonly entry: number; readonly control: number | null; readonly at: number };
+/** Which choice a reader gave as an answer, or that they wrote one. */
+type Given = number | "written";
+/** An answer a reader gave: the step whose request it answers, and the
+ * reference of the control the copy showed then. */
+type HeldAnswer = { readonly entry: number; readonly control: number | null; readonly at: Given };
 
-/** Which choice is still held: one pressed for the step `entry` under the
+/** Which answer is still held: one given for the step `entry` under the
  * control `control` the copy still shows, whose call was not refused. */
-export function heldChoice(
-	held: HeldChoice | null,
+export function heldAnswer(
+	held: HeldAnswer | null,
 	entry: number,
 	control: number | null,
 	refused: boolean,
-): number | null {
+): Given | null {
 	if (held == null || refused || held.entry !== entry || held.control !== control) return null;
 	return held.at;
 }
 
 export function Request({ request, entry }: { request: TranscriptRequest; entry: TranscriptEntry }) {
-	const [held, setHeld] = useState<HeldChoice | null>(null);
+	// Words being written outlast a break in the connection. They are sent once
+	// the request can be answered again.
+	const { text, standing, write, stand } = useAnswer(entry.id);
 	const promptId = useId();
 	const call = useContext(RequestCall);
 	const requestOpen = openRequest(entry);
 	const waiting = requestOpen?.control ?? null;
-	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB);
-	const decline = useControl(call, waiting, TRANSCRIPT_DECLINE_VERB);
+	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB, liveAnswerRefused, requestOpen != null);
+	const decline = useControl(call, waiting, TRANSCRIPT_DECLINE_VERB, liveDeclineRefused);
 	// An asker whose copy holds no call of the request answers by an act on
 	// its step. Declining is the control's alone.
 	const asker = useContext(RequestAsker);
@@ -91,27 +99,66 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 		"answer",
 		control == null && asker && entry.label === QUESTION && requestOpen != null,
 		(answer) => answerAct(entry.id, answer),
+		{ onLate: () => stand("unsent") },
 	);
 	const answer = control ?? act;
-	if (answer == null) return <Settled request={request} entry={entry} />;
+	const written = text !== "" && request.free_text && requestOpen != null;
 	const reference = waiting?.reference ?? null;
-	const refused = answer.why !== "";
-	const pressed = heldChoice(held, entry.id, reference, refused || (control == null && !answer.busy));
-	const busy = answer.busy || decline?.busy === true || pressed != null;
-	// The answer's call runs for a pressed choice or for what was written, and
-	// a held choice names which one it was.
-	const writing = answer.busy && pressed == null;
+	// An answer sent before the record was drawn again is held as it was. An act
+	// has no control to show it was taken, so it can be sent again.
+	const [again, setAgain] = useState(standing === "sent");
+	const [held, setHeld] = useState<HeldAnswer | null>(
+		again ? { entry: entry.id, control: reference, at: "written" } : null,
+	);
+	const refused = answer != null && answer.why !== "";
+	const freed = refused || (again && standing !== "sent") || (control == null && answer?.busy !== true);
+	const given = heldAnswer(held, entry.id, reference, freed);
+	const sending = given === "written";
+	useUnsavedForm(written && !(sending && answer?.busy !== true));
+	// One being sent holds no view open. Refused after that, a notice says so.
+	const sent = sending || (again && !refused && standing === "sent");
+	// The question can end first. Words that are not its answer are kept: those
+	// on their way may still be refused, and the unsent stay in view.
+	const missed = requestOpen == null && text.trim() !== "" && request.answer?.text.trim() !== text.trim();
+	const ended = missed && standing === "unsent";
+	const stands = written ? sent ? "sent" : "unsent" : missed ? standing : null;
+	useLayoutEffect(() => stand(stands), [entry.id, stands]);
+	if (answer == null && !written) {
+		return (
+			<>
+				<Settled request={request} entry={entry} />
+				{ended && <WrittenAnswer text={text} />}
+			</>
+		);
+	}
+	const pressed = sending ? null : given;
+	const busy = answer?.busy === true || decline?.busy === true || given != null;
 	const declining = decline != null && (
 		<Button
 			variant="link"
 			className="live-act"
 			busy={decline.busy}
 			disabled={busy}
-			onClick={() => void decline.run("")}
+			onClick={() => {
+				// The request says one refusal at a time, the last press's.
+				setHeld(null);
+				answer?.clear();
+				void decline.run("");
+			}}
 		>
 			{liveDecline}
 		</Button>
 	);
+	const give = (at: Given, body: string) => {
+		decline?.clear();
+		setAgain(false);
+		setHeld({ entry: entry.id, control: reference, at });
+		// The record can go while the answer is on its way. Refused then, the
+		// words are unsent again.
+		void answer?.run(body).then(() => {
+			if (at === "written" && answer.why !== "") stand("unsent");
+		});
+	};
 	// Declining is the quiet way out, so it follows the choices on their row
 	// instead of standing apart as if it were the answer.
 	return (
@@ -122,30 +169,27 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 					choices={request.choices}
 					labelledBy={prompted(request, entry) ? promptId : null}
 					pressed={pressed}
-					busy={busy}
-					onPress={(at) => {
-						setHeld({ entry: entry.id, control: reference, at });
-						void answer.run(answered(at, ""));
-					}}
+					busy={busy || answer == null}
+					onPress={(at) => give(at, answered(at, ""))}
 				>
 					{!request.free_text && declining}
 				</Choices>
 			)}
 			{request.free_text && (
 				<Written
-					answer={{
-						run: (body) => {
-							setHeld(null);
-							return answer.run(body);
-						},
+					text={text}
+					onText={(text) => {
+						setAgain(false);
+						write(text);
 					}}
-					sending={writing}
+					onSend={answer == null ? null : () => give("written", answered(null, text))}
+					sending={sending}
 					busy={busy}
 				/>
 			)}
 			{(request.free_text || request.choices.length === 0) && <div className="live-request-acts">{declining}
 			</div>}
-			<ControlRefused press={answer.why === "" ? decline : answer} />
+			<ControlRefused press={refused ? answer : decline} />
 		</div>
 	);
 }
@@ -219,14 +263,20 @@ function Prompt({ request, entry, id }: { request: TranscriptRequest; entry: Tra
 
 /** The field a free-text request is answered in. While what was written is
  * `sending`, the field keeps the keyboard and holds its text, because Enter in
- * it is the submit. Another act of the request, `busy`, takes it out of reach. */
+ * it is the submit. Another act of the request, `busy`, takes it out of reach.
+ * With no `onSend` nothing can take the answer, and the words wait. */
 export function Written(
-	{ answer, sending, busy }: { answer: Pick<ControlPress, "run">; sending: boolean; busy: boolean },
+	{ text, onText, onSend, sending, busy }: {
+		text: string;
+		onText: (text: string) => void;
+		onSend: (() => void) | null;
+		sending: boolean;
+		busy: boolean;
+	},
 ) {
-	const [text, setText] = useState("");
 	const send = (event: FormEvent) => {
 		event.preventDefault();
-		if (text.trim() !== "") void answer.run(answered(null, text));
+		if (text.trim() !== "") onSend?.();
 	};
 	return (
 		<form className="live-request-written" onSubmit={send}>
@@ -235,9 +285,14 @@ export function Written(
 				value={text}
 				busy={sending}
 				disabled={busy}
-				onChange={(event) => setText(event.target.value)}
+				onChange={(event) => onText(event.target.value)}
 			/>
-			<Button variant="quiet" type="submit" busy={sending} disabled={busy || text.trim() === ""}>
+			<Button
+				variant="quiet"
+				type="submit"
+				busy={sending}
+				disabled={busy || onSend == null || text.trim() === ""}
+			>
 				{liveAnswerSend}
 			</Button>
 		</form>

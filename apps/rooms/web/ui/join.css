@@ -53,7 +53,7 @@
 	height: var(--card-cap);
 	background:
 		linear-gradient(90deg in oklch, var(--stripe-start), var(--stripe-end)) 0 0 / 100% calc(var(--card-cap) - 1px)
-			no-repeat,
+		no-repeat,
 		linear-gradient(var(--stripe-edge), var(--stripe-edge)) 0 calc(var(--card-cap) - 1px) / 100% 1px no-repeat;
 	pointer-events: none;
 	z-index: 1;

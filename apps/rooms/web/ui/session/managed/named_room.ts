@@ -1,0 +1,149 @@
+// Entering a room by its name on a directory: the saved entrance, the listed
+// room, or a new one, in that order.
+import type { ConversationOpening } from "./openings.ts";
+import { mayHaveCommitted, ResultExpired } from "./operation.ts";
+import type { ManagedRoomsSession } from "./session.ts";
+import type { DirId } from "../../directory.ts";
+import type { RoomPolicy } from "../../room_policy.ts";
+import {
+	dropRefusedJoin,
+	keepRefusedJoin,
+	refusedAgain,
+	type RefusedJoin,
+	rememberJoinRefusal,
+} from "../../admission_feedback.ts";
+import { asksPrivate } from "../../joining.ts";
+import type { PageProjection } from "../../store/projection.ts";
+import type { RoomInfo } from "../../../../lib/directory_publications.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
+
+/** Make the room `name` and open it. A failure says how far it got: one whose
+ * making may have gone through, and one that was made and did not open, are
+ * refusals that `retryCannotHelp` tells apart from a room never made. */
+export async function openNewRoom(
+	session: ManagedRoomsSession,
+	id: DirId,
+	name: string,
+	policy: RoomPolicy,
+	opening: ConversationOpening,
+): Promise<void> {
+	let room: string;
+	try {
+		room = await session.actions.createRoom(id, name, policy, opening);
+	} catch (error) {
+		if (error instanceof ResultExpired) throw new LocalRefusal("room-made", { cause: error });
+		if (mayHaveCommitted(error)) throw new LocalRefusal("room-unconfirmed", { cause: error });
+		throw error;
+	}
+	try {
+		await opening.select(room);
+	} catch (error) {
+		// Given up between the two, the opening leaves the room itself.
+		opening.signal.throwIfAborted();
+		throw new LocalRefusal("room-made", { cause: error });
+	}
+}
+
+/** Whether asking again for the room `error` kept from opening is no way to
+ * it: the name is taken, or a `secret` room exists, or may, and asking could
+ * make a second one. */
+export function retryCannotHelp(secret: boolean, error: unknown): boolean {
+	return roomsErrorIn(error)?.code === ROOM_EXISTS ||
+		secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
+}
+
+/** File a refused join with `text`, the reason as the page explains it. A room
+ * to make is kept to retry whatever refused it, unless asking again is no way
+ * to it. A join by name or link is kept by the wait it met. */
+export function fileRefused(
+	projection: PageProjection,
+	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
+	error: unknown,
+): void {
+	const making = asked != null && "policy" in asked;
+	const secret = asked != null && (making ? asked.policy.visibility === "secret" : asksPrivate(asked.destination));
+	if (retryCannotHelp(secret, error)) return dropRefusedJoin(projection, directory, room);
+	if (rememberJoinRefusal(projection, directory, room, error, asked)) return;
+	(making ? keepRefusedJoin : refusedAgain)(projection, { directory, room, asked, text });
+}
+
+/** The conversation this session holds its own entrance to under `name`, or
+ * null. A created or imported entrance names exact held authority, so opening
+ * it asks its directory nothing, and public discovery cannot replace it.
+ * Public memberships match their exact publication instead, rather than
+ * following a reused display name. */
+export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string): string | null {
+	const saved = (session.current?.intent.conversations ?? []).filter((row) =>
+		row.kind === "room" && row.directory === id && row.name === name &&
+		row.publication == null && row.access != null
+	);
+	if (saved.length > 1) throw new LocalRefusal("several-saved");
+	return saved[0]?.id ?? null;
+}
+
+/** Enter the room `name` its directory lists, making it when nobody has. Settles only
+ * once a room is selected: one given up on the way throws what aborted it, so a
+ * caller never takes it for a join that landed. */
+export async function enterNamedRoom(
+	session: ManagedRoomsSession,
+	id: DirId,
+	name: string,
+	policy: RoomPolicy,
+	opening: ConversationOpening,
+): Promise<void> {
+	const signal = opening.signal;
+	const selected = (id: string) => opening.select(id);
+	// New public selections read through held directory authority. A delayed
+	// discovery projection cannot establish absence or select a publication.
+	const original = session.current?.intent.directories.find((row) => row.id === id);
+	// Naming a room is the first act on a directory this tab holds, so the
+	// field is offered while the directory is still connecting or, after a
+	// reload, reconnecting. A read through a session that is still opening
+	// answers broken, so wait for the registration `reach` waits for.
+	if (original != null && original.nick !== "") await session.directoryRegistered(original, signal);
+	signal.throwIfAborted();
+	const read = async () => {
+		// The listing is read in the link's request, so a connection lost
+		// under it is the link's.
+		const matches = await session.request(async (workspace): Promise<RoomInfo[]> => {
+			const reader = await workspace.directoryReader(id);
+			try {
+				signal.throwIfAborted();
+				return await reader.namedRooms(name);
+			} finally {
+				reader.free();
+			}
+		});
+		signal.throwIfAborted();
+		const snapshot = await session.readBeforeSending();
+		signal.throwIfAborted();
+		const current = snapshot.intent.directories.find((row) => row.id === id);
+		if (original == null || current?.access !== original.access || current.source !== original.source) {
+			throw new LocalRefusal("directory-changed");
+		}
+		if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
+		return { listed: matches[0], snapshot };
+	};
+	let found = await read();
+	if (found.listed == null) {
+		try {
+			return await openNewRoom(session, id, name, policy, opening);
+		} catch (error) {
+			// Another member opened the name between the read and the create.
+			// Somebody else's room is one to enter, not an error, as every
+			// Rooms client treats this race; the refused create committed nothing.
+			if (roomsErrorIn(error)?.code !== ROOM_EXISTS) throw error;
+		}
+		found = await read();
+		// The room closed again before it could be entered.
+		if (found.listed == null) throw new LocalRefusal("room-not-listed");
+	}
+	const { listed, snapshot } = found;
+	const held = snapshot.intent.conversations.find((row) =>
+		row.kind === "room" && row.directory === id && row.publication === listed.id
+	);
+	if (held != null) return await selected(held.id);
+	if (listed.offers == null) throw new LocalRefusal("needs-invitation");
+	await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
+}

@@ -71,7 +71,10 @@ function fixture(room: Partial<RoomIntent> = {}, operator = true) {
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
-		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
+		drafts: fakeHandle<ManagedDrafts>({
+			value: (_id: string, text: string) => text,
+			retireAbsent: () => false,
+		}),
 		// The real actions, over the owner entry the pieces below stand in for.
 		actions: new ManagedActions(
 			actionSession({}, {

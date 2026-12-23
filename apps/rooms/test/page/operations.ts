@@ -27,7 +27,7 @@ import { addCapability, removeCapability, savedCapabilityNames, takeCapability }
 import { runPeeringScene } from "./operations_peering.ts";
 import { takeAndInspectDiagnostics } from "./operations_diagnostics.ts";
 import * as archiveOffline from "./archive_offline.ts";
-import { opsDiagnosticsLabel, opsListenersLabel } from "../../lib/text/ops.ts";
+import { opsDiagnosticsLabel, opsListenersLabel } from "../../lib/text/ops_catalog.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 import { roomsLocator } from "../../lib/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
@@ -118,6 +118,9 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	if (!(await tab.url()).endsWith("/ops/nope")) {
 		fail("an unknown pane address was silently rewritten instead of answered");
 	}
+	await tab.goto(new URL("/ops/operator/nope", tab.url()).href);
+	await tab.locator("#opsNotFound", { hasText: "operator/nope" }).waitFor()
+		.catch(() => fail("an unknown page under a pane was not named by its whole address"));
 	// The rail's lockup is a link: from anywhere in /ops it stands the reader
 	// back at the front page.
 	await tab.click(".wordmark-link");

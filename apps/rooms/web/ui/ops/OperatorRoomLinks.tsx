@@ -38,7 +38,6 @@ import {
 } from "../../../lib/text/operator.ts";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
-import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 
@@ -111,7 +110,7 @@ export function OperatorRoomLinksCard(
 										<CopyField text={part.link} label={part.copy} />
 										<p className="hint">{part.held}</p>
 										<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
-										{acts.confirm(key, part.effect, part.revoke, part.drop)}
+										{acts.confirm(key, part.effect, part.revoke, part.drop, title)}
 									</>
 								)
 								: (
@@ -121,14 +120,14 @@ export function OperatorRoomLinksCard(
 											<Button
 												busy={acts.busy(key)}
 												disabled={acts.locked}
-												onClick={() => acts.run(key, part.give)}
+												onClick={() => acts.run(key, part.give, part.issue, title)}
 											>
 												{acts.busy(key) ? operatorIssuing : part.issue}
 											</Button>
 										</div>
+										{acts.refusal(key)}
 									</>
 								)}
-							{acts.why[key] != null && <Said kind="failure">{acts.why[key]}</Said>}
 						</div>
 					</Fragment>
 				);
@@ -149,8 +148,8 @@ export function OperatorRoomLinksCard(
 							operatorForgetRoomEffect,
 							operatorForgetRoom,
 							() => session.forgetRoom(row.name),
+							title,
 						)}
-						{acts.why[forgetKey] != null && <Said kind="failure">{acts.why[forgetKey]}</Said>}
 					</div>
 				</>
 			)}

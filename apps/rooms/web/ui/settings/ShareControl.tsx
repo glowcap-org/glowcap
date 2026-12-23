@@ -7,9 +7,8 @@ import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import type { ManagementPowers } from "../session/managed/access_powers.ts";
 import { type DescribedControl, publishesHere } from "../session/managed/held_control.ts";
-import { pressRefused } from "../session/managed/access_card.ts";
-import type { PressRefusal } from "../session/managed/press_answer.ts";
 import { useAsyncAction } from "../async_action.ts";
+import { useAccessPress } from "./access_press.ts";
 import { useServerGate } from "../hooks.ts";
 import { serverNeedLink } from "../../../lib/text/session.ts";
 import { Button } from "../Button.tsx";
@@ -46,16 +45,14 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 		edit: false,
 	});
 	const [link, setLink] = useState("");
-	// The last refused press, which shows by the rule `pressRefused` keeps.
-	const [refusal, setRefusal] = useState<PressRefusal | null>(null);
+	const { said, press } = useAccessPress(control);
 	// A narrower control whose answer was lost is asked for again with the
 	// choices it was made with, until it is answered or given up.
 	const pending = management.narrowerPending(control);
 	const picks = pending == null ? chosen : picksOf(pending);
 	// A fault the owner reported ends the run, which leaves the press usable.
 	const share = useAsyncAction(async (signal) => {
-		setRefusal(null);
-		const refused = await management.answer(control, async () => {
+		await press(async () => {
 			const published = await management.share(
 				control,
 				pending ?? {
@@ -70,13 +67,9 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 			);
 			if (!signal.aborted) setLink(published);
 		});
-		if (!signal.aborted) setRefusal(refused);
 	});
-	const said = pressRefused(refusal, management, control);
-	const giveUp = useAsyncAction(async (signal) => {
-		setRefusal(null);
-		const refused = await management.answer(control, () => management.giveUpNarrower(control));
-		if (!signal.aborted) setRefusal(refused);
+	const giveUp = useAsyncAction(async () => {
+		await press(() => management.giveUpNarrower(control));
 	});
 	const locked = share.busy || giveUp.busy || link !== "" || pending != null;
 	const check = (key: keyof typeof picks, allowed: boolean, children: ReactNode) => (

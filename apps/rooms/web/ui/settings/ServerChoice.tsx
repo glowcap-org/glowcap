@@ -30,6 +30,8 @@ import { probeOutcome, type Tested, testShown } from "../server_probe.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
+import { useChangeGroup } from "../commitment.tsx";
+import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
 export type RequestServerSave = (save: () => void) => void;
 
@@ -38,7 +40,15 @@ export type RequestServerSave = (save: () => void) => void;
  * runs once the choice is kept, by default the covered reload every server
  * change takes, and `saveLabel` says what it leads to. */
 export function ServerChoice(
-	{ onSaved = reloadNow, saveLabel = saveAndReload, framed = false, requestSave = (save) => save() }: {
+	{
+		group = SERVER_ADDRESS_GROUP,
+		onSaved = reloadNow,
+		saveLabel = saveAndReload,
+		framed = false,
+		requestSave = (save) => save(),
+	}: {
+		/** What this draft registers as, apart from another open beside it. */
+		group?: string;
 		onSaved?: () => void;
 		requestSave?: RequestServerSave;
 		saveLabel?: string;
@@ -47,6 +57,13 @@ export function ServerChoice(
 ) {
 	const [saved] = useState(chosenServer);
 	const [typed, setTyped] = useState(saved ?? "");
+	useChangeGroup(group, {
+		dirty: typed !== (saved ?? ""),
+		discard: () => {
+			setTyped(saved ?? "");
+			setWhy("");
+		},
+	});
 	const [why, setWhy] = useState("");
 	const [served] = useState(servedByRooms);
 	const [tested, setTested] = useState<Tested | null>(null);

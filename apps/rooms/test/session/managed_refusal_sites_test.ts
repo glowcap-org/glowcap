@@ -2,7 +2,8 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
-import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
+import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
+import { fixture } from "../support/managed_controller.ts";
 import { failureView, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { managedWorkspaceActions } from "../../web/ui/session/managed/workspace.ts";
 import { managedOperations } from "../../web/ui/session/managed/operations.ts";
@@ -146,17 +147,7 @@ Deno.test("Settings history retry delegates to the history owner and reports clo
 Deno.test("publishing a held room without peering access selects its own refusal", async () => {
 	const page = new RoomsPage();
 	const current = snapshot();
-	current.intent.conversations.push({
-		kind: "room",
-		id: "held",
-		directory: "directory",
-		name: "room",
-		access: "access",
-		control: null,
-		reconnect: "manual",
-		standing: null,
-		draft: "",
-	});
+	current.intent.conversations.push(heldRoom({ id: "held", name: "room", access: "access" }));
 	const session = viewer({ snapshot: () => Promise.resolve(current) });
 	await session.readNow();
 	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "held" });
@@ -176,14 +167,18 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 	const { managedRoomActions } = await import("../../web/ui/session/managed/rooms.ts");
 	const page = new RoomsPage();
 	const session = viewer({});
+	store.openDir(page.projection, dirId("directory"), "directory");
+	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "held" });
 	const powers = managedCommandPowers(
+		room,
 		page,
-		{ setTheme() {}, showRoster() {}, aboutConversation() {} },
+		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
 		session,
 		managedRoomActions(page, session),
 		() => Promise.resolve(),
 		() => Promise.resolve(),
 		() => Promise.resolve(""),
+		() => Promise.reject(new Error("no link is entered")),
 	);
 	try {
 		assertEquals(await powers.joinLink("not a room link", "room"), refusalText(new LocalRefusal("not-room-entry")));
@@ -201,17 +196,7 @@ Deno.test("a room change whose fresh read no longer holds the room is refused as
 	for (const [name, change] of changes) {
 		const page = new RoomsPage();
 		const held = snapshot();
-		held.intent.conversations.push({
-			kind: "room",
-			id: "held",
-			directory: "directory",
-			name: "room",
-			access: "access",
-			control: "token",
-			reconnect: "manual",
-			standing: null,
-			draft: "",
-		});
+		held.intent.conversations.push(heldRoom({ id: "held", name: "room", access: "access", control: "token" }));
 		// The page holds the room, and the read a change makes finds it gone.
 		const gone = { ...snapshot(), revision: "2" };
 		let reads = 0;
@@ -230,3 +215,27 @@ Deno.test("a room change whose fresh read no longer holds the room is refused as
 		}
 	}
 });
+for (const verb of ["pickRoom", "a held room", "startDm"] as const) {
+	for (const refused of [false, true]) {
+		Deno.test(`${verb} settles to whether it opened, refused=${refused}`, async () => {
+			const f = fixture();
+			const session = f.page.managedSession!;
+			session.actions.direct = () => Promise.resolve("direct");
+			session.navigation.select = () =>
+				refused ? Promise.reject(new Error("the route broke")) : Promise.resolve();
+			const held = store.ensureRoom(f.page.projection, f.id, "held", { persistId: "held" });
+			try {
+				const opened = await (verb === "startDm" ? f.controller.startDm("bo") : f.controller.pickRoom(
+					f.id,
+					verb === "pickRoom" ? "created" : "held",
+					verb === "pickRoom" ? undefined : held.key,
+				));
+				// A held room shows at the press, whether or not the session keeps the choice.
+				assertEquals(opened, verb === "a held room" || !refused);
+			} finally {
+				await session.openings.close();
+				f.close();
+			}
+		});
+	}
+}

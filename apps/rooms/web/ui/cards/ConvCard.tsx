@@ -19,12 +19,13 @@ import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { Surface } from "../async_action.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
-import { directoryName, roomCalled } from "../text.ts";
+import { convCalled, directoryName } from "../text.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
@@ -125,16 +126,18 @@ export const ConvCard = memo(function ConvCard(
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
 	return (
-		<ConvDialog
-			open={open}
-			retain={retain}
-			onExited={onExited}
-			{...shown}
-			away={away}
-			askingLeave={askingLeave}
-			load={load}
-			again={again}
-		/>
+		<Surface shown={open}>
+			<ConvDialog
+				open={open}
+				retain={retain}
+				onExited={onExited}
+				{...shown}
+				away={away}
+				askingLeave={askingLeave}
+				load={load}
+				again={again}
+			/>
+		</Surface>
 	);
 });
 
@@ -211,15 +214,17 @@ function ConvDialog(
 	const commitments = useCommitments();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [asking, setAsking] = useState(askingLeave);
-	useEffect(() => {
-		if (askingLeave) setAsking(true);
-		else if (open) setAsking(false);
-	}, [askingLeave, open]);
+	// The conversation asked about leaving, because the browser's Back can put
+	// another one on the card.
+	const [askedOf, setAskedOf] = useState(askingLeave ? conv.key : null);
+	const setAsking = (asked: boolean) => setAskedOf(asked ? conv.key : null);
+	// Each request to open the card says whether it asks. Staying answers it, so
+	// a card that comes back from behind another does not ask again.
+	useEffect(() => setAsking(askingLeave), [request]);
 	const requestClose = () => commitments.request(() => browser.closeAboutConversation());
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
-	const named = conv.type === "room" ? roomCalled(conv.id, conv.held) : conv.id;
+	const named = convCalled(conv);
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="convcardTitle">
 			{
@@ -247,9 +252,8 @@ function ConvDialog(
 						named={named}
 						standing={standing}
 						follows={follows}
-						asking={asking}
+						asking={askedOf === conv.key}
 						setAsking={setAsking}
-						askingLeave={askingLeave}
 						initialPane={initialPane}
 						request={request}
 						administeredBridge={administeredBridge}

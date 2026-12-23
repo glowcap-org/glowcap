@@ -9,7 +9,8 @@ import type { ManagedRoomsSession } from "../../../web/ui/session/managed/sessio
 import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
 import type { ManagedNavigation } from "../../../web/ui/session/managed/navigation.ts";
 import { ManagedProjection } from "../../../web/ui/session/managed/projection.ts";
-import type { ReceiptVerdict } from "../../../web/ui/session/managed/effects_link.ts";
+import type { EndingListener } from "../../../web/ui/session/managed/effects.ts";
+import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
 import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
 import * as store from "../../../web/ui/store.ts";
@@ -79,9 +80,12 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			return this.choice?.id;
 		},
 	};
-	const endings: ((id: string, verdict: ReceiptVerdict) => void)[] = [];
+	const endings: EndingListener[] = [];
+	const leaves = new Set<string>();
 	const session = {
-		current,
+		current: current as WorkspaceSnapshot | null,
+		freshness: "current",
+		withdrawn: false,
 		subscribe: () => () => {},
 		onActivity: () => () => {},
 		access: { status: "active" },
@@ -92,7 +96,8 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			roomStandingPending: () => false,
 			standing: (_name: string, _target: string | null, accepted: string | null) => accepted,
 			cancelledConversations: cancelledEffects,
-			onEnded: (listener: (id: string, verdict: ReceiptVerdict) => void) => {
+			leaving: (id: string) => leaves.has(id),
+			onEnded: (listener: EndingListener) => {
 				endings.push(listener);
 				return () => endings.splice(endings.indexOf(listener), 1);
 			},
@@ -104,14 +109,23 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			stage: (_id: string, text: string) => {
 				staged = text;
 			},
+			sync() {},
 			value: (_id: string, accepted: string) => staged ?? accepted,
+			holdsAlone: () => false,
+			retireAbsent: () => false,
 			retire: () => {
 				staged = undefined;
 			},
 		},
-	} as unknown as ManagedRoomsSession;
+	};
 	const files = presentationFiles(page.projection, () => null);
-	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
+	const projection = new ManagedProjection(
+		page,
+		session as unknown as ManagedRoomsSession,
+		files,
+		() => {},
+		() => {},
+	);
 	const apply = () => {
 		current.revision = String(Number(current.revision) + 1);
 		projection.apply();
@@ -133,13 +147,21 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 		acquisitions,
 		cancelledAcquisitions,
 		cancelledEffects,
+		/** Conversations this page asked to leave. */
+		leaves,
 		navigation,
 		current,
 		projection,
 		apply,
+		/** The session lets this page read nothing more, for good if `withdrawn`,
+		 * or closed. */
+		withdraw: (freshness: ManagedRoomsSession["freshness"], withdrawn = false) => {
+			Object.assign(session, { current: null, freshness, withdrawn });
+			projection.apply();
+		},
 		/** The session's verdict on `id`, whose receipt it no longer holds. */
 		end: (id: string, verdict: ReceiptVerdict) => {
-			for (const listener of endings) listener(id, verdict);
+			for (const listener of endings) listener(id, verdict, verdictRefusal(verdict));
 		},
 		selected,
 		close,

@@ -6,31 +6,40 @@
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { botAddRefused, botForgetRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
 import {
 	holdingsBotAdd,
 	holdingsBotEmpty,
 	holdingsBotForget,
+	holdingsBotForgetAsk,
+	holdingsBotForgetLabel,
+	holdingsBotForgetSay,
 	holdingsBotHidden,
+	holdingsBotKeep,
 	holdingsBotLink,
 	holdingsBotLinkHint,
 	holdingsBotStopped,
 	holdingsBotTitle,
 	holdingsBotUnavailable,
 } from "../../../lib/text/session_settings.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { loadLiveLine } from "../chunks.ts";
+import { useChangeGroup, useUnsavedForm } from "../commitment.tsx";
+import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useBotBearer } from "../hooks.ts";
+import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { Said } from "../Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
+import { BOT_LINK_GROUP } from "./change_groups.ts";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
 // most visits to Settings never load. Until its link and that chunk are here,
@@ -40,9 +49,10 @@ const KeptBotLine = lazy(() => loadLiveLine().then((m) => ({ default: m.KeptBotL
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(
-	{ id, busy, onForget }: { id: string; busy: boolean; onForget?: (id: string) => void },
+	{ id, onForget }: { id: string; onForget?: (id: string) => Promise<void> },
 ) {
 	const link = useBotBearer(id);
+	const { asking, ask, act: forget, question } = useAskedAction(async () => await onForget?.(id), botForgetRefused);
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
@@ -57,12 +67,26 @@ export function KeptBot(
 						)}
 					</div>
 				)}
-				{onForget && (
+				{onForget && !asking && (
 					<div className="actions">
-						<Button variant="quiet" busy={busy} onClick={() => onForget(id)}>{holdingsBotForget}</Button>
+						<Button id={`botForgetAsk-${id}`} variant="quiet" onClick={() => ask(true)}>
+							{holdingsBotForgetAsk}
+						</Button>
 					</div>
 				)}
 			</div>
+			{onForget && asking && (
+				<>
+					<Confirm
+						label={holdingsBotForgetLabel}
+						say={holdingsBotForgetSay}
+						keep={holdingsBotKeep}
+						commit={holdingsBotForget}
+						{...question}
+					/>
+					{forget.why !== "" && <Said kind="failure">{forget.why}</Said>}
+				</>
+			)}
 		</li>
 	);
 }
@@ -91,22 +115,24 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 	const rows = () => session.current?.intent.bots;
 	const bots = useSyncExternalStore(session.subscribe, rows, rows);
 	const [typed, setTyped] = useState("");
-	// The act under way: adding the pasted link, or forgetting a row.
-	const [busy, setBusy] = useState<string | null>(null);
-	const [why, setWhy] = useState("");
-	const act = async (what: string, work: () => Promise<void>, done?: () => void) => {
-		if (busy != null) return;
-		setBusy(what);
-		setWhy("");
+	const add = useAsyncAction(async (_signal, link: string) => {
 		try {
-			await work();
-			done?.();
+			await saveBot(session, link);
+			setTyped("");
 		} catch (error) {
-			setWhy(error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error));
-		} finally {
-			setBusy(null);
+			return error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error);
 		}
-	};
+	}, useLateRefusal(botAddRefused));
+	// Adding runs on when its field is left, so only a link nobody has sent is
+	// asked about. A reload would still stop it.
+	useUnsavedForm(typed !== "");
+	useChangeGroup(BOT_LINK_GROUP, {
+		dirty: typed !== "" && !add.busy,
+		discard: () => {
+			setTyped("");
+			add.clear();
+		},
+	});
 	const pasted = typed.trim();
 	return (
 		<>
@@ -116,8 +142,7 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 						<KeptBot
 							key={bot.id}
 							id={bot.id}
-							busy={busy === bot.id}
-							onForget={mayEdit ? (id) => void act(id, () => forgetBot(session, id)) : undefined}
+							onForget={mayEdit ? (id) => forgetBot(session, id) : undefined}
 						/>
 					))}
 				</ul>
@@ -126,11 +151,10 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 				<form
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (pasted === "") return;
-						void act("", () => saveBot(session, pasted), () => setTyped(""));
+						if (pasted !== "") void add.run(pasted);
 					}}
 				>
-					<Field id="botOperatorLink" label={holdingsBotLink} hint={holdingsBotLinkHint}>
+					<Field id="botOperatorLink" label={holdingsBotLink} hint={holdingsBotLinkHint} said={add.why}>
 						{(wiring) => (
 							<Input
 								id={wiring.id}
@@ -138,19 +162,22 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 								value={typed}
 								placeholder={sturdyrefPlaceholder}
 								aria-describedby={wiring.describedBy}
-								busy={busy === ""}
-								onChange={(event) => setTyped(event.currentTarget.value)}
+								aria-invalid={wiring.invalid}
+								busy={add.busy}
+								onChange={(event) => {
+									setTyped(event.currentTarget.value);
+									add.clear();
+								}}
 							/>
 						)}
 					</Field>
 					<div className="actions">
-						<Button type="submit" busy={busy === ""} disabled={pasted === "" || busy != null}>
+						<Button type="submit" busy={add.busy} disabled={pasted === ""}>
 							{holdingsBotAdd}
 						</Button>
 					</div>
 				</form>
 			)}
-			{why !== "" && <Said kind="failure">{why}</Said>}
 		</>
 	);
 }

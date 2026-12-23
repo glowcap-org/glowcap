@@ -1,5 +1,6 @@
 // One saved operations-capability bundle, projected as switches or text.
 
+import { useLayoutEffect } from "react";
 import { Button } from "../Button.tsx";
 import {
 	capabilitySetDiscard,
@@ -11,6 +12,8 @@ import {
 	capabilitySetTitle,
 } from "../../../lib/text/settings.ts";
 import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
+import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
+import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";
 import { OPS_CATALOG } from "../ops/catalog.ts";
@@ -26,7 +29,13 @@ import { serverNeedAddress } from "../../../lib/text/session.ts";
 export function CapabilitySetForm() {
 	const model = useCapabilitySetModel();
 	const serverGate = useServerGate();
-	const { mode, text, setMode, setText } = model;
+	const { drawn, mode, text, setMode, setText } = model;
+	useLayoutEffect(() => {
+		drawn.current = true;
+		return () => {
+			drawn.current = false;
+		};
+	}, [drawn]);
 
 	const showText = () => {
 		setText(formatOpsBundle(model.draft));
@@ -123,6 +132,7 @@ export function CapabilitySetForm() {
 															label={capabilitySetEditUri(face.short)}
 															size="small"
 															variant="ghost"
+															disabled={model.busy}
 															onClick={() => model.edit(capability)}
 														/>
 													)}
@@ -169,12 +179,31 @@ export function CapabilitySetForm() {
 						id="opsCapabilitySetSave"
 						type="submit"
 						busy={model.busy}
-						disabled={!actionable}
+						disabled={!actionable || !model.loaded}
 					>
 						{model.retryPending ? capabilitySetRetry : capabilitySetSave}
 					</Button>
 				</div>
-				{model.notice !== "" && <Said id="opsCapabilitySetSaved" kind="success">{model.notice}</Said>}
+				{model.unread !== "" && (
+					<div className="capability-set-errors">
+						<Said id="opsCapabilitySetUnread" kind="failure">{model.unread}</Said>
+						<div className="actions">
+							<Button
+								id="opsCapabilitySetReread"
+								type="button"
+								variant="quiet"
+								busy={model.rereading}
+								disabled={model.busy}
+								onClick={model.reread}
+							>
+								{partTryAgain}
+							</Button>
+						</div>
+					</div>
+				)}
+				{model.notice === holdingsSetChanged
+					? <Said kind="warning">{model.notice}</Said>
+					: model.notice !== "" && <Said id="opsCapabilitySetSaved" kind="success">{model.notice}</Said>}
 				{model.errors.length > 0 && (
 					<div className="capability-set-errors">
 						{model.errors.map((error) => <Said key={error} kind="failure">{error}</Said>)}

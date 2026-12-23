@@ -18,18 +18,21 @@ import {
 	TerminalObservationError,
 } from "./operation.ts";
 
-export async function discloseFailure(request: Pick<RoomsManagedCommand, "result">, retire: () => void): Promise<void> {
+/** Hears the failure that ended a receipt for good. */
+type Retire = (refusal: TerminalObservationError) => void;
+
+export async function discloseFailure(request: Pick<RoomsManagedCommand, "result">, retire: Retire): Promise<void> {
 	try {
 		await readResult(request);
 	} catch (error) {
-		if (error instanceof TerminalObservationError) retire();
+		if (error instanceof TerminalObservationError) retire(error);
 		throw error;
 	}
 }
 
 export async function resumeEffect(
 	request: RoomsManagedRecoveredEffect,
-	retire: () => void,
+	retire: Retire,
 	observe?: (status: string) => void,
 ): Promise<string> {
 	const status = await request.status();

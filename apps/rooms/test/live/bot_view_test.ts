@@ -97,6 +97,8 @@ Deno.test("a bot's view says at its foot whether the bot runs", () => {
 });
 
 const { BotOperator, KeptBot } = await import("../../web/ui/settings/BotOperator.tsx");
+const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
@@ -111,7 +113,7 @@ Deno.test("a bot kept in Settings stands on one line with its Forget, as a saved
 				createElement(
 					ManagedSessionProvider,
 					{ value: f.session },
-					createElement(KeptBot, { id: "bot", busy: false, onForget() {} }),
+					createElement(KeptBot, { id: "bot", onForget: () => Promise.resolve() }),
 				),
 			),
 		);
@@ -140,7 +142,15 @@ Deno.test("Your bots only accepts links on a page that can read and update them"
 		const render = (...keys: string[]) => {
 			f.session.permits = (permission) => keys.includes(permission);
 			return renderToStaticMarkup(
-				createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+				createElement(
+					CommitmentProvider,
+					{ unsavedForms: new UnsavedForms() },
+					createElement(
+						RoomsProjectionProvider,
+						{ value: new RoomsPage().projection },
+						createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+					),
+				),
 			);
 		};
 		const hidden = render("interactWorkspace", "replaceWorkspace");

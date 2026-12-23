@@ -49,7 +49,6 @@ export function managedWorkspaceActions(
 				throw error;
 			}
 			await finishCommittedMove(() => session.close());
-			return true;
 		},
 		exportRoomsState: async (includeCapabilities = false) => {
 			if (includeCapabilities) {

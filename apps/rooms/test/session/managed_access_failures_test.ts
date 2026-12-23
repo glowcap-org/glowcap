@@ -5,6 +5,7 @@ import "../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
 import { described, reached } from "../../web/ui/session/managed/held_control.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
+import { drawnWith } from "../support/managed_markup.ts";
 import { settle } from "../support/wait.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 
@@ -126,43 +127,15 @@ Deno.test("issuance without a control revision says unavailable instead of chang
 /** The markup of the `kind` card over `f`'s control. */
 async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edit"): Promise<string> {
 	const { createElement: h } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
 	const { SessionIssueModal } = await import("../../web/ui/settings/SessionIssue.tsx");
 	const { SessionGrantEditModal } = await import("../../web/ui/settings/SessionGrantEdit.tsx");
-	const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
-	const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-	const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-	const { ModalProvider } = await import("../../web/ui/modal.ts");
-	const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-	const { RoomsPage } = await import("../../web/ui/page.ts");
-	const controller = createRoomsBrowserController(
-		new RoomsPage(),
-		() => {},
-		() => "/",
-		() => Promise.resolve({ session: f.session, local: true }),
-	);
-	return renderToStaticMarkup(
-		h(
-			RoomsBrowserProvider,
-			{ value: controller },
-			h(
-				ModalProvider,
-				null,
-				h(
-					CommitmentProvider,
-					null,
-					h(
-						ManagedSessionProvider,
-						{ value: f.session },
-						h(kind === "issue" ? SessionIssueModal : SessionGrantEditModal, {
-							control: f.control,
-							open: true,
-							onClose() {},
-						}),
-					),
-				),
-			),
-		),
+	return drawnWith(
+		f.session,
+		h(kind === "issue" ? SessionIssueModal : SessionGrantEditModal, {
+			control: f.control,
+			open: true,
+			onClose() {},
+		}),
 	);
 }
 

@@ -2,6 +2,7 @@ import { invariant } from "../../../lib/invariant.ts";
 import {
 	createContext,
 	type ReactNode,
+	type RefObject,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -15,8 +16,8 @@ import {
 	capabilitySetUriRefused,
 	capabilityUriLabel,
 } from "../../../lib/text/settings.ts";
-import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/ops.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/operation_answers.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
@@ -26,7 +27,11 @@ import { OPS_CATALOG } from "../ops/catalog.ts";
 import { formatOpsBundle, type OpsBundleDraft, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useSessionPaused } from "../hooks.ts";
+import { useAsyncAction } from "../async_action.ts";
+import { useLateRefusal } from "../late_refusal.ts";
+import { operationsLinksRefused } from "../../../lib/text/controls.ts";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
 import { ModalForm } from "../ModalCard.tsx";
 
@@ -45,8 +50,16 @@ interface CapabilitySetModel {
 	readonly loaded: boolean;
 	readonly busy: boolean;
 	readonly errors: readonly string[];
+	/** Whether a form is drawn to show them. */
+	readonly drawn: RefObject<boolean>;
 	readonly notice: string;
 	readonly retryPending: boolean;
+	/** Why the kept set could not be read, or empty. What stands is the last
+	 * set read, and until there is one the editor takes no change. */
+	readonly unread: string;
+	readonly rereading: boolean;
+	/** Read the kept set again. */
+	reread(): void;
 	/** The capability whose URI is being entered, held here so the
 	 * value card survives a tab change; `CapabilityValueEditor` draws it. */
 	readonly editing: OperationsCapability | null;
@@ -72,13 +85,14 @@ export function useCapabilitySetModel(): CapabilitySetModel {
 /** The editor's whole state. Every field moves only through `capabilitySetReducer`,
  * so a save cannot be busy with stale errors and the text face cannot show a
  * bundle the switches have left behind. */
-type CapabilitySetState = {
+export type CapabilitySetState = {
 	draft: OpsBundleDraft;
 	savedBundle: string;
 	loaded: boolean;
 	busy: boolean;
 	errors: readonly string[];
 	notice: string;
+	unread: string;
 	retryPending: boolean;
 	editing: OperationsCapability | null;
 	mode: "controls" | "text";
@@ -88,7 +102,7 @@ type CapabilitySetState = {
 /** One transition of the editor. The reader's actions are verbs. The load
  * effect and the commit pipeline deliver outcomes. */
 type CapabilitySetAction =
-	| { kind: "bundle"; bundle: string; refresh: boolean }
+	| { kind: "bundle"; bundle: string }
 	| { kind: "loadFailed"; message: string }
 	| { kind: "mode"; mode: "controls" | "text" }
 	| { kind: "text"; text: string }
@@ -107,63 +121,71 @@ type CapabilitySetAction =
 	| { kind: "commitFailed"; message: string }
 	| { kind: "commitSettled" };
 
-const initialCapabilitySetState: CapabilitySetState = {
+export const initialCapabilitySetState: CapabilitySetState = {
 	draft: new Map(),
 	savedBundle: "",
 	loaded: false,
 	busy: false,
 	errors: [],
 	notice: "",
+	unread: "",
 	retryPending: false,
 	editing: null,
 	mode: "controls",
 	text: "",
 };
 
-/** How the text face follows the rest. While the switches are showing, the
- * text face mirrors them. While the text face is showing, it takes the kept
- * set whenever one is announced over it: a save gone through, or a held set
- * that moved while the reader had unsaved work. */
-function textFaceFollowing(
-	state: CapabilitySetState,
-	draft: OpsBundleDraft,
-	notice: string,
-	savedBundle: string,
-): string {
-	if (state.mode === "controls") return formatOpsBundle(draft);
-	return notice !== "" ? savedBundle : state.text;
+/** The set as it stands on the face that is showing. */
+function bundleShown(state: CapabilitySetState): string {
+	if (state.mode === "controls") return formatOpsBundle(state.draft);
+	try {
+		return formatOpsBundle(parseOpsBundleDraft(state.text));
+	} catch {
+		// tolerant: text that is not a set yet is still the reader's change.
+		return state.text;
+	}
 }
 
-function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAction): CapabilitySetState {
+/** How the text face follows the rest. While the switches are showing, it
+ * mirrors them. While it is showing itself, it keeps what the reader typed
+ * unless `kept`, a set just read or saved, takes its place. */
+function textFaceFollowing(state: CapabilitySetState, draft: OpsBundleDraft, kept: string | null = null): string {
+	return state.mode === "controls" ? formatOpsBundle(draft) : kept ?? state.text;
+}
+
+/** What an edit leaves of the notice: that the saved links changed elsewhere
+ * stands until the reader saves over them or lets the draft go. */
+function noticeKept({ notice }: CapabilitySetState): string {
+	return notice === holdingsSetChanged ? notice : "";
+}
+
+export function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAction): CapabilitySetState {
 	switch (action.kind) {
 		case "bundle": {
 			// A delivered bundle becomes baseline. A background delivery keeps the
 			// reader's unsaved draft and says the held set moved instead.
-			const dirty = formatOpsBundle(state.draft) !== state.savedBundle;
-			const adopt = !action.refresh || !dirty;
+			const dirty = state.loaded && bundleShown(state) !== state.savedBundle;
+			const adopt = !dirty;
 			const draft = adopt ? parseOpsBundleDraft(action.bundle) : state.draft;
-			const notice = action.refresh && dirty ? holdingsSetChanged : state.notice;
+			const notice = dirty && action.bundle !== state.savedBundle ? holdingsSetChanged : state.notice;
 			return {
 				...state,
 				draft,
 				savedBundle: action.bundle,
 				errors: adopt ? [] : state.errors,
 				notice,
-				text: textFaceFollowing(state, draft, notice, action.bundle),
+				text: textFaceFollowing(state, draft, adopt ? action.bundle : null),
+				unread: "",
 				loaded: true,
 			};
 		}
 		case "loadFailed":
-			return { ...state, errors: [action.message], loaded: true };
+			return { ...state, unread: action.message };
 		case "mode":
 			return {
 				...state,
 				mode: action.mode,
-				text: action.mode === "controls"
-					? formatOpsBundle(state.draft)
-					: state.notice !== ""
-					? state.savedBundle
-					: state.text,
+				text: action.mode === "controls" ? formatOpsBundle(state.draft) : state.text,
 			};
 		case "text":
 			return { ...state, text: action.text, retryPending: false };
@@ -171,19 +193,19 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 			return {
 				...state,
 				draft: action.draft,
-				text: textFaceFollowing(state, action.draft, "", state.savedBundle),
+				text: textFaceFollowing(state, action.draft),
 				retryPending: false,
 				errors: [],
-				notice: "",
+				notice: noticeKept(state),
 			};
 		case "error":
 			return {
 				...state,
 				errors: action.message === "" ? [] : [action.message],
-				notice: action.message === "" ? "" : state.notice,
+				notice: action.message === "" ? noticeKept(state) : state.notice,
 			};
 		case "edit":
-			return { ...state, errors: [], notice: "", editing: action.capability };
+			return { ...state, errors: [], notice: noticeKept(state), editing: action.capability };
 		case "stopEditing":
 			return { ...state, editing: null };
 		case "saveValue": {
@@ -192,11 +214,11 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 			return {
 				...state,
 				draft,
-				text: textFaceFollowing(state, draft, "", state.savedBundle),
+				text: textFaceFollowing(state, draft),
 				retryPending: false,
 				editing: null,
 				errors: [],
-				notice: "",
+				notice: noticeKept(state),
 			};
 		}
 		case "discard":
@@ -210,7 +232,7 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 				retryPending: false,
 			};
 		case "commitStarted":
-			return { ...state, busy: true, errors: [], notice: "", retryPending: false };
+			return { ...state, busy: true, errors: [], notice: noticeKept(state), retryPending: false };
 		case "commitSaved": {
 			// A refused atomic replacement keeps the requested draft for repair.
 			// Only its returned committed bundle becomes baseline.
@@ -219,17 +241,20 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 			const draft = action.result.failures.length === 0
 				? parseOpsBundleDraft(action.result.bundle)
 				: action.wanted;
-			const notice = clean ? holdingsSetSaved : state.notice;
+			const notice = clean ? holdingsSetSaved : action.result.failures.length > 0 ? state.notice : "";
 			return {
 				...state,
 				draft,
 				savedBundle: action.result.bundle,
-				errors: action.result.failures.map(({ capability, reason }) =>
-					capability == null ? reason : `${OPS_CATALOG[capability].label}: ${reason}`
-				),
+				errors: refusalsOf(action.result),
 				retryPending: action.result.failures.length > 0,
 				notice,
-				text: textFaceFollowing(state, draft, notice, action.result.bundle),
+				text: textFaceFollowing(
+					state,
+					draft,
+					action.result.failures.length === 0 ? action.result.bundle : null,
+				),
+				unread: "",
 			};
 		}
 		case "commitFailed":
@@ -239,32 +264,50 @@ function capabilitySetReducer(state: CapabilitySetState, action: CapabilitySetAc
 	}
 }
 
+/** Each access link the session refused, by name. */
+function refusalsOf({ failures }: Awaited<ReturnType<RoomsSessionController["replaceOpsBundle"]>>): string[] {
+	return failures.map(({ capability, reason }) =>
+		capability == null ? reason : `${OPS_CATALOG[capability].label}: ${reason}`
+	);
+}
+
 export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const session = useRoomsSession();
 	const [state, dispatch] = useReducer(capabilitySetReducer, initialCapabilitySetState);
 	const loadGeneration = useRef(0);
 	const committing = useRef(false);
-	const commitWork = useRef<Promise<void> | null>(null);
-	const commitBarrier = useRef<PromiseWithResolvers<void> | null>(null);
-	const commitFinished = useRef(false);
+	/** Whether the kept set changed while a commit ran. */
+	const changed = useRef(false);
+	const settling = useCommitSettling();
+	const drawn = useRef(false);
+	/** The reader left while the commit ran, so its refusal keeps no draft. */
+	const leftBehind = useRef(false);
+	const sayLate = useLateRefusal(operationsLinksRefused);
+	const read = useRef<() => Promise<void>>(() => Promise.resolve());
+	const rereading = useAsyncAction(() => read.current());
 
 	useEffect(() => {
 		let current = true;
-		const load = (refresh: boolean) => {
+		const load = () => {
 			const generation = ++loadGeneration.current;
 			return session.readOpsBundle().then((bundle) => {
 				if (!current || generation !== loadGeneration.current) return;
-				dispatch({ kind: "bundle", bundle, refresh });
+				dispatch({ kind: "bundle", bundle });
 			}, (cause) => {
 				if (!current || generation !== loadGeneration.current) return;
 				dispatch({ kind: "loadFailed", message: refusalText(cause) });
 			});
 		};
-		void load(false);
+		read.current = load;
+		void load();
 		// The explicit commit below owns its returned snapshot. Its own change
 		// notification can arrive before that outcome and must not publish a
-		// competing "saved bundle changed" notice over a partial refusal.
-		const stop = session.watchOpsBundle(() => committing.current ? undefined : load(true));
+		// competing "saved bundle changed" notice over a partial refusal. The
+		// set is read again after it, because another tab may have changed it.
+		const stop = session.watchOpsBundle(() => {
+			if (committing.current) changed.current = true;
+			else void load();
+		});
 		return () => {
 			current = false;
 			loadGeneration.current += 1;
@@ -272,57 +315,50 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		};
 	}, [session]);
 
-	let currentBundle = formatOpsBundle(state.draft);
-	if (state.mode === "text") {
-		try {
-			currentBundle = formatOpsBundle(parseOpsBundleDraft(state.text));
-		} catch {
-			currentBundle = state.text;
-		}
-	}
+	// A read that failed while the session was away is made again on its return.
+	const paused = useSessionPaused();
+	const unread = useRef(false);
+	unread.current = state.unread !== "";
+	useEffect(() => {
+		if (!paused && unread.current) void read.current();
+	}, [paused]);
+
+	const currentBundle = bundleShown(state);
 	const dirty = state.loaded && currentBundle !== state.savedBundle;
 	const discard = () => {
-		if (committing.current) throw new LocalRefusal("settings-capability-set-saving");
+		leftBehind.current = committing.current;
 		dispatch({ kind: "discard" });
 	};
-	// After a commit's final state lands, release the change group's settle.
-	// `busy` falling is that render: the settled transition carries every
-	// result field, so nothing arrives later that the group should wait for.
-	useLayoutEffect(() => {
-		if (state.busy || !commitFinished.current || commitBarrier.current == null) return;
-		commitFinished.current = false;
-		commitWork.current = null;
-		commitBarrier.current.resolve();
-		commitBarrier.current = null;
-	}, [state.busy]);
-	useChangeGroup("settings-capability-set", {
-		dirty,
-		discard,
-		settling: () => commitBarrier.current?.promise ?? null,
-	});
+	useChangeGroup("settings-capability-set", { dirty, discard, settling: settling.current });
 
 	const commit = async (wanted: OpsBundleDraft): Promise<void> => {
-		if (commitWork.current != null) return await commitWork.current;
+		const running = settling.current();
+		if (running != null) {
+			await running;
+			return;
+		}
 		committing.current = true;
-		commitFinished.current = false;
-		commitBarrier.current = Promise.withResolvers<void>();
+		changed.current = false;
+		settling.begin();
 		loadGeneration.current += 1;
 		dispatch({ kind: "commitStarted" });
-		const work = (async () => {
-			try {
-				const requested = formatOpsBundle(wanted);
-				const result = await session.replaceOpsBundle(requested);
-				dispatch({ kind: "commitSaved", result, wanted });
-			} catch (cause) {
-				dispatch({ kind: "commitFailed", message: refusalText(cause) });
-			} finally {
-				committing.current = false;
-				commitFinished.current = true;
-				dispatch({ kind: "commitSettled" });
-			}
-		})();
-		commitWork.current = work;
-		await work;
+		let refusals: readonly string[] = [];
+		try {
+			const result = await session.replaceOpsBundle(formatOpsBundle(wanted));
+			refusals = refusalsOf(result);
+			dispatch({ kind: "commitSaved", result, wanted });
+		} catch (cause) {
+			refusals = [refusalText(cause)];
+			dispatch({ kind: "commitFailed", message: refusals[0] });
+		}
+		committing.current = false;
+		dispatch({ kind: "commitSettled" });
+		const refused = refusals.length > 0;
+		if (refused && (leftBehind.current || !drawn.current)) sayLate(refusals.join(" "));
+		if (leftBehind.current) dispatch({ kind: "discard" });
+		leftBehind.current = false;
+		if (changed.current) void read.current();
+		settling.finish(refused && drawn.current);
 	};
 
 	const model: CapabilitySetModel = {
@@ -338,8 +374,12 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		loaded: state.loaded,
 		busy: state.busy,
 		errors: state.errors,
+		drawn,
 		notice: state.notice,
 		retryPending: state.retryPending,
+		unread: state.unread,
+		rereading: rereading.busy,
+		reread: () => void rereading.run(),
 		editing: state.editing,
 		setDraft: (next) => dispatch({ kind: "draft", draft: next }),
 		setError: (message) => dispatch({ kind: "error", message }),
@@ -387,12 +427,16 @@ function CapabilityValueModal(
 	const dialog = useRef<HTMLDialogElement>(null);
 	const field = useRef<HTMLInputElement>(null);
 	const { held, onExited } = useHeldModal(open);
+	// The field starts from the draft when the card opens. A draft read again
+	// under the open card leaves what is being typed.
+	const opening = useRef(draft);
+	opening.current = draft;
 	useLayoutEffect(() => {
 		if (capability == null) return;
 		setShowing(capability);
-		setUri(draft.get(capability) ?? "");
+		setUri(opening.current.get(capability) ?? "");
 		setWhy("");
-	}, [capability, draft]);
+	}, [capability]);
 	useChangeGroup("settings-capability-value", {
 		dirty: open && uri !== (draft.get(showing) ?? ""),
 		discard: () => {

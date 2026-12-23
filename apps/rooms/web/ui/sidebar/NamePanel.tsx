@@ -15,10 +15,12 @@ import { Icon } from "../icons.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { Button } from "../Button.tsx";
+import { Said } from "../Said.tsx";
 import { JoinPrefix } from "../cards/JoinField.tsx";
 import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
 import { joinAccessLabel, roomAccessFixedLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
+import { useUnsavedForm } from "../commitment.tsx";
 
 /** One "+" and the field under it, wherever it is being held.
  *
@@ -47,6 +49,9 @@ export interface AddField {
 	 * line, which is private by being between two people. */
 	canChooseAccess?: boolean;
 	onOpen: (open: boolean) => void;
+	/** Why this name cannot be used, or null. Asked before the panel closes, so
+	 * a refused name stays in the field with its reason above it. */
+	refusal?: (value: string, preset: RoomPreset) => string | null;
 	onSubmit: (value: string, preset: RoomPreset) => void;
 	/** Present while this field is another form's remote control: the value and
 	 * lock live there, typing here writes there, and Enter submits that form
@@ -102,7 +107,6 @@ export interface AddField {
 	 * Absent when the panel has no destination to state: a direct line is
 	 * opened on whichever directory the person is already on. */
 	where?: { name: string; mark?: string };
-	onError: (text: string) => void;
 }
 
 /** The "+" that opens one. It sits on a heading's line rather than in the panel,
@@ -149,6 +153,7 @@ export function NamePanel(
 		canAdd,
 		canChooseAccess,
 		onOpen,
+		refusal,
 		onSubmit,
 		link,
 		onElsewhere,
@@ -156,7 +161,6 @@ export function NamePanel(
 		offers,
 		sigil,
 		where,
-		onError,
 	}: AddField,
 ) {
 	const field = useRef<HTMLInputElement>(null);
@@ -171,9 +175,20 @@ export function NamePanel(
 	// keeps its own ephemeral state, which closing still empties.
 	const value = link?.value ?? localValue;
 	const roomPreset = link?.roomPreset ?? localRoomPreset;
-	const setValue = link?.onValue ?? setLocalValue;
-	const setRoomPreset = link?.onRoomPreset ?? setLocalRoomPreset;
+	const [refused, setRefused] = useState("");
+	// A refusal answers the name and access it was given, so changing either
+	// takes it down.
+	const setValue = (next: string) => {
+		setRefused("");
+		(link?.onValue ?? setLocalValue)(next);
+	};
+	const setRoomPreset = (next: RoomPreset) => {
+		setRefused("");
+		(link?.onRoomPreset ?? setLocalRoomPreset)(next);
+	};
 	const showing = open && canAdd;
+	// Linked, the join card answers for the text the two share.
+	useUnsavedForm(showing && link == null && localValue !== "");
 	// The panel's list of names has its own layer: it and the directory menu are
 	// two things this one panel can put on screen.
 	const offered = useRef<HTMLDivElement>(null);
@@ -217,6 +232,7 @@ export function NamePanel(
 		}
 		openedFrom.current = null;
 		setPicking(false);
+		setRefused("");
 		if (link == null) {
 			setLocalValue("");
 			setLocalRoomPreset("open");
@@ -251,6 +267,7 @@ export function NamePanel(
 	const mark = roomPreset === "open" ? sigil : roomMarkGlyph(roomPreset, 13);
 	return (
 		<div id={id} ref={panel} className={showing ? "newroom show" : "newroom"} data-dir={where?.mark}>
+			<Said id={id + "Why"} kind="failure">{refused}</Said>
 			{
 				/* The mark the thing being named will wear. Where the kind of room
 				   is a choice, the mark is the control that makes it, as it is on
@@ -287,6 +304,8 @@ export function NamePanel(
 				aria-label={label}
 				maxLength={max}
 				value={value}
+				aria-invalid={refused !== "" || undefined}
+				aria-describedby={refused === "" ? undefined : id + "Why"}
 				{...suggest.aria}
 				onChange={(e) => {
 					setValue(e.target.value);
@@ -320,11 +339,14 @@ export function NamePanel(
 					// because the list was already wrong once: the menu's rows are
 					// this panel's too, and naming each new control here is how the
 					// next one gets forgotten.
+					//
+					// A caret that goes nowhere is not leaving: the reader pressed
+					// the refusal to copy it, or went to another window for the
+					// name. A press outside closes the panel on its own.
 					const to = e.relatedTarget;
+					if (!(to instanceof Node) || panel.current?.contains(to) === true) return;
 					if (to instanceof Element && to.matches(control)) return;
-					if (!(to instanceof Node && panel.current?.contains(to) === true)) {
-						onOpen(false);
-					}
+					onOpen(false);
 				}}
 				onKeyDown={(e) => {
 					// The list first: while a row is picked, the arrows, Enter and
@@ -356,7 +378,12 @@ export function NamePanel(
 					const named = value;
 					if (!named) return;
 					if (named.length > max) {
-						onError(tooLong(noun, max, "characters"));
+						setRefused(tooLong(noun, max, "characters"));
+						return;
+					}
+					const why = refusal?.(named, roomPreset);
+					if (why != null) {
+						setRefused(why);
 						return;
 					}
 					close();

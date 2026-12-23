@@ -6,6 +6,11 @@
 export const notOnADirectory = "This browser isn't on a directory.";
 /** Why `/quit` could not give a directory back. */
 export const noDirectoryToGiveBack = "There is no directory to give back.";
+/** Why a leave that had to wait left nothing: the reader moved on, and `what`
+ * holds something they have not sent. */
+export function leaveKeepsUnsent(what: string): string {
+	return `You're still in ${what}, because something there hasn't been sent. Leave again to choose what happens to it.`;
+}
 /** Why a direct line cannot open to this reader. */
 export const directNotSelf = "You can't start a direct message with yourself.";
 /** Why a room entry link was not a room entry link. */

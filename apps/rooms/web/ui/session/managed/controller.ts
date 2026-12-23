@@ -3,16 +3,25 @@ import { conversationById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
+import { heldNickname, nicknameChoice } from "../../join_nick.ts";
 import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
-import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
+import { actionRefusal } from "../../async_action.ts";
 import { dirAddress } from "../../page_bootstrap.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
-import { planJoinDestination, type RoomDestination, roomLinkDestination, typedRoomLink } from "../../joining.ts";
+import {
+	askedRoom,
+	asksPrivate,
+	planJoinDestination,
+	refusedJoinName,
+	type RoomDestination,
+	roomLinkDestination,
+	typedRoomLink,
+} from "../../joining.ts";
 import {
 	directoryUnreachable,
 	doorBlocked,
@@ -28,17 +37,22 @@ import {
 	transportBreak,
 } from "../../../../lib/text/failure.ts";
 import { localNetworkBlock } from "../../local_network.ts";
-import { NO_SERVER, ROOM_EXISTS, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
-	activeRefusal,
-	admissionRefusal,
-	clearRefusal,
-	joinRefusalKeys,
-	remaining,
+	type AskedRoom,
+	joinHeld,
+	nickHeld,
+	type RefusedJoin,
 	rememberJoinRefusal,
+	standingRefusedJoin,
+	waitOver,
 } from "../../admission_feedback.ts";
+import { fileRefused } from "./named_room.ts";
+import { roomRefused } from "../../../../lib/text/admission.ts";
 import { managedComposer } from "./composer.ts";
+import { roomEntries } from "./entering.ts";
+import { gaveUp } from "./openings.ts";
 import { managedRoomActions } from "./rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
 import { managedOperations } from "./operations.ts";
@@ -46,7 +60,6 @@ import { managedCommandPowers } from "./commands.ts";
 import { coordinate } from "./model.ts";
 import type { ManagedHistory } from "./history.ts";
 import { managedArchiveReading } from "./archive_shares.ts";
-import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { notRegisteredForDirect } from "../../../../lib/text/commands.ts";
 import { directDirectoryUnavailable, directNoRegistration } from "../../../../lib/text/conversation.ts";
 import {
@@ -57,13 +70,17 @@ import {
 	serverNeedDm,
 	serverNeedHome,
 } from "../../../../lib/text/session.ts";
-import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
+import type { RoomPolicy } from "../../room_policy.ts";
 import { TYPING_SOURCE } from "./typing.ts";
 
 /** Where an act picks up after the reload a newly chosen Rooms server takes:
  * a page address, built only when the act is refused for want of one, or null
  * to reload where the page stands. */
 type Resume = (() => string) | null;
+
+/** The nickname a join typed, or none when the page offered it. */
+const exactNick = (nick: JoinNicknameIntent): string | undefined =>
+	nick.kind === "exact" && nick.name !== "" ? nick.name : undefined;
 
 /** What a refused reach needed a Rooms server for: a blank address carries
  * the home directory's sentence as its detail, and any other address is one
@@ -85,7 +102,7 @@ async function registeredAfter(
 
 export function createManagedController(
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation">,
+	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
 	session: ManagedRoomsSession,
 	files: AttachedSessionFiles<PresentedFile>,
 	history: ManagedHistory,
@@ -201,15 +218,45 @@ export function createManagedController(
 		if (said != null) store.toast(projection, "failure", said);
 	};
 	// A verb settles when its work does and never rejects: the toast is where
-	// its failure is told, so a control awaiting it only learns it is done.
-	const act = (
+	// its failure is told, so a control awaiting it only learns whether it was
+	// done.
+	const act = (work: Promise<unknown>, resume: Resume = null): Promise<boolean> =>
+		work.then(() => true, (error: unknown) => {
+			if (!gaveUp(error)) failure(error, resume);
+			return false;
+		});
+	// A held conversation is on screen as soon as it is pressed, so one the
+	// session refused to keep as its choice still shows.
+	const shows = (key: string, opening: Promise<unknown>): Promise<boolean> =>
+		opening.then(() => projection.get().activeKey === key);
+	// A refused join is said on the sidebar's row, which offers it again. A
+	// notice says what that row cannot: with the sidebar hidden, with nothing
+	// kept to retry, or with a held room of that name standing in its place.
+	const saysRefused = (directory: string, room: string, name: string, text: string): void => {
+		const state = projection.get();
+		if (store.railShown(state) && standingRefusedJoin(state, directory, room) != null) return;
+		store.toast(projection, "failure", roomRefused(name, text));
+	};
+	// Settles to whether the room opened.
+	const enterRoom = (
 		work: Promise<unknown>,
-		{ resume = null, inlineJoin = false }: { resume?: Resume; inlineJoin?: boolean } = {},
-	): Promise<void> =>
-		work.then(() => undefined, (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return;
-			if (inlineJoin && admissionRefusal(error) != null) return;
-			failure(error, resume);
+		{ directory, room, asked }: Pick<RefusedJoin, "directory" | "room"> & { asked: AskedRoom | null },
+		resume: Resume,
+	): Promise<boolean> =>
+		work.then(() => true, (error: unknown) => {
+			if (gaveUp(error)) return false;
+			const text = explained(error, resume);
+			if (text == null) return false;
+			fileRefused(projection, { directory, room, asked, text }, error);
+			saysRefused(directory, room, room, text);
+			return false;
+		});
+	// A verb whose control says its own refusal settles to it, or to nothing
+	// when the work landed or the page asked for a server instead.
+	const answered = (work: Promise<unknown>, resume: Resume = null): Promise<string> =>
+		work.then(() => "", (error: unknown) => {
+			if (gaveUp(error)) return "";
+			return explained(error, resume) ?? "";
 		});
 	// A direct message needs this browser to have an address of its own.
 	// Browser to browser, it has one with or without a Rooms server. Through
@@ -221,140 +268,46 @@ export function createManagedController(
 		return false;
 	};
 	// Opening a direct line by name, for a press and for `/msg` alike. Settles
-	// to what a failure says, or "" once the line is open or the page has
-	// asked for a Rooms server.
-	const openDm = (peer: string): Promise<string> => {
+	// to whether it opened and what a failure says. Nothing is said once the page
+	// has asked for a Rooms server or the reader has gone elsewhere.
+	const reachDm = (peer: string, at: DirId): Promise<{ opened: boolean; said: string }> => {
 		const resume = () => dmAddress(peer);
-		if (!reachableForDm(resume)) return Promise.resolve("");
+		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
 		return session.openings.run(async (opening) => {
-			const id = await session.actions.direct(directory(), peer, false, undefined, opening);
+			const id = await session.actions.direct(at, peer, false, undefined, opening);
 			if (id != null) await opening.select(id);
-		}, { kind: "direct", peer }).then(() => "", (error: unknown) => {
-			if (error instanceof DOMException && error.name === "AbortError") return "";
-			return dmExplained(peer)(error, resume) ?? "";
+		}, { kind: "direct", peer }).then(() => ({ opened: true, said: "" }), (error: unknown) => {
+			const left = gaveUp(error);
+			return { opened: false, said: left ? "" : dmExplained(peer)(error, resume) ?? "" };
 		});
 	};
+	const openDm = (peer: string, at = directory()): Promise<string> => reachDm(peer, at).then(({ said }) => said);
 	const dirAddressOf = (id: DirId) => dirAddress(projection.get().dirs, id);
 	const current = () => store.activeConv(projection);
 	const run = (name: string, ...args: string[]) => session.actions.run(name, args);
 	const directory = () => current()?.dir ?? dirId(homeRow()?.id ?? "");
 	const roomActions = managedRoomActions(page, session);
-	const powers = managedCommandPowers(
+	const { pick, make, namedRoom, enterByLink } = roomEntries(projection, session);
+	const composer = managedComposer(
 		page,
-		browser,
 		session,
-		roomActions,
-		(id, name) => pick(id, name),
-		select,
-		(peer) => openDm(peer),
+		(conv) => managedCommandPowers(conv, page, browser, session, roomActions, pick, select, openDm, enterByLink),
 	);
-	const composer = managedComposer(page, session, powers);
 	async function select(id: string): Promise<void> {
 		session.openings.dismiss();
 		const row = store.convByPersistId(projection, id);
 		if (row != null) store.switchTo(projection, row.key);
 		if (session.permits("interactWorkspace")) await session.navigation.select(id);
 	}
-	async function pick(id: DirId, name: string): Promise<void> {
-		await session.openings.run((opening) => namedRoom(id, name, policyForRoomPreset("open"), opening), {
-			kind: "room",
-			directory: id,
-			name,
-		});
-	}
-	async function enterNamedRoom(
-		id: DirId,
-		name: string,
-		policy: RoomPolicy,
-		opening: ConversationOpening,
-	): Promise<void> {
-		const signal = opening.signal;
-		const selected = (id: string) => opening.select(id);
-		// A created or imported entrance already names exact held authority. Open
-		// that saved conversation; public discovery cannot replace its entrance
-		// or require another admission. Public memberships still match their
-		// exact publication below, rather than following a reused display name.
-		let saved: string | null = null;
-		for (const row of session.current?.intent.conversations ?? []) {
-			if (
-				row.kind !== "room" || row.directory !== id || row.name !== name ||
-				row.publication != null || row.access == null
-			) continue;
-			if (saved != null) {
-				throw new LocalRefusal("several-saved");
-			}
-			saved = row.id;
-		}
-		if (saved != null) return await selected(saved);
-		// New public selections read through held directory authority. A delayed
-		// discovery projection cannot establish absence or select a publication.
-		const original = session.current?.intent.directories.find((row) => row.id === id);
-		// Naming a room is the first act on a directory this tab holds, so the
-		// field is offered while the directory is still connecting or, after a
-		// reload, reconnecting. A read through a session that is still opening
-		// answers broken, so wait for the registration `reach` waits for.
-		if (original != null && original.nick !== "") await session.directoryRegistered(original, signal);
-		if (signal.aborted) return;
-		const read = async () => {
-			// The listing is read in the link's request, so a connection lost
-			// under it is the link's.
-			const matches = await session.request(async (workspace): Promise<RoomInfo[] | null> => {
-				const reader = await workspace.directoryReader(id);
-				try {
-					return signal.aborted ? null : await reader.namedRooms(name);
-				} finally {
-					reader.free();
-				}
-			});
-			if (matches == null || signal.aborted) return null;
-			const snapshot = await session.readBeforeSending();
-			if (signal.aborted) return null;
-			const current = snapshot.intent.directories.find((row) => row.id === id);
-			if (original == null || current?.access !== original.access || current.source !== original.source) {
-				throw new LocalRefusal("directory-changed");
-			}
-			if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
-			return { listed: matches[0], snapshot };
-		};
-		let found = await read();
-		if (found == null) return;
-		if (found.listed == null) {
-			try {
-				return await selected(await session.actions.createRoom(id, name, policy, opening));
-			} catch (error) {
-				// Another member opened the name between the read and the create.
-				// Somebody else's room is one to enter, not an error, as every
-				// Rooms client treats this race; the refused create committed nothing.
-				if (roomsErrorIn(error)?.code !== ROOM_EXISTS) throw error;
-			}
-			found = await read();
-			if (found == null) return;
-			// The room closed again before it could be entered.
-			if (found.listed == null) throw new LocalRefusal("room-not-listed");
-		}
-		const { listed, snapshot } = found;
-		const held = snapshot.intent.conversations.find((row) =>
-			row.kind === "room" && row.directory === id && row.publication === listed.id
-		);
-		if (held != null) return await selected(held.id);
-		if (listed.offers == null) throw new LocalRefusal("needs-invitation");
-		await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
-	}
-	async function namedRoom(id: DirId, name: string, policy: RoomPolicy, opening: ConversationOpening): Promise<void> {
-		const keys = joinRefusalKeys(id, name);
-		const refusal = activeRefusal(projection.get().actionRefusals, keys);
-		if (refusal != null && remaining(refusal) > 0) throw refusal.failure;
-		for (const key of keys) clearRefusal(projection, key);
-		try {
-			await enterNamedRoom(id, name, policy, opening);
-		} catch (error) {
-			rememberJoinRefusal(projection, id, name, error);
-			throw error;
-		}
-	}
+	// A room address opens only a private room already held, so the one still to
+	// be made picks up at the join card.
+	const madeAt = (id: DirId, name: string, policy: RoomPolicy) => () =>
+		policy.visibility === "secret"
+			? joinAddress({ room: name, directory: dirAddressOf(id), private: true })
+			: roomAddress(name, { directory: dirAddressOf(id) });
 	async function reach(
 		address: string,
-		nick: JoinNicknameIntent,
+		asked: JoinNicknameIntent,
 		home: boolean,
 		signal?: AbortSignal,
 	): Promise<DirId> {
@@ -366,6 +319,7 @@ export function createManagedController(
 			if (address === "" && served() == null) throw new RoomsError(NO_SERVER, serverNeedHome);
 			throw new LocalRefusal("not-directory");
 		}
+		const nick = nicknameChoice(projection.get().dirs.get(id), asked);
 		const name = nick.kind === "exact" ? nick.name : nick.base;
 		const allocation = nick.kind === "exact" ? "exact" : "automatic";
 		const row = session.current?.intent.directories.find((row) => row.id === id);
@@ -400,7 +354,7 @@ export function createManagedController(
 		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
 		return id;
 	}
-	return {
+	const controller: RoomsSessionController = {
 		...composer,
 		...roomActions,
 		...managedWorkspaceActions(page, session, () => history.refresh()),
@@ -409,29 +363,25 @@ export function createManagedController(
 		directoryReady: Promise.resolve(),
 		pickRoom: (id, name, key) => {
 			const row = key == null ? null : store.getConv(projection, key);
-			return act(row != null && row.type !== "directory" ? select(row.persistId) : pick(id, name), {
-				resume: () => roomAddress(name, { directory: dirAddressOf(id) }),
-				inlineJoin: row == null,
-			});
+			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
+			// A room still to be joined shows the wait its directory asked for.
+			if (row?.type === "room" && row.membership !== "joined") joinHeld(projection, row.dir, row.id);
+			return row != null && row.type !== "directory"
+				? shows(row.key, act(select(row.persistId), resume))
+				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
 		},
 		openManagedRoom: (id, name, policy) =>
-			act(
-				session.openings.run(async (opening) => {
-					const room = await session.actions.createRoom(id, name, policy, opening);
-					await opening.select(room);
-				}, { kind: "room", directory: id, name }),
-				{
-					resume: () =>
-						roomAddress(name, { directory: dirAddressOf(id), private: policy.visibility === "secret" }),
-				},
+			enterRoom(
+				make(id, name, policy),
+				{ directory: id, room: name, asked: { policy } },
+				madeAt(id, name, policy),
 			),
-		acceptInvite: (id) => act(session.actions.acceptInvitation(id)),
-		declineInvite: (id) => act(run("dismissInvitation", id)),
+		acceptInvite: (id) => answered(session.actions.acceptInvitation(id)),
+		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
 			const row = store.getConv(projection, key);
-			return row?.type === "room"
-				? run("leaveConversation", row.persistId).then(() => undefined)
-				: Promise.resolve();
+			if (row?.type !== "room") return Promise.resolve();
+			return run("leaveConversation", row.persistId).then(() => undefined);
 		},
 		leaveDirectory: (id) => run("leaveDirectory", id).then(() => undefined),
 		openConv: (key) => {
@@ -439,77 +389,60 @@ export function createManagedController(
 			if (row?.type === "directory") store.switchTo(projection, key);
 			return row != null && row.type !== "directory" ? select(row.persistId) : Promise.resolve();
 		},
+		showConv: (key) => shows(key, act(controller.openConv(key))),
 		closeDm: (row) => run("leaveConversation", row.persistId).then(() => undefined),
 		endConv: () => {
 			const row = current();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
 			return row != null && row.type !== "directory"
-				? act(run("leaveConversation", row.persistId))
-				: Promise.resolve();
+				? answered(run("leaveConversation", row.persistId))
+				: Promise.resolve("");
 		},
-		releaseNick: async (id) => {
-			try {
-				await run("chooseDirectoryNickname", id, "", "exact");
-				return "";
-			} catch (error) {
-				return refusalText(error);
-			}
-		},
-		chooseHomeDirectory: async (id) => {
-			try {
-				await run("chooseHomeDirectory", id ?? "");
-				return "";
-			} catch (error) {
-				return refusalText(error);
-			}
-		},
+		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
+		chooseHomeDirectory: (id) => actionRefusal(() => run("chooseHomeDirectory", id ?? "").then(() => "")),
 		dirAddress: dirAddressOf,
 		directoryId,
 		join: (destination: RoomDestination, nick, signal) => {
 			// Where the act picks up after a reload, read from what was typed
 			// rather than the plan, which refuses a link that is not a room's.
+			const asked = { destination, nick };
 			const linked = typedRoomLink(destination.address, destination.room);
+			const secret = asksPrivate(destination);
 			const resume = () =>
-				linked === null
-					? joinAddress({ room: destination.room, address: destination.address || undefined })
-					: joinAddress({ address: linked.link, room: linked.label || undefined });
+				joinAddress({
+					room: linked === null ? destination.room : linked.label || undefined,
+					address: (linked === null ? destination.address : linked.link) || undefined,
+					nick: exactNick(nick),
+					private: secret,
+				});
 			return session.openings.run(
 				async (opening): Promise<JoinOutcome> => {
 					const signal = opening.signal;
-					if (signal?.aborted) return { ok: true };
+					signal.throwIfAborted();
 					const plan = planJoinDestination(destination);
-					const id = plan.kind === "room-link"
-						? plan.directory
-						: await reach(plan.address, nick, false, signal);
-					if (!signal?.aborted) {
-						if (plan.kind === "room-link") {
-							const room = await session.actions.roomLink(id, plan.link, plan.label, {
-								route: plan.address,
-								nick,
-								home: takesHome(plan.address, false),
-							}, opening);
-							if (room != null) await opening.select(room);
-							if (signal.aborted) return { ok: true };
-							store.openDir(projection, id, plan.address);
-						} else {
-							await namedRoom(id, plan.room, plan.policy, opening);
-							if (signal?.aborted) return { ok: true };
-						}
-						if (plan.kind !== "room-link") {
-							store.remember(projection, {
-								room: plan.room,
-								address: plan.address,
-								nick: nick.kind === "exact" ? nick.name : nick.base,
-							});
-						}
+					if (plan.kind === "room-link") {
+						const by = { destination: { ...destination, address: plan.link, room: plan.label }, nick };
+						const id = await enterByLink(by, takesHome(plan.address, false), opening);
+						store.openDir(projection, id, plan.address);
+						return { ok: true };
+					}
+					const id = await reach(plan.address, nick, false, signal);
+					signal.throwIfAborted();
+					await namedRoom(id, plan.room, plan.policy, opening, asked);
+					if (!signal.aborted) {
+						store.remember(projection, {
+							room: plan.room,
+							address: plan.address,
+							nick: nick.kind === "exact" ? nick.name : nick.base,
+						});
 					}
 					return { ok: true };
 				},
 				null,
 				signal,
 			).catch(async (error): Promise<JoinOutcome> => {
-				if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
-					return { ok: true };
+				if (signal?.aborted || gaveUp(error)) {
+					return { ok: false, code: null, text: "" };
 				}
 				const id = linked === null
 					? destinationOf(destination.address).id ?? ""
@@ -519,7 +452,8 @@ export function createManagedController(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				if (said != null) rememberJoinRefusal(projection, id, destination.room, error);
+				const room = askedRoom(destination);
+				if (said != null) fileRefused(projection, { directory: id, room, asked, text: said }, error);
 				return {
 					ok: false,
 					code: roomsErrorIn(error)?.code ?? null,
@@ -528,13 +462,42 @@ export function createManagedController(
 				};
 			});
 		},
+		retryJoin: async (join) => {
+			const { room, asked } = join;
+			const at = dirId(join.directory);
+			if (asked == null) return await controller.pickRoom(at, room);
+			if ("policy" in asked) return await controller.openManagedRoom(at, room, asked.policy);
+			// A blank address meant home when it was asked. The retry goes to the
+			// directory that refused it, whichever is home now.
+			const { destination } = asked;
+			// A nickname the reader changed since is the one they go by there.
+			const now = nickHeld(projection, at);
+			const held = projection.get().dirs.get(at);
+			const nick = held == null || now === "" || now === join.heldNick ? asked.nick : heldNickname(held);
+			const moved = destination.address === "" && destinationOf("").id !== at;
+			const outcome = await controller.join(
+				moved ? { ...destination, address: dirAddressOf(at) } : destination,
+				nick,
+			);
+			if (outcome.ok) store.joinSpent(projection, destination);
+			else if (outcome.text !== "") {
+				saysRefused(at, room, refusedJoinName(join), outcome.text);
+			}
+			return outcome.ok;
+		},
 		reachDirectory: async (address, nick, { home = false, signal } = {}) => {
 			if (signal?.aborted) return "";
-			const resume = () => joinAddress({ address: address || undefined });
+			const resume = () => joinAddress({ address: address || undefined, nick: exactNick(nick) });
 			try {
-				await session.openings.run((opening) => reach(address, nick, home, opening.signal), null, signal);
+				const id = await session.openings.run(
+					(opening) => reach(address, nick, home, opening.signal),
+					null,
+					signal,
+				);
+				waitOver(projection, id);
 				return "";
 			} catch (error) {
+				if (gaveUp(error)) return "";
 				const said = await unreached(error, resume, address);
 				if (said == null) return "";
 				rememberJoinRefusal(projection, destinationOf(address).id ?? "", "", error);
@@ -542,8 +505,9 @@ export function createManagedController(
 			}
 		},
 		startDm: (peer) =>
-			openDm(peer).then((said) => {
+			reachDm(peer, directory()).then(({ opened, said }) => {
 				if (said !== "") store.toast(projection, "failure", said);
+				return opened;
 			}),
 		recoverDm: (key) => {
 			const row = store.getConv(projection, key);
@@ -558,24 +522,16 @@ export function createManagedController(
 			const explain = row?.type === "dm" ? dmExplained(row.id) : explained;
 			if (!reachableForDm(() => resume?.() ?? null)) return Promise.resolve("");
 			return session.openings.run(async (opening) => {
-				try {
-					if (row?.type !== "dm" || row.peerRegistrationId === "") {
-						return directNoRegistration;
-					}
-					const { dir, id: peer, peerRegistrationId: registration } = row;
-					const directory = session.current?.intent.directories.find((held) => held.id === dir);
-					if (directory == null) return directDirectoryUnavailable;
-					await session.directoryRegistered(directory, opening.signal);
-					opening.signal.throwIfAborted();
-					const next = await session.actions.direct(dir, peer, false, registration, opening);
-					if (next != null) await opening.select(next);
-					return "";
-				} catch (error) {
-					return explain(error, resume) ?? "";
-				}
-			}).catch((error) =>
-				error instanceof DOMException && error.name === "AbortError" ? "" : explain(error, resume) ?? ""
-			);
+				if (row?.type !== "dm" || row.peerRegistrationId === "") return directNoRegistration;
+				const { dir, id: peer, peerRegistrationId: registration } = row;
+				const directory = session.current?.intent.directories.find((held) => held.id === dir);
+				if (directory == null) return directDirectoryUnavailable;
+				await session.directoryRegistered(directory, opening.signal);
+				opening.signal.throwIfAborted();
+				const next = await session.actions.direct(dir, peer, false, registration, opening);
+				if (next != null) await opening.select(next);
+				return "";
+			}).catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
 		},
 		openFile: (key, id) => files.open(key, id),
 		openViewer: (key, id) => files.openViewer(key, id),
@@ -612,4 +568,5 @@ export function createManagedController(
 				: run("setRoomStanding", row.persistId, value)).then(() => undefined);
 		},
 	};
+	return controller;
 }

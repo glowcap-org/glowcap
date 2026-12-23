@@ -28,7 +28,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
-import { MenuScope } from "../Menu.tsx";
+import { SurfaceScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
@@ -48,7 +48,6 @@ import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
 import type { AdministeredBridge, IrcGatewayState } from "../ops/capabilities.ts";
 import { dirMarkIn, type LiveRooms } from "../directory.ts";
-import { sendControlsFor } from "../send_controls.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { loadOpsPage } from "../chunks.ts";
 import { LoadingSurface } from "../Loading.tsx";
@@ -148,7 +147,7 @@ export function App() {
 	// page: switching rooms leaves it behind and coming back finds it again.
 	// Each layout reads its own field, so neither has to be told what the other
 	// did and crossing between them needs no repair.
-	const railShown = mobile ? state.listScreen : state.railOpen;
+	const railShown = store.railShown(state);
 	const room = conv?.type === "room" ? conv : null;
 	const rosterSheet = mobile && !ops.on && room !== null && state.rosterSheet;
 	const rosterShown = mobile ? rosterSheet : state.rosterOpen;
@@ -344,7 +343,6 @@ export function App() {
 		? state.managedAccess.effective?.permissions
 		: undefined;
 	const canInteract = permissions?.includes("interactWorkspace") === true;
-	const sendControls = sendControlsFor(controller.kind);
 
 	const appClass = ["app"];
 	if (!state.railOpen) appClass.push("rooms-hidden");
@@ -358,11 +356,6 @@ export function App() {
 	// and the conversation holds its own scroll writes until the cover goes.
 	const over = mobile && (state.listScreen || rosterSheet);
 	if (over) appClass.push("covered");
-	// With no conversation open the join card is the workarea, and its own top
-	// stripe stands in for the topbar's; the stylesheet reads this to put the
-	// topbar's away rather than draw the same flourish twice on one screen.
-	if (conv === null && !ops.on) appClass.push("joining");
-
 	// The member column is the wide layout's preference, with a room open or
 	// none yet, and a direct line has no roster to show at all. The phone always
 	// leaves the column expanded here and uses the sheet instead, which
@@ -455,7 +448,7 @@ export function App() {
 				   address this tab does not hold. Saying so rather than saying
 				   nothing is what lets the bar keep its stripe on the way in. */
 			}
-			<MenuScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
+			<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 				<div
 					className="workarea"
 					data-dir={ops.on || conv === null
@@ -510,7 +503,7 @@ export function App() {
 							? (
 								<ErrorBoundary part="operations">
 									<Suspense fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}>
-										<OpsMain segment={ops.segment} />
+										<OpsMain segment={ops.segment} page={ops.page} />
 									</Suspense>
 								</ErrorBoundary>
 							)
@@ -534,7 +527,6 @@ export function App() {
 										composerPhase={activeDir?.session ?? "disconnected"}
 										composerAvailability={composerAvailability}
 										ignored={state.ignored}
-										sendControls={sendControls}
 										mobile={mobile}
 										over={over}
 									/>
@@ -553,7 +545,7 @@ export function App() {
 							)}
 					</div>
 				</div>
-			</MenuScope>
+			</SurfaceScope>
 			<div
 				id="cover"
 				aria-hidden="true"

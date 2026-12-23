@@ -16,6 +16,7 @@ import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { confirmSentOperations, releaseSentLine, sentLineShown } from "../store.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import {
+	recoveryEnded,
 	recoveryFinish,
 	recoveryKeep,
 	recoveryLead,
@@ -38,6 +39,7 @@ import {
 	recoveryWords,
 } from "../../../lib/text/recovery.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { ModalCard } from "../ModalCard.tsx";
 
 export function SessionRecoveryModal(
@@ -51,19 +53,27 @@ export function SessionRecoveryModal(
 	// so the words name the change.
 	const [ended, setEnded] = useState<Readonly<Record<string, EndedSaid>>>({});
 	const verdicts = useRef<ReturnType<typeof actVerdicts> | null>(null);
+	const shown = useRef(open);
+	const sayLate = useSayLate(open);
 	useEffect(() => {
-		if (!open) {
-			setSaid({});
-			setEnded({});
-			return;
-		}
-		const heard = actVerdicts(session.effects, (id, words) => setEnded((prior) => ({ ...prior, [id]: words })));
+		shown.current = open;
+		if (open) return;
+		setSaid({});
+		setEnded({});
+	}, [open]);
+	// Heard for as long as an act can run, which outlasts the open card. One
+	// that did not go through is a notice once the card has closed.
+	useEffect(() => {
+		const heard = actVerdicts(session.effects, (id, end) => {
+			if (shown.current) setEnded((prior) => ({ ...prior, [id]: end }));
+			else if (!end.committed) sayLate(end.words, (words) => words);
+		});
 		verdicts.current = heard;
 		return () => {
 			heard.stop();
 			verdicts.current = null;
 		};
-	}, [open, session]);
+	}, [session]);
 	const [acting, setActing] = useState<string | null>(null);
 	// The open question keeps the row's standing from when it was asked, so a
 	// background retry that briefly changes the row cannot take it away.
@@ -101,7 +111,9 @@ export function SessionRecoveryModal(
 				const heard = verdicts.current;
 				await (heard == null ? run() : heard.run(id, label, run));
 			} catch (error) {
-				setSaid((prior) => ({ ...prior, [id]: refusalText(error) }));
+				const why = refusalText(error);
+				if (shown.current) setSaid((prior) => ({ ...prior, [id]: why }));
+				sayLate(why, (words) => recoveryEnded(label, words));
 			}
 		},
 	);
@@ -271,7 +283,7 @@ export function SessionRecoveryModal(
 										   folded, because few readers need it. */
 										}
 										{diagnostics.has(item.id) && (
-											<details className="disclosure">
+											<details className="disclosure fold">
 												<summary>{recoveryOperationDetails}</summary>
 												<pre className="error-body">{JSON.stringify(diagnostics.get(item.id), null, 2)}</pre>
 											</details>

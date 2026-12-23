@@ -129,8 +129,11 @@ Deno.test("line edits do not offer preview intents their protocol cannot apply",
 	assert(store.activeDraft(projection).previews.length === 0, "starting an edit retained an unrelated draft preview");
 	store.setDraft(projection, "https://new.example");
 	assert(store.activeDraft(projection).previews.length === 0, "typing in an edit offered a preview-only effect");
-	store.cancelChange(projection);
-	assert(store.activeDraft(projection).previews.length === 0, "cancelling an edit retained hidden preview state");
+	store.resumeDraft(projection);
+	assert(
+		store.activeDraft(projection).previews.map((preview) => preview.url).join() === "https://draft.example/",
+		"backing out of an edit did not bring back the draft's own previews alone",
+	);
 });
 
 Deno.test("reader effects admit only the selected Markdown subset", () => {

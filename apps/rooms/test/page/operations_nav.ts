@@ -6,6 +6,8 @@
 import type { Page } from "playwright";
 import { saveCapabilitySet, savedCapabilityNames } from "./capability_set.ts";
 import { fail } from "../support/fail.ts";
+import { deployment } from "../../lib/text/deployment.ts";
+import { opsPageDeployment } from "../../lib/text/ops_catalog.ts";
 
 interface OperationSecrets {
 	listeners: string;
@@ -138,6 +140,37 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 	// work budgets, which the operator's own lists do not carry.
 	await tab.waitForSelector("#operatorWorkBudgets")
 		.catch(() => fail("the operator page with diagnostics held shows no Work budgets section"));
+
+	// A page under the pane has an address of its own. The door opens it, its
+	// head and the browser's Back both return, and it loads cold.
+	const under = "/ops/operator/deployment";
+	const arrived = (path: string, shown: string) =>
+		tab.waitForFunction(
+			([at, id]) => location.pathname === at && document.querySelector(id) !== null,
+			[path, shown] as const,
+		).catch(async () => fail(`${path} did not show ${shown}: ${await tab.evaluate(() => location.href)}`));
+	await tab.locator("#deploymentOpsDoor .tag", { hasText: deployment.notSetUp }).waitFor()
+		.catch(() => fail("the way to Deployment does not say this host has none set up"));
+	await tab.focus("#deploymentOpsDoor");
+	await tab.keyboard.press("Enter");
+	await arrived(under, "#opsBack");
+	if (await tab.evaluate(() => document.activeElement?.textContent) !== opsPageDeployment) {
+		fail("opening Deployment from the keyboard left focus nowhere");
+	}
+	if (await tab.getAttribute("#operatorOpsLink", "aria-current") !== "true") {
+		fail("Operator is not marked as the section Deployment stands in");
+	}
+	if (await tab.locator("#operatorWorkBudgets").count() > 0) {
+		fail("Deployment opened under the Operator page's lists");
+	}
+	await tab.click("#opsBack");
+	await arrived("/ops/operator", "#deploymentOpsDoor");
+	await tab.goBack();
+	await arrived(under, "#opsBack");
+	await tab.click("#operatorOpsLink");
+	await arrived("/ops/operator", "#deploymentOpsDoor");
+	await tab.goto(new URL(under, tab.url()).href);
+	await arrived(under, "#opsBack");
 
 	// The capability's own word still answers, so a bookmark from before the
 	// directory pane lands on the pane that draws it.

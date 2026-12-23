@@ -12,7 +12,10 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
+import { leavingDropsOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { leaveRefused } from "../../../lib/text/controls.ts";
+import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
@@ -25,7 +28,7 @@ import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
 import { DirectoryFacts, GrantedNameNote } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { Surface, useAsyncAction } from "../async_action.ts";
 import {
 	directoryAnd,
 	directoryDirectCount,
@@ -43,7 +46,7 @@ import {
 	directoryThisCloses,
 	factCopyAddressFor,
 } from "../../../lib/text/conversation.ts";
-import { memberStanding } from "../../../lib/text/conversation.ts";
+import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { heldNickname } from "../join_nick.ts";
 
@@ -116,12 +119,14 @@ export const DirectoryCard = memo(function DirectoryCard(
 	}, [held, onLayer]);
 	if (!held || shown === null) return null;
 	return (
-		<DirectoryDialog
-			open={dir !== null}
-			onExited={onExited}
-			{...shown}
-			askingLeave={askingLeave}
-		/>
+		<Surface shown={dir !== null}>
+			<DirectoryDialog
+				open={dir !== null}
+				onExited={onExited}
+				{...shown}
+				askingLeave={askingLeave}
+			/>
+		</Surface>
 	);
 });
 
@@ -165,7 +170,6 @@ function DirectoryDialog(
 	// card's own Leave control still own the local answer. Closing must not
 	// rewrite that answer, or the exit transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
-	const leaving = useAsyncAction(() => session.leaveDirectory(dir.id));
 	// Reaching a directory can wait on the network, so the reader can stop it.
 	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
 	useEffect(() => {
@@ -173,6 +177,11 @@ function DirectoryDialog(
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
+	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
+	const leaving = useAsyncAction(
+		() => session.leaveDirectory(dir.id),
+		useLateRefusal((why) => leaveRefused(name, why)),
+	);
 	return (
 		// `modal` is the layer; its ::backdrop uses the same `--cover` paint as
 		// the phone's `#cover`. `modal-card` is the panel that rises in it. Naming
@@ -253,13 +262,14 @@ function DirectoryDialog(
 								label={directoryLeaveLabel(name)}
 								say={`${directoryLeaveAsk(name)} ${
 									whatGoes(rooms, lines)
-								} ${directoryLeaveNameGoesBack}`}
+								} ${directoryLeaveNameGoesBack}${drops ? ` ${leaveDropsUnsent}` : ""}`}
 								keep={directoryLeaveKeep}
 								commit={directoryLeaveCommit}
 								keepId="dircardLeaveStay"
 								commitId="dircardLeave"
 								busy={leaving.busy}
 								onKeep={() => {
+									leaving.clear();
 									setAsking(false);
 									if (askingLeave) browser.aboutDirectory(dir.id);
 								}}
@@ -284,13 +294,18 @@ function DirectoryDialog(
 									id="dircardLeaveAsk"
 									variant="quiet"
 									disabled={retry.busy}
-									onClick={() => setAsking(true)}
+									onClick={() => {
+										retry.clear();
+										setAsking(true);
+									}}
 								>
 									{directoryLeaveDoor}
 								</Button>
 							</div>
 						))}
-					{retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
+					{asking
+						? leaving.why !== "" && <Said id="dircardLeaveWhy" kind="failure">{leaving.why}</Said>
+						: retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
 				</div>
 			</ModalCard>
 		</dialog>

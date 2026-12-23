@@ -74,7 +74,7 @@ export async function rehome(effects: ManagedEffects, operation: ManagedOperatio
 			await environment.overStamped(link, () =>
 				resumeEffect(
 					recovered,
-					() => effects.finish(operation),
+					(refusal) => effects.finishEnded(operation, "receipt-lost", refusal),
 					(observed) => operation.observeStatus(observed),
 				));
 			return operation;
@@ -89,12 +89,13 @@ export async function rehome(effects: ManagedEffects, operation: ManagedOperatio
  * holds. The session answers alike for a receipt adopted or released by
  * another page and for one that left the bounded replay window, so the
  * verdict rests on what this page saw: a commit it observed went through
- * (`result-expired`), and anything else may not have (`receipt-lost`). */
-export type ReceiptVerdict = "result-expired" | "receipt-lost";
+ * (`result-expired`), and anything else may not have (`receipt-lost`). A
+ * change the session answers never left it is `not-sent`. */
+export type ReceiptVerdict = "result-expired" | "receipt-lost" | "not-sent";
 
 /** The refusal a gesture hears for `verdict`. */
 export function verdictRefusal(verdict: ReceiptVerdict): LocalRefusal {
-	return verdict === "result-expired" ? new ResultExpired() : new LocalRefusal("receipt-lost");
+	return verdict === "result-expired" ? new ResultExpired() : new LocalRefusal(verdict);
 }
 
 /** The session holds no record of `operation`: forget it and its record, end

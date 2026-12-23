@@ -359,7 +359,7 @@ Deno.test("a pause preserves a failed receiver's retry and fences its pending re
 	session.link?.wake();
 	await until(() => session.access.status === "paused", "a pause reported by the probe");
 	assertEquals(session.current, null);
-	assertEquals(session.freshness, "unavailable");
+	assertEquals([session.freshness, session.withdrawn], ["unavailable", false]);
 	assert(session.updatesFailure != null, "the receiver still needs a retry");
 	const pause = session.access;
 	session.retryUpdates();

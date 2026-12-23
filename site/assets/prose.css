@@ -64,16 +64,16 @@ h1 {
   color: var(--teal-ink);
   font-size: 2.9rem;
   font-weight: 600;
-  margin: 0 0 0.6rem;
-  letter-spacing: 0;
+  margin: 0 0 1rem;
+  letter-spacing: -0.025em;
 }
 
 h2 {
   color: var(--accent-ink);
-  font-size: 1.5rem;
+  font-size: 1.65rem;
   font-weight: 600;
-  letter-spacing: 0;
-  margin: 2.2rem 0 0.8rem;
+  letter-spacing: -0.015em;
+  margin: 2.75rem 0 0.8rem;
 }
 
 /* Sections are separated by a rule, not by a glyph in front of the heading. A
@@ -381,7 +381,7 @@ pre {
   border-radius: var(--radius-chip);
   padding: 0.32rem 0.6rem;
   cursor: pointer;
-  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: opacity var(--motion-state) ease, color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 
 /* A diagram's enlarge button, shown only where narrow.css shows it. */
@@ -483,7 +483,7 @@ pre {
 
 @media (prefers-reduced-motion: no-preference) {
   .code-block .copy-btn {
-    transition: opacity var(--motion-arrive) ease-out;
+    transition: opacity var(--motion-arrive) ease-out, color var(--motion-state) ease, border-color var(--motion-state) ease;
   }
   .code-block .copy-btn:focus-visible {
     transition: none;
@@ -523,12 +523,13 @@ pre code {
   white-space: pre;
 }
 
-/* A short set of links a reader picks one from. Small tiles keep the choice
-   on one screen, two columns wide on a phone, and each tile is a full target.
+/* A short set of links a reader picks one from. Each is as wide as its
+   word, so a set of short names keeps to one line on a desktop, and each tile
+   is a full target.
    Authored as a `link-grid` block around a plain Markdown list. */
 .prose .link-grid ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin: 1.25rem 0;
   padding: 0;
@@ -542,13 +543,13 @@ pre code {
 
 .prose .link-grid a {
   display: block;
-  padding: 0.6rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   background: var(--paper-raised);
   border: 1px solid var(--rule);
   border-radius: var(--radius-control);
   font-weight: 500;
   text-decoration: none;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-state) ease;
 }
 
 .prose .link-grid a:hover {

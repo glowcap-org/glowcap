@@ -8,7 +8,7 @@ export function useRequestReload() {
 	const commitments = useCommitments();
 	const projection = useRoomsProjection();
 	const session = useManagedSession();
-	return (proceed: () => void | Promise<void>, selection?: Pick<CommitmentSelection, "except">) =>
+	return (proceed: () => void | Promise<void>, selection?: Pick<CommitmentSelection, "except" | "act">) =>
 		commitments.request(proceed, {
 			...selection,
 			losesOnReload: () => reloadLosesWork({ projection, managedSession: session }),

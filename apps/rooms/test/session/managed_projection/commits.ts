@@ -17,7 +17,7 @@ Deno.test("commit observation settles a pending bubble without names or a new wo
 	f.operations.push(operation);
 	const key = f.selected().key;
 	const original = store.chatItem(f.page.projection, "ada", "delivered", true, "unconfirmed");
-	store.deliver(f.page.projection, key, { ...original, operation: "send", awaitingReceipt: true, retryable: true });
+	store.deliver(f.page.projection, key, { ...original, operation: "send", awaitingReceipt: true });
 	const unknown = store.chatItem(f.page.projection, "ada", "still unknown", true, "unconfirmed");
 	store.deliver(f.page.projection, key, { ...unknown, operation: "different" });
 	const lines = () => store.historyOf(f.page.projection, key).filter((row) => row.kind === "chat");
@@ -66,7 +66,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 		const key = f.selected().key;
 		const projection = f.page.projection;
 		const sent = store.chatItem(projection, "ada", "sent", true, "unconfirmed");
-		store.deliver(projection, key, { ...sent, operation: "change", retryable: true });
+		store.deliver(projection, key, { ...sent, operation: "change" });
 		const edited = store.chatItem(projection, "ada", "before", true);
 		store.deliver(projection, key, {
 			...edited,
@@ -77,7 +77,7 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 		const takenBack = store.chatItem(projection, "ada", "taken back", true);
 		store.deliver(projection, key, { ...takenBack, lineId: 8, held: true, withdrawal: "change" });
 		const other = store.chatItem(projection, "ada", "another change", true, "unconfirmed");
-		store.deliver(projection, key, { ...other, operation: "other", retryable: true });
+		store.deliver(projection, key, { ...other, operation: "other" });
 		try {
 			f.end("change", verdict);
 			const line = (id: number) => {
@@ -89,17 +89,17 @@ for (const verdict of ["result-expired", "receipt-lost"] as const) {
 			const [s, e, w, o] = [line(sent.id), line(edited.id), line(takenBack.id), line(other.id)];
 			assertEquals(
 				[
-					[s.state, s.operation, s.retryable],
+					[s.state, s.operation],
 					[e.text, e.pendingEdit, e.editFailure],
 					[w.withdrawn, w.withdrawal, w.withdrawalFailure],
 				],
 				verdict === "result-expired"
-					? [[undefined, undefined, undefined], ["before", undefined, undefined], [
+					? [[undefined, undefined], ["before", undefined, undefined], [
 						true,
 						undefined,
 						undefined,
 					]]
-					: [["unconfirmed", undefined, false], ["before", undefined, refusal], [
+					: [["unconfirmed", undefined], ["before", undefined, refusal], [
 						undefined,
 						undefined,
 						refusal,

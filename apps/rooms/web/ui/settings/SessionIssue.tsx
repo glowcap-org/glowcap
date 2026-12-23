@@ -17,8 +17,8 @@ import { Submodal } from "../Submodal.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { type CeilingAnswer, ceilingOf, CeilingQuestion, NO_CEILING } from "./CeilingQuestion.tsx";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { closeFinishes, pressRefused, shareGestures } from "../session/managed/access_card.ts";
-import type { PressRefusal } from "../session/managed/press_answer.ts";
+import { closeFinishes, shareGestures } from "../session/managed/access_card.ts";
+import { useAccessPress } from "./access_press.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
 import { accessLabelFits } from "../../../lib/limits.ts";
@@ -76,9 +76,8 @@ export function SessionIssueModal(
 	const [paused, setPaused] = useState(false);
 	const [depth, setDepth] = useState(0);
 	const [busy, setBusy] = useState(false);
-	// The last refused press, which the card shows by the rule `pressRefused`
-	// keeps. The share from `source` is part of what its view shows.
-	const [refusal, setRefusal] = useState<PressRefusal | null>(null);
+	// The share from `source` is part of what its view shows.
+	const { said: refused, press: ask, clear } = useAccessPress(source, open);
 	const [, redraw] = useState(0);
 	const locked = busy || issue != null;
 	const action = cardAction(issue, source);
@@ -105,7 +104,7 @@ export function SessionIssueModal(
 			setCeilings(starting);
 			setPaused(false);
 			setDepth(0);
-			setRefusal(null);
+			clear();
 		},
 	});
 	const gestures = shareGestures(management, source);
@@ -113,9 +112,8 @@ export function SessionIssueModal(
 	const act = async (press: () => Promise<void>) => {
 		if (busy) return;
 		setBusy(true);
-		setRefusal(null);
 		try {
-			setRefusal(await management.answer(source, press));
+			await ask(press);
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
 		} finally {
@@ -146,6 +144,7 @@ export function SessionIssueModal(
 		}
 		: shownTerms(issue.terms);
 	const delegable = shown.delegable;
+	const depthRefused = !Number.isInteger(shown.depth) || shown.depth < 0;
 	// Closing lets go of a share as `closeFinishes` says, and the card closes
 	// once that press succeeds or stays to say its answer. Otherwise closing
 	// takes effect at once.
@@ -219,6 +218,8 @@ export function SessionIssueModal(
 												busy={busy}
 												disabled={locked}
 												placeholder={text.labelPlaceholder}
+												aria-describedby={wiring.describedBy}
+												aria-invalid={wiring.invalid}
 												onChange={(event) => setLabel(event.currentTarget.value)}
 											/>
 										)}
@@ -255,7 +256,7 @@ export function SessionIssueModal(
 							/>
 						</div>
 						{/* Onward sharing and future changes start from safe answers, so they stay folded. */}
-						<details className="disclosure" data-align="center">
+						<details className="disclosure fold" data-align="center">
 							<summary>
 								{text.powers}
 								<span className="disclosure-said">{text.advancedSaid}</span>
@@ -274,10 +275,13 @@ export function SessionIssueModal(
 												inputMode="numeric"
 												min={0}
 												max={65535}
-												value={shown.depth}
+												value={Number.isNaN(shown.depth) ? "" : shown.depth}
 												busy={busy}
 												disabled={locked}
-												aria-describedby="sessionDelegationDepthHint"
+												aria-describedby={depthRefused
+													? "sessionDelegationDepthSaid sessionDelegationDepthHint"
+													: "sessionDelegationDepthHint"}
+												aria-invalid={depthRefused || undefined}
 												onChange={(event) => setDepth(event.currentTarget.valueAsNumber)}
 											/>
 										</div>
@@ -315,13 +319,16 @@ export function SessionIssueModal(
 			{issue == null && (delegable
 				? <TextLine guidance reveal>{text.issuancePolicy}</TextLine>
 				: <Said kind="warning">{text.noDelegation}</Said>)}
+			{issue == null && depthRefused && (
+				<Said kind="failure" id="sessionDelegationDepthSaid">{text.depthRefused}</Said>
+			)}
 			{waiting && (
 				<Said kind="warning" id={WAITING}>
 					{canTryNow(source) ? text.issueSourceUnreached : text.issueSourceGone}
 				</Said>
 			)}
 			{busy && <Said kind="warning">{text.issueAnswerPending}</Said>}
-			<IssueReply failure={pressRefused(refusal, management, source) ?? ""} issue={issue} />
+			<IssueReply failure={refused ?? ""} issue={issue} />
 			{
 				/* Each act is its own element. Done finishes the issuance inside its click,
 			    and a reused element would become Create before the click's default
@@ -371,7 +378,7 @@ export function SessionIssueModal(
 							size="large"
 							busy={busy}
 							disabled={waiting || permissionRefusal(shown.permissions) !== "" ||
-								!accessLabelFits(shown.label) || !Number.isInteger(shown.depth) || shown.depth < 0}
+								!accessLabelFits(shown.label) || depthRefused}
 							aria-describedby={waiting ? WAITING : undefined}
 						>
 							{text.create}

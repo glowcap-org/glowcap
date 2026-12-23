@@ -1,6 +1,6 @@
 // Whether a refusal is too much to keep next to the control it answers.
 
-import { actionRefusal, errorDetailTitle, needsErrorDetail, sessionCapabilityRefusal } from "../web/ui/error_text.ts";
+import { actionRefusal } from "../web/ui/async_action.ts";
 import { attachedSessionFailureText } from "../web/ui/session/attached_failure.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
@@ -23,10 +23,13 @@ import {
 	connectionLost,
 	doorBlocked,
 	doorUnreachable,
+	errorDetailTitle,
 	failureView,
 	LocalRefusal,
+	needsErrorDetail,
 	refusalText,
 	renderFailure,
+	sessionCapabilityRefusal,
 	transportBreak,
 	tryNowCanHelp,
 } from "../lib/text/failure.ts";

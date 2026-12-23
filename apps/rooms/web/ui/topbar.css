@@ -111,10 +111,11 @@
 /* The name starts on the column's left edge, where the avatars and the rows
    under it start. The chip's own eight pixels of press padding are clawed
    back by margin on the wide layout, so the press target keeps its reach and
-   the words keep the column's one edge. On a phone the mark button stands
+   the words keep the column's one edge. A title that is only words has no
+   padding to claw back. On a phone the mark button stands
    before the name and needs its gap, so the claw-back stays off there. */
 @media (min-width: 821px) {
-	.topbar .title-chip {
+	.topbar .title-chip:has(> .title-about) {
 		margin-inline-start: -8px;
 	}
 }

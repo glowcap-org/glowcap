@@ -6,7 +6,7 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "../support/page_markup.ts";
 import * as z from "zod/mini";
 import {
 	TERMINAL_KIND,
@@ -67,14 +67,14 @@ function following(state: string, calls = true): Followed {
 
 function line(state: string, calls = true): string {
 	const frame = frameOf(kind, following(state, calls), settles);
-	return renderToStaticMarkup(
+	return pageMarkup(
 		createElement(LiveLineView, { frame, words: "words", hasText: false, onOpen: noop, onRetry: noop }),
 	);
 }
 
 function opened(state: string, calls = true): string {
 	const frame = frameOf(kind, following(state, calls), settles);
-	return renderToStaticMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
+	return pageMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
 }
 
 function count(html: string, part: string): number {
@@ -152,7 +152,7 @@ Deno.test("a dim run mixes toward the ground it is drawn on, its own or its row'
 		marks: ["dim" as const],
 	});
 	const html = (runs: ReturnType<typeof run>[], rest: "ink" | null) =>
-		renderToStaticMarkup(createElement("pre", null, terminalRows([{ runs, rest }], 0)));
+		pageMarkup(createElement("pre", null, terminalRows([{ runs, rest }], 0)));
 	// An inverse run's ink is the terminal's paper, drawn on the terminal's ink.
 	const inverse = html([run("paper", "ink")], null);
 	ok(inverse.includes("--run-ink:var(--paper);background:var(--ink);--run-paper:var(--ink)"), inverse);

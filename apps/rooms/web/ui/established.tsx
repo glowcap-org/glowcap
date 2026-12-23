@@ -5,26 +5,30 @@
 
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { CapabilitySetProvider } from "./settings/CapabilitySetModel.tsx";
-import { CommitmentPrompt, CommitmentProvider } from "./commitment.tsx";
+import { CommitmentPrompt, CommitmentProvider, LeavePrompt } from "./commitment.tsx";
 import { RoomsSessionProvider } from "./controller/session.ts";
 import { bindRoomsRouting, RoomsRouter } from "./router.tsx";
 import type { RoomsSessionController } from "./controller/session.ts";
 import type { RoomsPageContext } from "./page.ts";
+import type { UnsavedForms } from "./unsaved_forms.ts";
 
 export function bindEstablishedRouting(page: RoomsPageContext): void {
 	bindRoomsRouting(page);
 }
 
-export function EstablishedSession({ session }: { session: RoomsSessionController }) {
+export function EstablishedSession(
+	{ session, unsavedForms }: { session: RoomsSessionController; unsavedForms: UnsavedForms },
+) {
 	return (
 		<RoomsSessionProvider value={session}>
-			<CommitmentProvider>
+			<CommitmentProvider unsavedForms={unsavedForms}>
 				<CapabilitySetProvider>
 					<ErrorBoundary part="page">
 						<RoomsRouter />
 					</ErrorBoundary>
 				</CapabilitySetProvider>
 				<CommitmentPrompt />
+				<LeavePrompt />
 			</CommitmentProvider>
 		</RoomsSessionProvider>
 	);

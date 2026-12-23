@@ -11,6 +11,9 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { snapshot, viewer } from "../support/managed_viewer.ts";
 import { initializeApplication } from "../support/application.ts";
 import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
+import { retryCountdown } from "../../lib/text/admission.ts";
+import { RoomsError } from "../../lib/error_codes.ts";
+import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import {
@@ -32,6 +35,7 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { followStartedJoin, type StartedJoin, useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
@@ -108,7 +112,11 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 				h(
 					RoomsBrowserProvider,
 					{ value: fakeHandle<RoomsBrowserController>({ toast() {} }) },
-					h(RoomsSessionProvider, { value: controller }, h(CommitmentProvider, null, node)),
+					h(
+						RoomsSessionProvider,
+						{ value: controller },
+						h(CommitmentProvider, { unsavedForms: new UnsavedForms() }, node),
+					),
 				),
 			),
 		);
@@ -116,8 +124,9 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const press = () => {
 		const slot: { press: ReactNode } = { press: null };
 		function Slot() {
-			slot.press = useComposerReconnect(current(), "ada", true, { current: null });
-			return slot.press;
+			const join = useComposerReconnect(current(), "ada", true, { current: null });
+			slot.press = join.press;
+			return h("div", null, join.press, join.wait);
 		}
 		const markup = render(h(Slot));
 		const shown = slot.press;
@@ -175,6 +184,40 @@ Deno.test("Retry joining after an unknown join outcome retries that room's join"
 	}
 });
 
+Deno.test("a wait on joining counts down beside each retry, which sends nothing until it ends", async () => {
+	const opening = await opened(false);
+	const wait = (room: string, ms: number) =>
+		rememberJoinRefusal(
+			opening.page.projection,
+			opening.room.dir,
+			room,
+			new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=join; owner=directory`),
+		);
+	try {
+		opening.report(uncertain);
+		const card = () => opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
+		// Another room of the directory ran into the wait, so it is said there.
+		wait("other", 60_000);
+		assert(!opening.press().markup.includes(retryCountdown(60)));
+		opening.press().props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, [], "the wait holds this room too");
+		for (const markup of [opening.press().markup, card()]) {
+			assert(markup.includes(retryCountdown(60)), markup);
+			assert(markup.includes('aria-disabled="true"'), markup);
+		}
+		opening.page.projection.set({ actionRefusals: new Map() });
+		wait("general", 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		assert(!opening.press().markup.includes("aria-disabled"), "the wait is over");
+		opening.press().props.onPress();
+		await opening.settled(1);
+		assertEquals(opening.retried, ["general-id"]);
+	} finally {
+		await opening.close();
+	}
+});
+
 Deno.test("a private room entered by invitation retries its unknown join", async () => {
 	const opening = await opened(true);
 	try {
@@ -209,7 +252,13 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 		const follow = () => {
 			const room = opening.current();
 			const dirs = opening.page.projection.get().dirs;
-			started = followStartedJoin(started, room.key, store.roomJoiningNow(room, dirs), false);
+			started = followStartedJoin(
+				started,
+				room.key,
+				store.roomJoiningNow(room, dirs),
+				false,
+				room.membershipIssue,
+			);
 		};
 		for (const round of [1, 2]) {
 			opening.report(uncertain);
@@ -220,14 +269,38 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 			assertEquals(props.busy, false);
 			props.onPress();
 			await opening.settled(round);
-			started = { room: opening.room.key, seen: false };
+			started = { room: opening.room.key, issue: opening.current().membershipIssue, seen: false };
 			// The session reports the retry under way as it begins.
 			opening.report({ failures: [] });
 			assertEquals(opening.current().membership, "joining");
 			follow();
-			assertEquals(started, { room: opening.room.key, seen: true }, "the press follows the join");
+			assertEquals(started, {
+				room: opening.room.key,
+				issue: failureSaid(JOIN_UNCERTAIN),
+				seen: true,
+			}, "the press follows the join");
 		}
 		assertEquals(opening.retried, ["general-id", "general-id"]);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a join from an ended membership frees the press when its outcome is unknown", async () => {
+	const opening = await opened(false);
+	try {
+		const { key } = opening.room;
+		store.setRoomMembership(opening.page.projection, key, "unavailable", "Membership ended");
+		const pressed: StartedJoin = { room: key, issue: opening.current().membershipIssue, seen: false };
+		const follow = () => {
+			const room = opening.current();
+			const joining = store.roomJoiningNow(room, opening.page.projection.get().dirs);
+			return followStartedJoin(pressed, key, joining, false, room.membershipIssue);
+		};
+		assertEquals(follow(), pressed, "the join has not answered");
+		// The join ran and ended before the page read a report of it.
+		opening.report(uncertain);
+		assertEquals(follow(), null, "the press is free to join again");
 	} finally {
 		await opening.close();
 	}

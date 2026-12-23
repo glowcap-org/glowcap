@@ -24,16 +24,18 @@ import {
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
 import { keptDraft } from "./drafts.ts";
+import { showOwnDraft } from "./own_draft.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
 import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
+import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./unsent_gone.ts";
 import { applyTyping } from "../../typing.ts";
+import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations_selection.ts";
 import { changedRoomPresentation } from "./room_presentation.ts";
-import { verdictRefusal } from "./effects_link.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
@@ -84,16 +86,8 @@ export class ManagedProjection {
 		store.forgetConv(this.#page.projection, key);
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
-		const projection = this.#page.projection;
-		const before = store.draftFor(projection, conversation.key);
-		store.setRoomMembership(projection, conversation.key, "unavailable", reason);
+		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
 		this.#rosters.forget(conversation.key);
-		const after = store.draftFor(projection, conversation.key);
-		if (before.changing != null && after.changing == null) {
-			// The edit becomes an ordinary draft. Keep it over the last accepted
-			// draft, including when the reader had not typed after choosing Edit.
-			this.#session.drafts.stage(conversation.persistId, after.text);
-		}
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
@@ -101,6 +95,8 @@ export class ManagedProjection {
 		if (current?.type !== "room" || current.membership === "joined") return;
 		const seat = this.#identities.get(conversation.persistId)?.seat;
 		store.setRoomMembership(projection, conversation.key, "joined", "", seat);
+		// It may have landed from another tab, where nothing here was asked.
+		joinLanded(projection, conversation.dir, current.id);
 		const own = store.dirNick(projection, conversation.dir);
 		if (own !== "" && this.#session.current?.intent.ignored.includes(own.toLowerCase())) {
 			store.deliver(projection, conversation.key, store.sysItem(projection, ignoredButYou(own)));
@@ -122,13 +118,13 @@ export class ManagedProjection {
 			}),
 			// The one place a change whose receipt the session no longer holds
 			// ends on the page, before its gesture hears the verdict.
-			this.#session.effects.onEnded((id, verdict) =>
+			this.#session.effects.onEnded((id, verdict, refusal) =>
 				store.endChange(
 					this.#page.projection,
 					id,
 					verdict === "result-expired"
 						? { committed: true }
-						: { committed: false, refusal: refusalText(verdictRefusal(verdict)) },
+						: { committed: false, refusal: refusalText(refusal), notSent: verdict === "not-sent" },
 				)
 			),
 		];
@@ -155,7 +151,11 @@ export class ManagedProjection {
 			const selection = operationSelection(current?.intent, cap);
 			if (this.#operationSelections.get(cap) !== selection) {
 				this.#operationSelections.set(cap, selection);
-				projection.set({ [cap]: null });
+				projection.set({
+					[cap]: null,
+					opsSelections: { ...projection.get().opsSelections, [cap]: selection },
+				});
+				store.setOpsRefused(projection, cap, "");
 			}
 		}
 		projection.set({ managedAccess: this.#session.access });
@@ -168,7 +168,10 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			for (const row of [...projection.get().convs.values()]) this.#forgetConversation(row.key);
+			// Access paused or withdrawn.
+			const shown = [...projection.get().convs.values()];
+			sayUnsentGoneWithAccess(projection, this.#session, shown);
+			for (const row of shown) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
 			this.#active = undefined;
@@ -177,6 +180,8 @@ export class ManagedProjection {
 			this.#identities.clear();
 			this.#announcedShares.clear();
 			projection.set({ homeDirectory: null, opsHeld: operationsHeld() });
+			// A pause may end, so what a join asked for waits it out.
+			if (this.#session.withdrawn) projection.set({ refusedJoins: new Map() });
 			return;
 		}
 		if (
@@ -206,16 +211,29 @@ export class ManagedProjection {
 		const presented = new Map<string, SessionConv>();
 		for (const row of projection.get().convs.values()) {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
+				// A leave from this page asked first. One from another tab did not.
+				if (isSessionConv(row) && !this.#session.effects.leaving(row.persistId, row.dir)) {
+					sayUnsentGone(projection, this.#session, row);
+				}
 				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
 					this.#identities.delete(row.persistId);
 					this.#session.drafts.retire(row.persistId);
+					// Left, here or in another tab, so no join refused there is offered.
+					if (row.type === "room" && !cancelled.has(row.persistId)) {
+						dropRefusedJoin(projection, row.dir, row.id);
+					}
 				}
 			} else if (isSessionConv(row)) {
 				presented.set(row.persistId, row);
 			}
 		}
-		for (const id of projection.get().dirs.keys()) if (!directories.has(id)) store.forgetDir(projection, id);
+		if (first) sayUnsentGoneInPause(projection, this.#session, intent);
+		for (const id of projection.get().dirs.keys()) {
+			if (directories.has(id)) continue;
+			store.forgetDir(projection, id);
+			dropRefusedJoins(projection, id);
+		}
 		const homeDirectory = intent.directories.find((row) => row.home)?.id ?? null;
 		if (projection.get().homeDirectory !== homeDirectory) {
 			projection.set({ homeDirectory: homeDirectory == null ? null : dirId(homeDirectory) });
@@ -251,6 +269,7 @@ export class ManagedProjection {
 			const endedSeat = replaced ? previous.seat : previous?.endedSeat;
 			if (existing != null && previous?.conversation !== identity) {
 				selectionReplaced ||= existing.key === selected?.key;
+				sayUnsentGone(projection, this.#session, existing);
 				this.#forgetConversation(existing.key);
 				this.#session.drafts.retire(row.id);
 				existing = null;
@@ -288,15 +307,18 @@ export class ManagedProjection {
 				if (changed != null) store.put(projection, changed);
 				// A snapshot can skip the interval between two installed callbacks.
 				// Their line numbers still belong to different memberships.
-				if ((row.seat == null || replaced) && conversation.membership === "joined") {
-					this.#endMembership(conversation, managedText.membershipEnded);
-					this.#files.markLost(managedText.membershipEnded, conversation.dir);
-				}
 				// Callback replacement can precede seat adoption. Retained seat
 				// authority does not make that replacement membership ready.
-				if (row.seat != null && row.seat !== endedSeat) {
-					this.#joinMembership(conversation);
+				const seated = row.seat != null && row.seat !== endedSeat;
+				if ((row.seat == null || replaced) && conversation.membership === "joined") {
+					// The next seat may have sent its roster ahead of this snapshot,
+					// and it sends one roster only.
+					const keep = seated ? this.#rosters.hold(conversation.key) : undefined;
+					this.#endMembership(conversation, managedText.membershipEnded);
+					this.#files.markLost(managedText.membershipEnded, conversation.dir);
+					keep?.();
 				}
+				if (seated) this.#joinMembership(conversation);
 			}
 			if (row.kind === "direct" && conversation.type === "dm") {
 				// Committed intent can reopen this exact peer's saved presentation.
@@ -305,9 +327,8 @@ export class ManagedProjection {
 				const line = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
 				if (conversation.line !== line) store.put(projection, { ...conversation, line });
 			}
-			const draft = store.draftFor(projection, conversation.key);
-			const text = draft.changing == null ? this.#session.drafts.value(row.id, row.draft) : draft.text;
-			if (draft.text !== text) store.setDraft(projection, text, conversation.key);
+			const { drafts } = this.#session;
+			showOwnDraft(projection, drafts, row.id, conversation.key, drafts.value(row.id, row.draft));
 			if (row.kind !== "room") continue;
 			// Each thread draft the session keeps reaches its composer, and one
 			// it let go, because another tab sent it, empties there.
@@ -318,11 +339,8 @@ export class ManagedProjection {
 			}
 			for (const word of new Set(words)) {
 				const kept = store.draftKey(row.id, word);
-				const text = this.#session.drafts.value(kept, keptDraft(row, kept));
-				const shown = store.draftFor(projection, store.draftKey(conversation.key, word));
-				if (shown.changing == null && shown.text !== text) {
-					store.setDraft(projection, text, store.draftKey(conversation.key, word));
-				}
+				const key = store.draftKey(conversation.key, word);
+				showOwnDraft(projection, drafts, kept, key, drafts.value(kept, keptDraft(row, kept)));
 			}
 		}
 		const state = projection.get();

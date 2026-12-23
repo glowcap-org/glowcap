@@ -6,9 +6,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useSayLate } from "../late_refusal.ts";
 import { Submodal } from "../Submodal.tsx";
 import { Said } from "../Said.tsx";
+import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import {
 	resumeWorkspace,
@@ -24,7 +25,6 @@ import { useWorkspaceInventory } from "../saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {
-	const browser = useRoomsBrowser();
 	const requestReload = useRequestReload();
 	const { inventory: choices, settled } = useWorkspaceInventory(open);
 	const here = pinnedWorkspace();
@@ -33,13 +33,18 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	const focusSeparate = () => document.getElementById("workspaceChoiceSeparate")?.focus();
 	const focus = useWorkspaceChoiceFocus<HTMLDivElement>(focusSeparate, deleting);
 	const [blocked, setBlocked] = useState(false);
+	const [refused, setRefused] = useState("");
 	const waited = useRef(false);
+	// A deletion the browser holds up can end after this dialog closes.
+	const sayLate = useSayLate(open);
 	const commitments = useCommitments();
 	const settlement = useCommitSettling();
 	const group = "settings-workspace-deletion";
 	useChangeGroup(group, { dirty: false, discard: () => {}, settling: settlement.current });
 	useEffect(() => {
-		if (open) setChosen(null);
+		if (!open) return;
+		setChosen(null);
+		setRefused("");
 	}, [open]);
 	const options = savedWorkspaceOptions(
 		choices.ids,
@@ -55,8 +60,8 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	// so either move opens at the front.
 	const move = (id: string | null) =>
 		requestReload(() => {
-			const refused = chooseWorkspace(id, true);
-			if (refused) browser.toast("failure", refusalText(refused));
+			const failure = chooseWorkspace(id, true);
+			setRefused(failure ? refusalText(failure) : "");
 		});
 	return (
 		<Submodal
@@ -73,19 +78,27 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 					options={options}
 					selected={selected}
 					disabled={deleting}
-					onSelect={setChosen}
+					onSelect={(id) => {
+						setChosen(id);
+						setRefused("");
+					}}
 					onSettled={(id, refusal) => {
 						const deleted = refusal === "";
 						settled(id, deleted);
 						if (deleted) setChosen((prior) => prior === id ? null : prior);
-						else if (waited.current) browser.toast("failure", refusal);
+						else {
+							// The row says one that was not held up, while it is drawn.
+							if (waited.current) setRefused(refusal);
+							sayLate(refusal, workspaceDeleteRefused);
+						}
 						setDeleting(false);
 						setBlocked(false);
-						settlement.finish();
+						settlement.finish(!deleted);
 					}}
 					beginDelete={() => {
 						if (settlement.current() != null || deleting) return false;
 						waited.current = false;
+						setRefused("");
 						settlement.begin();
 						setDeleting(true);
 						return true;
@@ -99,6 +112,7 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 					focusAfterDelete={focusSeparate}
 				/>
 				{blocked && <Said kind="warning">{workspaceDeleteBlocked}</Said>}
+				<Said kind="failure">{refused}</Said>
 				<div className="actions">
 					<Button id="workspaceChoiceSeparate" variant="quiet" disabled={deleting} onClick={() => move(null)}>
 						{separateWorkspace}

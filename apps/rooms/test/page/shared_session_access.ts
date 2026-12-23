@@ -175,6 +175,20 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		}
 		await editor.getByRole("button", { name: text.reapply, exact: true }).click();
 		await editor.getByText(text.committedEdit, { exact: true }).waitFor();
+		// Discarding a refused name leaves the permission being chosen beside it.
+		const radios = otherEditor.getByRole("radio");
+		const choice = radios.nth(
+			await radios.evaluateAll((all) => all.findIndex((radio) => !radio.matches(":checked"))),
+		);
+		await choice.check();
+		await observer.fill("#sessionGrantLabel", "Name to discard");
+		await otherEditor.getByRole("button", { name: text.saveLabel, exact: true }).click();
+		const discard = otherEditor.getByRole("button", { name: text.discard, exact: true });
+		await discard.click();
+		await discard.waitFor({ state: "detached" });
+		if (!await choice.isChecked()) {
+			fail("discarding a name dropped the permission chosen beside it");
+		}
 		// Removing a live control from the list asks first, and lets go only of
 		// the management: the access it managed keeps working below.
 		await otherEditor.getByRole("button", { name: text.removeAsk, exact: true }).click();

@@ -8,7 +8,7 @@ import type {
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { type FailureView, failureView, LocalRefusal, reworded, tryNowCanHelp } from "../../../../lib/text/failure.ts";
-import { unreachedAccess } from "../../../../lib/text/managed_access.ts";
+import { unreachedAccess } from "../../../../lib/text/access_answers.ts";
 import type { GrantView, ManagementView } from "./access_powers.ts";
 import type { EditState } from "./edit_state.ts";
 

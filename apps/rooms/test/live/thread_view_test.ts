@@ -7,6 +7,7 @@
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { pageMarkup } from "../support/page_markup.ts";
 import { TERMINAL_KIND, THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { parseThread } from "../../lib/live/thread.ts";
 import type { TranscriptEntry } from "../../lib/live/transcript.ts";
@@ -143,13 +144,13 @@ Deno.test("a late session publication opens only from its own original timeline 
 
 function opened(value = linked, under: LiveUnder | null = reaching(THREAD_OPEN_OPERATES)): string {
 	const frame = frameOf(transcript, following(value, "1", false), settles, under);
-	return renderToStaticMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
+	return pageMarkup(createElement(LiveOpenedView, { frame, onRetry: noop }));
 }
 
 /** `opened`, drawn inside a line's place. */
 function inPlace(place: LivePlace, value = linked): string {
 	const frame = frameOf(transcript, following(value, "1", false), settles, reaching(THREAD_OPEN_OPERATES));
-	return renderToStaticMarkup(
+	return pageMarkup(
 		createElement(LivePlaceProvider, { value: place }, createElement(LiveOpenedView, { frame, onRetry: noop })),
 	);
 }
@@ -161,7 +162,7 @@ function head(
 	under: LiveUnder | null = reaching(THREAD_OPEN_OPERATES),
 ): string {
 	const { settings } = openedHead(frameOf(transcript, following(value, "1", false), settles, under));
-	return renderToStaticMarkup(createElement("div", null, settings));
+	return pageMarkup(createElement("div", null, settings));
 }
 
 /** The opened view's status line, where a turn names the session it ran in at
@@ -174,7 +175,7 @@ function status(
 	const frame = frameOf(transcript, following(value, "1", false), settles, under);
 	invariant(frame.form === "reading", "the turn reads");
 	const bar = frame.reading.opened.status;
-	return renderToStaticMarkup(
+	return pageMarkup(
 		place == null ? createElement("div", null, bar) : createElement(LivePlaceProvider, { value: place }, bar),
 	);
 }
@@ -400,7 +401,7 @@ Deno.test("a session's title is its bot and room where its line stands", () => {
 	}, settles);
 	assert(frame.form === "reading", "the thread reads");
 	const title = (place: LivePlace | null) =>
-		renderToStaticMarkup(createElement(LivePlaceProvider, { value: place }, frame.reading.opened.title));
+		pageMarkup(createElement(LivePlaceProvider, { value: place }, frame.reading.opened.title));
 	assertEquals(title({ poster: "editor", room: "#general", reader: "" }), liveSessionTitle("editor", "#general"));
 	assertEquals(title({ poster: "editor", room: null, reader: "" }), "editor");
 	assertEquals(title(null), "Claude Code");
@@ -416,7 +417,7 @@ Deno.test("a command list offers every command at the slash alone and never cuts
 	assertEquals(offered(many, "c", true).length, 12, "a command list is never cut");
 	assertEquals(offered(many, "c", false).length, 8, "other lists keep a handful");
 	const [first] = commands;
-	const row = renderToStaticMarkup(
+	const row = pageMarkup(
 		createElement(SuggestRow, {
 			id: "o",
 			name: first.name,
@@ -465,7 +466,7 @@ function suggestPresses(held: boolean): { taken: string[]; markup: string } {
 		else if (press != null) suggest.keyDown(key(press));
 		return createElement("div", null, suggest.list);
 	}
-	return { taken, markup: renderToStaticMarkup(createElement(Field)) };
+	return { taken, markup: pageMarkup(createElement(Field)) };
 }
 
 Deno.test("a field its form holds offers no names and takes none", () => {

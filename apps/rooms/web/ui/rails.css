@@ -196,7 +196,8 @@
 	position: absolute;
 	z-index: 6;
 	inset-inline-start: calc(var(--rail-pad) + var(--row-pad));
-	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) - 1px) / 2);
+	inset-block-start: calc(var(--rail-toggle-inset) + (var(--header-h) - var(--rail-toggle-size) + var(--accent-line) -
+		1px) / 2);
 }
 #roomsRailToggle.has-unread::after {
 	content: "";
@@ -315,6 +316,10 @@
 	flex-direction: column;
 	gap: var(--gap-tight);
 }
+/* Under the lockup rather than beside it, so it starts where the lockup does. */
+.sidebar-foot .standing > .said {
+	margin-inline-start: 0;
+}
 /* The lockup is a button, and says so the way a rail row does: a quiet wash
    under the pointer, the page's focus ring on the keyboard. Its padding is
    clawed back by margin so the chip and rows keep the rail's alignment
@@ -390,12 +395,11 @@
 	white-space: nowrap;
 	color: var(--ink);
 }
-/* One line of its own text, whether or not it has any: `lh` is exactly that
-   measure, so the reservation follows the type instead of a number kept equal
-   to it by hand. */
-#members .member-said,
-#members .away-said {
-	min-height: 1lh;
+/* A row with nothing to say about its person sets the name on the chip's own
+   center. The row's height is held by .member-face, so a status that arrives
+   moves the name and never the rows under it. */
+#members :is(.member-said, .away-said):empty {
+	display: none;
 }
 #members .member-said,
 #members .away-said,
@@ -515,7 +519,7 @@
 	   is what distinguishes this from connecting, so a reader who has asked for
 	   less motion loses the spin and keeps the fact. */
 	border-top-color: transparent;
-	animation: turn 900ms linear infinite;
+	animation: turn .75s linear infinite;
 }
 .dot.disconnected {
 	background: var(--danger);

@@ -19,6 +19,7 @@ import {
 	sweepAction,
 	sweepConfirmation,
 	sweepDone,
+	sweepLeft,
 	sweepRefused,
 	sweepStopped,
 } from "../../../lib/text/ops.ts";
@@ -30,6 +31,7 @@ import { Said } from "../Said.tsx";
 import { type OperatorSweepPlan, useRoomsSession } from "../controller/session.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
+import { useSayLate } from "../late_refusal.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
 /** How many rows one call retires. The directory bounds this too. Asking for
@@ -62,6 +64,7 @@ export function OperatorSweep(
 	const [why, setWhy] = useState("");
 	const [said, setSaid] = useState("");
 	const stopped = useRef(false);
+	const sayLate = useSayLate();
 	const action = sweepAction(act, subject);
 	const { selection, search, referenceKind } = inventory;
 	const total = inventory.totals[category];
@@ -99,6 +102,10 @@ export function OperatorSweep(
 		let retired = 0;
 		let remaining = 0;
 		let firstRefusal = "";
+		const refused = (why: string) => {
+			setWhy(sweepRefused(why, past, retired, subject));
+			sayLate(why, (refusal) => sweepRefused(refusal, past, retired, subject));
+		};
 		try {
 			while (!stopped.current) {
 				const answer = await confirmed.retireBatch(batch);
@@ -118,18 +125,17 @@ export function OperatorSweep(
 				}
 			}
 			setRunning(false);
-			if (firstRefusal === "") {
-				setSaid(
-					stopped.current && remaining > 0
-						? sweepStopped(past, retired, subject)
-						: sweepDone(past, retired, subject),
-				);
+			if (firstRefusal !== "") {
+				refused(firstRefusal);
+			} else if (stopped.current && remaining > 0) {
+				setSaid(sweepStopped(past, retired, subject));
+				sayLate(sweepLeft(past, retired, subject, remaining), (why) => why);
 			} else {
-				setWhy(sweepRefused(firstRefusal, past, retired, subject));
+				setSaid(sweepDone(past, retired, subject));
 			}
 			await confirmed.refresh();
 		} catch (error) {
-			setWhy(refusalText(error));
+			refused(refusalText(error));
 		} finally {
 			setRunning(false);
 			activity.endSweep();
@@ -147,7 +153,10 @@ export function OperatorSweep(
 						keep={opsSweepKeep}
 						commit={action}
 						commitId={`operatorSweepGo-${category}`}
-						onKeep={() => setPlan(null)}
+						onKeep={() => {
+							setWhy("");
+							setPlan(null);
+						}}
 						onCommit={() => void sweep(plan)}
 					/>
 				)
@@ -180,6 +189,8 @@ export function OperatorSweep(
 									variant="quiet"
 									onClick={() => {
 										const next = session.prepareOperatorSweep(category, inventory);
+										setWhy("");
+										setSaid("");
 										if (typeof next === "string") setWhy(next);
 										else setPlan(next);
 									}}

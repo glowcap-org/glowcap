@@ -4,7 +4,7 @@
 // reading, not the machinery.
 
 import { browserBlocks } from "./failure.ts";
-import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_settings.ts";
+import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_places.ts";
 import { serverModel, serverNeedDm } from "./session.ts";
 
 /** Session message retention and the archive capability it selects. */
@@ -39,7 +39,6 @@ export const recoverySpentListed =
 export const recoveryLinkLabel = "Current room link";
 
 /** Saving, and how it can fail. */
-export const settingsConnectionRefused = "Rooms couldn't save the connection choice. Try again in a moment.";
 
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
@@ -192,6 +191,13 @@ export const notifyBlocked =
 export const archiveSharesTitle = "Issued archive shares";
 export const archiveSharesLead = "Revoking one stops it working. A link handed over once isn't affected.";
 export const archiveSharesEmpty = "This archive has shared nothing yet.";
+export const archiveSharesReading = "Reading what this archive has shared…";
+export const archiveShareRevokeAsk = "Revoke…";
+export const archiveShareRevoke = "Revoke";
+export const archiveShareRevokeLabel = (share: string) => `Revoke ${share}`;
+export const archiveShareRevokeSay =
+	"The link stops working for everyone who has it, and the same link can’t be brought back.";
+export const archiveShareKeep = "Keep sharing";
 
 /** The operations capability set. */
 export const capabilitySetTitle = "Operations links";

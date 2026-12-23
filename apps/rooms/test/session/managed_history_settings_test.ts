@@ -15,14 +15,10 @@ import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import {
-	historyKeptBy,
-	historyKeptByOff,
-	historyReadAgain,
-	historyTitle,
-	sessionSettingsLocation,
-} from "../../lib/text/session_settings.ts";
+import { historyKeptBy, historyKeptByOff } from "../../lib/text/session_settings.ts";
+import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
 import { historyPeerUnavailable } from "../../lib/text/settings.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 
@@ -38,14 +34,18 @@ for (
 		const f = fixture();
 		try {
 			const html = renderToStaticMarkup(h(
-				RoomsSessionProvider,
-				{ value: f.controller },
-				h(HistorySettings, {
-					canConfigure: false,
-					canRead: true,
-					keepHistory: false,
-					archiveTarget: { kind: "owned", status, error: "" },
-				}),
+				RoomsProjectionProvider,
+				{ value: f.page.projection },
+				h(
+					RoomsSessionProvider,
+					{ value: f.controller },
+					h(HistorySettings, {
+						canConfigure: false,
+						canRead: true,
+						keepHistory: false,
+						archiveTarget: { kind: "owned", status, error: "" },
+					}),
+				),
 			));
 			assertEquals(html.includes("historyReadAgain"), status === "unavailable");
 			assert(!html.includes("keepHistoryToggle"));
@@ -87,7 +87,7 @@ Deno.test("an attached reader can retry saved history without changing recording
 								null,
 								h(
 									CommitmentProvider,
-									null,
+									{ unsavedForms: new UnsavedForms() },
 									h(SessionSettings, {
 										keepHistory: false,
 										archiveTarget: { kind: "owned", status: "unavailable", error: "offline" },
@@ -121,19 +121,12 @@ Deno.test("history refusals name the available action and its Settings location"
 	}
 });
 
-Deno.test("an archive this access may not read shows its reason and offers no retry", async () => {
+Deno.test("an archive this access may not read shows its reason and offers no retry", () => {
 	const f = fixture();
-	const session = viewer({});
-	const browser = createRoomsBrowserController(
-		f.page,
-		() => {},
-		() => "/",
-		() => Promise.resolve({ session, local: false }),
-	);
 	try {
 		const html = renderToStaticMarkup(h(
-			RoomsBrowserProvider,
-			{ value: browser },
+			RoomsProjectionProvider,
+			{ value: f.page.projection },
 			h(
 				RoomsSessionProvider,
 				{ value: f.controller },
@@ -161,7 +154,6 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 		assert(!html.includes("historyReadAgain"), "a retry cannot change what this access permits");
 	} finally {
 		f.close();
-		await session.close();
 	}
 });
 
@@ -174,12 +166,10 @@ Deno.test("every archive-unavailable sentence names the retry control and where 
 });
 
 Deno.test("a retry's reply leaves the card once a later read changes the status", () => {
-	const reply = { text: "choose the retry", under: "unavailable" } as const;
-	assertEquals(standingReply(reply, "unavailable"), "choose the retry");
-	assertEquals(standingReply(reply, "connected"), "", "the retry control is gone, so its advice goes too");
+	assertEquals(standingReply("choose the retry", "unavailable", "unavailable"), "choose the retry");
 	assertEquals(
-		standingReply({ text: "the switch failed", under: null }, "connected"),
-		"the switch failed",
-		"a read settling does not answer the switch",
+		standingReply("choose the retry", "unavailable", "connected"),
+		"",
+		"the retry control is gone, so its advice goes too",
 	);
 });

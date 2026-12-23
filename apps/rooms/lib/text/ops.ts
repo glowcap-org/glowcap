@@ -1,52 +1,13 @@
-// The operator capabilities: what each one is, and what holding it does.
-//
-// Precision beats plainness here. A reader is matching a word against a flag
-// a server printed, and softer vocabulary would make them guess. Each entry
-// instead says what turning the capability on does, since that is the
-// decision in front of them.
+// The words of the operations panes and of the links a session has saved. The
+// capabilities and panes themselves are named in `ops_catalog.ts`.
 
 import { operatorLinksTitle, operatorNamesLead, operatorNamesTitle, operatorSessionsTitle } from "./operator.ts";
 import { operatorSearchHasWords } from "../operator_vocabulary.ts";
-
-export const opsListenersLabel = "Administer listeners";
-export const opsListenersShort = "Listeners";
-export const opsListenersLead = "Lists this server's live listeners and lets you bring them up or down.";
-
-export const opsDiagnosticsLabel = "Inspect this server";
-export const opsDiagnosticsShort = "Inspect";
-export const opsDiagnosticsLead = "Lists what this server is holding.";
-
-export const opsIrcLabel = "IRC gateway";
-export const opsIrcShort = "IRC";
-export const opsIrcLead = "Bridges IRC channels into this server as ordinary rooms.";
-
-export const opsOperatorLabel = "Operator";
-export const opsOperatorShort = "Operator";
-export const opsOperatorLead = "Lists and changes the links, names and live connections this server has issued.";
-
-export const opsPeeringLabel = "Directory peering";
-export const opsPeeringShort = "Peering";
-export const opsPeeringLead = "Lists a durable room from another server here, for this connection.";
-
-/** The toggle with a privacy consequence, so the sentence read before
- * flipping it says so.
- *
- * What a browser publishes is the field list in
- * `rust/runtime/src/trace/publish.rs`: who the session talked to, over what,
- * which operations ran and how big they were. Message bytes are not in that
- * list, which is why "not the text" is true. If the list gains a payload
- * field, this sentence must change with it. */
-export const opsTraceLabel = "Live trace";
-export const opsTraceShort = "Trace";
-export const opsTraceLead =
-	"Publishes which peers this session talks to and what it does with them, direct messages included. Not the text of your messages.";
 
 /** Holdings, where the toggles live. The lead separates holding something now
  * from having saved it for next time. */
 export const holdingsSharedLead = "Links this shared session has saved so it can use them again.";
 export const holdingsLocalLead = "Links this session has saved so it can use them again.";
-export const holdingsSetChanged = "The saved links changed. Your unsaved edits are still here.";
-export const holdingsSetSaved = "Links saved.";
 export const holdingsEditAsText = "Edit links as text";
 export const holdingsEditAsControls = "Edit links as controls";
 
@@ -63,6 +24,10 @@ export const peeringPublish = "Publish";
 export const peeringPublishingAction = "Publishing…";
 export const opsRefresh = "Refresh";
 export const opsRefreshing = "Refreshing";
+export function opsUnread(what: string): string {
+	return `Rooms couldn't load ${what}.`;
+}
+export const opsWorkBudgetsKept = "These work budgets are from the last time Rooms could read them.";
 export const tracePublishing = "Publishing";
 export const traceOn = "on";
 export const traceRefused = "refused";
@@ -76,13 +41,6 @@ export const opsOperatorInventoryUnavailable = "The operator inventory is unavai
 export const opsDirectoryHoldingsLoading = "what this server holds";
 export const opsOperatorPane = "operator page";
 export const opsInspectPane = "inspect page";
-
-/** Destinations in the operations navigation. */
-export const opsPaneListeners = "Listeners";
-export const opsPaneOperator = "Operator";
-export const opsPaneIrc = "IRC";
-export const opsPanePeering = "Peering";
-export const opsPaneVisualizer = "Visualizer";
 
 /** The Inspect page: each list it reads, what it is, and what an empty one
  * says. Inspect sees that a thing exists, never the thing. */
@@ -176,10 +134,6 @@ export function operatorCountsMatching(search: string): string {
 export function sweepAction(act: string, subject: string): string {
 	return `${act} matching ${subject}`;
 }
-export const operatorSweepSelectionChanged =
-	"The operator selection changed. Review the inventory before starting another sweep.";
-export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
-export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";
 
 export function sweepConfirmation(
 	search: string,
@@ -195,6 +149,10 @@ export function sweepConfirmation(
 }
 export function sweepStopped(past: string, retired: number, subject: string): string {
 	return `Stopped. ${sweepDone(past, retired, subject)}`;
+}
+/** For a reader who left the page while rows were still going. */
+export function sweepLeft(past: string, retired: number, subject: string, left: number): string {
+	return `Stopped when you left the page. ${sweepDone(past, retired, subject)} ${left} still match.`;
 }
 export function sweepDone(past: string, retired: number, subject: string): string {
 	return `${past} ${retired} ${subject}.`;
@@ -235,10 +193,17 @@ export function peeringListedAs(name: string): string {
 }
 export const peeringLead = "List a durable room from another directory here, and revoke what this tab published.";
 export const peeringPublishTitle = "Publish a room";
+export const peeringPickRoom = "Choose a room";
 export const peeringNothingToPublish =
 	"Nothing to publish yet. Hold a room link on another connected directory, and it will be offered here.";
 export const peeringAsHint =
 	"Anyone on this directory can enter it under that name. The room itself stays where it lives. The listing lasts until you revoke it or this directory connection ends.";
+export const peeringRevokeAsk = "Revoke…";
+export const peeringRevoke = "Revoke";
+export const peeringRevokeLabel = (name: string) => `Revoke ${name}`;
+export const peeringRevokeSay =
+	"This directory stops listing the room. People who already reached it through here keep their access.";
+export const peeringRevokeKeep = "Keep listed";
 export const peeringPublishedTitle = "Published by this tab";
 export const peeringPublishedEmpty = "No rooms published from this tab yet.";
 

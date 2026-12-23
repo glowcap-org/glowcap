@@ -12,7 +12,7 @@ import { attachedLink } from "../support/held_access_plan.ts";
 import { type Page, page } from "../support/held_access_page.ts";
 import { holdLink } from "../../web/ui/session/managed/access_card.ts";
 import { rowOffers, rowShows } from "../../web/ui/session/managed/access_row.ts";
-import { unreachedAccess } from "../../lib/text/managed_access.ts";
+import { unreachedAccess } from "../../lib/text/access_answers.ts";
 import { failureView } from "../../lib/text/failure.ts";
 import type { HeldControl } from "../../web/ui/session/managed/held_control.ts";
 

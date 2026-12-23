@@ -14,6 +14,7 @@
 // components to the page's instance, and the session projection drives it from the CapTP side
 // without importing a single view.
 
+import type { Interaction } from "../ops/deployment/interaction.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
 import type { Act, Edits, Remembered } from "../intent.ts";
@@ -94,6 +95,13 @@ export interface Draft {
 	 * that line's files, with the new ones in `files` added after them. A × on a
 	 * chip drops it from here. Sending refiles the line to exactly this set. */
 	keeping?: readonly AttachmentView[];
+	/** What the composer held when changing a line or a command written for the
+	 * reader took its place. Sending this draft, or backing out of it, brings
+	 * it back, with the words the session keeps by then. */
+	aside?: Draft;
+	/** Words that stopped being a change to a line without the session hearing
+	 * of them. The session's own draft must not be drawn over them. */
+	unkept?: true;
 }
 
 /** The draft for a conversation, or an empty one. A conversation with nothing
@@ -146,6 +154,10 @@ export interface State {
 	 * it, and stays until that directory says otherwise. */
 	toasts: readonly ToastNotice[];
 	actionRefusals: ReadonlyMap<string, import("../admission_feedback.ts").ActionRefusal>;
+	/** Joins the reader asked for that were refused, the latest last. */
+	refusedJoins: ReadonlyMap<string, import("../admission_feedback.ts").RefusedJoin>;
+	/** The composers with a gesture sent and still waiting behind another. */
+	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
 	 * returned to. One subscriber writes both. Everything that asks reads here,
 	 * so `document.hidden` is read in exactly one place in the tree (`hooks.ts`). */
@@ -266,10 +278,21 @@ export interface State {
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
 	operatorForgetReceipt: OperatorForgetReceipt | null;
+	/** The deployment review or request in hand, and the Operator link it was
+	 * made through. */
+	deploymentAsked: { readonly selection: string; readonly at: Interaction } | null;
+	/** The Operator link whose deployment page is on screen. */
+	deploymentShown: string | null;
 	/** The directory each held operations capability governs. A Rooms server
 	 * mints its capabilities on its directory's own address, so this is read off
 	 * the address each was taken from. Absent until a capability is read. */
 	opsDirs: Readonly<Partial<Record<OperationsCapability, DirId>>>;
+	/** Why each capability's pane could not be read, while its newest read
+	 * stands refused. The pane says it beside its Refresh. */
+	opsRefused: Readonly<Partial<Record<OperationsCapability, string>>>;
+	/** Which held link each capability's pane reads through. A pane reads again
+	 * when this moves, because replacing the link clears its rows. */
+	opsSelections: Readonly<Partial<Record<OperationsCapability, string | null>>>;
 	/** Durable session operations awaiting explicit recovery. Bearer results stay in the session owner. */
 	sessionEffects: readonly string[];
 	managedAccess: UseView;
@@ -363,6 +386,8 @@ export function initialState(): State {
 		server: null,
 		toasts: [],
 		actionRefusals: new Map(),
+		refusedJoins: new Map(),
+		waitingSends: new Set(),
 		visible: true,
 		returns: 0,
 		online: true,
@@ -399,7 +424,11 @@ export function initialState(): State {
 		irc: null,
 		operator: null,
 		operatorForgetReceipt: null,
+		deploymentAsked: null,
+		deploymentShown: null,
 		opsDirs: {},
+		opsRefused: {},
+		opsSelections: {},
 		sessionEffects: [],
 		managedAccess: { status: "outOfScope" },
 		trouble: [],
@@ -563,6 +592,8 @@ export class PageProjection {
  * a join, or a line does not rebuild Settings, overlays, and directory cards. */
 export function appShellState({
 	actionRefusals: _actionRefusals,
+	refusedJoins: _refusedJoins,
+	waitingSends: _waitingSends,
 	drafts: _drafts,
 	lastSent: _lastSent,
 	typers: _typers,
@@ -573,7 +604,16 @@ export function appShellState({
 	...state
 }: State): Omit<
 	State,
-	"actionRefusals" | "drafts" | "lastSent" | "typers" | "members" | "histories" | "unreads" | "convs"
+	| "actionRefusals"
+	| "refusedJoins"
+	| "waitingSends"
+	| "drafts"
+	| "lastSent"
+	| "typers"
+	| "members"
+	| "histories"
+	| "unreads"
+	| "convs"
 > {
 	return state;
 }

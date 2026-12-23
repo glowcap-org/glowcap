@@ -98,7 +98,7 @@ export function applyCommandPlan(
 		case "joinLink":
 			return committed(powers.joinLink(text, plan.extra ?? ""));
 		case "leave":
-			return { kind: "done", retires: "conversation", completion: Promise.resolve(powers.leaveHere()) };
+			return committed(powers.leaveHere(), "conversation");
 		case "directMessage":
 			return committed(powers.directMessage(text));
 		case "showMentions":

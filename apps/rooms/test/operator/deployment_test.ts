@@ -1,7 +1,11 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, fresh, receipt, unanswered } from "../../web/ui/ops/deployment/interaction.ts";
+import { advance, failed, fresh, nextRead, receipt, reviewClosed } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
+import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
+import { opsAddressOf } from "../../web/ui/ops/address.ts";
+import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
+import { deployment as copy } from "../../lib/text/deployment.ts";
 import { assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
@@ -24,6 +28,43 @@ Deno.test("the operator accepts only the public review contract", () => {
 	assertEquals(parseReport({ ...report, admissionDirectories: {} }), undefined);
 	assertEquals(parseReport({ ...report, target: null, offers: { owner: true } }), undefined);
 	assertEquals(parseReport({ ...report, offers: { "stop/off": true } }), undefined);
+});
+
+Deno.test("an Operations address names a pane, a page under it, or neither", () => {
+	const operator = paneForCap("operator");
+	assertEquals(opsAddress(operator, DEPLOYMENT_PAGE), "/ops/operator/deployment");
+	assertEquals(opsAddressOf("/ops/operator/deployment"), { on: true, segment: "operator", page: "deployment" });
+	assertEquals(opsAddressOf("/ops/operator/deployment/"), { on: true, segment: "operator", page: "deployment" });
+	assertEquals(opsAddressOf("/ops/operator"), { on: true, segment: "operator", page: null });
+	assertEquals(opsAddressOf("/ops/"), { on: true, segment: null, page: null });
+	assertEquals(opsAddressOf("/opsroom"), { on: false });
+	assertEquals(opsPlaceOf("operator", "deployment"), { pane: operator, page: DEPLOYMENT_PAGE });
+	assertEquals(opsPlaceOf("diagnostics", "deployment"), { pane: operator, page: DEPLOYMENT_PAGE });
+	assertEquals(opsPlaceOf("operator", "nope"), null);
+	assertEquals(opsPlaceOf("irc", "deployment"), null);
+	assertEquals(opsPlaceOf("nope", null), null);
+});
+
+Deno.test("one tag says how the deployment stands, the most pressing thing first", () => {
+	const report = fixture();
+	const said = (next: Partial<Report>, lost = false, stale = false) =>
+		standing({ report: { ...report, ...next }, lost, stale })?.said;
+	const all = (status: string) =>
+		Object.fromEntries(
+			Object.entries(report.conditions).map(([key, row]) => [key, { ...row, status, messages: [], needs: [] }]),
+		) as unknown as Report["conditions"];
+	assertEquals(standing({ report: undefined, lost: false, stale: true }), null);
+	assertEquals(standing({ report: undefined, lost: true, stale: true }), null);
+	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.notSetUp);
+	assertEquals(said({}), copy.problems(1));
+	assertEquals(said({}, true, true), copy.notUpdating);
+	assertEquals(said({ active: { request: "a", node: "bot/desk" } }), copy.repairing);
+	assertEquals(said({ conditions: all("current") }), copy.states.reconciled);
+	const changed = all("current");
+	changed["bot/desk"] = { ...changed["bot/desk"], status: "pending", messages: ["Restore"], needs: [] };
+	assertEquals(said({ conditions: changed }), copy.toReview(1));
+	changed["room/desk"] = { ...changed["room/desk"], status: "failed", messages: ["Refused"], needs: [] };
+	assertEquals(said({ conditions: changed }), copy.problems(1));
 });
 
 Deno.test("the controller's review keeps rooms and bots with the same name distinct", () => {
@@ -97,6 +138,7 @@ Deno.test("impact follows transitive dependencies once even with overlapping pat
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
+	const verified = { said: "The host verified the requested changes.", kind: "success" as const };
 	const report: Report = {
 		format: REVIEW_FORMAT,
 		revision: "b".repeat(32),
@@ -110,31 +152,45 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 	const ack = { request: pending.request, node: pending.node, verified: true };
 	assertEquals(
 		receipt(pending, { ...report, active: pending, receipts: [{ ...ack, request: "c".repeat(32) }, ack] }),
-		"The host verified the requested changes.",
+		verified,
 	);
 	assertEquals(parseReport({ ...report, receipts: [{ ...ack, verified: "yes" }] }), undefined);
 	const withdrawal = { ...pending, withdrawing: true };
 	assertEquals(receipt(withdrawal, { ...report, active: pending }), undefined);
 	assertEquals(
-		receipt(withdrawal, { ...report, receipts: [{ ...ack, verified: false, reason: "Approval withdrawn" }] }),
-		"Approval withdrawn",
+		receipt(withdrawal, {
+			...report,
+			receipts: [{ ...ack, verified: false, withdrawn: true, reason: "Approval withdrawn" }],
+		}),
+		{ said: "Approval withdrawn" },
 	);
+	// A step that failed before the withdrawal was read is still a failure.
+	const ended = { ...ack, verified: false, withdrawn: false, reason: "Container failed to start" };
+	assertEquals(receipt(withdrawal, { ...report, receipts: [ended] }), { said: ended.reason, kind: "failure" });
+	assertEquals(parseReport({ ...report, receipts: [{ ...ack, withdrawn: "yes" }] }), undefined);
 	const finished = { ...report, receipts: [ack] };
-	const tooLate = "The host finished and verified the repair before it could be withdrawn.";
+	const tooLate = { said: "The host finished and verified the repair before it could be withdrawn." };
 	assertEquals(receipt(withdrawal, finished), tooLate);
-	assertEquals(advance(unanswered(withdrawal, withdrawal, "No reply"), finished, false), tooLate);
+	assertEquals(
+		advance(failed(withdrawal, withdrawal, { why: "No reply", unanswered: true }), finished, false),
+		tooLate,
+	);
+	// A refused withdrawal leaves the approval, whose end is still said.
+	const kept = failed(withdrawal, withdrawal, { why: "Too late", unanswered: false });
+	assertEquals(kept, { ...pending, notice: "Too late" });
+	assertEquals(advance(kept, finished, false), receipt(pending, finished));
 	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
 	const other = { ...pending, node: "bot/desk" };
 	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));
 	assertEquals(parseReport({ ...report, active: other, offers: { "bot/desk": true } }), undefined);
 	assertEquals(parseReport({ ...report, active: other })?.active, other);
-	assertEquals(receipt(pending, { ...report, receipts: [ack] }), "The host verified the requested changes.");
+	assertEquals(receipt(pending, { ...report, receipts: [ack] }), verified);
 	assertEquals(
 		receipt(pending, { ...report, receipts: [{ ...ack, verified: false, reason: "Room changed" }] }),
-		"Room changed",
+		{ said: "Room changed", kind: "failure" as const },
 	);
 	assertEquals(
-		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.includes("did not confirm"),
+		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.said.includes("did not confirm"),
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
@@ -155,22 +211,55 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	};
 	const pending = { request, node };
 	const review = { review: pending };
+	// A controller waits a minute between reports and then surveys the host. A
+	// page that reads now and then still sees each before the last goes stale.
+	for (const survey of [0, 2_000, 10_000, 20_000]) {
+		const cycle = 60_000 + survey;
+		for (let begun = 0; begun < cycle; begun += 700) {
+			let now = begun;
+			while (now < begun + 20 * cycle) {
+				const held = { ...report, updated: Math.floor(now / cycle) * cycle };
+				const wait = nextRead(30_000, held, now) + 400;
+				assertEquals(fresh(held, now + wait), true, `a ${survey} ms survey read at ${now}`);
+				now += wait;
+			}
+		}
+	}
+	assertEquals(nextRead(30_000, report, 190_000), 30_000);
+	assertEquals(nextRead(3_000, report, 100_000), 3_000);
 	assertEquals(fresh(report, 189_999), true);
 	assertEquals(fresh(report, 190_000), false);
 	assertEquals(fresh(report, 10_000), false);
 	assertEquals(advance(review, report, false), review);
-	const expired = advance(review, report, true);
-	assertEquals(typeof expired, "string");
+	const expired = reviewClosed(false);
+	// A report that stopped is not a newer check, and the review says which.
+	assertEquals(advance(review, report, true), reviewClosed(true));
+	assertEquals(reviewClosed(true).said === expired.said, false);
 	assertEquals(advance(review, { ...report, offers: {} }, false), expired);
 	assertEquals(advance(review, { ...report, revision: "b".repeat(32) }, false), expired);
 	assertEquals(advance(expired, report, false), expired);
 	assertEquals(advance(pending, report, true), pending);
 	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
-	const uncertain = unanswered(pending, pending, "Connection lost");
+	const uncertain = failed(pending, pending, { why: "Connection lost", unanswered: true });
 	assertEquals(advance(uncertain, report, true), uncertain);
+	// Once the host lists the approval as active, it was heard after all. A
+	// refused withdrawal still says so beside it.
+	const active = { ...report, active: pending };
+	assertEquals(advance(uncertain, active, false), pending);
+	assertEquals(advance(uncertain, active, true), uncertain);
+	const withdrawal = { ...pending, withdrawing: true };
+	for (const unanswered of [true, false]) {
+		const said = failed(withdrawal, withdrawal, { why: "Too late", unanswered });
+		assertEquals(advance(said, active, false), said);
+	}
 	const done = advance(uncertain, verified, false);
-	assertEquals(done, "The host verified the requested changes.");
-	assertEquals(unanswered(done, pending, "Late failure"), done);
+	assertEquals(done, { said: "The host verified the requested changes.", kind: "success" });
+	for (const unanswered of [true, false]) {
+		assertEquals(failed(done, pending, { why: "Late failure", unanswered }), done);
+	}
+	const refused = failed(pending, pending, { why: "Not now", unanswered: false });
+	assertEquals(refused, { said: "Not now", kind: "failure" });
+	assertEquals(advance(refused, report, false), refused, "a refused request waits for nothing");
 	assertEquals(advance(pending, verified, false), done);
 });
 

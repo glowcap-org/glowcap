@@ -95,6 +95,13 @@ export class ManagedDrafts {
 		for (const [id, text] of this.#values) if (!this.#held(id, text)) return true;
 		return false;
 	}
+	/** Whether this tab holds words of the conversation `id`, or of one of its
+	 * threads, that the session is not known to. */
+	holdsAlone(id: string): boolean {
+		return [...this.#values].some(([key, text]) =>
+			draftConv(key) === id && text.trim() !== "" && !this.#held(key, text)
+		);
+	}
 	#held(id: string, text: string): boolean {
 		const row = rowOf(this.#session.current, id);
 		if (row != null && keptDraft(row, id) === text) return true;
@@ -115,6 +122,11 @@ export class ManagedDrafts {
 	}
 	value(id: string, accepted: string): string {
 		return this.#values.get(id) ?? accepted;
+	}
+	/** The words of draft `id` now: those staged here, or those the session holds. */
+	shown(id: string): string {
+		const row = rowOf(this.#session.current, id);
+		return this.value(id, row == null ? "" : keptDraft(row, id));
 	}
 	/** Acquiring a link for a joined public room replaces its public entrance
 	 * in the workspace. The same live seat and public generation witness the
@@ -275,6 +287,18 @@ export class ManagedDrafts {
 		this.#drop(id);
 		this.#session.acquisitionChanged();
 		return keptDraft(row, id);
+	}
+	/** Let go of the drafts of every conversation but those `kept`. Returns
+	 * whether that dropped words the session is not known to hold. */
+	retireAbsent(kept: readonly Pick<ConversationIntent, "id">[]): boolean {
+		const absent = new Set([...this.#values.keys(), ...this.#failures.keys()].map((key) => draftConv(key)));
+		for (const { id } of kept) absent.delete(id);
+		let lost = false;
+		for (const id of absent) {
+			lost = this.holdsAlone(id) || lost;
+			this.retire(id);
+		}
+		return lost;
 	}
 	/** Let go of every draft of the conversation `id`, its threads' among them. */
 	retire(id: string): void {

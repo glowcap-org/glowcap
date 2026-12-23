@@ -10,6 +10,8 @@ import { LocalRefusal } from "../../lib/text/failure.ts";
 import * as z from "zod/mini";
 import { type DirId, dirId, dirMarkIn, type DirView, liveRoomNames } from "./directory.ts";
 import type { JoinNickTarget } from "./join_nick.ts";
+import type { RefusedJoin } from "./admission_feedback.ts";
+import { refusedRoomLink } from "../../lib/text/admission.ts";
 import { directoryName } from "./text.ts";
 import { noDirectoryName } from "../../lib/text/directory.ts";
 import { applicationModule, inspectCapability, inspectDirectory } from "./application.ts";
@@ -122,6 +124,18 @@ export function typedRoomLink(address: string, room: string): { link: string; la
 	return null;
 }
 
+/** What a refused join is called. */
+export function refusedJoinName({ room, asked }: RefusedJoin): string {
+	return asked === null || !("destination" in asked) ? room : joinName(asked.destination);
+}
+
+/** What a join is called when it is refused: the room it names, or the name its
+ * link was given, if any. The link itself is never said. */
+export function joinName({ address, room }: Pick<RoomDestination, "address" | "room">): string {
+	const linked = typedRoomLink(address, room);
+	return linked === null ? room : linked.label.trim() || refusedRoomLink;
+}
+
 /** What a submitted join names as its room: the label typed alongside a
  * pasted link, nothing for a link still wearing a remembered name, or the
  * room field itself, defaulting when empty. A remembered room name is from a
@@ -170,6 +184,11 @@ type JoinDestinationPlan =
 	| { kind: "room-link"; link: string; label: string; directory: DirId; address: string }
 	| { kind: "directory"; room: string; address: string; policy: RoomPolicy };
 type RoomLinkDestination = Extract<JoinDestinationPlan, { kind: "room-link" }>;
+
+/** Whether a room this join makes would be private. */
+export function asksPrivate({ hidden, policy }: RoomDestination): boolean {
+	return hidden === true || policy?.visibility === "secret";
+}
 
 export function planJoinDestination(destination: RoomDestination): JoinDestinationPlan {
 	const linked = typedRoomLink(destination.address, destination.room);
@@ -384,6 +403,24 @@ export function joinNickTarget(
 	const typed = address.trim();
 	const directory = typed === "" ? context.defaultDirectory?.id ?? context.home : directoryOf(typed);
 	return directory === null ? null : { directory, link: null, room: room || JOIN_DEFAULT_ROOM };
+}
+
+/** The room a join asks for, as its refusals are filed: the name exactly as
+ * typed, which is the one the room is made under. A room link is told
+ * apart by the link itself, because another room may hold the name it gives. */
+export function askedRoom({ address, room }: Pick<RoomDestination, "address" | "room">): string {
+	const linked = typedRoomLink(address, room);
+	return linked === null ? room : linked.link;
+}
+
+/** Where a submitted join's refusals are filed. */
+export function joinRefusalTarget(
+	destination: Pick<RoomDestination, "address" | "room">,
+	context: DirectoryDestinationContext,
+	directoryOf: (address: string) => DirId | null,
+): { directory: string; room: string } {
+	const target = joinNickTarget(destination.address, destination.room, context, directoryOf);
+	return { directory: target?.directory ?? context.home ?? "", room: askedRoom(destination) };
 }
 
 /** The empty field offers this page's own directory. A reader's edit stays

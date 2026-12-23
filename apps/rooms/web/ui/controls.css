@@ -513,6 +513,11 @@ summary:focus-visible,
 	}
 }
 
+/* `.fold` is how any details element opens and closes. The sheet that draws
+   its summary says what stands between the parts, in --fold-gap. */
+.disclosure {
+	--fold-gap: var(--gap-row);
+}
 /* A fold: one word that opens choices most readers never need, with the
    system's chevron rather than the platform's triangle, turned down while it
    is open. A softer aside after the word says what is inside. */
@@ -545,11 +550,15 @@ summary:focus-visible,
 	border-bottom: 2px solid currentColor;
 	border-radius: 1px;
 	transform: rotate(45deg);
-	transition: transform var(--motion-travel) var(--ease-travel);
+	/* The turned mark stands lower to look centered. It travels there as it
+	   turns, so the two read as one move. */
+	transition:
+		transform var(--motion-travel) var(--ease-travel),
+		translate var(--motion-travel) var(--ease-travel);
 }
 .disclosure[open] > summary::after,
 .clamp-more[aria-expanded="true"] > .clamp-chevron {
-	margin-top: 3px;
+	translate: 0 3px;
 	transform: rotate(225deg);
 }
 /* The clamp's cue is the fold's chevron and turns the same way: down while
@@ -561,7 +570,7 @@ summary:focus-visible,
 }
 .clamp-more[aria-expanded="true"] > .clamp-chevron {
 	align-self: start;
-	margin-top: calc(.5lh - 2px);
+	margin-top: calc(.5lh - 5px);
 }
 .disclosure-said {
 	font-weight: 400;
@@ -575,20 +584,20 @@ summary:focus-visible,
 }
 .disclosure[open] {
 	display: grid;
-	gap: var(--disclosure-gap, var(--gap-row));
+	gap: var(--fold-gap);
 }
 @media (prefers-reduced-motion: no-preference) {
-	.disclosure[open] > :not(summary) {
+	.fold[open] > :not(summary) {
 		animation: rise-in var(--motion-arrive) ease-out;
 	}
 	@supports (interpolate-size: allow-keywords) and (interactivity: inert) and selector(details::details-content) {
-		.disclosure {
+		.fold {
 			interpolate-size: allow-keywords;
 		}
-		.disclosure[open] {
+		.fold[open] {
 			display: block;
 		}
-		.disclosure::details-content {
+		.fold::details-content {
 			display: flow-root;
 			block-size: 0;
 			overflow: clip;
@@ -599,7 +608,7 @@ summary:focus-visible,
 				opacity var(--motion-press) ease-in,
 				content-visibility var(--motion-travel) allow-discrete;
 		}
-		.disclosure[open]::details-content {
+		.fold[open]::details-content {
 			block-size: auto;
 			opacity: 1;
 			interactivity: auto;
@@ -607,10 +616,10 @@ summary:focus-visible,
 			transition-timing-function: var(--ease-travel), ease-out, linear;
 			transition-duration: var(--motion-travel), var(--motion-arrive), 0s;
 		}
-		.disclosure > :not(summary) {
-			margin-block-start: var(--disclosure-gap, var(--gap-row));
+		.fold > :not(summary) {
+			margin-block-start: var(--fold-gap);
 		}
-		.disclosure[open] > :not(summary) {
+		.fold[open] > :not(summary) {
 			animation: none;
 		}
 	}

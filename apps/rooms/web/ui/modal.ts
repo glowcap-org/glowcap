@@ -182,8 +182,10 @@ export function useModalDialog(
 	const fallbackRef = useRef<readonly HTMLElement[]>([]);
 	// A layer that leaves the tree while open, as a loading card does when the
 	// card it stood for arrives, hands its opener on. One that closed first
-	// already gave focus back and holds none.
+	// already gave focus back and holds none. Notices drawn in the layer return
+	// to the page once it is no longer the top one.
 	useLayoutEffect(() => () => {
+		if (dialog.current != null) coordinator.drop(dialog.current);
 		const opener = openerRef.current;
 		if (opener != null) coordinator.handOn(opener);
 	}, [coordinator]);
@@ -211,7 +213,25 @@ export function useModalDialog(
 				);
 			}
 			const cancel = (event: Event) => {
+				if (!event.cancelable) {
+					focused = document.activeElement;
+					return;
+				}
 				event.preventDefault();
+				dismissRef.current();
+			};
+			// A browser lets a page hold off one Escape for each thing the reader
+			// does, then closes the layer whatever the page says. Its owner has not
+			// closed it, and may be waiting on a save or about to ask. So the layer
+			// comes back where the reader was, and then hears the dismissal.
+			let focused: Element | null = null;
+			const closed = () => {
+				if (layer.open) return;
+				layer.showModal();
+				coordinator.push(layer);
+				if (focused instanceof HTMLElement && layer.contains(focused)) focused.focus();
+				else initialFocus?.current?.focus();
+				focused = null;
 				dismissRef.current();
 			};
 			// Pressing the dim around a card closes it. A click's target is the
@@ -235,6 +255,7 @@ export function useModalDialog(
 				if (onDim) dismissRef.current();
 			};
 			layer.addEventListener("cancel", cancel);
+			layer.addEventListener("close", closed);
 			layer.addEventListener("pointerdown", press);
 			layer.addEventListener("pointerup", release);
 			layer.addEventListener("click", backdrop);
@@ -251,6 +272,7 @@ export function useModalDialog(
 			}
 			return () => {
 				layer.removeEventListener("cancel", cancel);
+				layer.removeEventListener("close", closed);
 				layer.removeEventListener("pointerdown", press);
 				layer.removeEventListener("pointerup", release);
 				layer.removeEventListener("click", backdrop);
