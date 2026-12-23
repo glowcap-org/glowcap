@@ -31,6 +31,9 @@ Visual rules:
   them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its
   new figure. Nothing waits for a move: the log is laid out and scrolled at once, and only the drawing follows. A reader
   who asked for less motion is shown each change where it ends, and so is a page that is out of sight.
+- What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
+  in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
+  once.
 - A long refusal shows two lines where it appeared, and **Show** opens the rest on its own card.
 - Monospace is for things a person could type: addresses, commands, code, keys, and the clock. It renders larger than
   the sans-serif text, so beside it monospace steps down one size.
