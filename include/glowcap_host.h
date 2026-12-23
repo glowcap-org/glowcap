@@ -388,7 +388,8 @@ int32_t glowcap_host_lifecycle_state(GlowcapHost *host, uint32_t *out_state);
    Never touch one after its host is gone. Because release is terminal, an embedder
    may transfer exclusive ownership to a finalizer thread after every Host call has
    returned; no live Host verb gains cross-thread permission. Refusal from inside a
-   callback sets last error and leaves the handle live. A teardown failure also sets
+   callback or a glowcap_host_pump_drain hook sets last error and leaves the handle
+   live. A teardown failure also sets
    last error but consumes the handle after completing the ownership sweep.
    Release result: negative retains ownership, zero consumes successfully, and
    positive consumes with a failure. Use glowcap_release_result_consumed and
@@ -713,8 +714,9 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    finite Host scheduler requested another embedder turn (optional, may be NULL);
    return to the reactor before draining again. Resuming work may invoke
    GlowcapHostBehavior synchronously before an action hook runs, so binding
-   runtimes must install their Host delivery context around this whole call. See
-   GlowcapHostPumpHooks. */
+   runtimes must install their Host delivery context around this whole call. The
+   drain reads the host after a hook returns, so glowcap_host_release and a second
+   drain are refused inside a hook. See GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
 /* Report a DIAL attempt's success with a session driven open over its route.
    If glowcap_host_session_open_pending_dial associated a session with this route,

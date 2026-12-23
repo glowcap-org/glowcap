@@ -148,7 +148,8 @@ uint64_t glowcap_driver_archive_fingerprint(void);
    a Host created by glowcap_host_new returns GLOWCAP_ERR_INVALID_ARGUMENT. Failure
    preserves Host ownership and leaves out_loop untouched. Release live sessions
    and borrowed actions, and report outstanding dial or cancellation results
-   before transfer. Success transfers
+   before transfer. A transfer is refused inside a glowcap_host_pump_drain hook.
+   Success transfers
    transport execution, action draining, session release, and terminal Host release
    to the loop. Add provider packages before dialing or listening. Use a recognized
    options layout with positive buffer and admission limits. A zero wait budget

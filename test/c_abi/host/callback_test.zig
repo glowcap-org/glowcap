@@ -239,6 +239,49 @@ test "libglowcap_host: pump callback refusal preserves the exact action for retr
     try std.testing.expectEqual(@as(u32, 1), acted);
 }
 
+const PumpReentryCtx = struct {
+    release: i32 = 0,
+    drain: i32 = 0,
+};
+
+fn reenterFromPumpArm(
+    raw: ?*anyopaque,
+    host: ?*cd.GlowcapHost,
+    _: *const cd.GlowcapHostAction,
+    out_progressed: ?*u32,
+) callconv(.c) i32 {
+    const ctx: *PumpReentryCtx = @ptrCast(@alignCast(raw.?));
+    ctx.release = cd.glowcap_host_release(host);
+    ctx.drain = cd.glowcap_host_pump_drain(host, null, null, null);
+    if (out_progressed) |progressed| progressed.* = 1;
+    return c.GLOWCAP_OK;
+}
+
+test "libglowcap_host: a pump hook cannot release or drain the host it runs under" {
+    const client = try newHostWithProfile(0x36, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_NEXT);
+    defer _ = cd.glowcap_host_release(client);
+
+    const sturdyref = "ocapn://127.0.0.1%3A7025.tcp/s/d2lkZ2V0";
+    var vow: u64 = 0;
+    try expectOk(cd.glowcap_host_enliven(client, sturdyref, sturdyref.len, &vow));
+
+    var ctx = PumpReentryCtx{};
+    const hooks = cd.GlowcapHostPumpHooks{
+        .ctx = &ctx,
+        .flush = null,
+        .close = null,
+        .need_gift_id = null,
+        .complete = null,
+        .dial = reenterFromPumpArm,
+    };
+    try expectOk(cd.glowcap_host_pump_drain(client, &hooks, null, null));
+    // A negative release word retains the handle, so the host is still live
+    // for the deferred release above.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, ctx.release);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, ctx.drain);
+    try expectOk(cd.glowcap_host_pump_drain(client, &hooks, null, null));
+}
+
 /// A behavior that defers its answer onto a resolver vow (ADR-0014): it
 /// atomically defers the turn, proves the in-turn settle refuses, and
 /// parks the resolver id for the test body, the stand-in for a worker that

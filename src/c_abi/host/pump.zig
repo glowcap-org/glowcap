@@ -27,7 +27,9 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// the reactor before calling the drain again. Resuming work through the
 /// underlying pop may synchronously invoke a `GlowcapHostBehavior` before an
 /// action hook runs. Binding runtimes must install their Host delivery context
-/// around this whole call.
+/// around this whole call. A hook may call the verbs its action needs. The
+/// drain still reads the Host after a hook returns, so `glowcap_host_release`
+/// and a second drain are refused inside one.
 pub fn glowcap_host_pump_drain(
     host: ?*GlowcapHost,
     hooks: ?*const GlowcapHostPumpHooks,
@@ -40,6 +42,12 @@ pub fn glowcap_host_pump_drain(
         return GLOWCAP_ERR_NULL_POINTER;
     };
     if (!instance.embedderOwnsDrive(inst, "pump_drain")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    if (inst.draining) {
+        shared.setLastError("host: pump_drain refused inside one of its own hooks", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
+    inst.draining = true;
+    defer inst.draining = false;
     const Exec = struct {
         hooks: ?*const GlowcapHostPumpHooks,
         err: i32 = GLOWCAP_OK,

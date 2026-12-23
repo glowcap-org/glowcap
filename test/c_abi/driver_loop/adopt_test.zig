@@ -150,6 +150,56 @@ test "an unborrowed Host dial transfers with the Host" {
     );
 }
 
+const AdoptInHook = struct {
+    reported: i32 = 0,
+    taken: i32 = 0,
+    named_drain: bool = false,
+    loop: ?*cdrv.GlowcapDriverLoop = null,
+};
+
+fn adoptFromDialArm(
+    raw: ?*anyopaque,
+    host: ?*cd.GlowcapHost,
+    action: *const cd.GlowcapHostAction,
+    out_progressed: ?*u32,
+) callconv(.c) i32 {
+    const ctx: *AdoptInHook = @ptrCast(@alignCast(raw.?));
+    // Reporting the attempt retires the borrowed action, so only the running
+    // drain still stands between this Host and the driver.
+    ctx.reported = cd.glowcap_host_dial_failed(host, action.ticket, 0, @backingInt(c.RouteFailure.peer_unreachable), null, 0);
+    ctx.taken = cdrv.glowcap_driver_take_host(host, &driver_options_1s, &ctx.loop);
+    var message: [128]u8 = undefined;
+    const len = cdrv.glowcap_driver_last_error(&message, message.len);
+    ctx.named_drain = std.mem.find(u8, message[0..@min(len, message.len)], "pump_drain") != null;
+    if (out_progressed) |progressed| progressed.* = 1;
+    return c.GLOWCAP_OK;
+}
+
+test "a Host inside its own action drain does not transfer to the driver" {
+    var owned = try newByteFedHost(0x3b, null);
+    defer owned.deinit();
+    const host = owned.host;
+    const sturdyref = "ocapn://127.0.0.1%3A7999.tcp/s/d2lkZ2V0";
+    var vow: u64 = 0;
+    try expectOk(cd.glowcap_host_enliven(host, sturdyref, sturdyref.len, &vow));
+
+    var ctx = AdoptInHook{};
+    const hooks = cd.GlowcapHostPumpHooks{
+        .ctx = &ctx,
+        .flush = null,
+        .close = null,
+        .need_gift_id = null,
+        .complete = null,
+        .dial = adoptFromDialArm,
+    };
+    try expectOk(cd.glowcap_host_pump_drain(host, &hooks, null, null));
+    owned.raw = ctx.loop;
+    try expectOk(ctx.reported);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, ctx.taken);
+    try std.testing.expect(ctx.loop == null);
+    try std.testing.expect(ctx.named_drain);
+}
+
 test "the creating Context drains its Host report after driver release" {
     var owned = try newEmptyLoop(0x37);
     defer owned.deinit();
