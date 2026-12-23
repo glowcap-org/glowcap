@@ -236,7 +236,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 			)}
 			{powerless && <Said kind="warning">{text.powerless}</Said>}
 			{!powerless && control.state.grant == null && powers.available && (
-				<p className="hint">{text.uninspectable}</p>
+				<p className="hint guidance">{text.uninspectable}</p>
 			)}
 			<div className="group well">
 				<ul className="entries option-rows">

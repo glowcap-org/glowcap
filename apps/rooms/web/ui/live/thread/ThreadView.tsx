@@ -119,7 +119,7 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 	}
 	const { Log } = settings;
 	const empty = value.turns.length > 0 ? null : (
-		<p className="live-session-empty">
+		<p className="live-session-empty guidance">
 			{asking ? `${liveThreadNoTurns} ${liveThreadAskHere(room)}` : liveThreadNoTurns}
 		</p>
 	);

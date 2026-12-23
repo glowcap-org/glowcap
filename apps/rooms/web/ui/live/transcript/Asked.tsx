@@ -17,7 +17,6 @@ import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
 import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
-import { titleAtBound } from "./title.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
  * came from, or null when the record names none: the reader's own with no
@@ -51,9 +50,16 @@ function AskedWords({ text, nick }: { text: string; nick: string }) {
 	return text.trim() === "" ? <p>{liveAskedFiles}</p> : <RichText text={text} nick={nick} />;
 }
 
+/** `text` on one line, as a record titles what was asked. */
+function flat(text: string): string {
+	return text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
+}
+
 /** The ask with the files its line carries, while this page holds that line.
  * A record of files alone goes by their names, which the files say themselves.
- * Words the reader has since taken out of the line were still asked. */
+ * Words the reader has since taken out of the line were still asked. A room
+ * made again numbers its lines afresh, so a line that says something else and
+ * was never edited is another one, and its files are not shown. */
 function AskedLine({ text, place, convKey, said }: {
 	text: string;
 	place: LivePlace;
@@ -61,13 +67,15 @@ function AskedLine({ text, place, convKey, said }: {
 	said: LineRef;
 }) {
 	const line = useSaidLine(convKey, said, place.room != null);
+	const asked = flat(text);
 	const names = line?.attachments?.map(({ name }) => name).join(", ");
-	const filesAlone = names !== undefined &&
-		(text.trim() === "" || text === names || (titleAtBound(text) && names.startsWith(text)));
+	// A title can be cut, so what was asked is only the start of what was said.
+	const filesAlone = names !== undefined && flat(names).startsWith(asked);
+	const same = line != null && (line.edited || filesAlone || flat(line.text).startsWith(asked));
 	return (
 		<>
 			{!filesAlone && <AskedWords text={text} nick={place.reader} />}
-			{line != null && <LineFiles item={line} convKey={convKey} />}
+			{same && <LineFiles item={line} convKey={convKey} />}
 		</>
 	);
 }

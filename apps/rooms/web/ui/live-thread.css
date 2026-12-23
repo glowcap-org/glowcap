@@ -425,7 +425,6 @@
 	text-align: center;
 	color: var(--ink-soft);
 	font-size: var(--type-caption);
-	font-style: italic;
 }
 /* Where to ask again once the session ended stands where the field would. */
 .live-compose-ended {
