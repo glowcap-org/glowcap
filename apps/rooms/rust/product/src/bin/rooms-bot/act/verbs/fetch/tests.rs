@@ -1,3 +1,4 @@
+use super::super::super::curtailing;
 use super::*;
 use crate::bot::{classify::Seq, rooms::Cursor};
 
@@ -44,25 +45,55 @@ fn a_line_and_an_index_choose_one_file() {
 	assert_eq!(choose(&[("line", "8"), ("index", "1")]).unwrap(), "8-1.txt");
 }
 
-/// A direct conversation's line ids start over with its session, so both of
-/// the bot's rings can be given one id.
+/// A request and a line that did not address the bot are in rings of their
+/// own, so both can hold one id. The newer line's file is the one saved,
+/// whichever ring it is in and whichever was stored first.
 #[test]
-fn a_line_id_that_came_again_chooses_the_newer_lines_file() {
+fn a_line_id_in_both_rings_chooses_the_newer_lines_file() {
+	use crate::bot::{classify::Trigger, rooms::ConversationId};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-fetch-reused");
 	let store = store::Store::open(&scratch).unwrap();
 	let mut request = Request::tool("fetch");
 	request.named.insert("line".into(), vec!["7".into()]);
-	for seq in [1, 2] {
-		let direct = ContextLine {
+	for (id, asked, passed, asked_first) in [
+		("c1", 1, 2, true),
+		("c2", 1, 2, false),
+		("c3", 2, 1, true),
+		("c4", 2, 1, false),
+	] {
+		let conversation = ConversationId::new(id);
+		let kept = |seq: u64| ContextLine {
 			seq: Seq(seq),
 			event: Cursor::new(format!("event-{seq}")).unwrap(),
-			from: None,
 			..line("7", &[seq as usize])
 		};
-		context::append(&store, "dm", vec![direct]).unwrap();
+		let ask = || {
+			let line = kept(asked);
+			let trigger = Trigger {
+				opening_until: None,
+				scope: None,
+				seq: line.seq,
+				event: line.event,
+				line: line.line,
+				said: None,
+				from: line.from,
+				text: line.text,
+				files: line.files,
+				thread: Default::default(),
+			};
+			context::remember(&store, &conversation, &[trigger]);
+		};
+		if asked_first {
+			ask();
+		}
+		context::append(&store, id, vec![kept(passed)]).unwrap();
+		if !asked_first {
+			ask();
+		}
+		let recent = context::fetchable(store.root(), id).unwrap();
+		assert_eq!(recent.len(), 2, "{id}");
+		assert_eq!(chosen(&request, &recent).unwrap().name, "7-2.txt", "{id}");
 	}
-	let recent = context::fetchable(store.root(), "dm").unwrap();
-	assert_eq!(chosen(&request, &recent).unwrap().name, "7-2.txt");
 }
 
 #[test]
@@ -105,7 +136,6 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 /// them, keeps the session's words.
 #[test]
 fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
-	use super::super::super::curtailing;
 	use rooms_services::session::attached::ClientError;
 	let (curtail, curtailed) = curtailing();
 	let budget = Budget::starting(None).curtailed_by(curtailed);
@@ -138,8 +168,8 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 }
 
 /// A command that waited for its turn's inbox while the turn ended makes no
-/// directory there, and neither does one whose own time passed first. A turn
-/// still running gets its inbox.
+/// directory there, and neither does one whose own time passed first or whose
+/// client stopped it, each told as that. A turn still running gets its inbox.
 #[tokio::test]
 async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
 	use crate::bot::{
@@ -190,6 +220,11 @@ async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
 	turn.budget = Budget::starting(Some(std::time::SystemTime::now()));
 	let outwaited = entered(&turn, store.root(), &managed).await.err().unwrap().to_string();
 	assert!(outwaited.contains(&inbox::outwaited().message), "{outwaited}");
+	let (curtail, curtailed) = curtailing();
+	turn.budget = Budget::starting(None).curtailed_by(curtailed);
+	curtail.now();
+	let stopped = entered(&turn, store.root(), &managed).await.err().unwrap().to_string();
+	assert!(stopped.contains(&ViewError::Cancelled.to_string()), "{stopped}");
 	turn.budget = Budget::starting(None);
 	let mut entering = std::pin::pin!(entered(&turn, store.root(), &managed));
 	assert!(entering.as_mut().now_or_never().is_none(), "the command did not wait");

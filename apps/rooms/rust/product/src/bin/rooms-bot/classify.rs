@@ -129,7 +129,7 @@ pub struct ContextLine {
 	pub seq: Seq,
 	pub event: Cursor,
 	/// The line's id in its conversation, empty on an entry stored without one
-	/// and once a newer line came with the same id.
+	/// and once a newer line of its ring came with the same id.
 	#[serde(default, skip_serializing_if = "String::is_empty")]
 	pub line: String,
 	pub from: Option<String>,
