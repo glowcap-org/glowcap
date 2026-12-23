@@ -20,7 +20,7 @@ Browsers and unreachable peers need a way to carry bytes without granting an int
 
 The relay does not parse, validate or re-encode CapTP. End-to-end session identity and sealed-channel authentication stay with the peers.
 
-Each runtime supplies its own byte-duplex carrier over the shared relay contract. Zig composes TCP, an injectable TLS stream engine and WebSocket framing. Managed runtimes own their WebSocket connector rather than receiving networking callbacks from the Zig driver.
+One Zig provider carries the relay's bytes for every runtime that links the C library. It composes TCP, an injectable TLS stream engine and WebSocket framing, and each binding installs it through the C ABI. A browser has no socket to give the provider, so a browser peer carries bytes over the platform's own `WebSocket`.
 
 One raw channel request makes one target dial. An application lifecycle may retry within its own bounded policy. The relay separately bounds endpoint runtimes and their creation rate.
 
