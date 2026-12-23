@@ -110,7 +110,7 @@ export interface LiveKind<Reading extends LiveLineReading = LiveReading> {
 /** How an opened card is shaped: as wide as text is read, as wide as the
  * columns its object prints, or as tall and wide as the conversation pane
  * for an object that is itself a conversation. */
-export type LiveShape = "read" | "columns" | "conversation";
+type LiveShape = "read" | "columns" | "conversation";
 
 /** A kind as a line draws it. */
 export type LiveLineKind = LiveKind<LiveLineReading>;
@@ -147,7 +147,7 @@ export interface LineParts<Value> {
 }
 
 /** What the opened view draws of a kind. */
-export interface OpenedParts<Value> {
+interface OpenedParts<Value> {
 	/** What the opened view's scrolling region holds. */
 	label: string;
 	/** The title, for a kind a reader names by where its line stands

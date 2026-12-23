@@ -41,7 +41,7 @@ for (const unsure of ["terminal", "receipt lost", "result unread", "result expir
 			assertEquals(line.state, "failed");
 			assert(line.sendFailure?.includes("Nothing was sent") === true, "the line says why");
 			if (typed) assertEquals(line.unsent?.submitted.text, "first");
-			else assertEquals(store.activeDraft(projection).text, "first");
+			else assertEquals(store.draftFor(projection).text, "first");
 		});
 	}
 }
@@ -116,7 +116,7 @@ for (const failed of ["the draft could not be kept", "the room refused it"] as c
 		await settled();
 		const [line] = lines(f);
 		assertEquals([line.state, line.text, line.unsent?.submitted.files.length], ["failed", "first", 1]);
-		assertEquals(store.activeDraft(projection).text, "typed since");
+		assertEquals(store.draftFor(projection).text, "typed since");
 		store.forgetConv(projection, f.second.key);
 		f.actions.setDraft("");
 		assert(losesWork(f), "a reload would drop it");
@@ -150,7 +150,7 @@ Deno.test("a line refused twice still waits, and discarding it takes it off", as
 	assertEquals([lines(f)[0].state, lines(f)[0].unsent != null], ["failed", true]);
 	f.actions.withdraw(f.first.key, lines(f)[0].id);
 	assertEquals(lines(f), []);
-	assertEquals(store.activeDraft(f.page.projection).text, "typed since");
+	assertEquals(store.draftFor(f.page.projection).text, "typed since");
 });
 
 Deno.test("a line that went back to the composer is not also kept on its line", async () => {
@@ -161,7 +161,7 @@ Deno.test("a line that went back to the composer is not also kept on its line", 
 	answers[0].reject(new Error("refused"));
 	await settled();
 	assertEquals([lines(f)[0].state, lines(f)[0].unsent], ["failed", undefined]);
-	assertEquals(store.activeDraft(f.page.projection).files.length, 1);
+	assertEquals(store.draftFor(f.page.projection).files.length, 1);
 });
 
 Deno.test("lines held to a wait each keep their words once the reader types on", async () => {
@@ -200,7 +200,7 @@ Deno.test("a command refused before it starts can be recalled past words typed s
 	f.actions.setDraft("typed since");
 	saving.reject(new Error("no room to save"));
 	await settled();
-	assertEquals(store.activeDraft(projection).text, "typed since");
+	assertEquals(store.draftFor(projection).text, "typed since");
 	assertEquals(projection.get().lastSent.get(f.first.key), "/unignore ada");
 });
 
@@ -224,7 +224,7 @@ Deno.test("Enter twice on a file message's caption changes it once", async () =>
 	answers[0].resolve();
 	await settled();
 	assertEquals(uploads, [{ text: "said better", files: 0, keep: [0, 1] }]);
-	assertEquals(store.activeDraft(projection).changing, undefined);
+	assertEquals(store.draftFor(projection).changing, undefined);
 });
 
 Deno.test("a change keeps the files the reader kept, or is refused", () => {

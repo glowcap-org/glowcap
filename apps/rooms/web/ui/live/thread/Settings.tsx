@@ -34,7 +34,7 @@ import { useLivePlace } from "../place.ts";
 
 /** A setting as a person reads it: the name of the value it holds, or its
  * own name with on or off. */
-export function settingText(setting: ThreadSetting): string {
+function settingText(setting: ThreadSetting): string {
 	const { value } = setting;
 	if ("toggle" in value) return value.toggle ? liveSettingOn(setting.name) : liveSettingOff(setting.name);
 	const { current, choices } = value.choice;

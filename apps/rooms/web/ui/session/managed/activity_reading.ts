@@ -11,7 +11,7 @@ import { type LinkHandle, type LinkPort, stampOf } from "./link_port.ts";
 import type { ActivityRead } from "./model.ts";
 
 /** What the reader needs from the session it reads for. */
-export interface ActivitySession extends Pick<LinkPort, "current" | "isCurrent" | "overStamped"> {
+interface ActivitySession extends Pick<LinkPort, "current" | "isCurrent" | "overStamped"> {
 	permits(permission: RoomsPermission): boolean;
 	stopped(): boolean;
 	change(): number;
@@ -29,7 +29,7 @@ type Listener = (delivery: ActivityDelivery) => void | Promise<void>;
 
 /** How far behind the journal a reader is: `head` is where the journal ended
  * when it began to catch up, or null until a read says where. */
-export type Behind = { readonly head: string | null };
+type Behind = { readonly head: string | null };
 
 /** What one read means for a reader that was `behind` (null when every event
  * it reads is news) at `cursor`. `replayed` says the delivery is from before

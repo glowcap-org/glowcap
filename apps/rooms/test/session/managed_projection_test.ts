@@ -30,7 +30,7 @@ Deno.test("a conversation closed elsewhere says what went with it, and one left 
 			const { projection } = f.page;
 			store.deliver(projection, row.key, {
 				...store.chatItem(projection, "ada", "not sent", true, "failed"),
-				unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+				unsent: { draft: store.draftFor(projection), submitted: { kind: "send" } as never },
 			});
 			if (here) f.leaves.add(row.persistId);
 			f.current.intent.conversations = [];
@@ -52,7 +52,7 @@ Deno.test("access that stops says what went with it once, and a session this pag
 			const { projection } = f.page;
 			store.deliver(projection, row.key, {
 				...store.chatItem(projection, "ada", "not sent", true, "failed"),
-				unsent: { draft: store.activeDraft(projection), submitted: { kind: "send" } as never },
+				unsent: { draft: store.draftFor(projection), submitted: { kind: "send" } as never },
 			});
 			f.withdraw(closing ? "closed" : "current");
 			f.apply();
@@ -395,9 +395,9 @@ Deno.test("managed intent projection preserves an in-progress line edit", () => 
 		f.apply();
 		assertEquals(store.draftFor(f.page.projection, f.selected().key) === before, true);
 		store.startChange(f.page.projection, 42, "editing a posted line");
-		const edit = store.activeDraft(f.page.projection);
+		const edit = store.draftFor(f.page.projection);
 		f.apply();
-		assertEquals(store.activeDraft(f.page.projection) === edit, true);
+		assertEquals(store.draftFor(f.page.projection) === edit, true);
 	} finally {
 		f.close();
 	}
@@ -462,7 +462,7 @@ Deno.test("managed active selection preserves this tab's directory view and draf
 		f.current.intent.active = null;
 		f.apply();
 		assertEquals(store.activeConv(f.page.projection)?.key, view.key);
-		assertEquals(store.activeDraft(f.page.projection).text, "/help");
+		assertEquals(store.draftFor(f.page.projection).text, "/help");
 		assertEquals(f.current.intent.conversations.length, 1);
 	} finally {
 		f.close();

@@ -62,7 +62,7 @@ export function recordMoves(
 
 /** Where the record that scrolls in `scroll` stands now, for a change about
  * to be drawn, or null when a move started from it would be unwanted or unseen. */
-export function standRecord(scroll: Element | null): RecordStanding | null {
+function standRecord(scroll: Element | null): RecordStanding | null {
 	if (scroll == null || still()) return null;
 	const { rows, parts, foot, card } = around(scroll);
 	return { rows: stand(rows), parts: stand(parts), ...edges(scroll, card, foot) };

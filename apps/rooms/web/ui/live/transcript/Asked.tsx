@@ -42,7 +42,7 @@ export function askedAs(place: LivePlace | null, said: LineRef | null): { mine: 
 /** The avatar beside an ask: none for the reader's own, the member's for
  * theirs, and an empty column where no one member is named, so every left
  * edge but the reader's is the bot's. */
-export function askerAvatar(mine: boolean, who: string | null) {
+function askerAvatar(mine: boolean, who: string | null) {
 	if (mine) return undefined;
 	return who == null ? <span className="avatar-chip live-avatar-gap" aria-hidden="true" /> : <Avatar name={who} />;
 }

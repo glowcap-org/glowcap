@@ -104,9 +104,14 @@ function setProfile(members: Map<string, RoomMemberState>, { name, memberKind, a
 export function applyRoomPresence(
 	current: ReadonlyMap<string, RoomMemberState>,
 	event: Presence,
-): Map<string, RoomMemberState> {
-	if (event.kind === "typing") return current as Map<string, RoomMemberState>;
-	if (event.kind === "seat" && !current.get(event.name)?.online) return new Map(current);
+): ReadonlyMap<string, RoomMemberState> {
+	if (event.kind === "typing") return current;
+	if (event.kind === "seat" && !current.get(event.name)?.online) return current;
+	if (event.kind === "join") {
+		const was = current.get(event.name);
+		// A new seat clears the previous seat’s details, even under the same name.
+		if (was?.online && !was.away && !was.profile && !was.seat) return current;
+	}
 	const members = new Map(current);
 	const standing = (name: string): RoomMemberState => members.get(name) ?? { online: false, away: "" };
 	if (event.kind === "roster") {

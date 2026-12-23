@@ -23,13 +23,13 @@ Deno.test("using the session draft starts fresh preview choices for an immediate
 		store.removeDraftPreview(
 			projection,
 			store.draftKey(f.first.key),
-			store.activeDraft(projection).previews[0]!.id,
+			store.draftFor(projection).previews[0]!.id,
 		);
 		store.addDraftFiles(projection, [new File(["private"], "local.txt")]);
 		const accepted = `Session words ${url}`;
 		f.session.drafts.useSessionDraft = () => accepted;
 		f.actions.useSessionDraft(f.first.key);
-		const draft = store.activeDraft(projection);
+		const draft = store.draftFor(projection);
 		assertEquals([draft.text, draft.files.length, draft.previews.map((p) => p.state)], [accepted, 0, ["offered"]]);
 		assertEquals(f.drafts, []);
 		f.completion.resolve();
@@ -68,7 +68,7 @@ Deno.test("an uncertain chat keeps its own recovery while a newly typed command 
 		await tick();
 		assertEquals(recovered, 0);
 		assertEquals(commands, 1);
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		const line = store.historyOf(f.page.projection, f.first.key).find((item) => item.kind === "chat");
 		assert(line?.kind === "chat" && line.operation != null, "the post is shown with its receipt");
 	} finally {
@@ -131,7 +131,7 @@ Deno.test("a queued line is independent of an earlier uncertain send", async () 
 		const lines = store.historyOf(f.page.projection, f.first.key).filter((item) => item.kind === "chat");
 		assertEquals(lines.map((line) => line.state), ["unconfirmed", undefined]);
 		assertEquals(lines[0].operation, f.session.pending[0]);
-		assertEquals(store.activeDraft(f.page.projection).text, "");
+		assertEquals(store.draftFor(f.page.projection).text, "");
 		assertEquals(
 			f.linesSettled,
 			[["first", false], ["first", true]],
@@ -190,7 +190,7 @@ for (const retainedReceipt of [false, true]) {
 				retainedReceipt ? new Error("interrupted") : new TerminalObservationError("no delivery evidence"),
 			);
 			await tick();
-			assertEquals(store.activeDraft(f.page.projection).text, "");
+			assertEquals(store.draftFor(f.page.projection).text, "");
 			f.actions.send();
 			await tick();
 			assertEquals(f.commands.length, 1);
@@ -248,7 +248,7 @@ for (const stage of ["admission observation", "acquisition"] as const) {
 			assertEquals(f.session.pending, [operation], "the original acquisition stays recoverable");
 			store.releaseSentLine(f.page.projection, operation);
 			assertEquals(lines()[0].state, undefined, "releasing editing authority cannot erase known delivery");
-			assertEquals(store.activeDraft(f.page.projection).text, "later draft");
+			assertEquals(store.draftFor(f.page.projection).text, "later draft");
 			assertEquals(f.commands.length, 1);
 		} finally {
 			f.close();

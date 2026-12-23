@@ -85,7 +85,7 @@ export function useCapabilitySetModel(): CapabilitySetModel {
 /** The editor's whole state. Every field moves only through `capabilitySetReducer`,
  * so a save cannot be busy with stale errors and the text face cannot show a
  * bundle the switches have left behind. */
-export type CapabilitySetState = {
+type CapabilitySetState = {
 	draft: OpsBundleDraft;
 	savedBundle: string;
 	loaded: boolean;

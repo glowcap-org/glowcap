@@ -101,12 +101,11 @@ export const selectedWorkspaceRemoved = "The selected workspace was removed. You
 /** Under a saved workspace this tab has open. */
 export const workspaceOpenHere = "Open in this tab.";
 /** A Store lock is held during startup, use, and removal. */
-export const workspaceInUse = "In use. If it’s open in another tab, close it there to open it here.";
+const workspaceInUse = "In use. If it’s open in another tab, close it there to open it here.";
 /** Under the workspace this browser opened last. */
-export const workspaceOpenedLast = "Opened last.";
+const workspaceOpenedLast = "Opened last.";
 export type WorkspaceDataGap = "setup-interrupted" | "missing";
-export const workspaceSetupInterrupted =
-	"Setup stopped before this workspace was saved. You can delete its remaining data.";
+const workspaceSetupInterrupted = "Setup stopped before this workspace was saved. You can delete its remaining data.";
 export const workspaceStorageMissing = "This workspace can be deleted. Its saved workspace data is missing.";
 export const workspaceDeletionUnfinished = "Finish deleting this workspace to clear its remaining data.";
 /** Deleting one saved workspace, asked on its row. */

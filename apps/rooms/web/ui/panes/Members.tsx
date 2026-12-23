@@ -42,7 +42,7 @@ import {
 	rosterWaiting,
 } from "../../../lib/text/conversation.ts";
 
-export interface Roster {
+interface Roster {
 	/** Members: the reader first, then online, then alphabetical. */
 	rows: [string, Standing][];
 	online: number;
@@ -56,7 +56,7 @@ const collator = new Intl.Collator();
  * of them: the kind the member declares in this room. Every Rooms bot declares
  * itself a bot as it joins. A person, or a member who declares nothing, has
  * none. */
-export function memberKind(profile: Standing["profile"]): string {
+function memberKind(profile: Standing["profile"]): string {
 	return profile?.kind && profile.kind !== "person" ? memberProfileLabels[profile.kind] : "";
 }
 

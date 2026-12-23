@@ -16,7 +16,7 @@ type ForgottenOffline = { readonly name: string; readonly otherNameLeft?: true }
 
 export class ActivityRosters {
 	readonly #projection: PageProjection;
-	readonly #held = new Map<string, Roster>();
+	#held = new Map<string, Roster>();
 	// The reducer replaces row objects on an offline notice. Keep evidence
 	// only for the rows this uninterrupted stream actually observed.
 	#observedOffline = new WeakSet<RoomMemberState>();
@@ -43,6 +43,7 @@ export class ActivityRosters {
 				sameName(forgotten.name, presence.name))
 		);
 		const roster = applyRoomPresence(previous, presence);
+		if (roster === previous) return wasOffline;
 		if (presence.kind === "offline") {
 			for (const name of presence.names) {
 				const offline = roster.get(name);
@@ -86,14 +87,18 @@ export class ActivityRosters {
 	/** The page has read everything that already happened. */
 	caughtUp(): void {
 		if (this.#held.size === 0) return;
-		const held = new Map(this.#held);
-		this.#held.clear();
+		const held = this.#held;
+		this.#held = new Map();
 		this.#publish(held);
 	}
 	#publish(rosters: ReadonlyMap<string, Roster>): void {
-		const next = new Map(this.#projection.get().members);
-		// A conversation closed while the page caught up has no row to count for.
-		for (const [key, roster] of rosters) if (store.getConv(this.#projection, key) != null) next.set(key, roster);
-		this.#projection.set({ members: next });
+		const { members, convs } = this.#projection.get();
+		let next: Map<string, Roster> | undefined;
+		for (const [key, roster] of rosters) {
+			if (!convs.has(key) || members.get(key) === roster) continue;
+			next ??= new Map(members);
+			next.set(key, roster);
+		}
+		if (next) this.#projection.set({ members: next });
 	}
 }

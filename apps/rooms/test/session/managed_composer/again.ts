@@ -36,7 +36,7 @@ Deno.test("a room message whose receipt was lost keeps its words on the line", a
 			args: ["first", "sent as the connection broke", "[]", "", "", ""],
 		});
 		assertEquals(line().correlation, operations[0], "the room's copy still finds the line");
-		assertEquals(store.activeDraft(f.page.projection).text, "", "the words are not also back in the box");
+		assertEquals(store.draftFor(f.page.projection).text, "", "the words are not also back in the box");
 	} finally {
 		f.close();
 	}

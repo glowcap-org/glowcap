@@ -154,7 +154,7 @@ export function tryNowCanHelp(view: FailureView): boolean {
 }
 
 /** A summary and the one step it names, when the words alone name one. */
-export interface FailureSaid {
+interface FailureSaid {
 	readonly summary: string;
 	readonly action: string | null;
 }

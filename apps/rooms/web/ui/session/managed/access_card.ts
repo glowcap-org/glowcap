@@ -162,11 +162,6 @@ export function rowRefused(
 ): string | null {
 	return owner.held.includes(control) ? pressRefused(refusals.get(control) ?? null, owner, control) : null;
 }
-/** Whether `offers` leave a way forward or a way out: a change to make, an
- * answer to ask for, an access to reach, or an edit or access to let go of. */
-export function wayOn(offers: CardOffers): boolean {
-	return offers.inputs || offers.checkAgain || offers.tryNow || offers.reapply || offers.discard || offers.remove;
-}
 /** A new handle starts a fresh inventory. A cursor belongs to the handle
  * that returned it, even if the next connection reaches the same grant. */
 export function listingAsk(control: HeldControl, offers: CardOffers): RoomsManagedControl | null {

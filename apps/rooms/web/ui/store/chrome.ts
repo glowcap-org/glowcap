@@ -262,13 +262,6 @@ export function setOpsPane(projection: PageProjection, opsPane: OperationsCapabi
 	projection.set({ opsPane });
 }
 
-/** Flip whether the selected archive keeps message history. The store field
- * is what the switch draws. The Rust archive behind the session, reached
- * through `session.setKeepHistory`, owns the bytes and does the wiping. */
-export function setKeepHistory(projection: PageProjection, keep: boolean): void {
-	projection.set({ keepHistory: keep });
-}
-
 /** Reflect archive connection state without retaining its bearer authority in
  * the presentation store. A state said again keeps its object, so a list read
  * from that archive stands. */

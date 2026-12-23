@@ -22,10 +22,10 @@ Deno.test("a room's edit and withdrawal reach the line recorder", () => {
 
 	const line = { ...store.chatItem(projection, "alice", "the first words", false), lineId: 7 };
 	store.deliver(projection, room.key, line);
-	store.applyLineChange(projection, room.key, 7, { text: "the better words", edited: true });
-	store.applyLineChange(projection, room.key, 7, { withdrawn: true });
+	store.updateItem(projection, room.key, line.id, { text: "the better words", edited: true });
+	store.updateItem(projection, room.key, line.id, { withdrawn: true });
 	// A change naming a line nobody here holds is not an error and records nothing.
-	store.applyLineChange(projection, room.key, 99, { text: "nobody's line", edited: true });
+	store.updateItem(projection, room.key, 99, { text: "nobody's line", edited: true });
 
 	assertEquals(recorded, [
 		{ id: line.id, text: "the first words", change: undefined },

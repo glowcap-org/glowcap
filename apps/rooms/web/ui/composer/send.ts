@@ -17,7 +17,7 @@ export interface ComposerDraft {
 	readonly previews: readonly DraftPreview[];
 }
 
-export type PreparedComposerSend =
+type PreparedComposerSend =
 	| { kind: "nothing" }
 	| { kind: "handled"; original: string; retires?: "conversation" | "directory"; completion?: Promise<void> }
 	| { kind: "refused"; why: string }

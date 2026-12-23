@@ -8,6 +8,7 @@ import { assert } from "./assert.ts";
 /// <reference lib="dom" />
 
 const store = await import("../web/ui/store.ts");
+const { ActivityRosters } = await import("../web/ui/session/managed/rosters.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
 const { dirId } = await import("../web/ui/directory.ts");
 
@@ -19,16 +20,7 @@ Deno.test("two pages do not share drafts, conversations, members, typers, histor
 	const room = store.ensureRoom(first.projection, directory, "general");
 	store.switchTo(first.projection, room.key);
 	store.setDraft(first.projection, "only on the first page");
-	store.setRoomView(first.projection, room.key, {
-		members: [["ada", { online: true, away: "" }]],
-		subject: null,
-		lineBytes: null,
-		bridge: null,
-		carries: null,
-		canSetSubject: false,
-		canPostFiles: false,
-		canModerate: false,
-	});
+	new ActivityRosters(first.projection).apply(room.key, { kind: "roster", names: ["ada"] }, false);
 	store.setTyper(first.projection, room.key, "ada", true);
 	store.deliver(first.projection, room.key, store.chatItem(first.projection, "ada", "hello", false));
 	const waiting = store.ensureRoom(first.projection, directory, "side");
@@ -52,7 +44,7 @@ Deno.test("two pages do not share drafts, conversations, members, typers, histor
 		store.unreadOf(second.projection, waiting.key).kind === "caught-up",
 		"the second page inherited the first page's unread",
 	);
-	assert(store.activeDraft(first.projection).text === "only on the first page", "the first page lost its own draft");
+	assert(store.draftFor(first.projection).text === "only on the first page", "the first page lost its own draft");
 	assert(store.membersOf(first.projection, room.key).has("ada"), "the first page lost its own roster");
 	assert(store.typersOf(first.projection, room.key).has("ada"), "the first page lost who is composing");
 	assert(store.historyOf(first.projection, room.key).length === 1, "the first page lost its own history");

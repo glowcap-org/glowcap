@@ -10,7 +10,7 @@ export const conversationDirectory =
 	"Rooms you join show up in the list. Commands you type here run on this server and their results stay in this view.";
 
 /** How far back the messages go, where "unasked" means no earlier history was asked for yet. */
-export type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
+type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
 
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {

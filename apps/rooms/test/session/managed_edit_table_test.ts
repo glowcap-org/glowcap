@@ -35,7 +35,6 @@ import {
 	cardOffers,
 	pressRefused,
 	rowRefused,
-	wayOn,
 } from "../../web/ui/session/managed/access_card.ts";
 
 /** The kinds of access that hold an edit, and the fakes' name for each. */
@@ -461,8 +460,9 @@ for (const start of Object.keys(starts)) {
 					if (at === "released") return;
 					assert(described(control), "a held access stays described");
 					const offers = cardOffers(f.management, control, opened);
-					assertEquals(shown(offers), offeredTo(at, holder), `what the card offers at ${at}`);
-					assert(wayOn(offers), `the card at ${at} leaves a way forward or out`);
+					const gestures = shown(offers);
+					assertEquals(gestures, offeredTo(at, holder), `what the card offers at ${at}`);
+					assert(gestures.length > 0, `the card at ${at} leaves a way forward or out`);
 					assertCard(f, control, offers, at);
 					// A read that finds what the access holds moves nothing, so every
 					// answer stays as it stood.
