@@ -34,6 +34,10 @@ fn identity(dir: Dir, path: [:0]const u8) error{UnverifiedMount}!Identity {
     }
 }
 
+pub fn mountId(dir: Dir) !u64 {
+    return (try identity(dir, ".")).mount;
+}
+
 fn controllerId() u32 {
     return switch (@import("builtin").target.os.tag) {
         .linux => std.os.linux.geteuid(),
@@ -66,18 +70,30 @@ pub const Fatal = error{ OutOfMemory, Canceled };
 pub const TreeRefusal = error{ ForeignMount, UnverifiedMount, Unremovable, TreeUnreadable };
 pub const TreeError = TreeRefusal || Fatal;
 
-/// A directory is on this mount, and the controller can empty it: it can
-/// write and search it, or it owns the directory and can make it writable.
-/// Another user's sticky directory can hold entries the controller cannot remove.
-fn checkDirectory(found: Identity, expected: u64, controller: u32, writable: bool) error{ ForeignMount, Unremovable }!void {
+// A foreign, read-only directory can be unlinked from its parent only
+// when empty. Roots and retained copies always require full access.
+const Access = enum { enter, empty_only };
+
+fn checkDirectory(found: Identity, expected: u64, controller: u32, writable: bool) error{ ForeignMount, Unremovable }!Access {
     if (found.mount != expected) return error.ForeignMount;
-    if (found.owner != controller and (!writable or found.sticky)) return error.Unremovable;
+    if (found.owner == controller) return .enter;
+    if (found.sticky) return error.Unremovable;
+    return if (writable) .enter else .empty_only;
 }
 
-fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const u8, expected: u64, controller: u32) !void {
+// Docker may leave an empty mount target owned by root. Removing that
+// entry requires write access to its parent only. Never chmod it or
+// descend into it, even if it changes between preview and deletion.
+fn requireEmpty(dir: Dir, io: std.Io, path: []const u8) !void {
+    const child = try dir.openDir(io, path, .{ .iterate = true, .follow_symlinks = false });
+    defer child.close(io);
+    var entries = child.iterate();
+    if (try entries.next(io) != null) return error.Unremovable;
+}
+
+fn inspectDirectory(comptime read: Reader, dir: Dir, io: std.Io, path: [:0]const u8, expected: u64, controller: u32) !Access {
     const found = try read(dir, path);
-    const writable = found.owner == controller or try usable(dir, io, path);
-    try checkDirectory(found, expected, controller, writable);
+    return checkDirectory(found, expected, controller, found.owner == controller or try usable(dir, io, path));
 }
 
 /// Every directory stays on the state mount and is one the controller can
@@ -98,7 +114,7 @@ fn inspectTree(comptime read: Reader, state: Config, member: Config, parent: [:0
     const expected = (try read(state.dir, ".")).mount;
     if ((try read(state.dir, parent)).mount != expected) return error.ForeignMount;
     const controller = controllerId();
-    try inspectDirectory(read, member.dir, member.io, ".", expected, controller);
+    if (try inspectDirectory(read, member.dir, member.io, ".", expected, controller) != .enter) return error.Unremovable;
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
     defer dir.close(member.io);
     var walker = try dir.walkSelectively(state.gpa);
@@ -112,10 +128,18 @@ fn inspectTree(comptime read: Reader, state: Config, member: Config, parent: [:0
             try review.record(entry);
         }
         if (entry.kind != .directory) continue;
-        inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller) catch |err| switch (err) {
+        const access = inspectDirectory(read, entry.dir, state.io, entry.basename, expected, controller) catch |err| switch (err) {
             inline error.ForeignMount, error.UnverifiedMount, error.Unremovable => |named| return refused(state, member, entry.path, named),
             else => return err,
         };
+        if (access == .empty_only) {
+            if (archive) return refused(state, member, entry.path, error.Unremovable);
+            requireEmpty(entry.dir, state.io, entry.basename) catch |err| switch (err) {
+                error.Unremovable => return refused(state, member, entry.path, error.Unremovable),
+                else => return err,
+            };
+            continue;
+        }
         walker.enter(state.io, entry) catch |err| {
             const cause: anyerror = err;
             if (cause == error.Canceled or cause == error.OutOfMemory) return err;
@@ -149,6 +173,11 @@ fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
     while (try walker.next(io)) |entry| {
         if (entry.kind != .directory) continue;
         if (!try usable(entry.dir, io, entry.basename)) {
+            if ((try identity(entry.dir, entry.basename)).owner != controllerId()) {
+                // rmdir checks emptiness atomically. Never recurse or chmod here.
+                try entry.dir.deleteDir(io, entry.basename);
+                continue;
+            }
             try entry.dir.setFilePermissions(io, entry.basename, .fromMode(0o700), .{ .follow_symlinks = false });
         }
         try walker.enter(io, entry);
@@ -208,11 +237,11 @@ test "removal empties a read-only tree and its directory" {
 test "a directory is removable when it is the controller's or writable by it" {
     const mine: Identity = .{ .mount = 7, .owner = 1000 };
     const theirs: Identity = .{ .mount = 7, .owner = 0 };
-    try checkDirectory(mine, 7, 1000, false);
-    try checkDirectory(theirs, 7, 1000, true);
-    try std.testing.expectError(error.Unremovable, checkDirectory(theirs, 7, 1000, false));
+    try std.testing.expectEqual(.enter, try checkDirectory(mine, 7, 1000, false));
+    try std.testing.expectEqual(.enter, try checkDirectory(theirs, 7, 1000, true));
+    try std.testing.expectEqual(.empty_only, try checkDirectory(theirs, 7, 1000, false));
     try std.testing.expectError(error.ForeignMount, checkDirectory(mine, 8, 1000, true));
-    try checkDirectory(.{ .mount = 7, .owner = 1000, .sticky = true }, 7, 1000, true);
+    try std.testing.expectEqual(.enter, try checkDirectory(.{ .mount = 7, .owner = 1000, .sticky = true }, 7, 1000, true));
     try std.testing.expectError(error.Unremovable, checkDirectory(.{ .mount = 7, .owner = 0, .sticky = true }, 7, 1000, true));
 }
 
@@ -253,4 +282,16 @@ test "the walk refuses a folder on another mount at any depth" {
     try std.testing.expect(std.mem.find(u8, log.test_capture.captured(), "state/bots/iris/home/work/data cannot be deleted (ForeignMount)") != null);
     try std.testing.expectError(error.ForeignMount, walkTree(mounted("bots"), state, iris));
     try walkTree(mounted("elsewhere"), state, iris);
+}
+
+test "a Docker mount target containing even a zero-byte file needs write access" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = "agent-home/.pi/agent";
+    try tmp.dir.createDirPath(io, path);
+    try requireEmpty(tmp.dir, io, path);
+    try std.testing.expectError(error.Unremovable, requireEmpty(tmp.dir, io, "agent-home/.pi"));
+    try tmp.dir.writeFile(io, .{ .sub_path = path ++ "/models.json", .data = "" });
+    try std.testing.expectError(error.Unremovable, requireEmpty(tmp.dir, io, path));
 }

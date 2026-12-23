@@ -5,7 +5,6 @@ const std = @import("std");
 const Config = @import("config.zig").Config;
 const Docker = @import("docker.zig").Client;
 const volumes = @import("volumes.zig");
-const Selected = volumes.Selected;
 const members = @import("members.zig");
 const operations = @import("admin_operations.zig");
 const assignments = @import("admin_assignment.zig");
@@ -336,7 +335,7 @@ pub const Storage = struct {
 
     fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8, services: @import("retire_inventory.zig").Services, release_image: ?[]const u8) ![volumes.member.len][]const u8 {
         const compose = try members.composeFor(state, member, docker, project);
-        const model = try Selected.loadArgs(docker, try compose.args(&.{ "config", "--format", "json" }));
+        const model = try compose.model();
         defer model.deinit();
         std.crypto.hash.sha2.Sha256.hash(model.configuration, digest, .{});
         try model.onlyVolumes(&volumes.member);

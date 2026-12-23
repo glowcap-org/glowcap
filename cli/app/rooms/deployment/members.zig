@@ -196,6 +196,11 @@ pub fn handle(state: Config, docker: Docker, nick: []const u8, verb: Verb, rooms
     if (verb != .session and verb != .inspect) try stdout(state.io, try state.gpa.print("{s}\n", .{nick}));
     switch (verb) {
         .init, .up => {
+            if (verb == .up and compose.overrides) {
+                const selected = try compose.model();
+                defer selected.deinit();
+                try @import("agent_home.zig").prepare(member, selected);
+            }
             try provision(member, compose, nick, rooms, locator);
             if (verb == .up) try compose.run(&.{ "up", "-d", "--wait", "--wait-timeout", "120", "bot" }, 150);
         },
@@ -279,10 +284,11 @@ pub fn reportedHealth(state: Config, data: []const u8) !Health {
 pub fn composeFor(state: Config, member: Config, docker: Docker, project: []const u8) !Compose {
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(state.gpa, &.{ "compose", "--project-name", project, "--project-directory", member.path, "-f", try std.Io.Dir.path.join(state.gpa, &.{ state.templates, "member.compose.yml" }) });
+    const base_count = args.items.len;
     for ([_]Config{ state, member, member }, [_][]const u8{ "bots.override.yml", "compose.override.yml", "workspace.compose.yml" }) |owner, name| {
         if (try owner.exists(name)) try args.appendSlice(state.gpa, &.{ "-f", try std.Io.Dir.path.join(state.gpa, &.{ owner.path, name }) });
     }
-    return .{ .docker = docker, .base = args.items };
+    return .{ .docker = docker, .base = args.items, .overrides = args.items.len > base_count };
 }
 
 pub fn projectName(state: Config, nick: []const u8) ![]const u8 {
@@ -425,12 +431,19 @@ pub fn prepare(member: Config) !void {
     }
 }
 
+const Selected = @import("volumes.zig").Selected;
+
 const Compose = struct {
     docker: Docker,
     base: []const []const u8,
+    overrides: bool,
 
     pub fn args(self: Compose, extra: []const []const u8) ![]const []const u8 {
         return std.mem.concat(self.docker.gpa, []const u8, &.{ self.base, extra });
+    }
+
+    pub fn model(self: Compose) !Selected {
+        return Selected.loadArgs(self.docker, try self.args(&.{ "config", "--format", "json" }));
     }
 
     fn run(self: Compose, extra: []const []const u8, seconds: i64) !void {

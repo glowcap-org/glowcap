@@ -208,6 +208,9 @@ pub fn run(state: Config, docker: Docker, name: []const u8, generation: []const 
         error.OrphanVolumes, error.DuplicateMember, error.ForeignContainer, error.InvalidBotProject => return refused(state, inventory.reason(err)),
         error.CustomMember => return refused(state, "Check the bot directory for unexpected files or linked Compose overrides. Move custom data out before removal."),
         error.MemberConfigurationChanged => return refused(state, "Check the bot's container mounts and the session's image and command against the selected Rooms deployment. Recreate mismatched containers before retrying."),
+        error.Unremovable => return refused(state, try state.gpa.print("Rooms cannot empty a folder owned by another user. Check bots/{s} (or bots/.deleting-{s} after an interruption) for nonempty folders such as agent-home/.pi. Restore access to those folders before retrying.", .{ name, name })),
+        error.TreeUnreadable => return refused(state, "Rooms cannot read the entire bot directory. Check read and search permissions on the host before retrying."),
+        error.UnverifiedMount => return refused(state, "Rooms cannot verify the bot directory's mount. Check the host filesystem and nested mounts before retrying."),
         error.SharedVolume, error.ForeignVolume, error.ForeignMount => return refused(state, "Storage is shared or belongs to another project. Inspect the bot's mounts and Docker volumes."),
         else => return refused(state, try state.gpa.print("Could not finish removal of {s} ({s}). Check the project and Docker, then preview again.", .{ name, @errorName(err) })),
     };

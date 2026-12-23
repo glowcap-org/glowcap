@@ -5,6 +5,8 @@ audience: human
 sources:
   - resource: /apps/rooms/web/deploy/member.compose.yml
   - resource: /cli/app/rooms/deployment/members.zig
+  - resource: /cli/app/rooms/deployment/agent_home.zig
+  - resource: /cli/app/rooms/deployment/private_tree.zig
   - resource: /cli/app/rooms/deployment/admin.zig
   - resource: /cli/app/rooms/deployment/admin_policy.zig
   - resource: /cli/app/rooms/deployment/deletion.zig
@@ -70,7 +72,9 @@ They can run a single assistant on their machine or use this deployment guide on
 
    The member directories start with mode `0700` and their generated files with `0600`. The example image runs the agent as UID 1000.
    If this maps to a different host UID than yours, give that UID read access to `bot-link` and the role, and write access to the agent home and sign-in files.
-   For example, on Linux with POSIX ACLs and the default Docker UID mapping, run this after copying the sign-in files:
+   If you mount a file under the agent home, create its parent folders before granting that access. For example, a mount at `/home/node/.pi/agent/models.json` needs `agent-home/.pi/agent`. Otherwise `bots up` creates the folders with mode `0700`.
+
+   On Linux with POSIX ACLs and the default Docker UID mapping, grant access after copying the sign-in files.
 
    ```sh
    for nick in scout editor reviewer; do
@@ -367,7 +371,7 @@ The controller refuses a deletion, and removes nothing, when it cannot read the 
 
 A refusal that comes after the bot stopped, such as a container that still uses one of its volumes, leaves the bot stopped with its data. The reply says how to start it again. An archived bot stays archived, and its reply says so.
 When the controller refuses `delete`, its log names what refused it: the grant check and any entry outside the standard layout, the volume, the container that holds one, or the folder it cannot read.
-A folder the controller owns can be read-only. A folder owned by another user, such as files a container wrote as a different uid, must be fixed on the host first.
+The controller can make its own folders writable. It can also remove an empty Docker mount target from a writable parent. If another user owns a folder it cannot empty, [check the permissions on the host](configure.md#if-removal-stops).
 
 #### An unfinished deletion
 
