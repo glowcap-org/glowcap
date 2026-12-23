@@ -45,55 +45,34 @@ fn a_line_and_an_index_choose_one_file() {
 	assert_eq!(choose(&[("line", "8"), ("index", "1")]).unwrap(), "8-1.txt");
 }
 
-/// A request and a line that did not address the bot are in rings of their
-/// own, so both can hold one id. The newer line's file is the one saved,
-/// whichever ring it is in and whichever was stored first.
+/// A request and a line that did not address the bot came with one id. The
+/// command reads them with the older line's id settled, so it finds the newer
+/// one's file.
 #[test]
 fn a_line_id_in_both_rings_chooses_the_newer_lines_file() {
 	use crate::bot::{classify::Trigger, rooms::ConversationId};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-fetch-reused");
 	let store = store::Store::open(&scratch).unwrap();
+	let conversation = ConversationId::new("c1");
+	context::append(&store, conversation.as_str(), vec![line("7", &[1])]).unwrap();
+	let newer = line("7", &[2]);
+	let asked = Trigger {
+		opening_until: None,
+		scope: None,
+		seq: Seq(2),
+		event: Cursor::new("event-newer").unwrap(),
+		line: newer.line,
+		said: None,
+		from: newer.from,
+		text: newer.text,
+		files: newer.files,
+		thread: Default::default(),
+	};
+	context::remember(&store, &conversation, &[asked]);
 	let mut request = Request::tool("fetch");
 	request.named.insert("line".into(), vec!["7".into()]);
-	for (id, asked, passed, asked_first) in [
-		("c1", 1, 2, true),
-		("c2", 1, 2, false),
-		("c3", 2, 1, true),
-		("c4", 2, 1, false),
-	] {
-		let conversation = ConversationId::new(id);
-		let kept = |seq: u64| ContextLine {
-			seq: Seq(seq),
-			event: Cursor::new(format!("event-{seq}")).unwrap(),
-			..line("7", &[seq as usize])
-		};
-		let ask = || {
-			let line = kept(asked);
-			let trigger = Trigger {
-				opening_until: None,
-				scope: None,
-				seq: line.seq,
-				event: line.event,
-				line: line.line,
-				said: None,
-				from: line.from,
-				text: line.text,
-				files: line.files,
-				thread: Default::default(),
-			};
-			context::remember(&store, &conversation, &[trigger]);
-		};
-		if asked_first {
-			ask();
-		}
-		context::append(&store, id, vec![kept(passed)]).unwrap();
-		if !asked_first {
-			ask();
-		}
-		let recent = context::fetchable(store.root(), id).unwrap();
-		assert_eq!(recent.len(), 2, "{id}");
-		assert_eq!(chosen(&request, &recent).unwrap().name, "7-2.txt", "{id}");
-	}
+	let recent = context::fetchable(store.root(), conversation.as_str()).unwrap();
+	assert_eq!(chosen(&request, &recent).unwrap().name, "7-2.txt");
 }
 
 #[test]

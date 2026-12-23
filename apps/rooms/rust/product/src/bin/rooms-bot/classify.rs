@@ -142,6 +142,21 @@ pub struct ContextLine {
 	pub files: Vec<Attachment>,
 }
 
+/// A request a turn held, kept as a line.
+impl From<&Trigger> for ContextLine {
+	fn from(trigger: &Trigger) -> Self {
+		Self {
+			ambient: false,
+			seq: trigger.seq,
+			event: trigger.event.clone(),
+			line: trigger.line.clone(),
+			from: trigger.from.clone(),
+			text: trigger.text.clone(),
+			files: trigger.files.clone(),
+		}
+	}
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Class {
 	/// Nothing to remember and nothing to answer.

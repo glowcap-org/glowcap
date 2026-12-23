@@ -455,9 +455,10 @@ pub(super) async fn attempt<R: Rooms>(
 		));
 	}
 	// Every run after the turn's first is told what the bot's own claims say
-	// the earlier runs' actions did, whatever ended them. The claims are read
-	// as each run starts, so a run that follows another within the attempt
-	// reads what the loop settled meanwhile.
+	// the earlier runs' actions did, whatever ended them. The claims and the
+	// conversation's recent lines are read as each run starts, so a run that
+	// follows another within the attempt reads what the loop settled and kept
+	// meanwhile.
 	let turn_prompt = |resumes: bool| {
 		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
 			return Ok(prompt::check_in(&context::check_in(env.store, &stem)?, &scheduled.task));

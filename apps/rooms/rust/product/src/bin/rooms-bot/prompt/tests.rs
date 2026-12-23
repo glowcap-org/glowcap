@@ -395,15 +395,9 @@ fn an_id_in_both_rings_is_shown_once() {
 			..trigger(seq, None, "see this")
 		};
 		context::remember(&store, &conversation, &[named(asked)]);
-		let line = named(passed);
 		let line = ContextLine {
 			ambient: true,
-			seq: line.seq,
-			event: line.event,
-			line: line.line,
-			from: line.from,
-			text: line.text,
-			files: line.files,
+			..ContextLine::from(&named(passed))
 		};
 		context::append(&store, id, vec![line]).unwrap();
 		let recent = context::recent(&store, id).unwrap();

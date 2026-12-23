@@ -162,16 +162,17 @@ For other commands, arrange a separate way to stop them.
 Yes, when the message is among the [recent messages the bot keeps](bot.md#what-the-agent-remembers)
 for the conversation. It can be a request the bot took or a message that did
 not address it. A request the bot refused at its hourly limit isn't kept, so
-send that one again. Rooms [saves files sent to the bot](bot.md#limits) only
-for the turn that answers them, so a later turn fetches such a file again.
+send that one again. The bot keeps no files from its own messages, from an
+edit of a message, or from a message in a thread other than its own, so it
+can't fetch those.
 
 The agent runs `fetch --line <line>` with the `line` its prompt showed for the
 message, and adds `--index <index>` when the message has several files. In a
 turn that answers a message, the prompt lists the earlier requests that
 carried files, except when the message is one of the agent's own commands,
 which it receives as written. `fetch` saves the file in the turn's inbox and
-prints its absolute path in `saved`. The bot removes the inbox when the turn
-ends.
+prints its absolute path in `saved`. The [limits](bot.md#limits) say how long
+that copy lasts, and a later turn can fetch the file again.
 
 - The bot's access link needs permission to [open attachments](bot.md#first-run).
   Without it, `fetch` names the permission to add.

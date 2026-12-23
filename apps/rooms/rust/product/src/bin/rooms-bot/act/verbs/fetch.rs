@@ -30,7 +30,7 @@ pub async fn fetch(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	turn.begin()?;
 	turn.require_running()?;
 	let root = store::directory(&turn.bot)?;
-	let recent = context::fetchable(&root, &turn.data_stem())?;
+	let recent = context::fetchable(&root, &turn.data_stem()).map_err(|reason| failure::refused(&reason))?;
 	let file = chosen(request, &recent)?;
 	with_view(turn, |live| async move {
 		let saved = saved(&live, turn, &root, file).await?;

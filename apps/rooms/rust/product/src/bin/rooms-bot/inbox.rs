@@ -13,11 +13,12 @@
 //! Each attempt of a turn starts from an empty inbox, so nothing the harness
 //! left there on an earlier attempt passes for a fetched file. The clear
 //! holds the inbox too, so a file still being saved lands before it and goes
-//! with it. When the stop comes during that wait, the turn waits and the next
-//! start clears. When the fetches' time limit comes during it, the attempt ends
-//! before the harness sees the inbox. Once the turn is done, its removal
-//! waits for the write under way. A `fetch` command that gets the inbox after
-//! that finds its turn ended and makes nothing.
+//! with it. When the bot itself stops during that wait, the turn stays open and
+//! its attempt after the next start clears. A member's stop during it ends the
+//! turn. When the fetches' time limit comes during it, the attempt ends before
+//! the harness sees the inbox. Once the turn is done, its removal waits for
+//! the write under way. A `fetch` command that gets the inbox after that finds
+//! its turn ended and makes nothing.
 use super::{
 	classify::Trigger,
 	ledger::TurnId,
@@ -213,7 +214,7 @@ fn clear(workdir: &Path, turn: TurnId) -> Result<(), Failure> {
 		Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(&own),
 		Ok(_) => std::fs::remove_file(&own),
 	}
-	.map_err(unsettled("the last attempt's inbox could not be cleared"))
+	.map_err(unsettled("the turn's inbox could not be cleared"))
 }
 
 /// Make an empty inbox for `turn` under `workdir`, for a caller that holds
@@ -483,24 +484,12 @@ pub async fn remove_after_writes(store: &Store, stem: &str, turn: TurnId, stop: 
 	}
 }
 
-/// Remove what was saved for `turn`, inside an inbox of its own
-/// ([`own_inbox`]). A directory left behind is only disk the next start
-/// sweeps, so a failure is logged and not raised.
+/// Remove what was saved for `turn`, for a caller that holds its inbox.
 fn remove(store: &Store, stem: &str, turn: TurnId) {
-	let workdir = store::work_dir(store.root(), stem);
-	let path = match own_inbox(&workdir) {
-		Ok(Some(shared)) => shared.join(turn.0.to_string()),
-		Ok(None) => return,
-		// best-effort: nothing is removed through an inbox that is not its
-		// own, and the saved files are a copy the next turn's inbox replaces.
-		Err(reason) => return store.log(&format!("turn {}: {reason}", turn.0)),
-	};
-	match std::fs::remove_dir_all(&path) {
-		Ok(()) => {}
-		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+	if let Err(reason) = clear(&store::work_dir(store.root(), stem), turn) {
 		// best-effort: the saved files are a copy, and the sweep at the next
-		// start removes the directory again.
-		Err(error) => store.log(&format!("removing {}: {error}", path.display())),
+		// start removes them again.
+		store.log(&format!("turn {}: {reason}", turn.0));
 	}
 }
 

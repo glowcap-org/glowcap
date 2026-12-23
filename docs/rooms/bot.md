@@ -278,7 +278,7 @@ Say “Let’s finish the release review in a DM” in the room. The bot can pos
 
 For work you want to come back to later, ask the bot to [save a named task](#continue-a-task-in-another-conversation). Answer a question from its original turn and an approval from the operator controls. Reopening the same DM can restore its pending question.
 
-The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. A saved attachment goes with its turn's inbox when the turn ends, and a later turn can [fetch a recent one again](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message). To keep an authorized work product, save it in the project.
+The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. The [limits](#limits) say how long a saved attachment lasts, and a later turn can [fetch a recent one again](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message). To keep an authorized work product, save it in the project.
 
 The agent can remember what it saw in a DM while answering a later room message. Use this mode for a bot whose conversations are suitable for one assistant to handle, and let its members know before they share sensitive information. The agent is told to keep audiences distinct and to carry only authorized context when asked to continue elsewhere.
 
@@ -633,7 +633,7 @@ The agent can finish a turn quietly. Otherwise the bot sends its answer or a lin
 - A line sent while the bot was stopped is answered after the next start. A line sent before the bot's first start is not.
 - The bot answers new lines only. It does not answer an edit of a line, and it never answers its own lines.
 - A file sent to the bot is fetched when its turn starts, because the bot's session keeps no copy of a file it receives. Fetching may use half of what is left of the reply's deadline, and the agent is told of a file not saved by then as skipped.
-- The saved copy goes when the turn ends, and a file on a message that did not address the bot is not saved on its own. During a turn, the agent can [fetch a file from a recent message](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message).
+- A saved copy goes when its turn ends, whether the file was sent to the bot or fetched. A file on a message that did not address the bot is not saved on its own. During a turn, the agent can [fetch a file from a recent message](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message).
 - A room holds the files posted in it. A file sent in a DM comes from the sender's session if it was sent through a shared one, and from the sender's page otherwise. If whichever holds the file has disconnected or dropped it, the file stays unsaved and the agent is told it could not be fetched.
 - One reply answers at most <!-- value ../../apps/rooms/rust/application/src/live/transcript.rs MAX_ROOM_ASKERS -->8<!-- /value --> waiting lines of a conversation. The rest wait for the next reply.
 - One bot directory serves one session and one `serve` at a time. A second `serve` for the same directory is refused.

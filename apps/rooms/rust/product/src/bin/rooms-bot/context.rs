@@ -15,6 +15,8 @@ use super::{
 	rooms::{ConversationId, Cursor},
 	store::{self, Store},
 };
+use rooms_application::failure::Retry;
+use rooms_services::session::control::Failure;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::path::Path;
 
@@ -36,22 +38,30 @@ fn read<T: DeserializeOwned + Default>(store: &Store, stem: &str, directory: &st
 	let name = name(stem);
 	match store.read_in(directory, &name) {
 		Ok(ring) => Ok(ring.unwrap_or_default()),
-		Err(error @ (Error::Unreadable { .. } | Error::Storage(_))) if !error.is_transient() => {
+		Err(error) => {
+			let Some(cause) = unusable(&error) else {
+				return Err(error);
+			};
 			let directory = store.root().join(directory);
 			std::fs::rename(directory.join(&name), directory.join(format!("{name}.unreadable")))
 				.map_err(Error::io("moving an unreadable context ring aside"))?;
-			// The ring is renamed to `.unreadable` here, so the fresh-start advice the error
-			// carries for an operator does not apply.
-			let cause = match &error {
-				Error::Unreadable { reason, .. } => reason.clone(),
-				other => other.to_string(),
-			};
 			store.log(&format!(
 				"moved the unreadable context ring of {stem} aside ({cause}). It starts empty"
 			));
 			Ok(T::default())
 		}
-		Err(error) => Err(error),
+	}
+}
+
+/// Why a ring cannot be used as it stands, or none for a failure that can
+/// clear. It leaves out an error's advice to start the bot fresh, because a
+/// damaged ring costs only its own lines.
+fn unusable(error: &Error) -> Option<String> {
+	match error {
+		_ if error.is_transient() => None,
+		Error::Unreadable { reason, .. } => Some(reason.clone()),
+		Error::Storage(_) => Some(error.to_string()),
+		_ => None,
 	}
 }
 
@@ -105,14 +115,30 @@ fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 /// The recent lines whose files a turn's command may save: the ones that did
 /// not address the bot and the ones that did, up to [`MAX_LINES`] of each. A
 /// command reads beside the `serve` that holds the bot directory `root`, so a
-/// ring that cannot be used is an error here and stays where it is.
-pub fn fetchable(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Error> {
+/// ring that cannot be used is refused here and stays where it is. An id names
+/// its newest line when the command runs, which can be newer than the line the
+/// prompt showed. The command's answer says in `name` which file was saved.
+pub fn fetchable(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Failure> {
 	let name = name(stem);
-	let passed: Option<Vec<ContextLine>> = store::read_unleased(&root.join(DIRECTORY), &name)?;
-	let addressed: Option<Addressed> = store::read_unleased(&root.join(ADDRESSED), &name)?;
+	let passed: Option<Vec<ContextLine>> = store::read_unleased(&root.join(DIRECTORY), &name).map_err(unread)?;
+	let addressed: Option<Addressed> = store::read_unleased(&root.join(ADDRESSED), &name).map_err(unread)?;
 	let Recent { mut passed, addressed } = Recent::of(passed.unwrap_or_default(), addressed.unwrap_or_default().lines);
 	passed.extend(addressed);
 	Ok(passed)
+}
+
+/// A ring a command could not read, told to the turn's agent.
+fn unread(error: Error) -> Failure {
+	match unusable(&error) {
+		Some(cause) => Failure::new(
+			"storage",
+			Retry::AfterStateChange,
+			format!(
+				"the bot's record of this conversation's recent lines cannot be read: {cause}. Ask for the file to be posted again"
+			),
+		),
+		None => Failure::new("storage", Retry::Soon, error),
+	}
 }
 
 pub const ADDRESSED: &str = "addressed-context";
@@ -140,16 +166,7 @@ fn keep_addressed(store: &Store, conversation: &ConversationId, triggers: &[Trig
 	};
 	let stem = store::data_stem(conversation, first.scope.as_ref());
 	let ring = addressed(store, &stem)?;
-	let incoming = triggers.iter().map(|t| ContextLine {
-		ambient: false,
-		seq: t.seq,
-		event: t.event.clone(),
-		line: t.line.clone(),
-		from: t.from.clone(),
-		text: t.text.clone(),
-		files: t.files.clone(),
-	});
-	let lines = merge(ring.clone(), incoming.collect());
+	let lines = merge(ring.clone(), triggers.iter().map(ContextLine::from).collect());
 	if lines == ring {
 		return Ok(());
 	}
@@ -390,6 +407,27 @@ mod tests {
 		let ring = merge(Vec::new(), vec![line(1, &"é".repeat(MAX_TEXT_BYTES))]);
 		assert!(ring[0].text.ends_with(" [cut]"));
 		assert!(ring[0].text.len() <= MAX_TEXT_BYTES + 6);
+	}
+
+	/// A turn's command leaves a damaged ring in place and says what to ask
+	/// for. Starting the bot fresh is no advice for its agent.
+	#[test]
+	fn a_damaged_ring_is_told_to_a_command_as_a_file_to_post_again() {
+		let dir = Scratch::create("bot-context-damaged");
+		let store = Store::open(&dir).unwrap();
+		for directory in [DIRECTORY, ADDRESSED] {
+			let ring = store.root().join(directory).join("c1.json");
+			std::fs::create_dir_all(ring.parent().unwrap()).unwrap();
+			std::fs::write(&ring, "").unwrap();
+			let told = fetchable(store.root(), "c1").unwrap_err().message;
+			assert!(
+				told.starts_with("the bot's record of this conversation's recent lines cannot be read: EOF")
+					&& told.ends_with(". Ask for the file to be posted again"),
+				"{told}"
+			);
+			assert!(!told.contains("start fresh"), "{told}");
+			std::fs::remove_file(&ring).unwrap();
+		}
 	}
 
 	#[test]

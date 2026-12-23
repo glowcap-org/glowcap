@@ -277,8 +277,11 @@ fn sweeping_and_removing_reach_only_an_inbox_of_its_own() {
 	let own = store::work_dir(store.root(), kept.as_str()).join(DIRECTORY);
 	std::fs::create_dir_all(own.join("7")).unwrap();
 	std::fs::create_dir_all(own.join("8")).unwrap();
-	sweep(&store, &[TurnId(8)]);
+	std::fs::write(own.join("9"), "a file in the inbox's place").unwrap();
+	sweep(&store, &[TurnId(8), TurnId(9)]);
 	remove(&store, linked.as_str(), TurnId(5));
+	remove(&store, kept.as_str(), TurnId(9));
+	assert!(!own.join("9").exists(), "a file in the inbox's place stayed");
 	assert!(
 		elsewhere.join("5").is_dir(),
 		"a linked inbox was swept or removed through"
