@@ -351,6 +351,33 @@ def _netlayer_joins_children_after_failure() -> None:
         assert events == ["child", "child", "parent"], events
 
 
+def _parent_release_waits_for_a_collected_child() -> None:
+    order: list[str] = []
+    releasing = threading.Event()
+    finish = threading.Event()
+
+    def release_child(_raw) -> None:
+        releasing.set()
+        assert finish.wait(5)
+        order.append("child")
+
+    parent = FfiHandle(object(), lambda _raw: order.append("parent"), label="parent")
+    child = FfiHandle(object(), release_child, label="child", parent=parent)
+    # A collected child runs this finalizer on whichever thread dropped it,
+    # after its owner can no longer find it.
+    finalizer = threading.Thread(target=child._finalizer)
+    finalizer.start()
+    assert releasing.wait(5)
+    closer = threading.Thread(target=parent.close)
+    closer.start()
+    closer.join(0.2)
+    assert order == [], f"the parent was released under its child: {order}"
+    finish.set()
+    finalizer.join(5)
+    closer.join(5)
+    assert order == ["child", "parent"], order
+
+
 def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:
     one_slot = _RuntimeFailureQueue(1)
     one_slot.record(FailureLayer.BINDING, "x" * 600, RuntimeError("first"))

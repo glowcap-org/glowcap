@@ -152,6 +152,8 @@ def main() -> int:
     failures._netlayer_joins_children_after_failure()
     failures._ffi_finalizer_failure_is_nonfatal_and_observable()
     print("python test OK: FFI finalizer failures stay nonfatal and observable")
+    failures._parent_release_waits_for_a_collected_child()
+    print("python test OK: a parent handle is released after a collected child")
     allocator_failures._callback_exceptions_are_contained()
     print("python test OK: allocator callback exceptions stay nonfatal and observable")
     driver_release.run()

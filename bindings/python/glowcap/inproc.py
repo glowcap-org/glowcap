@@ -83,7 +83,11 @@ class InprocConnection(_TransportChild["InprocNetlayer"]):
 
     def __init__(self, raw, netlayer: InprocNetlayer):
         self._ffi = FfiHandle(
-            raw, _release_conn, _inproc_lib.glowcap_inproc_conn_shutdown, label="inproc connection", keepalive=netlayer
+            raw,
+            _release_conn,
+            _inproc_lib.glowcap_inproc_conn_shutdown,
+            label="inproc connection",
+            parent=netlayer._ffi,
         )
         self._reads = threading.Lock()
         self._writes = threading.Lock()
@@ -112,7 +116,7 @@ class InprocListener(_TransportChild["InprocNetlayer"]):
             _release_listener,
             _inproc_lib.glowcap_inproc_listener_shutdown,
             label="inproc listener",
-            keepalive=netlayer,
+            parent=netlayer._ffi,
         )
         self._accepts = threading.Lock()
         self._attach(netlayer)

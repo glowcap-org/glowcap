@@ -89,7 +89,7 @@ class IrohConnection(_FfiHandleOwner):
 
     def __init__(self, raw: ctypes.c_void_p, netlayer: IrohNetlayer) -> None:
         self._netlayer = netlayer
-        self._ffi = FfiHandle(raw, _iroh().glowcap_iroh_conn_release, label="iroh connection", keepalive=netlayer)
+        self._ffi = FfiHandle(raw, _iroh().glowcap_iroh_conn_release, label="iroh connection", parent=netlayer._ffi)
         if not netlayer._adopt_conn(self):
             self._ffi.close()
             raise RuntimeError("iroh netlayer is closed")

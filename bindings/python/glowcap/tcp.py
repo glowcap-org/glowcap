@@ -267,7 +267,7 @@ class TcpConnection(_TransportChild["TcpNetlayer"]):
 
     def __init__(self, raw, netlayer: TcpNetlayer):
         self._ffi = FfiHandle(
-            raw, _release_connection, _shutdown_connection, label="TCP connection", keepalive=netlayer
+            raw, _release_connection, _shutdown_connection, label="TCP connection", parent=netlayer._ffi
         )
         self._reads = threading.Lock()
         self._writes = threading.Lock()
@@ -291,7 +291,7 @@ class TcpListener(_TransportChild["TcpNetlayer"]):
 
     def __init__(self, raw, netlayer: TcpNetlayer):
         self._ffi = FfiHandle(
-            raw, _release_listener, _tcp_lib.glowcap_tcp_listener_shutdown, label="TCP listener", keepalive=netlayer
+            raw, _release_listener, _tcp_lib.glowcap_tcp_listener_shutdown, label="TCP listener", parent=netlayer._ffi
         )
         self._accepts = threading.Lock()
         self._attach(netlayer)

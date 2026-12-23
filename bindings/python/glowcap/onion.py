@@ -149,7 +149,7 @@ class OnionConnection(_TransportChild["OnionNetlayer"]):
     constructor named. Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: OnionNetlayer):
-        self._ffi = FfiHandle(raw, _release_conn, _shutdown_conn, label="onion connection", keepalive=netlayer)
+        self._ffi = FfiHandle(raw, _release_conn, _shutdown_conn, label="onion connection", parent=netlayer._ffi)
         self._reads = threading.Lock()
         self._writes = threading.Lock()
         self._attach(netlayer)
@@ -194,7 +194,7 @@ class OnionListener(_TransportChild["OnionNetlayer"]):
             _release_listener,
             _onion_lib.glowcap_onion_listener_shutdown,
             label="onion listener",
-            keepalive=netlayer,
+            parent=netlayer._ffi,
         )
         self._accepts = threading.Lock()
         #: The version 3 service id Tor minted or restored, without its ``.onion``
