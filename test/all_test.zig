@@ -415,6 +415,7 @@ comptime {
         _ = @import("net/keyed_relay_bounds_test.zig");
         _ = @import("net/keyed_relay_registration_bounds_test.zig");
         _ = @import("net/keyed_relay_completion_dns_test.zig");
+        _ = @import("net/keyed_relay_completion_tls_close_test.zig");
         _ = @import("net/keyed_relay_completion_tls_test.zig");
         _ = @import("net/keyed_relay_completion_wire_test.zig");
         _ = @import("net/keyed_tcp_test.zig");

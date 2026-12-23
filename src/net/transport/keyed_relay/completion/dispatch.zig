@@ -196,6 +196,9 @@ pub fn Machine(
             c.ws_out_off = 0;
             switch (completed_kind) {
                 .upgrade => {
+                    // A close asked for while the request was in flight keeps
+                    // the row closing, and the caller carries the close on.
+                    if (c.state == .closing) return;
                     c.state = .reading_upgrade;
                     try Access.armPlatformRecv(backend, c);
                 },
