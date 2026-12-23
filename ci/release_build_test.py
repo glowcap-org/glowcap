@@ -79,6 +79,26 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertNotIn("write", job["permissions"].values())
                 self.assertNotIn("attest", body)
 
+    def test_the_archives_are_attested_and_stored_before_any_proof_runs(self):
+        steps = RELEASE["archives"]["steps"]
+        labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in steps]
+        built = labels.index("Build the release archives")
+        self.assertEqual(
+            labels[built:],
+            [
+                "Build the release archives",
+                "Build the browser bundle and WebAssembly libraries",
+                "Attest the archives' build provenance",
+                "actions/upload-artifact",
+                "Run the Rooms bot unit tests on macOS",
+                "Prove the browser bundle and WebAssembly libraries",
+                "Verify the Zig source package",
+            ],
+        )
+        # No condition: a proof that fails afterward leaves the archives stored.
+        self.assertNotIn("if", steps[labels.index("actions/upload-artifact")])
+        self.assertNotIn("playwright", json.dumps(steps[: labels.index("actions/upload-artifact")]))
+
     def test_images_take_the_archives_of_their_own_run_and_check_them_before_extracting(self):
         images = RELEASE["images"]
         self.assertEqual(run(images, "Extract the verified Linux product"), "python3 ci/release_image.py context")
@@ -124,15 +144,6 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(len(attestations), 3, "the checksums, the image, and its bill of materials")
         self.assertLess(max(attestations), public)
         self.assertLess(public, names.index("Publish the language packages at the tag"))
-
-    def test_failed_product_archives_are_preserved_without_qualifying_them(self):
-        [predicate] = [found["if"] for found in RELEASE["archives"]["steps"] if "hashFiles" in found.get("if", "")]
-        for present in (False, True):
-            expression = predicate.replace(
-                "hashFiles('zig-out/glowcap-release/*.tar.gz')", repr("digest" if present else "")
-            )
-            for cancelled in (False, True):
-                self.assertEqual(selected(expression, success=False, cancelled=cancelled), present and not cancelled)
 
     def test_packaging_contracts_run_before_product_compilation(self):
         archives = RELEASE["archives"]
@@ -248,8 +259,14 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(
             run(archives, "Install the matching browser compiler"), "python3 ci/release_build.py browser-compiler"
         )
-        bundle = step(archives, "Build and verify the browser bundle and WebAssembly libraries")
-        self.assertEqual(bundle["run"], "python3 ci/release_build.py browser-bundle")
+        self.assertEqual(
+            run(archives, "Build the browser bundle and WebAssembly libraries"),
+            "python3 ci/release_build.py browser-archives",
+        )
+        self.assertEqual(
+            run(archives, "Prove the browser bundle and WebAssembly libraries"),
+            "python3 ci/release_build.py browser-proof",
+        )
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "calls"
@@ -257,7 +274,8 @@ class ReleaseBuild(unittest.TestCase):
                 stub(directory, name, f'#!/bin/bash\nprintf "%s\\n" "{name} $*" >> "$CALL_LOG"\n')
             with mock.patch.dict(os.environ, on_path(directory, CALL_LOG=str(log)), clear=True):
                 self.assertEqual(BUILD.main(["browser-compiler"]), 0)
-                self.assertEqual(BUILD.main(["browser-bundle"]), 0)
+                self.assertEqual(BUILD.main(["browser-archives"]), 0)
+                self.assertEqual(BUILD.main(["browser-proof"]), 0)
             wasm_bindgen = subprocess.run(
                 [sys.executable, ".devcontainer/image/rooms-toolchain-version.py"],
                 cwd=ROOT,
@@ -271,6 +289,7 @@ class ReleaseBuild(unittest.TestCase):
                 [
                     "rustup target add wasm32-unknown-unknown",
                     f"cargo install wasm-bindgen-cli --version {wasm_bindgen} --locked",
+                    "zig build portable-pack",
                     f"npx --yes playwright@{BUILD.pin('PLAYWRIGHT_VERSION')} install --with-deps chromium",
                     "zig build portable-package-test",
                 ],

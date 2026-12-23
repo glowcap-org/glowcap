@@ -290,8 +290,8 @@ release itself is two commands and two workflows.
    workflow verifies that commit passed validation on `main` and contains the
    version’s changelog section.
 
-   Each host attests the build provenance of its archives, and each Linux
-   host proves the Rooms image from its
+   Each host attests the build provenance of its archives before it runs
+   any proof on them, and each Linux host proves the Rooms image from its
    exact product archive. One job then publishes the image by digest with its
    provenance and software bill of materials, and fills a draft release that
    becomes public only when it holds every asset and its provenance bundle

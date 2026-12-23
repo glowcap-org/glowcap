@@ -2,9 +2,10 @@
 # the two-platform Rooms image, one GitHub release, and the registry packages.
 #
 # The tag names a main commit that passed full validation (contract). Each host
-# builds its archives with `zig build c-sdk-pack glowcap-pack` and attests
-# their build provenance (archives). Each Linux host builds and exercises the
-# Rooms image from its exact product archive (images). One job then assembles
+# builds its archives with `zig build c-sdk-pack glowcap-pack`, attests
+# their build provenance, and only then proves them (archives). Each Linux
+# host builds and exercises the Rooms image from its exact product archive
+# (images). One job then assembles
 # the assets, publishes the image by digest, attests the image and its SBOM,
 # renders the release page, downloads every provenance bundle, fills a draft
 # release, and makes it public only when the draft holds every asset (release).
@@ -138,23 +139,13 @@ jobs:
       - name: Build the release archives
         run: python3 ci/release_build.py archives "$RELEASE_TARGET"
 
-      - name: Run the Rooms bot unit tests on macOS
-        if: runner.os == 'macOS'
-        timeout-minutes: 10
-        env:
-          GLOWCAP_LIB_DIR: ${{ github.workspace }}/zig-out/lib
-          DYLD_LIBRARY_PATH: ${{ github.workspace }}/zig-out/lib
-        run: >-
-          cargo test --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product
-          --features test-support --bin rooms-bot
-
-      - name: Build and verify the browser bundle and WebAssembly libraries
+      - name: Build the browser bundle and WebAssembly libraries
         if: matrix.runner == 'ubuntu-24.04'
-        run: python3 ci/release_build.py browser-bundle
+        run: python3 ci/release_build.py browser-archives
 
-      - name: Verify the Zig source package
-        run: zig build consumer-check --summary all
-
+      # Attest and upload before any proof runs. The proofs install a browser
+      # and run test code the build does not need, so nothing they bring in
+      # can touch an archive before its digest is signed or stored.
       - name: Attest the archives' build provenance
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -164,10 +155,9 @@ jobs:
             zig-out/glowcap-release/*.tar.gz
             zig-out/portable-release/*.tar.gz
 
+      # A product whose proof then fails stays stored, so a corrected harness
+      # can exercise that exact archive without another build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # Preserve the product when its proof fails, so a corrected harness can
-        # exercise that exact archive without another toolchain/product build.
-        if: ${{ !cancelled() && hashFiles('zig-out/glowcap-release/*.tar.gz') != '' }}
         timeout-minutes: 5
         with:
           name: archives-${{ matrix.runner }}
@@ -179,6 +169,23 @@ jobs:
             zig-out/glowcap-release/SHA256SUMS
             zig-out/portable-release/SHA256SUMS
           if-no-files-found: error
+
+      - name: Run the Rooms bot unit tests on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          GLOWCAP_LIB_DIR: ${{ github.workspace }}/zig-out/lib
+          DYLD_LIBRARY_PATH: ${{ github.workspace }}/zig-out/lib
+        run: >-
+          cargo test --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product
+          --features test-support --bin rooms-bot
+
+      - name: Prove the browser bundle and WebAssembly libraries
+        if: matrix.runner == 'ubuntu-24.04'
+        run: python3 ci/release_build.py browser-proof
+
+      - name: Verify the Zig source package
+        run: zig build consumer-check --summary all
 
   images:
     needs: [contract, archives]
