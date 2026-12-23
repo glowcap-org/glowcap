@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import atexit
 import ctypes
-import threading
 from collections.abc import Callable
 
 from .. import _constants as _c
+from .._deferred_releases import _DeferredReleases
 from .._driver_failure import _release, _report_fields
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_driver import _driver
@@ -27,11 +27,7 @@ class _DriverFinalizerState:
         self.completion: Callable[[BaseException | None], None] | None = None
 
 
-# The lock is reentrant because the collector can run a driver finalizer on the
-# thread that already holds it. A finalizer only appends, so the drain takes
-# the head it copied and leaves the tail.
-_deferred_driver_finalizers: list[_DriverFinalizerState] = []
-_deferred_driver_finalizers_lock = threading.RLock()
+_deferred_driver_finalizers: _DeferredReleases[_DriverFinalizerState] = _DeferredReleases()
 
 
 def _release_driver_finalizer_state(state: _DriverFinalizerState) -> None:
@@ -55,9 +51,7 @@ def _release_driver_finalizer_state(state: _DriverFinalizerState) -> None:
                 _record_runtime_failure(FailureLayer.BINDING, state.operation, error)
                 _record_runtime_failure(FailureLayer.BINDING, f"{state.operation}.diagnostic", recorder_error)
         if not outcome.consumed:
-            with _deferred_driver_finalizers_lock:
-                if state.handle and state not in _deferred_driver_finalizers:
-                    _deferred_driver_finalizers.append(state)
+            _deferred_driver_finalizers.add(state)
             return
     state.handle = None
     completion = state.completion
@@ -88,23 +82,17 @@ def _defer_live_driver_release(
     # The live loop retains the first refusal in its ordered terminal chain.
     # A later refusal is the same still-live lease, not a new occurrence.
     state.release_failure_reported = True
-    with _deferred_driver_finalizers_lock:
-        if state not in _deferred_driver_finalizers:
-            _deferred_driver_finalizers.append(state)
+    _deferred_driver_finalizers.add(state)
 
 
 def _drain_driver_finalizers() -> None:
-    with _deferred_driver_finalizers_lock:
-        pending = list(_deferred_driver_finalizers)
-        del _deferred_driver_finalizers[: len(pending)]
-    for state in pending:
+    for state in _deferred_driver_finalizers.take():
         _release_driver_finalizer_state(state)
 
 
 def _pending_driver_finalizer_retry_count() -> int:
     """Internal test observability for the process driver retry owner."""
-    with _deferred_driver_finalizers_lock:
-        return len(_deferred_driver_finalizers)
+    return len(_deferred_driver_finalizers)
 
 
 atexit.register(_drain_driver_finalizers)

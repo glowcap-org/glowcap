@@ -96,7 +96,7 @@ impl LoopState {
 	/// The error for a write on a closed connection.
 	pub(super) fn closed_write(&self) -> io::Error {
 		match &self.failure {
-			Some(failure) => io::Error::other(failure.to_string()),
+			Some(failure) => io::Error::other(failure.clone()),
 			None => io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed"),
 		}
 	}
@@ -380,7 +380,7 @@ mod tests {
 		let mut state = state.lock().unwrap();
 		let waker = count_waker(&count);
 		assert_eq!(state.read_gate(3, &waker), ReadGate::Failed(cause.clone()));
-		assert!(state.closed_write().to_string().contains("the reactor is gone"));
+		assert_eq!(crate::session_shared::io_err(state.closed_write()), cause);
 		let (sender, _receiver) = oneshot::channel();
 		assert_eq!(state.admit_dial(2, sender), Err(cause.clone()));
 		state.admit_conn(4);

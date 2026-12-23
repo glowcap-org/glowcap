@@ -232,6 +232,7 @@ pub const symbols = [_]Symbol{
         .name = "glowcap_host_turn_tell",
         .out_params = &.{},
     },
+    .{ .name = "glowcap_host_turn_has_answer", .out_params = &.{1} },
     .{ .name = "glowcap_host_turn_defer", .out_params = &.{1} },
     .{
         .name = "glowcap_host_turn_defer_if_answer",

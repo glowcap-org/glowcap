@@ -23,10 +23,16 @@ mod retirement;
 
 pub(crate) const READ_CHUNK: usize = sys::BINDING_STREAM_READ_CHUNK_BYTES;
 
-/// Preserve a transport deadline as `TimedOut`. Other transport failures use
-/// `Io`. Keep the original diagnostic for display without making consumers
-/// parse it to distinguish an unanswered close from another I/O failure.
+/// Return the [`Error`] a stream carried as its I/O error's source unchanged.
+/// Otherwise preserve a transport deadline as `TimedOut` and report any other
+/// transport failure as `Io`. Keep the original diagnostic for display without
+/// making consumers parse it to distinguish an unanswered close from another
+/// I/O failure.
 pub(crate) fn io_err(e: std::io::Error) -> Error {
+	let e = match e.downcast::<Error>() {
+		Ok(carried) => return carried,
+		Err(e) => e,
+	};
 	let code = match e.kind() {
 		std::io::ErrorKind::TimedOut => sys::ERR_TIMEOUT,
 		_ => sys::ERR_IO,

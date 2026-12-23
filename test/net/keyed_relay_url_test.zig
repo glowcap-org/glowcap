@@ -111,6 +111,20 @@ test "RelayUrl admits clear and secure IP and DNS endpoints" {
     try std.testing.expectEqualStrings("relay.example", default_clear.authority);
 }
 
+test "RelayUrl reads its scheme in any letter case and keeps the rest as given" {
+    const secure = try keyed_relay.RelayUrl.parse("WSS://Relay.Example/Relay?Deployment=Local");
+    try std.testing.expect(secure.scheme.secure());
+    try std.testing.expectEqual(@as(u16, 443), secure.port);
+    try std.testing.expectEqualStrings("Relay.Example", secure.authority);
+    try std.testing.expectEqualStrings("/Relay", secure.path);
+    try std.testing.expectEqualStrings("?Deployment=Local", secure.query.?);
+
+    const clear = try keyed_relay.RelayUrl.parse("Ws://Relay.Example/Relay");
+    try std.testing.expect(!clear.scheme.secure());
+    try std.testing.expectEqual(@as(u16, 80), clear.port);
+    try std.testing.expectEqualStrings("/Relay", clear.path);
+}
+
 test "RelayUrl refuses unsupported or ambiguous HTTP endpoints" {
     const invalid = [_][]const u8{
         "http://relay.example:80/x",

@@ -100,7 +100,7 @@ fn runMissingGifterRedeem(adopt_in_failure_listener: bool) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            try gifter.provideGiftId(needed.ticket, &gift_id);
+            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
             provided = true;
         },
         else => return error.UnexpectedAction,
@@ -208,7 +208,7 @@ fn runEarlyWithdrawComposition(outcome: EarlyWithdrawOutcome) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            try gifter.provideGiftId(needed.ticket, &gift_id);
+            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
             provided = true;
         },
         else => return error.UnexpectedAction,
@@ -319,7 +319,7 @@ fn runEarlyWithdraws(comptime count: usize, outcome: EarlyWithdrawOutcome) !void
         .flush => {},
         .need_gift_id => |needed| {
             if (provided == gift_ids.len) return error.UnexpectedAction;
-            try gifter.provideGiftId(needed.ticket, &gift_ids[provided]);
+            _ = try gifter.provideGiftId(needed.ticket, &gift_ids[provided]);
             provided += 1;
         },
         else => return error.UnexpectedAction,

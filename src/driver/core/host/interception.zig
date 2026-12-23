@@ -249,7 +249,7 @@ fn claimProxyListenerFire(host: *Host, peer_handle: engine.PeerHandle, event: *c
         _ = host.node.breakProxyListenerFire(peer_handle, export_pos);
         return true;
     };
-    defer capability_lower.releaseValueCapabilitiesTerminalAt(host, &.{value}, null);
+    defer capability_lower.releaseValueCapabilitiesTerminal(host, &.{value});
 
     // One arena serves every recipient of this fire, reset between them:
     // each recipient's staging dies before the next begins, so the walk pays

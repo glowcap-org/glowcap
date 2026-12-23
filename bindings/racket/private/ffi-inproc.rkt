@@ -6,7 +6,8 @@
 ;; the `glowcap_inproc_*` family plus its own thread-local last-error. The
 ;; in-process netlayer is socket-free: two peers in one process wired by pipes,
 ;; so accept and the frame reads wait on the partner. The public module enters
-;; accept only once its listener is readable, and a read runs off the place.
+;; accept only once its listener is readable, and a read runs off the place where
+;; Racket has OS threads.
 ;;
 ;; The bound functions and their out-cell wrappers are generated from the
 ;; archive's annotated symbol inventory (`ffi-inproc-gen.rkt`, `zig build

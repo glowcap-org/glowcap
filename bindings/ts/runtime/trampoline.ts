@@ -289,10 +289,7 @@ export interface TurnHostOwner {
 	turnSession(ptr: Ptr): object | null;
 	trackTurnArguments(session: object | null, args: Argument[]): void;
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean;
-	deferAtTellCap(turn: Ptr): bigint | null;
-	refuseTell(args: Argument[]): Error;
-	settleDeferred(resolver: bigint, pending: PromiseLike<Argument | void>): void;
-	send(target: Ref, verb: string | null, args: Argument[]): Promise<Argument>;
+	refuseTellAtCap(turn: Ptr, args: Argument[]): Error | null;
 }
 
 let activeDeliver: TurnHostOwner | null = null;
@@ -401,31 +398,6 @@ function writeReply(value: Argument, outReply: Ptr): number {
 	return OK;
 }
 
-// Serve a turn whose answer `resolver` already holds, because its Host is at
-// the told-behavior cap. Every outcome settles through the resolver: the turn
-// itself can no longer answer, break, or forward.
-function serveDeferred(
-	owner: TurnHostOwner,
-	resolver: bigint,
-	ctx: bigint,
-	turn: Ptr,
-	verb: string | null,
-	args: Argument[],
-	outReply: Ptr,
-): number {
-	const pending = new Promise<Argument | void>((resolve) => {
-		const hosted = runHosted(ctx, verb, args, turn);
-		if (hosted === undefined) throw new Error("no such hosted object");
-		const result = hosted.result;
-		if (result instanceof Forward) {
-			// The send is a top-level verb, so it waits for this turn to unwind.
-			resolve(Promise.resolve().then(() => owner.send(result.target, result.verb, result.args)));
-		} else resolve(result);
-	});
-	owner.settleDeferred(resolver, pending);
-	return writeReply(null, outReply);
-}
-
 // The shared trampoline body: decode the deliver, run the entry under the turn
 // context, and settle the reply. Every throw (an attenuator's "Attenuated", a
 // revoked caretaker's "Revoked", an unknown-method error) crosses the boundary
@@ -442,12 +414,8 @@ function trampoline(
 	try {
 		const verb = readSelector(verbPtr, verbLen);
 		const args = readArgArray(argsPtr, BigInt(argsLen));
-		const owner = activeDeliver;
-		const resolver = owner?.deferAtTellCap(turn) ?? null;
-		if (owner !== null && resolver !== null) {
-			if (resolver === 0n) return turnBreak(turn, owner.refuseTell(args).message);
-			return serveDeferred(owner, resolver, BigInt(ctx), turn, verb, args, outReply);
-		}
+		const refusal = activeDeliver?.refuseTellAtCap(turn, args) ?? null;
+		if (refusal !== null) return turnBreak(turn, refusal.message);
 		const hosted = runHosted(BigInt(ctx), verb, args, turn);
 		if (hosted === undefined) return turnBreak(turn, "no such hosted object");
 		return settleReply(turn, hosted.result, outReply);

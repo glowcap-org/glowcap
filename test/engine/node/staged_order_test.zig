@@ -163,7 +163,7 @@ test "a committed turn's staged send filled inside a later window survives its r
             .answer = (try recipient.allocateAnswer()).position,
         } });
         const ticket = fixture.node.nextAction().?.need_gift_id.ticket;
-        try fixture.node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x94)));
+        _ = try fixture.node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x94)));
         const Retractions = struct {
             count: usize = 0,
             fn record(ctx: *anyopaque, _: engine.OutboundAnswerTarget) void {

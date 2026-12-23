@@ -17,7 +17,19 @@ import gc
 import threading
 from unittest.mock import patch
 
-from glowcap import GlowcapError, Host, Locator, ObservationState, Observer, PartnerAbort, Ref, Symbol, VowBroken, tcp
+from glowcap import (
+    Forward,
+    GlowcapError,
+    Host,
+    Locator,
+    ObservationState,
+    Observer,
+    PartnerAbort,
+    Ref,
+    Symbol,
+    VowBroken,
+    tcp,
+)
 from glowcap import _constants as _abi
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
 
@@ -212,15 +224,15 @@ async def told_async_behavior_runs_and_reports() -> None:
 
 
 async def told_async_behaviors_are_bounded() -> None:
-    """Past the task cap a told async behavior is refused before it starts,
-    a Task it returned is cancelled, and each refusal is reported. An answered
-    call takes no part of the cap."""
+    """At the task cap every tell is refused before its behavior runs, and
+    each refusal is reported. An answered call takes no part of the cap, and
+    a behavior still forwards one."""
     host = Host()
     release = asyncio.Event()
     started = 0
     answered = asyncio.Event()
     waiting = 0
-    returned: list[asyncio.Task[None]] = []
+    ran: list[str | None] = []
 
     async def slow(_verb, _args):
         nonlocal started
@@ -234,10 +246,9 @@ async def told_async_behaviors_are_bounded() -> None:
             answered.set()
         await release.wait()
 
-    def running(_verb, _args):
-        task = asyncio.create_task(slow(None, []))
-        returned.append(task)
-        return task
+    def plain(verb, _args):
+        ran.append(verb)
+        return 7
 
     try:
         with patch.object(_abi, "BINDING_BEHAVIOR_TASK_CAP", 4):
@@ -255,11 +266,11 @@ async def told_async_behaviors_are_bounded() -> None:
             assert len(failures) == 4, failures
             assert all(failure.operation == "tell.behavior" for failure in failures), failures
 
-            host.tell(host.spawn(running), "go")
-            await asyncio.wait_for(host.send(probe, "after"), 5)
-            await asyncio.gather(*returned, return_exceptions=True)
-            assert len(returned) == 1 and returned[0].cancelled(), returned
-            assert started == 4, "a refused Task ran its body"
+            served = host.spawn(plain)
+            host.tell(served, "refused")
+            proxy = host.spawn(lambda _verb, args: Forward(served, "forwarded", args))
+            assert await asyncio.wait_for(host.send(proxy, "any"), 5) == 7
+            assert ran == ["forwarded"], ran
             assert len(host.take_failures()) == 1
 
             release.set()

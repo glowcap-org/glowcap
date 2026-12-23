@@ -142,7 +142,7 @@ pub fn holdForRow(self: *Host, action: HostAction) void {
 /// Release live capability custody before reclaiming its Value storage.
 fn discardPayload(self: *Host, action: HostAction) void {
     if (action == .settled)
-        lower.releaseValueCapabilitiesTerminalAt(self, &.{action.settled.value}, null);
+        lower.releaseValueCapabilitiesTerminal(self, &.{action.settled.value});
     freeStorage(self.allocator, action);
 }
 

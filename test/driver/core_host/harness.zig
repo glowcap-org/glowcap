@@ -150,7 +150,7 @@ pub fn drainActions(allocator: std.mem.Allocator, hosts: []const *Host, dials: *
                     // Reusing one ID makes simultaneous deposits replace each other.
                     var gift_id = @as([32]u8, @splat(0x5a));
                     std.mem.writeInt(u64, gift_id[0..8], n.ticket, .little);
-                    try host.provideGiftId(n.ticket, &gift_id);
+                    _ = try host.provideGiftId(n.ticket, &gift_id);
                 },
                 .dial => |d| {
                     // Ticket-only action: pending row owns the dial view (no re-parse).

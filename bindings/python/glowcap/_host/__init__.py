@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
+    from .._value import Argument
 from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
@@ -445,6 +446,30 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         if not self.schedule_on_loop(scheduled):
             self._trace_refresh_pending = True
 
+    def _refuse_tell_at_cap(self, turn: int, args: list[Argument]) -> GlowcapError | None:
+        """Binding-internal: refuse a tell before its behavior runs while
+        ``BINDING_BEHAVIOR_TASK_CAP`` told behaviors are still running. A
+        behavior can act before it returns an awaitable, so a refusal after
+        the call would leave effects behind. An answered call holds a row the
+        session's answer cap counts. A tell holds nothing, so only this bound
+        keeps a partner that tells faster than the behaviors finish from
+        growing the task set without limit. The refusal is recorded, and the
+        references the tell carried are released. None admits the turn. The
+        library refuses the question for a near call, whose caller waits for
+        the return."""
+        if self._told_running < _abi.BINDING_BEHAVIOR_TASK_CAP:
+            return None
+        has_answer = ctypes.c_uint32(0)
+        if _host.glowcap_host_turn_has_answer(turn, ctypes.byref(has_answer)) != _abi.OK or has_answer.value:
+            return None
+        refusal = GlowcapError(
+            _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
+        )
+        self._record_callerless_failure("tell.behavior", refusal)
+        for value in args:
+            self._gc.discard_argument(value)
+        return refusal
+
     def _defer_turn_to_awaitable(self, turn: int, pending: Awaitable[object]) -> bool:
         """Binding-internal (the trampoline's async-behavior arm): defer
         ``turn``'s answer onto a fresh resolver vow and settle it when
@@ -454,8 +479,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         contract) breaks the answer with the refusal's reason instead of
         stranding it. A tell has no answer, so its awaitable runs as its own
         task and a failure is recorded as callerless. False when the deferral
-        itself refused or a tell is past the task cap, and ``pending`` is then
-        closed or cancelled."""
+        itself refused, and ``pending`` is then closed or cancelled."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -468,19 +492,6 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
             return False
         resolver = resolver_out.value
         if resolver == 0:
-            # An answered call holds a row the session's answer cap counts. A
-            # tell holds nothing, so only this bound keeps a partner that
-            # tells faster than the behavior finishes from growing the task
-            # set without limit.
-            if self._told_running >= _abi.BINDING_BEHAVIOR_TASK_CAP:
-                _discard_refused(pending)
-                self._record_callerless_failure(
-                    "tell.behavior",
-                    GlowcapError(
-                        _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
-                    ),
-                )
-                return False
 
             async def run_told() -> None:
                 try:

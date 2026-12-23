@@ -129,6 +129,12 @@ pub const Turn = struct {
     pub fn ingress(self: *const Turn) vat_mod.IngressId {
         return self.source.ingressId();
     }
+    /// Whether this turn's call carries an answer, which a tell does not. A
+    /// near call's value goes back as the turn returns, so it is refused, as
+    /// `forward` of its answer is.
+    pub fn hasAnswer(self: *const Turn) !bool {
+        return try forwarding.destination(self) != null;
+    }
     /// Spawn a new actor in this vat (see `Vat.spawn`).
     pub fn spawn(self: *Turn, comptime Behavior: type, initial: Behavior) Error!Ref {
         return self.vat.spawn(Behavior, initial);

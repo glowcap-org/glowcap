@@ -109,8 +109,8 @@ test "one baseline exporter recipe stays concrete for every recipient" {
 
     const next_ticket = node.nextAction().?.need_gift_id.ticket;
     const baseline_ticket = node.nextAction().?.need_gift_id.ticket;
-    try node.provideGiftId(next_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x6f)));
-    try node.provideGiftId(baseline_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x70)));
+    _ = try node.provideGiftId(next_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x6f)));
+    _ = try node.provideGiftId(baseline_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x70)));
     while (node.nextAction()) |_| {}
 
     try next.stepToIdle();
@@ -199,7 +199,7 @@ test "give lowering asks for the physical recipient transport instead of its adv
         .args = &.{.{ .reference = foreign }},
     } });
     const ticket = node.nextAction().?.need_gift_id.ticket;
-    try node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x75)));
+    _ = try node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x75)));
     while (node.nextAction()) |_| {}
 
     try recipient.stepToIdle();
@@ -358,9 +358,10 @@ test "same-exporter inline deposits share one cumulative outbound reservation" {
     const second = node.nextAction().?.need_gift_id.ticket;
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x79));
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x7a));
-    try node.provideGiftId(first, &first_id);
-    try std.testing.expectError(error.OutboundBackpressure, node.provideGiftId(second, &second_id));
-    try node.provideGiftId(second, &second_id); // The consumed ticket is now stale.
+    _ = try node.provideGiftId(first, &first_id);
+    const refused = try node.provideGiftId(second, &second_id);
+    try std.testing.expectEqual(error.OutboundBackpressure, refused.unobserved);
+    try std.testing.expectEqual(.stale, try node.provideGiftId(second, &second_id));
 
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expect(recipient.sessionIsOpen());

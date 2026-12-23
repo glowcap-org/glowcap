@@ -118,7 +118,7 @@ pub const memory_retry_ms: i64 = 250;
 /// Record that core work waits on memory: arm the retry deadline unless one
 /// is armed or the runtime failed terminally. An armed deadline is never
 /// postponed, so a persistent shortage retries at the policy rate. The step's
-/// wait wakes for the deadline (`clampTimeoutToPendingWork`), and the core
+/// wait wakes for the deadline (`step.boundWait`), and the core
 /// reports no runnable work until then (`Host.hasRunnableWork`).
 pub fn noteMemoryDebt(self: *HostRuntime) void {
     if (self.terminal_failure != null) return;
