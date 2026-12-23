@@ -101,7 +101,7 @@ async fn saved(live: &Live, turn: &Turn, root: &Path, file: &Attachment) -> Resu
 async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Filled), Error> {
 	let held = match inbox::hold(root, turn.id, turn.budget.main_ends()).await {
 		Ok(Some(held)) => held,
-		Ok(None) if turn.budget.is_curtailed() => return Err(unfetched(&ViewError::Cancelled, &turn.budget)),
+		Ok(None) if turn.budget.is_curtailed() => return Err(failure::call(&ViewError::Cancelled)),
 		Ok(None) => return Err(failure::refused(&inbox::outwaited())),
 		Err(reason) => return Err(failure::refused(&reason)),
 	};

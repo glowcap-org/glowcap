@@ -436,7 +436,7 @@ async fn save<R: Rooms>(
 		};
 		ended.set(Some(why));
 	};
-	let mut ending = std::pin::pin!(ending);
+	let mut ending = pin!(ending);
 	let mut outcomes = Vec::new();
 	for trigger in triggers {
 		let mut row = Vec::new();
