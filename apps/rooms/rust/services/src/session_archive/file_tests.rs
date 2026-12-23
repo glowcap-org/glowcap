@@ -409,7 +409,7 @@ async fn scenario() {
 	let source_host = client.session().host();
 	let delayed = client
 		.session()
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			*pending_reply.borrow_mut() = Some(source_host.defer_turn().map_err(|e| e.to_string())?);
 			started.notify_one();
 			Ok(glowcap::Argument::Void)
@@ -504,7 +504,7 @@ async fn reupload(
 	let source_host = client.session().host();
 	let proxy = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			let [glowcap::Argument::Integer(offset), glowcap::Argument::Integer(length)] = args else {
 				return Err("read arguments".into());

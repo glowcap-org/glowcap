@@ -168,7 +168,7 @@ async fn scenario() {
 		let inbox = {
 			let notices = notices.clone();
 			session
-				.spawn_owned(move |_, args| {
+				.spawn(move |_, args| {
 					notices.borrow_mut().push(args.to_vec());
 					Ok(Argument::Void)
 				})
@@ -298,7 +298,7 @@ async fn scenario() {
 	for _ in 0..3 {
 		let before = wire.borrow().len();
 		let room = cap(session.send(&directory, "enter", &["net/#b".into()]).await.unwrap());
-		let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let replacement = member(
 			session
 				.send(&room, "subscribe", &["alice".into(), inbox.into()])
@@ -349,7 +349,7 @@ async fn scenario() {
 	attempted.recv().await.unwrap();
 	session.send(&memberships[1], "leave", &[]).await.unwrap();
 	let room = cap(session.send(&directory, "enter", &["net/#b".into()]).await.unwrap());
-	let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 	memberships[1] = member(
 		session
 			.send(&room, "subscribe", &["alice".into(), inbox.into()])
@@ -475,7 +475,7 @@ async fn scenario() {
 			.await
 			.is_err()
 	);
-	let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 
 	assert!(
 		session

@@ -218,13 +218,10 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 			events: RefCell::new(options.on_event),
 		});
 		let weak = Rc::downgrade(&inner);
-		let inbox = inner
-			.client
-			.session
-			.spawn_owned(move |verb, args| match weak.upgrade() {
-				Some(inner) => inner.notify(verb.ok_or("unknown room method")?, args),
-				None => Err("this room membership has ended".into()),
-			})?;
+		let inbox = inner.client.session.spawn(move |verb, args| match weak.upgrade() {
+			Some(inner) => inner.notify(verb.ok_or("unknown room method")?, args),
+			None => Err("this room membership has ended".into()),
+		})?;
 		inner.state.borrow_mut().inbox = Some(inbox.clone());
 		let weak = Rc::downgrade(&inner);
 		let session = inner.client.session.clone();

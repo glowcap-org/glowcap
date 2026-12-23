@@ -100,7 +100,7 @@ impl<D: Deadline> Direct<D> {
 	/// Host a complete reply protocol on this route's actual connection.
 	pub fn with_behavior(mut self, behavior: glowcap::Behavior) -> Result<Self, Error> {
 		self.target()?;
-		self.reply = Some(self.client.session.spawn_owned(behavior)?);
+		self.reply = Some(self.client.session.spawn(behavior)?);
 		Ok(self)
 	}
 	fn target(&self) -> Result<&Ref, Error> {

@@ -331,10 +331,7 @@ async fn a_standing_thread_link_can_be_read_without_its_opening_line() {
 }
 
 async fn raw_seat(client: &Client<HostPlatform>, entrance: &glowcap::Ref, nick: &str) -> glowcap::Ref {
-	let inbox = client
-		.session()
-		.spawn_owned(|_, _| Ok(glowcap::Argument::Void))
-		.unwrap();
+	let inbox = client.session().spawn(|_, _| Ok(glowcap::Argument::Void)).unwrap();
 	let result = client
 		.session()
 		.send(
@@ -354,7 +351,7 @@ fn lifetime(client: &Client<HostPlatform>) -> (glowcap::Ref, tokio::sync::onesho
 	let mut send = Some(send);
 	let reference = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			assert_eq!(verb, Some(rooms_application::room::threads::LIFETIME_ENDED));
 			assert!(args.is_empty());
 			assert!(send.take().unwrap().send(host.defer_turn().unwrap()).is_ok());

@@ -67,7 +67,7 @@ impl<P: Platform> Work<P> {
 			.retain(facet.scope().retained_bytes() + core::mem::size_of::<(Work<P>, Facet, FacetPermit)>())?;
 		let work = self.clone();
 		let host = session.host();
-		Ok(session.spawn_owned(move |verb, args| {
+		Ok(session.spawn(move |verb, args| {
 			let _permit = &permit;
 			work.dispatch(&host, &facet, verb, args).map_err(Error::into_refusal)
 		})?)

@@ -84,7 +84,7 @@ crate::error_slot::error_slot!(
 );
 
 mod sync;
-use sync::lock_iroh;
+use sync::{join_iroh_task, lock_iroh};
 
 mod release;
 use release::NetlayerRaw;
@@ -420,6 +420,11 @@ pub fn connector(config: Config) -> crate::Result<crate::Connector> {
 
 mod reactor;
 use reactor::{ConnPtr, IrohLoop};
+
+mod waiters;
+use waiters::{
+	DispatcherEnd, LoopState, ReadGate, ReadyWakers, dispatch, end_loop, readiness_failure, remove_conn_wakers,
+};
 
 /// A byte stream over one iroh QUIC connection: the iroh sibling of a
 /// `TcpStream` for the [`Session`] driver. Inbound bytes

@@ -27,7 +27,7 @@ pub use crate::sys::GlowcapTransportProvider;
 pub use crate::sys::webrtc::*;
 
 mod netlayer;
-pub use netlayer::Netlayer;
+use netlayer::Netlayer;
 
 #[cfg(test)]
 mod tests;

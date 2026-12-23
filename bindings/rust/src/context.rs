@@ -31,7 +31,13 @@ pub fn abi_version() -> (u32, u32, u32) {
 /// A host-supplied allocation backend for a [`Context`]. Every method must be
 /// thread-safe. The library may call them from any thread that touches a handle
 /// created in the context.
-pub trait ContextAllocator: Send + Sync {
+///
+/// # Safety
+/// The library reads and writes every block `alloc` returns without checking
+/// it. An implementation must return null or a block of at least `size`
+/// bytes, aligned to `alignment`, that stays valid and unshared until the
+/// library passes it to `free`.
+pub unsafe trait ContextAllocator: Send + Sync {
 	/// Return a block of at least `size` bytes aligned to `alignment`, or null on
 	/// failure.
 	fn alloc(&self, size: usize, alignment: usize) -> *mut u8;
@@ -384,10 +390,14 @@ impl Drop for ContextInner {
 // consumer's global allocator governs both sides of the direct C calls.
 #[cfg(target_arch = "wasm32")]
 struct RustAllocator;
+// SAFETY: `alloc` returns null or a block the global allocator made for at
+// least `size` bytes at `alignment`. The block stays valid and unshared until
+// `free` deallocates it under the same layout.
 #[cfg(target_arch = "wasm32")]
-impl ContextAllocator for RustAllocator {
+unsafe impl ContextAllocator for RustAllocator {
 	fn alloc(&self, size: usize, alignment: usize) -> *mut u8 {
 		match std::alloc::Layout::from_size_align(size.max(1), alignment) {
+			// SAFETY: `size.max(1)` gives the layout a nonzero size, which `alloc` requires.
 			Ok(layout) => unsafe { std::alloc::alloc(layout) },
 			Err(_) => core::ptr::null_mut(),
 		}

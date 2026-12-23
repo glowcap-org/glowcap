@@ -85,7 +85,7 @@ fn publish(shared: &Shared, session: &Session, name: &str, room: Ref) -> Result<
 			return Err(error.to_string());
 		}
 	};
-	let lease = match session.spawn_owned(lease(shared.clone(), entry_id.clone())) {
+	let lease = match session.spawn(lease(shared.clone(), entry_id.clone())) {
 		Ok(lease) => lease,
 		Err(error) => {
 			forget(&mut state, &entry_id);

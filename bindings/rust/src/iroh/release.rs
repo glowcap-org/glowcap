@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
 use super::check_iroh;
-use super::sync::lock_iroh;
+use super::sync::{join_iroh_task, lock_iroh};
 use crate::sys::iroh::{self as ffi, GlowcapIrohNetlayer};
 use crate::{Error, Result, sys};
 
@@ -88,7 +88,7 @@ impl NetlayerRelease {
 		// asleep forever waiting for a DONE store the task never performed.
 		let task = lock_iroh(&self.task, "iroh-release-task-lock-poison").take();
 		if let Some(task) = task {
-			task.await.map_err(|_| Error::from_code(sys::ERR_INTERNAL))?;
+			join_iroh_task(task, "iroh release task").await?;
 		}
 		loop {
 			if self.phase.load(Ordering::Acquire) == RELEASE_DONE {

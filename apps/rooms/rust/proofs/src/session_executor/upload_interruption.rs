@@ -15,7 +15,7 @@ pub(super) async fn run(
 	let (client, accepted) = super::management::connect(host, &remote, files).await;
 	let paused = Rc::new(RefCell::new(None::<glowcap::Resolver>));
 	let upload = accepted
-		.spawn_owned({
+		.spawn({
 			let paused = paused.clone();
 			let trace = trace.clone();
 			let host = host.clone();

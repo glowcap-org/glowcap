@@ -358,7 +358,8 @@ async fn drives_a_host_in_a_context_with_a_custom_allocator() {
 		allocs: Arc<AtomicUsize>,
 		frees: Arc<AtomicUsize>,
 	}
-	impl crate::ContextAllocator for Counting {
+	// SAFETY: `alloc` returns null or a fresh block of the requested layout, valid until `free`.
+	unsafe impl crate::ContextAllocator for Counting {
 		fn alloc(&self, size: usize, alignment: usize) -> *mut u8 {
 			self.allocs.fetch_add(1, Ordering::Relaxed);
 			let layout = std::alloc::Layout::from_size_align(size, alignment).unwrap();

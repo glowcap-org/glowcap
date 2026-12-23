@@ -96,7 +96,8 @@ unsafe impl GlobalAlloc for RustAllocator {
 }
 
 pub struct NativeAllocator(pub Arc<Meter>);
-impl ContextAllocator for NativeAllocator {
+// SAFETY: `alloc` returns null or a fresh block of the requested layout, valid until `free`.
+unsafe impl ContextAllocator for NativeAllocator {
 	fn alloc(&self, size: usize, alignment: usize) -> *mut u8 {
 		let layout = Layout::from_size_align(size.max(1), alignment).unwrap();
 		// SAFETY: valid layout; System deliberately bypasses the Rust meter.

@@ -7,7 +7,7 @@ pub(super) async fn run(session: &Session) {
 	let mut oldest = None;
 	let mut second = None;
 	for index in 0..MAX_SOURCES {
-		let blob = session.spawn_owned(|_, _| panic!("empty source read")).unwrap();
+		let blob = session.spawn(|_, _| panic!("empty source read")).unwrap();
 		let attachment = Attachment {
 			description: description("empty", 0),
 			blob,
@@ -24,7 +24,7 @@ pub(super) async fn run(session: &Session) {
 	let previous = vec![first.previous(old.blob.clone())];
 	let fresh = Attachment {
 		description: description("fresh", 0),
-		blob: session.spawn_owned(|_, _| panic!("empty source read")).unwrap(),
+		blob: session.spawn(|_, _| panic!("empty source read")).unwrap(),
 	};
 	let mut inconsistent = fresh.clone();
 	inconsistent.description = description("different size", 1);
@@ -65,9 +65,7 @@ pub(super) async fn run(session: &Session) {
 	let mut held = Vec::new();
 	// Tasks cannot poll during this synchronous admission sequence.
 	for _ in 0..rooms_application::files::sources::MAX_READS - 1 {
-		let blob = session
-			.spawn_owned(|_, _| Err("not read during admission".into()))
-			.unwrap();
+		let blob = session.spawn(|_, _| Err("not read during admission".into())).unwrap();
 		held.push(
 			owner
 				.receive(
@@ -84,7 +82,7 @@ pub(super) async fn run(session: &Session) {
 		.map(|_| Attachment {
 			description: description("extra", 1),
 			blob: session
-				.spawn_owned(|_, _| panic!("refused batch cannot read a prefix"))
+				.spawn(|_, _| panic!("refused batch cannot read a prefix"))
 				.unwrap(),
 		})
 		.collect();

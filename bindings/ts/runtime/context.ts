@@ -208,7 +208,10 @@ export function releaseContext(context: Context): void {
 /** A host allocation backend for `Context.withAllocator`. Methods may be called
  * from any thread that touches a handle created in the context. */
 export interface ContextAllocator {
-	/** Return a block of at least `size` bytes aligned to `alignment`. */
+	/** Return a block of at least `size` bytes whose address is a multiple of
+	 * `alignment`, and that overlaps no block still in use. The binding refuses
+	 * a block that is too short, misaligned, or at an address still in use, and
+	 * the library sees that as out of memory. */
 	alloc(size: number, alignment: number): Uint8Array;
 	/** Release a block previously returned by `alloc`. */
 	free(block: Uint8Array, size: number, alignment: number): void;
@@ -262,6 +265,15 @@ export class Context {
 					const block = allocator.alloc(n, Number(alignment));
 					const ptr = ffi.pointerOf(block);
 					if (ptr === NULL) return NULL;
+					// The library writes `size` bytes at `ptr` and stores values
+					// there that need `alignment`. A block that cannot hold that,
+					// or one the library still holds, is refused as out of memory.
+					if (block.byteLength < n || ptr % alignment !== 0n || live.has(ptr)) {
+						throw new RangeError(
+							`the allocator returned ${block.byteLength} bytes for a request of ${n} aligned to ${alignment}` +
+								(live.has(ptr) ? ", at an address still in use" : ""),
+						);
+					}
 					live.set(ptr, block);
 					return ptr;
 				} catch (error) {

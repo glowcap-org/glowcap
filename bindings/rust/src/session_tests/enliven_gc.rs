@@ -63,11 +63,11 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 				server.accept().await.unwrap().serve().await.unwrap();
 			});
 			let session = connect(&locator, ConnectOptions::default()).await.unwrap();
-			let fence = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+			let fence = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 			let drops = Rc::new(Cell::new(0));
 			let probe = Probe(drops.clone());
 			let first = session
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					let _keep = &probe;
 					Ok("alive".into())
 				})
@@ -88,7 +88,7 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 			assert_eq!(drops.get(), 1);
 			let probe = Probe(drops.clone());
 			let explicit = session
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					let _keep = &probe;
 					Ok(Argument::Void)
 				})

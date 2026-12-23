@@ -32,6 +32,18 @@ impl HostShared {
 		self.note_close_activity();
 	}
 
+	/// Report the failure of one effect that has no caller left to take it.
+	pub(crate) fn report_callerless_failure(&self, operation: &str, error: &Error) {
+		self.context.report_failure(
+			crate::FailureLayer::Binding,
+			crate::FailureScope::Host,
+			self.diagnostic_id,
+			0,
+			operation,
+			error,
+		);
+	}
+
 	pub(crate) fn record_retirement_failure(&self, error: Error) {
 		let mut retained = self.retirement_failure.borrow_mut();
 		*retained = Some(match retained.take() {
@@ -60,7 +72,7 @@ impl HostShared {
 			if self.loam.pending()? {
 				return self.schedule_loam_kick();
 			}
-			lp.schedule_step();
+			lp.schedule_step()?;
 			return lp.guard_handle();
 		}
 		if inside_turn() || self.raw.get().is_null() {
@@ -149,8 +161,10 @@ impl HostShared {
 		}
 	}
 
-	/// Schedule progress for an unowned destructor/finalizer effect. The work
-	/// stays queued, and refused admission is retained for the next verb head.
+	/// Schedule progress for work that is already committed: a destructor or
+	/// finalizer effect, or a send the Host has queued. The work stays queued,
+	/// and refused admission is retained for the next verb head. Returning it
+	/// from the committing verb would invite a retry that sends twice.
 	pub(crate) fn schedule_kick_or_record(self: &Rc<HostShared>) {
 		if let Err(error) = self.schedule_kick() {
 			self.record_background_failure(error);

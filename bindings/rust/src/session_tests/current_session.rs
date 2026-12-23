@@ -33,7 +33,7 @@ async fn callback_session_projects_the_turn_and_clears_after_unwind() {
 			caller.send(&target, "remote", &[]).await.unwrap();
 			let local_session = accepted.clone();
 			let local = accepted
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					let current = crate::current_session().unwrap().expect("local turn session");
 					assert!(current.same_session(&local_session));
 					Ok(Argument::Void)
