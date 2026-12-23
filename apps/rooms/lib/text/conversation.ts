@@ -249,6 +249,10 @@ export function unsentGone(where: string): string {
  * none. A pause drops messages not sent and files, but keeps a typed draft. */
 export const unsentGoneWithAccess =
 	"Your access to this session stopped, and what you hadn’t sent in it went with your access.";
+/** The same for conversations that ended while access was paused, when the
+ * page no longer holds their names. */
+export const unsentGoneInPause =
+	"A conversation ended while your access was paused, and what you hadn’t sent there went with it.";
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";
 export function leaveDmSay(nick: string): string {

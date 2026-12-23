@@ -337,7 +337,7 @@ function Page() {
 				<AskedInThread projection={projection} directory={directory} ask={ask} />
 			)}
 			{(view.question === "reached" || view.question === "cut off" || view.question === "settled") && (
-				<AskedInWriting at={view.question} sent={page.pressed} />
+				<AskedInWriting at={view.question} sent={page.pressed} ask={ask} />
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
 			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}

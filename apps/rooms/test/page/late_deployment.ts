@@ -64,6 +64,17 @@ export async function lateDeployment(
 	await page.mouse.move(1200, 700);
 	await gone();
 
+	// A phone's rooms list covers the page without leaving it.
+	await show({ late: "deployment" });
+	await restore();
+	await page.click("#deploymentCover");
+	await refuse();
+	await page.locator(".toast-text", { hasText: said }).waitFor()
+		.catch((error) => fail(`a refusal under the rooms list was not said: ${error}`));
+	await show({ late: null });
+	await page.mouse.move(1200, 700);
+	await gone();
+
 	// Back before the answer, the page shows it, so no notice repeats it.
 	await show({ late: "deployment" });
 	await restore();

@@ -1,8 +1,10 @@
 // The review or request in hand, kept with the page's own state. The host can
 // take minutes to answer a request, so leaving this address and coming back
-// still says how it ended. A refusal that lands while no page shows this link is
-// a notice, whichever visit made the request.
-import { useCallback, useEffect } from "react";
+// still says how it ended. A refusal that lands while no page shows this link, or
+// while a phone's rooms list covers it, is a notice, whichever visit made the
+// request.
+import { useCallback, useContext, useEffect } from "react";
+import { SurfaceShown } from "../../async_action.ts";
 import { useRoomsProjection, useRoomsState } from "../../hooks.ts";
 import { toast } from "../../store/chrome.ts";
 import { type Interaction, resumed } from "./interaction.ts";
@@ -25,10 +27,12 @@ export function useInteraction(selection: string): {
 	const sayAway = useCallback((why: string) => {
 		if (projection.get().deploymentShown !== selection) toast(projection, "failure", why);
 	}, [projection, selection]);
+	useEffect(() => set(resumed), [set]);
+	const surface = useContext(SurfaceShown);
 	useEffect(() => {
-		set(resumed);
+		if (!surface) return;
 		projection.set({ deploymentShown: selection });
 		return () => projection.set({ deploymentShown: null });
-	}, [projection, selection, set]);
+	}, [projection, selection, surface]);
 	return { interaction, setInteraction: set, sayAway };
 }

@@ -32,12 +32,14 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	const [editing, setEditing] = useState(false);
 	const [kind, setKind] = useState<ProfileKind>("");
 	const [about, setAbout] = useState("");
+	// The profile can change elsewhere under an open form, which is no edit here.
+	const [opened, setOpened] = useState({ kind, about });
 	const [refusedAbout, setRefusedAbout] = useState("");
 	const { save, settling } = useFormSave(async () => {
 		await onSave(kind, about);
 		setEditing(false);
 	}, (why) => profileRefused(room, why));
-	const writing = editing && (kind !== (profile?.kind ?? "") || about !== (profile?.about ?? ""));
+	const writing = editing && (kind !== opened.kind || about !== opened.about);
 	useChangeGroup(INTRODUCTION_GROUP, {
 		dirty: writing,
 		discard: () => setEditing(false),
@@ -54,8 +56,10 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 				variant="quiet"
 				ref={editButton}
 				onClick={() => {
-					setKind(profile?.kind ?? "");
-					setAbout(profile?.about ?? "");
+					const { kind = "", about = "" } = profile ?? {};
+					setKind(kind);
+					setAbout(about);
+					setOpened({ kind, about });
 					save.clear();
 					setRefusedAbout("");
 					restoreFocus.current = true;

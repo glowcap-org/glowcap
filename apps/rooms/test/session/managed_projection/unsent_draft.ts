@@ -2,7 +2,7 @@
 // from another tab, or access that is withdrawn, says that the words went with
 // it. A pause that ends gives them back, so it says nothing of them.
 import { assertEquals } from "../../assert.ts";
-import { unsentGone, unsentGoneWithAccess } from "../../../lib/text/conversation.ts";
+import { unsentGone, unsentGoneInPause, unsentGoneWithAccess } from "../../../lib/text/conversation.ts";
 import { snapshot, viewer } from "../../support/managed_viewer.ts";
 import { room } from "./fixture.ts";
 
@@ -17,7 +17,15 @@ for (
 		["emptied before the session refused it", " ", "refused"],
 	] as const
 ) {
-	for (const how of ["a room closed elsewhere", "access that stopped", "access paused for a while"] as const) {
+	for (
+		const how of [
+			"a room closed elsewhere",
+			"access that stopped",
+			"access paused for a while",
+			"access that stopped after a pause",
+			"a room closed during a pause",
+		] as const
+	) {
 		Deno.test(`${how} over a draft ${draft}`, async () => {
 			let current = snapshot();
 			const row = room();
@@ -46,7 +54,7 @@ for (
 				session.drafts.stage(row.id, words);
 				const [written] = await Promise.allSettled([session.drafts.flush(row.id)]);
 				assertEquals(written.status, status === "refused" ? "rejected" : "fulfilled");
-				const paused = how === "access paused for a while";
+				const paused = how.includes("pause");
 				if (how !== "a room closed elsewhere") {
 					Object.defineProperties(session, {
 						current: { value: null, configurable: true },
@@ -67,8 +75,28 @@ for (
 				const gone = how === "access that stopped" ? unsentGoneWithAccess : unsentGone("#garden");
 				const lost = status === "refused" && words.trim() !== "";
 				assertEquals(toasts.map((notice) => notice.text), lost && !paused ? [gone] : []);
+				const nothingLeft = (said: string) => {
+					projection.apply();
+					projection.apply();
+					assertEquals(page.projection.get().toasts.map((notice) => notice.text), lost ? [said] : []);
+					assertEquals(session.drafts.reloadLoses, false, "words already gone hold a reload");
+				};
+				if (how === "access that stopped after a pause") {
+					Object.defineProperty(session, "access", { value: { status: "revoked" }, configurable: true });
+					return nothingLeft(unsentGoneWithAccess);
+				}
+				if (how === "access that stopped") return nothingLeft(gone);
 				if (!paused) return;
 				for (const name of ["current", "freshness", "access"]) Reflect.deleteProperty(session, name);
+				if (how === "a room closed during a pause") {
+					current = {
+						...current,
+						revision: "99",
+						intent: { ...current.intent, conversations: [], active: null },
+					};
+					await session.readNow();
+					return nothingLeft(unsentGoneInPause);
+				}
 				if (status === "committed") {
 					current = {
 						...current,

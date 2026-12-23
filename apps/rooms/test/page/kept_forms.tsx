@@ -52,8 +52,20 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 		});
 		return () => projection.set({ managedAccess, aboutMember: null });
 	}, []);
+	/** The introduction changes from another of the reader's pages. */
+	const elsewhere = () => {
+		const { members } = projection.get();
+		const profile = { kind: "person", about: "Written elsewhere" } as const;
+		projection.set({
+			members: new Map([...members].map(([key, held]) => [
+				key,
+				new Map([...held].map(([name, member]) => [name, { ...member, profile }])),
+			])),
+		});
+	};
 	return (
 		<CommitmentProvider unsavedForms={forms}>
+			<button type="button" id="introducedElsewhere" onClick={elsewhere}>Elsewhere</button>
 			<div id="ownCard">
 				<MemberCard about={about} canInteract onLayer={() => {}} />
 			</div>
@@ -232,6 +244,7 @@ export function AskedInThread({ projection, directory, ask }: {
 		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({ act: () => ask() })
 	);
 	const [seated, setSeated] = useState(true);
+	const [ended, setEnded] = useState<"answered" | "closed" | null>(null);
 	const [key] = useState(() =>
 		store.ensureRoom(projection, directory, "workshop", { persistId: "workshop", policy: OPEN_ROOM_POLICY }).key
 	);
@@ -260,39 +273,30 @@ export function AskedInThread({ projection, directory, ask }: {
 		line: "turn",
 		lineThread: "thread",
 	};
+	const request = {
+		prompt: "Which port?",
+		choices: [],
+		free_text: true,
+		answer: ended === "answered" ? { choice: null, text: "the usual" } : null,
+		control: null,
+	};
+	const entry = fakeHandle<TranscriptEntry>({
+		id: 1,
+		title: "Question",
+		label: "question",
+		status: ended === null ? "pending" : ended === "answered" ? "completed" : "declined",
+		ended: ended === null ? null : 1,
+		content: { body: { request } },
+	} as unknown as Partial<TranscriptEntry>);
 	return (
 		<RoomsSessionProvider value={session}>
 			<LivePlaceProvider value={place}>
 				<button type="button" id="seat" onClick={() => setSeated((held) => !held)}>Seat</button>
+				<button type="button" id="threadAnswered" onClick={() => setEnded("answered")}>Answered</button>
+				<button type="button" id="threadClosed" onClick={() => setEnded("closed")}>Closed</button>
 				<div id="question">
 					<RequestAsker.Provider value={seated}>
-						<Request
-							request={{
-								prompt: "Which port?",
-								choices: [],
-								free_text: true,
-								answer: null,
-								control: null,
-							}}
-							entry={fakeHandle<TranscriptEntry>({
-								id: 1,
-								title: "Question",
-								label: "question",
-								status: "pending",
-								ended: null,
-								content: {
-									body: {
-										request: {
-											prompt: "Which port?",
-											choices: [],
-											free_text: true,
-											answer: null,
-											control: null,
-										},
-									},
-								},
-							} as unknown as Partial<TranscriptEntry>)}
-						/>
+						<Request request={request} entry={entry} />
 					</RequestAsker.Provider>
 				</div>
 			</LivePlaceProvider>
@@ -301,7 +305,11 @@ export function AskedInThread({ projection, directory, ask }: {
 }
 
 /** An agent's question the reader answers in writing. */
-export function AskedInWriting({ at, sent }: { at: "reached" | "cut off" | "settled"; sent: string[] }) {
+export function AskedInWriting({ at, sent, ask }: {
+	at: "reached" | "cut off" | "settled";
+	sent: string[];
+	ask: () => Promise<void>;
+}) {
 	const request = {
 		prompt: "Which port?",
 		choices: ["8080"],
@@ -319,7 +327,7 @@ export function AskedInWriting({ at, sent }: { at: "reached" | "cut off" | "sett
 	} as unknown as TranscriptEntry;
 	const call = (_control: number, _verb: string, body: string) => {
 		sent.push(body);
-		return Promise.resolve("");
+		return ask().then(() => "");
 	};
 	return (
 		<div id="question">

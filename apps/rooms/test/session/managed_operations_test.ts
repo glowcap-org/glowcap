@@ -129,6 +129,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
+		drafts: fakeHandle<ManagedDrafts>({ retireAbsent: () => false }),
 	});
 	const files = presentationFiles(page.projection, () => null);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
@@ -385,7 +386,10 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		recoverable: [],
 		openings: fakeHandle<ManagedOpenings>({ destination: null }),
 		navigation: fakeHandle<ManagedNavigation>({}),
-		drafts: fakeHandle<ManagedDrafts>({ value: (_id: string, text: string) => text }),
+		drafts: fakeHandle<ManagedDrafts>({
+			value: (_id: string, text: string) => text,
+			retireAbsent: () => false,
+		}),
 		...door,
 		...ownerEntry({ current, requestNow: door.requestNow }),
 		// The real actions, over the owner entry the pieces below stand in for.

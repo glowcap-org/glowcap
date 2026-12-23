@@ -90,7 +90,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const call = useContext(RequestCall);
 	const requestOpen = openRequest(entry);
 	const waiting = requestOpen?.control ?? null;
-	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB, liveAnswerRefused);
+	const control = useControl(call, waiting, TRANSCRIPT_ANSWER_VERB, liveAnswerRefused, requestOpen != null);
 	const decline = useControl(call, waiting, TRANSCRIPT_DECLINE_VERB, liveDeclineRefused);
 	// An asker whose copy holds no call of the request answers by an act on
 	// its step. Declining is the control's alone.
@@ -116,10 +116,12 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const sending = given === "written";
 	useUnsavedForm(written && !(sending && answer?.busy !== true));
 	// One being sent holds no view open. Refused after that, a notice says so.
-	// The question can end first, and then the words nobody sent stay in view.
-	const ended = requestOpen == null && standing === "unsent" && text.trim() !== "";
 	const sent = sending || (again && !refused && standing === "sent");
-	const stands = written ? sent ? "sent" : "unsent" : ended ? "unsent" : null;
+	// The question can end first. Words that are not its answer are kept: those
+	// on their way may still be refused, and the unsent stay in view.
+	const missed = requestOpen == null && text.trim() !== "" && request.answer?.text.trim() !== text.trim();
+	const ended = missed && standing === "unsent";
+	const stands = written ? sent ? "sent" : "unsent" : missed ? standing : null;
 	useLayoutEffect(() => stand(stands), [entry.id, stands]);
 	if (answer == null && !written) {
 		return (

@@ -13,17 +13,22 @@ export type ControlPress = ActionRun<[body: string]>;
 /** The press of `control` with `verb`, or null when there is nothing to
  * press: the copy names no such control, or this view calls none. `late` words
  * a refusal that lands once the view has closed. Without it the press ends
- * with its view. */
+ * with its view. `shown` is false while the view draws the refusal nowhere. */
 export function useControl(
 	call: LiveCall | null,
 	control: { readonly reference: number } | null,
 	verb: string,
 	late?: (why: string) => string,
+	shown = true,
 ): ControlPress | null {
 	const say = useLateRefusal(late ?? String);
-	const press = useAsyncAction(async (_signal: AbortSignal, body: string) => {
-		if (call != null && control != null) await call(control.reference, verb, body);
-	}, late == null ? undefined : say);
+	const press = useAsyncAction(
+		async (_signal: AbortSignal, body: string) => {
+			if (call != null && control != null) await call(control.reference, verb, body);
+		},
+		late == null ? undefined : say,
+		shown,
+	);
 	return call == null || control == null ? null : press;
 }
 

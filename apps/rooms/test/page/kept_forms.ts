@@ -35,6 +35,15 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await card.waitFor({ state: "detached" }).catch(waiting("an untouched introduction held its card"));
 	await unasked("an untouched introduction");
 	await show({ ownCard: false });
+	// One changed elsewhere under the open form is not this reader's edit.
+	await show({ ownCard: true });
+	await add.click();
+	await page.evaluate(() => document.getElementById("introducedElsewhere")?.click());
+	await page.keyboard.press("Escape");
+	await card.waitFor({ state: "detached" })
+		.catch(waiting("an introduction changed elsewhere held an untouched form"));
+	await unasked("an untouched introduction changed elsewhere");
+	await show({ ownCard: false });
 	await show({ ownCard: true });
 	await add.click();
 	await about.fill("Keeps bees");
@@ -135,6 +144,12 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await show({ question: "settled" });
 	if (await answer.count() > 0) fail("a question that ended still took an answer");
 	if (await page.getByText(liveAnswerUnsent).count() > 0) fail("an answer that was sent was called unsent");
+	// Refused after the question ended, the words come back and a notice says why.
+	const inWriting = page.locator("#question .live-answer", { hasText: "the usual one" }).getByText(liveAnswerUnsent);
+	await page.evaluate(() => notices.refuseActs("Somebody else answered."));
+	await inWriting.waitFor().catch(waiting("an answer refused after its question ended lost its words"));
+	await page.getByText(liveAnswerRefused(refusalText(new Error("Somebody else answered.")))).waitFor()
+		.catch(waiting("an answer refused after its question ended was not said"));
 	await show({ question: null });
 	// One that ends before the answer is sent leaves the words to be copied.
 	await show({ question: "reached" });
@@ -280,6 +295,20 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	if (await send.isEnabled()) fail("an answer sent before a break could be sent again after it");
 	await page.getByText(liveAnswerUnconfirmed).waitFor({ timeout: 15_000 })
 		.catch(waiting("an answer nothing confirmed did not say so after a break"));
+	// Taken after all, the same words are not called unsent beside it.
+	await page.click("#threadAnswered");
+	await answer.waitFor({ state: "detached" });
+	if (await page.getByText(liveAnswerUnsent).count() > 0) fail("an answer taken late was called unsent");
+	await show({ question: null });
+	await show({ question: "in its thread" });
+	await answer.fill("the usual");
+	await send.click();
+	await page.click("#threadClosed");
+	await page.evaluate(() => notices.refuseActs("The question closed."));
+	await page.locator("#question").getByText(liveAnswerUnsent).waitFor()
+		.catch(waiting("a line refused after its question ended lost its words"));
+	await show({ question: null });
+	await show({ question: "in its thread" });
 	await answer.fill("the other");
 	await send.click();
 	await seat.click();

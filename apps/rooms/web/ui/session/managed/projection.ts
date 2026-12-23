@@ -9,7 +9,7 @@ import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
-import { type Conv, isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
+import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
 import type { ArchiveShareView } from "../../archive_model.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -30,8 +30,7 @@ import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import { ActivityRosters } from "./rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
-import { unsentGone, unsentGoneWithAccess } from "../../../../lib/text/conversation.ts";
-import { convCalled } from "../../text.ts";
+import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./unsent_gone.ts";
 import { applyTyping } from "../../typing.ts";
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
 import { occupancyPolicy } from "../../room_policy.ts";
@@ -85,15 +84,6 @@ export class ManagedProjection {
 		this.#rosters.forget(key);
 		this.#lines.endPresenceMoment(key);
 		store.forgetConv(this.#page.projection, key);
-	}
-	/** Say that what this page alone held for `row` goes with it. */
-	#sayUnsentGone(row: SessionConv): void {
-		if (this.#holdsAlone(row)) store.toast(this.#page.projection, "failure", unsentGone(convCalled(row)));
-	}
-	#holdsAlone(row: Conv): boolean {
-		return store.holdsUnsentIn(this.#page.projection.get(), row.key) ||
-			(isSessionConv(row) && this.#session.access.status !== "paused" &&
-				this.#session.drafts.holdsAlone(row.persistId));
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
 		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
@@ -178,11 +168,9 @@ export class ManagedProjection {
 			projection.set({ sessionEffects: effects });
 		}
 		if (current == null) {
-			// Access paused or withdrawn. A draft waits out a pause. A session this page closes says nothing.
+			// Access paused or withdrawn.
 			const shown = [...projection.get().convs.values()];
-			if (this.#session.freshness !== "closed" && shown.some((row) => this.#holdsAlone(row))) {
-				store.toast(projection, "failure", unsentGoneWithAccess);
-			}
+			sayUnsentGoneWithAccess(projection, this.#session, shown);
 			for (const row of shown) this.#forgetConversation(row.key);
 			for (const id of [...projection.get().dirs.keys()]) store.forgetDir(projection, id);
 			this.#revision = null;
@@ -225,7 +213,7 @@ export class ManagedProjection {
 			if (!directories.has(row.dir) || (isSessionConv(row) && !conversations.has(row.persistId))) {
 				// A leave from this page asked first. One from another tab did not.
 				if (isSessionConv(row) && !this.#session.effects.leaving(row.persistId, row.dir)) {
-					this.#sayUnsentGone(row);
+					sayUnsentGone(projection, this.#session, row);
 				}
 				this.#forgetConversation(row.key);
 				if (isSessionConv(row)) {
@@ -240,6 +228,7 @@ export class ManagedProjection {
 				presented.set(row.persistId, row);
 			}
 		}
+		if (first) sayUnsentGoneInPause(projection, this.#session, intent);
 		for (const id of projection.get().dirs.keys()) {
 			if (directories.has(id)) continue;
 			store.forgetDir(projection, id);
@@ -280,7 +269,7 @@ export class ManagedProjection {
 			const endedSeat = replaced ? previous.seat : previous?.endedSeat;
 			if (existing != null && previous?.conversation !== identity) {
 				selectionReplaced ||= existing.key === selected?.key;
-				this.#sayUnsentGone(existing);
+				sayUnsentGone(projection, this.#session, existing);
 				this.#forgetConversation(existing.key);
 				this.#session.drafts.retire(row.id);
 				existing = null;

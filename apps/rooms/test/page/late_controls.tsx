@@ -3,6 +3,7 @@
 import { type ComponentProps, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
+import { Surface } from "../../web/ui/async_action.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
@@ -182,6 +183,7 @@ const HOST_REFUSED = "refresh the deployment plan first";
  * way back to the operator page leaves the request running, and another returns. */
 function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	const [open, setOpen] = useState(true);
+	const [covered, setCovered] = useState(false);
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
 	const verified = useRef(false);
@@ -213,7 +215,8 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	});
 	return (
 		<RoomsSessionProvider value={session}>
-			{open && <Deployment selection={selection} />}
+			<Surface shown={!covered}>{open && <Deployment selection={selection} />}</Surface>
+			<button type="button" id="deploymentCover" onClick={() => setCovered((held) => !held)}>Cover</button>
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
 			<button type="button" id="deploymentFail" onClick={() => void (failing.current = !failing.current)}>
 				Fail

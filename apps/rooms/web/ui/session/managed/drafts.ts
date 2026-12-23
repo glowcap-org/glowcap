@@ -288,6 +288,18 @@ export class ManagedDrafts {
 		this.#session.acquisitionChanged();
 		return keptDraft(row, id);
 	}
+	/** Let go of the drafts of every conversation but those `kept`. Returns
+	 * whether that dropped words the session is not known to hold. */
+	retireAbsent(kept: readonly Pick<ConversationIntent, "id">[]): boolean {
+		const absent = new Set([...this.#values.keys(), ...this.#failures.keys()].map((key) => draftConv(key)));
+		for (const { id } of kept) absent.delete(id);
+		let lost = false;
+		for (const id of absent) {
+			lost = this.holdsAlone(id) || lost;
+			this.retire(id);
+		}
+		return lost;
+	}
 	/** Let go of every draft of the conversation `id`, its threads' among them. */
 	retire(id: string): void {
 		for (const key of new Set([id, ...this.#values.keys(), ...this.#failures.keys()])) {
