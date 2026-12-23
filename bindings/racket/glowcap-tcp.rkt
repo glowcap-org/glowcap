@@ -159,25 +159,28 @@
                          (lambda (_) 'closing))))
      (when (eq? outcome 'closing)
        (error 'listener-accept "listener is closed"))
-     (define-values (rc h)
-       (glowcap_tcp_accept (listener-handle lst)
-                           (optional-tcp-stream-options->c options)
-                           (codec-id codec) max-frame))
-     (check/tcp rc)
-     (define nl (listener-netlayer lst))
-     (define cn
-       (ffi-parent-adopt-or-release!
-        (netlayer-owner nl)
-        (connection h (make-semaphore 1) (make-semaphore 1) nl)
-        connection-release!
-        'listener-accept))
-     (register-finalizer
-      cn
-      (lambda (q)
-        (run-ffi-finalizer! "tcp-connection.finalize"
-                               (lambda () (connection-release! q))
-                               #:layer 'transport)))
-     cn)))
+     ;; No break may fall between the accept and the adoption that owns its
+     ;; connection.
+     (parameterize-break #f
+       (define-values (rc h)
+         (glowcap_tcp_accept (listener-handle lst)
+                             (optional-tcp-stream-options->c options)
+                             (codec-id codec) max-frame))
+       (check/tcp rc)
+       (define nl (listener-netlayer lst))
+       (define cn
+         (ffi-parent-adopt-or-release!
+          (netlayer-owner nl)
+          (connection h (make-semaphore 1) (make-semaphore 1) nl)
+          connection-release!
+          'listener-accept))
+       (register-finalizer
+        cn
+        (lambda (q)
+          (run-ffi-finalizer! "tcp-connection.finalize"
+                                 (lambda () (connection-release! q))
+                                 #:layer 'transport)))
+       cn))))
 
 (define (listener-release! lst)
   (when (listener-handle lst)

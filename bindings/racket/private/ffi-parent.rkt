@@ -49,33 +49,37 @@
 ;; Run one parent-handle operation without holding the parent gate across FFI
 ;; code. `make-child` owns cleanup if it raises before returning a child wrapper;
 ;; `release-child` owns the completed-child race where close sealed admission
-;; while the operation was in flight.
+;; while the operation was in flight. Breaks stay off from the lease to the
+;; adoption: `make-child` only calls foreign code, which no break interrupts,
+;; and a break between its return and the adoption would strand both the child
+;; and the lease that parent release joins.
 (define (ffi-parent-open-child parent who make-child release-child)
-  (define handle
-    (call-with-semaphore
-     (ffi-parent-gate parent)
-     (lambda ()
-       (when (or (ffi-parent-closing? parent)
-                 (not (ffi-parent-handle parent)))
-         (error who "netlayer is closed"))
-       (set-ffi-parent-active! parent (add1 (ffi-parent-active parent)))
-       (ffi-parent-handle parent))))
-  (define child
-    (with-handlers ([(lambda (_) #t)
-                     (lambda (raised)
-                       (finish-operation! parent)
-                       (raise raised))])
-      (make-child handle)))
-  (cond
-    [(adopt-child! parent child release-child #:finish? #t) child]
-    [else
-     ;; Cleanup stays outside the gate, but the lease remains active through it.
-     ;; `dynamic-wind` retires the lease even when a finalizer itself raises.
-     (dynamic-wind
-      void
-      (lambda () (release-child child))
-      (lambda () (finish-operation! parent)))
-     (error who "netlayer closed while operation was in flight")]))
+  (parameterize-break #f
+    (define handle
+      (call-with-semaphore
+       (ffi-parent-gate parent)
+       (lambda ()
+         (when (or (ffi-parent-closing? parent)
+                   (not (ffi-parent-handle parent)))
+           (error who "netlayer is closed"))
+         (set-ffi-parent-active! parent (add1 (ffi-parent-active parent)))
+         (ffi-parent-handle parent))))
+    (define child
+      (with-handlers ([(lambda (_) #t)
+                       (lambda (raised)
+                         (finish-operation! parent)
+                         (raise raised))])
+        (make-child handle)))
+    (cond
+      [(adopt-child! parent child release-child #:finish? #t) child]
+      [else
+       ;; Cleanup stays outside the gate, but the lease remains active through it.
+       ;; `dynamic-wind` retires the lease even when a finalizer itself raises.
+       (dynamic-wind
+        void
+        (lambda () (release-child child))
+        (lambda () (finish-operation! parent)))
+       (error who "netlayer closed while operation was in flight")])))
 
 ;; Accept cannot be a parent operation lease: its listener child owns the FFI
 ;; cancellation edge. Adopt its completed connection afterward, or free it when
@@ -97,53 +101,58 @@
 ;; Teardown remembers the first failure while still completing every phase, so a
 ;; bad finalizer cannot strand the parent or another close caller.
 (define (ffi-parent-release! parent)
-  (define children #f)
-  (define handle #f)
-  (define first?
-    (call-with-semaphore
-     (ffi-parent-gate parent)
-     (lambda ()
-       (cond
-         [(ffi-parent-closing? parent) #f]
-         [else
-          (set-ffi-parent-closing?! parent #t)
-          (set! handle (ffi-parent-handle parent))
-          ;; Transfer the registry under the gate. Each child already named
-          ;; its release operation when it was admitted.
-          (set! children (ffi-parent-children parent))
-          (set-ffi-parent-children! parent #f)
-          #t]))))
-  (cond
-    [first?
-     (define failure #f)
-     (define (attempt thunk)
-       (with-handlers ([(lambda (_) #t)
-                        (lambda (raised) (unless failure (set! failure (box raised))))])
-         (thunk)))
-     ;; Cancellation precedes every join. This is the only ordering that lets a
-     ;; stalled FFI open operation make progress toward releasing its lease.
-     (when handle
-       (attempt (lambda () ((ffi-parent-shutdown parent) handle))))
-     (for ([(child release-child) (in-hash children)])
-       (attempt (lambda () (release-child child))))
-     (define wait-for-operations?
-       (call-with-semaphore
-        (ffi-parent-gate parent)
-        (lambda () (not (zero? (ffi-parent-active parent))))))
-     (when wait-for-operations?
-       (sync (semaphore-peek-evt (ffi-parent-drained parent))))
-     ;; Claim the terminal handle under the gate, then run foreign release
-     ;; outside it. Release may join FFI cancellation work; holding the gate
-     ;; there would park every operation trying to retire its lease.
-     (define current
-       (call-with-semaphore
-        (ffi-parent-gate parent)
-        (lambda ()
-          (begin0 (ffi-parent-handle parent)
-            (set-ffi-parent-handle! parent #f)))))
-     (when current
-       (attempt (lambda () ((ffi-parent-release parent) current))))
-     (semaphore-post (ffi-parent-closed parent))
-     (when failure (raise (unbox failure)))]
-    [else
-     (sync (semaphore-peek-evt (ffi-parent-closed parent)))]))
+  ;; The first caller's claim owes every phase below, so no break may stop it
+  ;; between them. A later caller only waits, and it waits as it was called.
+  (define caller-breaks? (break-enabled))
+  (parameterize-break #f
+    (define children #f)
+    (define handle #f)
+    (define first?
+      (call-with-semaphore
+       (ffi-parent-gate parent)
+       (lambda ()
+         (cond
+           [(ffi-parent-closing? parent) #f]
+           [else
+            (set-ffi-parent-closing?! parent #t)
+            (set! handle (ffi-parent-handle parent))
+            ;; Transfer the registry under the gate. Each child already named
+            ;; its release operation when it was admitted.
+            (set! children (ffi-parent-children parent))
+            (set-ffi-parent-children! parent #f)
+            #t]))))
+    (cond
+      [first?
+       (define failure #f)
+       (define (attempt thunk)
+         (with-handlers ([(lambda (_) #t)
+                          (lambda (raised) (unless failure (set! failure (box raised))))])
+           (thunk)))
+       ;; Cancellation precedes every join. This is the only ordering that lets a
+       ;; stalled FFI open operation make progress toward releasing its lease.
+       (when handle
+         (attempt (lambda () ((ffi-parent-shutdown parent) handle))))
+       (for ([(child release-child) (in-hash children)])
+         (attempt (lambda () (release-child child))))
+       (define wait-for-operations?
+         (call-with-semaphore
+          (ffi-parent-gate parent)
+          (lambda () (not (zero? (ffi-parent-active parent))))))
+       (when wait-for-operations?
+         (sync (semaphore-peek-evt (ffi-parent-drained parent))))
+       ;; Claim the terminal handle under the gate, then run foreign release
+       ;; outside it. Release may join FFI cancellation work; holding the gate
+       ;; there would park every operation trying to retire its lease.
+       (define current
+         (call-with-semaphore
+          (ffi-parent-gate parent)
+          (lambda ()
+            (begin0 (ffi-parent-handle parent)
+              (set-ffi-parent-handle! parent #f)))))
+       (when current
+         (attempt (lambda () ((ffi-parent-release parent) current))))
+       (semaphore-post (ffi-parent-closed parent))
+       (when failure (raise (unbox failure)))]
+      [else
+       (parameterize-break caller-breaks?
+         (sync (semaphore-peek-evt (ffi-parent-closed parent))))])))
