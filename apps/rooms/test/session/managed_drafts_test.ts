@@ -439,7 +439,7 @@ Deno.test("a held draft is written over the new link while a saved access there 
 	assert(canTryNow(silentRow), "the row offers Try now");
 	assertEquals(
 		silentRow.state.kind === "reached" ? null : unreachedView(silentRow.state.failure).summary,
-		"Rooms couldn't reach this access's session.",
+		"Rooms couldn’t reach this access’s session.",
 	);
 	await within(session.management.reachAgain(silentRow), "Try now on the row");
 	assertEquals(Reflect.get(handleOf(silentRow) ?? {}, "name"), "silent again");

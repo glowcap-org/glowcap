@@ -39,7 +39,7 @@ export function OpsDoor({ pane, page, icon, lead, standing, load }: {
 					<span>{page.label}</span>
 					{standing}
 				</span>
-				<span className="hint">{lead}</span>
+				<span className="hint guidance">{lead}</span>
 			</span>
 			<span className="ops-turn" aria-hidden="true" />
 		</Link>

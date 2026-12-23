@@ -36,7 +36,7 @@ Deno.test("the recovery card names a change its act ended, and says nothing of o
 	assert(LocalRefusal.is(failed, "change-busy"), "an act's other refusal stays on its row");
 	assertEquals(said, [
 		["gone", {
-			words: "Sending “hi” in garden: Rooms couldn't confirm this, so it may not have gone through. " +
+			words: "Sending “hi” in garden: Rooms couldn’t confirm this, so it may not have gone through. " +
 				"Look for it, and do it again if it is missing.",
 			committed: false,
 		}],

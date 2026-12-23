@@ -489,7 +489,11 @@ function SettingsDialog(
 															</div>
 														</>
 													)
-													: <p className="hint" id="dmNoServer">{settingsDmNoServer}</p>}
+													: (
+														<p className="hint guidance" id="dmNoServer">
+															{settingsDmNoServer}
+														</p>
+													)}
 											</div>
 										)}
 								</>

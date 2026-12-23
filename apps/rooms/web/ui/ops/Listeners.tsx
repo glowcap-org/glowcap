@@ -177,7 +177,7 @@ function Listener({ row }: { row: ListenerRow }) {
 					onClick={press}
 				/>
 			</div>
-			<p className="hint">
+			<p className="hint guidance">
 				{row.description}
 				{row.reference !== "" && (
 					<>

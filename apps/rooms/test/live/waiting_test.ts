@@ -79,7 +79,7 @@ Deno.test("a reader whose copy holds a request's control answers it, and a turn 
 	assertEquals(waitingSaid(null, room("ann")), liveProgressWords.waiting);
 	const approval = { question: false, control: false, askers: ["ann"] };
 	assertEquals(waitingSaid(approval, room("ann")), liveWaitingOnOperator, "an approval is the operator's");
-	assertEquals(liveWaitingOnOperator, "Waiting for the bot's operator");
+	assertEquals(liveWaitingOnOperator, "Waiting for the bot’s operator");
 });
 
 Deno.test("a waiting chip speaks whom it waits for in place of the bare wait", () => {

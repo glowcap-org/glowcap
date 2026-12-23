@@ -108,8 +108,8 @@ export function failureView(err: unknown): FailureView {
 			code: "unreadable-value",
 			subject: "address",
 			retry: "after-request-change",
-			summary: "Rooms couldn't read that address or link.",
-			action: "Check it's all there, from ocapn:// to the end.",
+			summary: "Rooms couldn’t read that address or link.",
+			action: "Check it’s all there, from ocapn:// to the end.",
 			detail,
 		};
 	}
@@ -120,7 +120,7 @@ export function failureView(err: unknown): FailureView {
 			code: "access-denied",
 			subject: "access",
 			retry: "after-state-change",
-			summary: "This access doesn't allow that action.",
+			summary: "This access doesn’t allow that action.",
 			action: "Ask whoever shared it to review the permissions.",
 			detail,
 		};
@@ -129,7 +129,7 @@ export function failureView(err: unknown): FailureView {
 		code: "unexpected",
 		subject: "operation",
 		retry: "unknown",
-		summary: "Rooms couldn't complete that action.",
+		summary: "Rooms couldn’t complete that action.",
 		action: "Try again. If it keeps failing, report the text in parentheses.",
 		detail,
 	};
@@ -214,13 +214,13 @@ export function refusalBesideCountdown(err: unknown): string {
  * turns it away. That server is the cause a person can do something about,
  * and Settings, under Connection, is where. */
 export const relayUnreachable = (host: string, detail: string) =>
-	`Rooms couldn't reach the Rooms server at ${host}, which this browser connects through. Rooms keeps trying. To use another server, open Settings, under Connection. (${detail})`;
+	`Rooms couldn’t reach the Rooms server at ${host}, which this browser connects through. Rooms keeps trying. To use another server, open Settings, under Connection. (${detail})`;
 
 /** This browser stands between a public page and a server on the person's own
  * computer or network, asking once or refusing until they allow it. */
 export const browserBlocks = (permission: "prompt" | "denied") =>
 	permission === "denied"
-		? "This browser blocks this page from reaching servers on your computer or network. Allow local network access for this site in the browser's site settings"
+		? "This browser blocks this page from reaching servers on your computer or network. Allow local network access for this site in the browser’s site settings"
 		: "This browser asks before this page reaches a server on your computer or network. Allow it when the browser asks";
 
 /** A reach through a server that did not get through: the page's Rooms
@@ -230,7 +230,7 @@ export const browserBlocks = (permission: "prompt" | "denied") =>
  * own words when the dial reported them, and empty when it reported another
  * door's refusal instead. */
 export const doorUnreachable = (subject: "directory" | "session", relayHost: string, detail: string) =>
-	`Rooms couldn't reach that ${subject} through the server at ${relayHost}. It may be off, or that server isn't answering.${
+	`Rooms couldn’t reach that ${subject} through the server at ${relayHost}. It may be off, or that server isn’t answering.${
 		detail === "" ? "" : ` (${detail})`
 	}`;
 /** The same reach while this browser stands between the page and a relay on
@@ -242,7 +242,7 @@ export const doorBlocked = (permission: "prompt" | "denied", detail: string) =>
  * browser sees only a closed socket, so the two causes it cannot tell apart are
  * both named, and the original words follow for whoever is debugging. */
 export const directoryUnreachable = (host: string, detail: string) =>
-	`Rooms couldn't reach that directory. The Rooms server at ${host} may not forward to it, or the directory isn't answering. Try again in a moment, or check the Rooms server in Settings, under Connection. (${detail})`;
+	`Rooms couldn’t reach that directory. The Rooms server at ${host} may not forward to it, or the directory isn’t answering. Try again in a moment, or check the Rooms server in Settings, under Connection. (${detail})`;
 
 /** Whether the rest of an error belongs in a card as well as where it
  * appeared.
@@ -291,9 +291,9 @@ export function connectionLost(error: unknown): boolean {
  * which of a reader's several ocapn:// strings to use. */
 export function sessionCapabilityRefusal(capability: string): string {
 	if (capability === "") return "";
-	if (!capability.startsWith("ocapn://")) return "That doesn't look like a session link. They start with ocapn://.";
+	if (!capability.startsWith("ocapn://")) return "That doesn’t look like a session link. They start with ocapn://.";
 	if (!capability.includes("/s/")) {
-		return "That's a server address, not a session link. " +
+		return "That’s a server address, not a session link. " +
 			"A session link has /s/ in it, after the address.";
 	}
 	return "";

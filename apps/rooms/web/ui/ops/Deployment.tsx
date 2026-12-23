@@ -128,7 +128,7 @@ export function Deployment({ selection }: { selection: string }) {
 							<Settings row={row} />
 						</div>
 					))}
-					{(node === "bots" || node.startsWith("bot/")) && <p className="hint">{copy.botScope}</p>}
+					{(node === "bots" || node.startsWith("bot/")) && <p className="hint guidance">{copy.botScope}</p>}
 				</Confirm>
 			),
 		};

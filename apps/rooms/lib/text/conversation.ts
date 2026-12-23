@@ -15,22 +15,22 @@ export type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavai
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {
 		case "loading":
-			return "You're seeing messages from when you joined. Checking for earlier ones. ";
+			return "You’re seeing messages from when you joined. Checking for earlier ones. ";
 		case "shown":
 			return "This conversation includes messages saved before you joined. ";
 		case "empty":
 			return "Nothing was saved before you joined. ";
 		case "unavailable":
-			return "The room didn't send earlier messages. ";
+			return "The room didn’t send earlier messages. ";
 		default:
-			return "You're seeing messages from when you joined. ";
+			return "You’re seeing messages from when you joined. ";
 	}
 }
 
 /** Who can get in. Private, moderated and open rooms say different things, so
  * each sentence shows only over its own kind of room. */
 export const conversationPrivateRoom =
-	"This room is private. It's not listed and typing the name won't get you in. Everyone here was sent a link, and /invite makes another to pass on.";
+	"This room is private. It’s not listed and typing the name won’t get you in. Everyone here was sent a link, and /invite makes another to pass on.";
 
 export const conversationPublicRoom = "Anyone who knows the name can join. Your name here is just a display name.";
 export const conversationModeratedRoom =
@@ -39,14 +39,14 @@ export const conversationModeratedRoom =
 export const conversationJoiningRoom = "Joining this room. Its access policy and messages will appear when you arrive.";
 /** A room still to be joined whose directory is not answering. */
 export const conversationRoomDirectoryAway =
-	"This room's directory isn't connected. Rooms keeps trying, and the room opens here once it answers.";
+	"This room’s directory isn’t connected. Rooms keeps trying, and the room opens here once it answers.";
 
 /** A relay carries ciphertext. A server hosting a session is an endpoint. */
 export const conversationLiveDirect =
 	"Messages travel between your sessions directly or through an encrypted relay. A server hosting either session can read them. This conversation follows the person, not the name.";
 
 export const conversationPendingDirect =
-	"Not open yet. Your first message asks the server to introduce you. If the name changed hands since, it won't go through.";
+	"Not open yet. Your first message asks the server to introduce you. If the name changed hands since, it won’t go through.";
 
 export function conversationClosedDirect(nick: string): string {
 	return `The connection to ${nick} ended. Saved messages and your draft remain here. Reconnect checks that the name still belongs to the same person.`;
@@ -55,7 +55,7 @@ export function conversationClosedDirect(nick: string): string {
 export const directReconnect = "Reconnect";
 export const directReconnectPart = "reconnect";
 export const directReconnecting = "Reconnecting…";
-export const directPeerUnavailable = "The same person isn't connected here. You can still read saved messages.";
+export const directPeerUnavailable = "The same person isn’t connected here. You can still read saved messages.";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";
 export const directDirectoryUnavailable = "The directory for this conversation is no longer held.";
 
@@ -63,10 +63,10 @@ export const directDirectoryUnavailable = "The directory for this conversation i
  * conversation. */
 export const reachDirect = "Set up through the server above. The conversation has no address of its own.";
 
-export const reachRoomLink = "The room's own link. Anyone with it can get in. Not the server address above.";
+export const reachRoomLink = "The room’s own link. Anyone with it can get in. Not the server address above.";
 
 export const reachRoomHeld =
-	"You're in for as long as this session lasts. The address above isn't the room's. Whoever manages the room can make a permanent link from Links.";
+	"You’re in for as long as this session lasts. The address above isn’t the room’s. Whoever manages the room can make a permanent link from Links.";
 
 export function reachPublicRoom(room: string): string {
 	return `${room} is a name on this server. Anyone who can reach the server can join by that name.`;
@@ -208,36 +208,36 @@ export function rowLeave(named: string, inDir: string, held: boolean): string {
 	return `Leave ${named}${inDir}${held ? ". You can only return if somebody hands it to you again" : ""}`;
 }
 export function rowTakingInvitation(from: string, label: string, onDir: string): string {
-	return `Taking up ${from}'s invitation to ${label}${onDir}`;
+	return `Taking up ${from}’s invitation to ${label}${onDir}`;
 }
 export function rowTakeInvitation(from: string, label: string, onDir: string): string {
-	return `Take up ${from}'s invitation to ${label}${onDir}`;
+	return `Take up ${from}’s invitation to ${label}${onDir}`;
 }
 export function rowDeclineTitle(label: string): string {
 	return `Decline ${label}`;
 }
 export function rowDeclineInvitation(from: string, label: string, onDir: string): string {
-	return `Decline ${from}'s invitation to ${label}${onDir}`;
+	return `Decline ${from}’s invitation to ${label}${onDir}`;
 }
 export function rowJoinRoomOn(name: string): string {
 	return `Join a room on ${name}`;
 }
 
 /** Why the field under a conversation cannot send right now. */
-export const cannotSendPaused = "You can't send with this access.";
+export const cannotSendPaused = "You can’t send with this access.";
 export const cannotSendReadOnly = "This session link is read-only. To send messages, use a link that allows posting.";
 export const cannotSendDmClosed = "This direct message is closed.";
 export const cannotSendRegistrationEnded =
 	"This name is no longer held. Start a new conversation with whoever has it now.";
-export const cannotSendObserver = "You're here as an observer. An invitation lets you post.";
+export const cannotSendObserver = "You’re here as an observer. An invitation lets you post.";
 /** An observer seat on a bridged room. The bridge runs one way, so the seat
  * cannot post. It speaks in the bridge's terms because no invitation would
  * change that. */
 export function cannotSendBridgeReadOnly(badge: string): string {
-	return `This room is read-only. What's said on ${badge} shows here, and nothing typed here goes back.`;
+	return `This room is read-only. What’s said on ${badge} shows here, and nothing typed here goes back.`;
 }
-export const cannotSendNotInPrivateRoom = "You aren't in this private room. Restore access with a current link.";
-export const cannotSendNotInRoom = "You aren't in this room.";
+export const cannotSendNotInPrivateRoom = "You aren’t in this private room. Restore access with a current link.";
+export const cannotSendNotInRoom = "You aren’t in this room.";
 export const cannotSendJoining = "Joining this room…";
 
 /** Leaving a conversation from its card. */
@@ -297,10 +297,10 @@ export const directoryLeaveDoor = "Leave this directory…";
 export const directoryNoNameYet = "Not yet: no name granted here";
 export const directoryReachable = "Others can reach you here";
 export const directoryNameNotGranted = "Not granted yet";
-export const directoryRoomsYouAreIn = "Rooms you're in";
+export const directoryRoomsYouAreIn = "Rooms you’re in";
 export const directoryRoomsNone = "None";
 export const directoryGrantedNameNote =
-	"A directory grants your name only while you're connected, and only on that directory.";
+	"A directory grants your name only while you’re connected, and only on that directory.";
 
 /** The roster beside a room. */
 export function rosterManageIdentity(badge: string): string {
@@ -312,7 +312,7 @@ export function rosterMessageDirectly(name: string): string {
 export const rosterJoinARoom = "Join a room to see who is here.";
 export const rosterWaiting = "Waiting for the room roster.";
 /** The roster of a room whose directory is not connected, which nothing is sending. */
-export const rosterDirectoryAway = "The roster arrives when this room's directory is connected.";
+export const rosterDirectoryAway = "The roster arrives when this room’s directory is connected.";
 // "Here" is the word this app uses for presence, on the topbar and under a
 // name in the sidebar. "Seen" would read as a read receipt. When everybody
 // known is here there is no second number to give.
@@ -333,7 +333,7 @@ export function standingWhyLabel(about: string): string {
 
 /** What a room's mark says, and the three answers the access control
  * offers. */
-export const markPrivateRoom = "A private room: it isn't listed, and only people it was handed to are here";
+export const markPrivateRoom = "A private room: it isn’t listed, and only people it was handed to are here";
 export const markModeratedRoom = "A moderated room: it is listed, and its name lets people watch but not post";
 export const accessModeratedSaid = "Anyone with the name can come and watch. Only an invitation lets somebody post.";
 export const accessPrivateSaid = "The name gets nobody in. A room link or an invitation still does.";

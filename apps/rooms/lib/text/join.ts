@@ -10,11 +10,11 @@ import type { RoomPreset } from "../room/policy.ts";
  * second sentence explains why there is no separate "create a room" step:
  * entering a name creates the room. */
 export const joinLeadPlain =
-	"There's no account to make. Type a room name to go there. If no room has that name yet, going there makes one.";
+	"There’s no account to make. Type a room name to go there. If no room has that name yet, going there makes one.";
 
 /** The lead when a link decided the destination. The reader did not choose
  * this room, so the card says what it shows before asking for anything. */
-export const joinLeadLink = "This link opens one room. The name below is only what you'll call it here.";
+export const joinLeadLink = "This link opens one room. The name below is only what you’ll call it here.";
 
 export function joinLeadNamedRoom(room: string, where: string): string {
 	return `This address opens #${room} in ${where}.`;
@@ -25,7 +25,7 @@ export function joinLeadNamedDirectory(where: string): string {
 }
 
 export function joinLeadPressedRoom(room: string, where: string): string {
-	return `This is #${room} in ${where}. Pick the name you'll use.`;
+	return `This is #${room} in ${where}. Pick the name you’ll use.`;
 }
 
 /** On the name field, not in the lead. A join nickname is the directory-wide
@@ -44,16 +44,16 @@ const joinAddressHintRequired =
 /** A blank address with no home directory to name, on a page with no Rooms
  * server whose directory it could mean: the field is what the reader fills. */
 export const joinNeedsAddress =
-	"Paste a directory's address. Blank means the Rooms server's home directory, and this page has none.";
+	"Paste a directory’s address. Blank means the Rooms server’s home directory, and this page has none.";
 /** The same, because the page's Rooms server has not answered with its own
  * directory: the server is what the reader waits on. */
 export const joinNeedsAddressServerQuiet = (host: string) =>
-	`Paste a directory's address. The Rooms server at ${host} hasn't answered, so there's no home directory to use when it's blank.`;
+	`Paste a directory’s address. The Rooms server at ${host} hasn’t answered, so there’s no home directory to use when it’s blank.`;
 /** Typed text that is neither a directory's locator nor a room link. The
  * hint under the field says what to paste, so this only says what it is not. */
-export const joinNotAnAddress = "That isn't a directory's address or a room link.";
+export const joinNotAnAddress = "That isn’t a directory’s address or a room link.";
 /** A pasted link shaped like a room link whose parts do not name a room. */
-export const joinNotARoomLink = "That link doesn't open a room. Check that it is all there, from ocapn:// to the end.";
+export const joinNotARoomLink = "That link doesn’t open a room. Check that it is all there, from ocapn:// to the end.";
 export const joinAddressHere = "This server";
 export const joinAddressOptional = "Optional";
 /** The address hint for what a blank field means: the home directory, named,
@@ -65,7 +65,7 @@ export function joinAddressHintFor(home: string | null, served: boolean):
 	return {
 		start: home == null ? "Leave blank to use " : "Leave blank to use your ",
 		setting: home == null ? "this server" : "home directory",
-		end: `${home == null ? "" : `, ${home}`}. To reach another server's rooms, paste its address or a room link.`,
+		end: `${home == null ? "" : `, ${home}`}. To reach another server’s rooms, paste its address or a room link.`,
 	};
 }
 /** Offered while connecting a directory to a session with no home directory. */
@@ -86,7 +86,7 @@ export function joinAccessLabel(standing: string, next: string): string {
 	return `Room access: ${standing}. Change to ${next}.`;
 }
 export function roomAccessFixedLabel(standing: string): string {
-	return `Room access: ${standing}. Not this session's to change.`;
+	return `Room access: ${standing}. Not this session’s to change.`;
 }
 export const joinStopConnecting = "Stop connecting";
 export const joinStopCreating = "Stop creating";

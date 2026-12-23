@@ -91,7 +91,7 @@ Deno.test("a Loam access denial explains permissions and keeps the exact diagnos
 	assertEquals(view.code, "access-denied");
 	assertEquals(view.retry, "after-state-change");
 	assertEquals(view.detail, diagnostic);
-	assertEquals(view.summary, "This access doesn't allow that action.");
+	assertEquals(view.summary, "This access doesn’t allow that action.");
 	assertEquals(view.action, "Ask whoever shared it to review the permissions.");
 	for (
 		const message of [
@@ -224,10 +224,10 @@ Deno.test("a reach through the browser's own relay door names the relay, and kee
 		"127.0.0.1:8080",
 		"glowcap error -12: glowcap error -8: browser channel error",
 	);
-	assertEquals(broke.startsWith("Rooms couldn't reach that directory through the server at 127.0.0.1:8080."), true);
+	assertEquals(broke.startsWith("Rooms couldn’t reach that directory through the server at 127.0.0.1:8080."), true);
 	assertEquals(broke.endsWith("(glowcap error -12: glowcap error -8: browser channel error)"), true);
 	// The dial reported another door's refusal, so there is no break to quote.
-	assertEquals(doorUnreachable("directory", "127.0.0.1:8080", "").endsWith("isn't answering."), true);
+	assertEquals(doorUnreachable("directory", "127.0.0.1:8080", "").endsWith("isn’t answering."), true);
 	assertEquals(doorBlocked("prompt", "x").includes("Allow it when the browser asks, then connect again."), true);
 	assertEquals(doorBlocked("denied", "x").includes("site settings, then connect again."), true);
 });
@@ -279,10 +279,10 @@ Deno.test("a UI action preserves expected refusals and contains unexpected failu
 		"That nickname is already taken.",
 	);
 	const transport = await actionRefusal(() => Promise.reject(new Error("transport retired")));
-	assertEquals(transport.includes("Rooms couldn't complete"), true);
+	assertEquals(transport.includes("Rooms couldn’t complete"), true);
 	assertEquals(transport.includes("transport retired"), true);
 	const wire = await actionRefusal(() => Promise.reject("wire refused"));
-	assertEquals(wire.includes("Rooms couldn't complete"), true);
+	assertEquals(wire.includes("Rooms couldn’t complete"), true);
 	assertEquals(wire.includes("wire refused"), true);
 });
 

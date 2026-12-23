@@ -4,7 +4,7 @@
 
 /** A part of the page failed, and the rest did not. */
 export const crashTitle = "The page ran into a problem";
-export const crashSessionKept = "Your session isn't lost. It keeps running behind this screen.";
+export const crashSessionKept = "Your session isn’t lost. It keeps running behind this screen.";
 export const crashReload = "Reload";
 export const partSessionKept = "Your session is still open, so nothing has been lost.";
 export const partTryAgain = "Try again";
@@ -56,7 +56,7 @@ export const sessionAccessNext = {
 export const openSessionSettings = "Open Session settings";
 export const sessionReconnecting = "Reconnecting to your session…";
 export const sessionOffline = "This device is offline. Rooms will reconnect when the network returns.";
-export const sessionStuck = "Rooms can't reach your session. Check that it's still running. Rooms will keep trying.";
+export const sessionStuck = "Rooms can’t reach your session. Check that it’s still running. Rooms will keep trying.";
 export const sessionTryNow = "Try now";
 export const sessionReload = "Reload";
 
@@ -119,4 +119,4 @@ export function typingMore(first: string, second: string, more: number): string 
 /** This browser refuses to keep anything for this site, so Rooms has nowhere
  * to hold a session. Private windows and strict site settings both do this. */
 export const storageBlocked =
-	"This browser isn't letting Rooms keep anything for this site. Allow site data for this page in the browser's settings, then reload.";
+	"This browser isn’t letting Rooms keep anything for this site. Allow site data for this page in the browser’s settings, then reload.";

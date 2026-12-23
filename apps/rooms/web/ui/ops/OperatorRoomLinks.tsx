@@ -103,7 +103,7 @@ export function OperatorRoomLinksCard(
 						<h3 className="well-title overline" id={titleId}>{part.title}</h3>
 						<div className="group well" role="group" aria-labelledby={titleId} data-part={part.kind}>
 							{part.kind === "manager" && row.bridged
-								? <p className="hint">{operatorBridgedManagerHint}</p>
+								? <p className="hint guidance">{operatorBridgedManagerHint}</p>
 								: part.link !== null
 								? (
 									<>

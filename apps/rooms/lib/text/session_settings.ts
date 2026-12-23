@@ -57,42 +57,42 @@ export const sessionAttachHostingHint =
 export const sessionAttachSharedHint =
 	"Your current session keeps running for everyone else. A second link to the same session swaps which one this browser uses.";
 export const sessionAttachLocalHint =
-	"An empty session takes this browser's rooms and settings with it. One that already keeps rooms and settings shows those instead.";
+	"An empty session takes this browser’s rooms and settings with it. One that already keeps rooms and settings shows those instead.";
 export const sessionAttachCommit = "Attach this browser";
 
 /** Session data: the state file. */
 export const sessionDataSharedTitle = "Shared session data";
 export const sessionDataLocalTitle = "Local session data";
 export const sessionDataSharedAdminLead =
-	"The rooms and settings everyone attached to this session shares, plus this browser's own view preferences.";
+	"The rooms and settings everyone attached to this session shares, plus this browser’s own view preferences.";
 export const sessionDataSharedLead =
-	"The rooms and settings this link can see, plus this browser's own view preferences. It can't replace or reset them.";
+	"The rooms and settings this link can see, plus this browser’s own view preferences. It can’t replace or reset them.";
 export const sessionDataLocalLead = "The rooms, settings, and view preferences this browser keeps.";
 export const sessionDataMessagesApart = "Messages are kept separately, under Message history.";
 export const sessionDataExportTitle = "Export a copy";
 export function sessionDataIncludeCapabilitiesSaid(shared: boolean): string {
 	return `The file will also hold the selected links that grant access to rooms, operations, moderation, your bots, and any archive${
 		shared ? " in the shared session" : ""
-	}. Anyone with the file could use them. It doesn't include session management.`;
+	}. Anyone with the file could use them. It doesn’t include session management.`;
 }
 export const sessionDataExport = "Export state";
 export const sessionDataImportTitle = "Replace from a file";
 export const sessionDataImportSharedHint =
-	"Importing replaces the shared session's rooms and settings, for everyone attached. A file with saved links brings the access they give.";
+	"Importing replaces the shared session’s rooms and settings, for everyone attached. A file with saved links brings the access they give.";
 export const sessionDataImportLocalHint =
-	"Importing replaces this browser's rooms and settings. A file with saved links brings the access they give.";
+	"Importing replaces this browser’s rooms and settings. A file with saved links brings the access they give.";
 export const sessionDataImport = "Import state";
 export const sessionDataImported = (name: string) => `Imported ${name}.`;
 export const sessionDataClearSharedTitle = "Empty this session for everyone";
 export const sessionDataClearLocalTitle = "Empty this session";
 export const sessionDataClearSharedHint =
-	"Everyone attached starts again from no rooms and no settings. The session itself stays, and message archives aren't erased.";
+	"Everyone attached starts again from no rooms and no settings. The session itself stays, and message archives aren’t erased.";
 export const sessionDataClearLocalHint =
-	"This session forgets its rooms, settings, and saved links. This browser stays on the empty session. Rooms on servers and archives elsewhere aren't erased.";
+	"This session forgets its rooms, settings, and saved links. This browser stays on the empty session. Rooms on servers and archives elsewhere aren’t erased.";
 export const sessionDataClearSharedLabel = "Empty this session for everyone";
 export const sessionDataClearLocalLabel = "Empty this session";
 export const sessionDataClearSharedSay = "Every attached browser sees an empty session the moment this goes through.";
-export const sessionDataClearLocalSay = "This browser's message archive goes with it.";
+export const sessionDataClearLocalSay = "This browser’s message archive goes with it.";
 export const sessionDataClearSharedCommit = "Empty for everyone";
 export const sessionDataClearLocalCommit = "Empty this session";
 export const sessionDataClearSharedAsk = "Empty for everyone…";
@@ -105,12 +105,12 @@ export function historyKeptBy(label: string): string {
 	return `New room and direct messages are kept by ${label}.`;
 }
 /** Said beside the switch, to a reader who can use it. */
-export const historyKeptByOff = "Turning this off stops new messages from being saved. It can't erase the session.";
+export const historyKeptByOff = "Turning this off stops new messages from being saved. It can’t erase the session.";
 export function historyPeerUnavailableSaid(label: string): string {
-	return `The selected ${label} is unavailable. New messages aren't silently copied into this browser.`;
+	return `The selected ${label} is unavailable. New messages aren’t silently copied into this browser.`;
 }
 export const historyArchiveTitle = "Archive link";
-export const historyOwnedSession = "Keeps this session's message history.";
+export const historyOwnedSession = "Keeps this session’s message history.";
 export const historyUseSessionArchive = "Use session archive";
 export const historyChangePeerAsk = "Change archive peer…";
 export const historyUsePeerAsk = "Use an archive peer…";
@@ -125,8 +125,8 @@ export const historyPeerCommit = "Use archive peer";
  * the access title is in `settings.ts`. */
 export const holdingsCopyHosted = "Copy the hosted session link";
 export const holdingsCopyAttached = "Copy the attached session link";
-export const holdingsLinkPending = "This session's link shows here once Rooms reaches the session.";
-export const holdingsLinkUnread = (why: string): string => `Rooms couldn't read this session's link: ${why}`;
+export const holdingsLinkPending = "This session’s link shows here once Rooms reaches the session.";
+export const holdingsLinkUnread = (why: string): string => `Rooms couldn’t read this session’s link: ${why}`;
 export const holdingsSavedTitle = "Saved room links";
 export const holdingsSavedEmpty = "This session has no saved room links.";
 export const holdingsEntryLink = "Entry link";

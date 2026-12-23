@@ -56,9 +56,9 @@ export function tooLongSaid(noun: string, max: number, unit: string): string {
 
 /** Why a line from somebody else cannot be shown. The page refuses it instead
  * of cutting it, since half a sentence can say the opposite. */
-export const lineFromNameTooLong = "A message arrived under a name longer than any this app grants, so it isn't here.";
+export const lineFromNameTooLong = "A message arrived under a name longer than any this app grants, so it isn’t here.";
 export function lineTooLong(from: string): string {
-	return `${from} sent a message longer than this app will show, so it isn't here.`;
+	return `${from} sent a message longer than this app will show, so it isn’t here.`;
 }
 
 /** The composer's counter, once a line is within a fifth of its cap. */

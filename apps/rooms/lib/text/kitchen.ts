@@ -5,7 +5,7 @@
 
 export const kitchenPageNotice = "Page notice";
 export const kitchenBesideControl = "Beside the control";
-export const kitchenNotifyMention = "Notify me when I'm mentioned";
+export const kitchenNotifyMention = "Notify me when I’m mentioned";
 export const kitchenOnThing = "On the thing";
 export const kitchenRetryFailed = "Retry failed message";
 export const kitchenRetryPicture = "Retry the sample picture";
@@ -14,7 +14,7 @@ export const kitchenInTheLog = "In the log";
 export const kitchenLiveLine = "Live object in a line";
 export const kitchenLiveLineNote = "A transcript inside a line, from fixed values.";
 export const kitchenLiveMine = "In your line";
-export const kitchenLiveTheirs = "In another member's line";
+export const kitchenLiveTheirs = "In another member’s line";
 export const kitchenLiveStates = {
 	asking: "Asking",
 	bare: "Stopped, with no copy",
@@ -30,7 +30,7 @@ export const kitchenLiveOwnWords = "Without words of its own";
 export const kitchenLiveProse = "Looking at the retry loop first.";
 export const kitchenLiveWhole = "The whole record";
 export const kitchenLiveCounted = "A record that holds only a count";
-export const kitchenLiveUnreachable = "A record whose session can't be reached";
+export const kitchenLiveUnreachable = "A record whose session can’t be reached";
 export const kitchenLiveCommand = "Command in a line";
 export const kitchenLiveCommandNote = "A background command inside a line, each way it can stand.";
 export const kitchenLiveCommandOpened = "Command opened";

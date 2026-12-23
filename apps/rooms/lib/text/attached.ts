@@ -7,9 +7,9 @@
 // to do next, and the exact cause when one arrived.
 
 export const conversationNoLongerOpen = "That conversation is no longer open. Pick another from the sidebar.";
-export const alreadyInRoom = "You're already in this room.";
+export const alreadyInRoom = "You’re already in this room.";
 
-export const archivedBytesUnavailable = "This archived file isn't available in this view.";
+export const archivedBytesUnavailable = "This archived file isn’t available in this view.";
 export const earlierConnectionBytesUnavailable =
 	"This file belonged to an earlier connection and is no longer available.";
 
@@ -48,10 +48,10 @@ export function filesLeftOut(max: number, over: number): string {
  * one: "IRC" says why better than "this room" can. */
 export function filesNotCarried(badge: string | null): string {
 	return badge === null
-		? "Files can't be sent to this room."
-		: `Files can't be sent here. This room is on ${badge}, which carries text only.`;
+		? "Files can’t be sent to this room."
+		: `Files can’t be sent here. This room is on ${badge}, which carries text only.`;
 }
 
 /** Desktop notifications. */
-export const notificationsUnsupported = "This browser can't show desktop notifications";
+export const notificationsUnsupported = "This browser can’t show desktop notifications";
 export const notificationsBlocked = "Notifications are blocked in your browser settings";

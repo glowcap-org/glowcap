@@ -151,7 +151,7 @@ export class Fakes {
 		return Promise.resolve(this.#ledger.handle(`${held} control`, {
 			describe: () => this.call(() => lost() ? Promise.reject(closed()) : this.#ok()),
 			// Saving reads the access's link over its own connection.
-			recipe: () => lost() ? Promise.reject(closed()) : Promise.resolve(`the ${held} access's link`),
+			recipe: () => lost() ? Promise.reject(closed()) : Promise.resolve(`the ${held} access’s link`),
 			...this.#outside(held, lost),
 		}));
 	}
@@ -319,7 +319,7 @@ export class Fakes {
 					if (read === "ok") return this.#ok();
 					return Promise.reject(read === "transient" ? timedOut() : read === "lost" ? closed() : gone());
 				}),
-			recipe: () => lost() ? Promise.reject(closed()) : Promise.resolve("the new access's link"),
+			recipe: () => lost() ? Promise.reject(closed()) : Promise.resolve("the new access’s link"),
 			...this.#outside("made", lost),
 		});
 	}

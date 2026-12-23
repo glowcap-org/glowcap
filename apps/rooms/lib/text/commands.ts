@@ -3,21 +3,21 @@
 
 /** Why a command could not enter a room on this tab, when the missing handle
  * is a directory. */
-export const notOnADirectory = "This browser isn't on a directory.";
+export const notOnADirectory = "This browser isn’t on a directory.";
 /** Why `/quit` could not give a directory back. */
 export const noDirectoryToGiveBack = "There is no directory to give back.";
 /** Why a leave that had to wait left nothing: the reader moved on, and `what`
  * holds something they have not sent. */
 export function leaveKeepsUnsent(what: string): string {
-	return `You're still in ${what}, because something there hasn't been sent. Leave again to choose what happens to it.`;
+	return `You’re still in ${what}, because something there hasn’t been sent. Leave again to choose what happens to it.`;
 }
 /** Why a direct line cannot open to this reader. */
-export const directNotSelf = "You can't start a direct message with yourself.";
+export const directNotSelf = "You can’t start a direct message with yourself.";
 /** Why a room entry link was not a room entry link. */
-export const notARoomEntryLink = "This isn't a room entry link. Ask someone in the room to share one.";
+export const notARoomEntryLink = "This isn’t a room entry link. Ask someone in the room to share one.";
 /** Why a room entry link did not open, once the adapter knows the cause. */
 export function thatLinkDidNotOpen(why: string): string {
-	return `That link didn't open a room: ${why}`;
+	return `That link didn’t open a room: ${why}`;
 }
 /** Why `/invite` found nothing to hand over: the conversation is not a room
  * this session holds a row for. */
@@ -26,8 +26,8 @@ export const noRoomToHandOver = "There is no room here to hand over.";
  * it, not the room itself. A listed room says the way in instead. */
 export function inviteWithoutTheRoom(room: string, listed: boolean): string {
 	return listed
-		? `You joined this room, so it isn't yours to hand on. Anyone can join it by name: tell them #${room}.`
-		: "You don't hold this room to hand over. Ask whoever let you in to hand it on.";
+		? `You joined this room, so it isn’t yours to hand on. Anyone can join it by name: tell them #${room}.`
+		: "You don’t hold this room to hand over. Ask whoever let you in to hand it on.";
 }
 /** Why `/away` found no room: the words have nobody to reach. */
 export const noRoomToSayThatIn = "There is no room to say that in.";
@@ -42,13 +42,13 @@ export const noSubjectOffered = "This room has no subject you can set from here.
 export const noRoomToModerate = "There is no connected room here to moderate.";
 /** Why `/kick` could not ask: the moderator link is not held here. */
 export const kickWithoutModerator =
-	"You don't hold the moderator link for this room, so you can't ask anyone to leave.";
+	"You don’t hold the moderator link for this room, so you can’t ask anyone to leave.";
 /** Why `/link` found no room. */
 export const noRoomToLink = "There is no room here to link to.";
 /** Why `/link` could not answer for a room this session is not in. A
  * private room's name is not one `/link` takes, so it is answered the same. */
 export function linkRoomNotJoined(room: string): string {
-	return `You aren't in #${room}. Join it first: /join ${room}.`;
+	return `You aren’t in #${room}. Join it first: /join ${room}.`;
 }
 /** Why `/link <room>` named a listed room this session is in, elsewhere, and
  * holds no link for. A link is made from inside its own room. */
@@ -69,13 +69,13 @@ export function moderatorLinkTaken(room: string): string {
 }
 /** Why a direct line cannot open to `who`. */
 export function notRegisteredForDirect(who: string): string {
-	return `${who} isn't registered for direct messages here.`;
+	return `${who} isn’t registered for direct messages here.`;
 }
 
 /** /ignore and /unignore. */
-export const ignoringNobody = "You aren't ignoring anybody.";
+export const ignoringNobody = "You aren’t ignoring anybody.";
 export function ignoringThese(names: string): string {
-	return `You're ignoring ${names}.`;
+	return `You’re ignoring ${names}.`;
 }
 export function ignoringNow(name: string): string {
 	return `Ignoring ${name} in this window. Their messages still reach the room.`;
@@ -85,7 +85,7 @@ export function noLongerIgnoring(name: string): string {
 	return `No longer ignoring ${name}.`;
 }
 export function wereNotIgnoring(name: string): string {
-	return `You weren't ignoring ${name}.`;
+	return `You weren’t ignoring ${name}.`;
 }
 
 /** /list and /directories. */

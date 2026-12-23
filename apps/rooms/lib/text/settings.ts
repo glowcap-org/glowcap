@@ -9,7 +9,7 @@ import { serverModel, serverNeedDm } from "./session.ts";
 
 /** Session message retention and the archive capability it selects. */
 export const historyOffSession =
-	"New messages aren't saved. They show up in whatever windows are open, and are gone after that.";
+	"New messages aren’t saved. They show up in whatever windows are open, and are gone after that.";
 export const historyOnSession = "Messages are saved in this session.";
 /** Said beside the switch, to a reader who can use it. */
 export const historyOnSessionOff = "Turn this off and new ones stop being saved.";
@@ -19,16 +19,16 @@ export const historyArchivePeerLabel = "Archive peer link";
 export const historyArchivePeerTitle = "Archive peer";
 export const historyBuiltInSession = "Built-in session archive";
 export const historyPeerUnavailable =
-	`That archive can't be reached. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`;
+	`That archive can’t be reached. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`;
 export const historyPeerDurable = "Connected. Its saved link lets this session reconnect on its own.";
 export const historyPeerSaved = "Saved";
 export const historyPeerLead =
-	"A link that can read and write the archive. A new one starts keeping messages from now on, and doesn't copy what's already there.";
+	"A link that can read and write the archive. A new one starts keeping messages from now on, and doesn’t copy what’s already there.";
 
 /** Getting back into a room a saved session remembers. The private case
  * needs care: a name is not enough, and rejoining a public room by name can
  * land somewhere else. */
-export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won't find it.";
+export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won’t find it.";
 export const recoveryPrivateRetry = "Retry the saved link for this private room, or paste a current one.";
 export const recoveryLinkRevoked =
 	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
@@ -40,7 +40,7 @@ export const recoveryLinkLabel = "Current room link";
 
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
-export const settingsShareDirectory = "Lets anyone join this server's rooms by name.";
+export const settingsShareDirectory = "Lets anyone join this server’s rooms by name.";
 /** The Rooms server this browser is reached through, chosen on this device. */
 export const serverOfferTitle = "Use this Rooms server?";
 export const serverOfferSay = (host: string, local: boolean) =>
@@ -56,7 +56,7 @@ export const serverOfferCommit = "Use this server";
  * is said where it matters: by Test, and by the card while it refuses. */
 export const settingsServerHint = (served: boolean) =>
 	served
-		? "Paste another Rooms server's address, or leave it blank to use the server this page came from."
+		? "Paste another Rooms server’s address, or leave it blank to use the server this page came from."
 		: "As you would open it in a browser.";
 export const settingsServerExample = "https://rooms.example/";
 /** The trouble row's source for a link's server offer the page could not read. */
@@ -64,7 +64,7 @@ export const settingsServerOffer = "Server offer";
 export const settingsServerRefused =
 	"A Rooms server address starts with http:// or https://, ends with /, and has no ? or # in it.";
 export const settingsRelayAway = (host: string) =>
-	`People can't reach this browser through ${host} right now. Rooms keeps trying.`;
+	`People can’t reach this browser through ${host} right now. Rooms keeps trying.`;
 
 /** How other people's direct lines reach this browser. Every route is
  * encrypted end to end, so the choice is about the path and who can start a
@@ -115,7 +115,7 @@ export const capabilitySetPlaceholder = "ROOMS-ADMIN-LISTENERS …";
  * this sentence and the choice it names is in Settings, so the control takes
  * the reader there. */
 export const archiveNeedsPeerLead =
-	"Needs an archive peer to hold it. The archive built into this browser can't create one. Choose one in";
+	"Needs an archive peer to hold it. The archive built into this browser can’t create one. Choose one in";
 export const archiveNeedsPeerLink = sessionSettingsLocation;
 export const archiveNeedsPeerAfter = ".";
 
@@ -130,7 +130,7 @@ export const serverConnecting = "Connecting";
 export const serverNotConnected = "Not connected";
 export const serverBlockedByBrowser = "Blocked by this browser";
 export const serverReplyUnavailable = (origin: string) =>
-	`Couldn't read the server's reply. If it requires sign-in, open the server address directly. For a public server, check that it allows ${origin}.`;
+	`Couldn’t read the server’s reply. If it requires sign-in, open the server address directly. For a public server, check that it allows ${origin}.`;
 export const serverReplyTimedOut = "The server check timed out. Try again.";
 export const serverAwayBlocked = (permission: "prompt" | "denied") =>
 	`${browserBlocks(permission)}, then Rooms connects.`;
@@ -165,8 +165,8 @@ export const settingsHomeAbout = "This directory";
 export const settingsHomeNone = "None";
 export const settingsHomeHint = "A room you join without a directory address opens here.";
 export const settingsHomeAway =
-	"Your home directory isn't connected. Rooms keeps trying, and a room you join without an address waits for it.";
-export const settingsHomeServerName = "This server's directory";
+	"Your home directory isn’t connected. Rooms keeps trying, and a room you join without an address waits for it.";
+export const settingsHomeServerName = "This server’s directory";
 export const settingsHomeUseServer = "Make it home";
 export const settingsHomeOption = (name: string, away: boolean): string => away ? `${name} (not connected)` : name;
 export const settingsHomeHintEmpty =
@@ -182,13 +182,13 @@ export const themeToLight = "Switch to light";
 export const themeToDark = "Switch to dark";
 export const notifyChanging = "Changing mention notifications";
 export const notifyToggle = "Toggle mention notifications";
-export const notifyOnMention = "Notify me when I'm mentioned";
+export const notifyOnMention = "Notify me when I’m mentioned";
 export const notifyBlocked =
-	"Notifications are on here, but this browser is blocking them. Allow notifications for this site in the browser's settings.";
+	"Notifications are on here, but this browser is blocking them. Allow notifications for this site in the browser’s settings.";
 
 /** Issued archive shares. */
 export const archiveSharesTitle = "Issued archive shares";
-export const archiveSharesLead = "Revoking one stops it working. A link handed over once isn't affected.";
+export const archiveSharesLead = "Revoking one stops it working. A link handed over once isn’t affected.";
 export const archiveSharesEmpty = "This archive has shared nothing yet.";
 export const archiveSharesReading = "Reading what this archive has shared…";
 export const archiveShareRevokeAsk = "Revoke…";

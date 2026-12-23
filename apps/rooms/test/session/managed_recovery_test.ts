@@ -558,7 +558,7 @@ for (const [seen, said] of [["committed", "local-result-expired"], ["unknown", "
 			if (seen === "unknown" && !relinked) {
 				assertEquals(
 					failureView(ended).summary,
-					"Rooms couldn't confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
+					"Rooms couldn’t confirm this, so it may not have gone through. Look for it, and do it again if it is missing.",
 					"the link stayed up, so the page blames no dropped connection",
 				);
 			}
