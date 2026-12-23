@@ -23,6 +23,11 @@ const Foreign = struct {
         self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
     }
 
+    fn dropTraceQueue(self: *Foreign) void {
+        self.code = host.glowcap_host_set_trace_queue(self.target, 0, 0);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
     fn provideGift(self: *Foreign) void {
         const gift_id: [32]u8 = @splat(0x5a);
         self.code = host.glowcap_host_provide_gift_id(self.target, 1, &gift_id, gift_id.len);
@@ -41,6 +46,8 @@ const Foreign = struct {
     }
 };
 
+fn ignoreTrace(_: ?*anyopaque, _: *const host.GlowcapTraceEvent) callconv(.c) void {}
+
 test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
     const owned = try harness.newHost(0x93);
     defer _ = host.glowcap_host_release(owned);
@@ -57,6 +64,16 @@ test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
     const tracer = try std.Thread.spawn(.{}, Foreign.popTrace, .{&trace});
     tracer.join();
     try trace.expectWrongThread();
+
+    // The owner pushes into the ring whichever trace route is installed, so
+    // another thread cannot free it under a callback either.
+    try std.testing.expectEqual(c.GLOWCAP_OK, host.glowcap_host_set_trace(owned, ignoreTrace, null));
+    try std.testing.expectEqual(c.GLOWCAP_OK, host.glowcap_host_set_trace_queue(owned, 4, 64));
+    var queue: Foreign = .{ .target = owned };
+    const dropper = try std.Thread.spawn(.{}, Foreign.dropTraceQueue, .{&queue});
+    dropper.join();
+    try queue.expectWrongThread();
+    try std.testing.expectEqual(c.GLOWCAP_OK, host.glowcap_host_set_trace_queue(owned, 0, 0));
 
     // A stale ticket is a success on the owning thread, and still refused here.
     inline for (.{ Foreign.provideGift, Foreign.failGift }) |verb| {
