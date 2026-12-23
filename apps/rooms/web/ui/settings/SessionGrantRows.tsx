@@ -266,7 +266,7 @@ export function DescendantsSection({ descendants, inspect }: {
 			<h3 className="well-title overline" id="sessionGrantDescendantsTitle">{text.descendantsTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="sessionGrantDescendantsTitle">
 				{descendants == null
-					? inspect.busy && <p className="empty">{text.loadingDescendants}</p>
+					? inspect.busy && <p className="empty" role="status">{text.loadingDescendants}</p>
 					: rows.length > 0 && (
 						<ul className="entries">
 							{rows.map((row) => (

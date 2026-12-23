@@ -124,7 +124,12 @@
 	margin: 0;
 	padding: 4px 0;
 	font-size: var(--type-ui);
+	font-style: italic;
 	color: var(--ink-soft);
+}
+/* Still being read, which is status. */
+.card-plane .empty[role="status"] {
+	font-style: normal;
 }
 
 /* ── The launch row ─────────────────────────────────────────────────────── */
