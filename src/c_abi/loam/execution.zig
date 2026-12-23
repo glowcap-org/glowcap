@@ -133,7 +133,12 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
     } else {
         const batch = owner.store_batch orelse return error.StaleCompletion;
         const result: core.Outcome = switch (outcome) {
-            0 => .{ .committed = (owner.store_result orelse return error.WorkerNotRetired).committed },
+            // A recovery plan's result can sit here when the caller names the
+            // wrong unit. It is not this write's, and it stays for its own finish.
+            0 => switch (owner.store_result orelse return error.WorkerNotRetired) {
+                .committed => |metadata| .{ .committed = metadata },
+                .unchanged => return error.StaleCompletion,
+            },
             1 => .{ .unchanged = error.WriteNotCommitted },
             2 => .unknown,
             else => unreachable,
