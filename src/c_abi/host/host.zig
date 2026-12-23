@@ -260,7 +260,7 @@ pub fn glowcap_host_lifecycle_state(host: ?*GlowcapHost, out_state: ?*u32) callc
 /// touch one after its host is gone. Because release is terminal, an embedder
 /// may transfer exclusive ownership to a finalizer thread after every Host call
 /// has returned. No live Host verb gains cross-thread permission. Refused (with
-/// the last error set) from inside a callback.
+/// the last error set) from inside a callback or a `glowcap_host_pump_drain` hook.
 pub fn release(host: ?*GlowcapHost) i32 {
     return host_lifecycle.release(host);
 }

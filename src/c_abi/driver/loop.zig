@@ -104,6 +104,7 @@ fn claimHost(host: *ch.GlowcapHost) !ch.embedding.DriverClaim {
         switch (err) {
             error.HostRequiresContext => shared.setLastError("driver: create the Host with glowcap_host_new_in before adoption", .{}),
             error.HostAlreadyOwned => shared.setLastError("driver: host already has a drive owner", .{}),
+            error.HostDraining => shared.setLastError("driver: host adoption refused inside a pump_drain hook", .{}),
         }
         return error.InvalidArgument;
     }) orelse {

@@ -34,7 +34,8 @@ const compactEventsIfDrained = events.compactEventsIfDrained;
 
 /// Move a Host created with `glowcap_host_new_in` into a Zig loop. Its Context
 /// must outlive the loop. Release live sessions and borrowed actions, and
-/// report all outstanding dial or cancellation results before transfer.
+/// report all outstanding dial or cancellation results before transfer. A
+/// transfer is refused inside a `glowcap_host_pump_drain` hook.
 /// Unpopped actions move with the Host and are first consumed by the driver.
 /// Failure preserves the Host's runtime owner and the output slot. Success transfers
 /// transport execution, action draining, session release, and terminal Host

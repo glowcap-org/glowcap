@@ -80,6 +80,10 @@ pub fn release(host: ?*c.GlowcapHost) i32 {
         return shared.ReleaseResult.retained(shared.GLOWCAP_ERR_INVALID_ARGUMENT).raw();
     }
     inst.core.checkReleaseOwnershipTransfer() catch |err| return shared.ReleaseResult.retained(host_error.errToCode(err)).raw();
+    if (inst.draining) {
+        shared.setLastError("host: release refused inside a pump_drain hook", .{});
+        return shared.ReleaseResult.retained(shared.GLOWCAP_ERR_INVALID_ARGUMENT).raw();
+    }
     c.embedding.checkAttachmentsReleased(host) catch {
         shared.setLastError("host: release refused while storage attachments borrow this host", .{});
         return shared.ReleaseResult.retained(shared.GLOWCAP_ERR_INVALID_ARGUMENT).raw();
