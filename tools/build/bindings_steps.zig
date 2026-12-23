@@ -211,6 +211,7 @@ pub fn register(
         "bindings/racket/private/gc.rkt",
         "bindings/racket/private/webrtc/runtime-test.rkt",
         "bindings/racket/private/webrtc/surface.rkt",
+        "bindings/racket/private/iroh/runtime.rkt",
         "bindings/racket/private/iroh/surface.rkt",
         "bindings/racket/private/driver-failure.rkt",
         "bindings/racket/private/errors.rkt",
