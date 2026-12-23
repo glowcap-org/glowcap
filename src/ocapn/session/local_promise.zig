@@ -45,6 +45,10 @@ pub const Projection = struct {
 };
 
 pub fn allocate(self: *Session) !Projection {
+    // The answer cap's collection frees a registry it empties, so it runs
+    // before this function holds one. The install below then finds room and
+    // collects nothing.
+    if (self.inboundAnswersAtCap()) return error.InboundAnswerCapExceeded;
     const created = self.local_promises == null;
     if (created) {
         const registry = try self.allocator.create(Registry);
