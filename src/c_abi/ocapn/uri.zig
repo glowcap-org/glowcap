@@ -310,6 +310,9 @@ fn appendHint(payload: *LocatorPayload, name: []const u8, value: model.HintValue
     try model.validateLocatorHintAddition(payload.peer(), name);
     try payload.hints.ensureUnusedCapacity(payload.allocator, 1);
     try payload.hint_views.ensureUnusedCapacity(payload.allocator, 1);
+    // Growth moved the rows the borrowed view names, so it follows them now
+    // and a later refusal leaves it reading live rows.
+    if (payload.hint_views.items.len != 0) payload.view.hints = payload.hint_views.items.ptr;
     const owned_name = try payload.allocator.dupe(u8, name);
     errdefer payload.allocator.free(owned_name);
     const owned_value = try model.cloneHintValue(payload.allocator, value);

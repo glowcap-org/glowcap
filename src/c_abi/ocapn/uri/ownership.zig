@@ -28,7 +28,8 @@ pub const LocatorPayload = struct {
     }
 
     pub fn refreshView(self: *LocatorPayload) !void {
-        self.hint_views.clearRetainingCapacity();
+        // The rows a borrowed view names stay as they are until the
+        // projection succeeds and rewrites every one.
         try self.hint_views.resize(self.allocator, self.hints.items.len);
         self.view = try locator_adapter.project(self.peer(), self.hint_views.items);
     }
