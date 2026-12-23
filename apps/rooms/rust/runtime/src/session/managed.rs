@@ -64,6 +64,8 @@ use glowcap::{
 };
 pub use imports::Import;
 pub use opening::{Opened, StartupAnchor};
+#[cfg(not(target_arch = "wasm32"))]
+pub use opening::{ReleaseState, inspect_release};
 use rooms_application::content::session::{custody, records as codec};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{

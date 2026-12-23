@@ -416,7 +416,7 @@ A member whose session no longer opens, such as after a release that cannot read
 
 For a bot in the saved configuration, [preview removal with the deployment controller](configure.md#permanently-remove-a-bot). It checks the project and its private volumes before deletion. Use the manual steps below for custom storage or a deletion the controller cannot finish.
 
-The session volume holds the member's identity, so removing it ends the membership for good. Back up its home volume for the agent's notes and its bot state volume for shared task checkpoints first.
+The session volume holds the member’s identity. Deleting it can leave an entry on a remote roster or an active grant that you can no longer revoke. [Leave rooms and end access](configure.md#leave-rooms-and-end-access) while the session is still available. Back up the home volume for the agent’s notes and the bot state volume for shared task checkpoints if you need them.
 
 1. Stop it with `glowcap apps rooms deployment bots down --dir "$PWD" iris`. Skip this step for `bots/.deleting-iris`, because the deletion that retired it already stopped the bot.
 2. Remove its volumes with `docker volume rm`. For a live member, run `glowcap apps rooms deployment backup-plan --dir "$PWD"` and take the names from the last field of its rows, which follow any Compose override. Leave a volume that another member's rows also name, because it is shared. A retired member is not in the plan and always has standard storage, so read the id in its `project-id` and remove `PROJECT_bot-state`, `PROJECT_bot-home` and `PROJECT_session-state`, where `PROJECT` is `glowcap-member-iris-` followed by that id. A volume that does not exist is already gone.

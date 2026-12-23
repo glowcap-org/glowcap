@@ -12,6 +12,7 @@ struct Memory {
 	busy: std::cell::Cell<bool>,
 	lose_reply: bool,
 	stops: RefCell<Vec<String>>,
+	removed: std::cell::Cell<bool>,
 }
 impl Provider for Memory {}
 impl Workloads for Memory {
@@ -120,12 +121,39 @@ impl Workspaces for Memory {
 	}
 }
 impl Storage for Memory {
-	async fn removals(&self, _: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
-		assert!(names.is_empty());
-		Ok(BTreeMap::new())
+	async fn finish_removal(&self, _: &Writer<'_>, key: &str, _: &str, digest: &str) -> Result<()> {
+		assert_eq!((key, digest), ("old", "stopped"));
+		assert!(self.running.borrow().empty());
+		assert!(!self.removed.replace(true));
+		Ok(())
+	}
+	async fn removals(&self, _: &Path, names: &[Arc<str>]) -> Result<Removals> {
+		let mut rows = Removals::new();
+		for name in names {
+			assert_eq!(&**name, "old");
+			let row = (!self.removed.get()).then(|| Remaining {
+				state: RemovalState::Staged,
+				reason: "Removal is incomplete".into(),
+			});
+			rows.insert(name.to_string(), row);
+		}
+		Ok(rows)
 	}
 	async fn release_target(&self, _: &Writer<'_>, _: &str, _: &str) -> Result<Release> {
 		unreachable!()
+	}
+	async fn preview_removal(&self, _: &Writer<'_>, key: &str, _: &str) -> Result<Removal> {
+		assert_eq!(key, "old");
+		Ok(Removal {
+			project: "old".into(),
+			directory: "bots/.deleting-old".into(),
+			volumes: vec![],
+			workspaces: vec![],
+			verify_session: false,
+			running: Running::default(),
+			confirm: "stopped".into(),
+			after_stop: "stopped".into(),
+		})
 	}
 	async fn remove(&self, _: &Writer<'_>, _: &str, _: &str, _: Option<&str>) -> Result<Value> {
 		unreachable!()
@@ -146,7 +174,9 @@ async fn scenario() -> Result<()> {
 	std::fs::create_dir(&root)?;
 	let writer = Writer::acquire(&root)?;
 	let controller = Controller::new(PathBuf::new(), UnixDatagram::unbound()?);
-	let cfg: Baseline = serde_json::from_value(json!({"owner":"pat","bots":{"desk":{"state":"stopped"}}}))?;
+	let cfg: Baseline = serde_json::from_value(json!({
+		"owner":"pat","bots":{"desk":{"state":"stopped"},"old":{"state":"removed"}}
+	}))?;
 	let provider = Memory {
 		lose_reply: true,
 		..Memory::default()
@@ -160,11 +190,12 @@ async fn scenario() -> Result<()> {
 		rt: &rt,
 	};
 	let steps = [Step::Stop("desk".into())];
-	let plan = || -> Result<_> {
+	let plan = |apply, confirm| -> Result<_> {
 		let mut run = Run::new(
 			&controller,
 			Caller::Host {
-				apply: true,
+				confirm,
+				apply,
 				node: None,
 				detail: false,
 				expected: None,
@@ -179,29 +210,38 @@ async fn scenario() -> Result<()> {
 		agent: Some(AgentId("agent".into())),
 		session: Some(SessionId("original".into())),
 	});
-	let mut first = plan()?;
-	first.survey(&deployment, &steps, vec![]).await?;
+	let survey = async |apply, confirm| {
+		let mut run = plan(apply, confirm)?;
+		run.survey(&deployment, Some(&writer), &steps, vec!["old".into()])
+			.await?;
+		Ok::<_, crate::deployment::Fault>(run)
+	};
+	let mut first = plan(true, None)?;
+	first.survey(&deployment, Some(&writer), &steps, vec![]).await?;
 	let approved = first.approve(&Scope::All).unwrap();
 	provider.running.borrow_mut().session = Some(SessionId("replacement".into()));
 	first.apply(&deployment, &writer, &steps, approved).await;
 	assert!(first.report.blocks_execution());
 	assert!(provider.stops.borrow().is_empty());
-	let mut queued = plan()?;
-	queued.survey(&deployment, &steps, vec![]).await?;
+	let preview = survey(false, None).await?.finish(&root)?.0;
+	let digest = preview["confirm"].as_str().unwrap();
+	let mut queued = survey(true, Some(digest)).await?;
 	let approved = queued.approve(&Scope::All).unwrap();
 	provider.busy.set(true);
 	queued.apply(&deployment, &writer, &steps, approved).await;
 	assert!(queued.report.blocks_execution());
 	assert!(provider.stops.borrow().is_empty());
 	provider.busy.set(false);
-	let mut second = plan()?;
-	second.survey(&deployment, &steps, vec![]).await?;
+	let mut second = survey(true, Some(digest)).await?;
 	let approved = second.approve(&Scope::All).unwrap();
 	second.apply(&deployment, &writer, &steps, approved).await;
 	assert!(second.report.blocks_execution());
-	let mut retry = plan()?;
-	retry.survey(&deployment, &steps, vec![]).await?;
-	assert!(retry.approve(&Scope::All).is_none());
+	assert!(!provider.removed.get());
+	let remaining = survey(false, None).await?.finish(&root)?.0;
+	let mut retry = survey(true, remaining["confirm"].as_str()).await?;
+	let approved = retry.approve(&Scope::All).unwrap();
+	retry.apply(&deployment, &writer, &steps, approved).await;
+	assert!(provider.removed.get());
 	assert!(retry.report.converged());
 	assert_eq!(provider.stops.borrow().as_slice(), ["desk"]);
 	rt.close(PendingWork::Cancel).await?;

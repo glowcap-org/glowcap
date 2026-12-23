@@ -1,6 +1,7 @@
 //! One request holds the deployment lease from target selection through
 //! verification. Only a successful survey can produce an approved plan.
 mod execute;
+mod execution;
 #[cfg(test)]
 mod memory;
 use super::{
@@ -30,6 +31,7 @@ fn approved(review: &Plan, current: &Plan, scope: &Scope) -> bool {
 pub(super) enum Caller<'a> {
 	Reset(Option<&'a str>),
 	Host {
+		confirm: Option<&'a str>,
 		expected: Option<&'a str>,
 		detail: bool,
 		apply: bool,
@@ -62,10 +64,13 @@ pub(super) struct Offer {
 	actions: Plan,
 	pub grants: Vec<admission::Grant>,
 }
-struct Approved(Plan);
+struct Approved {
+	actions: Plan,
+	destroy: Vec<super::retirement::Destroy>,
+}
 impl Approved {
 	pub fn covers(&self, key: &Step, live: &Observation) -> bool {
-		let Some(before) = self.0.get(key) else {
+		let Some(before) = self.actions.get(key) else {
 			return false;
 		};
 		// A new link cannot be known before its agent starts. Only the
@@ -77,7 +82,7 @@ impl Approved {
 		before.change() == Some(&Change::Control(None))
 			&& matches!(live.change(), Some(Change::Control(Some(_))))
 			&& self
-				.0
+				.actions
 				.get(&Step::Agent(bot.clone()))
 				.is_some_and(|agent| agent.change() == Some(&Change::Start))
 	}
@@ -88,6 +93,7 @@ pub(super) struct Run<'a> {
 	last_progress: Option<Instant>,
 	offer: Offer,
 	pub report: Report,
+	execution: Option<execution::Execution>,
 }
 impl<'a> Run<'a> {
 	pub(super) fn new(controller: &'a Controller, caller: Caller<'a>) -> Result<Self> {
@@ -100,6 +106,7 @@ impl<'a> Run<'a> {
 				..Offer::default()
 			},
 			report: Report::default(),
+			execution: None,
 		})
 	}
 	pub(super) fn target(&mut self, cfg: &Baseline, dependencies: schedule::Dependencies) -> Result<()> {
@@ -135,16 +142,30 @@ impl<'a> Run<'a> {
 		matches!(self.caller, Caller::Admission { .. })
 	}
 	fn approve(&mut self, scope: &Scope) -> Option<Approved> {
-		if self.report.blocks_execution() {
+		if self.report.blocks_execution() || matches!(self.caller, Caller::Host { .. }) && self.report.failed() {
 			return None;
 		}
 		let actions = &self.offer.actions;
 		let authorized = match self.caller {
-			Caller::Host { apply: true, .. } => actions
-				.iter()
-				.all(|(step, obs)| obs.change().is_none() || scope.host_allows(step)),
+			Caller::Host { apply, .. } => {
+				if let Some((step, _)) = actions
+					.iter()
+					.find(|(step, obs)| obs.change().is_some() && !scope.host_allows(step))
+				{
+					self.execution = None;
+					self.report.block(
+						&Step::Deployment,
+						format!("Review and apply {step} separately before continuing."),
+					);
+					return None;
+				}
+				if !apply {
+					return None;
+				}
+				true
+			}
 			Caller::Reset(Some(_)) => true,
-			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return None,
+			Caller::Reset(None) | Caller::Observe => return None,
 			Caller::Admission { seat, .. } => actions
 				.iter()
 				.all(|(k, v)| v.change().is_none() || k == seat && v.change() == Some(&Change::Seat)),
@@ -157,10 +178,22 @@ impl<'a> Run<'a> {
 			);
 			return None;
 		}
-		if actions.values().all(|o| o.change().is_none()) {
+		let destroy = match self.caller {
+			Caller::Host { .. } => {
+				let execution::Execution::Approved(items) = self.execution.take()? else {
+					return None;
+				};
+				items
+			}
+			_ => Vec::new(),
+		};
+		if destroy.is_empty() && actions.values().all(|o| o.change().is_none()) {
 			return None;
 		}
-		Some(Approved(std::mem::take(&mut self.offer.actions)))
+		Some(Approved {
+			actions: std::mem::take(&mut self.offer.actions),
+			destroy,
+		})
 	}
 	/// Publish the first check immediately. Subsequent reads share a
 	/// progress update, but every mutation has its own withdrawal boundary.
@@ -213,6 +246,12 @@ impl<'a> Run<'a> {
 	pub(super) fn finish(self, root: &Path) -> Result<(Value, Offer)> {
 		let mut report = self.report.view(&self.offer.revision, self.publication());
 		if let Caller::Host { node, .. } = self.caller {
+			if let Some(execution::Execution::Preview { digest, view }) = self.execution {
+				if !self.report.failed() && !self.report.converged() {
+					report["confirm"] = json!(digest);
+				}
+				report["execution"] = view;
+			}
 			if let Some(node) = node {
 				report["node"] = json!(node);
 				if self.report.converged() {
@@ -252,7 +291,7 @@ impl<'a> Run<'a> {
 			return Ok(Some(report));
 		}
 		// All writers use the same deployment lease, including a registration
-		// made through a room grant. A watch or plain preview takes no lease.
+		// made through a room grant. A removal preview also leases the local inventory.
 		let writer = match self.caller {
 			Caller::Observe | Caller::Host { apply: false, .. } => None,
 			_ => Some(host::Writer::acquire(root)?),
@@ -286,10 +325,10 @@ impl<'a> Run<'a> {
 			inputs: &inputs,
 			rt: &rt,
 		};
-		let result = self.survey(&deployment, &steps, removals).await;
+		let result = self.survey(&deployment, writer.as_ref(), &steps, removals).await;
 		if result.is_ok()
-			&& let Some(lease) = &writer
 			&& let Some(approved) = self.approve(&scope)
+			&& let Some(lease) = &writer
 		{
 			self.apply(&deployment, lease, &steps, approved).await;
 		}
@@ -344,11 +383,16 @@ mod tests {
 		let agent = Step::Agent("desk".into());
 		let control = Step::Control("desk".into(), "@shared".into());
 		let link = |digest| Observation::new(None, Some(Change::Control(digest)));
-		let mut approved = Approved(Plan::from([(control.clone(), link(None))]));
+		let mut approved = Approved {
+			actions: Plan::from([(control.clone(), link(None))]),
+			destroy: vec![],
+		};
 		assert!(!approved.covers(&control, &link(Some([1; 32]))));
-		approved.0.insert(agent, Observation::new(None, Some(Change::Start)));
+		approved
+			.actions
+			.insert(agent, Observation::new(None, Some(Change::Start)));
 		assert!(approved.covers(&control, &link(Some([1; 32]))));
-		approved.0.insert(control.clone(), link(Some([1; 32])));
+		approved.actions.insert(control.clone(), link(Some([1; 32])));
 		assert!(approved.covers(&control, &link(Some([1; 32]))));
 		assert!(!approved.covers(&control, &link(None)));
 		assert!(!approved.covers(&control, &link(Some([2; 32]))));
@@ -364,21 +408,36 @@ mod tests {
 			"seat/desk/work",
 			"session/desk",
 		] {
-			let mut run = Run::new(
-				&controller,
-				Caller::Host {
-					apply: true,
-					node: Some(node),
-					detail: false,
-					expected: None,
-				},
-			)?;
-			run.observe(&Step::Agent("desk".into()), Observation::new(None, Some(Change::Start)));
-			run.observe(
-				&Step::Control("desk".into(), "@shared".into()),
-				Observation::new(None, Some(Change::Control(None))),
-			);
-			assert!(run.approve(&Scope::parse(node)?).is_none());
+			for apply in [false, true] {
+				let mut run = Run::new(
+					&controller,
+					Caller::Host {
+						confirm: None,
+						apply,
+						node: Some(node),
+						detail: true,
+						expected: None,
+					},
+				)?;
+				run.observe(&Step::Agent("desk".into()), Observation::new(None, Some(Change::Start)));
+				run.observe(
+					&Step::Control("desk".into(), "@shared".into()),
+					Observation::new(None, Some(Change::Control(None))),
+				);
+				run.execution = Some(if apply {
+					execution::Execution::Approved(vec![])
+				} else {
+					execution::Execution::Preview {
+						digest: "test".into(),
+						view: json!({}),
+					}
+				});
+				assert!(run.approve(&Scope::parse(node)?).is_none());
+				let (reply, _) = run.finish(Path::new("."))?;
+				assert_eq!(reply["ok"], false);
+				assert!(reply["failure"].as_str().unwrap().contains("bot/desk"));
+				assert!(reply.get("confirm").is_none() && reply.get("execution").is_none());
+			}
 		}
 		Ok(())
 	}

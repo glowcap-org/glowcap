@@ -61,6 +61,8 @@ const Plan = struct {
     workspaces: []const Checkout,
     services: inventory.Services,
     running: bool,
+    session_running: bool,
+    verifier: ?[]const u8,
     storage: Storage,
 
     fn digest(self: Plan, gpa: std.mem.Allocator) ![64]u8 {
@@ -78,10 +80,13 @@ fn refused(state: Config, reason: []const u8) !void {
     return reply(state, .{ .ok = false, .summary = reason });
 }
 
-fn idle(state: Config, docker: Docker, bot: ?[]const u8) !bool {
+// The live release checks work before stopping the agent. Local-only
+// removal has no release phase, so it must check for work here.
+fn agentActive(state: Config, docker: Docker, bot: ?[]const u8, verify_release: bool) !bool {
     const id = bot orelse return false;
     const status = try docker.query(&.{ "container", "inspect", "--format", "{{.State.Status}}", id });
     if (eql(u8, status, "exited") or eql(u8, status, "created")) return false;
+    if (verify_release and (eql(u8, status, "running") or eql(u8, status, "restarting"))) return true;
     if (!eql(u8, status, "running")) return error.BotUnavailable;
     const data = try docker.privateQuery(&.{ "exec", id, "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" });
     switch (try members.reportedHealth(state, data)) {
@@ -101,7 +106,7 @@ fn outstanding(member: Config) !?[64]u8 {
     return std.fmt.bytesToHex(hash, .lower);
 }
 
-fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const u8, detached: bool) !?Plan {
+fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const u8, detached: bool, verify_release: bool) !?Plan {
     const snapshot = try inventory.Inventory.read(docker);
     const found = try snapshot.find(state, name) orelse return null;
     if (detached and (found.services.bot != null or found.services.session != null)) return error.ForeignContainer;
@@ -110,15 +115,16 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
     const key = if (retired) try members.stagedName(state.gpa, name) else name;
     const member = try members.child(state, key);
     defer member.dir.close(state.io);
+    const release_image = if (verify_release) try state.image() orelse return error.InvalidImageSelection else null;
     var running = false;
     const storage = if (retired) switch (try Storage.verifyRemaining(state, docker, member, name, project)) {
         .storage => |remaining| remaining,
         .unrecorded => return error.OrphanVolumes,
     } else blk: {
         if (try deletion.check(state, member, .host) != .granted) return error.CustomMember;
-        if (!detached) running = try idle(state, docker, found.services.bot);
-        const checked = try Storage.verify(state, docker, member, project, detached);
-        if (!detached and running != try idle(state, docker, found.services.bot)) return error.MemberChanged;
+        if (!detached) running = try agentActive(state, docker, found.services.bot, verify_release);
+        const checked = try Storage.verifyServices(state, docker, member, project, detached, found.services, release_image);
+        if (!detached and running != try agentActive(state, docker, found.services.bot, verify_release)) return error.MemberChanged;
         break :blk checked;
     };
     var stamps: usize = 0;
@@ -126,6 +132,18 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
         stamps += 1;
     };
     if (stamps != storage.present.len or found.volumes != stamps) return error.VolumeChanged;
+    var verifier: ?[]const u8 = null;
+    if (verify_release) {
+        // Lost volumes are indistinguishable from a never-started bot.
+        // Only an already staged deletion may proceed without its store.
+        const session_name = try state.gpa.print("{s}_session-state", .{project});
+        for (storage.present) |volume| {
+            if (eql(u8, volume, session_name)) {
+                verifier = release_image;
+                break;
+            }
+        } else if (!retired) return error.MissingStore;
+    }
     return .{
         .generation = generation,
         .directory = member.path,
@@ -139,30 +157,73 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
         .workspaces = try checkouts(member),
         .services = found.services,
         .running = running,
+        .session_running = if (found.services.session) |id| try sessionRunning(docker, id) else false,
+        .verifier = verifier,
         .storage = storage,
     };
 }
 
-pub fn run(state: Config, docker: Docker, name: []const u8, generation: []const u8, confirm: ?[]const u8) !void {
+fn sessionRunning(docker: Docker, id: []const u8) !bool {
+    const status = try docker.query(&.{ "container", "inspect", "--format", "{{.State.Status}}", id });
+    if (eql(u8, status, "running")) return true;
+    if (eql(u8, status, "exited") or eql(u8, status, "created")) return false;
+    return error.MemberChanged;
+}
+
+// With services gone and the exclusive deployment lease held, inspect
+// the final store without listeners, peer connections or agent mounts.
+fn verifyReleased(state: Config, docker: Docker, plan: Plan, image: []const u8) !void {
+    const volume = try state.gpa.print("{s}_session-state", .{plan.project});
+    for (plan.storage.present) |name| {
+        if (!eql(u8, name, volume)) continue;
+        const mount = try state.gpa.print("type=volume,src={s},dst=/session-state,volume-nocopy", .{volume});
+        const result = docker.privateQuery(&.{ "run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--mount", mount, "--entrypoint=/runtime/libexec/rooms-session", image, "check-released", "/session-state" }) catch |err| switch (err) {
+            error.DockerCommandFailed => return error.UnverifiedRelease,
+            else => return err,
+        };
+        const status = std.mem.trim(u8, result, " \n\r");
+        if (eql(u8, status, "rooms.pending.v1")) return error.PendingOperation;
+        if (eql(u8, status, "rooms.departure.v1")) return error.UnknownDeparture;
+        if (eql(u8, status, "rooms.held.v1")) return error.HeldAuthority;
+        if (!eql(u8, status, "rooms.released.v1")) return error.UnverifiedRelease;
+        return;
+    }
+    return error.UnverifiedRelease;
+}
+
+pub fn run(state: Config, docker: Docker, name: []const u8, generation: []const u8, confirm: ?[]const u8, verify_release: bool) !void {
     if (!members.validName(name) or eql(u8, name, "bot-admin") or generation.len != 64 or !members.isHex(generation)) return error.Usage;
-    execute(state, docker, name, generation, confirm) catch |err| switch (err) {
+    execute(state, docker, name, generation, confirm, verify_release) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => return err,
+        error.MissingVerifier => return refused(state, "Update the selected Rooms image before removing bots. It cannot check the stopped session."),
+        error.MissingStore => return refused(state, "No session volume. Restore the original store or review local-only removal with --remove if you accept losing remote access."),
+        error.PendingOperation => return refused(state, "The stopped session has unfinished work. Restart it and have the original caller recover or release its pending results."),
+        error.UnknownDeparture => return refused(state, "The stopped session lacks a departure acknowledgment. Check the room roster with its manager before considering local-only removal."),
+        error.HeldAuthority => return refused(state, "The stopped session still holds room authority or issued access. Restart the original session and preview its release."),
+        error.UnverifiedRelease => return refused(state, "Cannot verify the stopped session has no memberships or issued access. Its data was kept. Start the original session and review it again."),
         error.MemberChanged, error.VolumeChanged => return refused(state, "The member or its storage changed during removal. Inspect the bot and preview it again."),
         error.IncompleteRemoval => return refused(state, "Removal did not finish. The bot may already be offline. Preview this key again to see what remains."),
         error.BotBusy => return refused(state, "Wait for the bot to finish its work, then preview removal again."),
         error.BotUnavailable => return refused(state, "Check the bot's health. Rooms cannot verify that it is idle."),
         error.OrphanVolumes, error.DuplicateMember, error.ForeignContainer, error.InvalidBotProject => return refused(state, inventory.reason(err)),
-        error.CustomMember => return refused(state, "Check the bot directory for custom files or Compose overrides. Move custom data out before removal."),
+        error.CustomMember => return refused(state, "Check the bot directory for unexpected files or linked Compose overrides. Move custom data out before removal."),
+        error.MemberConfigurationChanged => return refused(state, "Check the bot's container mounts and the session's image and command against the selected Rooms deployment. Recreate mismatched containers before retrying."),
         error.SharedVolume, error.ForeignVolume, error.ForeignMount => return refused(state, "Storage is shared or belongs to another project. Inspect the bot's mounts and Docker volumes."),
         else => return refused(state, try state.gpa.print("Could not finish removal of {s} ({s}). Check the project and Docker, then preview again.", .{ name, @errorName(err) })),
     };
 }
 
-fn execute(state: Config, docker: Docker, name: []const u8, generation: []const u8, confirm: ?[]const u8) !void {
+fn execute(state: Config, docker: Docker, name: []const u8, generation: []const u8, confirm: ?[]const u8, verify_release: bool) !void {
     const gpa = state.gpa;
-    var plan = try inspect(state, docker, name, generation, false) orelse return reply(state, .{ .ok = true, .removed = name, .summary = try gpa.print("{s} is already absent.", .{name}) });
+    var plan = try inspect(state, docker, name, generation, false, verify_release) orelse return reply(state, .{ .ok = true, .removed = name, .summary = try gpa.print("{s} is already absent.", .{name}) });
     const digest = try plan.digest(gpa);
     const token = confirm orelse {
+        if (plan.verifier) |image| {
+            if (plan.session_running) {
+                const label = try docker.query(&.{ "image", "inspect", "--format", "{{index .Config.Labels \"org.glowcap.rooms.release-check\"}}", image });
+                if (!eql(u8, label, "1")) return error.MissingVerifier;
+            } else try verifyReleased(state, docker, plan, image);
+        }
         const volumes = if (plan.storage.present.len == 0) "none" else try std.mem.join(gpa, ", ", plan.storage.present);
         var names: std.ArrayList([]const u8) = .empty;
         for (plan.workspaces) |checkout| try names.append(gpa, checkout.name);
@@ -183,8 +244,14 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
             name,
             digest,
         });
-        return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .removal = plan });
+        // The session releases its grants with the agent stopped. Bind that
+        // single transition now, before any authority is surrendered.
+        var stopped = plan;
+        stopped.running = false;
+        const after_stop = try stopped.digest(gpa);
+        return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .afterStop = &after_stop, .removal = plan });
     };
+    if (verify_release and plan.running) return error.MemberChanged;
     if (!eql(u8, token, &digest)) return refused(state, "The removal preview changed. Preview this bot again before confirming.");
     // A project name can resolve to new services after confirmation.
     // Only the full IDs covered by the digest may be stopped or removed.
@@ -193,11 +260,13 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
         try docker.quiet(&.{ "stop", "--time", "30", id }, 120);
         try docker.quiet(&.{ "rm", id }, 120);
     }
-    const verified = try inspect(state, docker, name, generation, true) orelse return error.MemberChanged;
+    const verified = try inspect(state, docker, name, generation, true, verify_release) orelse return error.MemberChanged;
     plan.services = .{};
+    plan.session_running = false;
     plan.running = false;
     if (!eql(u8, &try plan.digest(gpa), &try verified.digest(gpa))) return error.MemberChanged;
-    if (try verified.storage.remove(state, docker, name, plan.retired) != .deleted) return error.IncompleteRemoval;
-    if (try inspect(state, docker, name, generation, true) != null) return error.MemberChanged;
+    if (verified.verifier) |image| try verifyReleased(state, docker, verified, image);
+    if (try verified.storage.remove(state, docker, name, plan.retired, plan.inode) != .deleted) return error.IncompleteRemoval;
+    if (try inspect(state, docker, name, generation, true, verify_release) != null) return error.MemberChanged;
     return reply(state, .{ .ok = true, .removed = name, .summary = try gpa.print("Removed {s} and verified its local files and private volumes are gone.", .{name}) });
 }

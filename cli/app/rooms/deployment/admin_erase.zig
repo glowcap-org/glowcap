@@ -202,7 +202,7 @@ fn resumeErase(inbox: admin.Inbox, dm: []const u8, name: []const u8, project: []
 fn conclude(inbox: admin.Inbox, name: []const u8, project: []const u8, storage: deletion.Storage, stood: ?Stood) ![]const u8 {
     const state = inbox.state;
     const resumed = stood == null;
-    const finish = storage.remove(state, inbox.docker, name, resumed) catch |err| {
+    const finish = storage.remove(state, inbox.docker, name, resumed, null) catch |err| {
         if (err == error.Canceled) return err;
         log.err(state.io, "deleting {s} failed ({s})", .{ name, @errorName(err) });
         const unfinished = "Deletion did not finish. Send list to check {s}. If it says deletion incomplete, send delete {s} to finish it.";

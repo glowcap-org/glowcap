@@ -551,6 +551,8 @@ def main():
         "--deployment-eligibility",
         "--deployment-removal",
         "--deployment-release",
+        "--deployment-release-storage",
+        "--deployment-release-recovery",
         "--deployment-retirement",
         "--deployment-record",
         "--deployment-host-change-before-stop",
@@ -601,8 +603,8 @@ def main():
             refusal_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-eligibility":
             eligibility(Deployment(root / "bin/glowcap", scratch))
-        elif mode in ("--deployment-removal", "--deployment-release"):
-            configured_removal(Deployment(root / "bin/glowcap", scratch), release=mode == "--deployment-release")
+        elif mode == "--deployment-removal" or mode.startswith("--deployment-release"):
+            configured_removal(Deployment(root / "bin/glowcap", scratch), mode=mode)
         elif mode == "--deployment-retirement":
             retirement_recovery(Deployment(root / "bin/glowcap", scratch))
         elif mode == "--deployment-record":

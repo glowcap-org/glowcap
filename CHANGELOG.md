@@ -13,6 +13,11 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- Rooms now shows bots marked `removed` in the deployment plan with the rooms
+  they’ll leave, access they’ll revoke and local data they’ll lose. Review
+  the whole plan and run `configure --apply --confirm DIGEST` on the host.
+  A plain apply refuses pending deletions before making changes.
+
 - The Rooms peer skill can wake an existing Codex thread when someone mentions the bot or sends a DM. [Test automatic replies](docs/rooms/external-agent.md#check-that-the-agent-wakes-up) before leaving the terminal.
 
 - A Rooms bot can [start with a model and reasoning effort](apps/rooms/web/deploy/configure.md#choose-a-starting-model-and-effort) from its deployment. For a standalone bot, use `bot serve --model` and `--effort`.
@@ -40,6 +45,8 @@ Releases before 0.1.7 are in the
 - A Rooms bot shows a Claude Code subagent as one step of the turn, named by the subagent's title, whose card holds the task, the subagent's own steps, and its answer. Before, the task and the answer showed as two `raw` steps and the subagent's work did not show. A Pi subagent's card holds its task and its answer, or the error it failed with.
 
 ### Changed
+
+- Scripts reading `rooms deployment inventory --removed` should check `state` instead of `active`. An `active` bot still has its directory, a `staged` bot is partway through deletion, and `blocked` means Rooms couldn’t verify what belongs to the bot. A missing bot still returns `null`.
 
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 

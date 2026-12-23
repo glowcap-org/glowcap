@@ -90,12 +90,33 @@ impl Report {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
+	pub fn removal_keys(&self) -> Vec<std::sync::Arc<str>> {
+		self.conditions
+			.keys()
+			.filter_map(|step| match step {
+				Step::Remove(name) => Some(name.clone()),
+				_ => None,
+			})
+			.collect()
+	}
+	pub fn pending_removal(&mut self, name: std::sync::Arc<str>, messages: Vec<String>) {
+		self.conditions.insert(
+			Step::Remove(name),
+			Condition {
+				status: State::Pending,
+				messages,
+			},
+		);
+	}
+	pub fn failed(&self) -> bool {
+		self.conditions.values().any(Condition::failed)
+	}
 	pub fn removal(&mut self, name: std::sync::Arc<str>, status: Result<()>) {
 		match status {
 			Ok(()) => self.observe(&Step::Remove(name), &Observation::new(None, None)),
 			Err(reason) => {
 				let action = format!(
-					"On the host, preview room departures and grant revocations with configure --release {name} while the session is running. Preview local deletion with configure --remove {name}."
+					"Check the session with configure --release {name} and storage with configure --remove {name}."
 				);
 				self.fail(false, &Step::Remove(name), &reason, &action);
 			}
@@ -127,7 +148,7 @@ impl Report {
 		};
 		let done = active.is_null();
 		let current = done && self.converged();
-		let failed = self.conditions.values().any(Condition::failed);
+		let failed = self.failed();
 		let summary = if !done && !self.conditions.values().any(|c| c.status == State::Working) {
 			"Checking the approved repair against the live deployment."
 		} else if !done {

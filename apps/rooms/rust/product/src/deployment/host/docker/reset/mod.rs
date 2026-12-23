@@ -123,7 +123,7 @@ impl Selection {
 	fn check_removals(&self, rows: host::Removals) -> Result<()> {
 		for (name, row) in rows {
 			if let Some(remaining) = row
-				&& !(remaining.active && self.projects.iter().any(|p| p.key == name))
+				&& !(remaining.state == RemovalState::Active && self.projects.iter().any(|p| p.key == name))
 			{
 				return Err(format!(
 					"Cannot reset while {name} has unselected resources. {}. Inspect the member on the host first.",
@@ -381,7 +381,7 @@ mod tests {
 		assert!(read(br#"{}"#).is_err());
 		assert!(read(br#"{"other":null}"#).is_err());
 		selection.check_removals(read(br#"{"old":null}"#)?)?;
-		let active = br#"{"old":{"active":true,"reason":"present"}}"#;
+		let active = br#"{"old":{"state":"active","reason":"present"}}"#;
 		assert!(selection.check_removals(read(active)?).is_err());
 		selection.projects.push(Project {
 			key: "old".into(),
@@ -391,7 +391,7 @@ mod tests {
 		selection.check_removals(read(active)?)?;
 		assert!(
 			selection
-				.check_removals(read(br#"{"old":{"active":false,"reason":"staged"}}"#)?)
+				.check_removals(read(br#"{"old":{"state":"staged","reason":"staged"}}"#)?)
 				.is_err()
 		);
 		Ok(())

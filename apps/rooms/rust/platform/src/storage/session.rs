@@ -31,6 +31,9 @@ impl Custody {
 	}
 	/// Load or initialize private metadata while retaining exclusive ownership.
 	pub fn prepare(self) -> Result<Prepared> {
+		self.load(true)
+	}
+	fn load(self, initialize: bool) -> Result<Prepared> {
 		let directory = self.directory;
 		for name in [
 			"session.json",
@@ -57,6 +60,7 @@ impl Custody {
 					.try_into()
 					.map_err(|_| loam::refusal("invalid Rooms bootstrap length"))?,
 			)?,
+			None if !initialize => return Err(loam::refusal("missing session bootstrap")),
 			None => {
 				if directory
 					.path()
@@ -99,22 +103,36 @@ impl Prepared {
 	pub fn open(path: &Path) -> Result<Self> {
 		Custody::acquire(path)?.prepare()
 	}
+	/// Inspection of a stopped session must never bootstrap a replacement.
+	pub fn existing(path: &Path) -> Result<Self> {
+		let prepared = Custody::acquire(path)?.load(false)?;
+		if prepared.bootstrap.anchor.is_none() {
+			return Err(loam::refusal("unconfirmed session bootstrap"));
+		}
+		Ok(prepared)
+	}
 	pub fn seed(&self) -> [u8; 32] {
 		self.bootstrap.seed
 	}
 	pub fn directory(&self) -> &Arc<Directory> {
 		&self.directory
 	}
-	/// Opens the session's SQLite store under explicit physical and resident
-	/// budgets. A confirmed anchor cannot create a missing Store. Unknown open
-	/// outcomes are refused and keep the metadata for an exact next attempt.
-	pub async fn start(
-		self,
-		host: Host,
+	pub async fn released(
+		&self,
+		host: &Host,
 		limits: Limits,
 		capacity_bytes: usize,
-		live_capacity: u32,
-	) -> core::result::Result<Session, rooms_runtime::Error> {
+	) -> Result<rooms_runtime::session::managed::ReleaseState> {
+		let anchor = self
+			.bootstrap
+			.anchor
+			.ok_or_else(|| loam::refusal("missing startup anchor"))?;
+		let store = self
+			.store(limits, capacity_bytes)
+			.map_err(|_| loam::refusal("cannot open stopped session"))?;
+		rooms_runtime::session::managed::inspect_release(store, host, anchor, HostPlatform).await
+	}
+	fn store(&self, limits: Limits, capacity_bytes: usize) -> core::result::Result<Store, rooms_runtime::Error> {
 		let path = self.directory.path().join(STORE);
 		if !path.try_exists().map_err(|error| storage(error.into()))? {
 			if self.bootstrap.anchor.is_some() {
@@ -131,7 +149,7 @@ impl Prepared {
 		} else {
 			OpenMode::Open
 		};
-		let store = Store::open(
+		Ok(Store::open(
 			Sqlite {
 				path,
 				identity: self.bootstrap.store_identity,
@@ -140,7 +158,19 @@ impl Prepared {
 			},
 			&schemas(),
 			limits,
-		)?;
+		)?)
+	}
+	/// Opens the session's SQLite store under explicit physical and resident
+	/// budgets. A confirmed anchor cannot create a missing Store. Unknown open
+	/// outcomes are refused and keep the metadata for an exact next attempt.
+	pub async fn start(
+		self,
+		host: Host,
+		limits: Limits,
+		capacity_bytes: usize,
+		live_capacity: u32,
+	) -> core::result::Result<Session, rooms_runtime::Error> {
+		let store = self.store(limits, capacity_bytes)?;
 		let directory = self.directory;
 		let opened = self
 			.bootstrap

@@ -1,26 +1,29 @@
 //! Inspect independent steps concurrently, then apply one approved change at
 //! a time. Only a verified handle may be used by a dependent step.
 use super::*;
+use crate::deployment::{Fault, provider::RemovalState};
 use futures_util::{StreamExt, stream};
 use live::{Batch, Handles};
 
 impl Run<'_> {
 	pub(super) async fn survey<P: Provider>(
 		&mut self,
-		deployment: &Deployment<'_, P>,
+		original: &Deployment<'_, P>,
+		writer: Option<&host::Writer<'_>>,
 		steps: &[Step],
 		removals: Vec<std::sync::Arc<str>>,
 	) -> Result<()> {
+		let mut retiring = Vec::new();
 		let admission = self.admission();
 		self.checking()?;
 		let (snapshot, mut inventory) = tokio::join!(
-			deployment.provider.snapshot(deployment.root),
-			deployment.provider.removals(deployment.root, &removals)
+			original.provider.snapshot(original.root),
+			original.provider.removals(original.root, &removals)
 		);
 		let provider = snapshot?;
 		let deployment = &Deployment {
 			provider: &provider,
-			..*deployment
+			..*original
 		};
 		let mut handles = Handles::default();
 		if let Err(error) = &inventory {
@@ -29,7 +32,12 @@ impl Run<'_> {
 		for name in removals {
 			let status = match inventory.as_mut().ok().and_then(|rows| rows.remove(name.as_ref())) {
 				Some(None) => Ok(()),
-				Some(Some(remaining)) => Err(crate::deployment::Fault::Said(remaining)),
+				Some(Some(row)) if row.state == RemovalState::Blocked => Err(Fault::Said(row.reason)),
+				Some(Some(remaining)) => {
+					self.report.pending_removal(name.clone(), vec![remaining.reason]);
+					retiring.push(name);
+					continue;
+				}
 				None => Err("Could not verify removal".into()),
 			};
 			self.report.removal(name, status);
@@ -57,7 +65,7 @@ impl Run<'_> {
 			drop(reads);
 			batch.install(&mut handles);
 		}
-		Ok(())
+		self.prepare(original, writer, steps, retiring).await
 	}
 	pub(super) async fn apply<P: Provider>(
 		&mut self,
@@ -106,6 +114,36 @@ impl Run<'_> {
 				return;
 			}
 			self.report.observe(key, &live.install(after));
+		}
+		// Only a fully verified replacement fleet can retire its predecessors.
+		for item in approved.destroy {
+			let name = item.bot.as_str().into();
+			if let Err(error) = item.perform(deployment, writer, &self.offer.generation).await {
+				self.report.fail(
+					true,
+					&Step::Remove(name),
+					&error,
+					"Review the remaining work before retrying.",
+				);
+				return;
+			}
+			self.report.removal(name, Ok(()));
+		}
+		// Absence is a postcondition even for keys that needed no action at review.
+		let keys = self.report.removal_keys();
+		if !keys.is_empty() {
+			let mut inventory = deployment.provider.removals(deployment.root, &keys).await.ok();
+			for name in keys {
+				if !matches!(
+					inventory.as_mut().and_then(|rows| rows.remove(name.as_ref())),
+					Some(None)
+				) {
+					self.report.removal(
+						name,
+						Err("Cannot confirm absence after apply. Review a fresh plan.".into()),
+					);
+				}
+			}
 		}
 	}
 }

@@ -137,11 +137,13 @@ impl Controller {
 			}
 			HostAction::Reset { confirm } => Caller::Reset(confirm.as_deref()),
 			HostAction::Plan {
+				confirm,
 				expected,
 				apply,
 				node,
 				detail,
 			} => Caller::Host {
+				confirm: confirm.as_deref(),
 				expected: expected.as_deref(),
 				detail: *detail,
 				apply: *apply,

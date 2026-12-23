@@ -8,7 +8,6 @@ use super::{Baseline, Fault, Result, Writer, directory, operation, profile, writ
 use crate::deployment::provider::*;
 use serde_json::{Value, json};
 use std::{
-	collections::BTreeMap,
 	path::{Path, PathBuf},
 	process::Stdio,
 	sync::Arc,
@@ -92,13 +91,6 @@ async fn cli(root: &Path, stdin: Stdio, command: &[&str], args: &[&str], seconds
 	}
 	Ok(bytes)
 }
-
-#[derive(serde::Deserialize)]
-pub(super) struct Remaining {
-	active: bool,
-	pub reason: String,
-}
-type Removals = BTreeMap<String, Option<Remaining>>;
 
 fn decode_removals(names: &[Arc<str>], data: &[u8]) -> Result<Removals> {
 	let rows: Removals = serde_json::from_slice(data)?;

@@ -118,39 +118,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.anchor.marker = Some(incarnation.marker());
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
-		let policy = rooms_glowcap::policy::descriptor()?;
-		let wide = policy.value_for_kind(
-			session::KIND,
-			&session::SUPPORTED
-				.iter()
-				.map(|permission| permission.key())
-				.collect::<Vec<_>>(),
-			&[],
-		)?;
-		let powers = ControlPowers {
-			inspect: true,
-			issue_ceiling: Some(wide),
-			delegate_control: true,
-			pause: true,
-			resume: true,
-			revoke: true,
-			policy_ceiling: Some(wide),
-		};
-		// The private root derives exactly one public branch. Sequence one and
-		// immutable terms recover the same receipt on every physical reopen;
-		// clients issue descendants through the returned control, never this root.
-		let reply = self
-			.host
-			.send(
-				&root,
-				"derive-managed",
-				&wide.managed_derive_arguments(1, Scope::Object, 3, powers),
-			)
-			.await?;
-		let Some([Argument::Reference(access), Argument::Reference(control)]) = reply.as_list() else {
-			return Err(loam::refusal("session startup returned no public branch"));
-		};
-		self.access = Some((access.clone(), control.clone()));
+		self.access = Some(public_branch(&self.host, &root).await?);
 		Ok(())
 	}
 	pub fn session(&self) -> &Session<P> {
@@ -259,4 +227,100 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 			.map_err(|error| error.with_context("closing session storage"))?;
 		Ok(())
 	}
+}
+
+async fn public_branch(host: &Host, root: &Ref) -> Result<(Ref, Ref)> {
+	let policy = rooms_glowcap::policy::descriptor()?;
+	let wide = policy.value_for_kind(
+		session::KIND,
+		&session::SUPPORTED
+			.iter()
+			.map(|permission| permission.key())
+			.collect::<Vec<_>>(),
+		&[],
+	)?;
+	let powers = ControlPowers {
+		inspect: true,
+		issue_ceiling: Some(wide),
+		delegate_control: true,
+		pause: true,
+		resume: true,
+		revoke: true,
+		policy_ceiling: Some(wide),
+	};
+	// The private root derives exactly one public branch. Sequence one and
+	// immutable terms recover the same receipt on every physical reopen;
+	// clients issue descendants through the returned control, never this root.
+	let reply = host
+		.send(
+			root,
+			"derive-managed",
+			&wide.managed_derive_arguments(1, Scope::Object, 3, powers),
+		)
+		.await?;
+	let Some([Argument::Reference(access), Argument::Reference(control)]) = reply.as_list() else {
+		return Err(loam::refusal("session startup returned no public branch"));
+	};
+
+	Ok((access.clone(), control.clone()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub enum ReleaseState {
+	Clear,
+	Held,
+	Pending,
+	Departure,
+}
+
+/// Read the committed graph before startup has a chance to retire any
+/// registration. Only the private owner can restore this resource.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn inspect_release<P: Deadline + Clone + 'static>(
+	mut store: Store,
+	host: &Host,
+	anchor: StartupAnchor,
+	platform: P,
+) -> Result<ReleaseState> {
+	let mut attachment = store.attach(host, vec![super::content::inspection()])?;
+	let result = async {
+		let (root, _) = attachment.restore(anchor.resource).await?;
+		match host.send(&root, "inspect-release", &[]).await?.as_str() {
+			Some("held") => return Ok(ReleaseState::Held),
+			Some("pending") => return Ok(ReleaseState::Pending),
+			Some("departure") => return Ok(ReleaseState::Departure),
+			Some("clear") => (),
+			_ => return Err(loam::refusal("invalid release inspection")),
+		}
+		// Startup persists the anchor before deriving its only branch. Never
+		// turn an interrupted bootstrap into a first issuance during preview.
+		if host.send(&root, "derivation-sequence", &[]).await?.as_i64() != Some(2) {
+			return Err(loam::refusal("unconfirmed public session branch"));
+		}
+		let (_, management) = public_branch(host, &root).await?;
+		let control = Control::local(host.clone(), platform, management);
+		let mut cursor: Option<Vec<u8>> = None;
+		for _ in 0..32 {
+			let page = control
+				.inventory(cursor.as_deref(), 32)
+				.await
+				.map_err(|_| loam::refusal("cannot inspect stopped grants"))?;
+			if page
+				.view()
+				.rows()
+				.any(|g| g.status != glowcap::loam::AccessStatus::Revoked)
+			{
+				return Ok(ReleaseState::Held);
+			}
+			let Some(next) = page.view().cursor else {
+				return Ok(ReleaseState::Clear);
+			};
+			cursor = Some(next.to_vec());
+		}
+		Err(loam::refusal("grant inventory too large"))
+	}
+	.await;
+	attachment.close().await?;
+	store.close()?;
+	result
 }

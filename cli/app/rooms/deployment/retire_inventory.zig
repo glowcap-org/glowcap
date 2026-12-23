@@ -72,7 +72,7 @@ pub const Inventory = struct {
     }
 };
 
-const Remaining = struct { active: bool = false, reason: []const u8 };
+const Remaining = struct { state: enum { active, staged, blocked }, reason: []const u8 };
 pub fn reason(err: anyerror) []const u8 {
     return switch (err) {
         error.DuplicateMember => "Both active and retired folders exist. Inspect both before finishing removal.",
@@ -90,11 +90,11 @@ pub fn survey(state: Config, docker: Docker, keys: []const []const u8) !void {
         const found = inventory.find(state, key) catch |err| switch (err) {
             error.OutOfMemory, error.Canceled => return err,
             else => {
-                try result.map.put(state.gpa, key, .{ .reason = reason(err) });
+                try result.map.put(state.gpa, key, .{ .state = .blocked, .reason = reason(err) });
                 continue;
             },
         };
-        const status: ?Remaining = if (found) |item| if (item.retired) .{ .reason = "Removal is incomplete" } else .{ .active = true, .reason = "The bot still has local data" } else null;
+        const status: ?Remaining = if (found) |item| if (item.retired) .{ .state = .staged, .reason = "Removal is incomplete" } else .{ .state = .active, .reason = "The bot still has local data" } else null;
         try result.map.put(state.gpa, key, status);
     }
     try @import("../../../argv.zig").writeStdout(state.io, try std.json.Stringify.valueAlloc(state.gpa, result, .{}));

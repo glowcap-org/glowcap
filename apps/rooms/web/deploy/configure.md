@@ -165,21 +165,24 @@ glowcap apps rooms deployment validate < rooms-target.json
 [Compare the file with the saved target](#register-the-target). Set `generation` to the version you compared, or `absent` on first use. This example uses `jq` to capture the new generation.
 
 ```sh
-unset reviewed
+umask 077
 reply=$(glowcap apps rooms deployment configure --dir "$PWD" --json \
   --register rooms-target.json --if-current "$generation") &&
 registered=$(printf '%s' "$reply" | jq -er '.generation') &&
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json &&
-reviewed=$registered
+glowcap apps rooms deployment configure --dir "$PWD" --if-current "$registered" --json > rooms-plan.json &&
+jq '{target, conditions, execution, confirm}' rooms-plan.json
 ```
 
-Check the recipients and the changes in that plan. The generation identifies the saved settings. Apply checks live services, working files and access again, so the repairs needed to reach those settings can change between commands. If the plan succeeded and shows the changes you want, apply that version.
+Read the plan before continuing. The generation identifies the settings you saved. The confirmation digest also covers the scope and the resources Rooms found on this host. For example, if a bot issues a new link after you review its removal, the generation stays the same but the approval expires.
+
+When the plan shows the changes you want, apply it on the same host. If `converged` is true, there’s nothing to approve.
 
 ```sh
-glowcap apps rooms deployment configure --dir "$PWD" --if-current "${reviewed:?Review the plan first}" --apply --json
+digest=$(jq -er 'select(.ok and .execution.format == "rooms.execution.v1") | .confirm' rooms-plan.json) &&
+glowcap apps rooms deployment configure --dir "$PWD" --apply --confirm "$digest" --json
 ```
 
-If someone admits another bot between those commands, the saved target changes and Rooms refuses the apply. Compare the new membership with your file before proceeding.
+Keep the file private. It names projects, working copies and access IDs. An automation can read `execution.actions` in order and use each `resource` to look up the corresponding `conditions` entry. A `destroy` action includes the rooms, grants, volumes and working copies it affects. Rooms reconstructs the plan under the deployment lock. Editing the file cannot change what it executes.
 
 Let Rooms manage its own containers and volumes. Removing a project from the list leaves its room intact. Before destroying a host, [retire memberships and grants](#leave-rooms-and-end-access) that need its live sessions.
 
@@ -190,7 +193,9 @@ glowcap apps rooms deployment configure --dir "$PWD"
 glowcap apps rooms deployment configure --dir "$PWD" --apply
 ```
 
-Check each recipient in the first report. To inspect one assignment, pass its key to `--node`. For example, `operation/@shared/diagnostics` selects Pat’s diagnostics link, `control/scout/@shared` selects Pat’s control of Scout and `seat/scout/workshop` selects Scout’s membership. Use `--node memberships` to check seats or `--node access` for directory and bot operator links. A link repair waits for its prerequisites. It cannot start a bot on its own.
+Check each recipient in the first report. Plain `--apply` uses the current state and refuses a plan with pending deletions. To apply exactly the plan you reviewed, add `--confirm` with the digest it printed. Keep the same scope for both commands.
+
+To inspect one assignment, pass its key to `--node`. For example, `operation/@shared/diagnostics` selects Pat’s diagnostics link, `control/scout/@shared` selects Pat’s control of Scout and `seat/scout/workshop` selects Scout’s membership. Use `--node memberships` to check seats or `--node access` for directory and bot operator links. A link repair waits for its prerequisites. It cannot start a bot on its own.
 
 A plan can succeed with changes pending. An apply checks the plan again, makes the changes and reads back the result. For scripts, add `--json` and check both the exit status and `converged`. With `--node`, the report names the selection in `node` and `converged` covers just that selection and its prerequisites. Omit `--node` to check the whole deployment.
 
@@ -214,11 +219,40 @@ If you omit Scout, Rooms leaves its current state alone. To stop it, replace its
 
 Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. If you want to keep the session or working copy, use `stopped`.
 
-[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), replace its entry with `"scout": {"state": "removed"}` and [register the revised target](#register-the-target). A normal apply leaves the deletion for the host to confirm. Preview one bot at a time using its key, even if you renamed it. You can’t remove the management inbox `bot-admin` this way.
+[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), replace its entry with `"scout": {"state": "removed"}` and [register the revised target](#register-the-target). Keep Scout’s session online and let the agent finish its work. You can’t remove the management inbox `bot-admin` this way.
+
+If Scout managed a room, verify that its successor can manage it. [Open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on each transferred room. Rooms blocks removal while Scout holds one of those links.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD"
+```
+
+Read **Bots to permanently remove** alongside the rest of the plan. One approval covers every change shown, including every bot listed for removal. Check who will lose access and which working copies you’ll lose. Set `digest` to the value printed by that preview.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --apply --confirm "$digest"
+```
+
+Rooms verifies the other changes first. Then it stops Scout’s agent, leaves the rooms in the plan and revokes the access Scout issued. Backups and access issued by other sessions survive.
+
+Someone could still get a new link just as Scout shuts down. Before deleting anything, Rooms checks the stopped session’s own volume in a container with no network access. If the check fails, Scout stays offline and keeps its data.
+
+#### If removal stops
+
+Run `configure` again to see what remains. Completed changes stand. If Scout’s session still has a room or an active grant, restart just the session and [review its access](#leave-rooms-and-end-access).
+
+```sh
+glowcap apps rooms deployment bots init --dir "$PWD" --locator http://directory:8080/locator scout
+glowcap apps rooms deployment configure --dir "$PWD" --release scout
+```
+
+If a caller left an operation unfinished, have that caller recover or release the result. For a missing departure acknowledgment, [resume the departure](#resume-an-interrupted-release). If you have no receipt, check with the room manager. A local check can’t account for a membership that no longer appears in Scout’s records.
+
+Use the same Rooms image for the deployment and Scout’s session. An older image, a custom start command or a mount that replaces the session’s files can prevent verification. If the volume itself is missing, restore it before starting Scout. If you only ran `bots init scout` without a room or locator, there was never a volume to restore. Review the files with `configure --dir "$PWD" --remove scout` instead. Rooms can’t distinguish that unused directory from one whose volume was lost.
 
 #### Leave rooms and end access
 
-Keep Scout’s session running and let its work finish. If Scout managed a room, verify that its successor can manage it before giving up Scout’s link. Changing the target leaves that link in place. [Open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on each transferred room. A manager link blocks the release preview.
+Use this separate recovery command if you need to release a bot’s access while keeping its files.
 
 Preview the rooms Scout will leave and the access it issued.
 
@@ -250,7 +284,7 @@ Wait for the manager to confirm Scout is off the roster. Then stop the controlle
 
 #### Erase local data
 
-Use a fresh preview for deletion. You can do this with Scout offline. If you skip release, you may lose the only ability to leave a remote room or revoke a grant. Confirming deletion with an unresolved departure also discards its receipt.
+Use this local-only recovery command if the original session is unavailable and you accept losing its authority. You can do this with Scout offline. If you skip release, you may lose the only ability to leave a remote room or revoke a grant. Confirming deletion with an unresolved departure also discards its receipt.
 
 ```sh
 glowcap apps rooms deployment configure --dir "$PWD" --remove scout

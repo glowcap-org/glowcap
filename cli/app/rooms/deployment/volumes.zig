@@ -43,7 +43,12 @@ pub const Kind = enum {
     }
 };
 
-const Mount = struct { type: []const u8, source: ?[]const u8 = null, target: []const u8 };
+const Mount = struct {
+    type: []const u8,
+    source: ?[]const u8 = null,
+    target: []const u8,
+    volume: ?struct { subpath: ?[]const u8 = null } = null,
+};
 const Attachment = struct {
     source: []const u8,
     target: ?[]const u8 = null,
@@ -147,6 +152,7 @@ pub const Selected = struct {
         for (service.volumes) |mount| {
             if (!std.mem.eql(u8, mount.target, target)) continue;
             if (source != null) return error.AmbiguousDeploymentMount;
+            if (mount.volume) |options| if (options.subpath) |path| if (path.len != 0) return error.UnsupportedDeploymentMount;
             if (!std.mem.eql(u8, mount.type, "volume")) return error.UnsupportedDeploymentMount;
             source = mount.source orelse return error.MissingDeploymentMount;
         }
@@ -171,3 +177,93 @@ pub const Selected = struct {
         return .{ .name = try self.docker.gpa.dupe(u8, volume.name), .key = source.?, .service = service_name };
     }
 };
+
+pub const DockerMount = struct { Type: []const u8, Destination: []const u8, Name: ?[]const u8 = null, Source: []const u8 };
+
+/// Review what is running, including the session that supplies both the
+/// workspace link and the local grant socket used during departure.
+pub fn verifyMember(model: Selected, service: []const u8, container: []const u8, release_image: ?[]const u8) !void {
+    const format =
+        \\{"mounts":{{json .Mounts}},"specs":{{json .HostConfig.Mounts}},"tmpfs":{{json .HostConfig.Tmpfs}},
+        \\"image":{{json .Image}},"path":{{json .Path}},"args":{{json .Args}}}
+    ;
+    const data = try model.docker.privateQuery(&.{ "container", "inspect", "--format", format, container });
+    const actual = try std.json.parseFromSlice(struct {
+        mounts: []const DockerMount,
+        specs: ?[]const struct { Target: []const u8, VolumeOptions: ?struct { Subpath: ?[]const u8 = null } = null },
+        tmpfs: ?std.json.ArrayHashMap([]const u8),
+        image: []const u8,
+        path: []const u8,
+        args: ?[]const []const u8,
+    }, model.docker.gpa, data, .{ .ignore_unknown_fields = true });
+    defer actual.deinit();
+    const live = actual.value;
+    try verifyMounts(model, service, live.mounts);
+    if (!std.mem.eql(u8, service, "member-session")) return;
+    // Local-only recovery still checks every mount, but never calls the
+    // session or relies on its executable to prove a departure.
+    if (release_image) |image| {
+        const expected = [_][]const u8{ "apps", "rooms", "session", "serve", "--dir=/session-state", "--readiness-file=/run/rooms-session/use.sturdyref" };
+        const args = live.args orelse return error.DeploymentMountChanged;
+        if (!std.mem.eql(u8, image, live.image) or !std.mem.eql(u8, live.path, "/runtime/bin/glowcap") or args.len != expected.len) return error.DeploymentMountChanged;
+        for (args, expected) |arg, want| if (!std.mem.eql(u8, arg, want)) return error.DeploymentMountChanged;
+    }
+    // Only release relies on the stock executable and readiness path.
+    // Neither mode may accept a mount that hides part of the store.
+    const tmpfs = live.tmpfs orelse return error.DeploymentMountChanged;
+    if (tmpfs.map.count() != 1 or !tmpfs.map.contains("/run/rooms-session")) return error.DeploymentMountChanged;
+    for (live.mounts) |mount| {
+        if (std.mem.eql(u8, mount.Destination, "/session-state")) continue;
+        if (release_image == null and std.mem.eql(u8, mount.Type, "bind") and !std.mem.startsWith(u8, mount.Destination, "/session-state/")) continue;
+        if (std.mem.eql(u8, mount.Type, "tmpfs") and std.mem.eql(u8, mount.Destination, "/run/rooms-session")) continue;
+        return error.DeploymentMountChanged;
+    }
+    for (live.specs orelse &.{}) |spec| {
+        if (spec.VolumeOptions) |options| if (options.Subpath) |path| if (path.len != 0) return error.DeploymentMountChanged;
+    }
+}
+
+pub fn verifyMounts(selected: Selected, service_name: []const u8, actual: []const DockerMount) !void {
+    const service = selected.parsed.value.services.map.get(service_name) orelse return error.UnconfiguredDeploymentService;
+    for (service.volumes) |mount| {
+        if (std.mem.eql(u8, mount.type, "tmpfs")) continue;
+        const source = mount.source orelse return error.MissingDeploymentMount;
+        const location = if (std.mem.eql(u8, mount.type, "volume")) blk: {
+            const volume = selected.parsed.value.volumes.map.get(source) orelse return error.MissingDeploymentVolume;
+            break :blk volume.name;
+        } else source;
+        for (actual) |attached| {
+            if (!std.mem.eql(u8, mount.target, attached.Destination)) continue;
+            const current = if (std.mem.eql(u8, attached.Type, "volume")) attached.Name orelse return error.MissingDeploymentVolume else attached.Source;
+            if (!std.mem.eql(u8, mount.type, attached.Type) or !std.mem.eql(u8, location, current)) return error.DeploymentMountChanged;
+            break;
+        } else return error.DeploymentMountChanged;
+    }
+    try verifyResources(service.secrets, selected.parsed.value.secrets, "/run/secrets/", actual);
+    try verifyResources(service.configs, selected.parsed.value.configs, "/", actual);
+    for (actual) |attached| {
+        if (std.mem.eql(u8, attached.Type, "tmpfs")) continue;
+        const path = attached.Destination;
+        // Compose also attaches its declared file-backed secrets and configs.
+        for (service.volumes) |mount| {
+            if (std.mem.eql(u8, mount.target, path)) break;
+        } else if (!hasAttachment(service.secrets, "/run/secrets/", path) and !hasAttachment(service.configs, "/", path)) return error.UnconfiguredDeploymentMount;
+    }
+}
+
+fn verifyResources(attachments: anytype, definitions: anytype, directory: []const u8, actual: []const DockerMount) !void {
+    for (attachments) |attachment| {
+        const resource = definitions.map.get(attachment.source) orelse return error.MissingDeploymentResource;
+        const file = resource.file orelse continue;
+        for (actual) |mount| {
+            if (!attachment.matches(directory, mount.Destination)) continue;
+            if (!std.mem.eql(u8, mount.Type, "bind") or !std.mem.eql(u8, mount.Source, file)) return error.DeploymentMountChanged;
+            break;
+        } else return error.DeploymentMountChanged;
+    }
+}
+
+fn hasAttachment(attachments: anytype, directory: []const u8, path: []const u8) bool {
+    for (attachments) |attachment| if (attachment.matches(directory, path)) return true;
+    return false;
+}

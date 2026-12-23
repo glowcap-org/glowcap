@@ -82,6 +82,28 @@ async fn start() -> Result<(), Stop> {
 				.map_err(|_| "session options must be Unicode".to_string())
 		})
 		.collect::<Result<Vec<_>, _>>()?;
+	if let [verb, dir] = args.as_slice()
+		&& verb == "check-released"
+	{
+		let released = tokio::time::timeout(
+			std::time::Duration::from_secs(10),
+			session::released(std::path::Path::new(dir)),
+		)
+		.await
+		.map_err(|_| "session inspection timed out".to_string())?
+		.map_err(stopped)?;
+		use session::ReleaseState;
+		println!(
+			"{}",
+			match released {
+				ReleaseState::Clear => "rooms.released.v1",
+				ReleaseState::Held => "rooms.held.v1",
+				ReleaseState::Pending => "rooms.pending.v1",
+				ReleaseState::Departure => "rooms.departure.v1",
+			}
+		);
+		return Ok(());
+	}
 	if args.first().map(String::as_str) == Some("control") {
 		let [_, body] = args.as_slice() else {
 			return Err("use glowcap apps rooms session for Rooms commands".into());

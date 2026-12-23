@@ -80,8 +80,6 @@ pub fn granted(state: Config, member: Config) error{ Canceled, OutOfMemory }!Gra
     };
 }
 
-const Dir = std.Io.Dir;
-
 pub const Fatal = tree.Fatal;
 
 fn refuse(reason: Reason) Grant {
@@ -93,7 +91,11 @@ fn refuse(reason: Reason) Grant {
 pub fn check(state: Config, member: Config, caller: enum { admin, host }) !Grant {
     if (caller == .admin and try kind(member, grant) != .file) return refuse(.no_grant);
     if (try kind(state, "bots") != .directory) return refuse(.bots_not_directory);
-    if (try kind(state, "bots.override.yml") != null) return refuse(.override_file);
+    // A host reviews the resolved Compose configuration and its digest. A
+    // delegated admin cannot authorize custom mounts or working copies.
+    if (try kind(state, "bots.override.yml")) |kind_of| {
+        if (caller != .host or kind_of != .file) return refuse(.override_file);
+    }
     const dir = try member.dir.openDir(member.io, ".", .{ .iterate = true });
     defer dir.close(member.io);
     var entries = dir.iterate();
@@ -101,7 +103,7 @@ pub fn check(state: Config, member: Config, caller: enum { admin, host }) !Grant
         if (entry.kind == .directory and (eql(u8, entry.name, "agent-home") or eql(u8, entry.name, "instructions"))) continue;
         if (caller == .host) {
             if (entry.kind == .directory and eql(u8, entry.name, "projects")) continue;
-            if (entry.kind == .file and (eql(u8, entry.name, "release.json") or eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml"))) continue;
+            if (entry.kind == .file and (eql(u8, entry.name, "release.json") or eql(u8, entry.name, "session-nick") or eql(u8, entry.name, "workspace.compose.yml") or eql(u8, entry.name, "compose.override.yml"))) continue;
         }
         const outside: Grant = .{ .not_granted = .{ .reason = .foreign_entry, .entry = try member.gpa.dupe(u8, entry.name) } };
         if (entry.kind != .file) return outside;
@@ -143,6 +145,7 @@ pub const VolumeRefusal = error{
     AmbiguousDeploymentVolume,
     InvalidDeploymentVolume,
     UnexpectedVolumeName,
+    MemberConfigurationChanged,
     ForeignVolume,
     SharedVolume,
     VolumeVanished,
@@ -156,6 +159,7 @@ pub const VerifyError = tree.TreeError || VolumeError;
 pub const Refusal = tree.TreeRefusal || VolumeRefusal;
 
 fn dockerFailure(io: std.Io, err: anyerror) VolumeError {
+    if (err == error.DeploymentMountChanged or err == error.UnconfiguredDeploymentMount) return error.MemberConfigurationChanged;
     switch (err) {
         inline error.MissingDeploymentMount,
         error.MissingDeploymentVolume,
@@ -218,6 +222,10 @@ pub fn refusal(err: Refusal) Words {
             .cause = "Compose does not map this bot's state to three private volumes named for its project.",
             .remedy = "Ask the host operator to check the storage.",
         },
+        error.MemberConfigurationChanged => .{
+            .cause = "The bot's containers do not match the selected deployment.",
+            .remedy = "Ask the host operator to check the session image, command and mounts.",
+        },
         error.ForeignVolume => .{
             .cause = "A Docker volume with one of this bot's names has other labels, another driver or custom options.",
             .remedy = "Ask the host operator to check the storage.",
@@ -249,52 +257,6 @@ const Verdict = enum { deleted, incomplete, directory_remains };
 fn settle(remaining: usize, directory_removed: bool) Verdict {
     if (remaining != 0) return .incomplete;
     return if (directory_removed) .deleted else .directory_remains;
-}
-
-/// Make every directory below `dir` searchable and writable when it is not
-/// already, so a read-only tree can be emptied. Symlinks are never followed.
-fn unlock(gpa: std.mem.Allocator, io: std.Io, dir: Dir) !void {
-    var walker = try dir.walkSelectively(gpa);
-    defer walker.deinit();
-    defer while (walker.stack.items.len > 0) walker.leave(io);
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .directory) continue;
-        if (!try tree.usable(entry.dir, io, entry.basename)) {
-            try entry.dir.setFilePermissions(io, entry.basename, .fromMode(0o700), .{ .follow_symlinks = false });
-        }
-        try walker.enter(io, entry);
-    }
-}
-
-/// Remove `root/stage`. Its `project-id` is the record that resumes a
-/// deletion, so it goes after everything else and before the directory.
-/// A stage that is already gone is removed.
-pub fn removeStage(gpa: std.mem.Allocator, io: std.Io, root: Dir, stage: []const u8) !void {
-    {
-        const writable = tree.usable(root, io, stage) catch |err| switch (err) {
-            error.FileNotFound => return,
-            else => return err,
-        };
-        if (!writable) try root.setFilePermissions(io, stage, .fromMode(0o700), .{ .follow_symlinks = false });
-        const dir = try root.openDir(io, stage, .{ .iterate = true, .follow_symlinks = false });
-        defer dir.close(io);
-        try unlock(gpa, io, dir);
-        var names: std.ArrayList([]const u8) = .empty;
-        defer {
-            for (names.items) |name| gpa.free(name);
-            names.deinit(gpa);
-        }
-        var entries = dir.iterate();
-        while (try entries.next(io)) |entry| {
-            if (!eql(u8, entry.name, "project-id")) try names.append(gpa, try gpa.dupe(u8, entry.name));
-        }
-        for (names.items) |name| try dir.deleteTree(io, name);
-        dir.deleteFile(io, "project-id") catch |err| switch (err) {
-            error.FileNotFound => {}, // tolerant: an earlier attempt removed it, and the directory is what remains.
-            else => return err,
-        };
-    }
-    try root.deleteDir(io, stage);
 }
 
 fn expectedName(gpa: std.mem.Allocator, project: []const u8, key: []const u8) ![]const u8 {
@@ -330,9 +292,13 @@ pub const Storage = struct {
     /// exists. A volume that does not exist is already gone. Resolve the
     /// model before stopping a working bot and refuse any foreign container.
     pub fn verify(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool) VerifyError!Storage {
+        return verifyServices(state, docker, member, project, detached, .{}, null);
+    }
+
+    pub fn verifyServices(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool, services: @import("retire_inventory.zig").Services, release_image: ?[]const u8) VerifyError!Storage {
         try tree.privateTree(state, member);
         var digest: [32]u8 = undefined;
-        const names = modelNames(state, docker, member, project, &digest) catch |err| return dockerFailure(state.io, err);
+        const names = modelNames(state, docker, member, project, &digest, services, release_image) catch |err| return dockerFailure(state.io, err);
         var storage = checkVolumes(state, docker, project, &names, detached) catch |err| return dockerFailure(state.io, err);
         storage.configuration = digest;
         return storage;
@@ -368,12 +334,18 @@ pub const Storage = struct {
         return held.items;
     }
 
-    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8) ![volumes.member.len][]const u8 {
+    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8, services: @import("retire_inventory.zig").Services, release_image: ?[]const u8) ![volumes.member.len][]const u8 {
         const compose = try members.composeFor(state, member, docker, project);
         const model = try Selected.loadArgs(docker, try compose.args(&.{ "config", "--format", "json" }));
         defer model.deinit();
         std.crypto.hash.sha2.Sha256.hash(model.configuration, digest, .{});
         try model.onlyVolumes(&volumes.member);
+        // Compose describes the next start. A still-running container may
+        // belong to an older override and hold an entirely different store.
+        for ([_]?[]const u8{ services.bot, services.session }, [_][]const u8{ "bot", "member-session" }) |id, service| {
+            const container = id orelse continue;
+            try volumes.verifyMember(model, service, container, release_image);
+        }
         var names: [volumes.member.len][]const u8 = undefined;
         for (volumes.member, &names) |slot, *name| {
             const resolved = try model.mountName(slot.service, slot.target, true);
@@ -437,17 +409,21 @@ pub const Storage = struct {
     /// `resumed` is true when `bots/.deleting-NAME` already exists. Every
     /// attempt syncs `bots` before removing a volume, so a rename an earlier
     /// attempt could not sync is durable first.
-    pub fn remove(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool) !Finish {
+    pub fn remove(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool, reviewed_inode: ?u64) !Finish {
         const root = try state.dir.openDir(state.io, "bots", .{ .follow_symlinks = false });
         defer root.close(state.io);
         const stage = try members.stagedName(state.gpa, name);
         if (!resumed) root.renamePreserve(name, root, stage, state.io) catch |err| return notRetired(state, name, err);
         try state.syncDirectory("bots");
+        if (reviewed_inode) |inode| {
+            const actual = try root.statFile(state.io, stage, .{ .follow_symlinks = false });
+            if (actual.kind != .directory or actual.inode != inode) return error.MemberChanged;
+        }
         const left = try self.removeVolumes(state, docker, name);
         var removed = false;
         if (left.len == 0) {
             removed = true;
-            removeStage(state.gpa, state.io, root, stage) catch |err| {
+            tree.removeStage(state.gpa, state.io, root, stage) catch |err| {
                 if (err == error.Canceled or err == error.OutOfMemory) return err;
                 log.err(state.io, "could not remove {s}/bots/{s} ({s})", .{ state.path, stage, @errorName(err) });
                 removed = false;
@@ -499,25 +475,6 @@ test "an outcome is deleted only when no volume is left and the directory is gon
     try std.testing.expectEqual(Verdict.incomplete, settle(1, true));
     try std.testing.expectEqual(Verdict.incomplete, settle(3, true));
     try std.testing.expectEqual(Verdict.incomplete, settle(2, false));
-}
-
-test "removal empties a read-only tree and its directory" {
-    const io = std.testing.io;
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, ".deleting-iris/agent-home/cache/pkg");
-    try tmp.dir.writeFile(io, .{ .sub_path = ".deleting-iris/project-id", .data = "x" });
-    try tmp.dir.writeFile(io, .{ .sub_path = ".deleting-iris/agent-home/cache/pkg/file", .data = "x" });
-    try tmp.dir.symLink(io, "../..", ".deleting-iris/agent-home/up", .{ .is_directory = true });
-    for ([_][]const u8{ "cache/pkg", "cache" }) |path| {
-        const full = try std.testing.allocator.print(".deleting-iris/agent-home/{s}", .{path});
-        defer std.testing.allocator.free(full);
-        try tmp.dir.setFilePermissions(io, full, .fromMode(0o555), .{});
-    }
-    try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
-    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".deleting-iris", .{}));
-    // The host removed the directory first: nothing is left to remove.
-    try removeStage(std.testing.allocator, io, tmp.dir, ".deleting-iris");
 }
 
 test "a volume without this project's Compose labels, driver and plain options is foreign" {

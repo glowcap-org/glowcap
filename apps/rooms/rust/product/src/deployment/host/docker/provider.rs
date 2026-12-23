@@ -153,13 +153,35 @@ impl Workspaces for Docker {
 		inputs.changes(root, key, spec).await
 	}
 }
+// Only the explicit local-only recovery command can omit the final
+// offline proof. Never use its digest for a deployment apply.
+async fn verified_removal(w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {
+	let mut args = vec![key, "--generation", generation, "--verify-release"];
+	if let Some(value) = confirm {
+		args.extend(["--confirm", value]);
+	}
+	let reply: Value = serde_json::from_slice(&w.cli(&["retire"], &args).await?)?;
+	if reply["ok"] != true {
+		return Err(Fault::Said(
+			reply["summary"]
+				.as_str()
+				.unwrap_or("Cannot verify local storage.")
+				.to_owned(),
+		));
+	}
+	Ok(reply)
+}
+
 impl Storage for Docker {
-	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
-		Ok(removals(root, names)
-			.await?
-			.into_iter()
-			.map(|(key, row)| (key, row.map(|r| r.reason)))
-			.collect())
+	async fn finish_removal(&self, w: &Writer<'_>, key: &str, generation: &str, digest: &str) -> Result<()> {
+		let reply = verified_removal(w, key, generation, Some(digest)).await?;
+		if reply["removed"] != key {
+			return Err("Local deletion could not be verified.".into());
+		}
+		Ok(())
+	}
+	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<Removals> {
+		removals(root, names).await
 	}
 	async fn release_target(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Release> {
 		let directory = w.root.join("bots").join(key);
@@ -188,6 +210,63 @@ impl Storage for Docker {
 			session,
 			project,
 			journal: directory.join("release.json"),
+		})
+	}
+	async fn preview_removal(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Removal> {
+		#[derive(serde::Deserialize)]
+		struct Inventory {
+			project: String,
+			directory: String,
+			verifier: Option<String>,
+			session_running: bool,
+			running: bool,
+			outstanding: Value,
+			storage: Volumes,
+			workspaces: Vec<Checkout>,
+			services: Services,
+		}
+		#[derive(serde::Deserialize)]
+		struct Volumes {
+			present: Vec<String>,
+		}
+		#[derive(serde::Deserialize)]
+		struct Checkout {
+			name: String,
+		}
+		#[derive(serde::Deserialize)]
+		struct Services {
+			bot: Option<String>,
+			session: Option<String>,
+		}
+		let mut reply = verified_removal(w, key, generation, None).await?;
+		let plan: Inventory = serde_json::from_value(reply["removal"].take())?;
+		if !plan.outstanding.is_null() {
+			return Err("Resolve the interrupted departure before deleting this bot.".into());
+		}
+		let session = if plan.session_running {
+			Some(SessionId(
+				plan.services.session.ok_or("Missing live session identity.")?,
+			))
+		} else {
+			if plan.running {
+				return Err("Stop the agent or restore its original session before removal.".into());
+			}
+			None
+		};
+		let agent = if plan.running {
+			Some(AgentId(plan.services.bot.ok_or("Missing live agent identity.")?))
+		} else {
+			None
+		};
+		Ok(Removal {
+			running: Running { session, agent },
+			verify_session: plan.verifier.is_some(),
+			project: plan.project,
+			directory: plan.directory,
+			volumes: plan.storage.present,
+			workspaces: plan.workspaces.into_iter().map(|c| c.name).collect(),
+			confirm: serde_json::from_value(reply["confirm"].take())?,
+			after_stop: serde_json::from_value(reply["afterStop"].take())?,
 		})
 	}
 	async fn remove(&self, w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {

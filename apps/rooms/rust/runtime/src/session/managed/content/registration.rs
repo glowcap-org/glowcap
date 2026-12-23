@@ -120,34 +120,84 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			retry,
 		})
 		.collect(),
-		graph: Some(Graph {
-			requirement_verbs: vec![
-				"room-author-reader".into(),
-				"typing-sender".into(),
-				"thread-publisher".into(),
-				SENDER.into(),
-				REDEEMER.into(),
-				rooms_application::direct::standing::READER.into(),
-				"signaling-route".into(),
-				"effect-intent".into(),
-				"effect-holder".into(),
-				"effect-adopted".into(),
-				"effect-status".into(),
-				"acquire-result-workspace".into(),
-			],
-			schemas: session::records::SCHEMAS
-				.iter()
-				.map(|schema| PageSchema {
-					id: schema.id,
-					version: schema.version,
-				})
-				.collect(),
-			max_pages: session::records::MAX_PAGES - 1,
-			max_payload_bytes: custody::MAX_AUTHORITY_BYTES,
-			max_edges: session::records::MAX_PAGES * 2
-				+ custody::MAX_CUSTODY_FIELDS
-				+ custody::MAX_EFFECTS * (1 + custody::MAX_TARGET_FIELDS + custody::MAX_RESULT_FIELDS),
-		}),
+		graph: Some(graph(vec![
+			"room-author-reader".into(),
+			"typing-sender".into(),
+			"thread-publisher".into(),
+			SENDER.into(),
+			REDEEMER.into(),
+			rooms_application::direct::standing::READER.into(),
+			"signaling-route".into(),
+			"effect-intent".into(),
+			"effect-holder".into(),
+			"effect-adopted".into(),
+			"effect-status".into(),
+			"acquire-result-workspace".into(),
+		])),
 		content: Box::new(SessionContent(owner)),
+	}
+}
+fn graph(requirement_verbs: Vec<String>) -> Graph {
+	Graph {
+		requirement_verbs,
+		schemas: session::records::SCHEMAS
+			.iter()
+			.map(|schema| PageSchema {
+				id: schema.id,
+				version: schema.version,
+			})
+			.collect(),
+		max_pages: session::records::MAX_PAGES - 1,
+		max_payload_bytes: custody::MAX_AUTHORITY_BYTES,
+		max_edges: session::records::MAX_PAGES * 2
+			+ custody::MAX_CUSTODY_FIELDS
+			+ custody::MAX_EFFECTS * (1 + custody::MAX_TARGET_FIELDS + custody::MAX_RESULT_FIELDS),
+	}
+}
+
+// Only an isolated attachment to a stopped store installs this reader.
+// It cannot start a lifetime, resume work or restore a foreign reference.
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session::managed) fn inspection() -> Registration {
+	struct Inspection;
+	impl Content for Inspection {
+		fn requirement(&self, _: Invocation<'_>) -> Result<Requirement> {
+			Requirement::new(&[Permission::ManageCustody.key()], &[])
+		}
+		fn invoke(&self, _: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
+			let record = records::metadata(input)?;
+			for receipt in record.effects.as_slice() {
+				if effects::keeps_place(receipt) {
+					return Ok("pending".into());
+				}
+				// Local selection is cleared at departure admission. Only a committed
+				// departure receipt confirms that the room acknowledged it.
+				if !matches!(receipt.outcome, custody::Outcome::Committed { .. })
+					&& matches!(receipt.targets.as_slice(), [custody::RetainedField::RoomSeat(_)])
+					&& original_text(text_of(&receipt.canonical_intent)?)
+						.and_then(|args| dispatch(&args))
+						.is_ok_and(|effect| effect.retires_membership())
+				{
+					return Ok("departure".into());
+				}
+			}
+			let held = record.intent.conversations.as_slice().iter().any(|row| {
+				let workspace::Conversation::Room(room) = row else {
+					return false;
+				};
+				room.seat.is_some() || room.control.is_some() || room.reconnect == workspace::Reconnect::Requested
+			});
+			Ok(if held { "held" } else { "clear" }.into())
+		}
+	}
+	Registration {
+		schema: session::records::WORKSPACE.id,
+		version: u32::from(session::VERSION),
+		methods: vec![Method {
+			verb: "inspect-release".into(),
+			retry: Retry::ReadOnly,
+		}],
+		graph: Some(graph(vec![])),
+		content: Box::new(Inspection),
 	}
 }

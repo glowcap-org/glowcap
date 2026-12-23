@@ -156,7 +156,7 @@ fn only_independent_repairs_are_offered_when_a_prerequisite_needs_work() {
 }
 
 #[test]
-fn removal_is_visible_but_never_offered_or_applied() -> Result<()> {
+fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	let cfg: Baseline = serde_json::from_value(json!({
 		"owner":"pat", "bots":{"old":{"state":"removed"}}
 	}))?;
@@ -173,6 +173,13 @@ fn removal_is_visible_but_never_offered_or_applied() -> Result<()> {
 		&Observation::new(None, Some(Change::Register("pat".into()))),
 	);
 	let name = schedule.removals[0].clone();
+	report.pending_removal(name.clone(), vec!["Host approval required".into()]);
+	let view = report.view("preview", Publication::Review);
+	assert_eq!(view["ok"], true);
+	assert_eq!(view["converged"], false);
+	assert_eq!(view["offers"], json!({"owner": true}));
+	assert_eq!(view["conditions"]["remove/old"]["status"], "pending");
+	assert!(view.get("confirm").is_none() && view.get("execution").is_none());
 	report.removal(name.clone(), Err("Removal is incomplete".into()));
 	let view = report.view("preview", Publication::Review);
 	assert_eq!(view["ok"], false);
