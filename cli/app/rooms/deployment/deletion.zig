@@ -147,6 +147,7 @@ pub const VolumeRefusal = error{
     AmbiguousDeploymentVolume,
     InvalidDeploymentVolume,
     UnexpectedVolumeName,
+    MemberConfigurationChanged,
     ForeignVolume,
     SharedVolume,
     VolumeVanished,
@@ -160,7 +161,7 @@ pub const VerifyError = tree.TreeError || VolumeError;
 pub const Refusal = tree.TreeRefusal || VolumeRefusal;
 
 fn dockerFailure(io: std.Io, err: anyerror) VolumeError {
-    if (err == error.DeploymentMountChanged or err == error.UnconfiguredDeploymentMount) return error.ForeignVolume;
+    if (err == error.DeploymentMountChanged or err == error.UnconfiguredDeploymentMount) return error.MemberConfigurationChanged;
     switch (err) {
         inline error.MissingDeploymentMount,
         error.MissingDeploymentVolume,
@@ -222,6 +223,10 @@ pub fn refusal(err: Refusal) Words {
         error.MissingDeploymentMount, error.MissingDeploymentVolume, error.AmbiguousDeploymentMount, error.UnsupportedDeploymentMount, error.ExternalDeploymentVolume, error.AmbiguousDeploymentVolume, error.InvalidDeploymentVolume, error.UnexpectedVolumeName => .{
             .cause = "Compose does not map this bot's state to three private volumes named for its project.",
             .remedy = "Ask the host operator to check the storage.",
+        },
+        error.MemberConfigurationChanged => .{
+            .cause = "The bot's containers do not match the selected deployment.",
+            .remedy = "Ask the host operator to check the session image, command and mounts.",
         },
         error.ForeignVolume => .{
             .cause = "A Docker volume with one of this bot's names has other labels, another driver or custom options.",
@@ -335,13 +340,13 @@ pub const Storage = struct {
     /// exists. A volume that does not exist is already gone. Resolve the
     /// model before stopping a working bot and refuse any foreign container.
     pub fn verify(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool) VerifyError!Storage {
-        return verifyServices(state, docker, member, project, detached, .{});
+        return verifyServices(state, docker, member, project, detached, .{}, null);
     }
 
-    pub fn verifyServices(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool, services: @import("retire_inventory.zig").Services) VerifyError!Storage {
+    pub fn verifyServices(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool, services: @import("retire_inventory.zig").Services, release_image: ?[]const u8) VerifyError!Storage {
         try tree.privateTree(state, member);
         var digest: [32]u8 = undefined;
-        const names = modelNames(state, docker, member, project, &digest, services) catch |err| return dockerFailure(state.io, err);
+        const names = modelNames(state, docker, member, project, &digest, services, release_image) catch |err| return dockerFailure(state.io, err);
         var storage = checkVolumes(state, docker, project, &names, detached) catch |err| return dockerFailure(state.io, err);
         storage.configuration = digest;
         return storage;
@@ -377,7 +382,7 @@ pub const Storage = struct {
         return held.items;
     }
 
-    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8, services: @import("retire_inventory.zig").Services) ![volumes.member.len][]const u8 {
+    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8, services: @import("retire_inventory.zig").Services, release_image: ?[]const u8) ![volumes.member.len][]const u8 {
         const compose = try members.composeFor(state, member, docker, project);
         const model = try Selected.loadArgs(docker, try compose.args(&.{ "config", "--format", "json" }));
         defer model.deinit();
@@ -387,7 +392,7 @@ pub const Storage = struct {
         // belong to an older override and hold an entirely different store.
         for ([_]?[]const u8{ services.bot, services.session }, [_][]const u8{ "bot", "member-session" }) |id, service| {
             const container = id orelse continue;
-            try volumes.verifyMember(model, service, container, try state.image() orelse return error.ForeignVolume);
+            try volumes.verifyMember(model, service, container, release_image);
         }
         var names: [volumes.member.len][]const u8 = undefined;
         for (volumes.member, &names) |slot, *name| {

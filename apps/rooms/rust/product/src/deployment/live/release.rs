@@ -71,8 +71,8 @@ impl Departure {
 		}
 		for grant in &self.grants {
 			lines.push(format!(
-				"Revoke access {:?} ({}:{})",
-				grant.id, grant.slot, grant.generation
+				"Revoke access {:?} labeled {:?} ({}:{})",
+				grant.id, grant.label, grant.slot, grant.generation
 			));
 		}
 	}
@@ -188,7 +188,7 @@ async fn execute(
 
 #[test]
 fn only_confirmed_issuer_controls_are_actionable() -> Result<()> {
-	let active = json!({"id":"agent","issuedHere":true,"slot":2,"generation":44,"state":"paused"});
+	let active = json!({"id":"agent","label":"Desk","issuedHere":true,"slot":2,"generation":44,"state":"paused"});
 	let list = json!({"ok":true,"accesses":[active,{"state":"revoked"},{"state":"active","id":"external","issuedHere":false}]});
 	let entries = grants(&list)?;
 	assert_eq!(entries.len(), 1);

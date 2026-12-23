@@ -65,6 +65,8 @@ if 'ADMIN_SCENARIO' in os.environ:
             actual = [('session-state','/session-state')] if service == 'member-session' else [('bot-state','/bot-state'),('bot-home','/bot-state/home')]
             if service == 'member-session' and case.get('old_override'): project = 'another-store'
             mounts = [dict(Type='volume',Destination=path,Name=project+'_'+key,Source='/data') for key,path in actual]
+            if service == 'member-session' and case.get('extra_bind'):
+                mounts.append(dict(Type='bind',Source='/data/notes',Destination='/notes'))
             specs = [dict(Target='/session-state',VolumeOptions=dict(Subpath='other'))] if case.get('subpath') else None
             tmpfs = {'/run/rooms-session':'mode=0700'}
             if case.get('nested'): tmpfs['/session-state/data'] = ''
@@ -73,7 +75,11 @@ if 'ADMIN_SCENARIO' in os.environ:
             image = 'sha256:' + ('b' if case.get('foreign_image') else 'a')*64
             print(json.dumps(dict(mounts=mounts,specs=specs,tmpfs=tmpfs,args=args,path='/runtime/bin/glowcap',image=image)))
             sys.exit(0)
-        print('exited' if service=='bot' and case.get('agent_stopped') else 'running')
+        state = 'running'
+        if service == 'bot':
+            if case.get('agent_stopped'): state = 'exited'
+            elif case.get('restarting'): state = 'restarting'
+        print(state)
         sys.exit(0)
     if 'containers' in case and a[0] == 'exec' and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
         assert a[1] == case['containers'][0][0]
@@ -204,6 +210,8 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
             mount_type = 'bind' if storage == 'bind' else 'volume'
             services[service]['volumes'].append(dict(source=key, target=target, type=mount_type))
             volumes[key] = dict(name=prefix + key, external=storage == 'external')
+        if case.get('extra_bind'):
+            services['member-session']['volumes'].append(dict(source='/data/notes',target='/notes',type='bind'))
         # `extra` declares a named volume beyond the member's three.
         if storage == 'extra':
             volumes['cache'] = dict(name=prefix + 'cache', external=False)

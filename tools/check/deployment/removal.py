@@ -128,14 +128,14 @@ def configured_removal(deploy, *, mode):
     assert neighbor.read_bytes() == untouched
     assert configure("--remove", "iris")["removed"] == "iris"
     inventory = json.loads(deploy.call("inventory", "--removed", "iris", "--removed", "wren").stdout)
-    assert inventory["iris"] is None and inventory["wren"]["active"], inventory
+    assert inventory["iris"] is None and inventory["wren"]["state"] == "active", inventory
 
     # A missing directory cannot authorize deleting a detached volume by name.
     case = json.loads(scenario.read_text())
     case["held"] = ["glowcap-member-iris-" + "c" * 32 + "_session-state"]
     scenario.write_text(json.dumps(case))
     orphan = configure("--remove", "iris", ok=False)
-    assert json.loads(deploy.call("inventory", "--removed", "iris").stdout)["iris"]["reason"]
+    assert json.loads(deploy.call("inventory", "--removed", "iris").stdout)["iris"]["state"] == "blocked"
     assert "confirm" not in orphan and json.loads(scenario.read_text())["removed"] == case["removed"]
     retained_copy(deploy)
     external_backup(deploy)
@@ -345,10 +345,19 @@ def live_release(deploy, configure, mode):
             scenario.write_text(
                 json.dumps(case | {"containers": [], "removed": [v for v in case["held"] if "-iris-" in v]})
             )
-            assert "confirm" not in configure(ok=False)
-            for drift in ("old_override", "old_image", "nested", "subpath", "redirect", "foreign_image"):
+            blocked = configure(ok=False)
+            assert "confirm" not in blocked
+            assert blocked["conditions"]["remove/iris"]["status"] == "failed"
+            for drift in ("old_override", "old_image", "nested", "subpath", "redirect", "foreign_image", "extra_bind"):
                 scenario.write_text(json.dumps(case | {drift: True}))
-                assert "confirm" not in configure(ok=False), drift
+                refused = configure(ok=False)
+                assert "confirm" not in refused, drift
+                if drift != "old_image":
+                    assert "image and command" in refused["failure"], (drift, refused)
+                if drift in ("foreign_image", "extra_bind"):
+                    assert configure("--remove", "iris")["confirm"]
+                elif drift in ("old_override", "subpath"):
+                    assert "confirm" not in configure("--remove", "iris", ok=False)
             return
         if mode == "--deployment-release":
             scenario.write_text(json.dumps(case))
@@ -372,6 +381,7 @@ def live_release(deploy, configure, mode):
             assert "--apply --confirm " + plan["confirm"] in text and "ocapn://" not in text
             assert destroy["rooms"] == ["orchard"] and destroy["workspaces"] == ["one"]
             assert [grant["id"] for grant in destroy["grants"]] == ["agent"]
+            assert destroy["grants"][0]["label"] == "bot" and 'labeled "bot"' in text
             assert len(destroy["volumes"]) == 3 and "ocapn://" not in json.dumps(plan)
             checkout = override.parent / "projects/two"
             checkout.mkdir()
@@ -389,13 +399,16 @@ def live_release(deploy, configure, mode):
             case = json.loads(scenario.read_text())
             assert not case.get("agent_stopped")
             scenario.write_text(json.dumps(case | {"restarting": True}))
+            restarting = configure()
+            assert restarting["execution"]["actions"][0]["stopAgent"]
             current = configure("--release", "iris")
             assert current["release"]["stopAgent"]
             assert current["release"]["rooms"] == ["orchard"]
             scenario.write_text(json.dumps(case))
-            assert configure()["confirm"] != plan["confirm"]
+            assert configure()["confirm"] not in (plan["confirm"], restarting["confirm"])
             return
 
+        case["restarting"] = True
         scenario.write_text(json.dumps(case | {"storage": {}}))
         refreshed = configure()
         # Exercise the gap between the live inventory and session shutdown.

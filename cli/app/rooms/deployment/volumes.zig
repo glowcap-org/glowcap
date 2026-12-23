@@ -182,7 +182,7 @@ pub const DockerMount = struct { Type: []const u8, Destination: []const u8, Name
 
 /// Review what is running, including the session that supplies both the
 /// workspace link and the local grant socket used during departure.
-pub fn verifyMember(model: Selected, service: []const u8, container: []const u8, image: []const u8) !void {
+pub fn verifyMember(model: Selected, service: []const u8, container: []const u8, release_image: ?[]const u8) !void {
     const format =
         \\{"mounts":{{json .Mounts}},"specs":{{json .HostConfig.Mounts}},"tmpfs":{{json .HostConfig.Tmpfs}},
         \\"image":{{json .Image}},"path":{{json .Path}},"args":{{json .Args}}}
@@ -200,16 +200,21 @@ pub fn verifyMember(model: Selected, service: []const u8, container: []const u8,
     const live = actual.value;
     try verifyMounts(model, service, live.mounts);
     if (!std.mem.eql(u8, service, "member-session")) return;
-    const expected = [_][]const u8{ "apps", "rooms", "session", "serve", "--dir=/session-state", "--readiness-file=/run/rooms-session/use.sturdyref" };
-    const args = live.args orelse return error.DeploymentMountChanged;
-    if (!std.mem.eql(u8, image, live.image) or !std.mem.eql(u8, live.path, "/runtime/bin/glowcap") or args.len != expected.len) return error.DeploymentMountChanged;
-    for (args, expected) |arg, want| if (!std.mem.eql(u8, arg, want)) return error.DeploymentMountChanged;
-    // Only the private store and the ephemeral readiness directory may
-    // be mounted. An override could otherwise shadow either endpoint.
+    // Local-only recovery still checks every mount, but never calls the
+    // session or relies on its executable to prove a departure.
+    if (release_image) |image| {
+        const expected = [_][]const u8{ "apps", "rooms", "session", "serve", "--dir=/session-state", "--readiness-file=/run/rooms-session/use.sturdyref" };
+        const args = live.args orelse return error.DeploymentMountChanged;
+        if (!std.mem.eql(u8, image, live.image) or !std.mem.eql(u8, live.path, "/runtime/bin/glowcap") or args.len != expected.len) return error.DeploymentMountChanged;
+        for (args, expected) |arg, want| if (!std.mem.eql(u8, arg, want)) return error.DeploymentMountChanged;
+    }
+    // Only release relies on the stock executable and readiness path.
+    // Neither mode may accept a mount that hides part of the store.
     const tmpfs = live.tmpfs orelse return error.DeploymentMountChanged;
     if (tmpfs.map.count() != 1 or !tmpfs.map.contains("/run/rooms-session")) return error.DeploymentMountChanged;
     for (live.mounts) |mount| {
         if (std.mem.eql(u8, mount.Destination, "/session-state")) continue;
+        if (release_image == null and std.mem.eql(u8, mount.Type, "bind") and !std.mem.startsWith(u8, mount.Destination, "/session-state/")) continue;
         if (std.mem.eql(u8, mount.Type, "tmpfs") and std.mem.eql(u8, mount.Destination, "/run/rooms-session")) continue;
         return error.DeploymentMountChanged;
     }

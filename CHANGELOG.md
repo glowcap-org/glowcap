@@ -46,6 +46,8 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Scripts reading `rooms deployment inventory --removed` should check `state` instead of `active`. An `active` bot still has its directory, a `staged` bot is partway through deletion, and `blocked` means Rooms couldn’t verify what belongs to the bot. A missing bot still returns `null`.
+
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - The documentation site has larger section headings with more space above them, keeps its header on one row on a phone, and lines up the module diagram in columns.

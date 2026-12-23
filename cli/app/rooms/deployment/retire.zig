@@ -80,10 +80,13 @@ fn refused(state: Config, reason: []const u8) !void {
     return reply(state, .{ .ok = false, .summary = reason });
 }
 
-fn idle(state: Config, docker: Docker, bot: ?[]const u8) !bool {
+// The live release checks work before stopping the agent. Local-only
+// removal has no release phase, so it must check for work here.
+fn agentActive(state: Config, docker: Docker, bot: ?[]const u8, verify_release: bool) !bool {
     const id = bot orelse return false;
     const status = try docker.query(&.{ "container", "inspect", "--format", "{{.State.Status}}", id });
     if (eql(u8, status, "exited") or eql(u8, status, "created")) return false;
+    if (verify_release and (eql(u8, status, "running") or eql(u8, status, "restarting"))) return true;
     if (!eql(u8, status, "running")) return error.BotUnavailable;
     const data = try docker.privateQuery(&.{ "exec", id, "/runtime/bin/glowcap", "apps", "rooms", "bot", "status", "--dir=/bot-state" });
     switch (try members.reportedHealth(state, data)) {
@@ -112,15 +115,16 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
     const key = if (retired) try members.stagedName(state.gpa, name) else name;
     const member = try members.child(state, key);
     defer member.dir.close(state.io);
+    const release_image = if (verify_release) try state.image() orelse return error.InvalidImageSelection else null;
     var running = false;
     const storage = if (retired) switch (try Storage.verifyRemaining(state, docker, member, name, project)) {
         .storage => |remaining| remaining,
         .unrecorded => return error.OrphanVolumes,
     } else blk: {
         if (try deletion.check(state, member, .host) != .granted) return error.CustomMember;
-        if (!detached) running = try idle(state, docker, found.services.bot);
-        const checked = try Storage.verifyServices(state, docker, member, project, detached, found.services);
-        if (!detached and running != try idle(state, docker, found.services.bot)) return error.MemberChanged;
+        if (!detached) running = try agentActive(state, docker, found.services.bot, verify_release);
+        const checked = try Storage.verifyServices(state, docker, member, project, detached, found.services, release_image);
+        if (!detached and running != try agentActive(state, docker, found.services.bot, verify_release)) return error.MemberChanged;
         break :blk checked;
     };
     var stamps: usize = 0;
@@ -135,7 +139,7 @@ fn inspect(state: Config, docker: Docker, name: []const u8, generation: []const 
         const session_name = try state.gpa.print("{s}_session-state", .{project});
         for (storage.present) |volume| {
             if (eql(u8, volume, session_name)) {
-                verifier = try state.image() orelse return error.InvalidImageSelection;
+                verifier = release_image;
                 break;
             }
         } else if (!retired) return error.MissingStore;
@@ -203,6 +207,7 @@ pub fn run(state: Config, docker: Docker, name: []const u8, generation: []const 
         error.BotUnavailable => return refused(state, "Check the bot's health. Rooms cannot verify that it is idle."),
         error.OrphanVolumes, error.DuplicateMember, error.ForeignContainer, error.InvalidBotProject => return refused(state, inventory.reason(err)),
         error.CustomMember => return refused(state, "Check the bot directory for unexpected files or linked Compose overrides. Move custom data out before removal."),
+        error.MemberConfigurationChanged => return refused(state, "Check the bot's container mounts and the session's image and command against the selected Rooms deployment. Recreate mismatched containers before retrying."),
         error.SharedVolume, error.ForeignVolume, error.ForeignMount => return refused(state, "Storage is shared or belongs to another project. Inspect the bot's mounts and Docker volumes."),
         else => return refused(state, try state.gpa.print("Could not finish removal of {s} ({s}). Check the project and Docker, then preview again.", .{ name, @errorName(err) })),
     };
@@ -246,6 +251,7 @@ fn execute(state: Config, docker: Docker, name: []const u8, generation: []const 
         const after_stop = try stopped.digest(gpa);
         return reply(state, .{ .ok = true, .summary = summary, .confirm = &digest, .afterStop = &after_stop, .removal = plan });
     };
+    if (verify_release and plan.running) return error.MemberChanged;
     if (!eql(u8, token, &digest)) return refused(state, "The removal preview changed. Preview this bot again before confirming.");
     // A project name can resolve to new services after confirmation.
     // Only the full IDs covered by the digest may be stopped or removed.

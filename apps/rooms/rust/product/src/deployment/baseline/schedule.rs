@@ -38,7 +38,7 @@ type Name = std::sync::Arc<str>;
 pub type Dependencies = BTreeMap<Step, Vec<Step>>;
 pub struct Schedule {
 	pub steps: Vec<Step>,
-	// Inspection only. The host confirms each removal outside an ordinary apply.
+	// Only a confirmed host plan may retire bots, after the scheduled steps verify.
 	pub removals: Vec<Name>,
 	pub dependencies: Dependencies,
 }

@@ -180,12 +180,8 @@ impl Storage for Docker {
 		}
 		Ok(())
 	}
-	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
-		Ok(removals(root, names)
-			.await?
-			.into_iter()
-			.map(|(key, row)| (key, row.map(|r| r.reason)))
-			.collect())
+	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<Removals> {
+		removals(root, names).await
 	}
 	async fn release_target(&self, w: &Writer<'_>, key: &str, generation: &str) -> Result<Release> {
 		let directory = w.root.join("bots").join(key);
@@ -239,6 +235,7 @@ impl Storage for Docker {
 		}
 		#[derive(serde::Deserialize)]
 		struct Services {
+			bot: Option<String>,
 			session: Option<String>,
 		}
 		let mut reply = verified_removal(w, key, generation, None).await?;
@@ -256,8 +253,13 @@ impl Storage for Docker {
 			}
 			None
 		};
+		let agent = if plan.running {
+			Some(AgentId(plan.services.bot.ok_or("Missing live agent identity.")?))
+		} else {
+			None
+		};
 		Ok(Removal {
-			session,
+			running: Running { session, agent },
 			verify_session: plan.verifier.is_some(),
 			project: plan.project,
 			directory: plan.directory,

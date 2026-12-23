@@ -81,12 +81,18 @@ impl Destroy {
 			departure: Departure::default(),
 			release: None,
 		};
-		let Some(session) = &action.local.session else {
+		let Some(session) = &action.local.running.session else {
 			return Ok(action);
 		};
 		let target = provider.release_target(writer, name, generation).await?;
-		if action.local.project != target.project || session != &target.session {
-			return Err("The member session changed during review.".into());
+		let agent = target.agent.as_ref().map(|agent| match agent {
+			RetiringAgent::Running(id) | RetiringAgent::Restarting(id) => id,
+		});
+		if action.local.project != target.project
+			|| session != &target.session
+			|| action.local.running.agent.as_ref() != agent
+		{
+			return Err("The member session or agent changed during review.".into());
 		}
 		if let Some(RetiringAgent::Running(agent)) = &target.agent {
 			live::idle(provider, agent).await?;

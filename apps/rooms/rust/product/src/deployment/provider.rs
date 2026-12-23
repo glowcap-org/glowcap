@@ -68,6 +68,7 @@ pub(super) trait Connections {
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(super) struct Grant {
 	pub id: String,
+	pub label: String,
 	pub slot: u32,
 	pub generation: u64,
 }
@@ -114,16 +115,30 @@ pub(super) struct Removal {
 	#[serde(rename = "verifySession")]
 	pub verify_session: bool,
 	#[serde(skip)]
-	pub session: Option<SessionId>,
+	pub running: Running,
 	#[serde(skip)]
 	pub confirm: String,
 	#[serde(skip)]
 	pub after_stop: String,
 }
+#[derive(serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum RemovalState {
+	Active,
+	Staged,
+	Blocked,
+}
+#[derive(serde::Deserialize)]
+pub(super) struct Remaining {
+	pub state: RemovalState,
+	pub reason: String,
+}
+pub(super) type Removals = BTreeMap<String, Option<Remaining>>;
+
 pub(super) trait Storage {
 	async fn finish_removal(&self, writer: &Writer<'_>, key: &str, generation: &str, digest: &str) -> Result<()>;
 	async fn preview_removal(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Removal>;
-	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>>;
+	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<Removals>;
 	async fn release_target(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Release>;
 	async fn remove(&self, writer: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value>;
 }

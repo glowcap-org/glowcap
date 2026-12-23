@@ -1,6 +1,7 @@
 //! Inspect independent steps concurrently, then apply one approved change at
 //! a time. Only a verified handle may be used by a dependent step.
 use super::*;
+use crate::deployment::{Fault, provider::RemovalState};
 use futures_util::{StreamExt, stream};
 use live::{Batch, Handles};
 
@@ -31,8 +32,9 @@ impl Run<'_> {
 		for name in removals {
 			let status = match inventory.as_mut().ok().and_then(|rows| rows.remove(name.as_ref())) {
 				Some(None) => Ok(()),
+				Some(Some(row)) if row.state == RemovalState::Blocked => Err(Fault::Said(row.reason)),
 				Some(Some(remaining)) => {
-					self.report.pending_removal(name.clone(), vec![remaining]);
+					self.report.pending_removal(name.clone(), vec![remaining.reason]);
 					retiring.push(name);
 					continue;
 				}
