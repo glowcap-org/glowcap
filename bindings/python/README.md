@@ -126,6 +126,10 @@ must happen now.
 callables. `send` returns a `RemotePromise`, implemented as an
 `asyncio.Future`, and that promise can be the target of another send.
 
+The reference `session.spawn` returns holds its actor until
+`session.release(ref)`. After that the actor lives as long as a partner
+holds it.
+
 `session.break_far_promises(message)` breaks every promise still waiting on
 the partner and keeps the session open for later sends. Driver-owned sessions
 refuse this operation. `session.partner_abort()` returns the `PartnerAbort`

@@ -238,17 +238,16 @@ class _MemoryChannel:
         return None
 
 
-async def break_far_promises_keeps_the_session() -> None:
+async def _memory_pair(server_host: Host, client_host: Host):
+    """Establish one byte-fed session between two Hosts, server side first."""
     from glowcap._session import Session
 
     client_channel = _MemoryChannel()
     server_channel = _MemoryChannel()
     client_channel.peer = server_channel
     server_channel.peer = client_channel
-    client_host = Host()
-    server_host = Host()
     designator = tcp.address_designator("127.0.0.1", 1)
-    server_session, session = await asyncio.gather(
+    return await asyncio.gather(
         Session.establish_accepted(server_host, TRANSPORT_TCP, designator, server_channel, verified_channel_key=None),
         Session.establish_dialed_locator(
             client_host,
@@ -257,6 +256,35 @@ async def break_far_promises_keeps_the_session() -> None:
             verified_channel_key=None,
         ),
     )
+
+
+async def session_spawned_entries_leave_at_collection() -> None:
+    """A session-spawned actor's behavior entry and local-composition row
+    leave when the released actor is collected."""
+    client_host = Host()
+    server_host = Host()
+    server_session, session = await _memory_pair(server_host, client_host)
+    try:
+        tick = server_host.spawn(lambda _verb, _args: None)
+        baseline = len(server_host._behavior_entries)
+        made = server_session.spawn(lambda _verb, _args: Symbol("made"))
+        made_id = made.id
+        assert len(server_host._behavior_entries) == baseline + 1
+        assert made_id in server_session.hosted
+        server_session.release(made)
+        left = await _settle_collection(server_host, tick, baseline)
+        assert left == baseline, "a collected session actor kept its entry"
+        assert made_id not in server_session.hosted, "a collected session actor kept its composition row"
+    finally:
+        await session.close()
+        await server_session.close()
+        await asyncio.gather(client_host.close(), server_host.close())
+
+
+async def break_far_promises_keeps_the_session() -> None:
+    client_host = Host()
+    server_host = Host()
+    server_session, session = await _memory_pair(server_host, client_host)
     parked = asyncio.Event()
 
     async def hang(verb, _args):
@@ -336,6 +364,8 @@ def run() -> None:
     print("python test OK: a driver-owned session refused the far-promise break")
     asyncio.run(told_async_behavior_runs_and_reports())
     print("python test OK: a told async behavior ran and reported its failure as callerless")
+    asyncio.run(session_spawned_entries_leave_at_collection())
+    print("python test OK: a collected session actor released its behavior entry and composition row")
     asyncio.run(break_far_promises_keeps_the_session())
     print(
         "python test OK: breaking far promises failed the waiting send and kept the session, and a close left its partner abort"
