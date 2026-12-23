@@ -30,6 +30,14 @@ pub fn Machine(
         /// submits nothing.
         fn collect(backend: *Backend, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (idle(backend)) return completion.passThrough(&backend.platform, out, wait_ms);
+            // A pending dial owes its connect record and its close record, and
+            // a finished lookup or a retried close below can settle any number
+            // of dials before the pass reservation. The room admission made
+            // covers only a dial that settles inside its own admission.
+            backend.ready.ensureUnusedCapacity(backend.allocator, backend.pending_dials.count() * 2) catch {
+                if (backend.ready.len() > 0) return backend.ready.drain(out);
+                return error.OutOfMemory;
+            };
             serviceResolver(backend);
             Access.retryPendingDialCloses(backend);
             Access.retryPendingSecureSends(backend);
