@@ -153,14 +153,15 @@ pub const ControlSession = struct {
     /// pin every stream wrapper in `net` holds).
     pub fn open(self: *ControlSession, io: std.Io, ep: Endpoint, auth: control.Auth) Error!void {
         const stream = ep.connect(io) catch return Error.ConnectionLost;
-        errdefer stream.close(io);
         self.io = io;
         self.stream = stream;
         self.reader = stream.reader(io, &self.read_buf);
         self.writer = stream.writer(io, &self.write_buf);
         self.key_len = 0;
+        errdefer self.close();
 
         var request: [control.max_line_bytes]u8 = undefined;
+        defer std.crypto.secureZero(u8, &request);
         const line = control.writeAuthenticate(&request, auth) catch return Error.ProtocolViolation;
         try self.send(line);
         self.expectOk() catch |err| return switch (err) {
@@ -169,8 +170,16 @@ pub const ControlSession = struct {
         };
     }
 
+    /// Close the connection and wipe the buffers the control credential and
+    /// the service key passed through. A `Service` borrowed from this session
+    /// ends here.
     pub fn close(self: *ControlSession) void {
         self.stream.close(self.io);
+        std.crypto.secureZero(u8, &self.key_store);
+        std.crypto.secureZero(u8, &self.read_buf);
+        std.crypto.secureZero(u8, &self.write_buf);
+        std.crypto.secureZero(u8, &self.line);
+        self.key_len = 0;
     }
 
     /// Ask Tor for a service forwarding `virtual_port` to `forward`. `restore_key`
@@ -188,6 +197,7 @@ pub const ControlSession = struct {
             .{ .address = forward_text };
 
         var request: [control.max_line_bytes]u8 = undefined;
+        defer std.crypto.secureZero(u8, &request);
         const line = if (restore_key.len == 0)
             control.writeAddOnionNew(&request, target) catch return Error.ProtocolViolation
         else

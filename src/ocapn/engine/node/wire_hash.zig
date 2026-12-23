@@ -13,6 +13,7 @@ const crypto = @import("crypto");
 pub fn secret(seed: [crypto.seed_bytes]u8) u64 {
     var out: [8]u8 = undefined;
     var hasher = std.crypto.hash.Blake3.initKdf("glowcap wire hash v1", .{});
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
     hasher.update(&seed);
     hasher.final(&out);
     return std.mem.readInt(u64, &out, .little);

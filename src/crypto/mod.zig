@@ -331,7 +331,8 @@ pub fn x25519FromPeerKey(key: PeerKey) ?[X25519.public_length]u8 {
 /// element, which a key built from a valid seed does not.
 pub fn x25519FromSecretKey(secret: *const SecretKey) ?X25519KeyMaterial {
     // tolerant: a secret with no X25519 form is refused by null.
-    const pair = X25519.KeyPair.fromEd25519(secret.keypair) catch return null;
+    var pair = X25519.KeyPair.fromEd25519(secret.keypair) catch return null;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
     return .{ .secret = pair.secret_key, .public = pair.public_key };
 }
 

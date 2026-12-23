@@ -202,9 +202,8 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         /// so its in-flight operations complete and drain. Once the service
         /// exists the connection is idle and closes at once.
         fn withdraw(backend: *Backend) void {
-            if (backend.listener.setup) |*setup| {
-                if (setup.held) |held| backend.inner.recycleBorrowed(held);
-                backend.listener.setup = null;
+            if (backend.listener.setup != null) {
+                retireSetup(backend);
                 backend.listener.failed = error.ListenerClosed;
                 if (backend.control_fd) |fd| closeControl(backend, fd);
                 backend.listener.fd = null;
@@ -212,6 +211,21 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             }
             if (backend.control_fd) |fd| backend.inner.closeFd(fd);
             backend.control_fd = null;
+            clearRow(backend);
+        }
+
+        /// End the pending setup. Its line buffers held the control
+        /// credential and the service key, so they are wiped with it.
+        fn retireSetup(backend: *Backend) void {
+            const setup = &backend.listener.setup.?;
+            if (setup.held) |held| backend.inner.recycleBorrowed(held);
+            std.crypto.secureZero(u8, std.mem.asBytes(setup));
+            backend.listener.setup = null;
+        }
+
+        /// Reset the listener row, wiping the service key it held.
+        fn clearRow(backend: *Backend) void {
+            std.crypto.secureZero(u8, std.mem.asBytes(&backend.listener));
             backend.listener = .{};
         }
 
@@ -427,9 +441,8 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         fn complete(backend: *Backend) void {
             const row = &backend.listener;
             if (row.setup) |*setup| {
-                if (setup.held) |held| backend.inner.recycleBorrowed(held);
                 row.service = setup.published;
-                row.setup = null;
+                retireSetup(backend);
             }
             if (row.ready_ud) |ud| {
                 // tolerant: no queue room this turn; the seat and the row
@@ -445,10 +458,7 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         /// the runtime's seat completes.
         fn fail(backend: *Backend, cause: anyerror) void {
             const row = &backend.listener;
-            if (row.setup) |*setup| {
-                if (setup.held) |held| backend.inner.recycleBorrowed(held);
-                row.setup = null;
-            }
+            if (row.setup != null) retireSetup(backend);
             row.failed = cause;
             if (backend.control_fd) |fd| closeControl(backend, fd);
             deliver(backend);
@@ -483,7 +493,7 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
                 backend.ready.append(backend.allocator, completion_record) catch return;
                 row.ready_ud = null;
             }
-            if (row.failed != null and row.fd == null and row.setup == null and row.ready_ud == null) backend.listener = .{};
+            if (row.failed != null and row.fd == null and row.setup == null and row.ready_ud == null) clearRow(backend);
         }
 
         fn drop(backend: *Backend, comp: completion.Completion) void {

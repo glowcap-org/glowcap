@@ -491,6 +491,7 @@ pub const Listener = struct {
             error.FileNotFound => {},
             else => foundation.latchFailure(&failure, .init(err)),
         };
+        std.crypto.secureZero(u8, &self.service_key_store);
         self.allocator.destroy(self);
         return failure;
     }
