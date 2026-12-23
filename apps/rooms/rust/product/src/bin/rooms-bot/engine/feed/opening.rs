@@ -107,7 +107,6 @@ async fn begin<R: Rooms>(
 	preparation: Option<Instant>,
 ) -> Result<Feed, String> {
 	let words: Vec<_> = asked.triggers.iter().map(Trigger::shown).collect();
-	let said = words.join("\n\n");
 	let stem = store::data_stem(&asked.conversation, env.ledger.borrow().scope(id));
 	let managed = store::work_dir(env.store.root(), &stem);
 	let workdir = env.config.agent_directory(env.store.root(), &managed);
@@ -125,11 +124,7 @@ async fn begin<R: Rooms>(
 		.zip(&words)
 		.map(|(trigger, words)| (words.as_ref(), trigger.said.clone()))
 		.collect();
-	let first = if asks.is_empty() {
-		(said.as_str(), None)
-	} else {
-		asks.remove(0)
-	};
+	let first = if asks.is_empty() { ("", None) } else { asks.remove(0) };
 	let mut room_askers = Vec::new();
 	for author in asked.triggers.iter().filter_map(|trigger| trigger.asker().author) {
 		if !room_askers.contains(&author) {
@@ -138,8 +133,14 @@ async fn begin<R: Rooms>(
 	}
 	let question_askers =
 		(!asked.triggers.is_empty() && asked.kind == crate::bot::rooms::Kind::Direct) || !room_askers.is_empty();
-	let mut record = Record::new(&Record::titled(&said), producer, first, places, room_askers)
-		.map_err(|refusal| format!("the record was refused: {refusal:?}"))?;
+	let mut record = Record::new(
+		&Record::titled(&Trigger::subject(&asked.triggers)),
+		producer,
+		first,
+		places,
+		room_askers,
+	)
+	.map_err(|refusal| format!("the record was refused: {refusal:?}"))?;
 	for (text, line) in asks {
 		record.asked(text, line, 0);
 	}

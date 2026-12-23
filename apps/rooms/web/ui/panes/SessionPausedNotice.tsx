@@ -18,7 +18,7 @@ export function SessionPausedNotice({ card = false }: { card?: boolean }) {
 				<section className="join session-paused-notice" aria-labelledby="sessionAccessReason">
 					<div role="status">
 						<h2 id="sessionAccessReason">{reason}</h2>
-						<TextLine className="lead" guidance>{sessionAccessNext[status]}</TextLine>
+						<TextLine className="lead">{sessionAccessNext[status]}</TextLine>
 					</div>
 					<Button
 						variant="quiet"

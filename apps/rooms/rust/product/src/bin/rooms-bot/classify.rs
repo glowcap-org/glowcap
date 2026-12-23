@@ -71,6 +71,13 @@ impl Trigger {
 		Cow::Owned(names.join(", "))
 	}
 
+	/// What a turn that began with `triggers` is about: the first words said,
+	/// or the first line's files when nobody said any.
+	pub fn subject(triggers: &[Self]) -> Cow<'_, str> {
+		let worded = triggers.iter().find(|trigger| !trigger.text.trim().is_empty());
+		worded.or(triggers.first()).map(Self::shown).unwrap_or_default()
+	}
+
 	/// The name of the agent's command this line opens with, for a line to
 	/// the agent in its session: one in the bot's own thread, or a direct
 	/// line. A line in a room's main stream names no command.
@@ -412,6 +419,15 @@ mod tests {
 		};
 		line.text = " \n".into();
 		assert_eq!(shown(&incoming), "plan.pdf, map.png");
+		let Class::Trigger(files) = classify(&incoming, Seq(1), None) else {
+			unreachable!()
+		};
+		let asked = Trigger {
+			text: "what is wrong here?".into(),
+			..files.clone()
+		};
+		assert_eq!(Trigger::subject(&[files.clone(), asked]), "what is wrong here?");
+		assert_eq!(Trigger::subject(&[files]), "plan.pdf, map.png");
 	}
 
 	#[test]
