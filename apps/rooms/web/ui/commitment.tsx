@@ -39,6 +39,9 @@ import type { UnsavedForms } from "./unsaved_forms.ts";
  * it is asked about before that move. */
 export const GoesWithPage = createContext(false);
 
+/** How to select the tab this is drawn on, while another tab shows. */
+export const HiddenTab = createContext<(() => void) | null>(null);
+
 interface ChangeGroup {
 	/** What a request names the form by. Null for one that closes with no card,
 	 * which only a move of the page it goes with asks about. */
@@ -57,6 +60,8 @@ interface ChangeGroup {
 	/** Show what is typed, once the reader has chosen to keep it. For a form that
 	 * holds it while closed. */
 	reveal?(): void;
+	/** How to bring back the tab the form is on, or null while that one shows. */
+	show?(): (() => void) | null;
 }
 
 interface ChangeGroupInput extends Pick<ChangeGroup, "discard" | "settling" | "reveal"> {
@@ -152,9 +157,12 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const revealing = useRef<readonly ChangeGroup[]>([]);
 	useLayoutEffect(() => {
 		if (pending !== null) return;
-		const kept = revealing.current;
+		const kept = revealing.current.filter((group) => group.dirty());
 		revealing.current = [];
-		for (const group of kept) if (group.dirty()) group.reveal?.();
+		// With some of the words already in view, the reader stays with those.
+		const shows = kept.map((group) => group.show?.() ?? null);
+		if (shows.every((show) => show !== null)) shows[0]?.();
+		for (const group of kept) group.reveal?.();
 	}, [pending]);
 	const register = useCallback((token: symbol, group: ChangeGroup) => void groups.current.set(token, group), []);
 	const unregister = useCallback((token: symbol) => void groups.current.delete(token), []);
@@ -407,6 +415,8 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const register = boundary?.register;
 	const unregister = boundary?.unregister;
 	const onPage = useContext(GoesWithPage);
+	const show = useRef<(() => void) | null>(null);
+	show.current = useContext(HiddenTab);
 	useUnsavedForm(group.dirty, key, onPage);
 	const token = useRef(Symbol(key ?? "form"));
 	const dirty = useRef(group.dirty);
@@ -433,6 +443,7 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 				discard: () => discard.current(),
 				settling: () => settling.current?.() ?? null,
 				reveal: () => reveal.current?.(),
+				show: () => show.current,
 			});
 		},
 		[register, key, onPage],

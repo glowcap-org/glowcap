@@ -13,6 +13,7 @@
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Surface } from "./async_action.ts";
+import { HiddenTab } from "./commitment.tsx";
 import { useTopModalLayer } from "./modal.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -20,13 +21,21 @@ const HiddenMenuOwner = createContext<string | null>(null);
 
 /** A responsive surface that stays mounted while `hidden`. It owns its menus
  * even when their portal is outside it, and a refusal its controls meet while
- * it is hidden becomes a notice. */
+ * it is hidden becomes a notice. A tab's panel passes `onShow`, which selects
+ * the tab when a question about words typed there is answered with keeping them. */
 export function SurfaceScope(
-	{ hidden, returnTo, children }: { hidden: boolean; returnTo: string; children: ReactNode },
+	{ hidden, returnTo, onShow, children }: {
+		hidden: boolean;
+		returnTo: string;
+		onShow?: () => void;
+		children: ReactNode;
+	},
 ) {
 	return (
 		<HiddenMenuOwner.Provider value={hidden ? returnTo : null}>
-			<Surface shown={!hidden}>{children}</Surface>
+			<HiddenTab.Provider value={hidden ? onShow ?? null : null}>
+				<Surface shown={!hidden}>{children}</Surface>
+			</HiddenTab.Provider>
 		</HiddenMenuOwner.Provider>
 	);
 }

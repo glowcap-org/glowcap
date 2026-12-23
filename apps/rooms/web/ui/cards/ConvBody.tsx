@@ -174,7 +174,7 @@ function RoomCardBody(
 				role={tabbed ? "tabpanel" : undefined}
 				aria-labelledby={tabbed ? "convcardAboutTab" : undefined}
 			>
-				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab">
+				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab" onShow={() => setChosen("about")}>
 					<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
 					<div className="group well">
 						<div className="dircard-standing">
@@ -211,7 +211,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardCapabilitiesTab"
 				>
-					<SurfaceScope hidden={pane !== "capabilities"} returnTo="convcardCapabilitiesTab">
+					<SurfaceScope
+						hidden={pane !== "capabilities"}
+						returnTo="convcardCapabilitiesTab"
+						onShow={() => setChosen("capabilities")}
+					>
 						<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
 					</SurfaceScope>
 				</div>
@@ -223,7 +227,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardBridgeTab"
 				>
-					<SurfaceScope hidden={pane !== "bridge"} returnTo="convcardBridgeTab">
+					<SurfaceScope
+						hidden={pane !== "bridge"}
+						returnTo="convcardBridgeTab"
+						onShow={() => setChosen("bridge")}
+					>
 						<BridgeIdentityForm
 							key={conv.key}
 							conv={conv}
@@ -240,7 +248,11 @@ function RoomCardBody(
 					role="tabpanel"
 					aria-labelledby="convcardModerationTab"
 				>
-					<SurfaceScope hidden={pane !== "moderation"} returnTo="convcardModerationTab">
+					<SurfaceScope
+						hidden={pane !== "moderation"}
+						returnTo="convcardModerationTab"
+						onShow={() => setChosen("moderation")}
+					>
 						<RoomModeration
 							conv={conv}
 							you={dir?.nick ?? ""}

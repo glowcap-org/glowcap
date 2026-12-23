@@ -216,9 +216,9 @@ open over the move, so nothing asks about them.
 moves the page asks through `useLeavePage` before it changes what is open. A link on a card or in Settings closes that
 as well, so it asks with `"everything"`.
 
-Words in a menu that has closed count too. **Keep editing** opens that menu again (`reveal`), so the reader sees what
-the question was about. Under a card it stays closed, since the menu would open over that card. So does one that a
-narrow page has no room to draw.
+Words out of sight count too: in a menu or a form that has closed, or on another tab of the card. **Keep editing**
+brings them back (`reveal`, and `onShow` on the tab's `SurfaceScope`), so the reader sees what the question was about. A
+menu under a card stays closed, since it would open over that card. So does one that a narrow page has no room to draw.
 
 Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
 first when there is something to ask about.

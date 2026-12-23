@@ -206,12 +206,16 @@ try {
 		await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
 		await inRoom(SECOND).catch(async () => fail(`keeping the words left the page at ${await addressOf(tab)}`));
 		if (await tab.inputValue(field) !== words) fail(`keeping the words lost ${what}`);
-		// Closing the card they stand on drops them too.
+		// Closing the card they stand on drops them too, and keeping them turns
+		// back to their tab.
 		if (card) {
+			const other = what === DROPPED[0].what ? "#convcardAboutTab" : "#convcardCapabilitiesTab";
+			await tab.locator(other).dispatchEvent("click");
 			await tab.locator("#convcardClose").dispatchEvent("click");
 			await tab.click("#settingsUnsavedKeep", { timeout: 10_000 })
 				.catch(() => fail(`closing the card did not ask before dropping ${what}`));
 			await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+			await tab.waitForSelector(field).catch(() => fail(`keeping the words did not show ${what}`));
 		}
 		await tab.evaluate(() => history.back());
 		await tab.click("#settingsUnsavedDiscard", { timeout: 10_000 })
@@ -282,6 +286,19 @@ try {
 	if (await tab.inputValue(REASON) !== words) fail("closing the menu lost the away reason");
 	await tab.fill(REASON, "");
 	await tab.keyboard.press("Escape");
+	for (const press of archive.reach) await tab.click(press);
+	await tab.fill(archive.field, words);
+	await tab.keyboard.press("Escape");
+	await tab.locator(archive.field).waitFor({ state: "detached" });
+	await tab.click("#convcardClose");
+	await tab.click("#settingsUnsavedKeep").catch(() => fail("a card dropped an archive peer whose form had closed"));
+	await tab.locator("#settingsUnsavedKeep").waitFor({ state: "detached" });
+	if (await tab.inputValue(archive.field) !== words) fail("keeping an archive peer did not show it");
+	await tab.keyboard.press("Escape");
+	await tab.click("#convcardClose");
+	await tab.click("#settingsUnsavedDiscard");
+	await tab.waitForFunction((opener) => document.activeElement?.matches(opener), archive.reach[0])
+		.catch(() => fail("discarding with the card did not return focus to what opened it"));
 	for (const press of archive.reach) await tab.click(press);
 	await tab.fill(archive.field, words);
 	await tab.keyboard.press("Escape");

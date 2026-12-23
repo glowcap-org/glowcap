@@ -216,6 +216,10 @@ function SettingsDialog(
 			saveDm.clear();
 		},
 		settling: dmSettling,
+		reveal: () => {
+			setPane("connection");
+			browser.setSettingsTab("connection");
+		},
 	});
 	// A tab's panel leaves with its tab, so a form that lives on the panel is
 	// asked about first. The others open cards of their own.

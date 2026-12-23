@@ -352,6 +352,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 			hand.clear();
 		},
 		settling,
+		reveal: () => setOpen(true),
 	});
 	// The name is finished the way the rail finishes a member's name.
 	const peerField = useRef<HTMLInputElement>(null);
