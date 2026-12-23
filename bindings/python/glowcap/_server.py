@@ -129,8 +129,5 @@ def prepare_driver_loop(host: Host | None, codec: str, *, seed: bytes | None = N
         if host.driver_loop is not None:
             return _PreparedDriverLoop(cast("DriverLoop", host._driver_loop), False)
         return _PreparedDriverLoop(DriverLoop.take_host(host), False)
-    if seed is None:
-        loop = DriverLoop.open(codec=codec, handshake_ms=_c.HANDSHAKE_TIMEOUT_MS)
-    else:
-        loop = DriverLoop.open(seed=seed + secrets.token_bytes(32), codec=codec, handshake_ms=_c.HANDSHAKE_TIMEOUT_MS)
+    loop = DriverLoop.open(seed=seed, codec=codec, handshake_ms=_c.HANDSHAKE_TIMEOUT_MS)
     return _PreparedDriverLoop(loop, True)

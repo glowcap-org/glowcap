@@ -37,8 +37,8 @@
  ["session/state.rkt" (session? session-vat session-host session-ptr)]
  ["host/state.rkt" (host-record-callerless-failure!)]
  ["pump.rkt" (pump-until current-deliver-owner)]
- ["host/state.rkt" (host-retain! host-retire! call-with-host host-session-for-ptr
-                                   call-with-hosted-registration)]
+ ["host/state.rkt" (call-with-host host-session-for-ptr
+                                   call-with-hosted-registration call-with-publication)]
  ["promise.rkt" (await-vow session-far-send)]
  ["gc.rkt" (track-arguments! adopt-host-reference)])
 
@@ -308,22 +308,16 @@
   (define tramp (make-actor-trampoline v (actor-ref-id actor)))
   (cond
     [name
-     (host-retain! m tramp)
-     ;; The Host never owns the row (the free callback is #f), so a refused
-     ;; publish retires the retained closure here.
-     (define id
-       (with-handlers ([(lambda (_) #t)
-                        (lambda (e) (host-retire! m tramp) (raise e))])
-         (call-with-host m
-           (lambda ()
-             (define nb (string->bytes/utf-8 name))
-             (define-values (rc p)
-               (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
-                                             tramp #f #f))
-             (check/host rc)
-             (GlowcapReference-id p)))))
-     (bind-export! v actor id)
-     (make-ref/internal id)]
+     (define nb (string->bytes/utf-8 name))
+     (call-with-publication m tramp
+       (lambda ()
+         (define-values (rc p)
+           (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
+                                         tramp #f #f))
+         (check/host rc)
+         (define id (GlowcapReference-id p))
+         (bind-export! v actor id)
+         (make-ref/internal id)))]
     [else
      (define turn (current-turn-for c))
      (define bound (box #f))

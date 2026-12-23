@@ -36,7 +36,11 @@ Deno.test("a background failure runs each retained release once", async () => {
 		ran++;
 	});
 	const failure = new GlowcapError(INTERNAL, "driver loop failed");
-	(loop as unknown as { _failBackground(error: unknown): void })._failBackground(failure);
+	loop.stepNow = () => {
+		throw failure;
+	};
+	loop.scheduleStep();
+	await new Promise((resolve) => setTimeout(resolve, 0));
 	await loop.close().catch(() => {});
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert(ran === 1, `the release ran ${ran} times`);

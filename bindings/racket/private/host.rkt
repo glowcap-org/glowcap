@@ -365,17 +365,11 @@
       (draw)))
   (if id (provide id) (failed)))
 
-;; The library breaks the answer of a handoff it could not send. A provide
-;; refusal is the cause of a send that had no answer, so it belongs to that
-;; send and not to whichever call happens to run this drain.
 (define (host-provide-gift-id! m ticket)
   (answer-gift-id!
    (lambda () (crypto-random-bytes 32))
    (lambda (id)
-     (with-handlers ([exn:fail:glowcap?
-                      (lambda (error)
-                        (host-record-callerless-failure! m "handoff.gift" error #:layer 'binding))])
-       (check/host (glowcap_host_provide_gift_id (host-ptr m) ticket (pin-immobile id) 32))))
+     (check/host (glowcap_host_provide_gift_id (host-ptr m) ticket (pin-immobile id) 32)))
    (lambda ()
      (check/host (glowcap_host_gift_id_failed (host-ptr m) ticket)))))
 
@@ -518,16 +512,11 @@
 ;; `(lambda (method . args) …)`, e.g. one built with `methods`.
 (define (host-publish m name behavior)
   (define tramp (make-publication-trampoline behavior))
-  (host-retain! m tramp)
   (define nb (string->bytes/utf-8 name))
-  ;; The host never owns the row (the free callback is #f), so a refused
-  ;; publish must retire the retained closure or it leaks for the host's life.
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e) (host-retire! m tramp) (raise e))])
-    (call-with-host m
-      (lambda ()
-        (check/host (glowcap_host_publish (host-ptr m) (pin-immobile nb) (bytes-length nb)
-                                          tramp #f #f))))))
+  (call-with-publication m tramp
+    (lambda ()
+      (check/host (glowcap_host_publish (host-ptr m) (pin-immobile nb) (bytes-length nb)
+                                        tramp #f #f)))))
 
 ;; Remove the Host-wide alias `name` (alias-only): a later fetch misses on
 ;; every session, while issued refs and deposited gifts keep the exact actor,
@@ -542,6 +531,44 @@
         [(= rc ERR-NOT-FOUND) #f]
         [else (check/host rc) #t]))))
 
+;; Run `publish`, which mints a durable name into the buffer it is given and
+;; returns the length or a refusal code, and return the name. Only the return
+;; value carries a name the caller cannot predict, so a break that lands after
+;; the mint withdraws the name before it escapes. No one has seen it by then,
+;; and the same entropy restores it.
+(define (call-minting-durable-name m publish)
+  (define minted #f)
+  (with-handlers ([exn:break?
+                   (lambda (e)
+                     (when minted
+                       (parameterize-break #f
+                         (call-with-host/allow-released m
+                           (lambda () (host-remove-durable m minted)))))
+                     (raise e))])
+    ;; Output buffer is mutable Racket bytes the FFI writes into. Do not
+    ;; `pin-immobile` it (that copies, and the write would be discarded). Plain
+    ;; bytes are safe here only because these calls are not marked `#:blocking?`,
+    ;; so the collector cannot run and move the block under them; a blocking
+    ;; call needs `out-immobile` instead.
+    (define out (make-bytes HOST-DURABLE-SWISS-LEN))
+    (call-with-host m
+      (lambda ()
+        (parameterize-break #f
+          (define written (publish out))
+          (when (<= written 0) (check/host written))
+          (set! minted (bytes->string/utf-8 (subbytes out 0 written))))))
+    minted))
+
+;; The durable entropy a caller passed, exactly, or a fresh draw from the OS RNG.
+(define (durable-entropy who entropy)
+  (cond
+    [(not entropy) (crypto-random-bytes HOST-DURABLE-ENTROPY-LEN)]
+    [(and (bytes? entropy) (= (bytes-length entropy) HOST-DURABLE-ENTROPY-LEN)) entropy]
+    [else
+     (raise-glowcap who ERR-INVALID-ARGUMENT
+                    "durable entropy must be exactly ~a bytes"
+                    HOST-DURABLE-ENTROPY-LEN)]))
+
 ;; Publish `behavior` under a freshly minted durable swiss name (ADR-0007) and
 ;; return that name (the swiss to place in a sturdyref beside this host's own
 ;; locator). The name is unpredictable, never reassigned, structurally disjoint
@@ -550,56 +577,29 @@
 ;; restores the same name on a Host reconstructed from the same seed; omitted,
 ;; this method draws it from the OS RNG.
 (define (host-publish-durable m behavior [entropy #f])
-  (define entropy-bytes
-    (cond
-      [(not entropy) (crypto-random-bytes HOST-DURABLE-ENTROPY-LEN)]
-      [(and (bytes? entropy)
-            (= (bytes-length entropy) HOST-DURABLE-ENTROPY-LEN))
-       entropy]
-      [else
-       (raise-glowcap 'host-publish-durable ERR-INVALID-ARGUMENT
-                      "durable entropy must be exactly ~a bytes"
-                      HOST-DURABLE-ENTROPY-LEN)]))
+  (define seed (durable-entropy 'host-publish-durable entropy))
   (define tramp (make-publication-trampoline behavior))
-  (host-retain! m tramp)
-  ;; Output buffer is mutable Racket bytes the FFI writes into. Do not
-  ;; `pin-immobile` it (that copies, and the write would be discarded). Plain
-  ;; bytes are safe here only because this call is not marked `#:blocking?`, so
-  ;; the collector cannot run and move the block under it; a blocking call needs
-  ;; `out-immobile` instead.
-  (define out (make-bytes HOST-DURABLE-SWISS-LEN))
-  ;; The host never owns the row (the free callback is #f), so a refused
-  ;; publish must retire the retained closure or it leaks for the host's life.
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e) (host-retire! m tramp) (raise e))])
-    (call-with-host m
-      (lambda ()
-        (define written
-          (glowcap_host_publish_durable (host-ptr m)
-                                        (pin-immobile entropy-bytes)
-                                        (bytes-length entropy-bytes)
-                                        tramp #f #f
-                                        out (bytes-length out)))
-        (when (<= written 0) (check/host written))
-        (bytes->string/utf-8 (subbytes out 0 written))))))
+  (call-minting-durable-name m
+    (lambda (out)
+      (call-with-publication m tramp
+        (lambda ()
+          (define written
+            (glowcap_host_publish_durable (host-ptr m)
+                                          (pin-immobile seed) (bytes-length seed)
+                                          tramp #f #f
+                                          out (bytes-length out)))
+          (when (<= written 0) (check/host written))
+          written)))))
 
 ;; Publish the exact held reference. The name retains an independent root;
 ;; after removal, the same entropy restores the name; live collisions refuse.
 (define (host-publish-reference m reference [entropy #f])
-  (define seed (or entropy (crypto-random-bytes HOST-DURABLE-ENTROPY-LEN)))
-  (unless (and (bytes? seed) (= (bytes-length seed) HOST-DURABLE-ENTROPY-LEN))
-    (raise-glowcap 'host-publish-reference ERR-INVALID-ARGUMENT "invalid durable entropy length"))
-  (define out (make-bytes HOST-DURABLE-SWISS-LEN))
-  (call-with-host m
-    (lambda ()
-      (define written
-        (glowcap_host_publish_reference (host-ptr m) (ref->c reference)
-                                       (pin-immobile seed) (bytes-length seed)
-                                       out (bytes-length out)))
-      (when (<= written 0) (check/host written))
-      (unless (= written (bytes-length out))
-        (raise-glowcap 'host-publish-reference ERR-INTERNAL "publication returned an invalid name length"))
-      (bytes->string/utf-8 out))))
+  (define seed (durable-entropy 'host-publish-reference entropy))
+  (call-minting-durable-name m
+    (lambda (out)
+      (glowcap_host_publish_reference (host-ptr m) (ref->c reference)
+                                      (pin-immobile seed) (bytes-length seed)
+                                      out (bytes-length out)))))
 
 ;; Remove a minted durable publication (ADR-0007): the old sturdyref misses
 ;; from now on, while issued refs and deposited gifts keep the exact actor.

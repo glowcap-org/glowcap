@@ -11,10 +11,46 @@ import glowcap._host as _host_module
 import glowcap._host.finalizer as _host_finalizer
 from glowcap import GlowcapError, Host, Locator
 from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_IO, HOST_DURABLE_ENTROPY_LEN
+from glowcap._ffi_host import _host
+from glowcap._loop import DriverLoop
 from glowcap._trampoline import _entry_for
 
 
+def _key_material_is_cleared() -> None:
+    """Neither constructor keeps the session-key root it lent the library."""
+    identity = bytes(range(32))
+    new_host = _host.glowcap_host_new_in
+    lent = []
+
+    def record(context, material, length, *rest) -> int:
+        lent.append((material, bytes(material)))
+        assert length == 64, length
+        return new_host(context, material, length, *rest)
+
+    async def open_loop() -> None:
+        loop = DriverLoop.open(seed=identity)
+        try:
+            assert loop.wrapper_host().seed == identity
+        finally:
+            await loop.close()
+
+    _host.glowcap_host_new_in = record
+    try:
+        asyncio.run(Host(seed=identity).close())
+        asyncio.run(open_loop())
+    finally:
+        _host.glowcap_host_new_in = new_host
+    assert len(lent) == 2, lent
+    roots = set()
+    for material, read in lent:
+        assert read[:32] == identity, "the library read another identity"
+        roots.add(read[32:])
+        assert bytes(material) == bytes(64), "the session-key root outlived Host creation"
+    assert len(roots) == 2 and bytes(32) not in roots, "a Host reused or skipped its session-key root"
+
+
 def run() -> None:
+    _key_material_is_cleared()
     for invalid_seed in (b"\0" * 31, b"\0" * 33):
         try:
             Host(seed=invalid_seed)
