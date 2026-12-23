@@ -112,6 +112,9 @@ fn sweep_turn(
 /// Remove from the open turn's inbox `held` the siblings of writes a stopping
 /// bot cut ([`is_part`]), and nothing else. A whole file such a write linked
 /// but never listed stays: it is a file a member sent to that turn.
+/// The turn's next attempt clears its inbox, and this covers an inbox that
+/// cannot be cleared, as when the harness left a read-only directory in it:
+/// that attempt still runs its agent.
 fn remove_cut_writes(held: &Path, failed: &impl Fn(&Path, &dyn std::fmt::Display)) {
 	let entries = match std::fs::read_dir(held) {
 		Ok(entries) => entries,

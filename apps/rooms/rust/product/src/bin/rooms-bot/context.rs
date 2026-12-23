@@ -2,16 +2,17 @@
 //! that did not address the bot, so a mention arrives with what was said just
 //! before it. The other keeps the requests its turns held, so a later prompt
 //! can list the ones that carried files, and a check-in can read them. A
-//! turn's `fetch` command finds a file through either ([`fetchable`]). A line
-//! id names one line within a ring ([`settle`]).
+//! turn's `fetch` command finds a file through either ([`fetchable`]). The
+//! rings keep each line as it came, and an id that came more than once is
+//! settled as they are read ([`settle`]).
 //!
 //! The rings are advice for the harness. An unreadable ring is renamed to
 //! `.unreadable` and the conversation starts a new one, so one damaged file
 //! never stops a turn.
 use super::{
-	classify::{ContextLine, Trigger},
+	classify::{ContextLine, Seq, Trigger},
 	error::Error,
-	rooms::ConversationId,
+	rooms::{ConversationId, Cursor},
 	store::{self, Store},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -54,18 +55,50 @@ fn read<T: DeserializeOwned + Default>(store: &Store, stem: &str, directory: &st
 	}
 }
 
-/// Let an id that two lines of a ring share name the newer one: the older
-/// keeps its text and loses its id and files. So a prompt lists the id once.
-fn settle(kept: &mut ContextLine, line: &mut ContextLine) {
-	if line.line.is_empty() || kept.line != line.line || kept.event == line.event {
-		return;
-	}
-	let older = if kept.seq <= line.seq { kept } else { line };
-	older.line.clear();
-	older.files.clear();
+/// The recent lines of one conversation, each ring's oldest first, in which an
+/// id names one line ([`settle`]).
+pub struct Recent {
+	/// The lines that did not address the bot.
+	pub passed: Vec<ContextLine>,
+	/// The requests a turn held.
+	pub addressed: Vec<ContextLine>,
 }
 
-pub fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
+impl Recent {
+	fn of(mut passed: Vec<ContextLine>, mut addressed: Vec<ContextLine>) -> Self {
+		settle(&mut passed, &mut addressed);
+		Self { passed, addressed }
+	}
+}
+
+/// Let an id that came more than once name the newest line it came with, in
+/// whichever ring that line is. The older lines keep their text and lose their
+/// id and files. An id comes again because a bot's session numbers the direct
+/// lines it receives from 1 each time it starts, and a room that reopens can
+/// start its numbers over too.
+fn settle(passed: &mut [ContextLine], addressed: &mut [ContextLine]) {
+	let came: Vec<_> = passed
+		.iter()
+		.chain(addressed.iter())
+		.filter(|line| !line.line.is_empty())
+		.map(|line| (line.line.clone(), line.seq, line.event.clone()))
+		.collect();
+	for line in passed.iter_mut().chain(addressed) {
+		let newer =
+			|(id, seq, event): &(String, Seq, Cursor)| *id == line.line && *seq > line.seq && *event != line.event;
+		if came.iter().any(newer) {
+			line.line.clear();
+			line.files.clear();
+		}
+	}
+}
+
+/// What a turn's prompt shows of the conversation's recent lines.
+pub fn recent(store: &Store, stem: &str) -> Result<Recent, Error> {
+	Ok(Recent::of(lines(store, stem)?, addressed(store, stem)?))
+}
+
+fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	read(store, stem, DIRECTORY)
 }
 
@@ -75,10 +108,11 @@ pub fn lines(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 /// ring that cannot be used is an error here and stays where it is.
 pub fn fetchable(root: &Path, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	let name = name(stem);
-	let mut lines: Vec<ContextLine> = store::read_unleased(&root.join(DIRECTORY), &name)?.unwrap_or_default();
+	let passed: Option<Vec<ContextLine>> = store::read_unleased(&root.join(DIRECTORY), &name)?;
 	let addressed: Option<Addressed> = store::read_unleased(&root.join(ADDRESSED), &name)?;
-	lines.extend(addressed.unwrap_or_default().lines);
-	Ok(lines)
+	let Recent { mut passed, addressed } = Recent::of(passed.unwrap_or_default(), addressed.unwrap_or_default().lines);
+	passed.extend(addressed);
+	Ok(passed)
 }
 
 pub const ADDRESSED: &str = "addressed-context";
@@ -123,11 +157,12 @@ fn keep_addressed(store: &Store, conversation: &ConversationId, triggers: &[Trig
 }
 
 /// The recent lines a turn of the conversation held as requests.
-pub fn addressed(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
+fn addressed(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	let addressed: Addressed = read(store, stem, ADDRESSED)?;
 	Ok(addressed.lines)
 }
 
+/// What a check-in's prompt shows, which names no line and no file.
 pub fn check_in(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	let mut recent = addressed(store, stem)?;
 	recent.extend(lines(store, stem)?.into_iter().filter(|line| line.ambient));
@@ -146,16 +181,12 @@ fn bounded(mut line: ContextLine) -> ContextLine {
 
 /// Merge `incoming` into the ring. A line whose event the ring already holds
 /// is a replay and is dropped. So is a line older than everything kept, which
-/// is a replay of a line the ring has already let go. A line that brings an id
-/// the ring holds takes it over ([`settle`]).
+/// is a replay of a line the ring has already let go.
 fn merge(mut ring: Vec<ContextLine>, incoming: Vec<ContextLine>) -> Vec<ContextLine> {
-	for mut line in incoming {
+	for line in incoming {
 		let held = ring.iter().any(|kept| kept.event == line.event);
 		let older = ring.first().is_some_and(|oldest| line.seq < oldest.seq);
 		if !held && !older {
-			for kept in &mut ring {
-				settle(kept, &mut line);
-			}
 			ring.push(bounded(line));
 		}
 	}
@@ -176,8 +207,6 @@ pub fn append(store: &Store, stem: &str, incoming: Vec<ContextLine>) -> Result<(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::rooms::ConversationId;
-	use crate::bot::{classify::Seq, rooms::Cursor};
 	use rooms_testing::scratch::Scratch;
 
 	fn line(seq: u64, text: &str) -> ContextLine {
@@ -244,20 +273,17 @@ mod tests {
 		let dir = Scratch::create("bot-context-widest");
 		let store = Store::open(&dir).unwrap();
 		let conversation = ConversationId::new("c1");
-		// Each event and each line id is one of its own, as wide as every other.
-		let own = |at: usize, mut wide: String| {
-			wide.replace_range(at..=at, "\u{2}");
-			wide
+		// Each event is one of its own, as wide as every other.
+		let event = |at: usize| {
+			let mut event = widest(Cursor::MAX_BYTES);
+			event.replace_range(at..=at, "\u{2}");
+			Cursor::new(event).unwrap()
 		};
 		let triggers = (0..MAX_LINES)
 			.rev()
-			.map(|at| {
-				let trigger = widest_trigger(at as u64);
-				Trigger {
-					event: Cursor::new(own(at, widest(Cursor::MAX_BYTES))).unwrap(),
-					line: own(at, trigger.line),
-					..trigger
-				}
+			.map(|at| Trigger {
+				event: event(at),
+				..widest_trigger(at as u64)
 			})
 			.collect::<Vec<_>>();
 		remember(&store, &conversation, &triggers);
@@ -286,26 +312,41 @@ mod tests {
 		}
 	}
 
-	/// Each line's id, its text, and how many files it has.
-	fn named(ring: &[ContextLine]) -> Vec<(&str, &str, usize)> {
-		ring.iter()
-			.map(|line| (line.line.as_str(), line.text.as_str(), line.files.len()))
-			.collect()
+	#[test]
+	fn an_id_that_came_more_than_once_names_its_newest_line() {
+		// Each ring's lines, and what every line names once settled.
+		type Lines<'a> = &'a [(u64, &'a str)];
+		let cases: [(Lines, Lines, &[&str]); 5] = [
+			(&[(1, "7"), (2, "8"), (3, "7")], &[], &["", "8", "7"]),
+			(&[], &[(1, "7"), (3, "7")], &["", "7"]),
+			(&[(1, "7")], &[(2, "7")], &["", "7"]),
+			(&[(2, "7")], &[(1, "7")], &["7", ""]),
+			(&[(1, "7"), (3, "7")], &[(2, "7"), (4, "8")], &["", "7", "", "8"]),
+		];
+		for (passed, addressed, names) in cases {
+			let ring = |lines: Lines| lines.iter().map(|&(seq, id)| filed(seq, id, "a.pdf")).collect();
+			let Recent { passed, addressed } = Recent::of(ring(passed), ring(addressed));
+			let lines = [passed, addressed].concat();
+			assert_eq!(lines.iter().map(|line| line.line.as_str()).collect::<Vec<_>>(), names);
+			for line in &lines {
+				assert_eq!(line.files.is_empty(), line.line.is_empty(), "{line:?}");
+				assert_eq!(line.text, "a.pdf");
+			}
+		}
 	}
 
+	/// Lines without an id share nothing, and one event in both rings is one
+	/// line.
 	#[test]
-	fn a_line_id_that_comes_again_leaves_the_older_line_its_text_alone() {
-		let ring = merge(
-			vec![filed(1, "3", "other.pdf"), filed(2, "4", "kept.pdf")],
-			vec![filed(5, "3", "plan.pdf")],
-		);
-		let settled = [("", "other.pdf", 0), ("4", "kept.pdf", 1), ("3", "plan.pdf", 1)];
-		assert_eq!(named(&ring), settled);
-		let replayed = merge(ring.clone(), vec![filed(1, "3", "other.pdf")]);
-		assert_eq!(named(&replayed), settled, "a replay took the id back");
-		// Lines without an id share nothing.
-		let unnamed = merge(vec![filed(1, "", "a.pdf")], vec![filed(2, "", "b.pdf")]);
-		assert_eq!(named(&unnamed), [("", "a.pdf", 1), ("", "b.pdf", 1)]);
+	fn a_line_that_shares_no_id_with_another_keeps_its_files() {
+		let mut again = filed(3, "7", "a.pdf");
+		again.event = filed(1, "7", "a.pdf").event;
+		let rings = [
+			vec![filed(1, "7", "a.pdf"), filed(2, "", "b.pdf")],
+			vec![again, filed(4, "", "c.pdf")],
+		];
+		let Recent { passed, addressed } = Recent::of(rings[0].clone(), rings[1].clone());
+		assert_eq!([passed, addressed], rings);
 	}
 
 	#[test]

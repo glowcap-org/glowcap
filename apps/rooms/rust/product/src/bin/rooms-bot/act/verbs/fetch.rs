@@ -44,9 +44,7 @@ pub async fn fetch(request: &Request, turn: &Turn) -> Result<Value, Error> {
 /// conversation.
 fn chosen<'a>(request: &Request, recent: &'a [ContextLine]) -> Result<&'a Attachment, Error> {
 	let id = required(request, LINE)?;
-	// An id can come again (a direct conversation's session restarts, a room reopens), and a prompt shows the newest.
-	let newest = recent.iter().filter(|line| line.line == id).max_by_key(|line| line.seq);
-	let line = newest.ok_or_else(|| {
+	let line = recent.iter().find(|line| line.line == id).ok_or_else(|| {
 		Error::Usage(format!(
 			"the bot does not keep line {id:?} of this conversation, or no longer does. It keeps the newest \
 			 {MAX_LINES} requests it took and the newest {MAX_LINES} lines that did not address it. {FROM_PROMPT}"

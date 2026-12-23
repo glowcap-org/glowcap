@@ -361,7 +361,7 @@ fn every_run_lists_the_earlier_requests_that_carried_files() {
 	context::remember(&store, &conversation, &[filed(1, "keep this"), plain]);
 	let asked = [filed(3, "read it")];
 	context::remember(&store, &conversation, &asked);
-	let addressed = context::addressed(&store, conversation.as_str()).unwrap();
+	let addressed = context::recent(&store, conversation.as_str()).unwrap().addressed;
 	assert_eq!(addressed.len(), 3);
 	for resumes in [false, true] {
 		let start = Start {
@@ -378,36 +378,54 @@ fn every_run_lists_the_earlier_requests_that_carried_files() {
 	}
 }
 
-/// Two direct requests that carried files came with one id, on either side of
-/// the session's restart. The prompt shows the id for the newer alone.
+/// A request and a line that did not address the bot came with one id, on
+/// either side of the session's restart. The prompt names the newer line and
+/// its file, and shows the older one's text at most.
 #[test]
-fn a_line_id_that_came_again_is_listed_once() {
+fn an_id_in_both_rings_is_shown_once() {
 	use crate::bot::{context, rooms::ConversationId, store::Store};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-reused");
 	let store = Store::open(&scratch).unwrap();
-	let conversation = ConversationId::new("c1");
-	for (seq, name) in [(1, "other.pdf"), (2, "plan.pdf")] {
-		let asked = Trigger {
+	for (id, asked, passed, header) in [("c1", 1, 2, CONTEXT_HEADER), ("c2", 2, 1, FILED_HEADER)] {
+		let conversation = ConversationId::new(id);
+		let named = |seq| Trigger {
 			event: Cursor::new(format!("e{seq}")).unwrap(),
-			line: "3".into(),
-			files: vec![file(0, name, "application/pdf")],
-			..trigger(seq, None, "read it")
+			line: "7".into(),
+			files: vec![file(0, &format!("{seq}.pdf"), "application/pdf")],
+			..trigger(seq, None, "see this")
 		};
-		context::remember(&store, &conversation, &[asked]);
+		context::remember(&store, &conversation, &[named(asked)]);
+		let line = named(passed);
+		let line = ContextLine {
+			ambient: true,
+			seq: line.seq,
+			event: line.event,
+			line: line.line,
+			from: line.from,
+			text: line.text,
+			files: line.files,
+		};
+		context::append(&store, id, vec![line]).unwrap();
+		let recent = context::recent(&store, id).unwrap();
+		let start = Start {
+			addressed: &recent.addressed,
+			..Start::default()
+		};
+		let text = turn(
+			&Listing::default(),
+			&recent.passed,
+			&[trigger(4, None, "again")],
+			&[],
+			start,
+		);
+		assert_eq!(text.matches(r#""line":"7""#).count(), 1, "{text}");
+		assert_eq!(text.matches(".pdf").count(), 1, "{text}");
+		let listed = objects(&text, header);
+		assert_eq!(
+			(&listed[0]["line"], &listed[0]["files"][0]["name"]),
+			(&"7".into(), &"2.pdf".into())
+		);
 	}
-	let start = Start {
-		addressed: &context::addressed(&store, conversation.as_str()).unwrap(),
-		..Start::default()
-	};
-	let listed = objects(
-		&turn(&Listing::default(), &[], &[trigger(4, None, "again")], &[], start),
-		FILED_HEADER,
-	);
-	assert_eq!(listed.len(), 1, "{listed:?}");
-	assert_eq!(
-		(&listed[0]["line"], &listed[0]["files"][0]["name"]),
-		(&"3".into(), &"plan.pdf".into())
-	);
 }
 
 /// A check-in has no `fetch` command, so its lines name nothing to fetch.

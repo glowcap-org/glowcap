@@ -128,8 +128,10 @@ pub struct ContextLine {
 	pub ambient: bool,
 	pub seq: Seq,
 	pub event: Cursor,
-	/// The line's id in its conversation, empty on an entry stored without one
-	/// and once a newer line of its ring came with the same id.
+	/// The line's id in its conversation, empty on an entry stored without one.
+	/// A stored line keeps the id it came with. Where a newer line came with
+	/// the same id, [`context`](super::context) clears it as it reads the line
+	/// for a prompt or the `fetch` command.
 	#[serde(default, skip_serializing_if = "String::is_empty")]
 	pub line: String,
 	pub from: Option<String>,

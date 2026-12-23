@@ -130,10 +130,10 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 	}
 }
 
-/// A file listed before the session restarted, and one that is no longer held,
-/// are each told as that with what to ask for. A fetch cut by
-/// the command's own time says so, and any other cause, a client's stop among
-/// them, keeps the session's words.
+/// The agent is told when the session restarted after a file was posted, and
+/// when a file is no longer held, and to ask for the file again in both. A
+/// fetch that used up the command's time says that. Every other failure keeps
+/// the session's own words, and so does a fetch the client stopped.
 #[test]
 fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 	use rooms_services::session::attached::ClientError;

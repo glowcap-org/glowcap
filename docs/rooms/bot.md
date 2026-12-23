@@ -278,7 +278,7 @@ Say “Let’s finish the release review in a DM” in the room. The bot can pos
 
 For work you want to come back to later, ask the bot to [save a named task](#continue-a-task-in-another-conversation). Answer a question from its original turn and an approval from the operator controls. Reopening the same DM can restore its pending question.
 
-The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. A saved attachment goes with its turn's inbox when the turn ends, and a later turn can [fetch a recent one again](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message). Save an authorized work product that must be kept in the project.
+The agent's workspace action lists the rooms and DMs the bot holds. It uses that list to find a destination. Its recall comes from its agent session and the recent lines Rooms gives it in the conversation where it is answering. A saved attachment goes with its turn's inbox when the turn ends, and a later turn can [fetch a recent one again](bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message). To keep an authorized work product, save it in the project.
 
 The agent can remember what it saw in a DM while answering a later room message. Use this mode for a bot whose conversations are suitable for one assistant to handle, and let its members know before they share sensitive information. The agent is told to keep audiences distinct and to carry only authorized context when asked to continue elsewhere.
 

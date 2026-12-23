@@ -21,7 +21,7 @@
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
 //! | `addressed-context/<conversation>.json` | the ring of recent lines the bot took as requests |
-//! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent |
+//! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent or fetched |
 //! | `inbox-locks/<turn>` | the lock on the turn's inbox, there while `serve` or the turn's `fetch` command holds it |
 //! | `harness/<adapter>/<conversation>/` | an adapter's own state, out of the model's reach |
 //! | `groups/<conversation>` | the process group of a running harness, including one that waits between turns |
@@ -34,12 +34,12 @@
 //! | `lock` | the lease one running `serve` holds, whose file also shows the directory was served |
 //! | `bot.log` | diagnostics |
 //!
-//! A conversation's state is spread over `context`, `work`, `harness`,
-//! `groups`, and `turns`, each named by [`data_stem`]: the conversation's
-//! [`file_stem`], with a suffix of its own for each direct scope. A group
-//! record lives only while its harness runs, and a turn file only while its
-//! turn does. [`Store::forget_conversation`] removes the context, work, and
-//! harness state of every scope.
+//! A conversation's state is spread over `context`, `addressed-context`,
+//! `work`, `harness`, `groups`, and `turns`, each named by [`data_stem`]:
+//! the conversation's [`file_stem`], with a suffix of its own for each direct
+//! scope. A group record lives only while its harness runs, and a turn file
+//! only while its turn does. [`Store::forget_conversation`] removes the
+//! context, work, and harness state of every scope.
 use super::{error::Error, ledger::TurnId, rooms::ConversationId, stamp};
 use rooms_platform::storage::{self, Directory, Reading, StorageError, atomic};
 use serde::{Serialize, de::DeserializeOwned};
