@@ -102,8 +102,8 @@ fn a_file_whose_send_paused_and_was_given_back_is_still_read() {
 }
 
 /// With `fault` armed the session cannot copy the file, so nothing is sent
-/// and the verb fails.
-fn refused(name: &str, fault: &str) {
+/// and the verb fails with the session's `reason`.
+fn refused(name: &str, fault: &str, reason: &str) {
 	let mut world = World::new(name);
 	world.restart_in_room(fault);
 	let bot = world.serve();
@@ -111,6 +111,8 @@ fn refused(name: &str, fault: &str) {
 	world.await_line("direct", "exit=1");
 	let said = std::fs::read_to_string(work.join("act-0.err")).unwrap();
 	assert!(said.contains("the session did not apply the command: unsent"), "{said}");
+	let printed = std::fs::read_to_string(work.join("act-0.out")).unwrap();
+	assert!(printed.contains(reason), "{printed}");
 	world.stopped(bot);
 	assert_eq!(world.count("direct", "a picture"), 0, "the friend got no line");
 	world.finish();
@@ -118,10 +120,18 @@ fn refused(name: &str, fault: &str) {
 
 #[test]
 fn a_file_whose_source_answers_short_is_not_sent() {
-	refused("bot-direct-file-short", "short-direct-copy");
+	refused(
+		"bot-direct-file-short",
+		"short-direct-copy",
+		"upload source returned a piece of the wrong length",
+	);
 }
 
 #[test]
 fn a_file_copied_too_slowly_is_not_sent() {
-	refused("bot-direct-file-slow", "expire-direct-copy");
+	refused(
+		"bot-direct-file-slow",
+		"expire-direct-copy",
+		"the session did not finish copying the files in the time their size allows",
+	);
 }

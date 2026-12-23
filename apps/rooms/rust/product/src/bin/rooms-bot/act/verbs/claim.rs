@@ -258,7 +258,13 @@ pub(super) async fn decided(
 	if let Err(error) = written {
 		unwritten(turn, &root, operation, &error);
 	}
-	match here {
+	let unsent = match (&here, &result) {
+		(Here::Unapplied(status), _) | (Here::Answered, Some(Ok(Sent { status, .. }))) => {
+			*status == EffectStatus::Unsent
+		}
+		_ => false,
+	};
+	let report = match here {
 		// `looked` says the call's own answer failed and a look settled it.
 		Here::Committed {
 			kept, released, files, ..
@@ -301,6 +307,26 @@ pub(super) async fn decided(
 			"unknown",
 		),
 		Here::Answered | Here::Open => shown(what, operation, result, report),
+	};
+	if unsent {
+		return with_refusal(live, &turn.budget, operation, report).await;
+	}
+	report
+}
+
+/// Add the session's reason to the failure of a write it refused, from one
+/// look at the receipt within the look's time.
+pub(in crate::bot::act) async fn with_refusal<T>(
+	live: &Live,
+	budget: &Budget,
+	operation: &str,
+	report: Result<T, Error>,
+) -> Result<T, Error> {
+	match budget.within(Step::Look, live.view.refusal(operation)).await {
+		Some(Ok(Some(reason))) => report.map_err(|error| failure::marked(error, "reason", json!(reason))),
+		// tolerant: a look that is spent, fails, or finds no reason leaves
+		// the refusal, which already stands, without one.
+		Some(Ok(None) | Err(_)) | None => report,
 	}
 }
 
