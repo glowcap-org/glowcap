@@ -144,6 +144,26 @@ impl Threads {
 		}
 	}
 
+	/// Park a thread for `stem`, opened with no instructions, that answers
+	/// nothing. Its process ends once what this returns drops.
+	#[cfg(all(test, feature = "test-support"))]
+	pub fn park_silent(&mut self, stem: &str, conversation: ConversationId) -> impl Sized + use<> {
+		let (publisher, events) = super::Publisher::channel();
+		let (commands, mut commanded) = tokio::sync::mpsc::unbounded_channel();
+		let (reports, reported) = watch::channel(super::Reported::default());
+		let (exit, ended) = watch::channel(());
+		let task = tokio::spawn(async move { while commanded.recv().await.is_some() {} });
+		let live = Live {
+			commands,
+			events,
+			reported,
+			task,
+			ended,
+		};
+		self.put(stem.to_owned(), conversation, None, String::new(), live, None);
+		(publisher, reports, exit)
+	}
+
 	/// Let go of the thread parked for `stem`, so it closes as a thread past
 	/// the bound does. Whether one was parked.
 	pub fn let_go_parked(&mut self, stem: &str) -> bool {

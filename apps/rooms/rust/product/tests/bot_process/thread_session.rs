@@ -19,7 +19,7 @@ fn read(path: std::path::PathBuf) -> String {
 }
 
 /// The objects the session hosted as threads, in the order hosted.
-fn threads(rig: &Rig) -> Vec<u64> {
+pub(super) fn threads(rig: &Rig) -> Vec<u64> {
 	rig.calls()
 		.iter()
 		.filter(|call| call["call"] == "open" && call["text"] == "thread")

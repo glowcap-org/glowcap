@@ -2,9 +2,11 @@
 //! of its own while they download, so the bot goes on admitting what it reads.
 //! Once the files land while the run takes input, the line moves into the
 //! working turn. When the run ends first, the line's own turn asks it.
+use super::acp::parent;
 use super::feed::{closed, hosted, hosting, lines, progress, transcripts};
-use super::rig::{Bot, Rig, eventually};
+use super::rig::{Bot, Rig, eventually, recorded_pid};
 use super::thread_lines::acp;
+use super::thread_session::threads;
 use serde_json::{Value, json};
 use std::{
 	path::{Path, PathBuf},
@@ -201,6 +203,110 @@ fn a_line_whose_run_ends_before_its_files_land_takes_its_own_turn() {
 	assert_eq!(read(&prompts).lines().count(), 2);
 }
 
+/// End the bot's adapter, whose agent waits in its resume, with no word of
+/// why. The agent ends with it.
+fn resume_dies(workdir: &Path) {
+	use nix::{
+		sys::signal::{Signal, kill},
+		unistd::Pid,
+	};
+	let adapter = parent(recorded_pid(workdir, "harness.pid"));
+	kill(Pid::from_raw(adapter), Signal::SIGKILL).unwrap();
+}
+
+/// The text of each message `prompt` lists as a line of JSON.
+fn texts(prompt: &str) -> Vec<Value> {
+	prompt
+		.lines()
+		.filter_map(|line| serde_json::from_str::<Value>(line).ok())
+		.map(|line| line["text"].clone())
+		.collect()
+}
+
+/// Two follow-ups, one with a file, join a turn whose agent is still resuming
+/// its session, and the agent dies before it says anything. The run on a new
+/// session is asked every line the turn holds, with the file where it was
+/// saved, and its one reply answers them.
+#[test]
+fn follow_ups_to_a_resume_that_dies_silently_are_asked_on_the_new_session() {
+	let rig = hosting("bot-steer-files-resume-dies");
+	let bot = rig.serve(acp(), None);
+	rig.direct(1, "c1", "reply:first");
+	rig.wait_for_cursor(1);
+	assert!(bot.stop().success());
+	let workdir = rig.workdir("c1");
+	std::fs::write(workdir.join("hold-resume"), "").unwrap();
+
+	let bot = rig.serve(acp(), None);
+	rig.direct(2, "c1", "look into it");
+	eventually("the agent to wait in its resume", || {
+		workdir.join("resume-held").exists().then_some(())
+	});
+	rig.direct(3, "c1", "and the tests");
+	sent(&rig, 4, "wait-file:all of it");
+	eventually("both follow-ups to join the turn", || {
+		let rows = holding(&rig, 4);
+		(rows.len() == 1 && rows == holding(&rig, 2) && rows == holding(&rig, 3)).then_some(())
+	});
+	resume_dies(&workdir);
+	eventually("the run on a new session", || {
+		workdir.join("waiting.marker").exists().then_some(())
+	});
+	let log = rig.log();
+	assert!(log.contains("Trying once with a new session"), "{log}");
+	let asked = read(&workdir.join("prompt.txt"));
+	let (earlier, new) = asked.split_once("New messages for you:").unwrap();
+	assert!(!earlier.contains("all of it"), "{asked}");
+	assert_eq!(
+		texts(new),
+		["look into it", "and the tests", "wait-file:all of it"],
+		"{asked}"
+	);
+	assert_eq!(read(&workdir.join(saved_path(new))), "the file");
+	std::fs::write(workdir.join("release"), "").unwrap();
+	rig.wait_for_cursor(4);
+	assert!(bot.stop().success());
+	assert_eq!(lines(&rig), ["first", "all of it"]);
+	let steered = read(&workdir.join("steered.txt"));
+	assert!(steered.is_empty(), "a line it was asked was also said to it: {steered}");
+}
+
+/// A message joins a turn that began with a command the agent offers, and the
+/// agent dies in its resume before it says anything. The run on a new session
+/// is asked both as messages, and its one reply answers them.
+#[test]
+fn a_command_a_follow_up_joined_is_asked_as_a_message_on_the_new_session() {
+	let rig = hosting("bot-steer-command-resume-dies");
+	rig.idle_ms.set(Some(300));
+	let bot = rig.serve(acp(), None);
+	rig.direct(1, "c1", "reply:one");
+	rig.wait_for_cursor(1);
+	let workdir = rig.workdir("c1");
+	eventually("the agent to close after it offered its command", || {
+		let offered = hosted(&rig, *threads(&rig).first()?)["commands"][0]["name"] == "review";
+		(offered && !read(&workdir.join("closed.log")).is_empty()).then_some(())
+	});
+	std::fs::write(workdir.join("hold-resume"), "").unwrap();
+	rig.direct(2, "c1", "/review the retry loop");
+	eventually("the agent to wait in its resume", || {
+		workdir.join("resume-held").exists().then_some(())
+	});
+	rig.direct(3, "c1", "reply:both");
+	eventually("the follow-up to join the turn", || {
+		let rows = holding(&rig, 3);
+		(rows.len() == 1 && rows == holding(&rig, 2)).then_some(())
+	});
+	resume_dies(&workdir);
+	rig.wait_for_cursor(3);
+	assert!(bot.stop().success());
+	let log = rig.log();
+	assert!(log.contains("Trying once with a new session"), "{log}");
+	let asked = read(&workdir.join("prompt.txt"));
+	let (_, new) = asked.split_once("New messages for you:").expect(&asked);
+	assert_eq!(texts(new), ["/review the retry loop", "reply:both"], "{asked}");
+	assert_eq!(lines(&rig), ["one", "both"]);
+}
+
 /// What the asker says while the files download waits behind the line, and
 /// stays there when the line moves into the working turn.
 #[test]
@@ -232,9 +338,8 @@ fn a_second_line_read_during_the_download_is_heard_after_the_first() {
 	assert!(new.contains("and then this"), "{asked}");
 }
 
-/// The move's ledger write fails as a disk error does: the loop waits, the
-/// files are let go, and the line keeps its waiting turn, which asks it once
-/// the working turn is done.
+/// The move's ledger write fails as a disk error does: the loop waits, and the
+/// line keeps its waiting turn, which asks it once the working turn is done.
 #[test]
 fn a_line_whose_move_is_not_written_takes_its_own_turn() {
 	let (rig, bot, workdir) = working_at("bot-steer-files-unwritten", &["wait"], Some("steer-write"));

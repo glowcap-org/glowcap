@@ -584,3 +584,30 @@ async fn files_that_wait_out_their_time_behind_another_save_say_so() {
 	assert_eq!(saved, [[Fetched::Skipped(outwaited().message)]]);
 	assert!(!work.join(DIRECTORY).exists());
 }
+
+/// A held line needs a record with an outcome for each of its files, and an
+/// error names the line that lacks one. A line that reuses another's seq is not
+/// taken for it.
+#[cfg(feature = "test-support")]
+#[test]
+fn a_held_line_whose_files_have_no_recorded_outcome_is_an_error() {
+	let (_scratch, _store, [known, lost, mut plain]) = pictures("bot-inbox-unrecorded");
+	plain.files.clear();
+	plain.event = Cursor::new("e3").unwrap();
+	let lost = Trigger {
+		seq: known.seq,
+		event: Cursor::new("e2").unwrap(),
+		line: "l2".into(),
+		..lost
+	};
+	let saved = vec![Fetched::Saved("inbox/1/1-a".into())];
+	let held = [known.clone(), plain];
+	let outcomes = Outcomes::of(&held, vec![saved.clone(), Vec::new()]);
+	let listed = outcomes.listed(&held).unwrap();
+	assert_eq!(listed, [saved, Vec::new()]);
+	let missing = outcomes.listed(&[known, lost.clone()]).unwrap_err().to_string();
+	assert!(missing.contains("\"l2\""), "{missing}");
+	outcomes.record(&lost, Vec::new());
+	let short = outcomes.listed(&[lost]).unwrap_err().to_string();
+	assert_eq!(short, missing);
+}

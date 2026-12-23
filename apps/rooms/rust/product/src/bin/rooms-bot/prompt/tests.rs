@@ -68,6 +68,17 @@ fn a_prompt_starts_with_the_bots_words_whatever_a_member_wrote() {
 	assert!(first.starts_with(FORMAT) && super::said(&asked, &[]).starts_with(SAID));
 }
 
+/// A command the agent offers is asked as written while it is all its turn
+/// holds. Once another message joined, neither line is asked that way.
+#[test]
+fn a_command_another_message_joined_is_asked_as_a_message() {
+	let lines = [trigger(1, None, "/review now"), trigger(2, None, "and the tests")];
+	let offers = |name: &str| name == "review";
+	assert_eq!(command(&lines[..1], offers), Some("/review now"));
+	assert_eq!(command(&lines[..1], |_| false), None);
+	assert_eq!(command(&lines, offers), None);
+}
+
 /// The objects under `header`, up to the next blank line.
 fn objects(prompt: &str, header: &str) -> Vec<Value> {
 	let start = prompt.find(header).unwrap() + header.len() + 1;

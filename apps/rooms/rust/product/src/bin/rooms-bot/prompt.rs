@@ -191,8 +191,9 @@ pub fn check_in(context: &[ContextLine], task: &str) -> String {
 }
 
 /// The prompt for one turn. `fetched` holds what became of each trigger's
-/// attachments, in trigger order, as [`inbox::fetch`](super::inbox::fetch)
-/// returns it, and `listing` is the home's memories as
+/// attachments, in trigger order, as
+/// [`Outcomes::listed`](super::inbox::Outcomes::listed) returns it, and
+/// `listing` is the home's memories as
 /// [`home::listing`](super::home::listing) found them.
 pub fn turn(
 	listing: &Listing,
@@ -239,6 +240,17 @@ pub fn turn(
 		}));
 	}
 	prompt
+}
+
+/// The text to send as written when `lines` is a single line that opens with a
+/// command the agent `offers`. A command begins a turn of its own, but another
+/// message can join while it works. A later run is then asked both as messages
+/// and does not start the command.
+pub fn command(lines: &[Trigger], offers: impl Fn(&str) -> bool) -> Option<&str> {
+	match lines {
+		[line] if line.command().is_some_and(offers) => Some(&line.text),
+		_ => None,
+	}
 }
 
 /// The files one line carries, each with what became of it when the bot

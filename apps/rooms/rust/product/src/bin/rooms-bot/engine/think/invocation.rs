@@ -26,6 +26,8 @@ struct Inputs<'a> {
 	state: &'a std::path::Path,
 	home: &'a std::path::Path,
 	inbox: Option<&'a inbox::Reach>,
+	/// What became of the files of the lines the turn holds.
+	files: &'a inbox::Outcomes,
 	/// When the reply's deadline passes.
 	ends: Instant,
 }
@@ -92,7 +94,9 @@ async fn invoke_with<R: Rooms>(
 		let (open, said) = if inputs.scheduled {
 			(None, tokio::sync::mpsc::channel(1).1)
 		} else {
-			let (open, said) = env.steers.open(inputs.conversation, inputs.id, feed.clone());
+			let (open, said) = env
+				.steers
+				.open(inputs.conversation, inputs.id, feed.clone(), inputs.files.clone());
 			(Some(open), said)
 		};
 		let mut told = Told::new(said, feed.as_ref().map(|feed| feed.called_off()));
@@ -384,7 +388,6 @@ pub(super) async fn attempt<R: Rooms>(
 		direct_scope: data_scope.filter(|scope| scope.kind() == crate::bot::rooms::Kind::Direct),
 	};
 	let managed_workdir = env.store.workdir(&stem)?;
-	let triggers = asked.triggers.clone();
 	// Each turn's attachments live in its own managed directory. Fetch them
 	// without holding the shared provider, so another turn can run meanwhile.
 	let fetched = {
@@ -399,7 +402,7 @@ pub(super) async fn attempt<R: Rooms>(
 			(env.rooms, env.store),
 			&managed_workdir,
 			id,
-			&triggers,
+			&asked.triggers,
 			inbox::fetch_ends(ends),
 			ending,
 		)
@@ -447,6 +450,7 @@ pub(super) async fn attempt<R: Rooms>(
 			inbox::use_absolute_paths(&managed_workdir, files);
 		}
 	}
+	let files = inbox::Outcomes::of(&asked.triggers, fetched);
 	let listing = home::listing(env.store.root());
 	if listing.unnamed > 0 {
 		env.store.log(&format!(
@@ -455,22 +459,18 @@ pub(super) async fn attempt<R: Rooms>(
 		));
 	}
 	// Every run after the turn's first is told what the bot's own claims say
-	// the earlier runs' actions did, whatever ended them. The claims and the
-	// conversation's recent lines are read as each run starts, so a run that
-	// follows another within the attempt reads what the loop settled and kept
-	// meanwhile.
+	// the earlier runs' actions did, whatever ended them. The claims, the
+	// conversation's recent lines and the lines the turn holds are read as each
+	// run starts, so a run that follows another within the attempt reads what
+	// the loop settled and kept meanwhile, and is asked what joined the turn.
 	let turn_prompt = |history: bool| {
-		if let Some(scheduled) = env.ledger.borrow().scheduled(id) {
+		let ledger = env.ledger.borrow();
+		if let Some(scheduled) = ledger.scheduled(id) {
 			return Ok(prompt::check_in(&context::check_in(env.store, &stem)?, &scheduled.task));
 		}
-		// A line that opens with a command the agent offers is asked as
-		// written, so the agent runs its command. It is a turn of its own.
-		if let [trigger] = triggers.as_slice()
-			&& trigger
-				.command()
-				.is_some_and(|name| env.shown_threads.offers(&stem, &origin, name))
-		{
-			return Ok(trigger.text.clone());
+		let triggers = ledger.held(id)?;
+		if let Some(command) = prompt::command(triggers, |name| env.shown_threads.offers(&stem, &origin, name)) {
+			return Ok(command.to_owned());
 		}
 		let acted = opens::action::earlier(env.store.root(), id)?;
 		let earlier = interrupted || !acted.is_empty();
@@ -478,19 +478,14 @@ pub(super) async fn attempt<R: Rooms>(
 		let mut prompt = prompt::turn(
 			&listing,
 			&recent,
-			&triggers,
-			&fetched,
+			triggers,
+			&files.listed(triggers)?,
 			earlier.then_some(prompt::Earlier {
 				history,
 				actions: &acted,
 			}),
 		);
-		if let Some(speech) = env
-			.ledger
-			.borrow()
-			.private_speech(id)
-			.filter(|speech| !speech.text.is_empty())
-		{
+		if let Some(speech) = ledger.private_speech(id).filter(|speech| !speech.text.is_empty()) {
 			prompt = format!(
 				"Your earlier message in this direct conversation (JSON):\n{}\n\n{prompt}",
 				serde_json::json!({"speaker":"you","text":speech.text})
@@ -555,6 +550,7 @@ pub(super) async fn attempt<R: Rooms>(
 		state: &state,
 		home: &home,
 		inbox: inbox.as_ref(),
+		files: &files,
 		ends,
 	};
 	let stored = if !scheduled {

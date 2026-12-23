@@ -111,3 +111,78 @@ async fn a_waiting_turn_rechecks_admission_at_unlock() {
 		Err(Run::NotStarted)
 	));
 }
+
+/// When the conversation's waiting agent ends without taking the turn, the
+/// prompt of the agent that replaces it is made after that end, so it can hold
+/// a line that joined the turn meanwhile. The prompt here is the test's own,
+/// which lists the lines the ledger holds as it is made.
+#[tokio::test]
+async fn the_agent_that_replaces_a_waiting_one_is_given_a_prompt_made_after_it_ended() {
+	let parts = super::super::super::fixture::parts("bot-invocation-waiting-ended");
+	let env = parts.env();
+	let mut asked = request();
+	asked.triggers[0].files.clear();
+	asked.kind = Kind::Direct;
+	let id = env.ledger.borrow_mut().begin(&parts.store, asked.clone()).unwrap();
+	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
+	let conversation = &asked.conversation;
+	let waiting = env.threads.borrow_mut().park_silent("room", conversation.clone());
+	let prompts = std::cell::RefCell::new(Vec::new());
+	let prompt = |_| {
+		let ledger = env.ledger.borrow();
+		let texts: Vec<_> = ledger.held(id)?.iter().map(|line| line.text.clone()).collect();
+		prompts.borrow_mut().push(texts);
+		Ok(String::new())
+	};
+	let (groups, log) = (parts.store.groups().unwrap(), parts.store.logger());
+	let origin = shown_threads::Origin {
+		conversation: conversation.clone(),
+		kind: asked.kind,
+		direct_scope: None,
+	};
+	let here = parts.store.root();
+	let inputs = Inputs {
+		shared: false,
+		route_stem: "room",
+		scheduled: false,
+		id,
+		conversation,
+		prompt: &prompt,
+		system: "",
+		place: Place {
+			workdir: here,
+			groups: &groups,
+			whose: Whose::Conversation {
+				id: conversation,
+				stem: "room",
+			},
+			log: &log,
+			chosen: &env.chosen,
+		},
+		sends: Default::default(),
+		origin: &origin,
+		state: here,
+		home: here,
+		inbox: None,
+		files: &inbox::Outcomes::default(),
+		ends: Instant::now() + Duration::from_secs(60),
+	};
+	let (stop, mut stopped) = watch::channel(false);
+	let mut invoking = std::pin::pin!(invoke(&env, &inputs, None, &mut stopped));
+	assert!(invoking.as_mut().now_or_never().is_none(), "the agent took the turn");
+	let more = Trigger {
+		seq: Seq(2),
+		event: Cursor::new("e2").unwrap(),
+		text: "and the tests".into(),
+		..asked.triggers[0].clone()
+	};
+	let told = env
+		.steers
+		.tell(&mut env.ledger.borrow_mut(), &parts.store, conversation, &more);
+	assert_eq!(told.unwrap(), crate::bot::engine::steer::Told::Yes);
+	// The stop keeps the new agent from starting once its prompt is made.
+	stop.send(true).unwrap();
+	drop(waiting);
+	assert!(matches!(invoking.await.unwrap().finish, Finish::Cancelled));
+	assert_eq!(*prompts.borrow(), [vec!["look"], vec!["look", "and the tests"]]);
+}
