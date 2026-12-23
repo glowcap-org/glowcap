@@ -36,6 +36,10 @@ Opening refuses a file with any other application id and leaves it untouched.
 Opening an existing store never creates a file and refuses an empty one
 without writing to it.
 
+Loam creates the file, its write-ahead log, and the owner lock so that only
+the user running the process can read or write them. Opening a store leaves
+the mode of a file that already exists as it is.
+
 ## From C and Rust
 
 `libglowcap_loam_sqlite` is the C archive, with the header
