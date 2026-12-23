@@ -1,4 +1,5 @@
-//! One runtime's sender-held file sources across all direct conversations.
+//! One owner's file sources: a client's for the files it sends, or a
+//! session's for the files it copies.
 //! The core owns retention and read budgets. This adapter owns hosted roots,
 //! asynchronous readers and their deferred answers.
 use super::*;
@@ -54,7 +55,7 @@ struct SendPolicy {
 	retain: bool,
 }
 impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
-	/// Create once per application runtime and share by borrowing or Rc. The
+	/// Create once per owner and share by borrowing or Rc. The
 	/// owner must outlive delivered files. Dropping it retires sources and tasks.
 	pub fn new(platform: D) -> Self {
 		Self {
@@ -79,10 +80,11 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 	pub fn lend(&self, client: &Client<D>, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
 		self.lend_through(Caller::Remote(client.clone()), sources, false)
 	}
-	/// Lend from the application's existing Host, including transport-free
-	/// managed uploads. The same pool and lease own asynchronous source reads.
+	/// Lend from the application's own Host, with no transport, for repeated
+	/// reads by anyone the capabilities reach. The same pool and lease own
+	/// asynchronous source reads, and dropping the lease expires the sources.
 	pub fn lend_local(&self, host: &glowcap::Host, sources: Vec<Source>) -> Result<LentSources<D>, Error> {
-		self.lend_through(Caller::hosted(host.clone(), self.platform.clone()), sources, false)
+		self.lend_repeatable(Caller::hosted(host.clone(), self.platform.clone()), sources)
 	}
 	/// Keep managed upload backing readable through independent archive reads
 	/// and subsequent line changes. Existing hosted leases own retention. No
@@ -236,6 +238,10 @@ impl<D> LentSources<D> {
 			.capacity()
 			.saturating_mul(size_of::<policy::Lease<Source>>())
 			.saturating_add(self.roots.capacity().saturating_mul(size_of::<Ref>()))
+	}
+	/// One read-only capability per source, in the order the sources were lent.
+	pub fn roots(&self) -> &[Ref] {
+		&self.roots
 	}
 	pub fn append_to(&self, arguments: &mut Vec<Argument>) {
 		for (blob, root) in self.blobs.iter().zip(&self.roots) {

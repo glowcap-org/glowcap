@@ -103,6 +103,8 @@ struct State<P: Tasks + Deadline + Clone + 'static> {
 	recovery: recovery_reader::Owner<P>,
 	next_line: Cell<u64>,
 	activity: Rc<Activity<P>>,
+	/// Direct files copied from clients that sent them through an access.
+	direct_files: uploads::Pool<P>,
 	effect_reader: RefCell<Option<Ref>>,
 	live: RefCell<Option<Rc<live::Owner<P>>>>,
 	/// What the session follows for its views, from the first view on.
@@ -176,6 +178,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			state: Rc::new(State {
 				admission: RefCell::new(admission::Admission::default()),
 				activity: Rc::new(Activity::new(host, platform.clone())),
+				direct_files: uploads::Pool::new(platform.clone()),
 				effect_reader: RefCell::new(None),
 				live: RefCell::new(None),
 				following: RefCell::new(None),
@@ -419,7 +422,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			// A paused job runs only if its source resumes it, which no source
 			// can do once the session closes, so closing retires it as a
 			// restart would and its receipt stays. A running job settles or
-			// pauses within its observation deadline.
+			// pauses by itself, when an observation expires or an upload's
+			// copy or fill ends.
 			executor::retire_paused(&self.state);
 			if self.state.jobs.borrow().is_empty() {
 				continue;

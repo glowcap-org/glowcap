@@ -12,6 +12,7 @@
 //! | Executor | `effect-status` | `release-effect` |
 //! | --- | --- | --- |
 //! | running | pending | running, and the session changes nothing |
+//! | copying | pending | running, until the copy ends |
 //! | filling | pending | running, until the fill ends |
 //! | paused | unknown | released: the session retires the executor and settles the receipt unknown |
 //! | none | the receipt's outcome | released |
@@ -25,8 +26,7 @@
 //!   run settles, pauses, or stops within the session's running bound
 //!   (`RUNNING_BOUND_MS` in the Rooms application's `effects.rs`), archive
 //!   shares and bridges included, and only a resume, which the bot never
-//!   sends, starts another run. The one longer run is a room upload filling
-//!   its files after its post is acknowledged: it settles when its fill ends,
+//!   sends, starts another run. An upload still moving its files can run longer,
 //!   and no path of the bot releases such a receipt, because the verb that
 //!   posted it waits for it and the serving loop's list asks `settle`, which
 //!   gives a running receipt back only when it cannot settle (`opens/action.rs`).

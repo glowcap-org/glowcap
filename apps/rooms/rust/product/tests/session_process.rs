@@ -19,6 +19,8 @@ mod attached_links;
 mod client;
 #[path = "session_process/direct_continuation.rs"]
 mod direct_continuation;
+#[path = "session_process/direct_copy.rs"]
+mod direct_copy;
 #[path = "session_process/fallback.rs"]
 mod fallback;
 #[path = "session_process/journey.rs"]

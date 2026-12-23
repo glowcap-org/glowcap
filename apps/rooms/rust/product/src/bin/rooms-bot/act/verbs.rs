@@ -7,7 +7,7 @@ use crate::bot::{
 	rooms::captp::Live,
 	store, words,
 };
-use claim::{Report, act, decided, looked_spent};
+use claim::{FILES_AFTER_EXIT, Report, act, decided, looked_spent};
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};
 use std::path::{Component, Path};
@@ -359,7 +359,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	}
 	// The files stay open and are read at the offsets the session asks for, so
 	// another try reads them from the start. They stay open until the verb
-	// exits, which is after the wait for the room to hold them.
+	// exits, which is after the wait for the post to settle.
 	let standing = Cell::new(None);
 	// A turn's lines belong where it answers, in its own conversation.
 	let sends = if conversation == turn.conversation {
@@ -379,7 +379,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 		&(caption, files, &turn.budget, &standing, sends),
 		&|live, conversation, operation, (caption, files, budget, standing, sends)| {
 			Box::pin(async move {
-				// The room gets what the budget leaves when the call starts.
+				// The send gets what the budget leaves when the call starts.
 				let uploaded = live
 					.view
 					.send_files(operation, conversation, *sends, caption, files, budget.main_ms())
@@ -409,7 +409,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 /// Say how the files of a `send` stand: that they `complete` the post, that
 /// the room stopped taking them and `incomplete` is for the `reason`, or that
 /// the wait ended before the session reported the post, so the line may or
-/// may not be posted, and the files stop when this verb exits.
+/// may not be posted, and a room stops receiving the files when this verb exits.
 fn with_files(mut line: Value, files: Option<Files>) -> Value {
 	let Some(object) = line.as_object_mut() else {
 		return line;
@@ -431,10 +431,9 @@ fn with_files(mut line: Value, files: Option<Files>) -> Value {
 		Some(Files::Incomplete(reason)) => say("incomplete", Some(reason)),
 		Some(Files::Unfinished) => say(
 			"unfinished",
-			Some(
-				"the session had not reported the post when the wait ended: the line may or may not be posted, and the files stop when this command exits"
-					.into(),
-			),
+			Some(format!(
+				"the session had not reported the post when the wait ended: the line may or may not be posted, and {FILES_AFTER_EXIT}"
+			)),
 		),
 		None => {}
 	}

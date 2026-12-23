@@ -77,6 +77,12 @@ points! {
 	/// Every append of an upload's fill takes [`UPLOAD_WRITE_DELAY_MS`] before
 	/// it is sent, as a slow room does.
 	SlowUploadWrites = "slow-upload-writes",
+	/// Every read of a direct upload's copy comes back one byte short, as a
+	/// broken source's does.
+	ShortDirectCopy = "short-direct-copy",
+	/// The wait for a direct upload's copy expires at once, as a slow
+	/// source's does.
+	ExpireDirectCopy = "expire-direct-copy",
 }
 
 #[cfg(feature = "test-support")]
@@ -103,6 +109,16 @@ pub const UPLOAD_WRITE_DELAY_MS: u64 = 6_000;
 /// [`SessionFault::SlowUploadWrites`] is armed.
 pub(crate) fn upload_write_delay_ms() -> Option<u64> {
 	(armed() == Some(SessionFault::SlowUploadWrites)).then_some(UPLOAD_WRITE_DELAY_MS)
+}
+
+/// Whether [`SessionFault::ShortDirectCopy`] is armed.
+pub(crate) fn shortens_direct_copy() -> bool {
+	armed() == Some(SessionFault::ShortDirectCopy)
+}
+
+/// Whether [`SessionFault::ExpireDirectCopy`] is armed.
+pub(crate) fn expires_direct_copy() -> bool {
+	armed() == Some(SessionFault::ExpireDirectCopy)
 }
 
 /// Which requests of an observation point's kind it fires on.

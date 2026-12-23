@@ -1,5 +1,6 @@
-//! Sender-held direct files. One owner spans conversations. Expired in-flight
-//! reads stay charged until their leases drop. No I/O or task ownership lives here.
+//! Direct files one owner serves across all its conversations: a client's own
+//! or a session's copies. Expired in-flight reads stay charged until their
+//! leases drop. No I/O or task ownership lives here.
 use super::{CHUNK_BYTES, FileArgument, FileDescription};
 use crate::room::line::MAX_MESSAGE_FILES;
 use alloc::{collections::VecDeque, rc::Rc, vec::Vec};
@@ -94,7 +95,8 @@ pub struct Usage {
 	pub bytes: usize,
 	pub reads: usize,
 }
-/// The application runtime owns one pool. Blob and read handles cannot extend
+/// Each owner holds one pool: a client for the files it sends, and a session
+/// for the files it copies. Blob and read handles cannot extend
 /// its lifetime. Dropping it expires every still-published backing source.
 pub struct Sources<S> {
 	rows: VecDeque<Rc<Slot<S>>>,

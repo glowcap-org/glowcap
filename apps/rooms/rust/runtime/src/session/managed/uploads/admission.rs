@@ -183,6 +183,9 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			return Err(refuse("original files facet has an unresolved upload batch"));
 		}
 	}
+	let elsewhere = direct
+		.then(|| super::Elsewhere::read(&owner.writer.host, &request.sources))
+		.transpose()?;
 	let withdrawing = matches!(request.intent.upload, Kind::Refile(_))
 		&& request.intent.caption.is_empty()
 		&& request.intent.keep.is_empty()
@@ -303,10 +306,9 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	admitted.outgoing = outgoing.as_ref().map(super::super::outgoing::Capture::reservation);
 	content::reserve(owner, &mut record, admitted)?;
 	records::replace_effects(call, input, &record)?;
-	let route = if direct {
-		super::Route::Direct(number)
-	} else {
-		super::Route::Room
+	let route = match elsewhere {
+		Some(elsewhere) => super::Route::Direct { number, elsewhere },
+		None => super::Route::Room,
 	};
 	seat.start_upload(pending, source, canonical, request.intent, route, outgoing)?;
 	Ok("pending".into())

@@ -185,14 +185,15 @@ keeps the action record and reports the reason in `status.last_error`.
 
 ### Did the files arrive?
 
-A message can appear before its files finish uploading. Check `files`
-in the output from `send`.
+In a room, a message can appear before its files finish uploading. A direct
+message is sent with all its files or not at all. Check `files` in the output
+from `send`.
 
-- `complete` means the message and its files reached the room.
+- `complete` means the message and its files were delivered.
 - `incomplete` means the message remains posted. Read `reason` for the
   room’s explanation of why the upload stopped.
 - `unfinished` means the command ran out of time. There’s no `status`.
-  The upload stops when the command exits, and `"settling": "bot"`
+  A room upload stops when the command exits, and `"settling": "bot"`
   means the bot will check whether the message posted. Don’t resend the
   files. Restarting the bot leaves a posted message in place.
 
@@ -224,7 +225,7 @@ activity. This is the line’s **echo**. The bot records replies in
 A running request keeps its receipt. The bot checks again later.
 Each attempt finishes, pauses or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, including archive shares
 and bridges. A room upload can run longer while it fills in files after
-posting. The bot never releases a running upload’s receipt.
+posting, and so can a direct upload while the session copies its files. The bot never releases a running upload’s receipt.
 
 - **Paused.** Only the access that sent the request can resume it.
   The bot never resumes it. The session reports `unknown` and keeps

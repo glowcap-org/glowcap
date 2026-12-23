@@ -317,9 +317,11 @@ and residency.
   independently of its polling task. Each job owns at most eight upload entries,
   one retained completion future and one bounded chunk before write admission.
   `UploadProgress` owns offsets and acknowledgments. Source reads and append
-  observations stay inside the same future across interruption. No file assembly
-  or second scheduling queue is retained. Input parsing bounds the seven-field
+  observations stay inside the same future across interruption. A room upload
+  retains no file assembly or second scheduling queue. Input parsing bounds the seven-field
   attachment suffix before allocating its temporary view spine.
+- **Rooms copied direct files**: `uploads::Pool` copies each direct file another process serves into one exact-size buffer, under `sources::MAX_BYTES`.
+  A reservation allocates its buffers before it drops older messages, so the two can briefly reach twice that. A read copies one span.
 - **Rooms sender leases**: `sources::Blob::lease` increments an inline pool
   counter and retains the existing slot without allocating.
   - `Sources::lend` owns at most eight leases and a reserved exported-root spine

@@ -71,7 +71,7 @@ release answers one of three words:
 | Answer | What the session did |
 | --- | --- |
 | `released` | Released it now or earlier. An unresolved receipt settles as unknown for good, an unadopted result is forfeited, and a paused executor is retired. |
-| `running` | Nothing. The executor still runs, and every run settles, pauses, or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, except a room upload filling its files after its post, which settles when its fill ends, and a history erasure, which runs until it completes. An executor of the asking source whose commit has not settled, running or paused, answers `running` too, with no receipt held yet, because the commit may install. Another source learns nothing of it. |
+| `running` | Nothing. The executor still runs, and every run settles, pauses, or stops within <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs RUNNING_BOUND_MS milliseconds -->120 seconds<!-- /value -->, except an upload still moving its files, which settles or pauses once they are moved, and a history erasure, which runs until it completes. An executor of the asking source whose commit has not settled, running or paused, answers `running` too, with no receipt held yet, because the commit may install. Another source learns nothing of it. |
 | `kept` | Nothing. The source already adopted the result, so the receipt holds no place. |
 
 A history erasure has no executor. Its receipt runs while the session's record names it as the pending erasure, including between a failed attempt and its retry, and it ends only when the erasure completes. A failing archive therefore costs two things. The receipt holds one of the <!-- value ../../apps/rooms/rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> places, and a release answers `running` with no time bound. Each failed attempt reaches the session's trouble report with its cause, and closing the session fails until the erasure completes.
@@ -178,10 +178,17 @@ blobs before anything is sent.
 - Sender leases hold the sources until settlement. Expiry and reads already
   in flight have their own lifetimes.
 
-Direct delivery lends shared read access to the admitted sources, then sends
-one direct post or refile. That access outlives the worker that created it,
-and allows only the declared read methods and capability results. Delivery
-copies no file bytes and reads no source itself.
+Direct delivery lends shared read access to each source the session's own
+process serves. That access outlives the worker that created it, and allows
+only the declared read methods and capability results. A source another
+process serves is first copied into the session's memory, because that
+process may leave once its send settles. The copy may take <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs OBSERVATION_MS milliseconds -->20 seconds<!-- /value --> plus one second for each <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs DIRECT_COPY_BYTES_PER_SECOND bytes -->128 KiB<!-- /value -->. A copy that fails or takes longer refuses the
+message before anything is sent.
+
+Delivery then sends one direct post or refile. The copies are readable from
+the moment it is sent until newer files need the space or the session ends.
+Pausing or revoking the access that sent them does not stop the recipient
+reading a copy. It does stop reads of a lent source.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

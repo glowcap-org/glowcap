@@ -369,18 +369,15 @@ async fn round<P: Deadline>(
 		if upload.progress.complete() {
 			continue;
 		}
-		// Recheck original upload admission before dispatch and after each read.
-		let source = continuation.project(source_start + index)?;
-		let args = [
-			Argument::Integer(upload.progress.written() as i64),
-			Argument::Integer(files::CHUNK_BYTES.min(upload.progress.remaining()) as i64),
-		];
-		let value = host
-			.send(&source, rooms_application::protocol_data::READ, &args)
-			.await?;
-		let Argument::Bytes(bytes) = value else {
-			return Err(refuse("upload source returned no bytes"));
-		};
+		let length = files::CHUNK_BYTES.min(upload.progress.remaining());
+		let bytes = read_chunk(
+			host,
+			continuation,
+			source_start + index,
+			upload.progress.written(),
+			length,
+		)
+		.await?;
 		upload
 			.progress
 			.begin(bytes.len())

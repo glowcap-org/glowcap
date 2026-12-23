@@ -85,8 +85,23 @@ the password is stored.
 - A live attachment stays available only while its room or direct
   conversation, and its session, are open. A member archive the reader chose
   may keep the same message's bytes and serve them after a restart through its
-  own scoped capability. The session stores neither copy, and it never records that an
-  archive kept one.
+  own scoped capability. The session saves neither copy to disk, and it never
+  records that an archive kept one.
+- A file sent in a direct conversation through a shared session, from a bot, a
+  command, or a page attached to that session, is copied into the session's
+  memory before the message is sent, and served from there. The message waits
+  for the copy, which may take <!-- value rust/application/src/content/session/effects.rs OBSERVATION_MS milliseconds -->20 seconds<!-- /value --> plus one second for each <!-- value rust/application/src/content/session/effects.rs DIRECT_COPY_BYTES_PER_SECOND bytes -->128 KiB<!-- /value -->. A sender that takes longer, stops answering,
+  or leaves first has the message refused. The session keeps up to
+  <!-- value rust/application/src/files/sources.rs MAX_BYTES bytes -->64 MiB<!-- /value -->
+  and
+  <!-- value rust/application/src/files/sources.rs MAX_SOURCES -->128<!-- /value -->
+  of these files. A new send drops the oldest to make room, even when that
+  send then fails, so an old file can stop opening while its session still
+  runs.
+- A file already delivered this way stays readable by the person who received
+  it after the access that sent it is paused or revoked, and after its message
+  is withdrawn. It stays readable while the conversation is open, until the
+  session drops it or restarts.
 - Room-link invitations are saved with the session. A browser session and a
   shared session both keep the link until the reader accepts or dismisses it.
 - Received archive shares last only while the session runs. A live share ends

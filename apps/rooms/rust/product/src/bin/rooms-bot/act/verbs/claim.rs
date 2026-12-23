@@ -127,8 +127,8 @@ async fn settled_here(live: &Live, budget: &Budget, operation: &str, result: Opt
 	}
 }
 
-/// How a post's files stand, from how they ended. Files still filling when
-/// the verb exits stop with it.
+/// How a post's files stand, from how they ended. A room's files still
+/// filling when the verb exits stop with it.
 fn standing(files: Option<&Files>) -> Standing {
 	match files {
 		None | Some(Files::Complete) => Standing::Whole,
@@ -184,14 +184,19 @@ fn settling(report: Result<Value, Error>) -> Result<Value, Error> {
 
 /// What a verb prints for a call that ended with no answer, because its
 /// budget did: no `status`, because the session said none, what the verb
-/// knows, and that it must be listed before it is acted on again. A send's files stop with the verb.
+/// knows, and that it must be listed before it is acted on again. A send
+/// adds [`FILES_AFTER_EXIT`].
 const SPENT: &str = "this command's time ran out before the session reported the action. It may or may not have been done, and the bot settles it. List this turn's actions before acting again";
+
+/// What becomes of a send's files once its verb has exited without the
+/// session's report.
+pub(super) const FILES_AFTER_EXIT: &str = "a room stops receiving the files when this command exits, and a direct message is sent with all its files or not at all";
 
 fn spent_line(what: &What) -> Value {
 	let mut line = json!({"ok": true, "reason": SPENT});
 	if matches!(what, What::Send { .. }) {
 		line["files"] = json!("unfinished");
-		line["reason"] = json!(format!("{SPENT}. A send's files stop with this command"));
+		line["reason"] = json!(format!("{SPENT}. For a send, {FILES_AFTER_EXIT}"));
 	}
 	line
 }

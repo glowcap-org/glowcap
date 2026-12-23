@@ -1,49 +1,108 @@
 //! Composite file ingress borrows exact source custody beside scalar intent.
 mod admission;
 mod direct;
+mod pool;
 mod transfer;
 use super::content::refuse;
 use super::executor::Ending;
 pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
+pub(super) use pool::Pool;
+use rooms_application::content::session::uploads::{Description, Outcome};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
-use rooms_application::content::session::{
-	effects::OBSERVATION_MS,
-	uploads::{Description, Outcome},
-};
 use rooms_application::{
 	content::session::{custody, workspace},
 	room::{attachment, line::MAX_MESSAGE_FILES},
 };
-/// Where an upload's line goes. A direct line is sent under its author's number.
+/// Where an upload's line goes. A direct line is sent under its author's
+/// number, and the session copies the files that `elsewhere` names.
 #[derive(Clone, Copy)]
 pub(super) enum Route {
 	Room,
-	Direct(Option<rooms_application::room::message::LineId>),
+	Direct {
+		number: Option<rooms_application::room::message::LineId>,
+		elsewhere: Elsewhere,
+	},
+}
+/// Which of a message's files another process serves, by position. That
+/// process may leave once its send settles.
+#[derive(Clone, Copy)]
+pub(super) struct Elsewhere([bool; MAX_MESSAGE_FILES]);
+impl Elsewhere {
+	/// Ask the Host of each source as the request delivered it, before any
+	/// scope is laid over it. The answer holds only within the admitting
+	/// call, while the request keeps each source's session open. A source the
+	/// Host names no session for counts as served here and is lent.
+	pub fn read(host: &glowcap::Host, sources: &[Ref]) -> Result<Self> {
+		let mut files = [false; MAX_MESSAGE_FILES];
+		for (file, source) in files.iter_mut().zip(sources) {
+			*file = host.reference_session(source)?.is_some();
+		}
+		Ok(Self(files))
+	}
+	pub fn serves(self, index: usize) -> bool {
+		self.0.get(index).copied().unwrap_or(false)
+	}
+}
+/// `length` bytes of a file, asked of its source at `offset`. Projecting the
+/// source rechecks the upload's admission before each read.
+async fn read_chunk(
+	host: &glowcap::Host,
+	continuation: &loam::Continuation,
+	source: usize,
+	offset: usize,
+	length: usize,
+) -> Result<Vec<u8>> {
+	let args = [Argument::Integer(offset as i64), Argument::Integer(length as i64)];
+	let source = continuation.project(source)?;
+	let value = host
+		.send(&source, rooms_application::protocol_data::READ, &args)
+		.await?;
+	let Argument::Bytes(bytes) = value else {
+		return Err(refuse("upload source returned no bytes"));
+	};
+	Ok(bytes)
 }
 pub(super) enum Pipeline {
 	Room(transfer::Pipeline),
 	Direct(direct::Pipeline),
 }
 impl Pipeline {
-	pub fn new(
+	/// Build the upload. A direct one reserves the session's pool here.
+	pub fn new<P: rooms_glowcap::client::Deadline + rooms_glowcap::client::Tasks + Clone + 'static>(
 		host: glowcap::Host,
 		continuation: loam::Continuation,
 		intent: Intent,
 		released: std::rc::Rc<std::cell::Cell<bool>>,
 		reply_bytes: usize,
 		route: Route,
-	) -> Self {
-		if let Route::Direct(number) = route {
-			Self::Direct(direct::Pipeline::new(continuation, intent, reply_bytes, number))
-		} else {
-			Self::Room(transfer::Pipeline::new(
+		pool: &Pool<P>,
+	) -> Result<Self> {
+		Ok(match route {
+			Route::Direct { number, elsewhere } => Self::Direct(direct::Pipeline::new(
+				host,
+				continuation,
+				intent,
+				reply_bytes,
+				number,
+				elsewhere,
+				pool,
+			)?),
+			Route::Room => Self::Room(transfer::Pipeline::new(
 				host,
 				continuation,
 				intent,
 				released,
 				reply_bytes,
-			))
+			)),
+		})
+	}
+	/// The capability the session's copy of submitted file `index` is read
+	/// through. A room upload has none.
+	pub fn copy_root(&self, index: usize) -> Option<&Ref> {
+		match self {
+			Self::Room(_) => None,
+			Self::Direct(pipeline) => pipeline.copy_root(index),
 		}
 	}
 	/// Run the upload to its ending. `Ok(None)` means it had already ended.
@@ -53,10 +112,7 @@ impl Pipeline {
 	) -> Result<Option<Ending>> {
 		match self {
 			Self::Room(pipeline) => pipeline.advance(platform).await,
-			Self::Direct(pipeline) => platform
-				.within(OBSERVATION_MS, pipeline.advance())
-				.await
-				.ok_or_else(|| super::executor::paused("upload observation deadline expired"))?,
+			Self::Direct(pipeline) => pipeline.advance(platform).await,
 		}
 	}
 }
