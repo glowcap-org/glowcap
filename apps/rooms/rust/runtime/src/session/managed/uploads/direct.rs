@@ -82,15 +82,12 @@ impl Pipeline {
 	/// stay in the phase, so a dropped wait resumes the copy where it stopped.
 	async fn copy<P: Deadline>(&self, platform: &P) -> Result<()> {
 		let copies = self.copies();
-		let remaining = copies.iter().map(|copy| copy.size - copy.bytes.borrow().len()).sum();
+		let remaining = copies.iter().map(FileCopy::remaining).sum();
 		let reads = async {
 			for copy in copies {
-				loop {
+				while copy.remaining() > 0 {
 					let written = copy.bytes.borrow().len();
-					if written == copy.size {
-						break;
-					}
-					let length = files::CHUNK_BYTES.min(copy.size - written);
+					let length = files::CHUNK_BYTES.min(copy.remaining());
 					let source = self.intent.target_count() + copy.index;
 					let read = read_chunk(&self.host, &self.continuation, source, written, length);
 					let mut chunk = platform

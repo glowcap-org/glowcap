@@ -259,8 +259,8 @@ pub enum Handback {
 	Taken,
 	/// The session is running the receipt's request, so it changed nothing and
 	/// the receipt still holds its place. The bot releases again later: the
-	/// session does not take it back by itself, and a running upload's fill
-	/// is not bounded by the observation deadline.
+	/// session does not take it back by itself, and an upload still moving
+	/// its files can run past the running bound.
 	Running,
 }
 

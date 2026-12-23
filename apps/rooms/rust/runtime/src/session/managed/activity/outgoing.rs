@@ -4,8 +4,9 @@ use rooms_application::{content::session::outgoing, room::message::ChangeKind};
 use serde_json::json;
 
 impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
-	/// One immutable event reserves encoded presentation, file actors and the
-	/// journal's byte charge before dispatch. Capture lends this same source and
+	/// One event reserves encoded presentation, file actors and the journal's
+	/// byte charge before dispatch. It does not change once its file actors
+	/// exist. Capture lends this same source and
 	/// file vector to recording. No second attachment population is retained.
 	/// After private settlement the journal owns it, under its existing count and
 	/// byte limits. Queued reads recheck the original source and line custody.

@@ -54,7 +54,7 @@ struct SendPolicy {
 	retain: bool,
 }
 impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
-	/// Create once per application runtime and share by borrowing or Rc. The
+	/// Create once per owner and share by borrowing or Rc. The
 	/// owner must outlive delivered files. Dropping it retires sources and tasks.
 	pub fn new(platform: D) -> Self {
 		Self {

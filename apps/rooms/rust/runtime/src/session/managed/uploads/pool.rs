@@ -7,7 +7,7 @@
 use glowcap::{Host, Ref, Result};
 use rooms_application::files::{FileDescription, sources as policy};
 use rooms_glowcap::client::{
-	self, Deadline, Tasks,
+	Deadline, Tasks,
 	sources::{Reader, Source, Sources},
 };
 use std::{
@@ -30,6 +30,12 @@ pub(in crate::session::managed) struct FileCopy {
 	pub root: Ref,
 	pub bytes: Bytes,
 	pub size: usize,
+}
+impl FileCopy {
+	/// The bytes not copied yet.
+	pub fn remaining(&self) -> usize {
+		self.size - self.bytes.borrow().len()
+	}
 }
 struct Copied(Bytes);
 impl Reader for Copied {
@@ -74,10 +80,16 @@ impl Reservation {
 	}
 }
 /// What a message's files take from the pool, which counts no empty file.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Size {
 	files: usize,
 	bytes: usize,
+}
+impl Size {
+	/// Whether this fits the pool beside `used`.
+	fn fits_beside(self, used: Self) -> bool {
+		used.files + self.files <= policy::MAX_SOURCES && used.bytes + self.bytes <= policy::MAX_BYTES
+	}
 }
 struct Message {
 	/// Every file, empty ones included.
@@ -116,15 +128,21 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 			kept: Messages::default(),
 		}
 	}
-	/// Whether `size` fits beside everything in the pool that no kept message
-	/// can give up: files being copied, and a dropped message still being read.
-	fn fits(&self, size: Size) -> bool {
-		let pool = self.sources.usage();
-		let (files, bytes) = self.kept.borrow().iter().fold((0, 0), |(files, bytes), message| {
-			(files + message.size.files, bytes + message.size.bytes)
-		});
-		pool.files.saturating_sub(files) + size.files <= policy::MAX_SOURCES
-			&& pool.bytes.saturating_sub(bytes) + size.bytes <= policy::MAX_BYTES
+	/// Everything the pool holds.
+	fn used(&self) -> Size {
+		let usage = self.sources.usage();
+		Size {
+			files: usage.files,
+			bytes: usage.bytes,
+		}
+	}
+	/// What no kept message can give up: files being copied, and a dropped
+	/// message still being read.
+	fn pinned(&self) -> Size {
+		self.kept.borrow().iter().fold(self.used(), |pinned, message| Size {
+			files: pinned.files.saturating_sub(message.size.files),
+			bytes: pinned.bytes.saturating_sub(message.size.bytes),
+		})
 	}
 	/// Reserve space for `files`, dropping the oldest kept messages while the
 	/// pool is full and the files fit beside the rest. The dropped messages
@@ -148,24 +166,23 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 				.map_err(|_| super::refuse("the session has no memory for these direct files"))?;
 			copies.push(Bytes::new(RefCell::new(bytes)));
 		}
-		loop {
-			let used = self.sources.usage();
-			if used.files + size.files <= policy::MAX_SOURCES && used.bytes + size.bytes <= policy::MAX_BYTES {
-				break;
+		while !size.fits_beside(self.used()) {
+			if !size.fits_beside(self.pinned()) {
+				return Err(super::refuse(
+					"direct files being copied or read leave no space for these, so send them again shortly",
+				));
 			}
-			if !self.fits(size) || self.kept.borrow_mut().pop_front().is_none() {
-				return Err(super::refuse(FULL));
-			}
+			self.kept.borrow_mut().pop_front();
 		}
 		let sources = files
 			.iter()
 			.zip(&copies)
 			.map(|((_, file), bytes)| Source::reader(file.clone(), Copied(bytes.clone())))
 			.collect();
-		let lent = self.sources.lend_local(host, sources).map_err(|error| match error {
-			client::Error::Sources(policy::Error::Capacity) => super::refuse(FULL),
-			error => super::refuse(&error.to_string()),
-		})?;
+		let lent = self
+			.sources
+			.lend_local(host, sources)
+			.map_err(|error| super::refuse(&error.to_string()))?;
 		Ok(Reservation {
 			copies: files
 				.iter()
@@ -187,8 +204,6 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 		})
 	}
 }
-/// What a send is told when the pool cannot make space for its files.
-const FULL: &str = "direct files being copied or read leave no space for these, so send them again shortly";
 #[cfg(test)]
 mod tests {
 	//! The pool's space is taken, kept, given up, and reclaimed oldest first.

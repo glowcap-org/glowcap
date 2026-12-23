@@ -401,10 +401,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 			.ok_or_else(|| loam::refusal("outgoing event is already committed"))?;
 		event.prepare_files()
 	}
-	/// Record the session's copies as the line's submitted files, by each
-	/// file's place among them. The record is still this capture's alone:
-	/// its file actors do not exist yet.
-	pub(super) fn record_copies(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
+	/// Serve the sender's own view of each submitted file from the session's
+	/// copy, matched by the file's place in the message. The stored line still
+	/// names the client's reference. Call this before `prepare`, while no file
+	/// actor shares the event.
+	pub(super) fn serve_copies(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
 		let event = self
 			.event
 			.as_mut()

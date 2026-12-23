@@ -94,7 +94,8 @@ pub struct Usage {
 	pub bytes: usize,
 	pub reads: usize,
 }
-/// The application runtime owns one pool. Blob and read handles cannot extend
+/// Each owner holds one pool: a client for the files it sends, and a session
+/// for the files it copies. Blob and read handles cannot extend
 /// its lifetime. Dropping it expires every still-published backing source.
 pub struct Sources<S> {
 	rows: VecDeque<Rc<Slot<S>>>,

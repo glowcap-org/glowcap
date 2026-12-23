@@ -269,7 +269,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 									})
 									.and_then(|pipeline| {
 										if let Some(capture) = &mut work.outgoing {
-											capture.record_copies(pipeline.copies())?;
+											capture.serve_copies(pipeline.copies())?;
 											capture.prepare()?;
 										}
 										Ok(pipeline)

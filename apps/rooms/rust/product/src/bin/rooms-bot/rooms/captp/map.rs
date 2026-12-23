@@ -190,7 +190,7 @@ pub fn outcome(status: EffectStatus) -> Outcome {
 fn standing(files: Option<attached::Files>) -> Standing {
 	match files {
 		None | Some(attached::Files::Complete) => Standing::Whole,
-		// A post still filling when its verb ended stopped with it.
+		// A room post still filling when its verb ended stopped with it.
 		Some(attached::Files::Incomplete(_) | attached::Files::Unfinished) => Standing::Partial,
 	}
 }
