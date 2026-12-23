@@ -14,6 +14,7 @@
          "scenarios/listeners.rkt"
          "scenarios/rejected-handshake.rkt"
          "scenarios/released-owners.rkt"
+         "scenarios/iroh-loop-failure.rkt"
          "scenarios/proxies.rkt"
          "scenarios/lifecycle.rkt"
          "scenarios/close-input.rkt"
