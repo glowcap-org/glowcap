@@ -145,7 +145,9 @@
         #:result-code release-result-code))
      (when (release-result-consumed? code)
        (set-box! (driver-loop-state lp) 'released)
-       (for ([listener (in-hash-values (driver-loop-listeners lp))])
+       ;; A listener close removes its entry outside the Host lock, so walk a
+       ;; snapshot.
+       (for ([listener (in-list (hash-values (driver-loop-listeners lp)))])
          (cond
            [(box-cas-strong! (loop-listener-state listener) 'pending 'closed) (void)]
            [(box-cas-strong! (loop-listener-state listener) 'ready 'closed) (void)]
