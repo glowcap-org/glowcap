@@ -1,12 +1,5 @@
 // Operator reports keep names scoped and incomplete work visible.
-import {
-	advance,
-	fresh,
-	nextRead,
-	receipt,
-	reviewClosed,
-	unanswered,
-} from "../../web/ui/ops/deployment/interaction.ts";
+import { advance, failed, fresh, nextRead, receipt, reviewClosed } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
@@ -172,13 +165,16 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		{ said: "Approval withdrawn" },
 	);
 	// A step that failed before the withdrawal was read is still a failure.
-	const failed = { ...ack, verified: false, withdrawn: false, reason: "Container failed to start" };
-	assertEquals(receipt(withdrawal, { ...report, receipts: [failed] }), { said: failed.reason, kind: "failure" });
+	const ended = { ...ack, verified: false, withdrawn: false, reason: "Container failed to start" };
+	assertEquals(receipt(withdrawal, { ...report, receipts: [ended] }), { said: ended.reason, kind: "failure" });
 	assertEquals(parseReport({ ...report, receipts: [{ ...ack, withdrawn: "yes" }] }), undefined);
 	const finished = { ...report, receipts: [ack] };
 	const tooLate = { said: "The host finished and verified the repair before it could be withdrawn." };
 	assertEquals(receipt(withdrawal, finished), tooLate);
-	assertEquals(advance(unanswered(withdrawal, withdrawal, "No reply"), finished, false), tooLate);
+	assertEquals(
+		advance(failed(withdrawal, withdrawal, { why: "No reply", unanswered: true }), finished, false),
+		tooLate,
+	);
 	assertEquals(receipt(pending, { ...report, active: pending }), undefined);
 	const other = { ...pending, node: "bot/desk" };
 	assertEquals(receipt(pending, { ...report, active: other }), receipt(pending, report));
@@ -240,11 +236,16 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	assertEquals(advance(expired, report, false), expired);
 	assertEquals(advance(pending, report, true), pending);
 	const verified = { ...report, receipts: [{ ...pending, verified: true }] };
-	const uncertain = unanswered(pending, pending, "Connection lost");
+	const uncertain = failed(pending, pending, { why: "Connection lost", unanswered: true });
 	assertEquals(advance(uncertain, report, true), uncertain);
 	const done = advance(uncertain, verified, false);
 	assertEquals(done, { said: "The host verified the requested changes.", kind: "success" });
-	assertEquals(unanswered(done, pending, "Late failure"), done);
+	for (const unanswered of [true, false]) {
+		assertEquals(failed(done, pending, { why: "Late failure", unanswered }), done);
+	}
+	const refused = failed(pending, pending, { why: "Not now", unanswered: false });
+	assertEquals(refused, { said: "Not now", kind: "failure" });
+	assertEquals(advance(refused, report, false), refused, "a refused request waits for nothing");
 	assertEquals(advance(pending, verified, false), done);
 });
 

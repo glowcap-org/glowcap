@@ -410,7 +410,7 @@ try {
 	// Each of these is pressed, taken away, and refused.
 	const access = accessChangeRefused(managedAccessText.revokedName, "");
 	const late: Record<
-		Exclude<LateControl, "accessName" | "deployment" | "search" | "bridgeRead" | "sweep">,
+		Exclude<LateControl, "room" | "accessName" | "deployment" | "search" | "bridgeRead" | "sweep">,
 		readonly [presses: readonly string[], said: string]
 	> = {
 		operator: [
@@ -490,13 +490,20 @@ try {
 	}
 	// A card fading out says nothing, so a refusal then is a notice at once. The
 	// page's clock stands still, which holds the card where it is.
-	await show({ late: "directory" });
-	for (const press of [...late.directory[0], "#dircardClose"]) await page.click(press);
-	await refuseActs();
-	await raised(late.directory[1].trim());
-	if (await page.locator("#dircardClose").count() === 0) fail("the card had gone before it was refused");
-	await show({ late: null });
-	await gone();
+	const fading = [
+		["directory", late.directory[0], "#dircardClose", late.directory[1]],
+		["room", ["#convcardRoomPolicy"], "#convcardClose", roomAccessRefused("atrium", "")],
+	] as const;
+	for (const [card, presses, close, refused] of fading) {
+		await show({ late: card });
+		for (const press of [...presses, close]) await page.click(press);
+		await refuseActs();
+		await raised(refused.trim());
+		if (await page.locator(close).count() === 0) fail(`the ${card} card had gone before it was refused`);
+		await show({ late: null });
+		await page.mouse.move(1200, 700);
+		await gone();
+	}
 	// A notice opened in full goes, and closing it leaves the keyboard where it was.
 	await show({ surface: "shown" });
 	await page.focus("#act");

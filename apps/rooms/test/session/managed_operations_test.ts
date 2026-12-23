@@ -3,7 +3,18 @@ import "../support/match_media.ts";
 import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
-import { actionSession, fakeHandle, oneLink, oneLinkDoor, ownerEntry, unread } from "../support/managed_link.ts";
+import {
+	actionSession,
+	closed,
+	fakeHandle,
+	oneLink,
+	oneLinkDoor,
+	ownerEntry,
+	unread,
+} from "../support/managed_link.ts";
+import { settle } from "../support/wait.ts";
+import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
+import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
 import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
 import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
@@ -243,6 +254,85 @@ Deno.test("a refused operator search answers its own field and leaves the pane u
 	const why = await operations.searchOperator(selection, "bob");
 	assert(why !== "", "the search field gets the refusal");
 	assertEquals(page.projection.get().opsRefused, {}, "the pane keeps what it showed, unmarked");
+});
+
+/** An operator page over a directory that holds nothing. Each read waits for
+ * its turn in `answers`, or answers at once without one, and `asked` says what
+ * each read searched for. */
+function searchedOperator(act: (args: unknown[]) => Promise<unknown> = unread("run")) {
+	const current = snapshot();
+	current.intent.operators = ["held"];
+	const asked: string[] = [];
+	const answers: Promise<void>[] = [];
+	const every = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
+	const door = oneLinkDoor({
+		custodyRecipe: () => Promise.resolve(null),
+		operationsReader: () =>
+			Promise.resolve({
+				operatorSnapshot: async (query: string) => {
+					asked.push(query);
+					await answers.shift();
+					return { ...every([]), revision: "1", next: every(null), totals: every(0) };
+				},
+				free() {},
+			}),
+	});
+	const session = readingOperations(current, {}, {
+		...door,
+		linkEnded: () => false,
+		linkTells: () => false,
+		actions: {
+			operations: unread("operations"),
+			replace: unread("replace"),
+			run: ((_name: string, args: unknown[]) => act(args)) as unknown as OperationsSession["actions"]["run"],
+		},
+		...ownerEntry({ current, requestNow: door.request }),
+	});
+	const page = new RoomsPage();
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection != null, "the operator link is held");
+	const shown = () => page.projection.get().operator?.search;
+	return { operations: managedOperations(page, session), selection, asked, answers, shown };
+}
+
+Deno.test("an act on one operator row keeps the search that found it", async () => {
+	const f = searchedOperator(() => Promise.resolve(null));
+	await f.operations.searchOperator(f.selection, "ada");
+	assertEquals(await f.operations.revokeNick("ada", "one"), "");
+	assertEquals([f.asked, f.shown()], [["ada", "ada"], "ada"]);
+});
+
+Deno.test("a reread while a search is on its way asks for that search", async () => {
+	const f = searchedOperator();
+	await f.operations.refreshOpsCap("operator");
+	const [searched, reread, last] = [deferred<void>(), deferred<void>(), deferred<void>()];
+	f.answers.push(searched.promise, reread.promise, last.promise);
+	const search = f.operations.searchOperator(f.selection, "ada");
+	await settle();
+	const refresh = f.operations.refreshOpsCap("operator");
+	await settle();
+	searched.resolve();
+	assertEquals(await search, "");
+	const again = f.operations.refreshOpsCap("operator");
+	await settle();
+	reread.resolve();
+	last.resolve();
+	await Promise.all([refresh, again]);
+	assertEquals([f.asked, f.shown()], [["", "ada", "ada", "ada"], "ada"]);
+});
+
+Deno.test("a deployment request says whether the host may still have it", async () => {
+	const answers: [error: unknown, unanswered: boolean][] = [
+		[new Error("refresh the deployment plan first"), false],
+		[new LocalRefusal("not-sent"), false],
+		[new LocalRefusal("change-unconfirmed"), true],
+		[closed(), true],
+	];
+	for (const [error, unanswered] of answers) {
+		const f = searchedOperator(() => Promise.reject(error));
+		assertEquals(await f.operations.requestDeployment("{}"), { why: refusalText(error), unanswered });
+	}
+	assertEquals(await searchedOperator(() => Promise.resolve(null)).operations.requestDeployment("{}"), null);
 });
 
 Deno.test("peering publication and revoke update the pane from its held leases", async () => {

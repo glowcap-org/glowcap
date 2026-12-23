@@ -5,7 +5,7 @@
 // here changes the deployment. An approval names one offer in one report, and
 // the controller answers it in a later one.
 import { useEffect, useRef } from "react";
-import { useRoomsSession } from "../controller/session.ts";
+import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { useSayLate } from "../late_refusal.ts";
@@ -20,7 +20,7 @@ import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Plan, Reason, Settings } from "./deployment/Plan.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
-import { advance, fresh, reviewClosed, unanswered } from "./deployment/interaction.ts";
+import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
 import { resource, type Row } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
@@ -67,23 +67,21 @@ export function Deployment({ selection }: { selection: string }) {
 			revision: report.revision,
 			work: node ? { action: "approve", node } : { action: "withdraw" },
 		});
-		// The request was sent and the directory did not say it arrived.
-		let notice = "";
-		// The request never left, because another Operator link was chosen.
-		let moved = "";
+		let failure: DeploymentFailure | null = null;
 		try {
-			moved = await session.runOperatorInventoryAction(selection, async () => {
-				notice = await session.requestDeployment(input);
+			const moved = await session.runOperatorInventoryAction(selection, async () => {
+				failure = await session.requestDeployment(input);
 				return "";
 			});
+			// Another Operator link was chosen, so the request never left.
+			if (moved) failure = { why: moved, unanswered: false };
 		} catch {
-			notice = copy.unknown;
+			failure = { why: copy.unknown, unanswered: true };
 		}
-		// A receipt or a withdrawal can arrive before the original call returns.
-		if (notice) setInteraction((current) => unanswered(current, sent, notice));
-		else if (moved) setInteraction((current) => current === sent ? { said: moved, kind: "failure" } : current);
+		const refusal: DeploymentFailure | null = failure;
+		if (refusal != null) setInteraction((current) => failed(current, sent, refusal));
 		const about = resource(approval.node, report.target, report.conditions);
-		sayLate(notice || moved, (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
+		sayLate(refusal?.why ?? "", (why) => pressRefused(node ? copy.restore : copy.withdraw, why, about));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));

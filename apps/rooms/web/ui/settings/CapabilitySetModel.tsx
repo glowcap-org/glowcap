@@ -31,7 +31,7 @@ import { useSessionPaused } from "../hooks.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { operationsLinksRefused } from "../../../lib/text/controls.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
 import { Input } from "../Input.tsx";
 import { ModalForm } from "../ModalCard.tsx";
 
@@ -246,9 +246,7 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 				...state,
 				draft,
 				savedBundle: action.result.bundle,
-				errors: action.result.failures.map(({ capability, reason }) =>
-					capability == null ? reason : `${OPS_CATALOG[capability].label}: ${reason}`
-				),
+				errors: refusalsOf(action.result),
 				retryPending: action.result.failures.length > 0,
 				notice,
 				text: textFaceFollowing(
@@ -266,14 +264,19 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 	}
 }
 
+/** Each access link the session refused, by name. */
+function refusalsOf({ failures }: Awaited<ReturnType<RoomsSessionController["replaceOpsBundle"]>>): string[] {
+	return failures.map(({ capability, reason }) =>
+		capability == null ? reason : `${OPS_CATALOG[capability].label}: ${reason}`
+	);
+}
+
 export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const session = useRoomsSession();
 	const [state, dispatch] = useReducer(capabilitySetReducer, initialCapabilitySetState);
 	const loadGeneration = useRef(0);
 	const committing = useRef(false);
-	const commitWork = useRef<Promise<void> | null>(null);
-	const commitBarrier = useRef<PromiseWithResolvers<boolean> | null>(null);
-	const commitFinished = useRef(false);
+	const settling = useCommitSettling();
 	const drawn = useRef(false);
 	/** The reader left while the commit ran, so its refusal keeps no draft. */
 	const leftBehind = useRef(false);
@@ -320,48 +323,34 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		leftBehind.current = committing.current;
 		dispatch({ kind: "discard" });
 	};
-	// After a commit's final state lands, release the change group's settle.
-	// `busy` falling is that render: the settled transition carries every
-	// result field, so nothing arrives later that the group should wait for.
-	useLayoutEffect(() => {
-		if (state.busy || !commitFinished.current || commitBarrier.current == null) return;
-		commitFinished.current = false;
-		commitWork.current = null;
-		const refused = state.errors.length > 0;
-		if (refused && (leftBehind.current || !drawn.current)) sayLate(state.errors.join(" "));
-		if (leftBehind.current) dispatch({ kind: "discard" });
-		leftBehind.current = false;
-		commitBarrier.current.resolve(refused && drawn.current);
-		commitBarrier.current = null;
-	}, [state.busy, state.errors]);
-	useChangeGroup("settings-capability-set", {
-		dirty,
-		discard,
-		settling: () => commitBarrier.current?.promise ?? null,
-	});
+	useChangeGroup("settings-capability-set", { dirty, discard, settling: settling.current });
 
 	const commit = async (wanted: OpsBundleDraft): Promise<void> => {
-		if (commitWork.current != null) return await commitWork.current;
+		const running = settling.current();
+		if (running != null) {
+			await running;
+			return;
+		}
 		committing.current = true;
-		commitFinished.current = false;
-		commitBarrier.current = Promise.withResolvers<boolean>();
+		settling.begin();
 		loadGeneration.current += 1;
 		dispatch({ kind: "commitStarted" });
-		const work = (async () => {
-			try {
-				const requested = formatOpsBundle(wanted);
-				const result = await session.replaceOpsBundle(requested);
-				dispatch({ kind: "commitSaved", result, wanted });
-			} catch (cause) {
-				dispatch({ kind: "commitFailed", message: refusalText(cause) });
-			} finally {
-				committing.current = false;
-				commitFinished.current = true;
-				dispatch({ kind: "commitSettled" });
-			}
-		})();
-		commitWork.current = work;
-		await work;
+		let refusals: readonly string[] = [];
+		try {
+			const result = await session.replaceOpsBundle(formatOpsBundle(wanted));
+			refusals = refusalsOf(result);
+			dispatch({ kind: "commitSaved", result, wanted });
+		} catch (cause) {
+			refusals = [refusalText(cause)];
+			dispatch({ kind: "commitFailed", message: refusals[0] });
+		}
+		committing.current = false;
+		dispatch({ kind: "commitSettled" });
+		const refused = refusals.length > 0;
+		if (refused && (leftBehind.current || !drawn.current)) sayLate(refusals.join(" "));
+		if (leftBehind.current) dispatch({ kind: "discard" });
+		leftBehind.current = false;
+		settling.finish(refused && drawn.current);
 	};
 
 	const model: CapabilitySetModel = {

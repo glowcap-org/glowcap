@@ -8,50 +8,13 @@ import { lostForGood, type Page, page } from "../support/held_access_page.ts";
 import { closedClean, refused, relink } from "../support/held_access_gestures.ts";
 import { made, prepareShare } from "../support/share_gestures.ts";
 import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { drawnWith } from "../support/managed_markup.ts";
 
 const { HeldCard } = await import("../../web/ui/settings/SessionAccess.tsx");
-const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
-const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
-const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
-const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 
 /** The markup of the Manage card a door opened on the access held as `id`. */
-function manageCard(f: Page, id: string): string {
-	const controller = createRoomsBrowserController(
-		new RoomsPage(),
-		() => {},
-		() => "/",
-		() => Promise.resolve({ session: f.session, local: true }),
-	);
-	return renderToStaticMarkup(
-		h(
-			RoomsProjectionProvider,
-			{ value: new RoomsPage().projection },
-			h(
-				RoomsBrowserProvider,
-				{ value: controller },
-				h(
-					ModalProvider,
-					null,
-					h(
-						CommitmentProvider,
-						{ unsavedForms: new UnsavedForms() },
-						h(
-							ManagedSessionProvider,
-							{ value: f.session },
-							h(HeldCard, { door: { kind: "manage", id }, open: true, onClose() {}, onGone() {} }),
-						),
-					),
-				),
-			),
-		),
-	);
-}
+const manageCard = (f: Page, id: string) =>
+	drawnWith(f.session, h(HeldCard, { door: { kind: "manage", id }, open: true, onClose() {}, onGone() {} }));
 
 /** Open the card on `id`, let `release` let go of its access, and hold that
  * the card drew while the access was held and draws nothing after. */

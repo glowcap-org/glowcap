@@ -5,12 +5,14 @@ import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
+import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
+import type { DirView } from "../../web/ui/directory.ts";
 import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
@@ -35,10 +37,12 @@ import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
 import { fakeHandle } from "../support/managed_link.ts";
+import { managedRoom } from "./notices_card.tsx";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LateControl =
 	| "directory"
+	| "room"
 	| "direct"
 	| "profile"
 	| "bridge"
@@ -127,6 +131,34 @@ function Directory({ dir, homeDirectory }: Pick<ComponentProps<typeof DirectoryC
 	);
 }
 
+/** A room's card, which its own Close puts away. */
+function Room({ projection, dir }: { projection: PageProjection; dir: DirView | null }) {
+	const [open, setOpen] = useState(true);
+	const [conv] = useState(() => dir && managedRoom(projection, dir.id));
+	const [browser] = useState(() => fakeHandle<Browser>({ closeAboutConversation: () => setOpen(false) }));
+	return (
+		<RoomsBrowserProvider value={browser}>
+			<ConvCard
+				canInteract
+				conv={open ? conv : null}
+				archiveShares={[]}
+				dir={dir}
+				homeDirectory={null}
+				mark={undefined}
+				standing=""
+				follows="you"
+				online
+				open={open}
+				initialPane="capabilities"
+				request={0}
+				administeredBridge={null}
+				askingLeave={false}
+				onLayer={() => {}}
+			/>
+		</RoomsBrowserProvider>
+	);
+}
+
 /** One operator row, which asks before it acts. */
 function OperatorRow({ request }: { request: () => Promise<string> }) {
 	const acts = useOperatorActs("first");
@@ -139,6 +171,9 @@ function OperatorRow({ request }: { request: () => Promise<string> }) {
 		</>
 	);
 }
+
+/** The one answer that says the host did not take a deployment request. */
+const HOST_REFUSED = "refresh the deployment plan first";
 
 /** The deployment page over one bot the host offers to restore. A press on its
  * way back to the operator page leaves the request running, and another returns. */
@@ -163,7 +198,11 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 					summary: "1 item needs attention.",
 				}),
 			runOperatorInventoryAction: (_selection, request) => request(),
-			requestDeployment: () => ask().then(() => "", (error: Error) => error.message),
+			requestDeployment: () =>
+				ask().then(
+					() => null,
+					({ message }: Error) => ({ why: message, unanswered: message !== HOST_REFUSED }),
+				),
 		});
 	});
 	return (
@@ -271,6 +310,8 @@ export function LateControls({ shown, projection, direct, ask }: {
 	const [session] = useState(() =>
 		fakeHandle<ManagedRoomsSession>({
 			permits: () => true,
+			current: null,
+			subscribe: () => () => {},
 			management: fakeHandle<ManagedAccess>({
 				held: [revoked],
 				issue: null,
@@ -291,6 +332,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 	const nothing = () => {};
 	const controls: Record<LateControl, () => React.ReactNode> = {
 		directory: () => <Directory dir={dirs.get(direct.dir) ?? null} homeDirectory={homeDirectory} />,
+		room: () => <Room projection={projection} dir={dirs.get(direct.dir) ?? null} />,
 		direct: () => (
 			<DirectMessages
 				canInteract

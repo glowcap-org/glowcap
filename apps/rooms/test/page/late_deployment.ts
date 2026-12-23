@@ -10,13 +10,15 @@ import { fail } from "../support/fail.ts";
 declare const notices: NoticesPage;
 
 const WHY = "the route broke";
+/** The answer the page's host gives when it does not take a request. */
+const HOST_REFUSED = "refresh the deployment plan first";
 
 export async function lateDeployment(
 	page: Page,
 	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,
 	gone: () => Promise<void>,
 ) {
-	const refuse = () => page.evaluate((why) => notices.refuseActs(why), WHY);
+	const refuse = (said = WHY) => page.evaluate((why) => notices.refuseActs(why), said);
 	const restore = async () => {
 		await page.getByRole("button", { name: copy.reviewFor(copy.review, "scout") }).click();
 		await page.getByRole("button", { name: copy.restore, exact: true }).click();
@@ -35,6 +37,16 @@ export async function lateDeployment(
 	await page.locator("#late [role=alert]", { hasText: WHY }).waitFor()
 		.catch((error) => fail(`the deployment page did not show its refusal: ${error}`));
 	if (await page.locator(".toast").count() > 0) fail("a refusal the deployment page shows was also a notice");
+	await show({ late: null });
+
+	// A request the host refused is over, so the same repair can be asked again.
+	await show({ late: "deployment" });
+	await restore();
+	await refuse(HOST_REFUSED);
+	await page.locator("#late [role=alert]", { hasText: HOST_REFUSED }).waitFor()
+		.catch((error) => fail(`the deployment page did not show the host's refusal: ${error}`));
+	await restore();
+	await refuse();
 	await show({ late: null });
 
 	await show({ late: "deployment" });

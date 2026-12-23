@@ -18,7 +18,7 @@ import { type ReactNode, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ModalCard } from "./ModalCard.tsx";
 import { ModalHead } from "./ModalHead.tsx";
-import { SurfaceShown } from "./async_action.ts";
+import { Surface } from "./async_action.ts";
 import { useHeldModal, useModalDialog, usePageEnd } from "./modal.ts";
 
 export function Submodal(
@@ -62,7 +62,7 @@ export function Submodal(
 						closeRef={close}
 						onClose={onClose}
 					/>
-					<SurfaceShown.Provider value={open}>{children}</SurfaceShown.Provider>
+					<Surface shown={open}>{children}</Surface>
 				</div>
 			</ModalCard>
 		</dialog>

@@ -1,4 +1,5 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import type { DeploymentFailure } from "../../controller/session.ts";
 import type { Approval, Report } from "./report.ts";
 
 type Pending = Approval & { withdrawing?: boolean; notice?: string };
@@ -41,10 +42,12 @@ export function advance(current: Interaction, report: Report | null | undefined,
 	return report === null ? unconfirmed : receipt(current, report) ?? current;
 }
 
-// Submission and the controller report travel independently. Keep the
-// request identity even when the directory cannot return its answer.
-export function unanswered(current: Interaction, sent: Pending, notice: string): Interaction {
-	return current === sent ? { ...sent, notice } : current;
+/** What a failed request leaves. The controller's report travels on its own, so
+ * one that may have arrived is still waited for. A receipt or a withdrawal can
+ * land first, and then the failure changes nothing. */
+export function failed(current: Interaction, sent: Pending, failure: DeploymentFailure): Interaction {
+	if (current !== sent) return current;
+	return failure.unanswered ? { ...sent, notice: failure.why } : { said: failure.why, kind: "failure" };
 }
 
 const unconfirmed: Ended = { said: copy.unconfirmed, kind: "warning" };

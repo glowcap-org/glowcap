@@ -102,6 +102,45 @@ function ArchiveDoor(
 	);
 }
 
+/** Whether a handed-over history is read once or stays, asked the same way of a
+ * person and of a room. */
+function HowLong({ name, once, keeping, canKeep, busy, onChange }: {
+	name: string;
+	once: string;
+	keeping: boolean;
+	canKeep: boolean;
+	busy: boolean;
+	onChange: (lasting: "once" | "kept") => void;
+}) {
+	return (
+		<div className="question">
+			<p className="group-label" id={name}>{archiveLastingTitle}</p>
+			<Choices labelledBy={name}>
+				<Choice
+					name={name}
+					value="once"
+					checked={!keeping}
+					disabled={busy}
+					onChange={() => onChange("once")}
+				>
+					<strong>{archiveLastingOnce}</strong>
+					{once}
+				</Choice>
+				<Choice
+					name={name}
+					value="kept"
+					checked={keeping}
+					disabled={busy || !canKeep}
+					onChange={() => onChange("kept")}
+				>
+					<strong>{archiveLastingKept}</strong>
+					{canKeep ? archiveLastingKeptSaid : <ArchiveNeedsPeer />}
+				</Choice>
+			</Choices>
+		</div>
+	);
+}
+
 /** What keeping an account lasting takes, with the way to set it up. */
 function ArchiveNeedsPeer() {
 	const browser = useRoomsBrowser();
@@ -245,31 +284,14 @@ export function DmArchiveHistory(
 				onClose={() => setOpen(false)}
 			>
 				<p className="lead">{archiveDmLead(conv.id)}</p>
-				<div className="question">
-					<p className="group-label" id="convcardArchiveDmLasting">{archiveLastingTitle}</p>
-					<Choices labelledBy="convcardArchiveDmLasting">
-						<Choice
-							name="convcardArchiveDmLasting"
-							value="once"
-							checked={!keeping}
-							disabled={hand.busy}
-							onChange={() => setLasting("once")}
-						>
-							<strong>{archiveLastingOnce}</strong>
-							{archiveLastingOnceDm}
-						</Choice>
-						<Choice
-							name="convcardArchiveDmLasting"
-							value="kept"
-							checked={keeping}
-							disabled={hand.busy || !canKeep}
-							onChange={() => setLasting("kept")}
-						>
-							<strong>{archiveLastingKept}</strong>
-							{canKeep ? archiveLastingKeptSaid : <ArchiveNeedsPeer />}
-						</Choice>
-					</Choices>
-				</div>
+				<HowLong
+					name="convcardArchiveDmLasting"
+					once={archiveLastingOnceDm}
+					keeping={keeping}
+					canKeep={canKeep}
+					busy={hand.busy}
+					onChange={setLasting}
+				/>
 				<div className="actions">
 					<Button
 						id="convcardShareArchive"
@@ -425,31 +447,14 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 						</Choice>
 					</Choices>
 				</div>
-				<div className="question">
-					<p className="group-label" id="convcardArchiveLasting">{archiveLastingTitle}</p>
-					<Choices labelledBy="convcardArchiveLasting">
-						<Choice
-							name="convcardArchiveLasting"
-							value="once"
-							checked={!keeping}
-							disabled={hand.busy}
-							onChange={() => setLasting("once")}
-						>
-							<strong>{archiveLastingOnce}</strong>
-							{archiveLastingOnceRoom}
-						</Choice>
-						<Choice
-							name="convcardArchiveLasting"
-							value="kept"
-							checked={keeping}
-							disabled={hand.busy || !canKeep}
-							onChange={() => setLasting("kept")}
-						>
-							<strong>{archiveLastingKept}</strong>
-							{canKeep ? archiveLastingKeptSaid : <ArchiveNeedsPeer />}
-						</Choice>
-					</Choices>
-				</div>
+				<HowLong
+					name="convcardArchiveLasting"
+					once={archiveLastingOnceRoom}
+					keeping={keeping}
+					canKeep={canKeep}
+					busy={hand.busy}
+					onChange={setLasting}
+				/>
 				<div className="actions">
 					<Button
 						id="convcardShareArchive"

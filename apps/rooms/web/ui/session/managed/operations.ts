@@ -28,6 +28,7 @@ import { formatOpsBundle, parseOpsBundleDraft } from "../../ops/bundle.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { operationCommand, operationHolding, operationKind, operationSelection } from "./operations_selection.ts";
 import { OperationsAcquisitionRefused } from "./acquisition.ts";
+import { mayHaveCommitted } from "./operation.ts";
 import { OPS_CATALOG } from "../../ops/catalog.ts";
 import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
@@ -107,6 +108,16 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	function visibleOperatorFilter(): RoomsOperatorState | null {
 		const visible = projection.get().operator;
 		return visible?.selection === operationSelection(session.current?.intent, "operator") ? visible : null;
+	}
+	/** The operator read under way, until the newest one ends. */
+	let asking: Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null } | null = null;
+	/** The search a reread of `cap` keeps: the one being asked for, or the one
+	 * shown. */
+	function filterFor(cap: OperationsCapability): Pick<RoomsOperatorState, "search" | "referenceKind"> | null {
+		if (cap !== "operator") return null;
+		return asking?.selection === operationSelection(session.current?.intent, cap)
+			? asking
+			: visibleOperatorFilter();
 	}
 	function showsOperatorScope(scope: OperatorInventoryScope): boolean {
 		const current = visibleOperatorFilter();
@@ -189,6 +200,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		const request = (refreshes.get(cap) ?? 0) + 1;
 		refreshes.set(cap, request);
 		const current = () => refreshApplies(cap, request, selection);
+		if (cap === "operator") asking = { selection, search: query, referenceKind: kind };
 		try {
 			await readInventory(cap, row, selection, current, query, kind, reach);
 			if (current()) store.setOpsRefused(projection, cap, "");
@@ -199,6 +211,8 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				store.setOpsRefused(projection, cap, refusalText(error));
 			}
 			throw error;
+		} finally {
+			if (cap === "operator" && refreshes.get(cap) === request) asking = null;
 		}
 	}
 	async function readInventory(
@@ -260,7 +274,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		await operatorActivity.readInventory(() => refreshInventory(cap, query, kind, reach, answered));
 	}
 	function refreshShownInventory(cap: OperationsCapability): Promise<void> {
-		const operator = cap === "operator" ? visibleOperatorFilter() : null;
+		const operator = filterFor(cap);
 		return refresh(cap, operator?.search, operator?.referenceKind);
 	}
 	function refreshInBackground(cap: OperationsCapability): void {
@@ -295,7 +309,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 						expectedOperator != null &&
 						operationSelection(reads.current?.intent, cap) !== expectedOperator.selection
 					) return;
-					const operator = expectedOperator == null ? null : visibleOperatorFilter() ?? expectedOperator;
+					const operator = filterFor(cap) ?? expectedOperator;
 					// The sweep owns its final read while its activity is still held.
 					const read = expectedOperator == null ? refresh : refreshInventory;
 					await read(cap, operator?.search, operator?.referenceKind, (call) => reads.requestNow(call));
@@ -505,7 +519,11 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		deploymentSnapshot: () => read("operator", (reader) => reader.deploymentSnapshot()),
 		// The deployment controller reports completion. An inventory refresh
 		// cannot tell us whether the host accepted the request.
-		requestDeployment: (input) => outcome(() => sendOperation("operator", "requestDeployment", [input])),
+		requestDeployment: (input) =>
+			sendOperation("operator", "requestDeployment", [input]).then(
+				() => null,
+				(error) => ({ why: refusalText(error), unanswered: mayHaveCommitted(error) }),
+			),
 		loadMoreOperator: (category) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {

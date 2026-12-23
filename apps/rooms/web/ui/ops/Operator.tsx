@@ -1,6 +1,5 @@
 import { deploymentLead } from "../../../lib/text/deployment.ts";
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -135,7 +134,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	const acts = useOperatorActs(state?.selection);
 	const [typedSearch, setTypedSearch] = useState(state?.search ?? "");
 	const [searchBusy, setSearchBusy] = useState(false);
-	const location = useLocation();
 	const openModalFrom = useOpenModal();
 	// The room whose links card is up, with the row it last drew, so a closing
 	// card keeps its subject while it leaves. The live row is read from the
@@ -143,11 +141,6 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
 	// that leaves the list while its card is up closes the card for good.
 	const [card, setCard] = useState<{ row: StewardshipView; open: boolean } | null>(null);
 	const cardLive = card === null ? null : state?.stewardships.find((row) => row.name === card.row.name) ?? null;
-	useEffect(() => {
-		if (state == null) return;
-		const id = location.hash.startsWith("#") ? location.hash.slice(1) : "";
-		if (id !== "") document.getElementById(id)?.scrollIntoView({ block: "start" });
-	}, [location.hash, state]);
 	useEffect(() => {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);

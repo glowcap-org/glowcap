@@ -8,7 +8,7 @@
 // repaints. It aborts its run and drops the answer, unless it named somewhere
 // to say a late refusal: then the act runs on and its refusal goes there.
 
-import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
+import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import { refusalText } from "../../lib/text/failure.ts";
 
 /** Settle one UI action into the controller convention: an empty string is
@@ -25,9 +25,16 @@ export async function actionRefusal(action: () => Promise<string>): Promise<stri
 }
 
 /** Whether the surface around a control is on screen. One that stays mounted
- * while hidden, such as the sidebar on a phone or a card fading out, provides
- * `false`. */
+ * while hidden, such as the sidebar on a phone or a card fading out, says so
+ * through `Surface`. */
 export const SurfaceShown = createContext(true);
+
+/** Something that can go off screen while its controls stay mounted. One inside
+ * another shows only while both do. */
+export function Surface({ shown, children }: { shown: boolean; children?: ReactNode }): ReactNode {
+	const around = useContext(SurfaceShown);
+	return createElement(SurfaceShown.Provider, { value: around && shown }, children);
+}
 
 /** A press's work. A non-empty string it returns is its refusal, so a work
  * with an outcome to give does not return it. */

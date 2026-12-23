@@ -21,6 +21,13 @@ import type { RefusedJoin } from "../admission_feedback.ts";
 import type { RoomsError, RoomsErrorCode } from "../../../lib/error_codes.ts";
 
 /** How a directory is reached. */
+/** Why a deployment request failed. One left `unanswered` may have reached the
+ * host all the same. */
+export interface DeploymentFailure {
+	readonly why: string;
+	readonly unanswered: boolean;
+}
+
 export interface ReachOptions {
 	/** Make it the home directory, which counts only for a session with none. */
 	home?: boolean;
@@ -215,7 +222,8 @@ export interface RoomsOperationsController {
 	resumeSessionEffect(id: string): Promise<string>;
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
 	deploymentSnapshot(): Promise<unknown>;
-	requestDeployment(input: string): Promise<string>;
+	/** Null once the directory has the request. */
+	requestDeployment(input: string): Promise<DeploymentFailure | null>;
 	loadMoreOperator(category: OperatorCategory): Promise<string>;
 	/** Read every inventory again through one search, empty for all of them. */
 	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;

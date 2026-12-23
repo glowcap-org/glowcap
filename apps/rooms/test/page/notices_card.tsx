@@ -219,22 +219,21 @@ export function RoomCard({ projection, directory }: { projection: PageProjection
 	);
 }
 
+/** A room this page manages. */
+export function managedRoom(projection: PageProjection, directory: DirId): RoomConv {
+	return {
+		...store.ensureRoom(projection, directory, "atrium", { persistId: "atrium", policy: OPEN_ROOM_POLICY }),
+		membership: "joined",
+		managerToken: "manager-token",
+		grants: new Set(["steward"]),
+	};
+}
+
 function Card({ projection, directory }: { projection: PageProjection; directory: DirId }) {
 	const commitments = useCommitments();
 	const [asking, setAsking] = useState(false);
 	const [open, setOpen] = useState(true);
-	const [conv] = useState(() => {
-		const room = store.ensureRoom(projection, directory, "atrium", {
-			persistId: "atrium",
-			policy: OPEN_ROOM_POLICY,
-		});
-		return {
-			...room,
-			membership: "joined" as const,
-			managerToken: "manager-token",
-			grants: new Set(["steward"] as const),
-		};
-	});
+	const [conv] = useState(() => managedRoom(projection, directory));
 	if (!open) return <p id="cardClosed">closed</p>;
 	return (
 		<div id="card">

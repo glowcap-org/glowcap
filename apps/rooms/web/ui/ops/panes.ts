@@ -65,7 +65,7 @@ export const OPS_PANES: readonly OpsPaneFace[] = [
 /** The pane at an address segment: a pane's own path, or a capability's
  * word, so `/ops/diagnostics` answers with the operator pane that capability
  * fills rather than becoming a bookmark that leads nowhere. */
-export function paneOf(segment: string): OpsPaneFace | null {
+function paneOf(segment: string): OpsPaneFace | null {
 	for (const pane of OPS_PANES) if (pane.path === segment) return pane;
 	for (const cap of OPERATIONS_CAPABILITIES) {
 		if (cap !== segment) continue;

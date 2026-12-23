@@ -65,7 +65,7 @@ import { settingsConnectionTab } from "../../../lib/text/settings.ts";
 import { settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Choice, Choices } from "../Choices.tsx";
-import { SurfaceShown, useAsyncAction } from "../async_action.ts";
+import { Surface, useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
@@ -109,7 +109,7 @@ export const Settings = memo(function Settings(
 	const { held, onExited } = useHeldModal(open, retain);
 	if (!held) return null;
 	return (
-		<SurfaceShown.Provider value={open}>
+		<Surface shown={open}>
 			<SettingsDialog
 				open={open}
 				retain={retain}
@@ -122,7 +122,7 @@ export const Settings = memo(function Settings(
 				archiveTarget={archiveTarget}
 				tab={tab}
 			/>
-		</SurfaceShown.Provider>
+		</Surface>
 	);
 });
 

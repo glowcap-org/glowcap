@@ -12,7 +12,7 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SurfaceShown } from "./async_action.ts";
+import { Surface } from "./async_action.ts";
 import { useTopModalLayer } from "./modal.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -26,7 +26,7 @@ export function SurfaceScope(
 ) {
 	return (
 		<HiddenMenuOwner.Provider value={hidden ? returnTo : null}>
-			<SurfaceShown.Provider value={!hidden}>{children}</SurfaceShown.Provider>
+			<Surface shown={!hidden}>{children}</Surface>
 		</HiddenMenuOwner.Provider>
 	);
 }
