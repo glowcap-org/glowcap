@@ -5,6 +5,7 @@
 //! someone else.
 use super::{
 	classify::{ContextLine, Trigger},
+	context::Recent,
 	home::Listing,
 	inbox::Fetched,
 	opens::action::{Action, Label, Place, What, says},
@@ -114,20 +115,13 @@ fn memories(prompt: &mut String, listing: &Listing) {
 	}
 }
 
-/// What a run starts from.
-#[derive(Default)]
-pub struct Start<'a> {
+/// What a run is told of the runs of its turn before it.
+pub struct Earlier<'a> {
 	/// Whether this run resumes a stored harness session, whose history may
-	/// then show what the earlier runs of its turn did.
-	pub resumes: bool,
-	/// The conversation's recent requests, this turn's among them. Every run
-	/// is shown the earlier ones that carried files, because a resumed session
-	/// may never have been told of them: a turn can end before its prompt is
-	/// sent.
-	pub addressed: &'a [ContextLine],
-	/// The turn's actions, as the bot's own claims say how each ended, when
-	/// the turn had an earlier run.
-	pub earlier: Option<&'a [Action]>,
+	/// then show what the earlier runs did.
+	pub history: bool,
+	/// The turn's actions, as the bot's own claims say how each ended.
+	pub actions: &'a [Action],
 }
 
 /// A name the agent used, as a JSON string, or the words for one the bot did
@@ -200,20 +194,20 @@ pub fn check_in(context: &[ContextLine], task: &str) -> String {
 /// [`home::listing`](super::home::listing) found them.
 pub fn turn(
 	listing: &Listing,
-	context: &[ContextLine],
+	recent: &Recent,
 	triggers: &[Trigger],
 	fetched: &[Vec<Fetched>],
-	start: Start<'_>,
+	earlier: Option<Earlier<'_>>,
 ) -> String {
 	let mut prompt = String::new();
-	if let Some(actions) = start.earlier {
+	if let Some(earlier) = earlier {
 		prompt.push_str(EARLIER);
-		if start.resumes {
+		if earlier.history {
 			prompt.push_str(HISTORY);
 		}
-		prompt.push_str(if actions.is_empty() { NO_RECORD } else { RECORD });
+		prompt.push_str(if earlier.actions.is_empty() { NO_RECORD } else { RECORD });
 		prompt.push('\n');
-		for action in actions {
+		for action in earlier.actions {
 			prompt.push_str(&done(action));
 		}
 		prompt.push_str(CHECK);
@@ -222,12 +216,15 @@ pub fn turn(
 	prompt.push_str(FORMAT);
 	prompt.push_str("\n\n");
 	memories(&mut prompt, listing);
-	let filed = start
+	// The requests a turn held are listed again when they carried files, also
+	// to a resumed session, which may never have been told of them: a turn can
+	// end before its prompt is sent.
+	let filed = recent
 		.addressed
 		.iter()
 		.filter(|line| !line.files.is_empty() && triggers.iter().all(|trigger| trigger.event != line.event));
 	conversation_context(&mut prompt, filed, FILED_HEADER, true);
-	conversation_context(&mut prompt, context, CONTEXT_HEADER, true);
+	conversation_context(&mut prompt, &recent.passed, CONTEXT_HEADER, true);
 	prompt.push_str(TRIGGER_HEADER);
 	prompt.push('\n');
 	for (at, trigger) in triggers.iter().enumerate() {

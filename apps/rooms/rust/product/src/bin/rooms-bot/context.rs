@@ -67,6 +67,7 @@ fn unusable(error: &Error) -> Option<String> {
 
 /// The recent lines of one conversation, each ring's oldest first, in which an
 /// id names one line ([`settle`]).
+#[derive(Default)]
 pub struct Recent {
 	/// The lines that did not address the bot.
 	pub passed: Vec<ContextLine>,
