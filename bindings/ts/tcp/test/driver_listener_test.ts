@@ -162,6 +162,23 @@ Deno.test("failed listener setup preserves a supplied Host for retry", async () 
 	}
 });
 
+Deno.test("a Host on a driver loop runs its own tell and still closes", async () => {
+	// A turn the application originated names no session, so the Host has no
+	// session wrapper to adopt for it.
+	const host = new Host();
+	const server = await tcp.listen("127.0.0.1", 0, { host });
+	let ran = false;
+	const actor = host.spawn(() => {
+		ran = true;
+		return null;
+	});
+	host.tell(actor, "run");
+	assertEquals(await host.send(actor, "again"), null);
+	assert(ran, "the Host's own tell never reached its actor");
+	await server.close();
+	await host.close();
+});
+
 Deno.test("keyed and Noise listeners preserve a supplied Host", async () => {
 	const seed = new Uint8Array(32).fill(9);
 	const host = new Host(seed);
