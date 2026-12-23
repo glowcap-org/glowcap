@@ -44,6 +44,23 @@ fn a_line_and_an_index_choose_one_file() {
 	assert_eq!(choose(&[("line", "8"), ("index", "1")]).unwrap(), "8-1.txt");
 }
 
+/// The rings outlive a session whose line ids start over, so two kept lines
+/// can share an id, in either ring order.
+#[test]
+fn a_repeated_line_id_chooses_the_newest_line() {
+	let mut request = Request::tool("fetch");
+	request.named.insert("line".into(), vec!["7".into()]);
+	let older = line("7", &[1]);
+	let newer = ContextLine {
+		seq: Seq(2),
+		event: Cursor::new("event-newer").unwrap(),
+		..line("7", &[2])
+	};
+	for kept in [[older.clone(), newer.clone()], [newer, older]] {
+		assert_eq!(chosen(&request, &kept).unwrap().name, "7-2.txt");
+	}
+}
+
 #[test]
 fn a_request_that_names_no_line_is_refused() {
 	for flags in [&[][..], &[("line", "")], &[("index", "0")]] {
@@ -79,8 +96,8 @@ fn an_index_no_file_has_is_refused_with_the_ones_there_are() {
 }
 
 /// A file listed before the session restarted, and one that is no longer held,
-/// are each told as that with what to ask for. A fetch the command's end cut is told as that, and
-/// any other cause keeps the session's words.
+/// are each told as that with what to ask for. Any other cause, a fetch that
+/// the command's end cut among them, keeps the session's words.
 #[test]
 fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 	use rooms_services::session::attached::ClientError;
@@ -99,7 +116,7 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 	let other = peer(FailureCode::PeerOffline.line("nobody holds it"));
 	assert!(other.contains("nobody holds it"), "{other}");
 	let cut = unfetched(&ViewError::Cancelled).to_string();
-	assert!(cut.contains("nothing was saved"), "{cut}");
+	assert!(cut.contains(&ViewError::Cancelled.to_string()), "{cut}");
 	let access = unfetched(&ViewError::CannotOpenFiles).to_string();
 	assert!(access.contains("--allow=readFile"), "{access}");
 }

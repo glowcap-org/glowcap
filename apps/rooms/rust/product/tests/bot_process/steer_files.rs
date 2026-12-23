@@ -226,10 +226,10 @@ fn a_second_line_read_during_the_download_is_heard_after_the_first() {
 	assert!(bot.stop().success());
 	assert!(!read(&workdir.join("steered.txt")).contains("and then this"));
 	let asked = read(&workdir.join("prompt.txt"));
-	assert!(
-		asked.contains("and then this") && !asked.contains("see this"),
-		"{asked}"
-	);
+	// The first line is listed for its file, and not asked again.
+	let (earlier, new) = asked.split_once("New messages for you:").unwrap();
+	assert!(earlier.contains("see this") && !new.contains("see this"), "{asked}");
+	assert!(new.contains("and then this"), "{asked}");
 }
 
 /// The move's ledger write fails as a disk error does: the loop waits, the

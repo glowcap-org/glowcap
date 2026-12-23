@@ -1,7 +1,12 @@
-//! A bounded ring of the lines that did not address the bot, per
-//! conversation, so a mention arrives with what was said just before it. The
-//! ring is advice for the harness: an unreadable ring is renamed to `.unreadable` and the
-//! conversation starts a new one, so one damaged file never stops a turn.
+//! Two bounded rings of recent lines per conversation. One keeps the lines
+//! that did not address the bot, so a mention arrives with what was said just
+//! before it. The other keeps the requests its turns held, so a later prompt
+//! can list the ones that carried files, and a check-in can read them. A
+//! turn's `fetch` command finds a file through either ([`fetchable`]).
+//!
+//! The rings are advice for the harness. An unreadable ring is renamed to
+//! `.unreadable` and the conversation starts a new one, so one damaged file
+//! never stops a turn.
 use super::{
 	classify::{ContextLine, Trigger},
 	error::Error,
@@ -77,8 +82,8 @@ struct Addressed {
 /// each before the turn's agent is told it.
 pub fn remember(store: &Store, conversation: &ConversationId, triggers: &[Trigger]) {
 	if let Err(error) = keep_addressed(store, conversation, triggers) {
-		// tolerant: a later check-in or new agent session then lacks these
-		// lines, and `fetch` does not find their files.
+		// tolerant: a later check-in or prompt then lacks these lines, and
+		// `fetch` does not find their files.
 		store.log(&format!("could not keep recent requests of {conversation}: {error}"));
 	}
 }

@@ -339,38 +339,43 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 	);
 }
 
-/// An agent that starts a new session has no history to know an earlier
-/// request's file from, so it is shown each one with the line and index to
-/// fetch it by. One that resumes its session is not.
+/// A turn is remembered before its prompt is sent, so one that ends in between
+/// leaves a request that no agent session was told of. The next run's prompt
+/// lists that request's file with the line and index to fetch it by, also when
+/// the run resumes a session. The run's own messages are not listed again.
 #[test]
-fn a_run_with_no_session_to_resume_lists_the_earlier_requests_that_carried_files() {
-	let line = |seq: u64, files| ContextLine {
-		ambient: false,
-		seq: Seq(seq),
+fn every_run_lists_the_earlier_requests_that_carried_files() {
+	use crate::bot::{context, rooms::ConversationId, store::Store};
+	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-filed");
+	let store = Store::open(&scratch).unwrap();
+	let conversation = ConversationId::new("c1");
+	let filed = |seq, text| Trigger {
 		event: Cursor::new(format!("e{seq}")).unwrap(),
-		line: format!("l{seq}"),
-		from: Some("ann".into()),
-		text: "keep this".into(),
-		files,
+		files: vec![file(2, "plan.pdf", "application/pdf")],
+		..trigger(seq, Some("ann"), text)
 	};
-	let plan = || vec![file(2, "plan.pdf", "application/pdf")];
-	let mut asked = trigger(3, Some("ann"), "read it");
-	asked.files = plan();
-	let addressed = [line(1, plan()), line(2, Vec::new()), line(3, plan())];
-	let prompt = |resumes| {
+	let plain = Trigger {
+		files: Vec::new(),
+		..filed(2, "never mind")
+	};
+	context::remember(&store, &conversation, &[filed(1, "keep this"), plain]);
+	let asked = [filed(3, "read it")];
+	context::remember(&store, &conversation, &asked);
+	let addressed = context::addressed(&store, conversation.as_str()).unwrap();
+	assert_eq!(addressed.len(), 3);
+	for resumes in [false, true] {
 		let start = Start {
 			resumes,
 			addressed: &addressed,
 			earlier: None,
 		};
-		turn(&Listing::default(), &[], std::slice::from_ref(&asked), &[], start)
-	};
-	assert_eq!(
-		objects(&prompt(false), FILED_HEADER),
-		[serde_json::json!({"line": "l1", "from": "ann", "text": "keep this",
-			"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})]
-	);
-	assert!(!prompt(true).contains(FILED_HEADER));
+		assert_eq!(
+			objects(&turn(&Listing::default(), &[], &asked, &[], start), FILED_HEADER),
+			[serde_json::json!({"line": "l1", "from": "ann", "text": "keep this",
+				"files": [{"index": 2, "name": "plan.pdf", "mime": "application/pdf", "size": 12}]})],
+			"resumes: {resumes}"
+		);
+	}
 }
 
 /// A check-in has no `fetch` command, so its lines name nothing to fetch.

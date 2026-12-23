@@ -219,7 +219,7 @@ finishes the reply in the original message.
 
 ### What the agent remembers
 
-To give the agent context when someone mentions it, the bot keeps up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> recent messages from each conversation, even when they were addressed to other people.
+To give the agent context when someone mentions it, the bot keeps the newest messages from each conversation. It keeps up to <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/context.rs MAX_LINES -->40<!-- /value --> requests it took and, counted separately, up to as many messages that did not address it.
 
 The bot works on one request at a time in each conversation. It groups
 new mentions into its next reply unless they update the task in progress.

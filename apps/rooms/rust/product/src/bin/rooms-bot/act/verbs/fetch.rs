@@ -44,7 +44,10 @@ pub async fn fetch(request: &Request, turn: &Turn) -> Result<Value, Error> {
 /// conversation.
 fn chosen<'a>(request: &Request, recent: &'a [ContextLine]) -> Result<&'a Attachment, Error> {
 	let id = required(request, LINE)?;
-	let line = recent.iter().find(|line| line.line == id).ok_or_else(|| {
+	// A direct conversation's line ids start over with its session, so a kept
+	// older line can share this id, and the prompt's newest one is meant.
+	let named = recent.iter().filter(|line| line.line == id).max_by_key(|line| line.seq);
+	let line = named.ok_or_else(|| {
 		Error::Usage(format!(
 			"the bot does not keep line {id:?} of this conversation, or no longer does. It keeps the newest \
 			 {MAX_LINES} lines that address it and the newest {MAX_LINES} that do not. {FROM_PROMPT}"
@@ -112,7 +115,6 @@ async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Fill
 /// what became of the file or what to do.
 fn unfetched(cause: &ViewError) -> Error {
 	let told = match cause {
-		ViewError::Cancelled => "the command ended before the whole file arrived, and nothing was saved",
 		ViewError::Peer(peer) if peer.failure_code() == Some(FailureCode::ActivityCursorStale) => {
 			"the bot's session restarted since this file was posted. Ask for it to be posted again"
 		}

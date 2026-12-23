@@ -117,12 +117,13 @@ fn memories(prompt: &mut String, listing: &Listing) {
 /// What a run starts from.
 #[derive(Default)]
 pub struct Start<'a> {
-	/// Whether this run resumes a stored harness session, whose history then
-	/// shows the conversation's earlier requests, and may show what the
-	/// earlier runs of its turn did.
+	/// Whether this run resumes a stored harness session, whose history may
+	/// then show what the earlier runs of its turn did.
 	pub resumes: bool,
-	/// The conversation's recent requests, this turn's among them. A run that
-	/// resumes no session is shown the earlier ones that carried files.
+	/// The conversation's recent requests, this turn's among them. Every run
+	/// is shown the earlier ones that carried files, because a resumed session
+	/// may never have been told of them: a turn can end before its prompt is
+	/// sent.
 	pub addressed: &'a [ContextLine],
 	/// The turn's actions, as the bot's own claims say how each ended, when
 	/// the turn had an earlier run.
@@ -221,13 +222,11 @@ pub fn turn(
 	prompt.push_str(FORMAT);
 	prompt.push_str("\n\n");
 	memories(&mut prompt, listing);
-	if !start.resumes {
-		let filed = start
-			.addressed
-			.iter()
-			.filter(|line| !line.files.is_empty() && triggers.iter().all(|trigger| trigger.event != line.event));
-		conversation_context(&mut prompt, filed, FILED_HEADER, true);
-	}
+	let filed = start
+		.addressed
+		.iter()
+		.filter(|line| !line.files.is_empty() && triggers.iter().all(|trigger| trigger.event != line.event));
+	conversation_context(&mut prompt, filed, FILED_HEADER, true);
 	conversation_context(&mut prompt, context, CONTEXT_HEADER, true);
 	prompt.push_str(TRIGGER_HEADER);
 	prompt.push('\n');
