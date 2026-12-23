@@ -79,7 +79,9 @@ export function managedCommandPowers(
 		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
 	};
 	const directory = () => active()?.dir;
-	/** Leave, unless that `drops` something not sent. The card asks about it
+	/** Whether leaving moves the page over something typed on it. */
+	const pageDrops = () => onScreen() && page.unsavedForms.onPage;
+	/** Leave, unless that `drops` something. The card asks about it
 	 * while the reader is attending. Otherwise nothing is left, and the answer
 	 * says so where the command was typed. */
 	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
@@ -168,7 +170,7 @@ export function managedCommandPowers(
 				return null;
 			}
 			return await leaving(
-				store.leavingDrops(projection.get(), row.key),
+				store.leavingDrops(projection.get(), row.key) || pageDrops(),
 				convCalled(row),
 				() => browser.aboutConversation("about", true),
 				() => session.actions.run("leaveConversation", [row.persistId]),
@@ -317,7 +319,7 @@ export function managedCommandPowers(
 			const id = directory();
 			if (id == null) return NO_DIRECTORY_TO_GIVE_BACK;
 			return await leaving(
-				store.leavingDropsOn(projection.get(), id),
+				store.leavingDropsOn(projection.get(), id) || pageDrops(),
 				directoryName(id, projection.get().homeDirectory),
 				() => browser.aboutDirectory(id, true),
 				() => session.actions.run("leaveDirectory", [id]),

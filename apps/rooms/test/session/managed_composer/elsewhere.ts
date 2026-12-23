@@ -98,6 +98,19 @@ for (
 		await settled();
 		assertEquals(f.ran, [[...asks]]);
 	});
+	Deno.test(`${text} asks on the card before it drops a form typed on the page`, async () => {
+		using f = twoRooms();
+		const why = Symbol("why");
+		f.page.unsavedForms.mark(why, true, "conversation");
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, COMMANDS[text], "a form that stays holds nothing");
+		f.ran.length = 0;
+		f.page.unsavedForms.mark(why, true, null, true);
+		f.submit(text);
+		await settled();
+		assertEquals(f.ran, [[...asks]]);
+	});
 	Deno.test(`${text} leaves nothing when the send it waited for is refused and the reader has moved on`, async () => {
 		using f = twoRooms();
 		const { projection } = f.page;

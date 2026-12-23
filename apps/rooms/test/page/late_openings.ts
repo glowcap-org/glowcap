@@ -132,10 +132,28 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	await tab.locator(REASON).or(tab.locator("#roomStanding")).first().waitFor();
 	if (await tab.locator(REASON).count() === 0) await tab.click("#roomStanding");
 
-	const command = "/join arrivals";
 	await tab.keyboard.press("Escape");
-	await tab.fill("#line", command);
-	await tab.press("#line", "Enter");
+	const say = async (line: string) => {
+		await tab.fill("#line", line);
+		await tab.press("#line", "Enter");
+	};
+	await say("/join departures");
+	await tab.waitForFunction(() => (document.querySelector("#line") as HTMLInputElement).value === "");
+	if (await asked.count() > 0) fail("/join asked about words over the room already open");
+	for (const leave of ["/leave", "/quit"]) {
+		await say(leave);
+		await tab.locator("dialog[open]").first().waitFor().catch(() => fail(`${leave} dropped typed words unasked`));
+		// The first Escape can answer the card's own question about leaving.
+		for (let left = 2; left > 0 && await tab.locator("dialog[open]").count() > 0; left -= 1) {
+			await tab.keyboard.press("Escape");
+			await tab.locator("dialog[open]").first().waitFor({ state: "detached", timeout: 2_000 }).catch(() => {});
+		}
+		if (await tab.locator("dialog[open]").count() > 0) fail(`the card ${leave} opened did not close`);
+		await inRoom("departures").catch(() => fail(`${leave} left before its card was answered`));
+	}
+
+	const command = "/join arrivals";
+	await say(command);
 	await tab.getByText(unsavedAwayLead).waitFor().catch(async () =>
 		fail(
 			`/join did not say what it would drop: ${await tab.evaluate(() =>

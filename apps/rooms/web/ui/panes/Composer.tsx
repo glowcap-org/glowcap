@@ -303,7 +303,7 @@ export function Composer(
 	const commands = changing == null && agentCommands == null;
 	const submit = () => {
 		const send = () => session.send(thread, agentCommands != null);
-		if (commands && movesPage(draft)) leavePage(send);
+		if (commands && movesPage(draft, conv)) leavePage(send);
 		else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");

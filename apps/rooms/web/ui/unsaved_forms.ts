@@ -19,6 +19,11 @@ export class UnsavedForms {
 		return this.#forms.size > 0;
 	}
 
+	/** Whether a form that goes with the page holds unsaved changes. */
+	get onPage(): boolean {
+		return [...this.#forms.values()].some(({ onPage }) => onPage);
+	}
+
 	/** How many forms but the named ones hold unsaved changes. */
 	countBut(names: readonly string[]): number {
 		return [...this.#forms.values()].filter(({ name }) => name === null || !names.includes(name)).length;
