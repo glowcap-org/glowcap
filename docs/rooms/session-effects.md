@@ -185,9 +185,8 @@ process serves is first copied into the session's memory, because that
 process may leave once its send settles. The copy may take <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs OBSERVATION_MS milliseconds -->20 seconds<!-- /value --> plus one second for each <!-- value ../../apps/rooms/rust/application/src/content/session/effects.rs DIRECT_COPY_BYTES_PER_SECOND bytes -->128 KiB<!-- /value -->. A copy that fails or takes longer refuses the
 message before anything is sent.
 
-Delivery then sends one direct post or
-refile. The copies are readable from the moment it is sent until newer files
-need the space or the session ends.
+Delivery then sends one direct post or refile. The copies are readable from
+the moment it is sent until newer files need the space or the session ends.
 
 History, archive and file readers keep their exact upstream targets and the
 original session source, and every chunk and protected result rechecks both.

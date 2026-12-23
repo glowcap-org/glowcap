@@ -269,7 +269,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 									})
 									.and_then(|pipeline| {
 										if let Some(capture) = &mut work.outgoing {
-											capture.read_from(pipeline.copies())?;
+											capture.record_copies(pipeline.copies())?;
 											capture.prepare()?;
 										}
 										Ok(pipeline)
@@ -307,17 +307,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 						Phase::Settling { outcome, pending: None }
 					}
 					Phase::Uploading(pending) => {
-						// The pipeline bounds each of its steps itself: the fill after
-						// an acknowledged post must not pause on the observation.
+						// The pipeline bounds each of its steps itself, because a copy
+						// or a fill can outlast one observation.
 						let outcome = pending.advance(platform).await?;
 						let Some(mut outcome) = outcome.and_then(|ending| ending.settlement(id, writer)) else {
 							*held = None;
 							return Ok(());
 						};
-						// Only a sent line has an occurrence to record.
-						if outcome.is_result()
-							&& let Some(capture) = &mut work.outgoing
-						{
+						if let Some(capture) = &mut work.outgoing {
 							let provenance = owner
 								.upgrade()
 								.ok_or_else(|| loam::refusal("outgoing session has closed"))

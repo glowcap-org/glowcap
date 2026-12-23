@@ -404,7 +404,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 	/// Record the session's copies as the line's submitted files, by each
 	/// file's place among them. The record is still this capture's alone:
 	/// its file actors do not exist yet.
-	pub(super) fn read_from(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
+	pub(super) fn record_copies(&mut self, copies: &[super::uploads::FileCopy]) -> Result<()> {
 		let event = self
 			.event
 			.as_mut()
@@ -420,6 +420,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		Ok(())
 	}
 	pub(super) fn complete(&mut self, owner: &Rc<State<P>>, outcome: &mut Settlement) -> Result<Argument> {
+		// Only a sent line has an occurrence to record.
+		if !outcome.is_result() {
+			return Ok(Argument::Void);
+		}
 		let Argument::List(parts) = &mut outcome.0 else {
 			return Ok(Argument::Void);
 		};

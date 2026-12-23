@@ -8,11 +8,8 @@ use super::executor::Ending;
 pub(super) use admission::{admit, open_room_batch, references};
 use glowcap::{Argument, Ref, Result, loam};
 pub(super) use pool::{FileCopy, Pool};
+use rooms_application::content::session::uploads::{Description, Outcome};
 pub(super) use rooms_application::content::session::uploads::{Intent, Kind};
-use rooms_application::content::session::{
-	effects::OBSERVATION_MS,
-	uploads::{Description, Outcome},
-};
 use rooms_application::{
 	content::session::{custody, workspace},
 	room::{attachment, line::MAX_MESSAGE_FILES},

@@ -102,7 +102,9 @@ impl Kept {
 	}
 }
 /// The session's one pool of copied direct files, under the same file, byte
-/// and read limits a sending client's pool has.
+/// and read limits a sending client's pool has. `Sources` never drops a leased
+/// file, and every copy here is leased, so the pool chooses which message to
+/// drop.
 pub(in crate::session::managed) struct Pool<P: Tasks> {
 	sources: Sources<P>,
 	kept: Messages,
@@ -147,45 +149,46 @@ impl<P: Deadline + Tasks + Clone + 'static> Pool<P> {
 			copies.push(Bytes::new(RefCell::new(bytes)));
 		}
 		loop {
-			let sources = files
-				.iter()
-				.zip(&copies)
-				.map(|((_, file), bytes)| Source::reader(file.clone(), Copied(bytes.clone())))
-				.collect();
-			match self.sources.lend_local_repeatable(host, sources) {
-				Ok(lent) => {
-					return Ok(Reservation {
-						copies: files
-							.iter()
-							.zip(lent.roots())
-							.zip(copies)
-							.map(|(((index, file), root), bytes)| FileCopy {
-								index: *index,
-								root: root.clone(),
-								bytes,
-								size: file.size(),
-							})
-							.collect(),
-						message: Message {
-							files: files.len(),
-							size,
-							_lease: Box::new(lent),
-						},
-						messages: self.kept.clone(),
-					});
-				}
-				Err(client::Error::Sources(policy::Error::Capacity))
-					if self.fits(size) && self.kept.borrow_mut().pop_front().is_some() => {}
-				Err(client::Error::Sources(policy::Error::Capacity)) => {
-					return Err(super::refuse(
-						"direct files being copied or read leave no space for these, so send them again shortly",
-					));
-				}
-				Err(error) => return Err(super::refuse(&error.to_string())),
+			let used = self.sources.usage();
+			if used.files + size.files <= policy::MAX_SOURCES && used.bytes + size.bytes <= policy::MAX_BYTES {
+				break;
+			}
+			if !self.fits(size) || self.kept.borrow_mut().pop_front().is_none() {
+				return Err(super::refuse(FULL));
 			}
 		}
+		let sources = files
+			.iter()
+			.zip(&copies)
+			.map(|((_, file), bytes)| Source::reader(file.clone(), Copied(bytes.clone())))
+			.collect();
+		let lent = self.sources.lend_local(host, sources).map_err(|error| match error {
+			client::Error::Sources(policy::Error::Capacity) => super::refuse(FULL),
+			error => super::refuse(&error.to_string()),
+		})?;
+		Ok(Reservation {
+			copies: files
+				.iter()
+				.zip(lent.roots())
+				.zip(copies)
+				.map(|(((index, file), root), bytes)| FileCopy {
+					index: *index,
+					root: root.clone(),
+					bytes,
+					size: file.size(),
+				})
+				.collect(),
+			message: Message {
+				files: files.len(),
+				size,
+				_lease: Box::new(lent),
+			},
+			messages: self.kept.clone(),
+		})
 	}
 }
+/// What a send is told when the pool cannot make space for its files.
+const FULL: &str = "direct files being copied or read leave no space for these, so send them again shortly";
 #[cfg(test)]
 mod tests {
 	//! The pool's space is taken, kept, given up, and reclaimed oldest first.

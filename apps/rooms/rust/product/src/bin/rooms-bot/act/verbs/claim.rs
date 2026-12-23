@@ -189,9 +189,8 @@ fn settling(report: Result<Value, Error>) -> Result<Value, Error> {
 const SPENT: &str = "this command's time ran out before the session reported the action. It may or may not have been done, and the bot settles it. List this turn's actions before acting again";
 
 /// What becomes of a send's files once its verb has exited without the
-/// session's report. A direct conversation's files are with the session by
-/// the time its line is sent.
-pub(super) const FILES_AFTER_EXIT: &str = "a room stops receiving the files when this command exits";
+/// session's report.
+pub(super) const FILES_AFTER_EXIT: &str = "a room stops receiving the files when this command exits, and a direct message is sent with all its files or not at all";
 
 fn spent_line(what: &What) -> Value {
 	let mut line = json!({"ok": true, "reason": SPENT});

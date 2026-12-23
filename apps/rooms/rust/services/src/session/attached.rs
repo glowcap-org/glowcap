@@ -301,15 +301,16 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	}
 	/// Post up to eight regular files with `caption` at `place` of
 	/// `conversation`, and wait up to `wait_ms` for the room to hold every
-	/// file, or for a direct line to be sent with them. Failure before delivery leaves nothing
-	/// posted. An `Uncertain` error may have posted, and the files must not be
-	/// sent again. A committed post is kept as `say` keeps a line, and a
-	/// failure to read how its files stand is reported as `Unkept` the same
-	/// way. Its files are [`Files::Complete`], or [`Files::Incomplete`] when the room
-	/// stopped receiving them. A post that has not settled when the wait ends
-	/// has [`Files::Unfinished`] files. A room's go on filling while this
-	/// session reads the sources, and a direct line's are kept by the session
-	/// it was sent through from the moment it is sent.
+	/// file, or for a direct line to be sent with them. Failure before
+	/// delivery leaves nothing posted. An `Uncertain` error may have posted,
+	/// and the files must not be sent again. A committed post is kept as `say`
+	/// keeps a line, and a failure to read how its files stand is reported as
+	/// `Unkept` the same way. Its files are [`Files::Complete`], or
+	/// [`Files::Incomplete`] when the room stopped receiving them. A post that
+	/// has not settled when the wait ends has [`Files::Unfinished`] files. A
+	/// room's go on filling while this session reads the sources, and a
+	/// direct line's are kept by the session it was sent through from the
+	/// moment it is sent.
 	pub async fn send_files(
 		&self,
 		operation: &str,

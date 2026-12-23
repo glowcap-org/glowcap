@@ -359,7 +359,7 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	}
 	// The files stay open and are read at the offsets the session asks for, so
 	// another try reads them from the start. They stay open until the verb
-	// exits, which is after the wait for the room to hold them.
+	// exits, which is after the wait for the post to settle.
 	let standing = Cell::new(None);
 	// A turn's lines belong where it answers, in its own conversation.
 	let sends = if conversation == turn.conversation {
