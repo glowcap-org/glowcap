@@ -69,6 +69,9 @@ pub const PreparedValues = struct {
     values: []model.Argument = &.{},
     receipts: CapabilityLoweringReceipts = .{},
     leases: std.ArrayList(engine.Node.OutboundStagingLease) = .empty,
+    /// The settled data this lowering may still write in place of the
+    /// promises that hold it.
+    settled: capability_promise.SettledRoom,
     committed: bool = false,
     /// `holdForTurn` reserved room for these receipts in the running turn.
     turn_held: bool = false,
@@ -474,7 +477,7 @@ pub fn lowerValue(
     arena: std.mem.Allocator,
     value: value_mod.Value,
 ) LowerError!model.Argument {
-    var prepared: PreparedValues = .{ .host = self, .arena = arena };
+    var prepared: PreparedValues = .{ .host = self, .arena = arena, .settled = .init(self) };
     defer prepared.deinit();
     var out: model.Argument = undefined;
     try lowerValueInner(self, session, &prepared, &value, 0, &out);
@@ -502,8 +505,11 @@ fn lowerValueInner(
             const target = self.capabilities.resolve(ref) orelse return error.UnknownCapability;
             // A promise that settled to data is that data (ADR-0068): the
             // row's arena holds it for as long as the capability is held.
-            if (target == .deferred) if (capability_promise.settledData(self, target.deferred)) |data|
+            if (target == .deferred) if (capability_promise.settledData(self, target.deferred)) |data| {
+                try prepared.settled.open();
+                prepared.settled.spend(data);
                 return lowerValueInner(self, session, prepared, data, depth, out);
+            };
             const lowered = try lowerTargetTracked(self, session, ref, target);
             if (lowered.receipt) |receipt| prepared.receipts.appendAssumeCapacity(receipt);
             switch (lowered.reference) {
@@ -546,7 +552,7 @@ fn lowerValueInner(
 
 /// Everything the value lowering walk can refuse. The walk is recursive, so
 /// its set is spelled from the non-recursive steps it takes.
-pub const LowerError = error{ ValueTooDeep, UnknownCapability } ||
+pub const LowerError = error{ ValueTooDeep, ValueTooLarge, UnknownCapability } ||
     std.mem.Allocator.Error ||
     foundation.error_sets.Of(lowerTargetTracked) ||
     foundation.error_sets.Of(CapabilityLoweringReceipts.ensureOne) ||
@@ -572,7 +578,7 @@ pub fn prepareValues(
     arena: std.mem.Allocator,
     values: []const value_mod.Value,
 ) LowerError!PreparedValues {
-    var prepared: PreparedValues = .{ .host = self, .arena = arena };
+    var prepared: PreparedValues = .{ .host = self, .arena = arena, .settled = .init(self) };
     errdefer prepared.deinit();
     prepared.values = try lowerValuesInner(self, session, &prepared, values, 0);
     return prepared;

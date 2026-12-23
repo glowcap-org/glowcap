@@ -25,6 +25,7 @@ const operations = @import("operations.zig");
 const promise_values = @import("values.zig");
 const promise_projection = @import("projection.zig");
 const promise_row = @import("row.zig");
+const settled_data = @import("settled_data.zig");
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
 const PendingCancel = @import("../vows/settlement.zig").PendingCancel;
@@ -46,11 +47,12 @@ pub fn lift(
     session: *HostSession,
     answer_position: model.AnswerPosition,
     custody: capability_lift.Custody,
+    at: capability_lift.Nest,
 ) capability_lift.LiftError!Host.CapabilityLift {
     const peer = session.served.port.peer;
     const target = peer.session_state.answerTargetNamed(.{ .wire = answer_position }) orelse
         return error.InvalidReference;
-    return liftTarget(self, session, target, custody);
+    return liftTarget(self, session, target, custody, at);
 }
 
 /// Lift a reference to an export of ours that serves no actor. The one such
@@ -63,11 +65,12 @@ pub fn liftNearPromise(
     session: *HostSession,
     export_position: model.ExportPosition,
     custody: capability_lift.Custody,
+    at: capability_lift.Nest,
 ) capability_lift.LiftError!Host.CapabilityLift {
     const peer = session.served.port.peer;
     const name = peer.session_state.answerForLocalPromiseExport(export_position) orelse return error.NoSuchActor;
     const target = peer.session_state.answerTargetNamed(name) orelse return error.InvalidReference;
-    return liftTarget(self, session, target, custody);
+    return liftTarget(self, session, target, custody, at);
 }
 
 /// An answer already settled lifts as what it settled to. One linked to a
@@ -79,11 +82,12 @@ fn liftTarget(
     session: *HostSession,
     target: engine.AnswerTarget,
     custody: capability_lift.Custody,
+    at: capability_lift.Nest,
 ) capability_lift.LiftError!Host.CapabilityLift {
     const peer = session.served.port.peer;
     if (peer.session_state.answerPayloadForTarget(target)) |payload| {
         if (peer.session_state.answerPayloadStoredResolution(payload) != null)
-            return liftSettled(self, session, target, engine.resolution_chain.followAnswer(peer, target, payload), custody);
+            return liftSettled(self, session, target, engine.resolution_chain.followAnswer(peer, target, payload), custody, at);
         if (payload.hostPromise()) |promise| return capability_promise.retainShared(self, @fromBackingInt(promise));
     }
     return liftPending(self, session, target);
@@ -91,13 +95,17 @@ fn liftTarget(
 
 /// The lift of an answer whose chain already ends: a reference shortens to
 /// the capability itself, data and a break lift as a settled promise, and a
-/// chain that ends at another open question subscribes to that one.
+/// chain that ends at another open question subscribes to that one. Data is
+/// owned for a new row each time, at the depth the answer reference sits and
+/// within the room of the lift that met it, so answers that hold one another
+/// cannot make one lift deeper or larger than a value may be.
 fn liftSettled(
     self: *Host,
     session: *HostSession,
     target: engine.AnswerTarget,
     outcome: engine.resolution_chain.Outcome,
     custody: capability_lift.Custody,
+    at: capability_lift.Nest,
 ) capability_lift.LiftError!Host.CapabilityLift {
     const origin: Row.Origin = .{ .answer = .{ .peer_handle = session.peer_handle, .target = target, .payload = null } };
     switch (outcome) {
@@ -120,10 +128,11 @@ fn liftSettled(
                         .partner, .queued => null,
                     };
                     const checkpoint = if (nest) |receipts| receipts.mark() else undefined;
-                    var data = ownData(self, session, argument, custody) catch |err| switch (err) {
-                        error.OutOfMemory => return err,
+                    var data = ownData(self, session, argument, custody, at) catch |err| switch (err) {
+                        error.OutOfMemory => |oom| return oom,
                         // Data this Host cannot receive, such as an inline give
-                        // a borrowed lift refuses, breaks the promise.
+                        // a borrowed lift refuses or data past the lift's
+                        // depth or room, breaks the promise.
                         else => {
                             if (nest) |receipts| receipts.undoFrom(self, checkpoint);
                             return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
@@ -141,7 +150,7 @@ fn liftSettled(
             .@"break" => |reason| return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(reason.message)) }),
         },
         .terminal_break => |message| return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(message)) }),
-        .pending => |next| return liftTarget(self, session, next, custody),
+        .pending => |next| return liftTarget(self, session, next, custody, at),
     }
 }
 
@@ -293,25 +302,50 @@ fn fulfillData(
     session: *HostSession,
     argument: model.Argument,
 ) !host_pump.ActionOutcome {
-    const data = ownData(self, session, argument, .partner) catch |err| {
+    var room = settled_data.Room.init(self);
+    const data = ownData(self, session, argument, .partner, .{ .room = &room }) catch |err| {
         if (host_pump.retriesLater(err)) return err;
         return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
     };
+    const state = dataState(self, id, data);
     const row = self.capability_promises.getPtr(id) orelse unreachable;
-    row.state = .{ .settling_data = data };
+    row.state = state;
+    if (state == .breaking) return capability_promise.resumeBreak(self, id);
     return finishData(self, id);
+}
+
+/// The state `id` takes for the data it is about to settle to: the data,
+/// held until the pump finishes the settlement, or the break for data the
+/// promise may not settle to (`settled_data.refusal`), with the data released.
+/// Every data settlement of a row that already exists is staged through here,
+/// before anything projects or fulfills with it. The release may add or
+/// remove promise rows, so the row is fetched after.
+pub fn dataState(self: *Host, id: capability.PromiseId, data: Row.SettledData) Row.State {
+    var owned = data;
+    const message = settled_data.refusal(self, id, &owned.value) orelse return .{ .settling_data = owned };
+    releaseData(self, &owned, null);
+    return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(message)) };
 }
 
 /// Own `argument` under `session`: one arena holds the value, and every
 /// capability inside it holds a Host retain. The vow origin stages its data
-/// settlement through this too.
-pub fn ownData(self: *Host, session: *HostSession, argument: model.Argument, custody: capability_lift.Custody) !Row.SettledData {
+/// settlement through this too. The data is read at `at`, and the read is
+/// charged to the room there once it is owned.
+pub fn ownData(
+    self: *Host,
+    session: *HostSession,
+    argument: model.Argument,
+    custody: capability_lift.Custody,
+    at: capability_lift.Nest,
+) !Row.SettledData {
+    try at.room.open();
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
     const value = switch (custody) {
-        .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts),
-        .partner, .queued => try capability_lift.ownValue(self, session, arena.allocator(), argument, custody.input()),
+        .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts, at),
+        .partner, .queued => try capability_lift.ownValueAt(self, session, arena.allocator(), argument, custody.input(), at),
     };
+    at.room.spend(&value);
     return .{ .arena = arena, .value = value };
 }
 

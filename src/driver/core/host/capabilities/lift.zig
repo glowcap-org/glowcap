@@ -65,6 +65,21 @@ inline fn itemsDepth(input: Input, depth: usize) DepthError!usize {
     return depth + 1;
 }
 
+/// Where a value sits in the lift that reads it: its depth in the value the
+/// lift builds, and the settled data the whole lift may still read through. An
+/// answer reference that already settled to data is that data where the
+/// reference sits (ADR-0068), so the nested lift of the data continues from
+/// here instead of starting over.
+pub const Nest = struct {
+    depth: usize = 0,
+    room: *capability_promise.SettledRoom,
+
+    /// Where the items of a container here sit, or the input's depth refusal.
+    inline fn items(self: Nest, input: Input) DepthError!Nest {
+        return .{ .depth = try itemsDepth(input, self.depth), .room = self.room };
+    }
+};
+
 /// One lift transaction's receipts. The transaction owns the allocator a spill
 /// grows in: the caller's arena for a lift whose values it keeps, the Host's
 /// allocator for a lift that owns its result, so one list never mixes the two.
@@ -268,12 +283,25 @@ const ByteOwnership = enum {
 /// and the settled data its answer references read joins its transaction
 /// through `ownNested`.
 pub fn ownValue(self: *Host, session: *HostSession, arena: std.mem.Allocator, arg: model.Argument, input: Input) !value_mod.Value {
+    var room = capability_promise.SettledRoom.init(self);
+    return ownValueAt(self, session, arena, arg, input, .{ .room = &room });
+}
+
+/// `ownValue` for a value that sits at `at` in a lift already under way.
+pub fn ownValueAt(
+    self: *Host,
+    session: *HostSession,
+    arena: std.mem.Allocator,
+    arg: model.Argument,
+    input: Input,
+    at: Nest,
+) !value_mod.Value {
     var lifts = CapabilityLiftReceipts.init(self.allocator);
     // Receipt spill is temporary; the action arena retains only its Value.
     defer lifts.deinit();
     var value: value_mod.Value = undefined;
     const view = model.view.Argument.fromOwned(&arg);
-    liftValueInner(self, session, arena, view, &lifts, 0, .owned, input, &value) catch |err| {
+    liftValueInner(self, session, arena, view, &lifts, at, .owned, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };
@@ -292,9 +320,10 @@ pub fn ownNested(
     arena: std.mem.Allocator,
     arg: model.Argument,
     lifts: *CapabilityLiftReceipts,
+    at: Nest,
 ) LiftError!value_mod.Value {
     var value: value_mod.Value = undefined;
-    try liftValueInner(self, session, arena, .fromOwned(&arg), lifts, 0, .owned, .borrowed, &value);
+    try liftValueInner(self, session, arena, .fromOwned(&arg), lifts, at, .owned, .borrowed, &value);
     return value;
 }
 
@@ -303,15 +332,21 @@ pub fn ownNested(
 /// export of ours that serves no actor names the local promise a projection
 /// stands for: each is a capability promise that settles with the answer
 /// (ADR-0068). Every other reference lifts as the capability it names.
-pub fn liftReference(self: *Host, session: *HostSession, reference: model.view.Reference, custody: Custody) LiftError!Host.CapabilityLift {
+pub fn liftReference(
+    self: *Host,
+    session: *HostSession,
+    reference: model.view.Reference,
+    custody: Custody,
+    at: Nest,
+) LiftError!Host.CapabilityLift {
     return switch (reference) {
-        .promise => |promise| capability_promise.liftAnswer(self, session, promise.answer_position, custody),
+        .promise => |promise| capability_promise.liftAnswer(self, session, promise.answer_position, custody, at),
         .near => |near| if (near.kind == .promise)
-            capability_promise.liftNearPromise(self, session, near.export_position, custody)
+            capability_promise.liftNearPromise(self, session, near.export_position, custody, at)
         else
             identity.liftCapabilityTracked(self, session, .{ .near = near }) catch |err| switch (err) {
                 // V1.0 near references carry no promise kind on the wire.
-                error.NoSuchActor => capability_promise.liftNearPromise(self, session, near.export_position, custody),
+                error.NoSuchActor => capability_promise.liftNearPromise(self, session, near.export_position, custody, at),
                 else => err,
             },
         else => identity.liftCapabilityTracked(self, session, try identity.callableReference(reference)),
@@ -340,7 +375,7 @@ fn liftValueInner(
     arena: std.mem.Allocator,
     arg: model.view.Argument,
     lifts: *CapabilityLiftReceipts,
-    depth: usize,
+    at: Nest,
     comptime bytes: ByteOwnership,
     input: Input,
     out: *value_mod.Value,
@@ -350,7 +385,7 @@ fn liftValueInner(
         .symbol => |v| .{ .symbol = try bytes.materialize(arena, v) },
         .reference => |reference| blk: {
             try lifts.ensureOne();
-            const lifted = try liftReference(self, session, reference, .of(input, lifts));
+            const lifted = try liftReference(self, session, reference, .of(input, lifts), at);
             lifts.appendAssumeCapacity(lifted, .reference);
             break :blk .{ .capability = lifted.ref };
         },
@@ -358,25 +393,25 @@ fn liftValueInner(
         .string => |v| .{ .string = try bytes.materialize(arena, v) },
         .integer => |v| .{ .integer = v },
         .boolean => |v| .{ .boolean = v },
-        .list => |items| .{ .list = try liftValuesInner(self, session, arena, items, lifts, try itemsDepth(input, depth), bytes, input) },
+        .list => |items| .{ .list = try liftValuesInner(self, session, arena, items, lifts, try at.items(input), bytes, input) },
         .void => .{ .void = {} },
         .float64 => |v| .{ .float64 = v },
-        .set => |items| .{ .set = try liftValuesInner(self, session, arena, items, lifts, try itemsDepth(input, depth), bytes, input) },
+        .set => |items| .{ .set = try liftValuesInner(self, session, arena, items, lifts, try at.items(input), bytes, input) },
         .tagged => |tagged| .{ .tagged = .{
             .tag = try bytes.materialize(arena, tagged.tag),
-            .value = try liftValuesInner(self, session, arena, tagged.value, lifts, try itemsDepth(input, depth), bytes, input),
+            .value = try liftValuesInner(self, session, arena, tagged.value, lifts, try at.items(input), bytes, input),
         } },
         .keyword => |v| .{ .keyword = try bytes.materialize(arena, v) },
         .big_integer => |v| .{ .big_integer = .{ .negative = v.negative, .digits = try bytes.materialize(arena, v.digits) } },
         .@"struct" => |entries| blk: {
-            const items_depth = try itemsDepth(input, depth);
+            const items_at = try at.items(input);
             const lifted = try arena.alloc(value_mod.Value.StructEntry, try entries.len());
             var filled: usize = 0;
             var it = entries.iterator();
             while (try it.next()) |entry| : (filled += 1) {
                 if (filled >= lifted.len) return error.MalformedView;
                 lifted[filled].key = try bytes.materialize(arena, entry.key);
-                try liftValueInner(self, session, arena, entry.value, lifts, items_depth, bytes, input, &lifted[filled].value);
+                try liftValueInner(self, session, arena, entry.value, lifts, items_at, bytes, input, &lifted[filled].value);
             }
             if (filled != lifted.len) return error.MalformedView;
             break :blk .{ .@"struct" = lifted };
@@ -405,7 +440,7 @@ fn liftValuesInner(
     arena: std.mem.Allocator,
     args: model.view.Args,
     lifts: *CapabilityLiftReceipts,
-    depth: usize,
+    at: Nest,
     comptime bytes: ByteOwnership,
     input: Input,
 ) LiftError![]value_mod.Value {
@@ -414,7 +449,7 @@ fn liftValuesInner(
     var it = args.iterator();
     while (try it.next()) |arg| : (filled += 1) {
         if (filled >= out.len) return error.MalformedView;
-        try liftValueInner(self, session, arena, arg, lifts, depth, bytes, input, &out[filled]);
+        try liftValueInner(self, session, arena, arg, lifts, at, bytes, input, &out[filled]);
     }
     if (filled != out.len) return error.MalformedView;
     return out;
@@ -445,8 +480,9 @@ pub fn liftView(
     input: Input,
 ) LiftError!value_mod.Value {
     var lifts = CapabilityLiftReceipts.init(arena);
+    var room = capability_promise.SettledRoom.init(self);
     var value: value_mod.Value = undefined;
-    liftValueInner(self, session, arena, view, &lifts, 0, .borrowed, input, &value) catch |err| {
+    liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };
@@ -473,9 +509,10 @@ pub fn projectValue(
     input: Input,
 ) (LiftError || foundation.error_sets.Of(project))!projectedValueType(project) {
     var lifts = CapabilityLiftReceipts.init(arena);
+    var room = capability_promise.SettledRoom.init(self);
     var value: value_mod.Value = undefined;
     const view = model.view.Argument.fromOwned(&arg);
-    liftValueInner(self, session, arena, view, &lifts, 0, .borrowed, input, &value) catch |err| {
+    liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };
@@ -499,7 +536,8 @@ pub fn projectValues(
     input: Input,
 ) (LiftError || foundation.error_sets.Of(project))!projectedValueType(project) {
     var lifts = CapabilityLiftReceipts.init(arena);
-    const values = liftValuesInner(self, session, arena, args, &lifts, 0, .borrowed, input) catch |err| {
+    var room = capability_promise.SettledRoom.init(self);
+    const values = liftValuesInner(self, session, arena, args, &lifts, .{ .room = &room }, .borrowed, input) catch |err| {
         failValuesProjection(self, session, args, &lifts, input);
         return err;
     };
@@ -523,7 +561,8 @@ pub fn liftValues(
     input: Input,
 ) LiftError![]value_mod.Value {
     var lifts = CapabilityLiftReceipts.init(arena);
-    const values = liftValuesInner(self, session, arena, args, &lifts, 0, .borrowed, input) catch |err| {
+    var room = capability_promise.SettledRoom.init(self);
+    const values = liftValuesInner(self, session, arena, args, &lifts, .{ .room = &room }, .borrowed, input) catch |err| {
         failValuesProjection(self, session, args, &lifts, input);
         return err;
     };

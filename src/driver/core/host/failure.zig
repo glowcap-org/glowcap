@@ -105,6 +105,7 @@ pub const HostFailure = struct {
                 error.ReplyCapacity,
                 error.OwningReplyRequired,
                 error.ValueTooDeep,
+                error.ValueTooLarge,
                 error.BufferTooSmall,
                 error.OutboundOverflow,
                 error.InvalidAddress,

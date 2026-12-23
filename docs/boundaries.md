@@ -225,6 +225,13 @@ when the sender's session ends, even when the message remains.
   sends. A served turn that already committed keeps its effects and breaks only
   its answer with `ValueTooDeep`, and the session stays open. A partner's
   over-deep frame is `NestingTooDeep` and ends that session.
+- **A promise that settled to data stands for that data, within one value's
+  bounds.** A send or a lift reads through each such promise at the depth it
+  sits, so data nested through promises is held to the depth above. One send
+  or lift also reads through at most the frame cap in elements. Past that a
+  send is refused with `ValueTooLarge` (`GLOWCAP_ERR_INVALID_ARGUMENT` over C)
+  and a lift breaks the promise it was reading. A promise whose data would
+  hold the promise itself breaks as a resolution cycle.
 - **Profiles and negotiated features constrain routing.** Only the Node selects
   a route bundle. A physical-session open refuses one, and a give falls back to
   a single claimed location unless both sessions negotiated multi-location
