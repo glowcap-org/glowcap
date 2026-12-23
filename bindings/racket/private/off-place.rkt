@@ -1,0 +1,139 @@
+#lang racket/base
+;; Internal: transport calls that wait on a partner, run off the Racket place.
+;;
+;; Marking a call `#:blocking?` only keeps the collector cooperative: made on a
+;; Racket thread it stops every green thread in the place, the close deadline's
+;; included. `call/off-place` makes the call on an OS thread of its own, so only
+;; the caller parks.
+;;
+;; A lane is one direction of a connection and runs at most one such call at a
+;; time. The running call holds its lane, never the thread that asked for it.
+;; `kill-thread` and `custodian-shutdown-all` end a thread with no cleanup, while
+;; the C call goes on using the handle and every buffer it was given. So the
+;; call itself keeps those buffers alive and frees what it produced, and its
+;; lane turns idle once it returns, whether or not anyone still waits for it.
+;; Whoever frees the handle waits for idle lanes, not for a thread.
+
+(require ffi/unsafe
+         ffi/unsafe/atomic
+         ffi/unsafe/custodian
+         ffi/unsafe/os-async-channel
+         ffi/unsafe/os-thread
+         "constants.rkt"
+         "ffi-shared.rkt")
+
+(provide make-lane call-when-idle call/off-place read-frame/off-place)
+
+;; A semaphore that is posted exactly while no call runs on the lane.
+(define (make-lane) (make-semaphore 1))
+
+(define (idle? lane)
+  (and (semaphore-try-wait? lane)
+       (begin (semaphore-post lane) #t)))
+
+;; Wait until no call runs on any of `lanes`, then answer the one value of
+;; `proc`, run in atomic mode so no call can start until it returns. The wait
+;; holds nothing, so a caller killed there leaves the lanes as they were. `proc`
+;; may raise and must not wait for another Racket thread. Only the wait is
+;; breakable, as `breaks?` says.
+(define (call-when-idle lanes proc #:breaks? [breaks? (break-enabled)])
+  (parameterize-break #f
+    (let loop ()
+      (parameterize-break breaks?
+        (for ([lane (in-list lanes)]) (sync (semaphore-peek-evt lane))))
+      (define answer
+        (call-as-atomic (lambda () (and (andmap idle? lanes) (box (proc))))))
+      (if answer (unbox answer) (loop)))))
+
+;; Owns the threads that turn lanes idle, so shutting down a caller's custodian
+;; stops none of them.
+(define keepers (make-custodian-at-root))
+
+;; Start `run` on its own OS thread and hold `lane` until it returns. Answers a
+;; procedure that waits for the outcome. Runs in atomic mode, so no kill lands
+;; between the start and the thread that ends it. An OS thread cannot post a
+;; Racket semaphore, which is why a keeper waits for it.
+;;
+;; Every call pays for one OS thread, one keeper thread and one channel, and all
+;; of them end with the call. A worker kept for each connection would need its
+;; release to stop it, and a place can exit without running finalizers, which
+;; would strand the worker for the life of the process.
+;;
+;; A Racket built without OS threads makes the call here, on the place's own
+;; thread, so every green thread stops until it returns.
+(define (start-call lane run)
+  (cond
+    [(os-thread-enabled?)
+     (define returned (make-os-async-channel))
+     (define outcome (box #f))
+     (call-in-os-thread (lambda () (os-async-channel-put returned (run))))
+     (semaphore-try-wait? lane)
+     (define keeper
+       (parameterize ([current-custodian keepers])
+         (thread
+          (lambda ()
+            (set-box! outcome (sync returned))
+            (semaphore-post lane)))))
+     (lambda ()
+       (thread-wait keeper)
+       (unbox outcome))]
+    [else
+     (define outcome (run))
+     (lambda () outcome)]))
+
+;; The longest transport diagnostic an off-place call keeps.
+(define DIAGNOSTIC-CAP 512)
+
+;; Run the C transport call `(raw handle arg …diagnostic)` once `lane` is idle
+;; and return `(values rc diagnostic result)`. `live-handle` answers the handle,
+;; or raises once it is released. It runs in the atomic section that starts the
+;; call, so a release either sees the call on its lane or wins first.
+;;
+;; `arg` often carries only the raw address of another buffer. That buffer goes
+;; in `borrowed`, and the call keeps it alive until C returns.
+;;
+;; `finish` turns the return code into `result` on the OS thread, while the lane
+;; is still held. It frees whatever C handed over, and it must not raise.
+;;
+;; The archive's last-error slot is thread-local, so the call reports its
+;; diagnostic through the optional caller buffer, #f when it left none. The
+;; caller's breaks wait for the call to return. Shutting the handle down is what
+;; ends it early.
+(define (call/off-place lane live-handle raw arg #:borrowed [borrowed #f] #:finish [finish void])
+  (define text (out-immobile DIAGNOSTIC-CAP))
+  (define text-len (out-cell _size 0))
+  ;; Takes the raw handle, never its wrapper, so a running call does not keep an
+  ;; abandoned connection from its finalizer.
+  (define (run handle)
+    (define rc (raw handle arg text DIAGNOSTIC-CAP text-len))
+    (define result (finish rc))
+    (void/reference-sink arg borrowed text text-len)
+    (cons rc result))
+  (define breaks? (break-enabled))
+  (define outcome
+    (parameterize-break #f
+      (define await
+        (call-when-idle (list lane)
+                        (lambda ()
+                          (define handle (live-handle))
+                          (start-call lane (lambda () (run handle))))
+                        #:breaks? breaks?))
+      (await)))
+  (define len (min (ptr-ref text-len _size) (sub1 DIAGNOSTIC-CAP)))
+  (values (car outcome)
+          (and (positive? len) (bytes->string/utf-8 (bytes<-c text len) #\uFFFD))
+          (cdr outcome)))
+
+;; Read one managed frame through `raw` and return `(values rc diagnostic bytes)`,
+;; with #f for the bytes unless `rc` is OK. The call copies the frame and hands it
+;; to `release-frame` itself, so a frame that arrives for a killed reader is
+;; freed. That frame is consumed, and the next read answers the one after it.
+(define (read-frame/off-place lane live-handle raw release-frame)
+  (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
+  (call/off-place
+   lane live-handle raw mf
+   #:finish
+   (lambda (rc)
+     (and (= rc OK)
+          (begin0 (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf))
+                  (release-frame mf))))))
