@@ -1,8 +1,11 @@
 //! Promise-proxy topology and shortening across live Node peers.
 //!
-//! One stable home row owns one home listener and every recipient escrow.
-//! Source and listener indexes are aliases into that row, never independent
-//! lifecycle authorities.
+//! One home row owns one home listener and every recipient escrow, keyed by
+//! the promise's current wire position on its home. The listener's consumer
+//! holds that import row (`ImportTable.hold`), so the home cannot reuse the
+//! position while the row lives, and a shortening moves the row to its target
+//! (`commitShortening`). The listener index is an alias into the row, never
+//! an independent lifecycle authority.
 
 const std = @import("std");
 
@@ -64,7 +67,7 @@ pub const Recipient = struct {
     }
 };
 
-/// Composite identity for a home-session wire import that is being proxied.
+/// A proxied promise: its home session and its current wire position there.
 /// The position is the home peer's choice, so the tables hash it under the
 /// Node's secret multiplier (ADR-0037).
 pub const HomeKey = struct {
@@ -94,7 +97,7 @@ comptime {
 /// must act on it, so no second list names a window's recipients. The state
 /// takes one byte and the rest is padding a later flag can use.
 pub const recipient_struct_budget_bytes = 112;
-pub const proxy_struct_budget_bytes = 88;
+pub const proxy_struct_budget_bytes = 80;
 comptime {
     row_chain.holdSize(Recipient, recipient_struct_budget_bytes);
     row_chain.holdSize(Proxy, proxy_struct_budget_bytes);
@@ -135,7 +138,6 @@ pub const ListenerKey = struct {
 /// bounded Passable transaction. Never N home listens.
 pub const Proxy = struct {
     listener_export: u64,
-    current_wire_pos: u64,
     recipients: std.ArrayList(Recipient) = .empty,
     /// A send inside an open provisional window created this proxy, and no
     /// recipient that stays has been linked yet. Its home listen is still
@@ -157,7 +159,6 @@ pub const Proxy = struct {
 
 pub const Proxies = foundation.identity_hash.MapOf(.wire, HomeKey, Proxy);
 pub const ByListener = foundation.identity_hash.MapOf(.wire, ListenerKey, HomeKey);
-pub const BySource = foundation.identity_hash.MapOf(.wire, HomeKey, HomeKey);
 fn homeKey(home: PeerHandle, wire_pos: ?u64) HomeKey {
     return .{ .home = home, .wire_pos = wire_pos.? };
 }
@@ -258,16 +259,41 @@ fn moveRecipients(self: *Node, source: *Proxy, target_key: HomeKey, target: *Pro
     source.recipients.items.len = 0;
 }
 
+/// Reserve what `commitShortening` needs to move the proxy of `source` to
+/// `target`: room on the target's row for its recipients, or one row for the
+/// move when the target has none.
 pub fn prepareShortening(self: *Node, home: PeerHandle, source: u64, target: u64) !void {
-    const source_root = self.proxy_by_source.get(.{ .home = home, .wire_pos = source }) orelse
+    const source_proxy = self.promise_proxies.getPtr(.{ .home = home, .wire_pos = source }) orelse
         return error.UnexpectedMessage;
-    const source_proxy = self.promise_proxies.get(source_root) orelse return error.UnexpectedMessage;
-    const target_root = self.proxy_by_source.get(.{ .home = home, .wire_pos = target }) orelse return;
-    if (std.meta.eql(target_root, source_root)) return;
-    const target_proxy = self.promise_proxies.getPtr(target_root) orelse return error.UnexpectedMessage;
+    if (source == target) return;
+    const target_proxy = self.promise_proxies.getPtr(.{ .home = home, .wire_pos = target }) orelse
+        return self.promise_proxies.ensureUnusedCapacity(self.allocator, 1);
     if (target_proxy.recipients.items.len + source_proxy.recipients.items.len > max_recipients)
         return error.ProxyRecipientCapExceeded;
     try target_proxy.recipients.ensureUnusedCapacity(self.allocator, source_proxy.recipients.items.len);
+}
+
+/// Move the published row at `source_key` to `target_key`, which names no
+/// row, into the capacity `prepareShortening` reserved. Both keys name the
+/// one recipient list while each recipient and then the home chain are
+/// re-keyed in place, so every key on a chain names a live occurrence at each
+/// lookup and no chain changes its order.
+fn moveRow(self: *Node, source_key: HomeKey, target_key: HomeKey) *Proxy {
+    const home = source_key.home;
+    const row = self.promise_proxies.get(source_key) orelse unreachable;
+    self.promise_proxies.putAssumeCapacityNoClobber(target_key, row);
+    const recipients: Recipients = .{ .proxies = &self.promise_proxies };
+    for (row.recipients.items, 0..) |recipient, index|
+        RecipientChain.rekey(recipients, &membership.chainsOf(self, recipient.peer).proxy_recipients, recipient.chain, .{
+            .proxy = target_key,
+            .index = @intCast(index),
+        });
+    Chain.rekey(&self.promise_proxies, home, &membership.chainsOf(self, home).proxy_homes, row.chain, target_key.wire_pos);
+    // The target row owns the list now.
+    std.debug.assert(self.promise_proxies.remove(source_key));
+    const listener: ListenerKey = .{ .home = home, .listener_export = row.listener_export };
+    (self.proxy_by_listener.getPtr(listener) orelse unreachable).* = target_key;
+    return self.promise_proxies.getPtr(target_key) orelse unreachable;
 }
 
 pub fn commitShortening(
@@ -278,42 +304,23 @@ pub fn commitShortening(
     target_listener: u64,
     converges: bool,
 ) void {
+    if (source == target) return;
     const source_key: HomeKey = .{ .home = home, .wire_pos = source };
     const target_key: HomeKey = .{ .home = home, .wire_pos = target };
-    // `prepareShortening` refused a missing source root in this same dispatch.
-    const source_root = self.proxy_by_source.get(source_key) orelse unreachable;
-    if (self.proxy_by_source.get(target_key)) |target_root| {
-        if (std.meta.eql(target_root, source_root)) return;
-        moveRecipients(
-            self,
-            self.promise_proxies.getPtr(source_root).?,
-            target_root,
-            self.promise_proxies.getPtr(target_root).?,
-        );
+    if (self.promise_proxies.getPtr(target_key)) |target_proxy| {
+        // `prepareShortening` refused a missing source row in this same dispatch.
+        moveRecipients(self, self.promise_proxies.getPtr(source_key) orelse unreachable, target_key, target_proxy);
         // Only the source list's backing allocation is left for deinit.
-        var source_proxy = take(self, source_root).?;
-        std.debug.assert(self.proxy_by_source.remove(source_key));
-        std.debug.assert(self.proxy_by_listener.remove(.{
-            .home = home,
-            .listener_export = source_proxy.listener_export,
-        }));
+        var source_proxy = take(self, source_key) orelse unreachable;
+        unindexProxy(self, home, &source_proxy);
         source_proxy.deinit(self.allocator);
         return;
     }
 
-    std.debug.assert(self.proxy_by_source.remove(source_key));
-    self.proxy_by_source.putAssumeCapacity(target_key, source_root);
-    const proxy = self.promise_proxies.getPtr(source_root).?;
-    proxy.current_wire_pos = target;
+    const proxy = moveRow(self, source_key, target_key);
     if (converges and proxy.listener_export != target_listener) {
-        std.debug.assert(self.proxy_by_listener.remove(.{
-            .home = home,
-            .listener_export = proxy.listener_export,
-        }));
-        self.proxy_by_listener.putAssumeCapacity(.{
-            .home = home,
-            .listener_export = target_listener,
-        }, source_root);
+        unindexProxy(self, home, proxy);
+        self.proxy_by_listener.putAssumeCapacity(.{ .home = home, .listener_export = target_listener }, target_key);
         proxy.listener_export = target_listener;
     }
 }
@@ -339,13 +346,13 @@ pub fn deinitProxy(self: *Node, key: HomeKey, proxy: *Proxy) void {
     deinitStorage(self, proxy);
 }
 
-/// Release a removed proxy's home listener and drop it from both indexes.
+/// Release a removed proxy's home listener and drop it from the listener index.
 fn releaseHome(self: *Node, key: HomeKey, proxy: *Proxy) void {
     if (self.peer(key.home)) |home_peer| {
         const listener = model.ExportPosition.from(proxy.listener_export);
         const state = &home_peer.session_state;
         const source = if (state.captp_version == .next)
-            state.shorteningIncarnationForImport(.from(proxy.current_wire_pos))
+            state.shorteningIncarnationForImport(.from(key.wire_pos))
         else
             null;
         const detached = if (source) |claimed| state.detachPromiseSettlingNodeConsumer(claimed, listener) else false;
@@ -366,8 +373,7 @@ pub fn retireEscrow(self: *Node, recipient: *Recipient) void {
     recipient.releaseFailure(self.allocator);
 }
 
-/// Drop a proxy from both indexes before its storage goes.
+/// Drop a proxy's listener from the listener index.
 pub fn unindexProxy(self: *Node, home: PeerHandle, proxy: *const Proxy) void {
     std.debug.assert(self.proxy_by_listener.remove(.{ .home = home, .listener_export = proxy.listener_export }));
-    std.debug.assert(self.proxy_by_source.remove(.{ .home = home, .wire_pos = proxy.current_wire_pos }));
 }

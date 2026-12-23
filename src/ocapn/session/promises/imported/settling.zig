@@ -45,8 +45,7 @@ fn takeHold(self: *Session, entry: *ImportedPromise, hold: *ImportRelease) void 
 pub fn giveBackHold(self: *Session, entry: *ImportedPromise) void {
     const hold = entry.settling_hold orelse unreachable;
     entry.settling_hold = null;
-    hold.settle(self);
-    if (hold.live == 0) hold.destroy(self) else hold.ready();
+    hold.giveBackListener(self);
 }
 
 /// Arm this promise incarnation's one next-profile wire settling

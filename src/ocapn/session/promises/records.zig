@@ -39,6 +39,11 @@ pub const RetiredResolver = struct {
 
 pub const NodeSettlingResolver = struct {
     settling_source: PromiseIncarnation = .none,
+    /// The hold this listener keeps on its promise's import row when no
+    /// promise entry carries one, as under V1.0, which keeps no entries.
+    /// The Node keys the listener's proxy on that position, so the partner
+    /// must not reuse it while the listener waits.
+    hold: ?*ImportRelease = null,
 };
 
 /// The answer pairing is authority. Trace state is temporary scratch in the

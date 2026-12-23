@@ -177,7 +177,9 @@ declaration under `src/`.
 - **Settling listener holds**: `ImportRelease.prepareForListener`. One
   allocation per claimed promise row, a batch with its one-entry release, so a
   claim owns at most `max_imports`. A listen that adopts an armed listener
-  pays it too. It is given back when the last consumer leaves or the callback
+  pays it too, and so does a V1.0 Node listener, whose export's purpose holds
+  the pointer (`installNodeSettlingResolver`). It is given back when the last
+  consumer leaves or the callback
   is consumed, and frees at once unless a release was held back, which the
   drain then emits. Each hold waiting there carries a retain a partner mention
   granted, so they are bounded by the mentions admitted between two drains,
@@ -394,7 +396,7 @@ declaration under `src/`.
   and proxy recipients so a close visits only its own. On a 64-bit target the
   links add 16 bytes to a route row (40), a pending withdrawal (64), and an
   inline Passable batch (304), 32 to each batch gift (168), batch promise
-  (160), and promise proxy (88), and 48 to each proxy recipient (112, with
+  (160), and promise proxy (80), and 48 to each proxy recipient (112, with
   its window state), each held by `row_chain.holdSize`. The seven heads in
   `Chains` take 88 of the slot's 120 bytes (`slot_struct_budget_bytes`), and
   `Node.removing` adds one pointer. Linking, unlinking, re-keying, and
