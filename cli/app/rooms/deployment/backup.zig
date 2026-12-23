@@ -263,60 +263,13 @@ fn verifyContainers(docker: Docker, inventory: Inventory) !std.json.ArrayHashMap
         const service_name = labels[0];
         if (checked.map.contains(id)) return error.InvalidDockerResponse;
         try checked.map.put(docker.gpa, id, .{ .owner = project.owner, .service = service_name, .project = labels[1], .directory = labels[2] });
-        const actual = try std.json.parseFromSlice([]const DockerMount, docker.gpa, fields.rest(), .{ .ignore_unknown_fields = true });
+        const actual = try std.json.parseFromSlice([]const volumes.DockerMount, docker.gpa, fields.rest(), .{ .ignore_unknown_fields = true });
         defer actual.deinit();
-        verifyMounts(project.selected, service_name, actual.value) catch |err| {
+        volumes.verifyMounts(project.selected, service_name, actual.value) catch |err| {
             log.err(docker.io, "the mounts attached to {s} differ from its selected Compose configuration. Keep the services and recover the matching override before continuing", .{service_name});
             return err;
         };
     }
     if (checked.map.count() != inventory.containers.count()) return error.InvalidDockerResponse;
     return checked;
-}
-
-const DockerMount = struct { Type: []const u8, Destination: []const u8, Name: ?[]const u8 = null, Source: []const u8 };
-
-fn verifyMounts(selected: Selected, service_name: []const u8, actual: []const DockerMount) !void {
-    const service = selected.parsed.value.services.map.get(service_name) orelse return error.UnconfiguredDeploymentService;
-    for (service.volumes) |mount| {
-        if (std.mem.eql(u8, mount.type, "tmpfs")) continue;
-        const source = mount.source orelse return error.MissingDeploymentMount;
-        const location = if (std.mem.eql(u8, mount.type, "volume")) blk: {
-            const volume = selected.parsed.value.volumes.map.get(source) orelse return error.MissingDeploymentVolume;
-            break :blk volume.name;
-        } else source;
-        for (actual) |attached| {
-            if (!std.mem.eql(u8, mount.target, attached.Destination)) continue;
-            const current = if (std.mem.eql(u8, attached.Type, "volume")) attached.Name orelse return error.MissingDeploymentVolume else attached.Source;
-            if (!std.mem.eql(u8, mount.type, attached.Type) or !std.mem.eql(u8, location, current)) return error.DeploymentMountChanged;
-            break;
-        } else return error.DeploymentMountChanged;
-    }
-    try verifyResources(service.secrets, selected.parsed.value.secrets, "/run/secrets/", actual);
-    try verifyResources(service.configs, selected.parsed.value.configs, "/", actual);
-    for (actual) |attached| {
-        if (std.mem.eql(u8, attached.Type, "tmpfs")) continue;
-        const path = attached.Destination;
-        // Compose also attaches its declared file-backed secrets and configs.
-        for (service.volumes) |mount| {
-            if (std.mem.eql(u8, mount.target, path)) break;
-        } else if (!hasAttachment(service.secrets, "/run/secrets/", path) and !hasAttachment(service.configs, "/", path)) return error.UnconfiguredDeploymentMount;
-    }
-}
-
-fn verifyResources(attachments: anytype, definitions: anytype, directory: []const u8, actual: []const DockerMount) !void {
-    for (attachments) |attachment| {
-        const resource = definitions.map.get(attachment.source) orelse return error.MissingDeploymentResource;
-        const file = resource.file orelse continue;
-        for (actual) |mount| {
-            if (!attachment.matches(directory, mount.Destination)) continue;
-            if (!std.mem.eql(u8, mount.Type, "bind") or !std.mem.eql(u8, mount.Source, file)) return error.DeploymentMountChanged;
-            break;
-        } else return error.DeploymentMountChanged;
-    }
-}
-
-fn hasAttachment(attachments: anytype, directory: []const u8, path: []const u8) bool {
-    for (attachments) |attachment| if (attachment.matches(directory, path)) return true;
-    return false;
 }

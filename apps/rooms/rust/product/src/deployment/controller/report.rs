@@ -90,6 +90,15 @@ impl Report {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
+	pub fn removal_keys(&self) -> Vec<std::sync::Arc<str>> {
+		self.conditions
+			.keys()
+			.filter_map(|step| match step {
+				Step::Remove(name) => Some(name.clone()),
+				_ => None,
+			})
+			.collect()
+	}
 	pub fn pending_removal(&mut self, name: std::sync::Arc<str>, messages: Vec<String>) {
 		self.conditions.insert(
 			Step::Remove(name),

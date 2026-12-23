@@ -233,7 +233,22 @@ Read **Bots to permanently remove** alongside the rest of the plan. One approval
 glowcap apps rooms deployment configure --dir "$PWD" --apply --confirm "$digest"
 ```
 
-Rooms verifies the other changes first. For each bot it stops the agent, leaves its rooms, revokes access issued by its session and verifies the result before erasing local data. Backups and access issued by other sessions survive. Run `configure` again after an interruption. Completed changes stand. If a departure still needs an acknowledgment, [resume it](#resume-an-interrupted-release) before reviewing the remaining work.
+Rooms verifies the other changes first. Then it stops Scout’s agent, leaves the rooms in the plan and revokes the access Scout issued. Backups and access issued by other sessions survive.
+
+Someone could still get a new link just as Scout shuts down. Before deleting anything, Rooms checks the stopped session’s own volume in a container with no network access. If the check fails, Scout stays offline and keeps its data.
+
+#### If removal stops
+
+Run `configure` again to see what remains. Completed changes stand. If Scout’s session still has a room or an active grant, restart just the session and [review its access](#leave-rooms-and-end-access).
+
+```sh
+glowcap apps rooms deployment bots init --dir "$PWD" --locator http://directory:8080/locator scout
+glowcap apps rooms deployment configure --dir "$PWD" --release scout
+```
+
+If a caller left an operation unfinished, have that caller recover or release the result. For a missing departure acknowledgment, [resume the departure](#resume-an-interrupted-release). If you have no receipt, check with the room manager. A local check can’t account for a membership that no longer appears in Scout’s records.
+
+Use the same Rooms image for the deployment and Scout’s session. An older image, a custom start command or a mount that replaces the session’s files can prevent verification. If the volume itself is missing, restore it before starting Scout. If you only ran `bots init scout` without a room or locator, there was never a volume to restore. Review the files with `configure --dir "$PWD" --remove scout` instead. Rooms can’t distinguish that unused directory from one whose volume was lost.
 
 #### Leave rooms and end access
 

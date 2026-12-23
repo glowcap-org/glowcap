@@ -34,6 +34,65 @@ fn path(label: &str) -> rooms_testing::scratch::Scratch {
 	rooms_testing::scratch::Scratch::new(&format!("bootstrap-{label}"))
 }
 
+#[test]
+fn inspection_cannot_initialize_a_session() {
+	let path = path("existing");
+	assert!(Prepared::existing(&path).is_err());
+	assert!(!path.join(METADATA).exists());
+	drop(Prepared::open(&path).unwrap());
+	assert!(Prepared::existing(&path).is_err());
+	assert!(!path.join(STORE).exists());
+}
+
+#[tokio::test]
+async fn inspection_cannot_issue_the_first_public_branch() {
+	rooms_testing::local_set::run(async {
+		let path = path("unpublished");
+		let prepared = Prepared::open(&path).unwrap();
+		let store = prepared.store(limits(), 32 * 1024 * 1024).unwrap();
+		let host = Host::from_seed_with_options(prepared.seed(), rooms_glowcap::host_options()).unwrap();
+		let interrupted = prepared
+			.bootstrap
+			.open(
+				store,
+				host.clone(),
+				HostPlatform,
+				BootstrapOptions {
+					reply_bytes: NonZeroUsize::new(limits().forward_reply_bytes).unwrap(),
+					live_capacity: 128,
+					initial_connection: rooms_application::content::session::workspace::Connection::Relay,
+				},
+				|bootstrap| {
+					persist(&prepared.directory, bootstrap).unwrap();
+					std::future::ready(if bootstrap.anchor.is_some_and(|anchor| anchor.marker.is_some()) {
+						Err(loam::refusal("interrupted after persisting the live marker"))
+					} else {
+						Ok(())
+					})
+				},
+			)
+			.await;
+		assert!(interrupted.is_err());
+		host.close(PendingWork::Cancel).await.unwrap();
+		drop(prepared);
+		let existing = Prepared::existing(&path).unwrap();
+		for _ in 0..2 {
+			let host = Host::from_seed_with_options(existing.seed(), rooms_glowcap::host_options()).unwrap();
+			let error = existing
+				.released(&host, limits(), 32 * 1024 * 1024)
+				.await
+				.err()
+				.expect("inspection issued access");
+			assert!(
+				error.to_string().contains("unconfirmed public session branch"),
+				"{error}"
+			);
+			host.close(PendingWork::Cancel).await.unwrap();
+		}
+	})
+	.await;
+}
+
 #[tokio::test]
 async fn session_bootstrap_preserves_private_identity_and_content_across_physical_restart() {
 	rooms_testing::local_set::run(async {

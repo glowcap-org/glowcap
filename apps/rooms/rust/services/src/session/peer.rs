@@ -248,6 +248,16 @@ async fn served(session: glowcap::Session, report: Report, mut stop: tokio::sync
 	}
 }
 
+/// Inspect a stopped store without starting a session or opening listeners.
+pub async fn released(path: &std::path::Path) -> Result<super::ReleaseState, Error> {
+	let prepared = rooms_platform::storage::session::Prepared::existing(path)?;
+	let limits = production_limits()?;
+	let host = Host::from_seed_with_options(prepared.seed(), rooms_glowcap::host_options())?;
+	let result = prepared.released(&host, limits, SESSION_CAPACITY_BYTES).await;
+	host.close(PendingWork::Cancel).await?;
+	Ok(result?)
+}
+
 async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Result<(String, String), Error> {
 	// Readiness belongs to the process holding this directory's lease. A
 	// refused contender must leave the running owner's mirrors intact.
@@ -297,12 +307,11 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 	};
 	let runtime = transports.runtime();
 	owners.transports = Some(transports);
-	let limits = production_limits()?;
 	let credentials = crate::documents::DocumentFile::bridge_secrets(prepared.directory().clone());
 	let session = prepared
 		.start(
 			host.clone(),
-			limits,
+			production_limits()?,
 			SESSION_CAPACITY_BYTES,
 			rooms_application::content::session::custody::MAX_CUSTODY_FIELDS as u32,
 		)

@@ -102,6 +102,9 @@ impl Destroy {
 	pub fn describe(&self) -> Vec<String> {
 		let mut lines = vec![format!("Project {}", self.local.project)];
 		self.departure.describe(&mut lines);
+		if self.local.verify_session {
+			lines.push("Verify the stopped session has no memberships or issued access before deleting data".into());
+		}
 		for volume in &self.local.volumes {
 			lines.push(format!("Delete volume {volume}"));
 		}
@@ -138,12 +141,8 @@ impl Destroy {
 			}
 		}
 		// The adapter rechecks all identities before deleting anything.
-		let result = provider
-			.remove(writer, name, generation, Some(&self.local.after_stop))
-			.await?;
-		if result["ok"] != true || result["removed"] != *name {
-			return Err("Local deletion could not be verified. Preview storage with --remove.".into());
-		}
-		Ok(())
+		provider
+			.finish_removal(writer, name, generation, &self.local.after_stop)
+			.await
 	}
 }

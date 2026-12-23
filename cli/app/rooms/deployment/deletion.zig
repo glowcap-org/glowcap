@@ -160,6 +160,7 @@ pub const VerifyError = tree.TreeError || VolumeError;
 pub const Refusal = tree.TreeRefusal || VolumeRefusal;
 
 fn dockerFailure(io: std.Io, err: anyerror) VolumeError {
+    if (err == error.DeploymentMountChanged or err == error.UnconfiguredDeploymentMount) return error.ForeignVolume;
     switch (err) {
         inline error.MissingDeploymentMount,
         error.MissingDeploymentVolume,
@@ -334,9 +335,13 @@ pub const Storage = struct {
     /// exists. A volume that does not exist is already gone. Resolve the
     /// model before stopping a working bot and refuse any foreign container.
     pub fn verify(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool) VerifyError!Storage {
+        return verifyServices(state, docker, member, project, detached, .{});
+    }
+
+    pub fn verifyServices(state: Config, docker: Docker, member: Config, project: []const u8, detached: bool, services: @import("retire_inventory.zig").Services) VerifyError!Storage {
         try tree.privateTree(state, member);
         var digest: [32]u8 = undefined;
-        const names = modelNames(state, docker, member, project, &digest) catch |err| return dockerFailure(state.io, err);
+        const names = modelNames(state, docker, member, project, &digest, services) catch |err| return dockerFailure(state.io, err);
         var storage = checkVolumes(state, docker, project, &names, detached) catch |err| return dockerFailure(state.io, err);
         storage.configuration = digest;
         return storage;
@@ -372,12 +377,18 @@ pub const Storage = struct {
         return held.items;
     }
 
-    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8) ![volumes.member.len][]const u8 {
+    fn modelNames(state: Config, docker: Docker, member: Config, project: []const u8, digest: *[32]u8, services: @import("retire_inventory.zig").Services) ![volumes.member.len][]const u8 {
         const compose = try members.composeFor(state, member, docker, project);
         const model = try Selected.loadArgs(docker, try compose.args(&.{ "config", "--format", "json" }));
         defer model.deinit();
         std.crypto.hash.sha2.Sha256.hash(model.configuration, digest, .{});
         try model.onlyVolumes(&volumes.member);
+        // Compose describes the next start. A still-running container may
+        // belong to an older override and hold an entirely different store.
+        for ([_]?[]const u8{ services.bot, services.session }, [_][]const u8{ "bot", "member-session" }) |id, service| {
+            const container = id orelse continue;
+            try volumes.verifyMember(model, service, container, try state.image() orelse return error.ForeignVolume);
+        }
         var names: [volumes.member.len][]const u8 = undefined;
         for (volumes.member, &names) |slot, *name| {
             const resolved = try model.mountName(slot.service, slot.target, true);
@@ -441,12 +452,16 @@ pub const Storage = struct {
     /// `resumed` is true when `bots/.deleting-NAME` already exists. Every
     /// attempt syncs `bots` before removing a volume, so a rename an earlier
     /// attempt could not sync is durable first.
-    pub fn remove(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool) !Finish {
+    pub fn remove(self: Storage, state: Config, docker: Docker, name: []const u8, resumed: bool, reviewed_inode: ?u64) !Finish {
         const root = try state.dir.openDir(state.io, "bots", .{ .follow_symlinks = false });
         defer root.close(state.io);
         const stage = try members.stagedName(state.gpa, name);
         if (!resumed) root.renamePreserve(name, root, stage, state.io) catch |err| return notRetired(state, name, err);
         try state.syncDirectory("bots");
+        if (reviewed_inode) |inode| {
+            const actual = try root.statFile(state.io, stage, .{ .follow_symlinks = false });
+            if (actual.kind != .directory or actual.inode != inode) return error.MemberChanged;
+        }
         const left = try self.removeVolumes(state, docker, name);
         var removed = false;
         if (left.len == 0) {

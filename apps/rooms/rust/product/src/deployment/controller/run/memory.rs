@@ -120,6 +120,9 @@ impl Workspaces for Memory {
 	}
 }
 impl Storage for Memory {
+	async fn finish_removal(&self, _: &Writer<'_>, _: &str, _: &str, _: &str) -> Result<()> {
+		unreachable!()
+	}
 	async fn removals(&self, _: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
 		assert!(names.is_empty());
 		Ok(BTreeMap::new())

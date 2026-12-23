@@ -6,7 +6,7 @@ import subprocess
 from contextlib import contextmanager
 
 
-def configured_removal(deploy, *, release=False):
+def configured_removal(deploy, *, mode):
     deploy.env["COMPOSE_PROJECT_NAME"] = "unrelated"
     deploy.call("up", "--image", "fixture:rooms")
     deploy.call("bots", "init", "iris", "wren")
@@ -45,7 +45,7 @@ def configured_removal(deploy, *, release=False):
     configure("--remove", "wren", ok=False)
     configure("--release", "wren", ok=False)
     deploy.call("configure", "--release", "iris", "--remove", "iris", ok=False)
-    if release:
+    if mode != "--deployment-removal":
         # A previous cleanup stopped after retiring Wren. Approve its remaining
         # storage in the same plan as Iris, without reopening Wren's session.
         (bots / "wren").rename(bots / ".deleting-wren")
@@ -54,8 +54,14 @@ def configured_removal(deploy, *, release=False):
         scenario.write_text(json.dumps(case))
         target.write_text(json.dumps(dict(owner="pat", bots={name: {"state": "removed"} for name in ("iris", "wren")})))
         configure("--register", target, "--if-current", saved["generation"])
-        live_release(deploy, configure)
+        live_release(deploy, configure, mode)
         return
+    # Files-only init has no store to check. Local-only review remains available.
+    scenario.write_text(
+        json.dumps(case | {"containers": [], "held": [], "missing": ["session-state", "bot-home", "bot-state"]})
+    )
+    assert not configure("--remove", "iris")["removal"]["storage"]["present"]
+    scenario.write_text(json.dumps(case))
     preview = configure("--remove", "iris")
     assert preview["removal"]["project"] == project, preview
     assert sorted(preview["removal"]["storage"]["present"]) == sorted(volumes), preview
@@ -248,7 +254,7 @@ def external_backup(deploy):
     assert deploy.log.read_bytes() == log
 
 
-def live_release(deploy, configure):
+def live_release(deploy, configure, mode):
     """Only Docker is simulated. The session, directory, membership and grant are real."""
     binary = str(deploy.binary)
     rooms = [binary, "apps", "rooms"]
@@ -278,6 +284,14 @@ def live_release(deploy, configure):
         result = subprocess.run(command, env=env, check=True, timeout=15, capture_output=True)
         return json.loads(result.stdout)
 
+    staged = deploy.scratch / "staged"
+
+    def staged_session():
+        return serve("session", "serve", f"--dir={staged}", "--transport=tcp", "--port=0")
+
+    with staged_session():
+        if mode == "--deployment-release-storage":
+            session("access", "issue", "--id=retained", "--label=retained", "--rights=observer", directory=staged)
     manager = deploy.scratch / "manager"
     owner = deploy.scratch / "owner"
     with (
@@ -307,6 +321,7 @@ def live_release(deploy, configure):
         session("access", "issue", "--id=agent", "--label=bot", "--rights=collaborator")
         deploy.env.update(
             RELEASE_SESSION=str(state),
+            RELEASE_STAGED=str(staged),
             RELEASE_READY=str(ready),
             RELEASE_CLI=binary,
             RELEASE_ROOT=str(deploy.workspace),
@@ -319,57 +334,95 @@ def live_release(deploy, configure):
         override.unlink()
         override.write_text("{}")
         (deploy.workspace / "bots.override.yml").write_text("{}")
-        plan = configure()
-        assert plan["conditions"]["remove/iris"]["status"] == "pending", plan
-        assert plan["execution"]["format"] == "rooms.execution.v1"
-        destroy, staged = plan["execution"]["actions"]
-        assert staged["resource"] == "remove/wren" and staged["action"] == "destroy"
-        assert not staged["stopAgent"] and not staged["rooms"] and len(staged["volumes"]) == 3
-        assert destroy["resource"] == "remove/iris" and destroy["action"] == "destroy"
-        assert destroy["stopAgent"]
-        text = deploy.call("configure").stdout
-        assert "Bots to permanently remove" in text and "orchard" in text and "Delete working copy one" in text, text
-        assert "--apply --confirm " + plan["confirm"] in text and "ocapn://" not in text
-        assert destroy["rooms"] == ["orchard"] and destroy["workspaces"] == ["one"]
-        assert [grant["id"] for grant in destroy["grants"]] == ["agent"]
-        assert len(destroy["volumes"]) == 3 and "ocapn://" not in json.dumps(plan)
-        checkout = override.parent / "projects/two"
-        checkout.mkdir()
-        configure("--apply", "--confirm", plan["confirm"], ok=False)
-        checkout.rmdir()
-        configure("--apply", ok=False)
-        configure("--apply", "--confirm", plan["confirm"], "--node", "owner", ok=False)
-        preview = configure("--release", "iris")
-        assert preview["release"]["rooms"] == ["orchard"], preview
-        assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
-        assert "ocapn://" not in json.dumps(preview)
-        session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
-        configure("--apply", "--confirm", plan["confirm"], ok=False)
-        configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
         scenario = deploy.scratch / "removal.json"
         case = json.loads(scenario.read_text())
-        assert not case.get("agent_stopped")
-        scenario.write_text(json.dumps(case | {"restarting": True}))
-        current = configure("--release", "iris")
-        assert current["release"]["stopAgent"]
-        assert current["release"]["rooms"] == ["orchard"]
+        if mode == "--deployment-release-storage":
+            # A local-only deletion could have staged Wren with its grants intact.
+            blocked = configure(ok=False)
+            assert "confirm" not in blocked and "issued access" in blocked["failure"], blocked
+            with staged_session():
+                session("access", "revoke", "--id=retained", directory=staged)
+            scenario.write_text(
+                json.dumps(case | {"containers": [], "removed": [v for v in case["held"] if "-iris-" in v]})
+            )
+            assert "confirm" not in configure(ok=False)
+            for drift in ("old_override", "old_image", "nested", "subpath", "redirect", "foreign_image"):
+                scenario.write_text(json.dumps(case | {drift: True}))
+                assert "confirm" not in configure(ok=False), drift
+            return
+        if mode == "--deployment-release":
+            scenario.write_text(json.dumps(case))
+            plan = configure()
+            assert plan["conditions"]["remove/iris"]["status"] == "pending", plan
+            assert plan["execution"]["format"] == "rooms.execution.v1"
+            destroy, staged = plan["execution"]["actions"]
+            assert staged["resource"] == "remove/wren" and staged["action"] == "destroy"
+            assert (
+                staged["verifySession"]
+                and not staged["stopAgent"]
+                and not staged["rooms"]
+                and len(staged["volumes"]) == 3
+            )
+            assert destroy["resource"] == "remove/iris" and destroy["action"] == "destroy"
+            assert destroy["stopAgent"]
+            text = deploy.call("configure").stdout
+            assert "Bots to permanently remove" in text and "orchard" in text and "Delete working copy one" in text, (
+                text
+            )
+            assert "--apply --confirm " + plan["confirm"] in text and "ocapn://" not in text
+            assert destroy["rooms"] == ["orchard"] and destroy["workspaces"] == ["one"]
+            assert [grant["id"] for grant in destroy["grants"]] == ["agent"]
+            assert len(destroy["volumes"]) == 3 and "ocapn://" not in json.dumps(plan)
+            checkout = override.parent / "projects/two"
+            checkout.mkdir()
+            configure("--apply", "--confirm", plan["confirm"], ok=False)
+            checkout.rmdir()
+            configure("--apply", ok=False)
+            configure("--apply", "--confirm", plan["confirm"], "--node", "owner", ok=False)
+            preview = configure("--release", "iris")
+            assert preview["release"]["rooms"] == ["orchard"], preview
+            assert [grant["id"] for grant in preview["release"]["grants"]] == ["agent"]
+            assert "ocapn://" not in json.dumps(preview)
+            session("access", "issue", "--id=guest", "--label=guest", "--rights=observer")
+            configure("--apply", "--confirm", plan["confirm"], ok=False)
+            configure("--release", "iris", "--confirm", preview["confirm"], ok=False)
+            case = json.loads(scenario.read_text())
+            assert not case.get("agent_stopped")
+            scenario.write_text(json.dumps(case | {"restarting": True}))
+            current = configure("--release", "iris")
+            assert current["release"]["stopAgent"]
+            assert current["release"]["rooms"] == ["orchard"]
+            scenario.write_text(json.dumps(case))
+            assert configure()["confirm"] != plan["confirm"]
+            return
+
         scenario.write_text(json.dumps(case | {"storage": {}}))
         refreshed = configure()
-        assert refreshed["confirm"] != plan["confirm"]
-        applied = configure("--apply", "--confirm", refreshed["confirm"])
+        # Exercise the gap between the live inventory and session shutdown.
+        scenario.write_text(json.dumps(case | {"storage": {}, "late_grant": True}))
+        refused = configure("--apply", "--confirm", refreshed["confirm"], ok=False)
+        assert "stopped session" in refused["failure"], refused
+        after = json.loads(scenario.read_text())
+        assert not after["containers"] and not after["removed"] and override.parent.exists()
+        assert "confirm" not in configure(ok=False)
+        # A restart to settle the late grant must not recreate the agent.
+        with serve(
+            "session",
+            "serve",
+            "--transport=iroh",
+            "--reachability=direct",
+            f"--dir={state}",
+            f"--readiness-file={ready}",
+            "--dial-transports=tcp",
+        ):
+            session("access", "revoke", "--id=late")
+            assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
+        retry = configure()
+        assert retry["confirm"] != refreshed["confirm"]
+        applied = configure("--apply", "--confirm", retry["confirm"])
         assert applied["converged"] and applied["conditions"]["remove/iris"]["status"] == "current"
         assert applied["conditions"]["remove/wren"]["status"] == "current"
         assert not override.parent.exists() and not (deploy.workspace / "bots/.deleting-wren").exists()
         again = configure()
         assert again["converged"] and not again["execution"]["actions"] and "confirm" not in again
         assert json.loads(scenario.read_text())["agent_stopped"]
-        assert all(row["state"] == "revoked" for row in session("access", "list")["accesses"])
-        for key in (
-            "RELEASE_SESSION",
-            "RELEASE_READY",
-            "RELEASE_CLI",
-            "RELEASE_OWNER",
-            "RELEASE_ROOT",
-            "RELEASE_LOCATOR",
-        ):
-            del deploy.env[key]

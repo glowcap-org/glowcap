@@ -127,5 +127,21 @@ impl Run<'_> {
 			}
 			self.report.removal(name, Ok(()));
 		}
+		// Absence is a postcondition even for keys that needed no action at review.
+		let keys = self.report.removal_keys();
+		if !keys.is_empty() {
+			let mut inventory = deployment.provider.removals(deployment.root, &keys).await.ok();
+			for name in keys {
+				if !matches!(
+					inventory.as_mut().and_then(|rows| rows.remove(name.as_ref())),
+					Some(None)
+				) {
+					self.report.removal(
+						name,
+						Err("Cannot confirm absence after apply. Review a fresh plan.".into()),
+					);
+				}
+			}
+		}
 	}
 }

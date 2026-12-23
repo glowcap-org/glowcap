@@ -15,7 +15,8 @@ pub use config::{Config, HELP, Transport};
 pub use error::Error;
 pub use local::{Event, Local};
 pub use notice::{Notice, Report};
-pub use peer::Peer;
+pub use peer::{Peer, released};
+pub use rooms_runtime::session::managed::ReleaseState;
 pub use transports::Dial;
 
 use std::future::Future;

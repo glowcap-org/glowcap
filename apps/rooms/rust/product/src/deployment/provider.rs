@@ -111,6 +111,8 @@ pub(super) struct Removal {
 	pub directory: String,
 	pub volumes: Vec<String>,
 	pub workspaces: Vec<String>,
+	#[serde(rename = "verifySession")]
+	pub verify_session: bool,
 	#[serde(skip)]
 	pub session: Option<SessionId>,
 	#[serde(skip)]
@@ -119,6 +121,7 @@ pub(super) struct Removal {
 	pub after_stop: String,
 }
 pub(super) trait Storage {
+	async fn finish_removal(&self, writer: &Writer<'_>, key: &str, generation: &str, digest: &str) -> Result<()>;
 	async fn preview_removal(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Removal>;
 	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>>;
 	async fn release_target(&self, writer: &Writer<'_>, key: &str, generation: &str) -> Result<Release>;

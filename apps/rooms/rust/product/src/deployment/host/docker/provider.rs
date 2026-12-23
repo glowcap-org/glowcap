@@ -153,7 +153,33 @@ impl Workspaces for Docker {
 		inputs.changes(root, key, spec).await
 	}
 }
+// Only the explicit local-only recovery command can omit the final
+// offline proof. Never use its digest for a deployment apply.
+async fn verified_removal(w: &Writer<'_>, key: &str, generation: &str, confirm: Option<&str>) -> Result<Value> {
+	let mut args = vec![key, "--generation", generation, "--verify-release"];
+	if let Some(value) = confirm {
+		args.extend(["--confirm", value]);
+	}
+	let reply: Value = serde_json::from_slice(&w.cli(&["retire"], &args).await?)?;
+	if reply["ok"] != true {
+		return Err(Fault::Said(
+			reply["summary"]
+				.as_str()
+				.unwrap_or("Cannot verify local storage.")
+				.to_owned(),
+		));
+	}
+	Ok(reply)
+}
+
 impl Storage for Docker {
+	async fn finish_removal(&self, w: &Writer<'_>, key: &str, generation: &str, digest: &str) -> Result<()> {
+		let reply = verified_removal(w, key, generation, Some(digest)).await?;
+		if reply["removed"] != key {
+			return Err("Local deletion could not be verified.".into());
+		}
+		Ok(())
+	}
 	async fn removals(&self, root: &Path, names: &[Arc<str>]) -> Result<BTreeMap<String, Option<String>>> {
 		Ok(removals(root, names)
 			.await?
@@ -195,7 +221,9 @@ impl Storage for Docker {
 		struct Inventory {
 			project: String,
 			directory: String,
-			retired: bool,
+			verifier: Option<String>,
+			session_running: bool,
+			running: bool,
 			outstanding: Value,
 			storage: Volumes,
 			workspaces: Vec<Checkout>,
@@ -213,29 +241,24 @@ impl Storage for Docker {
 		struct Services {
 			session: Option<String>,
 		}
-		let mut reply = self.remove(w, key, generation, None).await?;
-		if reply["ok"] != true {
-			// The retire adapter emits only fixed diagnostics, a validated key and error names.
-			return Err(Fault::Said(
-				reply["summary"]
-					.as_str()
-					.unwrap_or("Cannot verify local storage.")
-					.to_owned(),
-			));
-		}
+		let mut reply = verified_removal(w, key, generation, None).await?;
 		let plan: Inventory = serde_json::from_value(reply["removal"].take())?;
 		if !plan.outstanding.is_null() {
 			return Err("Resolve the interrupted departure before deleting this bot.".into());
 		}
-		let session = if plan.retired {
-			None
+		let session = if plan.session_running {
+			Some(SessionId(
+				plan.services.session.ok_or("Missing live session identity.")?,
+			))
 		} else {
-			Some(SessionId(plan.services.session.ok_or(
-				"Start the original session to verify membership and grants before removal.",
-			)?))
+			if plan.running {
+				return Err("Stop the agent or restore its original session before removal.".into());
+			}
+			None
 		};
 		Ok(Removal {
 			session,
+			verify_session: plan.verifier.is_some(),
 			project: plan.project,
 			directory: plan.directory,
 			volumes: plan.storage.present,

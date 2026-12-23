@@ -147,11 +147,25 @@ impl<'a> Run<'a> {
 		}
 		let actions = &self.offer.actions;
 		let authorized = match self.caller {
-			Caller::Host { apply: true, .. } => actions
-				.iter()
-				.all(|(step, obs)| obs.change().is_none() || scope.host_allows(step)),
+			Caller::Host { apply, .. } => {
+				if let Some((step, _)) = actions
+					.iter()
+					.find(|(step, obs)| obs.change().is_some() && !scope.host_allows(step))
+				{
+					self.execution = None;
+					self.report.block(
+						&Step::Deployment,
+						format!("Review and apply {step} separately before continuing."),
+					);
+					return None;
+				}
+				if !apply {
+					return None;
+				}
+				true
+			}
 			Caller::Reset(Some(_)) => true,
-			Caller::Host { apply: false, .. } | Caller::Reset(None) | Caller::Observe => return None,
+			Caller::Reset(None) | Caller::Observe => return None,
 			Caller::Admission { seat, .. } => actions
 				.iter()
 				.all(|(k, v)| v.change().is_none() || k == seat && v.change() == Some(&Change::Seat)),
@@ -313,8 +327,8 @@ impl<'a> Run<'a> {
 		};
 		let result = self.survey(&deployment, writer.as_ref(), &steps, removals).await;
 		if result.is_ok()
-			&& let Some(lease) = &writer
 			&& let Some(approved) = self.approve(&scope)
+			&& let Some(lease) = &writer
 		{
 			self.apply(&deployment, lease, &steps, approved).await;
 		}
@@ -394,22 +408,36 @@ mod tests {
 			"seat/desk/work",
 			"session/desk",
 		] {
-			let mut run = Run::new(
-				&controller,
-				Caller::Host {
-					confirm: None,
-					apply: true,
-					node: Some(node),
-					detail: false,
-					expected: None,
-				},
-			)?;
-			run.observe(&Step::Agent("desk".into()), Observation::new(None, Some(Change::Start)));
-			run.observe(
-				&Step::Control("desk".into(), "@shared".into()),
-				Observation::new(None, Some(Change::Control(None))),
-			);
-			assert!(run.approve(&Scope::parse(node)?).is_none());
+			for apply in [false, true] {
+				let mut run = Run::new(
+					&controller,
+					Caller::Host {
+						confirm: None,
+						apply,
+						node: Some(node),
+						detail: true,
+						expected: None,
+					},
+				)?;
+				run.observe(&Step::Agent("desk".into()), Observation::new(None, Some(Change::Start)));
+				run.observe(
+					&Step::Control("desk".into(), "@shared".into()),
+					Observation::new(None, Some(Change::Control(None))),
+				);
+				run.execution = Some(if apply {
+					execution::Execution::Approved(vec![])
+				} else {
+					execution::Execution::Preview {
+						digest: "test".into(),
+						view: json!({}),
+					}
+				});
+				assert!(run.approve(&Scope::parse(node)?).is_none());
+				let (reply, _) = run.finish(Path::new("."))?;
+				assert_eq!(reply["ok"], false);
+				assert!(reply["failure"].as_str().unwrap().contains("bot/desk"));
+				assert!(reply.get("confirm").is_none() && reply.get("execution").is_none());
+			}
 		}
 		Ok(())
 	}

@@ -8,9 +8,9 @@ def docker_fixture(scratch):
     fakebin.mkdir()
     docker = fakebin / "docker"
     docker.write_text(
-        f"#!{sys.executable}\n"
+        f"#!{sys.executable} -S\n"
         + """
-import hashlib, json, os, pathlib, shutil, signal, subprocess, sys, time
+import json, os, pathlib, signal, sys, time
 a = sys.argv[1:]
 with open(os.environ['DOCKER_LOG'], 'a') as f:
     f.write(json.dumps(a) + '\\n')
@@ -22,7 +22,17 @@ if 'ADMIN_SCENARIO' in os.environ:
     scenario = pathlib.Path(os.environ['ADMIN_SCENARIO'])
     case = json.loads(scenario.read_text())
     storage = case.get('storage', {}).get(str(case.get('current')))
+    if a[:2]==['image','inspect'] and 'org.glowcap.rooms.release-check' in ' '.join(a):
+        print('' if case.get('old_image') else '1')
+        sys.exit(0)
     if 'RELEASE_SESSION' in os.environ:
+        if a[0]=='run' and a[-2:] == ['check-released','/session-state']:
+            staged = '-wren-' in a[a.index('--mount')+1]
+            assert (staged or not case['containers']) and '--network=none' in a and '--pull=never' in a
+            assert '--read-only' in a and '--cap-drop=ALL' in a and '--security-opt=no-new-privileges' in a
+            assert a[a.index('--mount')+1].endswith('_session-state,dst=/session-state,volume-nocopy')
+            verifier = pathlib.Path(os.environ['RELEASE_CLI']).parents[1] / 'libexec/rooms-session'
+            os.execv(verifier, [str(verifier),'check-released',os.environ['RELEASE_STAGED' if staged else 'RELEASE_SESSION']])
         if a[:2] == ['ps','--no-trunc']:
             for cid, service in [('c'*64, 'session'), ('d'*64, 'directory')]:
                 print(json.dumps([cid, 'running', 'healthy', os.environ['RELEASE_ROOT'], 'glowcap-rooms', service]))
@@ -50,8 +60,20 @@ if 'ADMIN_SCENARIO' in os.environ:
             for row in case['containers']: print(json.dumps(row))
         sys.exit(0)
     if 'containers' in case and a[:2] == ['container', 'inspect']:
-        assert a[-1] == case['containers'][0][0]
-        print('exited' if case.get('agent_stopped') else 'running')
+        cid, project, directory, service = next(row for row in case['containers'] if row[0]==a[-1])
+        if '.HostConfig.Mounts' in a[-2]:
+            actual = [('session-state','/session-state')] if service == 'member-session' else [('bot-state','/bot-state'),('bot-home','/bot-state/home')]
+            if service == 'member-session' and case.get('old_override'): project = 'another-store'
+            mounts = [dict(Type='volume',Destination=path,Name=project+'_'+key,Source='/data') for key,path in actual]
+            specs = [dict(Target='/session-state',VolumeOptions=dict(Subpath='other'))] if case.get('subpath') else None
+            tmpfs = {'/run/rooms-session':'mode=0700'}
+            if case.get('nested'): tmpfs['/session-state/data'] = ''
+            args = ['apps','rooms','session','serve','--dir=/session-state','--readiness-file=/run/rooms-session/use.sturdyref']
+            if case.get('redirect'): args[-1] = '--readiness-file=/elsewhere'
+            image = 'sha256:' + ('b' if case.get('foreign_image') else 'a')*64
+            print(json.dumps(dict(mounts=mounts,specs=specs,tmpfs=tmpfs,args=args,path='/runtime/bin/glowcap',image=image)))
+            sys.exit(0)
+        print('exited' if service=='bot' and case.get('agent_stopped') else 'running')
         sys.exit(0)
     if 'containers' in case and a[0] == 'exec' and a[-3:] == ['bot', 'status', '--dir=/bot-state']:
         assert a[1] == case['containers'][0][0]
@@ -64,6 +86,12 @@ if 'ADMIN_SCENARIO' in os.environ:
         if a[0] == 'stop' and 'RELEASE_SESSION' in os.environ and a[-1] == 'a'*64:
             case['agent_stopped'] = True
             scenario.write_text(json.dumps(case))
+        if a[0] == 'stop' and 'RELEASE_SESSION' in os.environ and a[-1] == 'b'*64:
+            import subprocess
+            session = [os.environ['RELEASE_CLI'],'apps','rooms','session','--dir='+os.environ['RELEASE_SESSION']]
+            if case.get('late_grant'):
+                subprocess.run([*session[:4],'access','issue',session[-1],'--id=late','--label=late','--rights=observer'],check=True,capture_output=True)
+            subprocess.run([*session[:4],'stop',session[-1]],check=True,capture_output=True)
         if a[0] == 'rm':
             case['containers'] = [row for row in case['containers'] if row[0] != a[-1]]
             case['running']['iris'] = bool(case['containers'])
@@ -133,6 +161,7 @@ if 'ADMIN_SCENARIO' in os.environ:
         hook = case.pop('rm_hook', None)
         if hook:
             env = {k: v for k, v in os.environ.items() if k != 'ADMIN_SCENARIO'}
+            import subprocess
             hooked = subprocess.run(hook['argv'], env=env, capture_output=True, text=True, timeout=10)
             pathlib.Path(hook['result']).write_text(json.dumps(dict(code=hooked.returncode, stderr=hooked.stderr)))
         # `lost` refuses every removal. `partial` refuses after the first.
@@ -262,6 +291,7 @@ if 'ADMIN_SCENARIO' in os.environ and '--project-directory' in a:
                 (project.parent / path).unlink()
             # `copy_on_dismiss` maps a request to directories the host copies as it is read.
             for source, target in case.get('copy_on_dismiss', {}).get(str(row['id']), []):
+                import shutil
                 shutil.copytree(project.parent / source, project.parent / target)
             check = case.get('before_approval', {}).get(str(row['id']))
             if check:
@@ -370,6 +400,7 @@ elif a[:1] == ['build']:
     for row in (root / receipt).read_text().splitlines():
         digest, mode, name = row.split(' ', 2)
         expected.add(name)
+        import hashlib
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
     assert {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} == expected
     assert a[a.index('--platform') + 1] in ('linux/amd64', 'linux/arm64')

@@ -17,6 +17,8 @@ use receipts::{
 pub(super) mod receipt_observation;
 pub(super) mod receipts;
 mod registration;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use registration::inspection;
 pub(super) use registration::registration;
 pub(super) mod direct_thread;
 mod discovery;
