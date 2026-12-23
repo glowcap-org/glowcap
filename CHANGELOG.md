@@ -41,6 +41,9 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- Rust: `ContextAllocator` is an `unsafe` trait, because the library writes through every block an implementation returns. Write `unsafe impl ContextAllocator` and check that `alloc` returns null or a block of the requested size and alignment.
+- TypeScript: a `Context.withAllocator` allocator that returns a block that is too short, misaligned, or at an address still in use is refused, and the library sees an out-of-memory failure. Before, the library wrote past the block.
+
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - Zig callers using `session.SettlingMovePlan` should pass the plan directly to `commitPromiseSettlingMove`. The session now owns follower storage throughout the move. The plan no longer exposes `primary` or `followers`.

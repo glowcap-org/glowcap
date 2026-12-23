@@ -31,7 +31,13 @@ pub fn abi_version() -> (u32, u32, u32) {
 /// A host-supplied allocation backend for a [`Context`]. Every method must be
 /// thread-safe. The library may call them from any thread that touches a handle
 /// created in the context.
-pub trait ContextAllocator: Send + Sync {
+///
+/// # Safety
+/// The library reads and writes every block `alloc` returns without checking
+/// it. An implementation must return null or a block of at least `size`
+/// bytes, aligned to `alignment`, that stays valid and unshared until the
+/// library passes it to `free`.
+pub unsafe trait ContextAllocator: Send + Sync {
 	/// Return a block of at least `size` bytes aligned to `alignment`, or null on
 	/// failure.
 	fn alloc(&self, size: usize, alignment: usize) -> *mut u8;
