@@ -380,3 +380,57 @@ pub fn openAdmissionRelay(backend: *AdmissionBackend) !AdmissionBackend.Fd {
     backend.platform.last_recycled_token = prior_recycled_token;
     return fd;
 }
+
+const secure_designator = @as([64]u8, @splat('a'));
+
+/// A relay backend whose connections run through `owner`'s TLS runtime.
+pub fn secureBackend(owner: *net.tls.runtime_owner.Owner) !AdmissionBackend {
+    return AdmissionBackend.initWithRelay(
+        std.testing.allocator,
+        8,
+        1,
+        64,
+        .{
+            .url = "wss://127.0.0.1:1/relay",
+            .entropy_seed = @as([std.Random.DefaultCsprng.secret_seed_length]u8, @splat(0x91)),
+            .tls_owner = owner.*,
+            .send_staging_bytes = frame_cap,
+        },
+    );
+}
+
+/// The keyed-relay dial target the secure fixtures use.
+pub fn secureRelayTarget() AdmissionBackend.ConnectTarget {
+    return .{ .keyed_relay = .{ .designator = &secure_designator, .relay = null } };
+}
+
+/// Dial through the secure backend and drive it to the WebSocket upgrade.
+pub fn startSecureRelay(backend: *AdmissionBackend) !AdmissionBackend.Fd {
+    const fd = try backend.startDial(71, secureRelayTarget());
+    var completions: [1]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    return fd;
+}
+
+/// Answer the upgrade and expect the dial's completion under `expected_user_data`.
+pub fn completeSecureUpgrade(
+    backend: *AdmissionBackend,
+    expected_user_data: u64,
+    completions: []net.completion.Completion,
+) !void {
+    const conn = backend.conns.get(1).?;
+    var response_buf: [256]u8 = undefined;
+    const response = try std.mem.print(
+        &response_buf,
+        "HTTP/1.1 101 Switching Protocols\r\n" ++
+            "Upgrade: websocket\r\n" ++
+            "Connection: Upgrade\r\n" ++
+            "Sec-WebSocket-Accept: {s}\r\n\r\n",
+        .{conn.expected_accept[0..]},
+    );
+    try backend.platform.completeRecv(response);
+    try std.testing.expectEqual(@as(usize, 1), try backend.poll(completions, 0));
+    try std.testing.expectEqual(expected_user_data, completions[0].user_data);
+    try std.testing.expectEqual(@as(i32, 0), completions[0].result);
+}
