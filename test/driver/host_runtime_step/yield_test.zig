@@ -75,16 +75,18 @@ test "host runtime: a close that completes over yielded work leaves the readines
     defer call.deinit();
 
     // The first step leaves work behind and raises the wake for it. The close
-    // then completes inside a later step, and that step consumes the wake: no
-    // step after a completed close would.
+    // then completes inside a later step. That step answers progress and
+    // consumes the wake: no step after a completed close would.
     var fds = [_]std.posix.pollfd{.{ .fd = try runtime.readinessDescriptor(), .events = std.posix.POLL.IN, .revents = 0 }};
     try std.testing.expect((try runtime.stepAny(0)) != null);
     try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&fds, 0));
     runtime.beginClose(.cancel);
     var rounds: usize = 0;
-    while (runtime.closeOutcome() == .pending and rounds < 64) : (rounds += 1) _ = try runtime.stepAny(0);
+    var completing: ?glowcap.net.Progress = null;
+    while (runtime.closeOutcome() == .pending and rounds < 64) : (rounds += 1) completing = try runtime.stepAny(0);
     try std.testing.expect(runtime.closeOutcome() != .pending);
-    _ = try runtime.stepAny(0);
+    try std.testing.expect(completing != null);
+    try std.testing.expectEqual(@as(?glowcap.net.Progress, null), try runtime.stepAny(0));
     fds[0].revents = 0;
     try std.testing.expectEqual(@as(usize, 0), try std.posix.poll(&fds, 0));
 }

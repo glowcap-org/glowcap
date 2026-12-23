@@ -152,6 +152,7 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
     self.readTurnClock();
     defer self.turn_ms = null;
     const open_wires = self.open_wire_count;
+    const close_was_pending = self.closeOutcome() == .pending;
     progressCloses(self) catch |err| return turnFailure(self, err);
     if (self.terminal_failure != null) return error.LoopTerminal;
     if (self.closeOutcome() != .pending) {
@@ -160,7 +161,10 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
         // would hold the readiness descriptor raised for good.
         drainReadinessWake(self);
         if (self.terminal_failure != null) return error.LoopTerminal;
-        return null;
+        // The step that completes the close answers progress once, so an
+        // embedder that waits on step activity observes the close without
+        // polling for it.
+        return if (close_was_pending) .idle else null;
     }
     Internal.applySettleMailbox(self) catch |err| return turnFailure(self, err);
     // Input the sweep moved is progress no source reports, so a step that
