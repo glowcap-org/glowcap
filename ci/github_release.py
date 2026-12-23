@@ -24,7 +24,10 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
   seal-prepared TAG       records the complete assets, release facts, and notes
                           as one generation before the workflow saves it.
   verify-prepared TAG     checks that generation's identity and every byte after
-                          preparation or restoration, before draft effects.
+                          preparation or restoration, before draft effects, and
+                          requires the seal's provenance to be signed by this
+                          workflow at this tag. Any job of the run can store an
+                          artifact, and only the release job can sign one.
   publish-draft TAG       resumes this run's release: creates the draft unless
                           one exists, uploads only the missing assets, requires
                           the draft to hold every asset, then makes it public.
@@ -323,6 +326,29 @@ def prepared_generation(repository, tag, commit, run_id, *, seal=False):
     else:
         require(PREPARED.is_file() and not PREPARED.is_symlink(), "prepared release seal is missing")
         require(json.loads(PREPARED.read_text()) == {"files": files}, "prepared release bytes differ from its seal")
+        require_seal_provenance(repository, tag, commit)
+
+
+def require_seal_provenance(repository, tag, commit):
+    """The seal names every prepared byte, so its signer vouches for the whole generation."""
+    verified = subprocess.run(
+        [
+            "gh",
+            "attestation",
+            "verify",
+            str(PREPARED),
+            "--repo",
+            repository,
+            "--signer-workflow",
+            f"{repository}/.github/workflows/release.yml",
+            "--source-ref",
+            f"refs/tags/{tag}",
+            "--source-digest",
+            commit,
+        ],
+        timeout=120,
+    )
+    require(verified.returncode == 0, "prepared release seal is not signed by this workflow at this tag")
 
 
 def bundles(repository, tag):

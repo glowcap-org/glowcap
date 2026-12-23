@@ -293,10 +293,13 @@ release itself is two commands and two workflows.
    Each host stores its archives as soon as they are built. A job that
    builds nothing attests the build provenance of the stored archives, so
    the signing permission never runs beside a compiler or a dependency's
-   build script. A job with no signing permission proves the
-   stored browser archives, and each Linux host proves the Rooms image from
-   its exact product archive. One job then publishes the image by digest with its
-   provenance and software bill of materials, and fills a draft release that
+   build script. The proof jobs start after it. A job with no signing
+   permission proves the stored browser archives, and each Linux host proves
+   the Rooms image from its exact product archive.
+
+   One job then publishes the image by digest with its provenance and
+   software bill of materials. It signs a record of every prepared file and
+   fills a draft release only from files that record names. The draft
    becomes public only when it holds every asset and its provenance bundle
    ([`github_release.py`](../ci/github_release.py)). The public release
    dispatches the

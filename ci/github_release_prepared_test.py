@@ -3,6 +3,7 @@
 The release workflow owns the immutable same-run artifact. These fixtures hold
 the bytes, identity, and refusal boundaries around its upload and restoration;
 they do not contact Actions, the attestation service, or a package registry.
+A stub gh answers for the seal's provenance.
 """
 
 import hashlib
@@ -12,11 +13,29 @@ import unittest
 from unittest import mock
 
 import github_release as RELEASE
-from github_release_test import MARKER, REPOSITORY, TAG, build_artifacts, run_main, workdir
-from workflows import jobs, selected, step
+from github_release_test import COMMIT, MARKER, REPOSITORY, TAG, build_artifacts, run_main, workdir
+from workflows import jobs, on_path, selected, step, stub
+
+GH = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['GH_LOG'], 'a') as log:
+    log.write(json.dumps(sys.argv[1:]) + '\\n')
+sys.exit(int(os.environ['GH_VERIFIES']))
+"""
+
+
+def signer(root, *, verifies=True):
+    """The environment in which gh reports whether the seal's provenance verifies."""
+    stub(root / "bin", "gh", GH)
+    return on_path(root / "bin", GH_LOG=str(root / "gh.log"), GH_VERIFIES="0" if verifies else "1")
 
 
 class Prepared(unittest.TestCase):
+    def setUp(self):
+        signed = mock.patch.object(RELEASE, "require_seal_provenance")
+        signed.start()
+        self.addCleanup(signed.stop)
+
     def generation(self, root):
         build_artifacts(root / "artifacts")
         run_main("assemble", "artifacts", TAG)
@@ -123,6 +142,33 @@ class Prepared(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run_main("verify-prepared", TAG)
 
+    def test_a_generation_this_workflow_did_not_sign_is_refused(self):
+        with workdir() as root:
+            self.generation(root)
+            mock.patch.stopall()
+            with self.assertRaisesRegex(ValueError, "not signed by this workflow at this tag"):
+                run_main("verify-prepared", TAG, **signer(root, verifies=False))
+            (root / "gh.log").unlink()
+            run_main("verify-prepared", TAG, **signer(root))
+            self.assertEqual(
+                [json.loads(line) for line in (root / "gh.log").read_text().splitlines()],
+                [
+                    [
+                        "attestation",
+                        "verify",
+                        str(RELEASE.PREPARED),
+                        "--repo",
+                        REPOSITORY,
+                        "--signer-workflow",
+                        f"{REPOSITORY}/.github/workflows/release.yml",
+                        "--source-ref",
+                        f"refs/tags/{TAG}",
+                        "--source-digest",
+                        COMMIT,
+                    ]
+                ],
+            )
+
     def test_a_sealed_generation_cannot_be_overwritten(self):
         with workdir() as root:
             saved = self.generation(root)
@@ -164,6 +210,10 @@ class PreparedWorkflow(unittest.TestCase):
         names = [entry.get("name", "") for entry in steps]
         start = names.index("Download the build artifacts for preparation")
         save = names.index("Save this run's prepared release")
+        attest = step(release, "Attest the sealed release generation")
+        self.assertEqual(attest["with"], {"subject-path": str(RELEASE.PREPARED)})
+        self.assertLess(names.index("Seal the prepared release"), names.index(attest["name"]))
+        self.assertLess(names.index(attest["name"]), save)
         verify = names.index("Verify the saved release generation")
         fill = names.index("Fill the draft release, then make it public")
         self.assertLess(names.index("Find this run's prepared release"), start)

@@ -38,7 +38,7 @@ class ReleaseBuild(unittest.TestCase):
         guarded = [
             signature,
             release,
-            RELEASE["attest-archives"],
+            *RELEASE["attest-archives"]["steps"],
             step(RELEASE["contract"], "Require the tag of this version"),
             step(RELEASE["contract"], "Require this commit's successful check workflow"),
             step(RELEASE["contract"], "Require the version's changelog entry"),
@@ -52,8 +52,9 @@ class ReleaseBuild(unittest.TestCase):
         for name, needs in (
             ("contract", None),
             ("archives", "contract"),
-            ("browser-proof", ["contract", "archives"]),
-            ("images", ["contract", "archives"]),
+            ("attest-archives", "archives"),
+            ("browser-proof", ["contract", "archives", "attest-archives"]),
+            ("images", ["contract", "archives", "attest-archives"]),
         ):
             with self.subTest(job=name):
                 job = RELEASE[name]
@@ -73,7 +74,6 @@ class ReleaseBuild(unittest.TestCase):
 
     def test_the_archives_are_attested_by_a_job_that_builds_nothing(self):
         attesting = RELEASE["attest-archives"]
-        self.assertEqual(attesting["needs"], "archives")
         self.assertEqual(attesting["permissions"]["attestations"], "write")
         self.assertEqual(attesting["permissions"]["id-token"], "write")
         download, attest = attesting["steps"]
@@ -90,7 +90,7 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertNotIn("attestations", body)
                 self.assertNotIn("id-token", body)
                 self.assertNotIn("write", job["permissions"].values())
-                self.assertNotIn("attest", body)
+                self.assertNotIn("attest", json.dumps(job["steps"]))
 
     def test_the_archives_are_stored_before_any_proof_runs(self):
         steps = RELEASE["archives"]["steps"]
@@ -162,7 +162,7 @@ class ReleaseBuild(unittest.TestCase):
         names = [found.get("name", "") for found in RELEASE["release"]["steps"]]
         public = names.index("Fill the draft release, then make it public")
         attestations = [index for index, name in enumerate(names) if name.startswith("Attest ")]
-        self.assertEqual(len(attestations), 3, "the checksums, the image, and its bill of materials")
+        self.assertEqual(len(attestations), 4, "the checksums, the image, its bill of materials, and the seal")
         self.assertLess(max(attestations), public)
         self.assertLess(public, names.index("Publish the language packages at the tag"))
 
