@@ -141,17 +141,23 @@ function lineNamed(history: readonly Item[], ref: LineRef, room: boolean): ChatI
 
 /** The line `ref` names, while the conversation shows it: held by this page, not
  * taken back and not from someone the reader ignores. A row read back from an
- * archive carries no id, so its sender and time name it. */
-export function useSaidLine(convKey: string, ref: LineRef, room: boolean): ChatItem | null {
+ * archive, or kept after its room was left, has only its place in the room's
+ * order. A room made again numbers its lines afresh, so `says` tells the line
+ * from another with its number. */
+export function useSaidLine(
+	convKey: string,
+	ref: LineRef,
+	room: boolean,
+	says: (line: ChatItem) => boolean,
+): ChatItem | null {
 	return useRoomsState((state) => {
 		const history = state.histories.get(convKey) ?? [];
-		const item = lineNamed(history, ref, room) ??
-			history.findLast((row): row is ChatItem =>
-				row.kind === "chat" && (room ? row.lineId : row.number) === undefined && row.at === ref.at &&
-				sameName(row.from, ref.from)
-			);
+		const item = history.findLast((row): row is ChatItem =>
+			row.kind === "chat" && (room ? row.lineId ?? row.order : row.number) === ref.id &&
+			sameName(row.from, ref.from) && says(row)
+		);
 		const shown = item != null && !item.withdrawn && item.withdrawal == null &&
-			sameName(item.from, ref.from) && !silencedByIgnore(item, state.ignored);
+			!silencedByIgnore(item, state.ignored);
 		return shown ? item : null;
 	});
 }

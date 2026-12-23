@@ -16,7 +16,9 @@ import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
+import type { ChatItem } from "../../conversation.ts";
 import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
+import { titleAtBound } from "./title.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
  * came from, or null when the record names none: the reader's own with no
@@ -55,27 +57,35 @@ function flat(text: string): string {
 	return text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
 }
 
+/** The names of the files `line` carries, as a record of files alone titles them. */
+function fileNames(line: ChatItem): string {
+	return flat((line.attachments ?? []).map(({ name }) => name).join(", "));
+}
+
 /** The ask with the files its line carries, while this page holds that line.
  * A record of files alone goes by their names, which the files say themselves.
- * Words the reader has since taken out of the line were still asked. A room
- * made again numbers its lines afresh, so a line that says something else and
- * was never edited is another one, and its files are not shown. */
+ * Words the reader has since taken out of the line were still asked. */
 function AskedLine({ text, place, convKey, said }: {
 	text: string;
 	place: LivePlace;
 	convKey: string;
 	said: LineRef;
 }) {
-	const line = useSaidLine(convKey, said, place.room != null);
 	const asked = flat(text);
-	const names = line?.attachments?.map(({ name }) => name).join(", ");
-	// A title can be cut, so what was asked is only the start of what was said.
-	const filesAlone = names !== undefined && flat(names).startsWith(asked);
-	const same = line != null && (line.edited || filesAlone || flat(line.text).startsWith(asked));
+	const namesFiles = (line: ChatItem) => {
+		const names = fileNames(line);
+		return asked === names || (titleAtBound(asked) && names.startsWith(asked));
+	};
+	// An edited line no longer says what was asked, and nothing else tells.
+	const line = useSaidLine(convKey, said, place.room != null, (line) => {
+		const words = flat(line.text);
+		return line.edited === true || namesFiles(line) || (asked === "" ? words === "" : words.startsWith(asked));
+	});
+	const filesAlone = line != null && (line.attachments?.length ?? 0) > 0 && (asked === "" || namesFiles(line));
 	return (
 		<>
 			{!filesAlone && <AskedWords text={text} nick={place.reader} />}
-			{same && <LineFiles item={line} convKey={convKey} />}
+			{line != null && <LineFiles item={line} convKey={convKey} />}
 		</>
 	);
 }

@@ -244,7 +244,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 				)}
 				{segment === null && heldPanes.length === 0 && (
 					<>
-						<p className="lead" data-arrival="fade">{opsNothingHeld}</p>
+						<p className="lead guidance" data-arrival="fade">{opsNothingHeld}</p>
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
 					</>
 				)}

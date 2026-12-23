@@ -317,16 +317,19 @@ Deno.test("an ask of files alone shows the files its line carries, and is never 
 	const many = Array.from({ length: 8 }, (_, id) => ({ ...picture, id, name: `${"long".repeat(9)}${id}.png` }));
 	const cut = askOf(many.map(({ name }) => name).join(", ").slice(0, 200), { attachments: many });
 	assert(!cut.includes("<p"), "names cut at the title's bound are still the files' own");
-	const said = { attachments: [picture], lineId: undefined, number: 41, at: 9 };
+	const said = { attachments: [picture], lineId: undefined, number: 41 };
 	assert(askOf("map.png", said, [], direct).includes("blob:map"), "a direct line is found by its number");
 	for (const asked of ["old.png", "fix the build"]) {
 		const reused = askOf(asked, { attachments: [picture] });
 		assert(reused.includes(asked) && !reused.includes("blob:map"), "a room's next line 41 is not the one asked");
 	}
+	const captioned = askOf("map", { text: "map", attachments: [picture] });
+	assert(captioned.includes("<p"), "a caption that begins the file's name is still the words asked");
+	assert(!askOf("", { text: "lunch?", attachments: [picture] }).includes("blob:map"), "a blank ask had no words");
 	const long = askOf("where", { text: "where\nis this?", attachments: [picture] });
 	assert(long.includes("blob:map"), "a title holds only the first line asked");
-	const archived = askOf("map.png", { attachments: [picture], lineId: undefined });
-	assert(archived.includes("blob:map"), "a row read back from an archive is found by its sender and time");
+	const archived = askOf("map.png", { attachments: [picture], lineId: undefined, order: 41, at: 9 });
+	assert(archived.includes("blob:map"), "a row read back from an archive is found by its place in the room");
 });
 
 Deno.test("a direct session distinguishes asks from its composer and the conversation", () => {

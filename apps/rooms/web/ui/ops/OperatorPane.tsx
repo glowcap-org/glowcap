@@ -46,7 +46,7 @@ function OperatorInventoryPending() {
 	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
 	const waiting = status.reading || status.sweeping;
 	return (
-		<OpsHead cap="operator" held={waiting}>
+		<OpsHead cap="operator" held={waiting} status>
 			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
 		</OpsHead>
 	);
