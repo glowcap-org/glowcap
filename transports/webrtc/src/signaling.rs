@@ -44,7 +44,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 			inbound: Arc::new((
 				Mutex::new(Inbound {
 					packets: VecDeque::new(),
-					queued_bytes: 0,
+					charged_bytes: 0,
 					closed: false,
 					failed: false,
 				}),

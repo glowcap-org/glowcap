@@ -75,7 +75,9 @@ pub const SignalingAuthority = struct {
 };
 
 pub const DialRow = struct { user_data: u64, peer: Peer, designator: []u8 };
-pub const AdoptRow = struct { peer: Peer };
+/// An adopted answerer whose channel has not opened, and the monotonic time
+/// by which it must.
+pub const AdoptRow = struct { peer: Peer, due_ms: i64 };
 pub const Accepted = struct { fd: i32, peer: Peer };
 pub const AcceptOutcome = union(enum) { connected: Accepted, failed: anyerror };
 pub const SignalIn = union(enum) {
@@ -83,18 +85,22 @@ pub const SignalIn = union(enum) {
     answer: struct { fd: i32, slot: u8, len: u16 },
     candidate: struct { fd: i32, slot: u8, len: u16 },
 };
-pub const max_accept_stash = 128;
+/// Inbound exchanges the backend holds at once, from the answer it sends
+/// until an accept takes the outcome or the exchange is closed. Every such
+/// exchange ends in at most one accept outcome, so the outcome stash is
+/// reserved at this size and cannot overflow.
+pub const max_inbound_exchanges = 128;
 pub const max_signal_in = 256;
 
-/// Rows before consumed have retired their owners. On a mid-drain failure,
-/// retain the unvisited owner-bearing suffix with one allocation-free memmove.
-/// The healthy path moves nothing.
-fn retainUnvisited(comptime T: type, items: []T, consumed: usize) usize {
-    std.debug.assert(consumed <= items.len);
-    const remaining = items.len - consumed;
-    if (remaining > 0) @memmove(items[0..remaining], items[consumed..]);
-    return remaining;
-}
+/// What a caller may tune when it binds the backend.
+pub const Options = struct {
+    /// Time an adopted answerer has to open its channel. An exchange still
+    /// short of open at that point is closed and its accept fails with
+    /// `TimedOut`, so a peer that offers and goes quiet cannot keep a seat.
+    /// The default is the deadline the iroh sidecar gives a connection to
+    /// establish (`CONNECT_TIMEOUT` in `transports/iroh/src/lib.rs`).
+    establish_ms: u32 = 30_000,
+};
 
 pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: type) type {
     return struct {
@@ -135,30 +141,54 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             return slot;
         }
 
-        /// Reserve one inbox seat and mint the exchange fd for an adoption.
-        /// `publishSignalIn` consumes the seat, and `releaseSignalSeat` gives
-        /// it back when the adoption is abandoned before publication.
-        fn reserveAdopt(self: *Self) !Fd {
+        /// Admit one inbound exchange: reserve its inbox seat and its exchange
+        /// seat. `publishSignalIn` consumes the inbox seat, and `abandonAdopt`
+        /// gives both back when the adoption is abandoned before publication.
+        /// Past `max_inbound_exchanges` the exchange is refused here.
+        /// `startAnswer` has built no peer and sent no answer by then, so a
+        /// burst of offers costs the far peers a retry and leaves nothing
+        /// behind in this backend.
+        fn reserveAdopt(self: *Self) !void {
+            self.signal_mutex.lock();
+            defer self.signal_mutex.unlock();
+            if (self.inbound_exchanges.load(.monotonic) >= max_inbound_exchanges) return error.AcceptBacklogFull;
+            if (self.signal_in.items.len + self.signal_reservations >= max_signal_in) return error.WouldBlock;
+            self.signal_reservations += 1;
+            _ = self.inbound_exchanges.fetchAdd(1, .monotonic);
+        }
+
+        /// Name the exchange a reserved adoption is about to publish. An fd is
+        /// never reused, so it is taken only once nothing before the
+        /// publication can still refuse.
+        fn mintAdoptFd(self: *Self) error{OutOfFds}!Fd {
             self.signal_mutex.lock();
             defer self.signal_mutex.unlock();
             const fd = self.next_fd;
             if (fd == std.math.maxInt(Fd)) return error.OutOfFds;
-            if (self.signal_in.items.len + self.signal_reservations >= max_signal_in) return error.WouldBlock;
             self.next_fd += 1;
-            self.signal_reservations += 1;
             return fd;
         }
 
-        fn releaseSignalSeat(self: *Self) void {
+        /// Give back the seat one inbound exchange held. Whoever takes the
+        /// exchange out of the backend calls this once: the accept that
+        /// receives its outcome, or the path that closes it before one does.
+        pub fn retireExchange(self: *Self) void {
+            const held = self.inbound_exchanges.fetchSub(1, .monotonic);
+            std.debug.assert(held > 0);
+        }
+
+        fn abandonAdopt(self: *Self) void {
             self.signal_mutex.lock();
             defer self.signal_mutex.unlock();
             std.debug.assert(self.signal_reservations > 0);
             self.signal_reservations -= 1;
+            retireExchange(self);
         }
 
         /// Queue one reserved row and wake the loop. The reservation is
-        /// consumed on every outcome. A failed wake releases a payload slot
-        /// here, while an adopted peer stays with the caller, which closes it.
+        /// consumed on every outcome. A failed wake releases a payload slot or
+        /// an exchange seat here, while an adopted peer stays with the caller,
+        /// which closes it.
         pub fn publishSignalIn(self: *Self, item: SignalIn) error{WakeNudgeFailed}!void {
             self.signal_mutex.lock();
             defer self.signal_mutex.unlock();
@@ -169,7 +199,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
                 switch (item) {
                     .answer => |value| self.signal_payloads.release(value.slot),
                     .candidate => |value| self.signal_payloads.release(value.slot),
-                    .adopt => {},
+                    .adopt => retireExchange(self),
                 }
                 self.signal_wake_failure.record(err);
                 return err;
@@ -217,7 +247,11 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             var owned = peer;
             errdefer owned.deinit();
             try self.signal_wake_failure.check();
-            const fd = try reserveAdopt(self);
+            try reserveAdopt(self);
+            const fd = mintAdoptFd(self) catch |err| {
+                abandonAdopt(self);
+                return err;
+            };
             try publishSignalIn(self, .{ .adopt = .{ .fd = fd, .peer = owned } });
             return fd;
         }
@@ -234,6 +268,10 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         pub fn startAnswer(self: *Self, designator: []const u8, sdp: []const u8) !Fd {
             try self.signal_wake_failure.check();
             const key = crypto.PeerKey.fromDesignator(designator) orelse return error.InvalidAddress;
+            // The seat comes first, so an offer past the bound builds no peer.
+            try reserveAdopt(self);
+            var reserved = true;
+            errdefer if (reserved) abandonAdopt(self);
             var peer = self.resident.newPeer(false) catch return error.AcceptFailed;
             errdefer peer.deinit();
             peer.authorizeRemote(key);
@@ -241,11 +279,10 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             var answer_buf: [signaling_frame_bytes]u8 = undefined;
             var answer_len: usize = 0;
             const answer = try peer.createAnswer(&answer_buf, &answer_len);
-            const fd = try reserveAdopt(self);
-            self.signaling.sendAnswer(self.signaling.ctx, fd, designator, answer) catch |err| {
-                releaseSignalSeat(self);
-                return err;
-            };
+            const fd = try mintAdoptFd(self);
+            try self.signaling.sendAnswer(self.signaling.ctx, fd, designator, answer);
+            // Publication consumes the reservation on every outcome.
+            reserved = false;
             try publishSignalIn(self, .{ .adopt = .{ .fd = fd, .peer = peer } });
             return fd;
         }
@@ -292,27 +329,32 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             takeAccept(self);
         }
 
+        /// The accept completion for one inbound exchange that failed. The
+        /// failure belongs to that arrival alone. The loop reads any other
+        /// accept failure as the listener's own and stops accepting, which
+        /// would let one peer's failed exchange end every later arrival.
+        fn arrivalFailed(user_data: u64, cause: anyerror) net.completion.Completion {
+            return .{ .user_data = user_data, .result = -1, .failure = cause, .failure_origin = .retired_arrival };
+        }
+
         /// Requires one unused ready-queue seat when an accept is stashed.
         pub fn takeAccept(self: *Self) void {
             const ud = self.accept_ud orelse return;
             const outcome = self.accept_stash.popFront() orelse return;
+            retireExchange(self);
             switch (outcome) {
                 .connected => |held| {
                     self.conns.put(held.fd, .{ .peer = held.peer, .pending = .{} }) catch |err| {
                         var peer = held.peer;
                         std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
                         peer.deinit();
-                        self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = -1, .failure = err });
+                        self.ready.appendAssumeCapacity(arrivalFailed(ud, err));
                         self.accept_ud = null;
                         return;
                     };
                     self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = held.fd });
                 },
-                .failed => |err| self.ready.appendAssumeCapacity(.{
-                    .user_data = ud,
-                    .result = -1,
-                    .failure = err,
-                }),
+                .failed => |err| self.ready.appendAssumeCapacity(arrivalFailed(ud, err)),
             }
             self.accept_ud = null;
         }
@@ -341,38 +383,55 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         }
 
         /// Publish an inbound exchange failure now or retain it for the next
-        /// accept. The stash is pre-reserved: saturation is an explicit backend
-        /// overload, never permission to discard an exchange.
-        pub fn queueAcceptFailure(self: *Self, cause: anyerror) !void {
-            if (self.accept_ud) |ud| {
-                self.ready.appendAssumeCapacity(.{ .user_data = ud, .result = -1, .failure = cause });
-                self.accept_ud = null;
-                return;
-            }
-            if (self.accept_stash.len >= max_accept_stash) return error.AcceptBacklogFull;
+        /// accept. The exchange holds its seat until then, so the stash has
+        /// room. Requires one unused ready-queue seat.
+        pub fn queueAcceptFailure(self: *Self, cause: anyerror) void {
             self.accept_stash.pushBackAssumeCapacity(.{ .failed = cause });
+            takeAccept(self);
         }
 
         /// Remove and close an answerer whose bring-up failed, then preserve that
         /// exact cause for the accept owner.
-        pub fn failAdopt(self: *Self, fd: Fd, cause: anyerror) !void {
+        pub fn failAdopt(self: *Self, fd: Fd, cause: anyerror) void {
             const kv = self.adopting.fetchRemove(fd) orelse return;
             var peer = kv.value.peer;
             std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
             peer.deinit();
-            try queueAcceptFailure(self, cause);
+            queueAcceptFailure(self, cause);
         }
 
-        /// Mark an open channel terminal and wake every operation already parked
-        /// on it. Future submissions observe the same originating cause.
-        pub fn openAdopted(self: *Self, fd: Fd) !void {
+        /// When the first adopted answerer still short of open is due, or null
+        /// when none is waiting. The walk covers at most
+        /// `max_inbound_exchanges` rows.
+        pub fn nextAdoptDueMs(self: *const Self) ?i64 {
+            var due: ?i64 = null;
+            var rows = self.adopting.valueIterator();
+            while (rows.next()) |row| due = @min(due orelse row.due_ms, row.due_ms);
+            return due;
+        }
+
+        /// Close every adopted answerer whose establishment deadline passed and
+        /// report each to an accept as `TimedOut`. Run after the turn's open
+        /// edges are applied, so a channel that opened in time is kept.
+        pub fn expireAdopts(self: *Self) !void {
+            if (self.adopting.count() == 0) return;
+            // One accept waits at a time, so one completion can publish here.
+            try self.ready.ensureUnusedCapacity(self.allocator, 1);
+            const now_ms = net.clock.nowMonotonicMs();
+            var overdue: [max_inbound_exchanges]Fd = undefined;
+            var count: usize = 0;
+            var rows = self.adopting.iterator();
+            while (rows.next()) |row| if (row.value_ptr.due_ms <= now_ms) {
+                overdue[count] = row.key_ptr.*;
+                count += 1;
+            };
+            for (overdue[0..count]) |fd| failAdopt(self, fd, error.TimedOut);
+        }
+
+        /// Hand an answerer whose channel opened to the next accept. Requires
+        /// one unused ready-queue seat.
+        pub fn openAdopted(self: *Self, fd: Fd) void {
             const kv = self.adopting.fetchRemove(fd) orelse return;
-            if (self.accept_stash.len >= max_accept_stash) {
-                var peer = kv.value.peer;
-                std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
-                peer.deinit();
-                return error.AcceptBacklogFull;
-            }
             self.accept_stash.pushBackAssumeCapacity(.{ .connected = .{ .fd = fd, .peer = kv.value.peer } });
             takeAccept(self);
         }
@@ -390,43 +449,35 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             // A queued answer or adoption can complete one Loop operation. Reserve
             // publication before consuming or freeing any queue row; on OOM the
             // work list remains intact for a caller that retries the backend.
+            // Nothing after the reservation can fail, so the list empties.
             try self.ready.ensureUnusedCapacity(self.allocator, self.signal_work.items.len * 2);
-            var consumed: usize = 0;
-            defer {
-                self.signal_work.items.len = retainUnvisited(
-                    SignalIn,
-                    self.signal_work.items,
-                    consumed,
-                );
-            }
-            while (consumed < self.signal_work.items.len) {
-                const item = self.signal_work.items[consumed];
-                consumed += 1;
+            defer self.signal_work.clearRetainingCapacity();
+            for (self.signal_work.items) |item| {
                 switch (item) {
                     .adopt => |a| {
                         var peer = a.peer;
                         self.by_id.put(@backingInt(peer.id()), a.fd) catch {
                             peer.deinit();
-                            try queueAcceptFailure(self, error.OutOfMemory);
+                            queueAcceptFailure(self, error.OutOfMemory);
                             continue;
                         };
-                        self.adopting.put(a.fd, .{ .peer = peer }) catch {
+                        self.adopting.put(a.fd, .{ .peer = peer, .due_ms = net.clock.nowMonotonicMs() +| self.establish_ms }) catch {
                             std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
                             peer.deinit();
-                            try queueAcceptFailure(self, error.OutOfMemory);
+                            queueAcceptFailure(self, error.OutOfMemory);
                             continue;
                         };
                         const row = self.adopting.getPtr(a.fd).?;
                         pumpLocalCandidates(self, a.fd, &row.peer) catch |err| {
-                            try failAdopt(self, a.fd, err);
+                            failAdopt(self, a.fd, err);
                             continue;
                         };
                         if (row.peer.checkOpen()) |_| {
-                            try openAdopted(self, a.fd);
+                            openAdopted(self, a.fd);
                         } else |err| switch (err) {
                             error.WouldBlock => {},
-                            error.Closed => try failAdopt(self, a.fd, error.WebRtcChannelClosed),
-                            error.Failed => try failAdopt(self, a.fd, error.WebRtcChannelFailed),
+                            error.Closed => failAdopt(self, a.fd, error.WebRtcChannelClosed),
+                            error.Failed => failAdopt(self, a.fd, error.WebRtcChannelFailed),
                         }
                     },
                     .answer => |a| {
@@ -459,7 +510,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
                             };
                         } else if (self.adopting.getPtr(c.fd)) |row| {
                             row.peer.addRemoteCandidate(ice) catch |err| {
-                                try failAdopt(self, c.fd, err);
+                                failAdopt(self, c.fd, err);
                             };
                         } else if (self.conns.getPtr(c.fd)) |entry| {
                             entry.peer.addRemoteCandidate(ice) catch |err| Connections.failOpenConnection(self, entry, err);

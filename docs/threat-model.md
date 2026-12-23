@@ -200,10 +200,12 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Read by: `HostRuntime` accepting connections, behind the completion resident's listener
 - Bounded by: `max_pending_opens`, default <!-- value ../src/driver/host_runtime/contract.zig default_max_pending_opens -->256<!-- /value -->, and the handshake deadline, which a Zig `HostRuntime` caller names and the C driver defaults to <!-- value ../src/driver/core/vocab.zig default_handshake_timeout_ms milliseconds -->10 seconds<!-- /value -->. `max_sessions`, default <!-- value ../src/driver/core/host/configuration.zig default_max_sessions -->1,024<!-- /value --> per Host, holds sessions that finished opening and refuses `SessionLimitReached` at mint with nothing reserved. `max_pending_redeem_dials` caps the dials a partner's handoffs induce, a quarter of the pool unless the caller says otherwise, and `max_unclaimed_accepts` caps the accepted sockets a listener holds before it stops accepting. A frame before the handshake completes is held to `max_frame_bytes`, so `max_pending_opens` times that cap is the most a flood of half-open peers can make the host hold. An accept the kernel refuses for descriptor quota closes that listener and reports it to the embedder.
 - A provider that already claimed an arrival can retire that connection and keep accepting. The C driver records the refusal under the registered listener ID, unique in the Host's Context.
+- On iroh the QUIC handshake and the session's first stream finish in the Rust library, before `HostRuntime` sees a connection. Each arrival is established on its own task under the endpoint's connect timeout, so a dialer that stalls delays no other. At most `accept_queue_bound`, <!-- value ../src/net/transport/iroh/policy.zig accept_queue_bound -->128<!-- /value -->, are in flight per endpoint, and an arrival past that is refused. A connection is granted one bidirectional stream, no unidirectional stream, and no datagram, so QUIC buffers nothing the session does not read.
 - An admitted C step returns OK or WOULD_BLOCK while the loop can serve. A different result identifies a retained terminal cause. The next step and consuming release report it even if events remain queued.
 - Searched by: none (the input is not bytes)
 - Refusal proved by:
   - `c_abi/driver_loop/accept_pressure_test.zig` (an established session serves and the next dial succeeds on the same listener, and the retired arrival's cause remains readable after release)
+  - `transports/iroh/src/accept_test.rs` (a dialer with a stream is served behind one that opens none, an arrival past the bound is refused, and a second stream, a unidirectional stream, and a datagram are not granted)
   - `c_abi/driver_loop/readiness_contract_test.zig` (a failed readiness source retains its cause through two steps and release while a listener event is queued)
   - `net/completion_resident_test.zig` (a listener stops accepting at the unclaimed bound and resumes on a claim, and an accept refused for descriptor quota reaches the claim as a failure and does not re-arm)
   - `net/completion_loop_backpressure_test.zig` (an arrival-local accept failure leaves the loop serving and the next arrival is admitted, and a descriptor-quota failure returns from `run`)
@@ -246,11 +248,11 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 **A result from the Rust library behind iroh or WebRTC**
 
 - Read by: the imported verbs and the `Resident` and `Peer` wrappers in `net/transport/iroh/sidecar.zig` and `net/transport/webrtc/sidecar.zig`, then `TryIoOps.tryRead`, `TryIoOps.tryWrite`, `harvestSidecar`, and `stashAccepts` in `net/transport/iroh/backend.zig`. The library is first-party code the process links, so the Zig side checks its results as a contract and not as peer input
-- Bounded by: `max_signal_bytes` and `max_ice_candidate_bytes` in `net/transport/webrtc/sidecar.zig` for signaling text, `max_accept_stash` for accepted connections, and `max_direct_address_bytes` in `net/transport/iroh/locators.zig` for the iroh direct-address list. A readiness, read, or write count past the buffer offered is refused (`ReadinessFailed`, `SidecarDrainFailed`, `IrohSidecarContract`), and so is a signaling length the library reports past its buffer (`SignalFailed`). An inbound SDP or candidate past the signaling bounds is refused `SignalTooLarge` before the library sees it. Accepted connections past the stash are freed on iroh and refused `AcceptBacklogFull` on WebRTC, and an oversized direct-address list is refused `AddressListTooLarge`
+- Bounded by: `max_signal_bytes` and `max_ice_candidate_bytes` in `net/transport/webrtc/sidecar.zig` for signaling text, `max_accept_stash` for accepted iroh connections, `max_inbound_exchanges` in `net/transport/webrtc/backend/signaling.zig` for WebRTC exchanges a peer has started and no accept has taken, and `max_direct_address_bytes` in `net/transport/iroh/locators.zig` for the iroh direct-address list. A readiness, read, or write count past the buffer offered is refused (`ReadinessFailed`, `SidecarDrainFailed`, `IrohSidecarContract`), and so is a signaling length the library reports past its buffer (`SignalFailed`). An inbound SDP or candidate past the signaling bounds is refused `SignalTooLarge` before the library sees it. Accepted connections past the stash are freed on iroh. A WebRTC offer past the exchange bound is refused `AcceptBacklogFull` before it is answered. An oversized direct-address list is refused `AddressListTooLarge`
 - Searched by: `net/iroh_result_contract_test.zig` and `net/webrtc_signal_contract_test.zig` (every read, write, and packet count from below the named codes to one past the buffer offered, and both ends of the type, for every buffer length up to 8)
 - Refusal proved by:
   - Signaling text: `net/webrtc_internal_test.zig` (an SDP or candidate one byte over `max_signal_bytes` never reaches the library, a generated signal over the cap is not a retryable buffer miss, an offer the library refuses closes its peer, and an ok result whose length passes the buffer offered is refused for every signal verb)
-  - WebRTC accept stash: `net/webrtc_internal_test.zig` (`AcceptBacklogFull` at a full stash retires the adopted peer)
+  - WebRTC accept stash: `net/webrtc_backend_accept_test.zig` (an offer past `max_inbound_exchanges` is refused `AcceptBacklogFull` before it is answered and its peer is closed, and an exchange that fails is reported as that arrival's failure, so the listener keeps accepting)
   - Direct addresses: `net/iroh_resident_internal_test.zig` (`AddressListTooLarge` past `max_direct_address_bytes`)
   - Readiness batch: `net/iroh_resident_internal_test.zig` (one turn drains one bounded batch and leaves the rest with the endpoint)
   - `ReadinessFailed`, `SidecarDrainFailed`, and `IrohSidecarContract`: `net/iroh_result_contract_test.zig` (a count at the buffer offered is taken and one past it faults the connection, on the resident and on the completion backend)
@@ -376,6 +378,11 @@ law states them.
   `Host.Options.thread_policy`: `driver.checked_threads` for the same refusal,
   or `.unchecked` when the embedder enforces confinement. Freestanding Wasm
   explicitly chooses unchecked confinement because it has no OS threads.
+
+  The TLS engine keeps its key slots and random generator per process, so
+  Hosts on different threads share them. Mbed TLS is built with its
+  threading layer, which locks them, and `net/tls/mbedtls.zig` does not
+  compile against a build without it.
 - **A storage directory it did not write.** Loam reads its own files and
   stays running on a short or failed read, and it recovers from the restore
   locators its controller names. A data directory another program crafted is

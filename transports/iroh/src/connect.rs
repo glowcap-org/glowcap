@@ -558,24 +558,13 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_cancel_connect(
 	result.unwrap_or(DIAL_LOST)
 }
 
+/// The blocking accept's next connection. A caller that stops waiting leaves
+/// its establishments in flight on the endpoint, where the next call finds
+/// them.
 async fn accept_one(ep: &GlowcapIrohEndpoint) -> Option<AcceptedRaw> {
-	loop {
-		let incoming = ep.ep.accept().await?;
-		let Ok(accepting) = incoming.accept() else {
-			// Unsolicited or malformed datagrams are routine; keep accepting.
-			continue;
-		};
-		let Ok(conn) = accepting.await else {
-			continue;
-		};
-		// Bound the stream accept: a dialer that opens the QUIC connection but
-		// never its bidirectional stream is dropped instead of holding the
-		// acceptor. A stalled or failed accept keeps serving the next incoming.
-		let Ok(Ok((send, recv))) = tokio::time::timeout(ep.connect_timeout, conn.accept_bi()).await else {
-			continue;
-		};
-		return Some(AcceptedRaw { conn, send, recv });
-	}
+	let mut establishing = ep.blocking_accepts.lock().await;
+	let ((), raw) = establishing.next(&ep.ep, ep.connect_timeout, || Some(())).await?;
+	Some(raw)
 }
 
 /// Wait at most `timeout_ms` for a partner connection and first bidirectional

@@ -74,7 +74,7 @@ pub fn create(
     };
     payload.tasks.init(payload.resident.io) catch |err| {
         payload.threaded.deinit();
-        allocator.free(text);
+        state.Netlayer.freeText(allocator, text);
         allocator.destroy(payload);
         return c.failInternal("onion netlayer_new scheduler", err);
     };
