@@ -28,26 +28,35 @@ test "backend maps failed pre-open WebRTC peer distinctly from clean close" {
     );
     defer backend.deinit();
 
-    const peer: webrtc.Peer = .{ .peer = @ptrFromInt(105) };
-    _ = try backend.adoptAnswerer(peer);
+    // Fill every seat, take the first outcome, and admit one more so the
+    // stash wraps. Each accept must see its own cause in arrival order.
+    const bound = backend.accept_stash.buffer.len;
     var completions: [1]net.completion.Completion = undefined;
+    _ = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(1000) });
     _ = try backend.poll(&completions, 0);
-
     try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
     try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
     try std.testing.expectEqual(@as(usize, 1), backend.accept_stash.len);
-    // Fill the remaining seats, claim the first refusal and wrap the tail.
-    // Each subsequent accept must see its own cause in arrival order.
-    const bound = backend.accept_stash.buffer.len;
-    for (1..bound) |_| backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
+
+    stub.open_result = webrtc.result.closed;
+    for (1..bound) |index| _ = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(1000 + index) });
+    _ = try backend.poll(&completions, 0);
+    try std.testing.expectEqual(bound, backend.accept_stash.len);
+
     for (0..bound + 1) |i| {
         try backend.submitAccept(i + 1, webrtc.Backend.listen_fd);
         try std.testing.expectEqual(1, try backend.peek(&completions));
-        const expected: anyerror = if (i == 0) error.WebRtcChannelFailed else if (i == bound) error.LastArrival else error.TestBacklog;
+        const expected: anyerror = if (i == 0 or i == bound) error.WebRtcChannelFailed else error.WebRtcChannelClosed;
         try std.testing.expectEqual(expected, completions[0].failure.?);
-        if (i == 0) backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.LastArrival });
+        if (i == 0) {
+            stub.open_result = webrtc.result.err;
+            _ = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(2000) });
+            _ = try backend.poll(&completions, 0);
+            try std.testing.expectEqual(bound, backend.accept_stash.len);
+        }
     }
     try std.testing.expectEqual(0, backend.accept_stash.len);
+    try std.testing.expectEqual(@as(usize, 0), backend.inbound_exchanges.load(.monotonic));
 }
 
 test "a failed inbound exchange fails its own accept and leaves the listener accepting" {
@@ -86,8 +95,14 @@ test "a failed inbound exchange fails its own accept and leaves the listener acc
     try std.testing.expect(completions[0].failure_origin == .retired_arrival);
 }
 
-test "signal drain failure retires current row and retries the next exactly once" {
+test "inbound exchanges past the bound are refused before they cost anything" {
+    stub.open_result = webrtc.result.err;
     stub.freed_peers = 0;
+    defer {
+        stub.open_result = webrtc.result.would_block;
+        stub.freed_peers = 0;
+    }
+
     var resident: webrtc.Resident = .{ .endpoint = @ptrFromInt(1) };
     var backend = try webrtc.Backend.initBound(
         std.testing.allocator,
@@ -98,28 +113,24 @@ test "signal drain failure retires current row and retries the next exactly once
     );
     defer backend.deinit();
 
-    try std.testing.expectEqual(128, backend.accept_stash.buffer.len);
-    while (backend.accept_stash.len < backend.accept_stash.buffer.len) {
-        backend.accept_stash.pushBackAssumeCapacity(.{ .failed = error.TestBacklog });
-    }
-    const first_fd: i32 = 41;
-    const first_peer: webrtc.Peer = .{ .peer = @ptrFromInt(101) };
-    try backend.adopting.put(first_fd, .{ .peer = first_peer });
-    try backend.by_id.put(@backingInt(first_peer.id()), first_fd);
+    // No accept is waiting, so every failed exchange keeps its seat in the
+    // stash, and the stash is exactly as large as the bound.
+    const bound = backend.accept_stash.buffer.len;
+    for (0..bound) |index| _ = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(1000 + index) });
+    var completions: [1]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(bound, backend.accept_stash.len);
+    try std.testing.expectEqual(bound, stub.freed_peers);
 
-    try backend.provideRemoteCandidate(first_fd, "first");
-    try backend.provideRemoteCandidate(42, "second");
-    var completions: [4]net.completion.Completion = undefined;
-    try std.testing.expectError(error.AcceptBacklogFull, backend.poll(&completions, 0));
+    // The refusal closes the peer it was handed and leaves the backend whole.
+    try std.testing.expectError(error.AcceptBacklogFull, backend.adoptAnswerer(.{ .peer = @ptrFromInt(2000) }));
+    try std.testing.expectEqual(bound + 1, stub.freed_peers);
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(bound, backend.accept_stash.len);
 
-    try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
-    try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
-    try std.testing.expectEqual(@as(usize, 1), backend.signal_work.items.len);
-    try std.testing.expectEqual(@as(i32, 42), backend.signal_work.items[0].candidate.fd);
-    try std.testing.expectEqual(@as(usize, 255), backend.signal_payloads.free_len);
-
-    _ = try backend.poll(&completions, 0);
-    try std.testing.expectEqual(@as(usize, 0), backend.signal_work.items.len);
-    try std.testing.expectEqual(@as(usize, 256), backend.signal_payloads.free_len);
-    try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
+    // One accept takes one outcome, which frees one seat.
+    try backend.submitAccept(7, webrtc.Backend.listen_fd);
+    try std.testing.expectEqual(@as(usize, 1), try backend.peek(&completions));
+    _ = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(2001) });
+    try std.testing.expectError(error.AcceptBacklogFull, backend.adoptAnswerer(.{ .peer = @ptrFromInt(2002) }));
 }

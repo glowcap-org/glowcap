@@ -65,7 +65,7 @@ test "supported WebRTC type surfaces and footprints stay exact" {
     // the cost of parking the runtime inside this backend. The signaling
     // authority is 32: its context and the three send verbs.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 856), @sizeOf(webrtc.Backend));
+    try std.testing.expectEqual(@as(usize, 864), @sizeOf(webrtc.Backend));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(webrtc.Backend));
 }
 
@@ -493,6 +493,7 @@ test "an offer the backend cannot answer commits nothing" {
     try std.testing.expectError(error.NoCarrier, backend.startAnswer(&designator, "v=0 offer"));
     try std.testing.expectEqual(@as(usize, 2), stub.freed_peers);
     try std.testing.expectEqual(@as(usize, 0), backend.signal_reservations);
+    try std.testing.expectEqual(@as(usize, 0), backend.inbound_exchanges.load(.monotonic));
     var completions: [1]net.completion.Completion = undefined;
     _ = try backend.poll(&completions, 0);
     try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());

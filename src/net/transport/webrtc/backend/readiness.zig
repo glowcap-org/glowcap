@@ -34,7 +34,7 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
             return requested_ms;
         }
 
-        fn dispatchReady(self: *Self, record: ReadyEvent) !void {
+        fn dispatchReady(self: *Self, record: ReadyEvent) void {
             const fd = self.by_id.get(record.subject) orelse return;
             if (self.pending_dials.getPtr(fd)) |row| {
                 if (record.events & ev.candidate != 0) Signaling.pumpLocalCandidates(self, fd, &row.peer) catch |err| return Signaling.failDial(self, fd, err);
@@ -106,7 +106,7 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
                 while (true) {
                     const n = try self.resident.drainReady(&events_buf);
                     if (n == 0) break;
-                    for (events_buf[0..n]) |record| try dispatchReady(self, record);
+                    for (events_buf[0..n]) |record| dispatchReady(self, record);
                     if (n < events_buf.len) break;
                     try self.ready.ensureUnusedCapacity(self.allocator, events_buf.len * 2);
                 }

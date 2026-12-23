@@ -5,14 +5,17 @@ const std = @import("std");
 pub fn Machine(comptime Self: type, comptime Fd: type) type {
     return struct {
         pub fn discardAccepts(self: *Self) void {
-            while (self.accept_stash.popFront()) |outcome| switch (outcome) {
-                .connected => |held| {
-                    var peer = held.peer;
-                    std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
-                    peer.deinit();
-                },
-                .failed => {},
-            };
+            while (self.accept_stash.popFront()) |outcome| {
+                _ = self.inbound_exchanges.fetchSub(1, .monotonic);
+                switch (outcome) {
+                    .connected => |held| {
+                        var peer = held.peer;
+                        std.debug.assert(self.by_id.remove(@backingInt(peer.id())));
+                        peer.deinit();
+                    },
+                    .failed => {},
+                }
+            }
         }
 
         /// A peer's pending operations go with its row.
@@ -33,6 +36,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type) type {
                 var row = kv.value;
                 std.debug.assert(self.by_id.remove(@backingInt(row.peer.id())));
                 row.peer.deinit();
+                _ = self.inbound_exchanges.fetchSub(1, .monotonic);
                 return;
             }
             if (self.conns.fetchRemove(fd)) |kv| {
@@ -74,6 +78,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type) type {
                 var row = kv.value;
                 std.debug.assert(self.by_id.remove(@backingInt(row.peer.id())));
                 row.peer.deinit();
+                _ = self.inbound_exchanges.fetchSub(1, .monotonic);
                 self.ready.appendAssumeCapacity(.{ .user_data = user_data, .result = 0 });
                 return;
             }

@@ -85,6 +85,11 @@ pub const Backend = struct {
     /// is not visible until its copy completes. This prevents producers from
     /// oversubscribing the inbox in that interval.
     signal_reservations: usize = 0,
+    /// Inbound exchanges admitted and not yet taken by an accept or closed,
+    /// at most `signaling.max_inbound_exchanges`. A signaling thread admits
+    /// one under `signal_mutex`. The loop thread retires one without the
+    /// lock, which can only lower the count an admission reads.
+    inbound_exchanges: std.atomic.Value(usize) = .init(0),
     signal_payloads: signaling.SignalPayloadPool,
     /// Wake pair for foreign-thread signaling and owner stop requests.
     signal_wake: net.wake_channel.WakeChannel,
@@ -121,7 +126,7 @@ pub const Backend = struct {
         var signal_work = std.ArrayList(signaling.SignalIn).empty;
         errdefer signal_work.deinit(allocator);
         try signal_work.ensureTotalCapacity(allocator, signaling.max_signal_in);
-        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_accept_stash);
+        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_inbound_exchanges);
         errdefer accept_stash.deinit(allocator);
         var signal_payloads = try signaling.SignalPayloadPool.init(allocator);
         errdefer signal_payloads.deinit(allocator);
