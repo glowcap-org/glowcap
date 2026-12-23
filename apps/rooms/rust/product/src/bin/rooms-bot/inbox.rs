@@ -7,7 +7,7 @@
 //!
 //! Every writer holds the turn's inbox ([`hold`]) from its look at what the
 //! inbox holds until its files are saved, across processes and across the
-//! wait for each file's bytes. Fetches into one inbox so run one at a time,
+//! wait for each file's bytes. So fetches into one inbox run one at a time,
 //! each file has a number of its own, and the byte limit counts every file.
 //!
 //! Each attempt of a turn starts from an empty inbox, so nothing the harness

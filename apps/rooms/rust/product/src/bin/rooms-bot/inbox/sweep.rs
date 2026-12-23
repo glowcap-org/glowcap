@@ -16,6 +16,12 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 	let failed = |what: &Path, error: &dyn std::fmt::Display| {
 		store.log(&format!("sweeping inboxes: {}: {error}", what.display()));
 	};
+	sweep_inboxes(store, open, &failed);
+	lock::sweep(store.root(), &failed);
+}
+
+/// Sweep the inboxes under every conversation's working directory.
+fn sweep_inboxes(store: &Store, open: &[TurnId], failed: &impl Fn(&Path, &dyn std::fmt::Display)) {
 	let root = store::work_root(store.root());
 	let conversations = match std::fs::read_dir(&root) {
 		Ok(conversations) => conversations,
@@ -63,12 +69,11 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 				}
 			};
 			let stem = conversation.file_name();
-			if let Err(reason) = sweep_turn(store, &stem.to_string_lossy(), &turn, open, &failed) {
+			if let Err(reason) = sweep_turn(store, &stem.to_string_lossy(), &turn, open, failed) {
 				failed(&turn.path(), &reason);
 			}
 		}
 	}
-	lock::sweep(store.root(), &failed);
 }
 
 /// Sweep what stands at `turn` in the inbox of the conversation of `stem`.

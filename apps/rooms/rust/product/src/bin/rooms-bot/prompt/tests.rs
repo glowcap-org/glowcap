@@ -345,6 +345,34 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 	);
 }
 
+/// A new message's skipped file shows the line and index that `fetch` finds
+/// it by, since the turn's own request is remembered before its prompt.
+#[test]
+fn a_skipped_file_of_a_new_message_is_listed_as_fetch_names_it() {
+	use crate::bot::{context, store::Store};
+	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-skipped");
+	let store = Store::open(&scratch).unwrap();
+	let conversation = ConversationId::new("c1");
+	let asked = [Trigger {
+		files: vec![file(2, "plan.pdf", "application/pdf")],
+		..trigger(1, None, "read it")
+	}];
+	context::remember(&store, &conversation, &asked);
+	let recent = context::recent(&store, conversation.as_str()).unwrap();
+	let skipped = [vec![Fetched::Skipped("time ran out".into())]];
+	let text = turn(&Listing::default(), &recent, &asked, &skipped, None);
+	assert_eq!(
+		objects(&text, TRIGGER_HEADER),
+		[
+			serde_json::json!({"line": "l1", "text": "read it", "files": [{"index": 2, "name": "plan.pdf",
+			"mime": "application/pdf", "size": 12, "skipped": "time ran out"}]})
+		]
+	);
+	let kept = context::fetchable(store.root(), conversation.as_str()).unwrap();
+	assert!(kept.iter().any(|line| line.line == "l1" && line.files[0].index == 2));
+	assert!(text.contains("can try a `skipped` file again"));
+}
+
 /// A turn is remembered before its prompt is sent, so one that ends in between
 /// leaves a request that no agent session was told of. The next run's prompt
 /// lists that request's file with the line and index to fetch it by. The run's

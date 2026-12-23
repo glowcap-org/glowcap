@@ -477,7 +477,6 @@ fn a_start_removes_the_locks_beside_one_it_cannot() {
 	for turn in [1, 2, 3, 7, 8, 9] {
 		std::fs::write(locks.join(turn.to_string()), "").unwrap();
 	}
-	std::fs::create_dir_all(store::work_root(store.root())).unwrap();
 	sweep(&store, &[]);
 	assert_eq!(names(&locks), ["5"]);
 	let log = std::fs::read_to_string(store.root().join("bot.log")).unwrap();

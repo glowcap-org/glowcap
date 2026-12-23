@@ -182,6 +182,9 @@ that copy lasts, and a later turn can fetch the file again.
 - A file that is too old can't be fetched either, because its room dropped it
   to make space or its message left what the bot's session keeps. Ask for it
   to be posted again.
+- After a message is withdrawn, its files can't be fetched in a room. In a
+  direct message they still can, until the sender's session drops them or
+  restarts, or the conversation closes.
 - When a file's holder is offline, nothing is saved and the error gives the
   cause.
 

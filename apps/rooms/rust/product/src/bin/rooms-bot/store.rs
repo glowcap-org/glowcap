@@ -242,7 +242,7 @@ impl Store {
 		harness_adapter(self.root(), adapter).join(stem)
 	}
 
-	/// Remove one conversation's context ring, working directory, and every
+	/// Remove one conversation's context rings, working directory, and every
 	/// adapter's state for it. A conversation with a running harness is never
 	/// forgotten, so its group record is not touched.
 	pub fn forget_conversation(&self, conversation: &ConversationId) -> Result<(), Error> {
