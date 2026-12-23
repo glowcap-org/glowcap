@@ -131,5 +131,15 @@ export async function proveOperationsKeepsTypedFields(tab: Page): Promise<void> 
 	await tab.click("#ircOpsLink");
 	await at(tab, "/ops/irc", "returning to the bridges pane");
 	if (await tab.inputValue(NAME) !== "") fail("a discarded connection came back");
+
+	// A room's card opened over a pane goes with that pane, as it does with a room.
+	await openSettings(tab);
+	await tab.click("#holdingsTab");
+	await tab.locator("#holdingsPanel").getByRole("button", { name: holdingsOpenRoomControls }).first().click();
+	await tab.waitForSelector("#convcardTitle");
+	await tab.evaluate(() => history.back());
+	await at(tab, "/ops/operator", "Back under a room's card");
+	await tab.waitForSelector("#convcardTitle", { state: "detached" })
+		.catch(() => fail("a room's card stayed open over another pane"));
 	if (narrow !== null) await tab.setViewportSize(narrow);
 }

@@ -28,10 +28,11 @@ export function OpsRoute() {
 	const { pane: segment, page: word } = useParams();
 	// Standing on operations means looking at the server, not a room: the
 	// selection clears, the rail marks nothing, and any later pick is a
-	// transition the router's mirror answers by leaving the namespace.
+	// transition the router's mirror answers by leaving the namespace. Settings
+	// can open a room's card over a pane, and the card goes with that pane.
 	useEffect(() => {
 		if (projection.get().activeKey !== null) store.clearConv(projection);
-	}, [projection]);
+	}, [projection, segment, word]);
 	const held = s.opsHeld;
 	const place = segment === undefined ? null : opsPlaceOf(segment, word ?? null);
 	const pane = place?.pane ?? null;
