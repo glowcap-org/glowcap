@@ -20,7 +20,7 @@ const secure_connection_state_bytes: usize = 37_224;
 
 test "completion WSS keeps clear state lean and pins secure state" {
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 272), AdmissionBackend.connection_state_bytes);
+    try std.testing.expectEqual(@as(usize, 288), AdmissionBackend.connection_state_bytes);
     try std.testing.expectEqual(
         secure_connection_state_bytes,
         AdmissionBackend.secure_connection_state_bytes,

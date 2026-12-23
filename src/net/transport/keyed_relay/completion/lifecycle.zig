@@ -3,12 +3,14 @@
 //! The shared leg lifecycle in `completion/inner_leg.zig` owns seat refusal,
 //! inner close progression, and the single final removal. The relay carrier
 //! composes it and keeps what the WebSocket adds: a platform shutdown deferred
-//! until the close frame drains, the graceful close handshake, the carrier
-//! failure a refused seat can borrow, and the bounded retry of platform closes
-//! the wrapped backend refused.
+//! until the close frame drains or its grace runs out, the graceful close
+//! handshake, the carrier failure a refused seat can borrow, and the bounded
+//! retry of platform closes the wrapped backend refused.
 
 const std = @import("std");
 const carrier_failure = @import("../../../carrier_failure.zig");
+const clock = @import("../../../clock.zig");
+const options = @import("options.zig");
 const contract = @import("../../../completion/contract.zig");
 const inner_leg = @import("../../../completion/inner_leg.zig");
 
@@ -31,11 +33,14 @@ pub fn Machine(
             /// A requested close is graceful only while the wire is still open
             /// and no close frame has gone out. Every other entry into
             /// `closing` retires the socket without the handshake.
-            pub fn onClosing(_: *Backend, _: *Platform, c: *RelayConn, how: inner_leg.Closing) void {
+            pub fn onClosing(backend: *Backend, _: *Platform, c: *RelayConn, how: inner_leg.Closing) void {
                 c.close.graceful = switch (how) {
                     .requested => c.state == .open and !c.close.wire.hasSent(),
                     .ended, .abandoned => false,
                 };
+                if (!c.close.graceful) return;
+                c.close.grace_due_ms = clock.nowMonotonicMs() + options.close_grace_ms;
+                backend.close_graces.push(&backend.conns, c);
             }
 
             /// Reserve the close frame's staging before any seat is refused,
@@ -96,6 +101,7 @@ pub fn Machine(
             pub fn retireRow(backend: *Backend, c: *RelayConn) void {
                 backend.recv_retries.removeIfQueued(&backend.conns, c);
                 backend.close_retries.removeIfQueued(&backend.conns, c);
+                backend.close_graces.removeIfQueued(&backend.conns, c);
             }
 
             pub fn deinitRow(backend: *Backend, _: *Platform, c: *RelayConn) void {
@@ -192,6 +198,30 @@ pub fn Machine(
 
         pub fn beginPlatformClose(backend: *Backend, c: *RelayConn) void {
             Leg.beginInnerClose(backend, &backend.platform, c);
+        }
+
+        /// Shut down the socket under every close whose grace has run out.
+        /// The goodbye waits on writes the relay must read, and a relay that
+        /// reads nothing could hold the row open without limit. The shutdown
+        /// fails whatever write or read the row still waits on, and that
+        /// failure carries the close on to the socket.
+        pub fn endOverdueCloses(backend: *Backend) void {
+            if (backend.close_graces.count == 0) return;
+            const now = clock.nowMonotonicMs();
+            while (backend.close_graces.first(&backend.conns)) |c| {
+                if (now < c.close.grace_due_ms) return;
+                backend.close_graces.removeQueued(&backend.conns, c);
+                c.close.graceful = false;
+                // A close already submitted owns the descriptor.
+                if (c.inner_close == .open) backend.platform.shutdownFd(c.inner_fd);
+            }
+        }
+
+        /// How long a turn may sleep before the oldest graceful close is due.
+        pub fn closeGraceWaitMs(backend: *const Backend) ?i32 {
+            const c = backend.close_graces.first(&backend.conns) orelse return null;
+            const remaining = c.close.grace_due_ms - clock.nowMonotonicMs();
+            return @intCast(std.math.clamp(remaining, 0, options.close_grace_ms));
         }
 
         /// Retry only closes refused under transient queue or allocator

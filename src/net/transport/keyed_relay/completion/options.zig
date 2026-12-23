@@ -14,6 +14,12 @@ pub const minimum_send_staging_bytes: usize =
 /// backend pressure. Bound the next wait while one is owed so retry cannot
 /// sleep behind work that only the retry itself can admit.
 pub const operation_retry_ms: i32 = 50;
+/// How long a requested close may spend on its WebSocket and TLS goodbye
+/// before the socket is shut down under it. The goodbye is two small writes,
+/// which a socket that is being read takes at once. A relay that has stopped
+/// reading would otherwise hold those writes, and the connection with them,
+/// for as long as it chose.
+pub const close_grace_ms: i64 = 1_000;
 /// Bound close-resubmission work per loop turn. A mass disconnect under a full
 /// platform queue must not turn one poll into an O(all-connections) retry storm.
 /// The intrusive FIFO rotates the remaining debt across later turns.

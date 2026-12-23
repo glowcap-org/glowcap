@@ -34,6 +34,7 @@ pub fn Machine(
             Access.retryPendingDialCloses(backend);
             Access.retryPendingSecureSends(backend);
             Access.retryPendingCloses(backend);
+            Access.endOverdueCloses(backend);
             Access.serviceRegistration(backend);
             // Pool starvation is an owed platform arm, but polling does not
             // create capacity. Retry only after a wrapped buffer is recycled.
@@ -131,10 +132,11 @@ pub fn Machine(
 
         fn effectiveTimeout(backend: *const Backend, has_ready: bool, requested: i32) i32 {
             if (has_ready) return 0;
-            const bounded = if (Access.registrationWaitMs(backend)) |limit|
-                if (requested < 0) limit else @min(requested, limit)
-            else
-                requested;
+            var bounded = requested;
+            for ([_]?i32{ Access.registrationWaitMs(backend), Access.closeGraceWaitMs(backend) }) |timer| {
+                const limit = timer orelse continue;
+                bounded = if (bounded < 0) limit else @min(bounded, limit);
+            }
             return retryTimeout(backend, bounded);
         }
 
