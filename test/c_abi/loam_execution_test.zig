@@ -217,6 +217,20 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 1));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
     try std.testing.expectEqual(.idle, owner.value.phase);
+
+    // A recovery that found nothing committed is not a write's result:
+    // finishing it as a write is refused and leaves it for its own finish.
+    try owner.value.begin();
+    const lost = try owner.value.allocateId();
+    try owner.value.putCopying(.{ .id = lost, .revision = 0, .schema = 7, .payload = "lost", .edges = &.{} }, null);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    kv.clearWrites();
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED, c.glowcap_loam_store_finish(store, 0, 2));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 1, Kv.callback, &kv));
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_STALE_COMPLETION, c.glowcap_loam_store_finish(store, 0, 0));
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 1, 0));
+    try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
+    try std.testing.expectEqual(.idle, owner.value.phase);
 }
 
 test "portable Loam startup preserves emissions across reads and refuses callback reentry" {
