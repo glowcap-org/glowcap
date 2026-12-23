@@ -111,8 +111,9 @@ async fn entered(turn: &Turn, root: &Path, managed: &Path) -> Result<(Held, Fill
 }
 
 /// A failed fetch, in words for the agent where the session's own do not say
-/// what became of the file or what to do. The end of `budget` stopped a fetch
-/// that was cancelled, and the session's words are for a client's own stop.
+/// what became of the file or what to do. A cancelled fetch was stopped by the
+/// end of `budget` or by the client. The session's own words fit only the
+/// client's stop.
 fn unfetched(cause: &ViewError, budget: &Budget) -> Error {
 	let told = match cause {
 		ViewError::Cancelled if !budget.is_curtailed() => return failure::fetch_spent(),

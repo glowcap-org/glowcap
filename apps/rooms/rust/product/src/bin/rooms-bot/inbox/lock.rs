@@ -4,7 +4,6 @@
 //! in place, and it goes when its holder lets go ([`Held`]).
 use super::unsettled;
 use crate::bot::ledger::TurnId;
-use rooms_application::failure::Retry;
 use rooms_platform::storage::LocalLock;
 use rooms_services::session::control::Failure;
 use std::{
@@ -65,11 +64,7 @@ pub async fn hold(root: &Path, turn: TurnId, end: impl Future<Output = ()>) -> R
 
 /// Why nothing was saved when the wait to hold the inbox ended first.
 pub fn outwaited() -> Failure {
-	Failure::new(
-		"busy",
-		Retry::Soon,
-		"another save held this turn's inbox for all the time this one had to wait, so nothing was fetched",
-	)
+	Failure::busy("another save held this turn's inbox for all the time this one had to wait, so nothing was fetched")
 }
 
 /// Hold the inbox of `turn` now, or nothing while another holds it.
@@ -109,19 +104,30 @@ pub(super) fn turn_named(name: &OsStr) -> Option<TurnId> {
 	name.to_str()?.parse().ok().map(TurnId)
 }
 
-/// Remove the lock files killed holders left. One that is held stays.
-pub(super) fn sweep(root: &Path) -> Result<(), Failure> {
-	let unread = unsettled("the inbox locks could not be read");
-	let files = match std::fs::read_dir(root.join(DIRECTORY)) {
+/// Remove the lock files killed holders left. One that is held stays, and so
+/// does one that cannot be removed, which `failed` is told of.
+pub(super) fn sweep(root: &Path, failed: &impl Fn(&Path, &dyn std::fmt::Display)) {
+	let directory = root.join(DIRECTORY);
+	let files = match std::fs::read_dir(&directory) {
 		Ok(files) => files,
-		Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-		Err(error) => return Err(unread(error)),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+		Err(error) => return failed(&directory, &error),
 	};
 	for file in files {
-		if let Some(turn) = turn_named(&file.map_err(&unread)?.file_name()) {
+		let file = match file {
+			Ok(file) => file,
+			Err(error) => {
+				failed(&directory, &error);
+				continue;
+			}
+		};
+		let Some(turn) = turn_named(&file.file_name()) else {
+			continue;
+		};
+		match try_hold(root, turn) {
 			// Letting go of the lock removes its file.
-			drop(try_hold(root, turn)?);
+			Ok(held) => drop(held),
+			Err(reason) => failed(&file.path(), &reason),
 		}
 	}
-	Ok(())
 }

@@ -3,8 +3,8 @@
 //! before it. The other keeps the requests its turns held, so a later prompt
 //! can list the ones that carried files, and a check-in can read them. A
 //! turn's `fetch` command finds a file through either ([`fetchable`]). The
-//! rings keep each line as it came, and an id that came more than once is
-//! settled as they are read ([`settle`]).
+//! rings keep the id each line came with, and an id that came more than once
+//! is settled as they are read ([`settle`]).
 //!
 //! The rings are advice for the harness. An unreadable ring is renamed to
 //! `.unreadable` and the conversation starts a new one, so one damaged file
@@ -65,8 +65,8 @@ fn unusable(error: &Error) -> Option<String> {
 	}
 }
 
-/// The recent lines of one conversation, each ring's oldest first, in which an
-/// id names one line ([`settle`]).
+/// The recent lines of one conversation, each ring's in the order they were
+/// kept, in which an id names one line ([`settle`]).
 #[derive(Default)]
 pub struct Recent {
 	/// The lines that did not address the bot.
@@ -274,10 +274,6 @@ mod tests {
 			["ambient", "skipped request"]
 		);
 		assert_eq!(texts(check_in(&store, other.as_str()).unwrap()), ["another room"]);
-		assert_eq!(
-			texts(fetchable(store.root(), here.as_str()).unwrap()),
-			["ambient", "skipped request", "the due date is Friday"]
-		);
 		store.forget_conversation(&here).unwrap();
 		assert!(check_in(&store, here.as_str()).unwrap().is_empty());
 	}

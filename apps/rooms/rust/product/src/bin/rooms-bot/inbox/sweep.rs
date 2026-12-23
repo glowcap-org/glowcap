@@ -68,9 +68,7 @@ pub fn sweep(store: &Store, open: &[TurnId]) {
 			}
 		}
 	}
-	if let Err(reason) = lock::sweep(store.root()) {
-		failed(&store.root().join(lock::DIRECTORY), &reason);
-	}
+	lock::sweep(store.root(), &failed);
 }
 
 /// Sweep what stands at `turn` in the inbox of the conversation of `stem`.

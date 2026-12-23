@@ -162,9 +162,9 @@ For other commands, arrange a separate way to stop them.
 Yes, when the message is among the [recent messages the bot keeps](bot.md#what-the-agent-remembers)
 for the conversation. It can be a request the bot took or a message that did
 not address it. A request the bot refused at its hourly limit isn't kept, so
-send that one again. The bot keeps no files from its own messages, from an
-edit of a message, or from a message in a thread other than its own, so it
-can't fetch those.
+send that one again. The bot doesn't keep track of files on its own
+messages, on an edit of a message, or on a message in a thread other than its
+own, so it can't fetch those.
 
 The agent runs `fetch --line <line>` with the `line` its prompt showed for the
 message, and adds `--index <index>` when the message has several files. In a
