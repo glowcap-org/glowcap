@@ -32,7 +32,7 @@ def signer(root, *, verifies=True):
 
 class Prepared(unittest.TestCase):
     def setUp(self):
-        signed = mock.patch.object(RELEASE, "require_seal_provenance")
+        signed = mock.patch.object(RELEASE, "require_signed")
         signed.start()
         self.addCleanup(signed.stop)
 
@@ -165,9 +165,40 @@ class Prepared(unittest.TestCase):
                         f"refs/tags/{TAG}",
                         "--source-digest",
                         COMMIT,
+                        "--predicate-type",
+                        RELEASE.SEAL,
                     ]
                 ],
             )
+
+    def test_a_restored_generation_brings_only_its_named_files(self):
+        with workdir() as root:
+            saved = self.generation(root)
+            restored = root / "restored"
+            restored.mkdir()
+            RELEASE.ASSETS.rename(restored / RELEASE.ASSETS)
+            RELEASE.PREPARED.parent.rename(restored / RELEASE.PREPARED.parent)
+            (restored / "ci").mkdir()
+            (restored / "ci/github_release.py").write_text("raise SystemExit(0)\n")
+            run_main("restore-prepared", "restored", TAG)
+            self.assertFalse((root / "ci").exists())
+            self.assertEqual({path: path.read_bytes() for path in saved}, saved)
+            run_main("verify-prepared", TAG)
+            with self.assertRaisesRegex(ValueError, "already in place"):
+                run_main("restore-prepared", "restored", TAG)
+
+    def test_a_restored_generation_missing_a_named_file_is_refused(self):
+        for missing in (RELEASE.ASSETS, RELEASE.FACTS, RELEASE.NOTES, RELEASE.PREPARED):
+            with self.subTest(missing), workdir() as root:
+                self.generation(root)
+                restored = root / "restored"
+                restored.mkdir()
+                RELEASE.ASSETS.rename(restored / RELEASE.ASSETS)
+                RELEASE.PREPARED.parent.rename(restored / RELEASE.PREPARED.parent)
+                gone = restored / missing
+                shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
+                with self.assertRaisesRegex(ValueError, "restored release"):
+                    run_main("restore-prepared", "restored", TAG)
 
     def test_a_sealed_generation_cannot_be_overwritten(self):
         with workdir() as root:
@@ -211,7 +242,15 @@ class PreparedWorkflow(unittest.TestCase):
         start = names.index("Download the build artifacts for preparation")
         save = names.index("Save this run's prepared release")
         attest = step(release, "Attest the sealed release generation")
-        self.assertEqual(attest["with"], {"subject-path": str(RELEASE.PREPARED)})
+        self.assertTrue(attest["uses"].startswith("actions/attest@"))
+        self.assertEqual(
+            attest["with"],
+            {
+                "subject-path": str(RELEASE.PREPARED),
+                "predicate-type": RELEASE.SEAL,
+                "predicate-path": str(RELEASE.PREPARED),
+            },
+        )
         self.assertLess(names.index("Seal the prepared release"), names.index(attest["name"]))
         self.assertLess(names.index(attest["name"]), save)
         verify = names.index("Verify the saved release generation")
@@ -231,8 +270,12 @@ class PreparedWorkflow(unittest.TestCase):
         restore = step(release, "Restore this run's prepared release")
         self.assertEqual(
             restore["with"],
-            {"artifact-ids": "${{ steps.prepared.outputs.artifact_id }}", "merge-multiple": True, "path": "."},
+            {"artifact-ids": "${{ steps.prepared.outputs.artifact_id }}", "merge-multiple": True, "path": "restored"},
         )
+        take = names.index("Take the restored release's own files")
+        self.assertEqual(take, names.index(restore["name"]) + 1)
+        self.assertEqual(steps[take]["if"], restore["if"])
+        self.assertEqual(steps[take]["run"], 'python3 ci/github_release.py restore-prepared restored "$RELEASE_TAG"')
         upload = step(release, "Save this run's prepared release")["with"]
         self.assertEqual(upload["name"], RELEASE.PREPARED_ARTIFACT)
         self.assertIs(upload["overwrite"], False)

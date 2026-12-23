@@ -10,8 +10,10 @@
 # archive (images). One job then assembles
 # the assets, publishes the image by digest, attests the image and its SBOM,
 # renders the release page, downloads every provenance bundle, seals and
-# attests that generation, fills a draft release, and makes it public only
-# when the draft holds every asset (release).
+# signs that generation, fills a draft release, and makes it public only
+# when the draft holds every asset (release). Any job can store an artifact, so
+# a job trusts stored bytes only by a signature or by a digest that the job
+# which made them reported as its output.
 # The public release dispatches publish.yml at the tag for the registries.
 #
 # A job that fails is re-run from the Actions page with "Re-run failed jobs":
@@ -176,9 +178,10 @@ jobs:
 
   # This job builds nothing and runs no dependency code, so the signing
   # permission never shares a runner with a compiler or a build script. It
-  # signs the digests of the archives exactly as the archives job stored them:
-  # the proof jobs wait for it, so no fetched code runs between the two. Its
-  # steps carry the tag guard so a rehearsal still orders the proofs after it.
+  # signs the archives the archives job stored. The proof jobs wait for it, so
+  # the only code that runs between storing and signing is the archives job's
+  # own, which built the archives. Its steps carry the tag guard so a rehearsal
+  # still orders the proofs after it.
   attest-archives:
     needs: archives
     timeout-minutes: 10
@@ -247,11 +250,17 @@ jobs:
       - name: Prove the stored browser bundle and WebAssembly libraries
         run: python3 ci/release_build.py browser-proof
 
+  # Each platform reports the digest of the image it saved as its own output,
+  # and the release job publishes only those bytes.
   images:
     needs: [contract, archives, attest-archives]
     timeout-minutes: 30
     permissions:
+      attestations: read
       contents: read
+    outputs:
+      amd64: ${{ steps.build.outputs.amd64 }}
+      arm64: ${{ steps.build.outputs.arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -286,10 +295,19 @@ jobs:
           name: archives-${{ matrix.runner }}
           path: archive-artifact
 
+      - name: Require the product archive's build provenance
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 ci/github_release.py signed
+          "archive-artifact/glowcap-release/glowcap-v$VERSION-$ARCHIVE_ARCH-linux.tar.gz" "$GITHUB_REF_NAME"
+
       - name: Extract the verified Linux product
         run: python3 ci/release_image.py context
 
       - name: Build the exact Docker image artifact
+        id: build
         run: python3 ci/release_image.py build
 
       - name: Load and exercise the exact image artifact
@@ -345,7 +363,11 @@ jobs:
         with:
           artifact-ids: ${{ steps.prepared.outputs.artifact_id }}
           merge-multiple: true
-          path: .
+          path: restored
+
+      - name: Take the restored release's own files
+        if: steps.prepared.outputs.artifact_id != ''
+        run: python3 ci/github_release.py restore-prepared restored "$RELEASE_TAG"
 
       - name: Download the build artifacts for preparation
         if: steps.prepared.outputs.artifact_id == ''
@@ -374,6 +396,9 @@ jobs:
       - name: Publish the versioned multi-platform Rooms image
         if: steps.prepared.outputs.artifact_id == ''
         id: image
+        env:
+          IMAGE_SHA256_AMD64: ${{ needs.images.outputs.amd64 }}
+          IMAGE_SHA256_ARM64: ${{ needs.images.outputs.arm64 }}
         run: python3 ci/release_image.py publish artifacts
 
       - name: Attest the image's build provenance
@@ -418,11 +443,16 @@ jobs:
         if: steps.prepared.outputs.artifact_id == ''
         run: python3 ci/github_release.py seal-prepared "$RELEASE_TAG"
 
+      # The seal is signed under its own type. The archive attestation signs
+      # build provenance only, so a file an archive job stored cannot pass as
+      # a seal.
       - name: Attest the sealed release generation
         if: steps.prepared.outputs.artifact_id == ''
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: artifacts/prepared-release.json
+          predicate-type: https://glowcap.org/attestations/prepared-release/v1
+          predicate-path: artifacts/prepared-release.json
 
       - name: Save this run's prepared release
         if: steps.prepared.outputs.artifact_id == ''

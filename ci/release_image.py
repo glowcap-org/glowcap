@@ -10,19 +10,21 @@ Callers: release.yml, from the checkout root, one verb per step.
   build                images job: builds the exact single-platform image from
                        image-context/ with the commit time as
                        SOURCE_DATE_EPOCH, saves it under image-artifact/, and
-                       writes its SHA256SUMS. Reads VERSION, IMAGE, IMAGE_ARCH,
+                       appends `IMAGE_ARCH=<sha256>`, the saved file's digest,
+                       to GITHUB_OUTPUT. Reads VERSION, IMAGE, IMAGE_ARCH,
                        GITHUB_REPOSITORY, and GITHUB_SHA.
   exercise             images job: loads the saved image and runs
                        tools/check/glowcap_release_image.py against it. Reads
                        VERSION, IMAGE, and IMAGE_ARCH.
   publish ARTIFACTS    release job, after the run's artifacts are downloaded.
                        Reads GH_TOKEN, GITHUB_ACTOR, IMAGE, VERSION,
-                       GITHUB_REPOSITORY, and GITHUB_SHA, and appends
+                       GITHUB_REPOSITORY, GITHUB_SHA, and each platform's
+                       IMAGE_SHA256_<ARCH>, and appends
                        `digest=sha256:...`, the attestation subject, to
                        GITHUB_OUTPUT.
 
-Publication checks each platform's exact image artifact against its
-SHA256SUMS, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
+Publication checks each platform's image artifact against the digest its
+build job reported, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
 index IMAGE:vVERSION over the two pushed digests. A re-run finds the tags it
 pushed before and requires the same images, so a conflicting tag fails and
 nothing is replaced. A refused sign-in, registry read, platform push, or index
@@ -74,15 +76,24 @@ def remote(reference):
     return None
 
 
-def verified_archive(artifacts, version, arch):
+def digest_of(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def verified_archive(artifacts, version, arch, expected):
+    """The stored image whose bytes are the ones its build job reported.
+
+    Any job of the run can replace a stored artifact. The digest arrives as
+    the build job's output, which no other job can write.
+    """
     name = f"glowcap-rooms-v{version}-{arch}.docker.tar"
     found = sorted((artifacts / f"rooms-image-{arch}").rglob(name))
     if not found:
         fail(f"missing Rooms image artifact for {arch}")
     archive = found[0]
-    sums = dict(line.split()[::-1] for line in (archive.parent / "SHA256SUMS").read_text().splitlines() if line.strip())
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != sums.get(name):
-        fail(f"{archive} does not match its SHA256SUMS")
+    if digest_of(archive) != expected:
+        fail(f"{archive} is not the image its build job saved")
     return archive
 
 
@@ -103,6 +114,10 @@ def publish(artifacts, env):
     image, version = env["IMAGE"], env["VERSION"]
     if not image.startswith(f"{registry.HOST}/"):
         fail(f"IMAGE {image} is not on {registry.HOST}, where publication signs in")
+    # Every platform is checked before the first sign-in or push.
+    archives = {
+        arch: verified_archive(artifacts, version, arch, env[f"IMAGE_SHA256_{arch.upper()}"]) for arch in PLATFORMS
+    }
     registry.retried(
         "Registry sign-in",
         lambda: docker(
@@ -118,7 +133,7 @@ def publish(artifacts, env):
     media_types = []
     for arch in PLATFORMS:
         tag = f"{image}:v{version}-{arch}"
-        docker("image", "load", "--input", str(verified_archive(artifacts, version, arch)))
+        docker("image", "load", "--input", str(archives[arch]))
         expected = docker("image", "inspect", "--format", "{{.Id}}", tag).decode().strip()
         manifest = registry.retried("Push", lambda: served(tag, lambda: docker("image", "push", tag)))
         if json.loads(manifest)["config"]["digest"] != expected:
@@ -178,7 +193,7 @@ def context(env):
 
 
 def build(env):
-    """The exact single-platform image, saved with its checksum for the release job."""
+    """The exact single-platform image, saved for the release job with its digest as this step's output."""
     version, arch, tag = env["VERSION"], env["IMAGE_ARCH"], f"{env['IMAGE']}:v{env['VERSION']}-{env['IMAGE_ARCH']}"
     Path("image-artifact").mkdir()
     epoch = subprocess.run(
@@ -218,9 +233,9 @@ def build(env):
         tag,
         timeout=300,
     )
-    saved = sorted(path.name for path in Path("image-artifact").glob("*.docker.tar"))
-    with open("image-artifact/SHA256SUMS", "w") as sums:
-        shown("sha256sum", *saved, cwd="image-artifact", stdout=sums, timeout=120)
+    saved = digest_of(Path(f"image-artifact/glowcap-rooms-v{version}-{arch}.docker.tar"))
+    with open(env["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"{arch}={saved}\n")
 
 
 def exercise(env):
@@ -236,9 +251,18 @@ def exercise(env):
 
 ENVIRONMENT = {
     "context": ("VERSION", "ARCHIVE_ARCH"),
-    "build": ("VERSION", "IMAGE", "IMAGE_ARCH", "GITHUB_REPOSITORY", "GITHUB_SHA"),
+    "build": ("VERSION", "IMAGE", "IMAGE_ARCH", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_OUTPUT"),
     "exercise": ("VERSION", "IMAGE", "IMAGE_ARCH"),
-    "publish": ("GH_TOKEN", "GITHUB_ACTOR", "IMAGE", "VERSION", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_OUTPUT"),
+    "publish": (
+        "GH_TOKEN",
+        "GITHUB_ACTOR",
+        "IMAGE",
+        "VERSION",
+        "GITHUB_REPOSITORY",
+        "GITHUB_SHA",
+        "GITHUB_OUTPUT",
+        *(f"IMAGE_SHA256_{arch.upper()}" for arch in PLATFORMS),
+    ),
 }
 STEPS = {"context": context, "build": build, "exercise": exercise}
 

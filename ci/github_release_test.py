@@ -308,6 +308,8 @@ import hashlib, json, os, sys
 from pathlib import Path
 with open(os.environ['GH_LOG'], 'a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\\n')
+if sys.argv[1:3] == ['attestation', 'verify']:
+    sys.exit(int(os.environ.get('GH_UNSIGNED') == Path(sys.argv[3]).name))
 assert sys.argv[1:3] == ['attestation', 'download']
 # gh opens the file named on its command line from its own working directory.
 digest = hashlib.sha256(Path(sys.argv[3]).read_bytes()).hexdigest()
@@ -334,9 +336,24 @@ if lines:
             run_main("bundles", TAG, **environment)
             self.assertEqual(sorted(path.name for path in Path("release-assets").iterdir()), RELEASE.inventory(TAG))
             calls = [json.loads(line) for line in (root / "gh.log").read_text().splitlines()]
-            self.assertEqual(len(calls), 13)
-            for call in calls:
-                self.assertEqual(call[3:], ["--repo", REPOSITORY, "--predicate-type", RELEASE.PROVENANCE])
+            self.assertEqual(len(calls), 26)
+            for verify, download in zip(calls[::2], calls[1::2], strict=True):
+                self.assertEqual(verify[:2], ["attestation", "verify"])
+                self.assertEqual(Path(verify[2]).name, download[2])
+                source = ["--source-ref", f"refs/tags/{TAG}", "--source-digest", COMMIT]
+                signer = ["--signer-workflow", f"{REPOSITORY}/.github/workflows/release.yml", *source]
+                kind = ["--predicate-type", RELEASE.PROVENANCE]
+                self.assertEqual(verify[3:], ["--repo", REPOSITORY, *signer, *kind])
+                self.assertEqual(download[3:], ["--repo", REPOSITORY, *kind])
+
+    def test_an_asset_this_workflow_did_not_sign_is_refused_before_its_bundle_is_read(self):
+        with workdir() as root:
+            unsigned = f"glowcap-{TAG}-x86_64-linux.tar.gz"
+            environment = self.prepare(root, "one")
+            with self.assertRaisesRegex(ValueError, f"{unsigned} is not signed by this workflow at this tag"):
+                run_main("bundles", TAG, GH_UNSIGNED=unsigned, **environment)
+            calls = [json.loads(line) for line in (root / "gh.log").read_text().splitlines()]
+            self.assertEqual(calls[-1][:3], ["attestation", "verify", f"release-assets/{unsigned}"])
 
     def test_preparation_keeps_every_available_attestation(self):
         with workdir() as root:

@@ -1,10 +1,11 @@
 """ci/release_image.py builds, exercises, and publishes the versioned Rooms image.
 
-The build and exercise verbs run against a recording docker, git, and checksum
+The build and exercise verbs run against a recording docker and git
 command, which hold each command to the arguments the release image needs. The
 publisher runs against a fake docker that answers as a registry in each
 state: nothing published, everything published, one platform published, a
-platform or the index holding another image, and a platform missing. Docker,
+platform or the index holding another image, and a platform missing. A stored
+image that is not the one its build job reported is refused before any effect. Docker,
 OCI, and mixed source formats exercise the index's metadata constraints.
 Retries run in process with the registry's reads, pushes, and delay replaced.
 It never reaches a registry.
@@ -24,6 +25,33 @@ from pathlib import Path
 from unittest import mock
 
 from workflows import ROOT, jobs, run, stub
+
+PUBLISHING = {
+    "IMAGE": "ghcr.io/owner/rooms",
+    "VERSION": "0.1.0",
+    "GITHUB_ACTOR": "actor",
+    "GH_TOKEN": "token",
+    "IMAGE_SHA256_AMD64": "a" * 64,
+    "IMAGE_SHA256_ARM64": "b" * 64,
+}
+
+
+class Stop(Exception):
+    """Raised by a fake docker to end publication at the platform a test does not reach."""
+
+
+def loads(limit):
+    """A check that raises Stop at the image load after `limit` platforms."""
+    seen = []
+
+    def check(arguments):
+        if arguments[:2] == ("image", "load"):
+            seen.append(arguments)
+            if len(seen) > limit:
+                raise Stop
+
+    return check
+
 
 REPOSITORY = "owner/project"
 TAG = "v0.1.0"
@@ -78,35 +106,21 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
     else:
         print(manifest(arch))
 """
-        # The publisher runs on Linux. Supply its checksum command on macOS too.
-        checksum = """#!/usr/bin/env python3
-import hashlib, sys
-from pathlib import Path
-if sys.argv[1:]:
-    for line in Path(sys.argv[2]).read_text().splitlines():
-        digest, name = line.split()
-        if hashlib.sha256(Path(name).read_bytes()).hexdigest() != digest:
-            sys.exit(1)
-else:
-    print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())
-"""
         media_types = (
             "application/vnd.docker.distribution.manifest.v2+json",
             "application/vnd.oci.image.manifest.v1+json",
             "mixed",
         )
-        modes = ("new", "existing", "partial", "conflict", "index-conflict", "missing-platform")
+        modes = ("new", "existing", "partial", "conflict", "index-conflict", "missing-platform", "replaced")
         for media_type, mode in itertools.product(media_types, modes):
             with self.subTest(mode=mode, media_type=media_type), tempfile.TemporaryDirectory() as temp:
                 directory = Path(temp)
                 stub(directory, "docker", docker)
-                stub(directory, "sha256sum", checksum)
                 for arch in ("amd64", "arm64"):
                     image = directory / f"artifacts/rooms-image-{arch}"
                     image.mkdir(parents=True)
                     name = f"glowcap-rooms-{TAG}-{arch}.docker.tar"
                     (image / name).write_bytes(b"image")
-                    (image / "SHA256SUMS").write_text(f"{hashlib.sha256(b'image').hexdigest()}  {name}\n")
                 result = subprocess.run(
                     [sys.executable, str(ROOT / "ci/release_image.py"), "publish", "artifacts"],
                     cwd=directory,
@@ -119,8 +133,10 @@ else:
                         GITHUB_ACTOR="actor",
                         GITHUB_REPOSITORY=REPOSITORY,
                         GITHUB_SHA="a" * 40,
-                        IMAGE_MODE=mode,
+                        IMAGE_MODE="new" if mode == "replaced" else mode,
                         IMAGE_MEDIA_TYPE=media_type,
+                        IMAGE_SHA256_AMD64=hashlib.sha256(b"image").hexdigest(),
+                        IMAGE_SHA256_ARM64=hashlib.sha256(b"built" if mode == "replaced" else b"image").hexdigest(),
                         GITHUB_OUTPUT=str(directory / "output"),
                     ),
                     capture_output=True,
@@ -131,6 +147,10 @@ else:
                 if result.returncode == 0:
                     # The attestation subject is the digest of the index the registry serves.
                     self.assertRegex((directory / "output").read_text(), r"^digest=sha256:[0-9a-f]{64}\n$")
+                if mode == "replaced":
+                    self.assertIn("is not the image its build job saved", result.stderr)
+                    self.assertFalse((directory / "calls").exists())
+                    continue
                 calls = [json.loads(line) for line in (directory / "calls").read_text().splitlines()]
                 effects = [
                     call
@@ -146,9 +166,10 @@ class RegistryRefusal(unittest.TestCase):
         import release_image as RELEASE
 
         refusal = subprocess.CalledProcessError(1, ["docker", "login"])
-        calls = []
+        calls: list[tuple[str, ...]] = []
 
         def docker(*arguments, stdin=None):
+            loaded(arguments)
             calls.append(arguments)
             self.assertEqual(stdin, b"token")
             self.assertNotIn("token", arguments)
@@ -156,17 +177,15 @@ class RegistryRefusal(unittest.TestCase):
                 raise refusal
             return b""
 
-        class Stop(Exception):
-            pass
+        loaded = loads(0)
 
-        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
         with (
             mock.patch.object(RELEASE, "docker", side_effect=docker),
-            mock.patch.object(RELEASE, "verified_archive", side_effect=Stop),
+            mock.patch.object(RELEASE, "verified_archive", return_value=Path("image.tar")),
             mock.patch.object(REGISTRY.time, "sleep") as sleep,
         ):
             with self.assertRaises(Stop):
-                RELEASE.publish(Path("artifacts"), env)
+                RELEASE.publish(Path("artifacts"), PUBLISHING)
         self.assertEqual([call[0] for call in calls], ["login", "login"])
         self.assertEqual(sleep.call_count, 1)
 
@@ -175,26 +194,25 @@ class RegistryRefusal(unittest.TestCase):
         import release_image as RELEASE
 
         manifest = json.dumps({"mediaType": "m", "config": {"digest": "sha256:expected"}}).encode()
-        pushes = []
+        pushes: list[str] = []
 
         def docker(*arguments, stdin=None):
+            loaded(arguments)
             if arguments[:2] == ("image", "push"):
                 pushes.append(arguments[-1])
                 raise subprocess.CalledProcessError(1, ["docker", *arguments])
             return b"sha256:expected\n" if arguments[:2] == ("image", "inspect") else b""
 
-        class Stop(Exception):
-            pass
+        loaded = loads(1)
 
-        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
         with (
             mock.patch.object(RELEASE, "docker", side_effect=docker),
-            mock.patch.object(RELEASE, "verified_archive", side_effect=[Path("amd64.tar"), Stop]),
+            mock.patch.object(RELEASE, "verified_archive", return_value=Path("image.tar")),
             mock.patch.object(RELEASE, "remote", side_effect=[None, manifest]) as remote,
             mock.patch.object(REGISTRY.time, "sleep") as sleep,
         ):
             with self.assertRaises(Stop):
-                RELEASE.publish(Path("artifacts"), env)
+                RELEASE.publish(Path("artifacts"), PUBLISHING)
         # The refused push landed: the second attempt finds the image and pushes nothing.
         self.assertEqual(pushes, ["ghcr.io/owner/rooms:v0.1.0-amd64"])
         self.assertEqual(remote.call_count, 2)
@@ -205,26 +223,24 @@ class RegistryRefusal(unittest.TestCase):
         import registry as REGISTRY
         import release_image as RELEASE
 
-        pushes = []
+        pushes: list[str] = []
 
         def docker(*arguments, stdin=None):
+            loaded(arguments)
             if arguments[:2] == ("image", "push"):
                 pushes.append(arguments[-1])
             return b"sha256:expected\n" if arguments[:2] == ("image", "inspect") else b""
 
-        class Stop(Exception):
-            pass
-
-        env = {"IMAGE": "ghcr.io/owner/rooms", "VERSION": "0.1.0", "GITHUB_ACTOR": "actor", "GH_TOKEN": "token"}
+        loaded = loads(1)
         with (
             mock.patch.object(RELEASE, "docker", side_effect=docker),
-            mock.patch.object(RELEASE, "verified_archive", side_effect=[Path("amd64.tar"), Stop]),
+            mock.patch.object(RELEASE, "verified_archive", return_value=Path("image.tar")),
             mock.patch.object(RELEASE, "remote", side_effect=served),
             mock.patch.object(REGISTRY.time, "sleep") as sleep,
             contextlib.redirect_stderr(io.StringIO()) as stderr,
         ):
             try:
-                RELEASE.publish(Path("artifacts"), env)
+                RELEASE.publish(Path("artifacts"), PUBLISHING)
             except Stop:
                 pass
         return pushes, sleep.call_count, stderr.getvalue()
@@ -302,6 +318,8 @@ class RegistryRefusal(unittest.TestCase):
                 "GITHUB_REPOSITORY": REPOSITORY,
                 "GITHUB_SHA": "a" * 40,
                 "GITHUB_OUTPUT": str(output),
+                "IMAGE_SHA256_AMD64": "a" * 64,
+                "IMAGE_SHA256_ARM64": "b" * 64,
             }
             with (
                 mock.patch.object(RELEASE, "docker", side_effect=docker),
@@ -354,8 +372,6 @@ with open(os.environ['CALLS'], 'a') as log:
     log.write(json.dumps([name, *sys.argv[1:], os.environ.get('SOURCE_DATE_EPOCH')]) + '\\n')
 if name == 'git':
     print('1700000000')
-elif name == 'sha256sum':
-    print('0' * 64 + '  ' + sys.argv[1])
 elif sys.argv[1:3] == ['image', 'save']:
     Path(sys.argv[4]).write_bytes(b'image')
 sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
@@ -364,7 +380,7 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
     def verb(self, verb, **env):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            for name in ("docker", "git", "sha256sum"):
+            for name in ("docker", "git"):
                 stub(directory, name, self.RECORDER)
             (directory / "tools/check").mkdir(parents=True)
             (directory / "tools/check/glowcap_release_image.py").write_text(self.RECORDER)
@@ -380,6 +396,7 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
                     "IMAGE_ARCH": "arm64",
                     "GITHUB_REPOSITORY": REPOSITORY,
                     "GITHUB_SHA": "a" * 40,
+                    "GITHUB_OUTPUT": str(directory / "output"),
                     **env,
                 },
                 capture_output=True,
@@ -387,8 +404,8 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
                 timeout=20,
             )
             calls = (directory / "calls").read_text().splitlines() if (directory / "calls").exists() else []
-            sums = directory / "image-artifact/SHA256SUMS"
-            return result, [json.loads(line) for line in calls], sums.read_text() if sums.exists() else None
+            output = directory / "output"
+            return result, [json.loads(line) for line in calls], output.read_text() if output.exists() else None
 
     def test_the_build_steps_call_the_verbs(self):
         images = jobs(".github/workflows/release.yml")["images"]
@@ -398,8 +415,8 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
         ):
             self.assertEqual(run(images, name), f"python3 ci/release_image.py {verb}")
 
-    def test_build_makes_the_exact_image_at_the_commit_time_and_records_its_checksum(self):
-        result, calls, sums = self.verb("build")
+    def test_build_makes_the_exact_image_at_the_commit_time_and_reports_its_digest(self):
+        result, calls, output = self.verb("build")
         self.assertEqual(result.returncode, 0, result.stderr)
         tag = f"ghcr.io/owner/rooms:{TAG}-arm64"
         self.assertEqual(
@@ -437,10 +454,17 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
                     tag,
                     None,
                 ],
-                ["sha256sum", f"glowcap-rooms-{TAG}-arm64.docker.tar", None],
             ],
         )
-        self.assertEqual(sums, "0" * 64 + f"  glowcap-rooms-{TAG}-arm64.docker.tar\n")
+        self.assertEqual(output, f"arm64={hashlib.sha256(b'image').hexdigest()}\n")
+        import release_image as RELEASE
+
+        images = jobs(".github/workflows/release.yml")["images"]
+        [build] = [found for found in images["steps"] if found.get("id") == "build"]
+        self.assertEqual(build["run"], "python3 ci/release_image.py build")
+        self.assertEqual(
+            images["outputs"], {arch: f"${{{{ steps.build.outputs.{arch} }}}}" for arch in RELEASE.PLATFORMS}
+        )
 
     def test_exercise_loads_the_saved_image_and_checks_it(self):
         result, calls, _ = self.verb("exercise")
@@ -454,10 +478,10 @@ sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
         )
 
     def test_a_failed_command_or_missing_environment_is_refused(self):
-        result, calls, sums = self.verb("build", FAIL_DOCKER="3")
+        result, calls, output = self.verb("build", FAIL_DOCKER="3")
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.startswith("release-image: docker buildx build"), result.stderr)
-        self.assertIsNone(sums)
+        self.assertIsNone(output)
         result, calls, _ = self.verb("build", IMAGE="")
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing environment: IMAGE", result.stderr)

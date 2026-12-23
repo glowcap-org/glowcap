@@ -297,6 +297,11 @@ release itself is two commands and two workflows.
    permission proves the stored browser archives, and each Linux host proves
    the Rooms image from its exact product archive.
 
+   Any job of a run can store or replace an artifact, so no job trusts
+   stored bytes by their name. An image is built only from an archive whose
+   provenance verifies. The release job publishes an image only when its
+   bytes match the digest its build job reported.
+
    One job then publishes the image by digest with its provenance and
    software bill of materials. It signs a record of every prepared file and
    fills a draft release only from files that record names. The draft

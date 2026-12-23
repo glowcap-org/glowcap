@@ -87,7 +87,7 @@ class ReleaseBuild(unittest.TestCase):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 body = json.dumps(job)
-                self.assertNotIn("attestations", body)
+                self.assertIn(job["permissions"].get("attestations"), (None, "read"))
                 self.assertNotIn("id-token", body)
                 self.assertNotIn("write", job["permissions"].values())
                 self.assertNotIn("attest", json.dumps(job["steps"]))
@@ -123,6 +123,15 @@ class ReleaseBuild(unittest.TestCase):
     def test_images_take_the_archives_of_their_own_run_and_check_them_before_extracting(self):
         images = RELEASE["images"]
         self.assertEqual(run(images, "Extract the verified Linux product"), "python3 ci/release_image.py context")
+        labels = [found.get("name") for found in images["steps"]]
+        signed = step(images, "Require the product archive's build provenance")
+        self.assertLess(labels.index(signed["name"]), labels.index("Extract the verified Linux product"))
+        self.assertEqual(signed["if"], "github.event_name == 'push' && github.ref_type == 'tag'")
+        self.assertEqual(
+            signed["run"],
+            "python3 ci/github_release.py signed "
+            '"archive-artifact/glowcap-release/glowcap-v$VERSION-$ARCHIVE_ARCH-linux.tar.gz" "$GITHUB_REF_NAME"',
+        )
         [download] = [
             found for found in images["steps"] if found.get("uses", "").startswith("actions/download-artifact@")
         ]

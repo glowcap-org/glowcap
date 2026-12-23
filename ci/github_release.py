@@ -12,12 +12,19 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
                           archive's target, role, and minimum runtime.
   racket-package TAG      writes the signed commit's binding ZIP under artifacts/,
                           including the license text its source symlink names.
-  bundles TAG             downloads the Sigstore bundles of every asset's
-                          build provenance beside it as <asset>.sigstore.json,
+  bundles TAG             requires every asset's build provenance to be signed
+                          by this workflow at this tag, and downloads its
+                          Sigstore bundles beside it as <asset>.sigstore.json,
                           one JSON line per attestation, so a reader can verify
                           offline and a registry scanner can see the signatures.
                           Preparation may find several attestations; a retry
                           restores the saved generation rather than replacing it.
+  signed PATH TAG         requires PATH's build provenance to be signed by this
+                          workflow at this tag, before the images job builds.
+  restore-prepared DIR TAG  moves a downloaded generation's assets, facts,
+                          notes, and seal from DIR into place. Nothing else in
+                          DIR is read, so a stored artifact cannot replace a
+                          file of the checkout.
   prepared-state TAG      selects this run's immutable prepared-release artifact,
                           or refuses to regenerate evidence behind an existing
                           draft when that artifact is missing or expired.
@@ -25,9 +32,8 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
                           as one generation before the workflow saves it.
   verify-prepared TAG     checks that generation's identity and every byte after
                           preparation or restoration, before draft effects, and
-                          requires the seal's provenance to be signed by this
-                          workflow at this tag. Any job of the run can store an
-                          artifact, and only the release job can sign one.
+                          requires the seal to be signed by this workflow at
+                          this tag under the seal's own attestation type.
   publish-draft TAG       resumes this run's release: creates the draft unless
                           one exists, uploads only the missing assets, requires
                           the draft to hold every asset, then makes it public.
@@ -104,6 +110,8 @@ PORTABLE = {
 }
 COMMON_FILES = ("README.md", "PROVENANCE.md", "LICENSE-APACHE", "LICENSE-THIRD-PARTY")
 PROVENANCE = "https://slsa.dev/provenance/v1"
+# Only the release job signs this type, so an archive job cannot have a file signed as a seal.
+SEAL = "https://glowcap.org/attestations/prepared-release/v1"
 ASSETS = Path("release-assets")
 FACTS = Path("artifacts/release.json")
 PREPARED_ARTIFACT = "prepared-release"
@@ -326,17 +334,35 @@ def prepared_generation(repository, tag, commit, run_id, *, seal=False):
     else:
         require(PREPARED.is_file() and not PREPARED.is_symlink(), "prepared release seal is missing")
         require(json.loads(PREPARED.read_text()) == {"files": files}, "prepared release bytes differ from its seal")
-        require_seal_provenance(repository, tag, commit)
+        # The seal names every prepared byte, so its signer vouches for the whole generation.
+        require_signed(repository, tag, commit, PREPARED, SEAL)
 
 
-def require_seal_provenance(repository, tag, commit):
-    """The seal names every prepared byte, so its signer vouches for the whole generation."""
+def restore_prepared(source):
+    """Move a downloaded generation's named entries into place and leave every other entry behind.
+
+    The download is any artifact of the run that carries the generation's name,
+    so it is unpacked beside the checkout and only these entries leave it.
+    """
+    require(not ASSETS.exists() and not PREPARED.parent.exists(), "a prepared release is already in place")
+    assets = source / ASSETS
+    require(assets.is_dir() and not assets.is_symlink(), "restored release has no asset directory")
+    PREPARED.parent.mkdir()
+    assets.rename(ASSETS)
+    for path in (FACTS, NOTES, PREPARED):
+        saved = source / path
+        require(saved.is_file() and not saved.is_symlink(), f"restored release is missing {path}")
+        saved.rename(path)
+
+
+def require_signed(repository, tag, commit, path, predicate=PROVENANCE):
+    """Require an attestation of `path` that the release workflow signed at this tag and commit."""
     verified = subprocess.run(
         [
             "gh",
             "attestation",
             "verify",
-            str(PREPARED),
+            str(path),
             "--repo",
             repository,
             "--signer-workflow",
@@ -345,17 +371,20 @@ def require_seal_provenance(repository, tag, commit):
             f"refs/tags/{tag}",
             "--source-digest",
             commit,
+            "--predicate-type",
+            predicate,
         ],
         timeout=120,
     )
-    require(verified.returncode == 0, "prepared release seal is not signed by this workflow at this tag")
+    require(verified.returncode == 0, f"{path.name} is not signed by this workflow at this tag")
 
 
-def bundles(repository, tag):
+def bundles(repository, tag, commit):
     """One Sigstore bundle per signed asset, downloaded from the attestation store."""
     for asset in sorted(ASSETS.iterdir()):
         if asset.suffix == ".json" or asset.name == f"glowcap-rooms-{tag}.spdx.json":
             continue
+        require_signed(repository, tag, commit, asset)
         subprocess.run(
             ["gh", "attestation", "download", asset.name, "--repo", repository, "--predicate-type", PROVENANCE],
             check=True,
@@ -535,8 +564,14 @@ def main(argv=None):
     versioning.add_argument("--newest", action="store_true")
     assembling = modes.add_parser("assemble")
     assembling.add_argument("artifacts", type=Path)
+    restoring = modes.add_parser("restore-prepared")
+    restoring.add_argument("source", type=Path)
+    signed = modes.add_parser("signed")
+    signed.add_argument("path", type=Path)
     for mode in (
         assembling,
+        restoring,
+        signed,
         *(
             modes.add_parser(name)
             for name in (
@@ -582,9 +617,19 @@ def main(argv=None):
             output.write(f"artifact_id={artifact_id}\n")
         print(f"Prepared release artifact: {artifact_id or 'not yet saved'}")
         return
-    if args.mode in ("assemble", "racket-package", "seal-prepared", "verify-prepared"):
+    if args.mode == "restore-prepared":
+        restore_prepared(args.source)
+        return
+    if args.mode in ("assemble", "racket-package", "seal-prepared", "verify-prepared", "signed", "bundles"):
         commit = os.environ.get("GITHUB_SHA", "")
         require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "invalid GITHUB_SHA")
+        if args.mode == "signed":
+            require_signed(repository, tag, commit, args.path)
+            return
+        if args.mode == "bundles":
+            bundles(repository, tag, commit)
+            print(f"Downloaded the provenance bundle of every signed asset for {tag}")
+            return
         if args.mode in ("seal-prepared", "verify-prepared"):
             prepared_generation(repository, tag, commit, run_id, seal=args.mode == "seal-prepared")
             print(f"Prepared release generation verified for {tag} at {commit}")
@@ -595,11 +640,7 @@ def main(argv=None):
         assemble(repository, args.artifacts, tag, commit, run_id)
         print(f"Assembled {len(list(ASSETS.glob('*.tar.gz')))} archives for {tag} at {commit}")
         return
-    if args.mode == "bundles":
-        bundles(repository, tag)
-        print(f"Downloaded the provenance bundle of every signed asset for {tag}")
-    else:
-        publish_draft(repository, tag, run_id)
+    publish_draft(repository, tag, run_id)
 
 
 if __name__ == "__main__":
