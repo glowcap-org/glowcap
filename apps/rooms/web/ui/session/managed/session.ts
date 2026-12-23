@@ -274,6 +274,7 @@ export class ManagedRoomsSession {
 	#received(next: ConfirmedWorkspace, install?: () => void): void {
 		if (this.#stopped) throw new LocalRefusal("session-closed");
 		this.#view.publish(next, this.drafts);
+		this.drafts.endConflicts();
 		this.#observationFailure = null;
 		this.#retryingUpdates = false;
 		if (install != null) install();
@@ -325,7 +326,10 @@ export class ManagedRoomsSession {
 			throw new LocalRefusal("access-changed");
 		}
 		const accepted = this.#view.accept(snapshot, this.drafts);
-		if (accepted === snapshot) this.#changes.changed();
+		if (accepted === snapshot) {
+			this.drafts.endConflicts();
+			this.#changes.changed();
+		}
 		return accepted;
 	}
 	// A staged edit must not mutate the accepted projection before commitment.

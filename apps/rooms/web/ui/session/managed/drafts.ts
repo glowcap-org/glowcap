@@ -87,6 +87,22 @@ export class ManagedDrafts {
 	resume(): void {
 		for (const [id, failure] of [...this.#failures]) if (failure.linkCaused) this.#background(id);
 	}
+	/** Let go of each conflict that is over, as when the other view sent or
+	 * cleared the draft that competed. The edit here is written at its next
+	 * change or send, so ending a conflict never makes an idle tab's words
+	 * compete with the view in use. An edit the session already holds is done. */
+	endConflicts(): void {
+		const snapshot = this.#session.current;
+		if (snapshot == null) return;
+		for (const [id, failure] of [...this.#failures]) {
+			const text = this.#values.get(id);
+			const row = rowOf(snapshot, id);
+			if (!failure.conflict || text == null || this.#jobs.has(id) || row == null) continue;
+			if (!this.#writesOver(snapshot, id, text)) continue;
+			if (keptDraft(row, id) === text) this.#drop(id);
+			else this.#failures.delete(id);
+		}
+	}
 	/** Whether a reload would drop an edit: one being written, or one the
 	 * session does not provably hold. It holds an edit its snapshot shows, or
 	 * one carried by a write it confirmed, which the reloaded page adopts. */
@@ -179,6 +195,8 @@ export class ManagedDrafts {
 			throw error;
 		}).finally(() => {
 			this.#jobs.delete(id);
+			// A snapshot that ended the conflict may have come while this ran.
+			this.endConflicts();
 			this.#session.acquisitionChanged();
 		});
 		// The shared admission owner serializes revisions; other drafts settle independently.
@@ -265,17 +283,20 @@ export class ManagedDrafts {
 	}
 	/** Whether a write of `text` may replace the draft `snapshot` holds. It may
 	 * over the draft the session last confirmed, over any write of this tab the
-	 * session may hold, and over the same text. A draft another tab wrote since
-	 * stays, and so does a conversation replaced under the same id. A row the
-	 * snapshot does not hold is the session's to refuse. Admission reads this on
-	 * every write, the first one over a new link among them. */
+	 * session may hold, over the same text, and over an empty draft, which has no
+	 * words to lose. Another tab's sent line can show here before the snapshot
+	 * that clears its draft, so words typed next are staged over the old one. A
+	 * draft another tab wrote since stays, and so does a conversation replaced
+	 * under the same id. A row the snapshot does not hold is the session's to
+	 * refuse. Admission reads this on every write, the first one over a new link
+	 * among them. */
 	#writesOver(snapshot: WorkspaceSnapshot, id: string, text: string): boolean {
 		const row = rowOf(snapshot, id);
 		const origin = this.#origins.get(id);
 		if (row == null || origin == null) return true;
 		const kept = keptDraft(row, id);
 		return draftDestination(row) === origin.identity &&
-			(kept === origin.accepted || origin.lost.has(kept) || kept === text);
+			(kept === "" || kept === origin.accepted || origin.lost.has(kept) || kept === text);
 	}
 	/** Replace this one refused local edit with the accepted session text.
 	 * The conflicting write never reached the session. A pending or uncertain
