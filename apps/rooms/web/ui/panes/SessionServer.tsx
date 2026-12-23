@@ -41,7 +41,7 @@ export function SessionServer(
 			<p className="session-setup-server" id="sessionServer">
 				<span className="session-setup-server-label">{sessionServerName}</span>
 				{server == null
-					? <span className="hint">{sessionServerNone}</span>
+					? <span className="hint guidance">{sessionServerNone}</span>
 					: <span className="server-name" id="sessionServerName">{serverName(server.base)}</span>}
 				<Button
 					id="sessionServerChange"

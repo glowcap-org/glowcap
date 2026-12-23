@@ -175,7 +175,7 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 					</span>
 					{onPeer && <span className="tag">{historyPeerSaved}</span>}
 				</div>
-				<TextLine guidance={!onPeer || archiveTarget.status === "connected"}>
+				<TextLine guidance={!onPeer}>
 					{onPeer
 						? archiveTarget.status === "unavailable"
 							? historyPeerUnavailable

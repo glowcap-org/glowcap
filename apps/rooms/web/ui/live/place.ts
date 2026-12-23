@@ -9,7 +9,7 @@ import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import type { ChatItem, Conv, Item, RoomConv } from "../conversation.ts";
+import { type ChatItem, type Conv, type Item, type RoomConv, silencedByIgnore } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { State } from "../store/projection.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
@@ -139,8 +139,9 @@ function lineNamed(history: readonly Item[], ref: LineRef, room: boolean): ChatI
 	);
 }
 
-/** The line `ref` names, while this page holds it and it still stands. A row
- * read back from an archive carries no id, so its sender and time name it. */
+/** The line `ref` names, while the conversation shows it: held by this page, not
+ * taken back and not from someone the reader ignores. A row read back from an
+ * archive carries no id, so its sender and time name it. */
 export function useSaidLine(convKey: string, ref: LineRef, room: boolean): ChatItem | null {
 	return useRoomsState((state) => {
 		const history = state.histories.get(convKey) ?? [];
@@ -149,7 +150,9 @@ export function useSaidLine(convKey: string, ref: LineRef, room: boolean): ChatI
 				row.kind === "chat" && (room ? row.lineId : row.number) === undefined && row.at === ref.at &&
 				sameName(row.from, ref.from)
 			);
-		return item == null || item.withdrawn || !sameName(item.from, ref.from) ? null : item;
+		const shown = item != null && !item.withdrawn && item.withdrawal == null &&
+			sameName(item.from, ref.from) && !silencedByIgnore(item, state.ignored);
+		return shown ? item : null;
 	});
 }
 

@@ -175,9 +175,11 @@ function onPage(
 	history: readonly Item[],
 	typers: readonly string[] = [],
 	canPost = false,
+	ignored: readonly string[] = [],
 ): string {
 	const projection = new PageProjection();
 	projection.set({
+		ignored: new Set(ignored),
 		convs: new Map([[conv.key, conv]]),
 		histories: new Map([[conv.key, history]]),
 		typers: new Map([[conv.key, new Set(typers)]]),
@@ -268,7 +270,11 @@ Deno.test("a session in a room marks each ask by where it was said, and the chec
 });
 
 /** The ask a turn's record opens on, titled `title`, from ann's line 41. */
-function askOf(title: string, line: Partial<Extract<Item, { kind: "chat" }>> | null): string {
+function askOf(
+	title: string,
+	line: Partial<Extract<Item, { kind: "chat" }>> | null,
+	ignored: readonly string[] = [],
+): string {
 	const entry: TranscriptEntry = {
 		id: 1,
 		voice: "person",
@@ -284,7 +290,7 @@ function askOf(title: string, line: Partial<Extract<Item, { kind: "chat" }>> | n
 	const history = line == null
 		? []
 		: [{ kind: "chat" as const, id: 41, lineId: 41, at: 41, from: "ann", mine: true, text: "", ...line }];
-	return onPage(h(Asked, { entry }), room, history);
+	return onPage(h(Asked, { entry }), room, history, [], false, ignored);
 }
 const picture = { id: 7, name: "map.png", mime: "image/png", size: 9, url: "blob:map" };
 
@@ -303,6 +309,13 @@ Deno.test("an ask of files alone shows the files its line carries, and is never 
 	assert(both.includes("where is this?") && both.includes("blob:map"), both);
 	const reworded = askOf("where is this?", { attachments: [picture] });
 	assert(reworded.includes("where is this?"), "words taken out of the line later were still asked");
+	const leaving = askOf("map.png", { attachments: [picture], withdrawal: "sent" });
+	assert(!leaving.includes("blob:map"), "a line on its way out shows no file, as in the conversation");
+	const ignored = askOf("map.png", { attachments: [picture], mine: false }, ["ann"]);
+	assert(!ignored.includes("attachment-set"), "someone the reader ignores shows no file, which nothing fetches");
+	const many = Array.from({ length: 8 }, (_, id) => ({ ...picture, id, name: `${"long".repeat(9)}${id}.png` }));
+	const cut = askOf(many.map(({ name }) => name).join(", ").slice(0, 200), { attachments: many });
+	assert(!cut.includes("<p"), "names cut at the title's bound are still the files' own");
 	const archived = askOf("map.png", { attachments: [picture], lineId: undefined });
 	assert(archived.includes("blob:map"), "a row read back from an archive is found by its sender and time");
 });

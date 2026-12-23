@@ -17,6 +17,7 @@ import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
 import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
+import { titleAtBound } from "./title.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
  * came from, or null when the record names none: the reader's own with no
@@ -61,7 +62,8 @@ function AskedLine({ text, place, convKey, said }: {
 }) {
 	const line = useSaidLine(convKey, said, place.room != null);
 	const names = line?.attachments?.map(({ name }) => name).join(", ");
-	const filesAlone = names !== undefined && (text.trim() === "" || text === names);
+	const filesAlone = names !== undefined &&
+		(text.trim() === "" || text === names || (titleAtBound(text) && names.startsWith(text)));
 	return (
 		<>
 			{!filesAlone && <AskedWords text={text} nick={place.reader} />}
