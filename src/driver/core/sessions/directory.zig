@@ -83,6 +83,7 @@ pub const DialTargets = struct {
     pub fn init(root: [crypto.seed_bytes]u8) DialTargets {
         var context: DialTargetContext = undefined;
         var kdf = std.crypto.hash.Blake3.initKdf("glowcap host dial target hash v1", .{});
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&kdf));
         kdf.update(&root);
         kdf.final(&context.key);
         return .{ .context = context };

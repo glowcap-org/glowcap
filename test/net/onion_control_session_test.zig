@@ -6,7 +6,8 @@
 //! `ADD_ONION` bounds the returned key as well (`service_key_cap`). Each test
 //! runs a reply exactly at its bound, which the session admits, and one unit
 //! past it, which the session refuses with `ReplyTooLong` rather than
-//! truncating or reading on.
+//! truncating or reading on. Closing the session wipes every buffer the
+//! returned key passed through.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -197,4 +198,39 @@ test "a reply line of max_line_bytes before its line feed is admitted and one mo
             try std.testing.expectError(error.ReplyTooLong, verdict);
         }
     }
+}
+
+/// Mint a service on `ctrl`, close it, and say whether the key it returned
+/// was `key`. The key borrows the session's store, so it is read before the
+/// close.
+fn mintThenClose(io: std.Io, ctrl: *session.ControlSession, endpoint: []const u8, key: []const u8) anyerror!bool {
+    try ctrl.open(io, try onion.Endpoint.parse(endpoint), .none);
+    defer ctrl.close();
+    const forward = "127.0.0.1:9";
+    const service = try ctrl.addOnion(try onion.Endpoint.parse(forward), forward, "");
+    return std.mem.eql(u8, service.key, key);
+}
+
+test "closing the session wipes the returned key from every buffer it passed through" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    var listener = try glowcap.net.tcp.Listener.bind(io, .{ .ip4 = ip.Ip4Address.loopback(0) });
+    defer listener.deinit();
+    var endpoint_text: [64]u8 = undefined;
+    const endpoint = try std.mem.print(&endpoint_text, "{f}", .{listener.localAddress()});
+    const key = "ED25519-V3:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk";
+    var daemon = try io.concurrent(scriptedDaemon, .{ io, &listener, Script{
+        .auth_reply = "250 OK\r\n",
+        .add_reply = "250-ServiceID=" ++ service_id ++ "\r\n250-PrivateKey=" ++ key ++ "\r\n250 OK\r\n",
+    } });
+
+    var ctrl: session.ControlSession = undefined;
+    const minted = mintThenClose(io, &ctrl, endpoint, key);
+    try daemon.await(io);
+
+    try std.testing.expect(try minted);
+    for ([_][]const u8{ &ctrl.key_store, &ctrl.read_buf, &ctrl.write_buf, &ctrl.line }) |buffer|
+        try std.testing.expect(std.mem.allEqual(u8, buffer, 0));
 }

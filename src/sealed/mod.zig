@@ -545,7 +545,8 @@ pub const SealedChannel = struct {
     /// three, and `takeWire` frees it.
     fn completeHandshake(self: *SealedChannel, gpa: std.mem.Allocator) !Event {
         const hs = self.handshake.?;
-        const keys = try hs.state.split();
+        var keys = try hs.state.split();
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&keys));
         self.phase = .{ .open = keys };
         if (hs.pending_len == 0) self.releaseHandshake(gpa);
         return .{ .completed = self.remote_identity.? };
