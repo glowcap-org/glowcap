@@ -96,3 +96,52 @@ test "forwarding an earlier queued call preserves a later call's local promise a
         }
     }
 }
+
+test "a waiting event holds the local promise its argument names" {
+    inline for (.{ model.CaptpVersion.next, model.CaptpVersion.v1_0 }) |profile| {
+        var peer = fixture.openPeerWith(std.testing.allocator, .{ .captp_version = profile });
+        defer peer.deinit();
+        const state = &peer.session_state;
+        const projection = try state.allocateLocalPromiseProjection();
+        try state.registerImport(.from(9));
+        try state.registerExport(.from(50));
+        try peer.sendBorrowed(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(9) },
+            .args = &.{.{ .reference = .{ .near = model.NearRef.promise(projection.export_position.int()) } }},
+        } });
+        try pump(&peer);
+        discardOutbound(&peer);
+
+        // The partner passes P back, then settles and returns every mention
+        // before the application reads the call.
+        try receive(&peer, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(50) },
+            .args = &.{.{ .reference = .{ .far = model.FarRef.promise(projection.export_position.int()) } }},
+        } });
+        try peer.sendAnswerResolutionCopying(projection.answer_name, .{ .fulfill = .{ .bytes = "settled" } });
+        try pump(&peer);
+        discardOutbound(&peer);
+        try receive(&peer, .{ .gc_export = .{
+            .positions = &.{projection.export_position.int()},
+            .deltas = &.{1},
+        } });
+        state.collectLocalPromiseProjectionsNow();
+        // Collected here, the position would be the next one minted, and the
+        // waiting call would name that export instead.
+        try std.testing.expect(state.hasExport(projection.export_position));
+
+        var event = peer.pollEvent().?;
+        event.deinit();
+        state.collectLocalPromiseProjectionsNow();
+        try std.testing.expect(!state.hasExport(projection.export_position));
+
+        // A hold taken before a row was minted is no hold on that row.
+        const before = state.store_stamp_counter;
+        const later = try state.allocateLocalPromiseProjection();
+        const Custody = @TypeOf(state.*).LocalCustody;
+        try std.testing.expect(!Custody.update(state, later.export_position, before, .release));
+        try std.testing.expect(Custody.update(state, later.export_position, state.store_stamp_counter, .retain));
+        try std.testing.expect(Custody.update(state, later.export_position, state.store_stamp_counter, .release));
+        state.abandonLocalPromiseProjection(later.export_position);
+    }
+}

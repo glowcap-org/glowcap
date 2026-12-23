@@ -212,13 +212,16 @@ pub const Queued = union(enum) {
     owned: OpaqueMessage,
 
     /// One cold record in the existing queue chunk's arena for a local
-    /// delivery containing projected actor arguments. The stamp protects
-    /// the immutable message across slot reuse and the link survives Peer teardown.
+    /// delivery whose arguments name exports its session holds for it. The
+    /// stamp protects the immutable message across slot reuse and the link
+    /// survives Peer teardown.
     pub const Held = struct {
         message: Message,
-        custody: *@import("engine").Event.ActorCustody,
+        custody: *Custody.Link,
         stamp: u64,
     };
+
+    const Custody = @import("engine").Event.Custody;
 
     pub fn retire(self: *Queued, reason: ?[]const u8) void {
         const retired = self.*;
@@ -226,7 +229,7 @@ pub const Queued = union(enum) {
         switch (retired) {
             .message => {},
             .held => |held| {
-                if (held.custody.state) |state| state.exports.updateActorCustodyIn(held.message.args, held.stamp, .release);
+                if (held.custody.state) |state| Custody.updateIn(state, held.message.args, held.stamp, .release);
                 held.custody.drop();
             },
             .owned => |body| body.vtable.retire(body.ctx, reason),

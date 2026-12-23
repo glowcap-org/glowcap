@@ -84,8 +84,8 @@ pub const Violation = error{
     /// The reachable payloads hold more resolution bytes than
     /// `Session.retained_sent_answer_bytes` charges.
     ResolutionBytesUndercounted,
-    /// The reachable payloads hold other queued call bytes than
-    /// `Session.queued_call_bytes` charges.
+    /// The reachable payloads hold other queued call and projection bytes
+    /// than `Session.queued_call_bytes` charges.
     QueuedCallBytesMiscounted,
 };
 
@@ -200,6 +200,7 @@ const PayloadSums = struct {
         } else if (payload.host_promise_notified) return error.HostPromiseNotifiedWithoutMark;
         self.resolution_bytes += payload.resolution_charge;
         for (payload.queue.items) |call| self.queued_call_bytes += call.charge;
+        for (payload.projections.items) |projection| self.queued_call_bytes += projection.heldBytes();
     }
 };
 

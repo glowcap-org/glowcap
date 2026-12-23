@@ -152,6 +152,7 @@ pub fn deinit(self: *Session) void {
     self.returnReleasedCharges(released);
     self.exports.deinit(self.allocator);
     local_promise.destroyRegistry(self);
+    local_promise.Custody.sever(self);
     if (self.import_release_outbox) |outbox| outbox.deinit(self);
     std.debug.assert(self.retained_sent_answer_bytes == 0);
     std.debug.assert(self.queued_call_bytes == 0);

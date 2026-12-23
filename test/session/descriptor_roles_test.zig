@@ -120,6 +120,53 @@ test "descriptor roles reject invalid inbound delivers before installing authori
     try std.testing.expectError(session.Error.InvalidReference, s.recordRecv(live_answer));
 }
 
+test "descriptor roles refuse a value naming the bootstrap position as a promise" {
+    const allocator = std.testing.allocator;
+    const bootstrap_promise: model.Argument = .{ .reference = .{ .far = model.FarRef.promise(0) } };
+    for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| {
+        var s = session.Session.initWith(allocator, .{ .captp_version = profile });
+        defer s.deinit();
+        try s.registerImport(.from(7));
+        try s.registerExport(.from(8));
+        try s.recordSend(.{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(7) },
+            .args = &.{},
+            .answer = .from(11),
+        } });
+
+        const introduced: model.Argument = .{ .reference = .{ .far = model.FarRef.object(10) } };
+        const invalid_messages = [_]model.Message{
+            .{ .deliver = .{
+                .target = .{ .near = model.NearRef.object(8) },
+                .args = &.{ introduced, .{ .list = &.{bootstrap_promise} } },
+                .answer = .from(1),
+                .resolve_me_desc = .{ .far = model.FarRef.object(9) },
+            } },
+            .{ .resolve = .{
+                .answer = .from(11),
+                .resolution = .{ .fulfill = .{ .list = &.{ introduced, bootstrap_promise } } },
+            } },
+        };
+        for (invalid_messages) |invalid| {
+            // CapTP 1.0 resolves through a delivery the engine translates, so a
+            // resolve reaches its session only as an owned message.
+            if (invalid != .resolve or profile == .next)
+                try std.testing.expectError(error.InvalidReference, s.recordRecvView(model.view.Body.fromOwned(&invalid)));
+            try std.testing.expectError(error.InvalidReference, s.recordRecv(invalid));
+            try std.testing.expect(s.inboundAnswer(.from(1)) == null);
+            try std.testing.expectEqual(.pending, s.outboundAnswer(.from(11)).?.status);
+            try std.testing.expect(!s.hasImport(.from(9)));
+            try std.testing.expect(!s.hasImport(.from(10)));
+        }
+
+        // The bootstrap named as the object it is stays an ordinary value.
+        try s.recordRecv(.{ .deliver = .{
+            .target = .{ .near = model.NearRef.object(8) },
+            .args = &.{.{ .reference = .{ .far = model.FarRef.object(0) } }},
+        } });
+    }
+}
+
 test "descriptor roles separate listen targets from listeners on both receive paths" {
     const allocator = std.testing.allocator;
     var s = session.Session.initWith(allocator, .{

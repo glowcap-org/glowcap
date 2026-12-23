@@ -151,6 +151,16 @@ pub const Projection = struct {
     /// resolve and tear the session down. A stamp that does not match
     /// means the question is gone, and the projection is dropped.
     answer_row_id: u64,
+
+    /// The owned name bytes this projection holds against
+    /// `Session.queued_call_bytes` while it waits on a pending answer.
+    pub fn heldBytes(self: Projection) usize {
+        return switch (self.kind) {
+            .field => |field| field.len,
+            .index => 0,
+            .untag => |tag| tag.len,
+        };
+    }
 };
 
 /// Release a projection's owned bytes (a `.field` arm's name or a `.untag`
@@ -533,7 +543,8 @@ pub fn retainAnswerPayload(payload: *AnswerPayload) !void {
 pub const ReleasedCharges = struct {
     /// Owned resolution bytes, against `Session.retained_sent_answer_bytes`.
     resolution: usize = 0,
-    /// Owned queued-call bytes, against `Session.queued_call_bytes`.
+    /// Owned bytes of queued calls and waiting projections, against
+    /// `Session.queued_call_bytes`.
     queued_calls: usize = 0,
 
     pub const none: ReleasedCharges = .{};
@@ -561,7 +572,10 @@ pub fn releaseAnswerPayload(owner: *Session, payload: *AnswerPayload) ReleasedCh
     }
     payload.queue.deinit(allocator);
     payload.listeners.deinit(allocator);
-    for (payload.projections.items) |projection| deinitProjection(allocator, projection);
+    for (payload.projections.items) |projection| {
+        released.queued_calls += projection.heldBytes();
+        deinitProjection(allocator, projection);
+    }
     payload.projections.deinit(allocator);
     if (payload.resolution) |resolution| {
         if (resolution.value == .fulfill) owner.exports.updateActorCustodyIn(&.{resolution.value.fulfill}, resolution.export_stamp, .release);

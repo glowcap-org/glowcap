@@ -360,11 +360,7 @@ pub const Port = struct {
             .near = model.NearRef.object(position),
             .created = false,
         };
-        if (self.peer.actor_event_custody == null) {
-            const custody = try self.peer.allocator.create(engine.Event.ActorCustody);
-            custody.* = .{ .state = &self.peer.session_state, .allocator = self.peer.allocator };
-            self.peer.actor_event_custody = custody;
-        }
+        _ = try engine.Event.Custody.link(&self.peer.session_state);
         return .{ .near = try self.bindFresh(vat, actor, true), .created = true };
     }
 
