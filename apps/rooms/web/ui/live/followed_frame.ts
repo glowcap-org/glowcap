@@ -2,7 +2,7 @@
 // across a pause in following, read by its kind. The view is given the way to
 // ask again, and its drawings the way to call a control over the hold that
 // follows the object. A view that opens what was opened beneath its object
-// gives its drawings the way to reach that too (`LiveOpened.tsx`).
+// gives its drawings the way to reach that too (`HeldView.tsx`).
 import { useCallback, useMemo } from "react";
 import { useFollowed } from "../hooks.ts";
 import { useManagedSession } from "../session/managed/context.tsx";

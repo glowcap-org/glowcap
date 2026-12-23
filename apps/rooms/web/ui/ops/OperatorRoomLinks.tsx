@@ -94,7 +94,7 @@ export function OperatorRoomLinksCard(
 				onClose();
 			}}
 		>
-			<p className="lead">{operatorRoomLinksLead}</p>
+			<p className="lead guidance">{operatorRoomLinksLead}</p>
 			{parts.map((part) => {
 				const key = `${part.kind}:${row.name}`;
 				const titleId = `operatorRoomLinks-${part.kind}`;
@@ -141,7 +141,7 @@ export function OperatorRoomLinksCard(
 						aria-labelledby="operatorRoomLinks-forget"
 						data-part="forget"
 					>
-						<p className="hint">{operatorForgetRoomHint}</p>
+						<p className="hint guidance">{operatorForgetRoomHint}</p>
 						<div className="actions">{acts.asker(forgetKey, operatorForgetRoomAsk)}</div>
 						{acts.confirm(
 							forgetKey,

@@ -152,7 +152,7 @@ function TopbarPane(
 				<h1 id="roomTitle">
 					{railSpace}
 					<span className="title-chip">
-						<span id="operationsTitle">{operationsTitle}</span>
+						<span id="operationsTitle" data-arrival="fade">{operationsTitle}</span>
 					</span>
 				</h1>
 				<span className="spacer" />
@@ -225,6 +225,7 @@ function TopbarPane(
 								type="button"
 								id="roomAbout"
 								className="title-about"
+								data-arrival="fade"
 								aria-haspopup="dialog"
 								aria-expanded={aboutOpen}
 								aria-controls={aboutOpen ? aboutControls : undefined}

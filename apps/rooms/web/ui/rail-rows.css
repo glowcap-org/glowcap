@@ -130,7 +130,7 @@
 	justify-content: center;
 	align-items: center;
 }
-#roomList .room-pending .room-leave {
+:is(#roomList, #dmList) .room-pending .room-leave {
 	visibility: visible;
 	opacity: 1;
 }
@@ -307,6 +307,7 @@
    It does not warm with the row either, and that is deliberate: which directory
    a room is on must not change because a pointer passed over it. */
 #roomList .hash,
+#dmList .hash,
 .newroom .hash {
 	width: var(--mark-col);
 	display: flex;

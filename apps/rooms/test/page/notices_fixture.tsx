@@ -38,6 +38,7 @@ import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
 import { type BridgedOver, type LeftSave, LeftSaves } from "./left_saves.tsx";
+import { GrowingCard, type Growth } from "./card_growth.tsx";
 import { AskedInThread, AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
@@ -72,6 +73,8 @@ interface View {
 	leaveCard: boolean;
 	/** An agent's question answered in writing, while its connection holds or not. */
 	question: "in its thread" | "in its view" | "in a view within it" | "reached" | "cut off" | "settled" | null;
+	/** An opened record's card, closed or open, before and after its record. */
+	growth: Growth | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
@@ -113,6 +116,10 @@ export interface NoticesPage {
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
 	shows: number;
+	/** Open a direct line to someone on a directory, or stop doing so. */
+	openDirect(peer: string | null, on?: string): void;
+	/** How many times an opening was stopped from the sidebar. */
+	stopped: number;
 }
 
 const projection = new PageProjection();
@@ -181,6 +188,10 @@ const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>(
 	showDirectory: () => store.showAboutMember(projection, null),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
 	openSettings: () => store.openSettings(projection),
+	cancelConversationOpening: () => {
+		page.stopped++;
+		page.openDirect(null);
+	},
 	showActiveConversation: async (selection) => {
 		if (await selection !== false) page.shows++;
 	},
@@ -296,6 +307,7 @@ function Page() {
 		question: null,
 		late: null,
 		left: null,
+		growth: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
 	const detail = useRoomsState((held) => held.errorDetail);
@@ -342,6 +354,7 @@ function Page() {
 				<AskedInWriting at={view.question} sent={page.pressed} ask={ask} />
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
+			{view.growth != null && <GrowingCard {...view.growth} />}
 			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />
@@ -409,6 +422,9 @@ const page: NoticesPage = {
 	closed: 0,
 	pressed: [],
 	shows: 0,
+	openDirect: (peer, on = directory) =>
+		projection.set({ navigationTarget: peer == null ? null : { kind: "direct", directory: on, peer } }),
+	stopped: 0,
 };
 // The operations links read what they are given through the Rust application.
 await loadApplication(fetch("/rooms.wasm"));

@@ -37,7 +37,6 @@ import {
 	rowOpen,
 	rowPrivateRoom,
 	rowRetryStatus,
-	rowStopJoining,
 	rowTakeInvitation,
 	rowTakingInvitation,
 } from "../../../lib/text/conversation.ts";
@@ -50,23 +49,62 @@ export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean 
 	return <li className={classNames("empty", guidance && "guidance")} ref={row}>{text}</li>;
 }
 
-/** Visible before discovery or admission has produced a durable room row. */
-export function PendingRoomRow({ name, onCancel }: { name: string; onCancel: () => void }) {
+/** Longer than the gap a system counts as one double press. */
+const DOUBLE_PRESS_MS = 1_000;
+
+/** Where the keyboard goes when a row's Stop goes: the row's own button, else
+ * the next row's, else the list's. */
+function focusBeside(stop: HTMLElement): void {
+	const row = stop.closest("li");
+	const list = row?.parentElement;
+	const next = [row, row?.nextElementSibling, row?.previousElementSibling, list?.parentElement]
+		.map((place) => [...place?.querySelectorAll("button") ?? []].find((button) => button !== stop));
+	next.find((button) => button != null)?.focus();
+}
+
+/** When a row's Stop was last pressed, on the clock events carry. */
+let stoppedAt = -Infinity;
+
+/** Stops the conversation a row is opening, in the slot its close takes. */
+export function RowStop({ label, onCancel }: { label: string; onCancel: () => void }) {
 	return (
-		<li className="room-pending" aria-busy="true">
+		<IconButton
+			className="room-leave"
+			icon="close"
+			label={label}
+			size="small"
+			variant="ghost"
+			onClick={(event) => {
+				// A press from the keyboard counts no clicks.
+				if (event.detail === 0) focusBeside(event.currentTarget);
+				stoppedAt = event.timeStamp;
+				onCancel();
+			}}
+		/>
+	);
+}
+
+/** A conversation on its way, before a lookup or an admission has produced its
+ * own row. Both lists draw it, and the reader can stop it from either. */
+export function PendingRow({ name, status, quiet, stop, onCancel }: {
+	name: string;
+	/** What is happening to it, under its name. */
+	status: string;
+	/** The row it becomes has no line under its name, so the status is only
+	 * spoken and the rows below hold still. The ring shows it. */
+	quiet?: boolean;
+	/** What the stop button is called. */
+	stop: string;
+	onCancel: () => void;
+}) {
+	return (
+		<li className="room-pending" data-arrival="rise" aria-busy="true">
 			<div className="room-open">
 				<span className="hash room-progress" aria-hidden="true" />
 				<span className="rname" title={name}>{name}</span>
 			</div>
-			<span className="rwhere rwhere-status" role="status">{rowJoiningStatus}</span>
-			<IconButton
-				className="room-leave"
-				icon="close"
-				label={rowStopJoining(name)}
-				size="small"
-				variant="ghost"
-				onClick={onCancel}
-			/>
+			<span className={quiet ? "unseen" : "rwhere rwhere-status"} role="status">{status}</span>
+			<RowStop label={stop} onCancel={onCancel} />
 		</li>
 	);
 }
@@ -110,6 +148,9 @@ export function RowClose(
 				disabled={disabled}
 				onClick={(e) => {
 					e.stopPropagation();
+					// The second click of a double press on Stop can land here once that
+					// row has gone, and must not leave another.
+					if (e.detail > 1 && e.timeStamp - stoppedAt < DOUBLE_PRESS_MS) return;
 					void closing.run();
 				}}
 			/>
@@ -237,7 +278,7 @@ export function RoomRow(
 					)
 					: conv.membership !== "joined" && (conv.membership !== "joining" || joining)
 					? (
-						<span className="rcount room-state">
+						<span className="rcount room-state" data-arrival="fade">
 							{joiningNow ? rowJoiningStatus : rowRetryStatus}
 						</span>
 					)
@@ -258,6 +299,7 @@ export function RoomRow(
 				<Button
 					variant="caption"
 					className="rwhere"
+					data-arrival="fade"
 					title={directory ?? undefined}
 					aria-label={dirCaptionSaid(directoryName(conv.dir, home), phase)}
 					onClick={() => onAbout(conv.dir)}
@@ -408,7 +450,13 @@ export function EmptyDirRow(
 					</Button>
 				)
 				: (
-					<Button variant="caption" className="rwhere" aria-label={said} onClick={() => onAbout(dir.id)}>
+					<Button
+						variant="caption"
+						className="rwhere"
+						data-arrival="fade"
+						aria-label={said}
+						onClick={() => onAbout(dir.id)}
+					>
 						<span className="rwhere-how">{standing}</span>
 					</Button>
 				)}

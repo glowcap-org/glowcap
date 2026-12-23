@@ -19,6 +19,7 @@ import {
 	settingsDmRelaySaid,
 	settingsDmReload,
 	settingsDmUseFastest,
+	settingsHomeAbout,
 	settingsHomeAway,
 	settingsHomeChoice,
 	settingsHomeHint,
@@ -387,7 +388,7 @@ function SettingsDialog(
 												)}
 												{dir !== null && (
 													<EntryAct
-														name={settingsHomeLabel}
+														name={settingsHomeAbout}
 														id="settingsAboutDir"
 														act={reachAboutDirectory}
 														onClick={() =>

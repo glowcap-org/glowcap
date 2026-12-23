@@ -117,7 +117,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 			open={open}
 			onClose={onClose}
 		>
-			<p className="lead">{text.sharingLead}</p>
+			<p className="lead guidance">{text.sharingLead}</p>
 			<h3 className="well-title overline" id="sessionControlsTitle">{text.heldTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="sessionControlsTitle">
 				{management.held.length === 0 && <p className="empty">{text.noControl}</p>}
@@ -263,7 +263,7 @@ function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go 
 			</div>
 			{offers.failure != null && <Said kind="failure">{offers.failure}</Said>}
 			{refused != null && <Said kind="failure">{refused}</Said>}
-			{hint != null && <p className="hint">{hint}</p>}
+			{hint != null && <p className="hint guidance">{hint}</p>}
 		</li>
 	);
 }
@@ -314,7 +314,7 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 			onExited={onExited}
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
-			<p className="lead">{text.holdLead}</p>
+			<p className="lead guidance">{text.holdLead}</p>
 			<form
 				className="group well"
 				onSubmit={(event) => {

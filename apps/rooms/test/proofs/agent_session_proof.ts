@@ -233,10 +233,13 @@ async function proveLocalDirectReload(reader: Page) {
 		await reader.keyboard.press("Escape");
 		await reader.locator(".live-continued-turns button:focus").waitFor();
 		await pending.press("Enter");
+		await loading.getByText(liveLoading, { exact: true }).waitFor();
+		await loading.evaluate((dialog) => dialog.setAttribute("data-from-press", ""));
 	} finally {
 		await releaseRecord();
 	}
-	await opened.getByRole("button", { name: "red", exact: true }).click();
+	// The card that opened at the press is the one the record arrives in.
+	await reader.locator("dialog[open][data-from-press]").getByRole("button", { name: "red", exact: true }).click();
 	await reader.keyboard.press("Escape");
 	await reader.locator("#log").getByText("accept red", { exact: true }).waitFor();
 

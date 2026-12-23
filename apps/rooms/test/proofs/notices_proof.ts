@@ -50,6 +50,8 @@ import {
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";
+import { cardGrowth } from "../page/card_growth.ts";
+import { openingDirect } from "../page/opening_direct.ts";
 import { refusedReads } from "../page/refused_reads.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
@@ -322,6 +324,8 @@ try {
 	await show({ late: null });
 	await gone();
 	await lateDeployment(page, show, gone);
+	await openingDirect(page, show);
+	await cardGrowth(page, show);
 	// An answered question is over, so another can be answered while the act the
 	// first one held back is still running.
 	await show({ late: "question" });

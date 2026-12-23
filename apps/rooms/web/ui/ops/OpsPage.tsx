@@ -100,14 +100,14 @@ function GateCard({ pane, caps = pane.caps, canEdit }: {
 				? (
 					<>
 						<p>{single.lead}</p>
-						<p className="hint">{opsMintedWithFlag(single.flag)}</p>
+						<p className="hint guidance">{opsMintedWithFlag(single.flag)}</p>
 					</>
 				)
 				: caps.map((cap) => (
 					<div className="ops-gate-cap" key={cap}>
 						<h3>{OPS_CATALOG[cap].label}</h3>
 						<p>{OPS_CATALOG[cap].lead}</p>
-						<p className="hint">{opsMintedWithFlag(OPS_CATALOG[cap].flag)}</p>
+						<p className="hint guidance">{opsMintedWithFlag(OPS_CATALOG[cap].flag)}</p>
 					</div>
 				))}
 			{canEdit
@@ -211,7 +211,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 	const canEdit = useSessionPermission("useOperations");
 
 	return (
-		<section className="ops-main" id="opsPage" aria-label={operationsTitle}>
+		<section className="ops-main" data-arrival="fade" id="opsPage" aria-label={operationsTitle}>
 			{heldPanes.length > 1 && (
 				<OpsNav panes={heldPanes} selected={paneHeld ? pane : null} below={under !== undefined} held={held} />
 			)}

@@ -131,7 +131,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 
 	return (
 		<>
-			<p className="lead" id="liveHoldingsLegend">
+			<p className="lead guidance" id="liveHoldingsLegend">
 				{shared != null ? holdingsSharedLead : holdingsLocalLead}
 			</p>
 			{shared != null && (

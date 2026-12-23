@@ -332,7 +332,7 @@ export function App() {
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
 	const openingHere = conv?.type === "dm" && state.navigationTarget?.kind === "direct" &&
-		state.navigationTarget.peer === conv.id;
+		state.navigationTarget.directory === conv.dir && state.navigationTarget.peer === conv.id;
 	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
 	const joiningProgress = useProgress(
 		conv?.type === "room" && store.roomJoiningNow(conv, state.dirs),
@@ -372,7 +372,8 @@ export function App() {
 		// surfaces saying one sentence reads as the page saying it twice, rather
 		// than as each answering for what it owns.
 		? cannotSendPaused
-		: openingHere
+		// A closed line being reconnected stays closed until the wait is worth saying.
+		: openingHere && (openingProgress || conv.line !== "closed")
 		? openingProgress ? openingDirect(conv.id) : ""
 		: !canInteract
 		? cannotSendReadOnly

@@ -14,7 +14,13 @@ export function gaveUp(error: unknown): boolean {
 }
 
 export type AcquisitionTarget =
-	| { readonly kind: "direct"; readonly peer: string }
+	| {
+		readonly kind: "direct";
+		readonly directory: string;
+		readonly peer: string;
+		/** The listed conversation being reconnected, when that is what opens. */
+		readonly conversation?: string;
+	}
 	| { readonly kind: "room"; readonly directory: string; readonly name: string };
 
 /** How many times a dismissed opening's departure is tried, and the first

@@ -1,5 +1,14 @@
 // Delays govern decoration only. Admission, refusal and settled controls never wait.
-import { Children, createElement, isValidElement, type ReactNode, useEffect, useMemo, useReducer } from "react";
+import {
+	Children,
+	createElement,
+	isValidElement,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useReducer,
+	useState,
+} from "react";
 import { controlInProgress } from "../../lib/text/controls.ts";
 
 const BUSY_DELAY_MS = 400;
@@ -89,6 +98,26 @@ export function useProgress(pending: boolean, delay: number = PRESENTATION.busy,
 		};
 	}, [run, pending, delay, identity]);
 	return pending && run.visible(identity, delay);
+}
+
+/** `value` as it stood when `running` began, until it ends. The words over a
+ * running act name the act that was pressed, though its own effects have since
+ * changed what a press would do. */
+export function useWhileRunning<T>(value: T, running: boolean): T {
+	const [held, setHeld] = useState(value);
+	if (!running && held !== value) setHeld(value);
+	return running ? held : value;
+}
+
+/** `value` once `typed` has rested, so a heading does not change with every
+ * letter of a name. Only wording waits. The act itself never does. */
+export function useAtRest<T>(value: T, typed: unknown, delay: number = PRESENTATION.busy): T {
+	const [shown, setShown] = useState(value);
+	useEffect(() => {
+		const timer = setTimeout(() => setShown(value), delay);
+		return () => clearTimeout(timer);
+	}, [value, typed, delay]);
+	return shown;
 }
 
 interface PressProps<E> {

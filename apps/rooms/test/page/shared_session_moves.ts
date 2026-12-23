@@ -1,5 +1,5 @@
-// Where a browser works next is one question with three answers on a shared
-// session: another session, this browser, or start over. Each names itself on
+// Where a browser works next is one question with four answers on an attached
+// session: a saved workspace, another session, this browser, or off this one. Each names itself on
 // one line with the act that takes it and says underneath what taking it
 // does, and every act keeps the column's right edge.
 
@@ -69,7 +69,7 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 	await page.locator(".session-moves .entries").waitFor();
 	const wide = await layout(page);
 	if (
-		wide == null || wide.rows.length !== 3 ||
+		wide == null || wide.rows.length !== 4 ||
 		// One answer, one act, on the line the answer is named on.
 		wide.rows.some((row) => row.acts !== 1 || row.button == null || !row.onTheNameLine) ||
 		// Every act on the column's right edge, and each answer under the last.
@@ -81,16 +81,15 @@ export async function proveSharedSessionMoveLayout(page: Page): Promise<void> {
 	await page.setViewportSize({ width: 390, height: 720 });
 	const narrow = await layout(page);
 	if (
-		narrow == null || narrow.rows.length !== 3 ||
+		narrow == null || narrow.rows.length !== 4 ||
 		// A phone gives the name its own line and puts the act under it.
 		narrow.rows.some((row) => row.button == null)
 	) fail(`Where this browser works did not become a clean phone stack: ${JSON.stringify(narrow)}`);
 	if (prior != null) await page.setViewportSize(prior);
 }
 
-export async function proveReturnToSetupDoesNotFlashACrash(
+export async function proveSeparateWorkspaceOpensSetup(
 	page: Page,
-	commit: "Detach browser" | "Leave session",
 ): Promise<void> {
 	const here = new URL(page.url());
 	if (!here.pathname.startsWith("/ops")) {
@@ -104,7 +103,8 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 		await page.waitForSelector("#settingsTitle");
 	}
 	await page.click("#sessionTab");
-	await page.click("#sessionLeaveAsk");
+	// This workspace stays saved, so setting up another asks nothing.
+	await page.click("#sessionBrowseWorkspaces");
 	await page.evaluate(() => {
 		new MutationObserver((records) => {
 			for (const record of records) {
@@ -117,9 +117,27 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 			}
 		}).observe(document.documentElement, { subtree: true, childList: true });
 	});
+	// Under the cover, nothing of the page it leaves may still be drawn.
+	await page.evaluate(() => {
+		new MutationObserver(() => {
+			const cover = document.querySelector(".boot-handoff");
+			const drawn = [...document.body.querySelectorAll("*")].filter((element) =>
+				!cover?.contains(element) && element.closest(".mycelium-layer") == null &&
+				element.checkVisibility({ visibilityProperty: true })
+			);
+			if (cover == null || drawn.length > 0) {
+				console.error(
+					`rooms: drawn under the cover: ${
+						drawn.slice(0, 4).map((el) => el.className || el.id || el.tagName)
+					}`,
+				);
+			}
+		}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-boot"] });
+	});
 	const reasons: string[] = [];
 	const note = (text: string) => {
 		if (
+			text.includes("drawn under the cover") ||
 			text.includes("without an established session") ||
 			text.includes("The page ran into a problem") ||
 			text.includes("a boundary caught a render error") ||
@@ -137,13 +155,13 @@ export async function proveReturnToSetupDoesNotFlashACrash(
 	try {
 		await Promise.all([
 			page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-			page.getByRole("button", { name: commit, exact: true }).click(),
+			page.click("#workspaceChoiceSeparate"),
 		]);
 	} finally {
 		page.off("pageerror", onPageError);
 		page.off("console", onConsole);
 	}
-	if (reasons.length > 0) fail(`returning to session setup crashed: ${reasons.join("; ")}`);
+	if (reasons.length > 0) fail(`returning to session setup went wrong: ${reasons.join("; ")}`);
 	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await page.waitForSelector("#sessionSetup");
 	const path = new URL(page.url()).pathname;

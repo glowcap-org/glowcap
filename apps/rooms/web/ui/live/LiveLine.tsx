@@ -7,31 +7,23 @@
 // What the views draw stands in the line's place (`place.ts`). This is a
 // chunk of its own that the first line linking an object loads (`LiveLines.tsx`),
 // and Settings loads it for the bots a workspace keeps, which it draws the same way.
-import { lazy, memo, Suspense, useCallback, useId, useMemo, useState } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 import { BOT_KIND } from "../../../lib/application_data.ts";
-import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
-import { liveLoading } from "../../../lib/text/live_parts.ts";
-import { loadLiveOpened } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useOpenModal } from "../modal.ts";
 import { RowChange } from "../panes/log_row.ts";
 import type { Wanted } from "../session/managed/following.ts";
 import { botKind } from "./bot/kind.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
+import { HeldView } from "./HeldView.tsx";
 import type { LiveLineKind } from "./kind.ts";
 import { liveKind } from "./kinds.ts";
 import type { LiveLinesProps } from "./LiveLines.tsx";
 import { LiveLinesBox } from "./LiveLinesBox.tsx";
 import { LiveLineView } from "./LiveLineView.tsx";
-import { LiveNote } from "./LiveNote.tsx";
 import { useNearScreen } from "./near_screen.ts";
-import { OpenedCard } from "./OpenedCard.tsx";
+import { loadOpened } from "./opened_module.ts";
 import { LivePlaceProvider, useLinePlace } from "./place.ts";
 import { ActAvailable } from "./act.ts";
-
-const LiveOpened = lazy(loadLiveOpened);
-
-function noRetry() {}
 
 /** One followed object as its card, and the view the card opens. It follows
  * the object while `near`. */
@@ -54,8 +46,8 @@ function Followed(
 	// once a reach for the card has loaded it.
 	const [held, setHeld] = useState(false);
 	const onReach = useCallback(() => {
-		// tolerant: a failed reach leaves the opened view unheld; opening the card holds it, and its error boundary reports the failure.
-		void loadLiveOpened().then(() => setHeld(true), () => {});
+		// tolerant: a failed reach leaves the opened view unheld; opening the card holds it, which reports the failure.
+		void loadOpened().then(() => setHeld(true), () => {});
 	}, []);
 	const openFrom = useOpenModal();
 	const onOpen = useCallback((opener: HTMLElement) =>
@@ -77,19 +69,7 @@ function Followed(
 					onRetry={retry}
 				/>
 			</ActAvailable>
-			{held && (
-				<ErrorBoundary part={liveOpenedPart}>
-					<Suspense
-						fallback={
-							<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={close} compact>
-								<LiveNote note={liveLoading} retry={false} onRetry={noRetry} />
-							</OpenedCard>
-						}
-					>
-						<LiveOpened word={word} whole={whole} open={open} onClose={close} />
-					</Suspense>
-				</ErrorBoundary>
-			)}
+			{held && <HeldView word={word} kind={kind} whole={whole} open={open} onClose={close} />}
 		</>
 	);
 }

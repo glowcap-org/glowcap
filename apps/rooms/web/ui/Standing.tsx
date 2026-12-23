@@ -136,7 +136,7 @@ export function StandingMenu(
 	};
 	if (undrawn) return null;
 	return (
-		<div className="standing" ref={holder}>
+		<div className="standing" data-arrival={face === undefined ? "fade" : undefined} ref={holder}>
 			<button
 				type="button"
 				id={id}

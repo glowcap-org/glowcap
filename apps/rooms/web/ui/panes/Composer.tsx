@@ -317,7 +317,7 @@ export function Composer(
 
 	return (
 		<ComposerScope.Provider value={scope}>
-			<div className="composer" ref={bar}>
+			<div className="composer" data-arrival="fade" ref={bar}>
 				<EmojiTray
 					open={emojiOpen}
 					onPick={(glyph) => {

@@ -12,8 +12,9 @@ import { dirWhere, nothingWhilePaused } from "../text.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { dirRow, inviteRow, type RailRow, roomRow, unreadCount } from "./filter.ts";
-import { Empty, EmptyDirRow, heldBack, InviteRow, nothingMatches, PendingRoomRow, RoomRow } from "./rows.tsx";
+import { Empty, EmptyDirRow, heldBack, InviteRow, nothingMatches, PendingRow, RoomRow } from "./rows.tsx";
 import { bridgedOrigin } from "../store.ts";
+import { rowJoiningStatus, rowStopJoining } from "../../../lib/text/conversation.ts";
 import { railReachingDirectory, railRoomsAppearHere } from "../../../lib/text/rail.ts";
 
 /** The rooms this tab is in, across every directory, in the order it entered
@@ -126,7 +127,14 @@ export function YourRooms(
 					onAbout={onAbout}
 				/>
 			))}
-			{pending != null && <PendingRoomRow name={pending.name} onCancel={browser.cancelConversationOpening} />}
+			{pending != null && (
+				<PendingRow
+					name={pending.name}
+					status={rowJoiningStatus}
+					stop={rowStopJoining(pending.name)}
+					onCancel={browser.cancelConversationOpening}
+				/>
+			)}
 			{bare.map((dir) => (
 				<EmptyDirRow
 					key={dir.id}

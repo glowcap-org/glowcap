@@ -27,6 +27,8 @@ export interface PhonePage {
 	joins: number;
 	/** How many times the card closed its fields to join. */
 	sent: number;
+	/** Have the directory list a room of this name. */
+	list(name: string): void;
 	/** Refuse another room's reconnect with a wait, then open the one asked for. */
 	land(): void;
 	/** Put a phone's list over the card, then refuse the join under way. */
@@ -74,6 +76,7 @@ if (lands) {
 	};
 }
 store.openDir(projection, f.id, f.route);
+if (lands) store.patchDir(projection, f.id, { session: "connected" });
 const held = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
 store.setRoomMembership(projection, held.key, "joined", "");
 store.deliver(projection, held.key, {
@@ -91,6 +94,16 @@ const phone: PhonePage = {
 	asked: [],
 	joins: 0,
 	sent: 0,
+	list: (name) =>
+		store.setLiveRoom(projection, f.id, {
+			id: name,
+			name,
+			kind: "local",
+			count: 1,
+			origin: "",
+			proof: "local",
+			offers: "participant",
+		}),
 	land: () => {
 		rememberJoinRefusal(projection, f.id, "annex", limited());
 		opening.resolve("room");

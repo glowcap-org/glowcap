@@ -20,6 +20,7 @@ export function namedRoomRow(page: Page, name: string, selected = false, classNa
 	return namedRow(page, "roomList", name, selected, className);
 }
 
+/** The row of an open direct conversation, not the one that stands in while it opens. */
 export function namedDirectRow(page: Page, name: string, selected = false): Locator {
-	return namedRow(page, "dmList", name, selected);
+	return namedRow(page, "dmList", name, selected).filter({ has: page.locator(".dm-open") });
 }

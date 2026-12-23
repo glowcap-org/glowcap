@@ -149,6 +149,7 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 			)}
 			{mayEdit && (
 				<form
+					className="group"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (pasted !== "") void add.run(pasted);

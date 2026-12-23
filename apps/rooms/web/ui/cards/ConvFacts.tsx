@@ -92,7 +92,7 @@ export function ConvFacts(
 	const addressKind = roomLink === undefined ? factDirectoryAddress : roomLinkTitle;
 	const addressLabel = roomLink === undefined ? factCopyAddressFor(directory) : factCopyRoomLink;
 	return (
-		<div className="group well">
+		<div className="group well" data-arrival="fade">
 			<dl className="dirfacts">
 				<dt>{factThisIs}</dt>
 				<dd>
@@ -197,7 +197,7 @@ export function ConvFacts(
 					<CopyField id="convcardShared" text={shared} label={addressLabel} />
 				</>
 			)}
-			{conv.type !== "directory" && <TextLine id="convcardReach">{conversationReach(conv)}</TextLine>}
+			{conv.type !== "directory" && <TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>}
 		</div>
 	);
 }

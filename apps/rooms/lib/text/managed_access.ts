@@ -90,7 +90,7 @@ export const managedAccessText = {
 	"loadingDescendants": "Reading…",
 	"labelTooLong": "That label is too long.",
 	"labelMalformed": "That label has text Rooms can't save.",
-	"labelPlaceholder": "Who or what it's for, like Sam's laptop",
+	"labelPlaceholder": "Like Sam's laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you're ready.",
 	"depth": "Onward sharing",
@@ -140,7 +140,7 @@ export const managedAccessText = {
 /** A narrower control whose answer was lost, which the next press asks for
  * again with the same choices. */
 export const narrowerPending =
-	`Rooms couldn't confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks the session for that same link. ${managedAccessText.giveUpControl} lets you choose again. If that link was made, it was never shown, so no one has it.`;
+	`Rooms couldn't confirm the management link you asked for last, so its choices stay. ${managedAccessText.prepareControl} asks for that same link, and ${managedAccessText.giveUpControl} lets you choose again. If it was made, no one has seen it.`;
 export const issueLead = (label: string): string =>
 	`You’re sharing from “${label}”. Choose which permissions to pass on.`;
 /** A row's short account of its access: the picker's names, side by side. */

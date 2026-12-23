@@ -22,7 +22,7 @@ import { ActionRun } from "../../web/ui/async_action.ts";
 import { menuEscape } from "../../web/ui/Menu.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
-import { openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
+import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { threadKind } from "../../web/ui/live/thread/kind.ts";
 import { PREPARE, setBody, Setting } from "../../web/ui/live/thread/Settings.tsx";
 import { assert, assertEquals } from "../assert.ts";

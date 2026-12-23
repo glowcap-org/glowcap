@@ -50,8 +50,8 @@ import { terminalOpened as terminal } from "./live/terminal/opened.ts";
 import { transcriptOpened as kind } from "./live/transcript/opened.ts";
 import { LiveLinesBox } from "./live/LiveLinesBox.tsx";
 import { LiveLineView } from "./live/LiveLineView.tsx";
-import { KindMark, openedClass } from "./live/OpenedCard.tsx";
-import { LiveOpenedView, openedHead } from "./live/LiveOpenedView.tsx";
+import { KindMark, onlyWords, openedClass, openedHead } from "./live/OpenedCard.tsx";
+import { LiveOpenedView } from "./live/LiveOpenedView.tsx";
 import { LineRow } from "./panes/LineRow.tsx";
 import { RichText } from "./panes/RichText.tsx";
 import { briefSample, following, standing, stopped, wholeSample, withProse } from "./live/sample.ts";
@@ -132,12 +132,12 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
 	);
 }
 
-/** The opened view's card as `LiveOpened` draws it, standing in the page rather than over it. */
+/** The opened view's card as `HeldView` draws it, standing in the page rather than over it. */
 function Opened({ label, kind, frame }: { label: string; kind: LiveKind; frame: Frame }) {
-	const { title, settings, compact } = openedHead(frame);
+	const { title, settings } = openedHead(frame);
 	return (
 		<Column label={label}>
-			<ModalCard fixedHeight={!compact} className={`${openedClass(kind, compact)} kitchen-live-card`}>
+			<ModalCard fixedHeight className={`${openedClass(kind, onlyWords(frame.form))} kitchen-live-card`}>
 				<div className="modal-body">
 					<ModalHead
 						mark={<KindMark kind={kind} />}

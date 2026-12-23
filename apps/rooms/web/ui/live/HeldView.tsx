@@ -1,57 +1,156 @@
-// A chip keeps its opened record in a dismissible dialog through loading and errors.
-import { lazy, Suspense } from "react";
-import { THREAD_KIND } from "../../../lib/application_data.ts";
+// The opened view of a live object: a modal that follows it whole, only while
+// it is open. Its head holds the kind's glyph, the title, and the dismiss,
+// with what the object exactly is beneath the title, and its foot how the
+// work stands and what it runs within. An object opened beneath it opens in a
+// view of its own over this one.
+//
+// One card stands from the press to the dismiss. The code that draws the
+// record (`LiveOpened.tsx`) and the object's first copy arrive inside it, in
+// either order, so nothing a reader is looking at is replaced.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
-import { liveLoading, liveOpenedLoadFailed } from "../../../lib/text/live_parts.ts";
+import { liveOpenedLoadFailed } from "../../../lib/text/live_parts.ts";
 import { reloadNow } from "../boot.ts";
-import { loadLiveOpened } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { CrashCard, ErrorBoundary } from "../ErrorBoundary.tsx";
+import { useRoomsProjection } from "../hooks.ts";
+import { useOpenModal } from "../modal.ts";
+import type { Opened, Wanted } from "../session/managed/following.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
-import type { Wanted } from "../session/managed/following.ts";
-import type { LiveLineKind } from "./kind.ts";
-import { LiveNote } from "./LiveNote.tsx";
-import { OpenedCard } from "./OpenedCard.tsx";
-
-class RecordModuleUnavailable extends Error {}
+import { useFollowedFrame } from "./followed_frame.ts";
+import type { Frame } from "./frame.ts";
+import { type LiveLineKind, type LiveUnder, UNDRAWN } from "./kind.ts";
+import { type BeneathView, useOpenedModule } from "./opened_module.ts";
+import { OpenedCard, openedHead, OpenedWaiting } from "./OpenedCard.tsx";
+import { turnLink, useLivePlace } from "./place.ts";
+import type { PublishedSelection } from "./transcript/PublishedWithin.tsx";
+import { AnswerCard, useAnswerCard } from "./transcript/unsent_answers.ts";
 
 const session: LiveLineKind = { icon: "session", shape: "conversation", read: () => null };
-const record: LiveLineKind = { icon: "steps", shape: "read", read: () => null };
 
-const LiveOpened = lazy(() =>
-	loadLiveOpened().catch((cause) => {
-		throw new RecordModuleUnavailable(liveOpenedLoadFailed, { cause });
-	})
-);
+const WAITING: Frame = { form: "waiting" };
+const LOST: Frame = { form: "note", note: liveOpenedLoadFailed, retry: true };
 
-function noRetry() {}
-
-export function HeldView({ word, whole, open, onClose }: {
+interface Held {
+	/** The kind of the object, which `whole` names at the whole depth. */
 	word: string;
+	/** The glyph and shape the card opens with, for a caller that knows its kind. */
+	kind?: LiveLineKind;
 	whole: Wanted;
 	open: boolean;
 	onClose: () => void;
-}) {
-	const kind = word === THREAD_KIND ? session : record;
-	const requestReload = useRequestReload();
+}
+
+export function HeldView({ word, kind = word === THREAD_KIND ? session : UNDRAWN, whole, open, onClose }: Held) {
 	return (
 		<ErrorBoundary
 			part={liveOpenedPart}
-			retry={(failure, reset) => failure instanceof RecordModuleUnavailable ? requestReload(reloadNow) : reset()}
 			fallback={(card) => (
-				<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose} compact>
+				<OpenedCard kind={kind} title={liveOpenedFallback} form="note" open={open} onClose={onClose}>
 					{card}
 				</OpenedCard>
 			)}
 		>
-			<Suspense
-				fallback={
-					<OpenedCard kind={kind} title={liveOpenedFallback} open={open} onClose={onClose} compact>
-						<LiveNote note={liveLoading} retry={false} onRetry={noRetry} />
-					</OpenedCard>
-				}
-			>
-				<LiveOpened word={word} whole={whole} open={open} onClose={onClose} />
-			</Suspense>
+			<OpenedView word={word} kind={kind} whole={whole} open={open} onClose={onClose} />
 		</ErrorBoundary>
+	);
+}
+
+function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
+	const module = useOpenedModule();
+	const here = module === "lost" ? null : module;
+	// The object last opened beneath this one stays chosen while its view
+	// closes, so the view keeps what it drew until it is gone.
+	const [beneath, setBeneath] = useState<{ view: BeneathView; open: boolean } | null>(null);
+	const closeBeneath = useCallback(
+		() => setBeneath((was) => was == null || !was.open ? was : { ...was, open: false }),
+		[],
+	);
+	const openFrom = useOpenModal();
+	const projection = useRoomsProjection();
+	const place = useLivePlace();
+	const conversation = place?.conv;
+	const room = place?.room != null;
+	const standing = place?.thread !== undefined;
+	const openBeneath = useCallback(
+		(opened: Opened, opener: HTMLElement, turn?: TurnPlace | null, publicWatch?: boolean) => {
+			const publicTurn = publicWatch === true && turn?.line != null && conversation != null
+				? turnLink(
+					projection.get().histories.get(conversation) ?? [],
+					turn.line,
+					room,
+					standing ? turn.actLink : undefined,
+				)
+				: undefined;
+			openFrom(opener, () => setBeneath({ view: { opened, turn, publicTurn }, open: true }));
+		},
+		[openFrom, projection, conversation, room, standing],
+	);
+	const openPublication = useCallback(
+		(publication: PublishedSelection, opener: HTMLElement) =>
+			openFrom(opener, () => setBeneath({ view: { publication }, open: true })),
+		[openFrom],
+	);
+	// Closing this view closes the one beneath it, so reopening this one shows
+	// it alone.
+	useEffect(() => {
+		if (!open) closeBeneath();
+	}, [open, closeBeneath]);
+	const under = useMemo<LiveUnder | null>(
+		() =>
+			here == null ? null : {
+				parent: open ? whole : null,
+				sessionFallback: open && whole.kind === TRANSCRIPT_KIND
+					? <here.PublishedWithin turn={whole} onOpen={openPublication} />
+					: null,
+				draws: (linked) => here.openedKind(linked) != null,
+				useStanding: (opened) => here.useStanding(whole, opened, open),
+				open: openBeneath,
+			},
+		[here, whole, open, openBeneath, openPublication],
+	);
+	// The object is asked for at the press, so its copy and the code that
+	// draws it travel together.
+	const followed = useFollowedFrame(here?.openedKind(word) ?? UNDRAWN, whole, open, under);
+	const frame = module === "lost" ? LOST : here == null ? WAITING : followed.frame;
+	const { title, rest, settings } = openedHead(frame);
+	const { answers, close } = useAnswerCard(open, onClose);
+	const requestReload = useRequestReload();
+	return (
+		<OpenedCard
+			kind={kind}
+			title={title}
+			rest={rest}
+			settings={settings}
+			form={frame.form}
+			open={open}
+			onClose={close}
+		>
+			{module === "lost"
+				? (
+					<CrashCard
+						part={liveOpenedPart}
+						message={liveOpenedLoadFailed}
+						onRetry={() => void requestReload(reloadNow)}
+					/>
+				)
+				: here == null || frame.form === "waiting"
+				? <OpenedWaiting />
+				: (
+					<AnswerCard value={answers}>
+						<here.LiveOpenedView frame={frame} onRetry={followed.retry} />
+					</AnswerCard>
+				)}
+			{here != null && frame.form !== "reading" && <here.WrittenAnswers written={answers.written} />}
+			{here != null && beneath != null && (
+				<here.Beneath
+					whole={whole}
+					view={beneath.view}
+					open={open && beneath.open}
+					onClose={closeBeneath}
+				/>
+			)}
+		</OpenedCard>
 	);
 }

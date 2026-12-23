@@ -13,7 +13,7 @@ import { useRoomsState } from "../../web/ui/hooks.ts";
 import { Request, RequestAsker, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
 import { LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { LiveOpened } from "../../web/ui/live/LiveOpened.tsx";
+import { HeldView } from "../../web/ui/live/HeldView.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { ManagedFollowing, type Wanted } from "../../web/ui/session/managed/following.ts";
@@ -219,7 +219,7 @@ export function OpenedTurn({ ask, nested }: { ask: () => Promise<void>; nested: 
 	return (
 		<ManagedSessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>
-				<LiveOpened
+				<HeldView
 					word={TRANSCRIPT_KIND}
 					whole={nested ? within : asked}
 					open={open}

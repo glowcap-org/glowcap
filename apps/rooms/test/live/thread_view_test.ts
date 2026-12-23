@@ -31,8 +31,8 @@ import { liveAnswerOpen, liveContextTokens } from "../../lib/text/live_opened.ts
 import { type Frame, frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind, LiveUnder } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
-import { openedClass } from "../../web/ui/live/OpenedCard.tsx";
-import { LiveOpenedView, openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
+import { openedClass, openedHead } from "../../web/ui/live/OpenedCard.tsx";
+import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { askedTurn } from "../../web/ui/live/act.ts";
 import { askedAs } from "../../web/ui/live/transcript/Asked.tsx";
 import {

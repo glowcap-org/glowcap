@@ -47,7 +47,7 @@ import { useStop } from "../../web/ui/live/transcript/Stop.tsx";
 import { kept } from "../../web/ui/live/kept.ts";
 import { liveKind } from "../../web/ui/live/kinds.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
-import { openedHead } from "../../web/ui/live/LiveOpenedView.tsx";
+import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { titleCut } from "../../web/ui/live/transcript/AskRest.tsx";
 import { ModalHead } from "../../web/ui/ModalHead.tsx";
 import { LiveLineViews } from "../../web/ui/live/LiveLine.tsx";

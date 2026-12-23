@@ -284,7 +284,7 @@ export function DmArchiveHistory(
 				open={open}
 				onClose={() => setOpen(false)}
 			>
-				<p className="lead">{archiveDmLead(conv.id)}</p>
+				<p className="lead guidance">{archiveDmLead(conv.id)}</p>
 				<HowLong
 					name="convcardArchiveDmLasting"
 					once={archiveLastingOnceDm}
@@ -381,7 +381,7 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 				open={open}
 				onClose={() => setOpen(false)}
 			>
-				<p className="lead">{archiveRoomLead}</p>
+				<p className="lead guidance">{archiveRoomLead}</p>
 				<form
 					id="convcardArchiveForm"
 					onSubmit={(event) => {

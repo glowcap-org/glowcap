@@ -3,6 +3,7 @@
 import type { Browser } from "playwright";
 import type { PhonePage } from "./phone_join_fixture.tsx";
 import { dismissJoinRefusal, refusedRoomLink, roomRefused } from "../../lib/text/admission.ts";
+import { joinCreateRoom, joinCreating, joinTitleCreate, joinTitleJoin } from "../../lib/text/join.ts";
 import { rowLeave } from "../../lib/text/conversation.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
@@ -125,10 +126,34 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 	desk.on("pageerror", (error) => errors.push(String(error)));
 	await desk.goto(`${url}?kind=lands`);
 	const name = desk.locator("#joinForm input[name=room]");
-	await name.fill("plans").catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	await name.waitFor().catch((error) => fail(`the join card: ${errors.join("; ") || error}`));
+	const title = desk.locator("#joinForm h2");
+	// A name typed letter by letter is no room until it is whole, and the title waits for that.
+	await desk.evaluate(() => phone.list("annex"));
+	await title.evaluate((heading) =>
+		new MutationObserver(() => heading.dataset.said = `${heading.dataset.said ?? ""}|${heading.textContent}`)
+			.observe(heading, { characterData: true, childList: true, subtree: true })
+	);
+	await name.pressSequentially("annex", { delay: 20 });
+	await desk.waitForTimeout(600);
+	const flashed = await title.getAttribute("data-said");
+	if (flashed !== null) fail(`typing the name of a listed room changed the title: ${flashed}`);
+	await name.fill("plans");
+	const button = desk.locator("#joinBtn");
+	await button.filter({ hasText: joinCreateRoom }).waitFor();
+	if (await title.textContent() !== joinTitleJoin) fail("the title did not wait for the name to be whole");
+	await title.filter({ hasText: joinTitleCreate }).waitFor();
 	await name.press("Enter");
 	await desk.evaluate(() => document.querySelector<HTMLFormElement>("#joinForm")?.requestSubmit());
 	await desk.locator("#joinForm .join-fields[inert]").waitFor();
+	// The directory lists the new room before the card hears that it was made.
+	await button.filter({ hasText: joinCreating }).waitFor();
+	await desk.evaluate(() => phone.list("plans"));
+	await desk.waitForTimeout(600);
+	const making = `${await title.textContent()} ${await button.textContent()}`;
+	if (!making.includes(joinTitleCreate) || !making.includes(joinCreating)) {
+		fail(`a room being made was called something else once listed: ${making}`);
+	}
 	await desk.evaluate(() => phone.land());
 	await desk.locator("#joinForm").waitFor({ state: "detached" });
 	await desk.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));

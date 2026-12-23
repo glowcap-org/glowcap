@@ -26,7 +26,7 @@ import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
-import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
+import { SessionShare } from "./SessionShare.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { sessionShareLinkCopy } from "../../../lib/text/settings.ts";
 import {
@@ -53,8 +53,6 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { sessionChangesName } from "../../../lib/text/session_places.ts";
 
-import { browseWorkspaces, savedWorkspaceTitle } from "../../../lib/text/session.ts";
-
 export function SessionSettings(
 	{ keepHistory, archiveTarget }: { keepHistory: boolean; archiveTarget: ArchiveTargetView },
 ) {
@@ -71,7 +69,6 @@ export function SessionSettings(
 	const [dataOpen, setDataOpen] = useState(false);
 	const [accessOpen, setAccessOpen] = useState(false);
 	const [recoveryOpen, setRecoveryOpen] = useState(false);
-	const [workspacesOpen, setWorkspacesOpen] = useState(false);
 	const canResolve = useSessionPermission("resolvePending");
 	const canReadHistory = useSessionPermission("history");
 	const canReadArchive = useSessionPermission("readArchive");
@@ -140,12 +137,7 @@ export function SessionSettings(
 					/>
 				)}
 				<EntryActs busy={canResolve && open.rows == null && open.failure === ""}>
-					<EntryAct
-						name={savedWorkspaceTitle}
-						id="sessionBrowseWorkspaces"
-						act={browseWorkspaces}
-						onClick={(event) => openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
-					/>
+					{!sharedSession && <SessionShare />}
 					{canResolve && unfinished && (
 						<EntryAct
 							name={sessionChangesName}
@@ -177,7 +169,6 @@ export function SessionSettings(
 				/>
 			)}
 			<SessionMoves sessionKind={controller.kind === "none" ? "local" : controller.kind} />
-			<WorkspaceChoiceModal open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
 			<SessionAccessModal open={accessOpen} onClose={() => setAccessOpen(false)} />
 			<SessionRecoveryModal open={recoveryOpen} onClose={() => setRecoveryOpen(false)} dismissWhenEmpty={false} />
 			<SessionDataModal

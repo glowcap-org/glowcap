@@ -31,6 +31,9 @@ Visual rules:
   them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its
   new figure. Nothing waits for a move: the log is laid out and scrolled at once, and only the drawing follows. A reader
   who asked for less motion is shown each change where it ends, and so is a page that is out of sight.
+- What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
+  in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
+  once.
 - A long refusal shows two lines where it appeared, and **Show** opens the rest on its own card.
 - Monospace is for things a person could type: addresses, commands, code, keys, and the clock. It renders larger than
   the sans-serif text, so beside it monospace steps down one size.
@@ -302,8 +305,8 @@ Two consequences are easy to get wrong:
 
 - **An act that names an empty value still beats a remembered one.** A link to a room in this page's own directory says
   nothing about where. That silence means "here", and it is an answer.
-- **An override belongs to the act it was typed under.** When the reader goes somewhere else, it is dropped, without
-  anything needing to clear it.
+- **An override belongs to the act it was typed under.** A press that names another room drops it, without
+  anything needing to clear it. One that names only a directory keeps it.
 
 `test/intent_test.ts` covers the precedence, and `test/routes_test.ts` covers which act each route files. Other forms
 hold values that belong to one control and are cleared when it closes, so they need no act. A form that starts keeping a

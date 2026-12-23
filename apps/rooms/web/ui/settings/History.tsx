@@ -121,7 +121,7 @@ export function HistorySettings(
 				{failure !== "" && <Said kind="failure">{failure}</Said>}
 				{canConfigure && (
 					<div className="switch-row">
-						<p className="group-label" id="keepHistoryLegend">{historyKeepLabel}</p>
+						<span className="entry-name" id="keepHistoryLegend">{historyKeepLabel}</span>
 						<Switch
 							id="keepHistoryToggle"
 							checked={keepHistory}
@@ -250,7 +250,7 @@ function ArchivePeerModal(
 			open={open}
 			onClose={() => commitments.request(onClose, { only: ["settings-archive-peer"] })}
 		>
-			<p className="lead">{historyPeerModalLead}</p>
+			<p className="lead guidance">{historyPeerModalLead}</p>
 			<form
 				id="archivePeerForm"
 				className="group well"

@@ -38,8 +38,6 @@ export const recoverySpentListed =
 	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
 export const recoveryLinkLabel = "Current room link";
 
-/** Saving, and how it can fail. */
-
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
 export const settingsShareDirectory = "Lets anyone join this server's rooms by name.";
@@ -100,7 +98,7 @@ export const sessionCapabilityLabel = "Session link";
 export const sessionShareSay =
 	"You get a link to this session that opens it anywhere, including from a different Rooms page. Close or reload this page and sharing ends for everyone holding it.";
 export const sessionGoLocalSay =
-	"You get a copy of the rooms and settings and work from that. The shared session keeps running without you. Your name stays with it. Rooms here are read-only until you join under a name of your own, and coming back needs the link again.";
+	"You work from a copy of the rooms and settings, and the shared session keeps running with your name. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
 export const sessionKeepLocal = "Keep it local";
 export const sessionStayAttached = "Stay attached";
 export const sessionContinueLocally = "Continue locally";
@@ -162,7 +160,8 @@ export const serverNone = serverModel;
 export const reachAboutDirectory = "About…";
 /** The home directory choice. A room joined with no directory address opens in it. */
 export const settingsHomeLabel = "Home directory";
-export const settingsHomeChoice = "Home directory";
+export const settingsHomeChoice = "Directory";
+export const settingsHomeAbout = "This directory";
 export const settingsHomeNone = "None";
 export const settingsHomeHint = "A room you join without a directory address opens here.";
 export const settingsHomeAway =
@@ -212,7 +211,7 @@ export const capabilitySetDiscard = "Discard";
 export const capabilitySetSave = "Save changes";
 export const capabilitySetUriRefused = "Enter the complete link the server printed.";
 export function capabilitySetMintedSaid(flag: string): string {
-	return `The server prints it when started with ${flag}. Paste the full link here and Rooms fetches it from the server it names. Anyone holding it has this access, so this session keeps it private.`;
+	return `The server prints this link when started with ${flag}. Paste all of it here. Anyone who has it has the same access, so keep it private.`;
 }
 export const capabilitySetSaveTo = "Save";
 

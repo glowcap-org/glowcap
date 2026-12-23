@@ -15,6 +15,7 @@ import type { LiveCall, LiveKind, LiveUnder } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { following, wholeSample } from "../../web/ui/live/sample.ts";
+import { Beneath } from "../../web/ui/live/LiveOpened.tsx";
 import { openedBy, OpensStep } from "../../web/ui/live/transcript/Beneath.tsx";
 import { TranscriptWhere } from "../../web/ui/live/transcript/Within.tsx";
 import type { Followed, Opened } from "../../web/ui/session/managed/following.ts";
@@ -146,4 +147,14 @@ Deno.test("pressing the step opens the object it links, by its number and kind",
 	const step = OpensStep({ entry, opened: at, under: beneath(TERMINAL_RUNNING_BRIEF, opens) });
 	assert(press(step), "the step can be pressed");
 	assertEquals(opens, [{ number: 3, kind: TERMINAL_KIND }]);
+});
+
+Deno.test("another object opened beneath a record never draws the last one while it waits", () => {
+	const whole = { kind: TRANSCRIPT_KIND, link: "parent", depth: "whole" as const, under: [] };
+	const keyOf = (number: number) => {
+		const opened = { number, kind: TERMINAL_KIND };
+		return Beneath({ whole, view: { opened }, open: true, onClose: noop }).key;
+	};
+	assertEquals(keyOf(1), keyOf(1));
+	assert(keyOf(1) !== keyOf(2), "each object keeps its own drawing");
 });

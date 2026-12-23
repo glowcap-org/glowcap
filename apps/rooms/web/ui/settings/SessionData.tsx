@@ -192,7 +192,7 @@ export function SessionDataModal(
 			open={open}
 			onClose={() => commitments.request(close, { only: ["settings-session-data"] })}
 		>
-			<p className="lead">
+			<p className="lead guidance">
 				{sharedSession
 					? canAdminister ? sessionDataSharedAdminLead : sessionDataSharedLead
 					: sessionDataLocalLead} {sessionDataMessagesApart}

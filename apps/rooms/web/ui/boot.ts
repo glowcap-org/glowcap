@@ -24,7 +24,6 @@ import type { MarkLive } from "../../../../ui/mark/live.ts";
 import type { PageProjection } from "./store/projection.ts";
 import { pageBase, pagePath, reloadPage } from "./page_base.ts";
 import { bootReload } from "../../lib/text/session.ts";
-import { sessionArea } from "./page_storage.ts";
 
 /** The two states this module puts the document in. `running` closes the window
  * in which page.html's watcher may call the page lost; `done` is the last word
@@ -41,14 +40,8 @@ const LEAVING = "leaving";
  * looking at a sheet over a page that is ready. */
 const HANDOVER_FLOOR_MS = 500;
 
-/** Set by a covered reload for the document that replaces it, so that one
- * screen stands still across the reload instead of starting over. */
-const ASKED = "rooms.boot.asked";
-
-/** A reload the reader asked for reaches its page in less than this on an
- * ordinary connection. Its screen holds still until then, and the mark plays
- * only for a wait that outlasts it. */
-const ASKED_MARK_AFTER_MS = 800;
+/** How long a page that is ready waits for the mark to finish its play. */
+const MARK_WAIT_MS = 4_000;
 
 /** How long the screen waits for the open room to rejoin once the session has
  * answered. A room whose server is slower than this is drawn joining. */
@@ -96,8 +89,6 @@ export function coverForReload(): void {
 	waitingForControl = null;
 	if (openingScreen) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	root.dataset.boot = LEAVING;
-	// best-effort: unkept, the next document plays its mark from the start.
-	sessionArea.write(ASKED, "yes");
 	if (openingScreen !== null) {
 		// The next document's first frame, so the reload changes nothing on
 		// screen: its first line, and the box its mark has not drawn in yet.
@@ -191,8 +182,6 @@ export function uncoverReload(): void {
 	const root = bootRoot();
 	if (root == null || root.dataset.boot !== LEAVING) return;
 	root.dataset.boot = HANDED_OVER;
-	// best-effort: a marker left behind only stills the next opening's mark.
-	sessionArea.remove(ASKED);
 	stopOpeningMark();
 	handoffDialog?.close();
 	handoffDialog?.remove();
@@ -263,7 +252,6 @@ export function pageDidNotOpen(reason: string, backToSetup: (() => string | null
  * device to draw it with. Held so handover can stop it, and so the wait for
  * one assembled beat can ask it rather than a stylesheet. */
 let openingMark: Promise<MarkLive | null> = Promise.resolve(null);
-let markDue: ReturnType<typeof setTimeout> | undefined;
 
 /** Start the opening screen's mark: the shader mushroom, looping its play in
  * the box page.html left for it.
@@ -278,19 +266,14 @@ let markDue: ReturnType<typeof setTimeout> | undefined;
  * WGSL and its driver are their own chunk: the opening screen exists to be on
  * screen before anything else has loaded, and the mark has no business in the
  * bytes it waits on. */
-export function startOpeningMark(): void {
+export function startOpeningMark(
+	load: () => Promise<Pick<typeof import("../../../../ui/mark/live.ts"), "start">> = () =>
+		import("../../../../ui/mark/live.ts"),
+): void {
 	if (typeof document === "undefined") return;
 	const box = document.querySelector<HTMLElement>("#boot .boot-mark");
 	if (box === null) return;
-	if (sessionArea.read(ASKED) === null) return playOpeningMark(box);
-	// best-effort: a marker left behind only stills the next opening's mark.
-	sessionArea.remove(ASKED);
-	markDue = setTimeout(() => playOpeningMark(box), ASKED_MARK_AFTER_MS);
-}
-
-function playOpeningMark(box: HTMLElement): void {
-	markDue = undefined;
-	openingMark = import("../../../../ui/mark/live.ts").then((m) => m.start(box, "loop")).then((mark) => {
+	openingMark = load().then((m) => m.start(box, "loop")).then((mark) => {
 		// The screen may already be gone by the time a device arrives.
 		if (mark !== null && (!box.isConnected || bootRoot()?.dataset.boot === HANDED_OVER)) {
 			mark.stop();
@@ -306,8 +289,6 @@ function playOpeningMark(box: HTMLElement): void {
 }
 
 function stopOpeningMark(): void {
-	clearTimeout(markDue);
-	markDue = undefined;
 	void openingMark.then((mark) => mark?.stop());
 	openingMark = Promise.resolve(null);
 }
@@ -344,15 +325,23 @@ export function handOffNow(): void {
 	const floor = setTimeout(gone, HANDOVER_FLOOR_MS);
 }
 
-/** Run `fn` once the mark has assembled at least once.
+/** Settles once the mark has assembled at least once.
  *
  * On a fast network the peer can answer before the lantern has lit, and a
  * screen that vanishes mid-play reads as a glitch, not a mark. The mark owns
  * its own play, so it is the one that says when a play has assembled: its
  * `assembled` settles at that beat, at once for a reader who asked for less
- * motion, and a browser with no mark to draw has nothing to wait through. */
-function onceAssembled(fn: () => void): void {
-	void openingMark.then((mark) => mark === null ? fn() : mark.assembled.then(fn));
+ * motion, and a browser with no mark to draw has nothing to wait through. A
+ * mark that never arrives, such as a device request the browser leaves
+ * unanswered, holds the page for `MARK_WAIT_MS` at most.
+ *
+ * A page that waits only on its reader, such as setup, is drawn after this, so
+ * its first question takes the keyboard when it can be seen. */
+export async function markAssembled(): Promise<void> {
+	const limit = Promise.withResolvers<void>();
+	const timer = setTimeout(limit.resolve, MARK_WAIT_MS);
+	await Promise.race([openingMark.then((mark) => mark?.assembled), limit.promise]);
+	clearTimeout(timer);
 }
 
 /** Whether the room this tab has open is back, or never left: a room still
@@ -388,7 +377,7 @@ export function handOffWhenReady(
 		finishing = true;
 		stop();
 		clearTimeout(rejoinDue);
-		onceAssembled(handOffNow);
+		void markAssembled().then(handOffNow);
 	};
 	const check = () => {
 		if (readiness !== "controller-snapshot" && !settled(projection)) return;

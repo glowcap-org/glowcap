@@ -8,7 +8,7 @@ import { fail } from "../support/fail.ts";
 import { activeComposer } from "./harness.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
-import { keepWorkspace, proveReturnToSetupDoesNotFlashACrash } from "./shared_session_moves.ts";
+import { keepWorkspace, proveSeparateWorkspaceOpensSetup } from "./shared_session_moves.ts";
 
 export async function run(browser: Browser, httpPort: number): Promise<void> {
 	const context = await browser.newContext();
@@ -310,7 +310,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			if (await page.evaluate(() => document.documentElement.dataset.theme) !== importedTheme) {
 				fail("imported preferences did not survive reload");
 			}
-			await proveReturnToSetupDoesNotFlashACrash(page, "Leave session");
+			await proveSeparateWorkspaceOpensSetup(page);
 		} finally {
 			await Deno.remove(importPath).catch(() => {});
 		}

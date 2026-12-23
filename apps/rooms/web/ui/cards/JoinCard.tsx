@@ -26,6 +26,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Button } from "../Button.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { useTextArrival } from "../text_arrival.ts";
+import { useAtRest, useWhileRunning } from "../presentation.ts";
 import { nextRoomPreset } from "../room_policy.ts";
 import {
 	destination,
@@ -177,19 +178,6 @@ export const JoinCard = memo(function JoinCard(
 	};
 	const joinTarget = refusalTarget(address, room, resolved);
 	const cooldown = useActionCooldown(joinRefusalKeys(joinTarget.directory, joinTarget.room));
-	// The card asks one question at a time. A directory the reader named and this
-	// tab has not reached has no listing, so there is nothing here that could
-	// tell one room from another, name a standing, or say whether a name makes a
-	// room or enters one. So the card asks for the directory first and the room
-	// after, and its one act reaches rather than joins until it has.
-	//
-	// One control either way. A second button beside the submit would be two
-	// controls for one question, and a reader would have to work out which of
-	// them their typing was for.
-	const reaching = resolved.act === "connect";
-	const making = resolved.act === "create";
-	const title = making ? joinTitleCreate : joinTitleJoin;
-	const titleRef = useTextArrival<HTMLHeadingElement>(title);
 	const answerNick = (
 		requested: string,
 		at: string,
@@ -374,6 +362,24 @@ export const JoinCard = memo(function JoinCard(
 		sayLate(answer.text, joinTarget, movedOn(answer, asked, now));
 		return { ...answer, asked };
 	}, null);
+	// The card asks one question at a time. A directory the reader named and this
+	// tab has not reached has no listing, so there is nothing here that could
+	// tell one room from another, name a standing, or say whether a name makes a
+	// room or enters one. So the card asks for the directory first and the room
+	// after, and its one act reaches rather than joins until it has.
+	//
+	// One control either way. A second button beside the submit would be two
+	// controls for one question, and a reader would have to work out which of
+	// them their typing was for.
+	//
+	// The room a press makes is listed before the press is answered, so the card
+	// goes on naming the act it is doing.
+	const act = useWhileRunning(resolved.act, joining);
+	const reaching = act === "connect";
+	const making = act === "create";
+	const rested = useAtRest(making, room);
+	const title = (joining ? making : rested) ? joinTitleCreate : joinTitleJoin;
+	const titleRef = useTextArrival<HTMLHeadingElement>(title);
 	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;
 	// The card's top stripe stays accent into teal for home, matching Settings,
 	// and swaps only the teal stop for a foreign directory's mark. The rail's

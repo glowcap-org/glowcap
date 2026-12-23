@@ -47,6 +47,11 @@
 	padding-top: 9px;
 	border-top: none;
 }
+/* Under the head that names their subject, the acts keep the distance they
+   keep from each other. */
+.launch + .entries[data-acts] {
+	padding-top: 9px;
+}
 .entry-head {
 	display: flex;
 	align-items: center;

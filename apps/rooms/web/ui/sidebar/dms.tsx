@@ -23,6 +23,8 @@ import {
 	railClosed,
 	railIn,
 } from "../../../lib/text/rail.ts";
+import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
@@ -32,17 +34,17 @@ import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere, nothingWhilePaused } from "../text.ts";
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
-import type { DirId, DirView, SessionPhase } from "../directory.ts";
+import { type DirId, dirId, type DirView, type SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { Empty, heldBack, nothingMatches, RowClose } from "./rows.tsx";
+import { Empty, heldBack, nothingMatches, PendingRow, RowClose, RowStop } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
 
 type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
 function DmRow(
-	{ conv, unread, online, where, home, phase, here, canInteract, onOpen, onClose, onAbout }: {
+	{ conv, unread, online, where, home, phase, here, stopOpening, canInteract, onOpen, onClose, onAbout }: {
 		conv: DmConv;
 		unread: Unread;
 		online: boolean;
@@ -63,6 +65,8 @@ function DmRow(
 		 * ordinary. */
 		phase: SessionPhase;
 		here: boolean;
+		/** Stops the introduction this row waits on, while one is under way. */
+		stopOpening: (() => void) | null;
 		canInteract: boolean;
 		onOpen: (key: string) => void;
 		onClose: (conv: DmConv) => void | Promise<void>;
@@ -88,7 +92,9 @@ function DmRow(
 	// The close button is on every conversation, not only the one on screen: the
 	// room you are in can be left while you are reading a direct message, and the
 	// reverse has to be true too.
-	const lineMark = conv.line === "closed"
+	const lineMark = stopOpening !== null
+		? null
+		: conv.line === "closed"
 		? <span className="closed-mark">{railClosed}</span>
 		: conv.line === "live"
 		? (
@@ -104,7 +110,8 @@ function DmRow(
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +
-				(conv.line === "closed" ? " closed" : "")}
+				(conv.line === "closed" ? " closed" : "") + (stopOpening === null ? "" : " room-pending")}
+			aria-busy={stopOpening !== null || undefined}
 			data-dir={where.mark}
 		>
 			<button
@@ -112,7 +119,11 @@ function DmRow(
 				className="dm-open"
 				aria-label={(conv.line === "closed" ? dmOpenClosed(conv.id) : dmOpen(conv.id)) +
 					(where.name === null ? "" : dmOnDirectory(where.name))}
-				onClick={() => onOpen(conv.key)}
+				aria-disabled={stopOpening !== null || undefined}
+				onClick={() => {
+					// Choosing a conversation gives up the one on its way.
+					if (stopOpening === null) onOpen(conv.key);
+				}}
 			>
 				{
 					/* Seeded by the name alone, deliberately: the same person must wear
@@ -128,13 +139,17 @@ function DmRow(
 				    closed row: a conversation that reaches nobody is not somebody
 				    offline, and the trailing mark says "closed" instead. */
 				}
-				{conv.line === "closed" ? <Avatar name={conv.id} /> : (
-					<PresenceAvatar
-						name={conv.id}
-						state={presenceState(online, away)}
-						reason={away ?? undefined}
-					/>
-				)}
+				{stopOpening !== null
+					? <span className="room-progress" aria-hidden="true" />
+					: conv.line === "closed"
+					? <Avatar name={conv.id} />
+					: (
+						<PresenceAvatar
+							name={conv.id}
+							state={presenceState(online, away)}
+							reason={away ?? undefined}
+						/>
+					)}
 				{
 					/* Titled like a room's name, because it truncates like one. The row's
 				    own label carries the whole name for a reader who is listening. A
@@ -146,7 +161,12 @@ function DmRow(
 					{unread.kind === "unread" && <span className="rcount">{unreadCount(unread)}</span>}
 				</span>
 			</button>
-			{(where.name !== null || standing !== "") && (
+			{stopOpening !== null && (
+				<span className={where.name === null ? "unseen" : "rwhere rwhere-status"} role="status">
+					{rowOpeningStatus}
+				</span>
+			)}
+			{stopOpening === null && (where.name !== null || standing !== "") && (
 				// Beside the row's button rather than inside it, and the same control a
 				// room row carries: a person's directory is as worth asking about as a
 				// room's, and one shape for both means one rule places both. How that
@@ -154,6 +174,7 @@ function DmRow(
 				<Button
 					variant="caption"
 					className="rwhere"
+					data-arrival="fade"
 					title={where.name ?? undefined}
 					aria-label={dirCaptionSaid(directoryName(conv.dir, home), phase)}
 					onClick={() => onAbout(conv.dir)}
@@ -163,13 +184,9 @@ function DmRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{canInteract && (
-				<RowClose
-					title={dmRemove}
-					said={dmRemoveSaid(conv.id)}
-					closing={closing}
-				/>
-			)}
+			{stopOpening !== null
+				? <RowStop label={rowStopOpening(conv.id)} onCancel={stopOpening} />
+				: canInteract && <RowClose title={dmRemove} said={dmRemoveSaid(conv.id)} closing={closing} />}
 		</li>
 	);
 }
@@ -218,7 +235,22 @@ function DmRows(
 		.sort((a, b) => a.id.localeCompare(b.id));
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;
-	if (rows.length === 0) {
+	const target = useRoomsState((state) => state.navigationTarget?.kind === "direct" ? state.navigationTarget : null);
+	const browser = useRoomsBrowser();
+	// A nickname granted again is somebody else, so the registration being
+	// reached names the row, and the name does when nothing says which it is.
+	const reached = target === null
+		? undefined
+		: dirs.get(dirId(target.directory))?.dmablePeers.get(target.peer.toLowerCase())?.registrationId;
+	const drawn = target === null
+		? undefined
+		: open.find((conv) =>
+			target.conversation !== undefined ? conv.key === target.conversation : conv.dir === target.directory &&
+				conv.id.toLowerCase() === target.peer.toLowerCase() &&
+				(reached === undefined || conv.peerRegistrationId === reached)
+		);
+	const opening = drawn === undefined ? target?.peer ?? null : null;
+	if (rows.length === 0 && opening === null) {
 		if (!paused && !inARoom && canInteract) {
 			return (
 				<Empty
@@ -247,28 +279,45 @@ function DmRows(
 			/>
 		);
 	}
-	if (hidden === rows.length) {
+	if (hidden === rows.length && opening === null) {
 		return <Empty text={nothingMatches} />;
+	}
+	const drawnRows = open.map((conv) => (
+		<DmRow
+			key={conv.key}
+			conv={conv}
+			unread={unreadOf(conv.key)}
+			online={dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId ===
+				conv.peerRegistrationId}
+			where={dirWhere(conv.dir, home, dirs)}
+			home={home}
+			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
+			here={conv.key === activeKey}
+			stopOpening={conv === drawn && conv.line !== "live" ? browser.cancelConversationOpening : null}
+			canInteract={canInteract}
+			onOpen={onOpen}
+			onClose={onClose}
+			onAbout={onAbout}
+		/>
+	));
+	if (opening !== null) {
+		// In the place its own row will take, so the list holds still when it opens.
+		drawnRows.splice(
+			open.filter((conv) => conv.id.localeCompare(opening) < 0).length,
+			0,
+			<PendingRow
+				key="opening"
+				name={opening}
+				status={rowOpeningStatus}
+				quiet={target === null || dirWhere(dirId(target.directory), home, dirs).name === null}
+				stop={rowStopOpening(opening)}
+				onCancel={browser.cancelConversationOpening}
+			/>,
+		);
 	}
 	return (
 		<>
-			{open.map((conv) => (
-				<DmRow
-					key={conv.key}
-					conv={conv}
-					unread={unreadOf(conv.key)}
-					online={dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId ===
-						conv.peerRegistrationId}
-					where={dirWhere(conv.dir, home, dirs)}
-					home={home}
-					phase={dirs.get(conv.dir)?.session ?? "disconnected"}
-					here={conv.key === activeKey}
-					canInteract={canInteract}
-					onOpen={onOpen}
-					onClose={onClose}
-					onAbout={onAbout}
-				/>
-			))}
+			{drawnRows}
 			{hidden > 0 && <Empty text={heldBack(hidden)} />}
 		</>
 	);
