@@ -25,10 +25,13 @@ test "hint addition preserves locator invariants" {
         .designator = "127.0.0.1:1",
         .hints = .{ .entries = &entries },
     };
-    try model.validateLocatorHintAddition(locator, "token");
-    try std.testing.expectError(error.EmptyHintName, model.validateLocatorHintAddition(locator, ""));
-    try std.testing.expectError(error.DuplicateHintName, model.validateLocatorHintAddition(locator, "route"));
-    try std.testing.expectError(error.LocatorTextNotUtf8, model.validateLocatorHintAddition(locator, "ro\xffute"));
+    const text: model.HintValue = .{ .string = "v" };
+    try model.validateLocatorHintAddition(locator, "token", text);
+    try std.testing.expectError(error.LocatorTextNotUtf8, model.validateLocatorHintAddition(locator, "token", .{ .string = "\xff" }));
+    try model.validateLocatorHintAddition(locator, "token", .{ .bytes = "\xff" });
+    try std.testing.expectError(error.EmptyHintName, model.validateLocatorHintAddition(locator, "", text));
+    try std.testing.expectError(error.DuplicateHintName, model.validateLocatorHintAddition(locator, "route", text));
+    try std.testing.expectError(error.LocatorTextNotUtf8, model.validateLocatorHintAddition(locator, "ro\xffute", text));
 
     const not_text = [_]model.HintEntry{.{ .name = "route", .value = .{ .string = "\xc3" } }};
     try std.testing.expectError(error.LocatorTextNotUtf8, model.validatePeerLocator(.{ .transport = "tcp", .designator = "d", .hints = .{ .entries = &not_text } }));
@@ -39,7 +42,7 @@ test "hint addition preserves locator invariants" {
 
     var no_hints = locator;
     no_hints.hints = model.Hints.emptyFalse();
-    try std.testing.expectError(error.InvalidFalseHints, model.validateLocatorHintAddition(no_hints, "route"));
+    try std.testing.expectError(error.InvalidFalseHints, model.validateLocatorHintAddition(no_hints, "route", text));
 
     var names: [model.max_locator_hint_count + 1][2]u8 = undefined;
     var too_many: [model.max_locator_hint_count + 1]model.HintEntry = undefined;

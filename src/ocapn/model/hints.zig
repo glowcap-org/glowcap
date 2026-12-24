@@ -109,17 +109,20 @@ pub const Hints = struct {
     }
 };
 
+/// What one entry must hold whatever its neighbors are.
+pub fn validateEntry(entry: HintEntry) ValidationError!void {
+    try validateName(entry.name);
+    switch (entry.value) {
+        .string => |text| try validateText(text),
+        .bytes, .boolean, .integer => {},
+    }
+}
+
 pub fn validate(value: Hints) ValidationError!void {
     if (value.entries.len > max_count) return error.TooManyHints;
     if (value.wire_form == .boolean_false and value.entries.len != 0)
         return error.InvalidFalseHints;
-    for (value.entries) |entry| {
-        try validateName(entry.name);
-        switch (entry.value) {
-            .string => |text| try validateText(text),
-            .bytes, .boolean, .integer => {},
-        }
-    }
+    for (value.entries) |entry| try validateEntry(entry);
     if (firstDuplicateName(value.entries) != null)
         return error.DuplicateHintName;
 }
