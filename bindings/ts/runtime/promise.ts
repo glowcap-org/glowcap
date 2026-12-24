@@ -13,7 +13,7 @@ import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outU64 } from "./internal/seam.ts";
 import { INVALID_ARGUMENT, UNSUPPORTED_VALUE } from "@glowcap/abi";
 import { checkHost, FetchFailed, FirstFailure, GlowcapError, retainSecondaryFailure } from "./errors.ts";
-import { encodeArgs, refStruct } from "./abi_value.ts";
+import { encodeArgs, forEachPromise, refStruct } from "./abi_value.ts";
 import { releaseRef } from "./gc.ts";
 import { type Argument, isReference, promiseArgument, Ref, refFromId } from "./value.ts";
 
@@ -269,7 +269,9 @@ function encodeFarArgs(
 		failures.throwIfAny();
 	};
 	try {
-		const buf = encodeArgs(args, keep, (promise) => {
+		let lowered: Map<Promise<unknown>, Ref> | undefined;
+		forEachPromise(args, (promise) => {
+			if (lowered?.has(promise)) return;
 			if (!(promise instanceof RemotePromise)) {
 				throw new GlowcapError(
 					UNSUPPORTED_VALUE,
@@ -278,9 +280,9 @@ function encodeFarArgs(
 			}
 			const ref = refFromId(retainPromiseId(h.hostRaw, h.hostOwner, promise));
 			minted.push(ref);
-			return ref;
+			(lowered ??= new Map()).set(promise, ref);
 		});
-		return { buf, release };
+		return { buf: encodeArgs(args, keep, lowered), release };
 	} catch (failure) {
 		try {
 			release();

@@ -341,8 +341,8 @@ export abstract class HostDrive extends HostApplication {
 				exitDeliver(prior);
 			}
 			const { actions, yielded } = parked;
-			if (actions.length === 0 && !yielded) return;
-			let firstFailure: { error: unknown } | null = null;
+			let firstFailure = parked.failure ?? null;
+			if (actions.length === 0 && !yielded && firstFailure === null) return;
 			for (const action of actions) {
 				if (this._raw === NULL) return;
 				// One failing action must not strand the rest of the drain: a
