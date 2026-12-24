@@ -303,22 +303,16 @@ pub const HostSession = struct {
     /// calls it. The driver loop's sweep resumes its own wires, because it
     /// knows which opens have committed. Top-level, like every feed: it runs
     /// behaviors. A session still at its waterline waits for the next relief.
-    /// A drain has no caller that owns a dispatch error, so any other cause
-    /// ends the session with that cause recorded, and its close follows. Fails
-    /// with `OutOfMemory` having kept the input for the next drain.
-    pub fn resumeAtDrain(self: *HostSession) error{OutOfMemory}!void {
+    /// No caller owns this input and the Host has no clock to retry on, so any
+    /// other cause, `OutOfMemory` included, ends the session with that cause
+    /// recorded, and its close follows. Other sessions are untouched.
+    pub fn resumeAtDrain(self: *HostSession) void {
         if (!self.flow.feed_resume_pending or !self.canServeInput()) return;
         self.resumeHeldInput() catch |err| {
             if (!self.canServeInput()) return;
-            switch (err) {
-                error.OutOfMemory => {
-                    self.flow.feed_resume_pending = true;
-                    return error.OutOfMemory;
-                },
-                // tolerant: the refusal latched the relief that wakes this again.
-                error.OutboundBackpressure => {},
-                else => host_pump.endSession(self.host, self, err),
-            }
+            // tolerant: the refusal latched the relief that wakes this again.
+            if (err == error.OutboundBackpressure) return;
+            host_pump.endSession(self.host, self, err);
         };
     }
 

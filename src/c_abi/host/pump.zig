@@ -27,9 +27,11 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// the reactor before calling the drain again. Resuming work through the
 /// underlying pop may synchronously invoke a `GlowcapHostBehavior` before an
 /// action hook runs. Binding runtimes must install their Host delivery context
-/// around this whole call. A hook may call the verbs its action needs. The
-/// drain still reads the Host after a hook returns, so `glowcap_host_release`
-/// and a second drain are refused inside one.
+/// around this whole call. A pop that fails ends the drain with that pop's code
+/// and last error, exactly as `glowcap_host_next_action` reports them. Actions
+/// handed to hooks before it stay handled. A hook may call the verbs its action
+/// needs. The drain still reads the Host after a hook returns, so
+/// `glowcap_host_release` and a second drain are refused inside one.
 pub fn glowcap_host_pump_drain(
     host: ?*GlowcapHost,
     hooks: ?*const GlowcapHostPumpHooks,
@@ -82,11 +84,15 @@ pub fn glowcap_host_pump_drain(
         pub fn dial(self: *@This(), h: ?*GlowcapHost, action: *const GlowcapHostAction) !bool {
             return self.callArm(if (self.hooks) |hk| hk.dial else null, h, action);
         }
+        pub fn refused(self: *@This(), code: i32) void {
+            self.err = code;
+        }
     };
     var exec = Exec{ .hooks = hooks };
     const result = embedder_pump.drainHost(c, shared, host, &exec) catch {
         if (exec.err != GLOWCAP_OK) return exec.err;
-        shared.setLastError("host action drain failed", .{});
+        // Every other refusal recorded its code, so the action's kind had no arm.
+        shared.setLastError("host: action of unknown kind", .{});
         return GLOWCAP_ERR_INTERNAL;
     };
     if (out_acted) |slot| slot.* = if (result.acted) 1 else 0;

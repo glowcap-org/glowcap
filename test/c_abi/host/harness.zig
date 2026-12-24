@@ -371,6 +371,10 @@ pub fn drainActions(hosts: []const ?*cd.GlowcapHost, dials: *Dials, watches: *Wa
         dials: *Dials,
         watches: *Watches,
 
+        pub fn refused(_: @This(), code: i32) void {
+            // The drain fails after this, and the message says why.
+            expectOk(code) catch |err| std.debug.print("host action drain: {t}\n", .{err});
+        }
         pub fn flush(_: @This(), _: ?*cd.GlowcapHost, _: *const cd.GlowcapHostAction) !bool {
             // A local turn can queue its foreign forward while actions drain,
             // after this round's shuttles. It needs another shuttle round.

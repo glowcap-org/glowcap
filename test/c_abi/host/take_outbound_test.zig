@@ -6,6 +6,7 @@ const std = @import("std");
 const c = @import("c_abi");
 const cd = @import("c_abi_host");
 const harness = @import("harness.zig");
+const CountingHost = @import("../../support/c_abi_counting_alloc.zig").CountingHost;
 
 /// Enough calls that their answers cross `high_water` several times.
 const calls = 64;
@@ -46,11 +47,18 @@ const Scene = struct {
     server: ?*cd.GlowcapHost,
     pair: harness.Pair,
     recorder: Recorder = .{},
+    /// The server's allocator, which a test can make refuse.
+    memory: CountingHost = .{},
+    context: ?*c.GlowcapContext = null,
 
     fn init(self: *Scene) !void {
         self.* = .{ .client = try harness.newHost(0xa1), .server = null, .pair = undefined };
         errdefer _ = cd.glowcap_host_release(self.client);
-        self.server = try harness.newHost(0xa2);
+        const spec = self.memory.spec();
+        try harness.expectOk(c.glowcap_context_new_with_allocator(&spec, &self.context));
+        errdefer c.glowcap_context_release(self.context);
+        const seed = harness.hostSeed(0xa2);
+        try harness.expectOk(cd.glowcap_host_new_in(self.context, &seed, seed.len, harness.frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &self.server));
         errdefer _ = cd.glowcap_host_release(self.server);
         var tight = harness.sessionLimitOptions(0, 0, high_water, 0);
         try harness.expectOk(cd.glowcap_host_set_session_limits(self.server, &tight));
@@ -81,6 +89,7 @@ const Scene = struct {
 
     fn deinit(self: *Scene) void {
         _ = cd.glowcap_host_release(self.server);
+        c.glowcap_context_release(self.context);
         _ = cd.glowcap_host_release(self.client);
     }
 
@@ -155,4 +164,91 @@ test "a drain bounds the calls it runs by the high-water mark" {
     _ = try scene.drain();
     try std.testing.expect(scene.recorder.ran.get(.drain) != 0);
     try std.testing.expect(scene.recorder.ran.get(.drain) <= fed + 1);
+}
+
+/// The two C drains, each run until the queue is dry, counting what they hand
+/// out about `session`.
+const Drain = struct {
+    verb: Verb,
+    session: ?*cd.GlowcapHostSession,
+    closes: usize = 0,
+    others: usize = 0,
+
+    const Verb = enum { next_action, pump_drain };
+
+    fn run(self: *Drain, host: ?*cd.GlowcapHost) i32 {
+        switch (self.verb) {
+            .next_action => while (true) {
+                var action: cd.GlowcapHostAction = undefined;
+                const rc = cd.glowcap_host_next_action(host, &action);
+                if (rc == c.GLOWCAP_ERR_WOULD_BLOCK) return c.GLOWCAP_OK;
+                if (rc != c.GLOWCAP_OK) return rc;
+                if (action.kind == cd.GLOWCAP_HOST_ACTION_CLOSE) self.close(action.session);
+            },
+            .pump_drain => {
+                const hooks: cd.GlowcapHostPumpHooks = .{
+                    .ctx = self,
+                    .flush = null,
+                    .close = closeArm,
+                    .need_gift_id = null,
+                    .complete = null,
+                    .dial = null,
+                };
+                return cd.glowcap_host_pump_drain(host, &hooks, null, null);
+            },
+        }
+    }
+
+    fn close(self: *Drain, session: ?*cd.GlowcapHostSession) void {
+        if (session == self.session) self.closes += 1 else self.others += 1;
+    }
+
+    fn closeArm(ctx: ?*anyopaque, _: ?*cd.GlowcapHost, action: *const cd.GlowcapHostAction, _: ?*u32) callconv(.c) i32 {
+        const self: *Drain = @ptrCast(@alignCast(ctx.?));
+        self.close(action.session);
+        return c.GLOWCAP_OK;
+    }
+};
+
+test "held input a drain cannot resume for memory ends its own session and no other" {
+    for (std.enums.values(Drain.Verb)) |verb| {
+        var scene: Scene = undefined;
+        try scene.init();
+        defer scene.deinit();
+        const other = try harness.newHost(0xa3);
+        defer _ = cd.glowcap_host_release(other);
+        const hosts = [_]?*cd.GlowcapHost{ other, scene.server };
+        var dials = harness.Dials{};
+        var watches = harness.Watches{};
+        const second = try harness.openPair(&hosts, other, scene.server, "127.0.0.1:7102", &dials, &watches);
+        var local: c.GlowcapReference = .{ .id = 0 };
+        try harness.expectOk(cd.glowcap_host_session_publish(second.b, "echo", 4, Recorder.behavior, &scene.recorder, null, &local));
+
+        try scene.takeAll();
+        const fed = scene.recorder.total();
+        const refused = scene.memory.refused;
+        var drain: Drain = .{ .verb = verb, .session = scene.pair.b };
+        scene.memory.fail_allocations = true;
+        const rc = drain.run(scene.server);
+        scene.memory.fail_allocations = false;
+        try harness.expectOk(rc);
+        try std.testing.expect(scene.memory.refused > refused);
+        try std.testing.expectEqual(@as(usize, 1), drain.closes);
+        try std.testing.expectEqual(@as(usize, 0), drain.others);
+        try std.testing.expectEqual(fed, scene.recorder.total());
+        var cause: c.GlowcapLastAbort = undefined;
+        try harness.expectOk(cd.glowcap_host_session_last_abort(scene.pair.b, &cause));
+        try std.testing.expectEqualStrings("OutOfMemory", cause.error_name.?[0..cause.error_name_len]);
+
+        // The second session on the same Host still answers a call.
+        var vow: u64 = 0;
+        var fetched = harness.CapturedSettle{};
+        try harness.expectOk(cd.glowcap_host_session_fetch(second.a, "echo", 4, &vow));
+        watches.add(other, vow, &fetched);
+        try harness.pump(&hosts, &.{second}, &dials, &watches);
+        const echo = try fetched.requireRef();
+        try harness.expectOk(cd.glowcap_host_session_send(second.a, &echo, "ping", 4, null, 0, &vow));
+        try harness.pump(&hosts, &.{second}, &dials, &watches);
+        try std.testing.expectEqual(fed + 1, scene.recorder.total());
+    }
 }

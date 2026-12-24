@@ -90,6 +90,10 @@ and the Host then queues another `FLUSH`. The drain that pops it runs those
 calls first. After a take returns a frame, start an action drain before waiting
 on that frame's write, or the calls wait on a slow partner.
 
+Held input that cannot resume for lack of memory ends its session. The drain
+succeeds, the session's `CLOSE` follows, and `glowcap_host_session_last_abort`
+names `OutOfMemory`. Other sessions on the Host keep running.
+
 Reading and writing are separate tasks. `FLUSH` and `CLOSE` wake the session's
 one writer, which takes and writes the frames, and the action drain never waits
 on that write. A reader that waits on its own write stops reading whenever the
