@@ -179,6 +179,9 @@ const WireForward = struct {
 
     fn fulfill(self: *WireForward, source: *host_mod.HostSession, destination: ?*host_mod.HostSession, value: @import("model").Argument) !void {
         const home = destination orelse return error.SessionCondemned;
+        // The caller released its answer while the forward ran, so the
+        // reply names nothing on its session.
+        if (!self.transfer.isHeard()) return self.transfer.tryComplete(.{ .fulfilled = .{ .void = {} } });
         var arena = std.heap.ArenaAllocator.init(self.host.allocator);
         defer arena.deinit();
         const lifted = try self.host.liftValue(home, arena.allocator(), value, .partner);

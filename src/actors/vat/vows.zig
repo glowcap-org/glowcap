@@ -79,6 +79,19 @@ pub fn breakVow(self: *Vat, resolver: u64, reason: Broken) Error!void {
     try settleResolver(self, resolver, .{ .broken = reason });
 }
 
+/// False only when `resolver` owes its answer to a partner that released
+/// it (`ForwardContext.isHeard`), read through any local forwarding chain.
+pub fn resolverIsHeard(self: *const Vat, resolver: u64) bool {
+    var id = self.resolver_vows.get(resolver) orelse return true;
+    while (self.listeners.get(id)) |listener| {
+        if (listener.func != self.forward_listener) return true;
+        const context: *const forwarding.ForwardContext = @ptrCast(@alignCast(listener.ctx.?));
+        if (context.answer != .local) return context.isHeard();
+        id = context.answer.local;
+    }
+    return true;
+}
+
 fn settleResolver(self: *Vat, resolver: u64, outcome: Outcome) Error!void {
     try self.admitMutation();
     if (self.turn_depth != 0) return error.SettleInTurn;

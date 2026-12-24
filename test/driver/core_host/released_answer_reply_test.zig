@@ -75,3 +75,100 @@ test "a reply to a released answer leaves no export behind" {
     try std.testing.expectEqual(exports, pair.b.served.port.exports.count());
     try std.testing.expect(pair.b.sessionOpen());
 }
+
+const Made = struct {
+    pub fn handle(_: *Made, _: *driver.core.HostTurn, _: ?[]const u8, _: driver.core.Args) !driver.core.Value {
+        return .{ .void = {} };
+    }
+};
+
+/// Returns a fresh actor from every call and keeps the handle it owns.
+const Factory = struct {
+    var made: [3]?driver.core.Capability = @splat(null);
+    var count: usize = 0;
+
+    pub fn handle(_: *Factory, turn: *driver.core.HostTurn, _: ?[]const u8, _: driver.core.Args) !driver.core.Value {
+        const ref = try turn.spawn(Made, .{});
+        made[count] = ref;
+        count += 1;
+        return .{ .capability = ref };
+    }
+};
+
+test "a capability returned to a call that asked for no answer leaves no export behind" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0xa3)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0xa4)), Host.Options.init(.unchecked, frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7872", &dials);
+    const hosts = [_]*Host{ &client, &server };
+
+    _ = try pair.b.served.publish(&server.vat, "factory", driver.core.Hosting(Factory), .{ .inner = .{} });
+    var made = CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "factory"), .{ .ctx = &made, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &hosts, &.{pair}, &dials);
+
+    const exports = pair.b.served.port.exports.count();
+    const actors_before = server.vat.actors.count();
+    for (0..3) |_| try client.tell(pair.a, try made.require(), .{ .verb = "make", .args = &.{} });
+    try pumpToQuiescence(allocator, &hosts, &.{pair}, &dials);
+
+    try std.testing.expectEqual(@as(usize, 3), Factory.count);
+    try std.testing.expectEqual(exports, pair.b.served.port.exports.count());
+    // The application's own handles are all that keeps the actors.
+    for (Factory.made) |ref| server.releaseCapabilityTerminal(ref.?);
+    try std.testing.expectEqual(actors_before, server.vat.actors.count());
+}
+
+test "a deferred reply to an answer with no holder left leaves no export behind" {
+    const allocator = std.testing.allocator;
+    var options = Host.Options.init(.unchecked, frame_cap);
+    options.captp_version = .v1_0;
+    options.features = model.FeatureSet.full().forCaptpVersion(.v1_0);
+    var client = test_host.init(allocator, @as([32]u8, @splat(0xa5)), options);
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0xa6)), options);
+    defer server.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7873", &dials);
+    const hosts = [_]*Host{ &client, &server };
+
+    var resolver: u64 = 0;
+    const worker = try pair.b.served.publish(&server.vat, "worker", Deferring, .{ .host = &server, .session = pair.b, .out_resolver = &resolver });
+    var fetched = CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "worker"), .{ .ctx = &fetched, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &hosts, &.{pair}, &dials);
+
+    // A call that names an answer and no resolver, then the release of that
+    // answer: nothing of the caller's is left to hear the reply.
+    const codec = glowcap.ocapn.codec;
+    var call = try codec.syrup.encodeMessageForProfile(allocator, .v1_0, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(worker.position) },
+        .args = &.{.{ .symbol = "work" }},
+        .answer = .from(900),
+    } });
+    defer call.deinit();
+    try server.feed(pair.b, call.view());
+    while (try harness.drainActions(allocator, &.{&server}, &dials)) {}
+    try std.testing.expect(resolver != 0);
+    var release = try codec.syrup.encodeMessageForProfile(allocator, .v1_0, .{ .gc_answer = .{ .positions = &.{900} } });
+    defer release.deinit();
+    try server.feed(pair.b, release.view());
+    while (try harness.drainActions(allocator, &.{&server}, &dials)) {}
+
+    const actor = try server.vat.spawn(Widget, .{});
+    const capability = try server.liftLocalActor(actor);
+    defer server.releaseCapabilityTerminal(capability);
+    const exports = pair.b.served.port.exports.count();
+    const queued = pair.b.served.queuedOutboundBytes();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    try server.resolverFulfillValue(resolver, .{ .capability = capability }, arena.allocator());
+    try std.testing.expectEqual(queued, pair.b.served.queuedOutboundBytes());
+    try std.testing.expectEqual(exports, pair.b.served.port.exports.count());
+    try std.testing.expect(pair.b.sessionOpen());
+}

@@ -550,6 +550,7 @@ pub const Vat = struct {
     pub const reserveResolverPair = vows_mod.reserveResolverPair;
     pub const spawnReservedVow = vows_mod.spawnReservedVow;
     pub const fulfillVow = vows_mod.fulfillVow;
+    pub const resolverIsHeard = vows_mod.resolverIsHeard;
     pub const breakVow = vows_mod.breakVow;
     pub const breakVowTerminal = vows_mod.breakVowTerminal;
     pub const on = vows_mod.on;

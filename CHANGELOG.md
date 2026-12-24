@@ -161,6 +161,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Host no longer keeps a capability it returned from a call when nobody receives the reply. A partner that asked for no answer, or released the answer before the reply, could make a Host hold one more object per call until the session closed.
 - A session whose outbound queue is full leaves the calls it has already accepted waiting until the queue has room for their replies, and runs each one as the queue drains. Before, calls released together, such as those sent ahead to an answer that then settled, all ran at once and their replies grew the queue past its limit.
 - Releasing a promise on a session whose outbound queue is full now succeeds, since the release frees what the peer holds for it. Before, it was refused with `OutboundBackpressure` and the caller had to try again.
 - A Zig Host refuses a retained answer limit of zero with `InvalidSessionLimit`, at construction and in `setSessionLimits`, as it does every other zero limit. Before, the Host accepted it and every answer that kept data was then refused.

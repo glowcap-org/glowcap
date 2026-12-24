@@ -143,6 +143,9 @@ pub fn fulfillValue(self: *Host, resolver_id: u64, value: @import("../value.zig"
     const peer = row.role.resolverPeer() orelse return HostError.ForeignArgument;
     const session = self.sessions.get(peer) orelse return HostError.ForeignArgument;
     const local_answer = row.role == .local_resolver;
+    // A reply nobody receives gives its capabilities no name on the session.
+    if (!self.vat.resolverIsHeard(entry.vat_resolver))
+        return settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
     var prepared = try self.prepareValues(session, arena, &.{value});
     defer prepared.deinit();
     // Only the served wire answer produces outbound occurrences. Local

@@ -20,6 +20,16 @@ pub const ForwardContext = struct {
     vat: *Vat,
     answer: Answer,
 
+    /// False only when this answer goes to a partner that has released it.
+    /// The engine drops such a reply, so its sender mints nothing that only
+    /// the reply would name. A local answer may gain a listener later.
+    pub fn isHeard(self: *const ForwardContext) bool {
+        return switch (self.answer) {
+            .local => true,
+            .wire => |wire| wire.port.peer.answerTargetIsHeld(wire.target),
+        };
+    }
+
     /// Capture an eventual answer before an adapter publishes its effect.
     /// Storage belongs to the adapter. Completion never frees this context.
     pub fn prepare(turn: *const Turn) !?ForwardContext {
