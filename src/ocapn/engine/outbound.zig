@@ -121,7 +121,7 @@ pub const Outbound = union(enum) {
 /// encode, taking ownership of its heap. The shared tail of `send` and the
 /// decomposed-chain links, kept separate so the chain links bypass the
 /// (already-checked) multi-hop guard, breaking the `send` recursion cycle.
-pub fn enqueueRecorded(self: *Peer, message: model.Message) !void {
+pub fn enqueueRecorded(self: *Peer, message: model.Message, admission: Peer.OutboundAdmission) !void {
     // A resolve's semantic answer identity must survive Node staging. Convert
     // the wire-only message shape before the Passable transaction so the same
     // path also serves resolver-only virtual answers without inventing a wire
@@ -131,6 +131,7 @@ pub fn enqueueRecorded(self: *Peer, message: model.Message) !void {
             self,
             .fromWire(message.resolve.answer),
             message.resolve.resolution,
+            admission,
         );
     }
     // One walk certifies the tree's shape and lists what every later pass
@@ -141,7 +142,7 @@ pub fn enqueueRecorded(self: *Peer, message: model.Message) !void {
         return err;
     };
     defer inventory.deinit(self.allocator);
-    return enqueueInventoried(self, message, inventory);
+    return enqueueInventoried(self, message, inventory, admission);
 }
 
 /// Record and enqueue `message`, borrowing it for the call. A deliver whose
@@ -160,20 +161,21 @@ pub fn enqueueBorrowed(self: *Peer, message: model.Message) !void {
             const inventory = try self.inventoryMessage(message);
             defer inventory.deinit(self.allocator);
             if (inventory.slots.len != 0)
-                return enqueueRecorded(self, try model.cloneMessage(self.allocator, message));
+                return enqueueRecorded(self, try model.cloneMessage(self.allocator, message), .producer);
             var envelope: model.Message = .{ .deliver = deliver };
             if (self.node_services.get()) |services| {
                 if (services.loweringActive()) try lower.lowerMessage(services, &envelope, inventory);
             }
             self.session_state.rewriteShortenedMessage(&envelope, inventory);
-            return encoded.admit(self, envelope, inventory, null);
+            return encoded.admit(self, envelope, inventory, null, .producer);
         },
         .resolve => |resolve| return enqueueAnswerResolutionOwned(
             self,
             .fromWire(resolve.answer),
             try outbound_copying.cloneResolution(self, resolve.resolution),
+            .producer,
         ),
-        else => return enqueueRecorded(self, try model.cloneMessage(self.allocator, message)),
+        else => return enqueueRecorded(self, try model.cloneMessage(self.allocator, message), .producer),
     }
 }
 
@@ -190,7 +192,7 @@ pub fn enqueueFreight(self: *Peer, target: model.Reference, args: model.view.Arg
         if (services.loweringActive()) try lower.lowerMessage(services, &envelope, .none);
     }
     self.session_state.rewriteShortenedMessage(&envelope, .none);
-    return encoded.admit(self, envelope, .none, args);
+    return encoded.admit(self, envelope, .none, args, .producer);
 }
 
 /// `enqueueRecorded` for a message whose inventory the caller already took:
@@ -198,7 +200,13 @@ pub fn enqueueFreight(self: *Peer, target: model.Reference, args: model.view.Arg
 /// validate it before handing it over. Consumes `message` on every outcome
 /// and borrows `inventory`. Never a resolve, which `enqueueRecorded` routes
 /// to its settlement path first.
-pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: session.Inventory) !void {
+pub fn enqueueInventoried(
+    self: *Peer,
+    message_in: model.Message,
+    inventory: session.Inventory,
+    asked: Peer.OutboundAdmission,
+) !void {
+    const admission = outbound_budget.admissionOf(message_in, asked);
     // Lower any node-local foreign-import token this message carries to its
     // wire reference, in place, before it is recorded or encoded (ADR-0026).
     // This is the single chokepoint every flat outbound message funnels
@@ -227,9 +235,9 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
     self.session_state.rewriteShortenedMessage(&message, inventory);
     if (encoded.admits(self, message)) {
         defer freeMessage(self.allocator, message);
-        return encoded.admit(self, message, inventory, null);
+        return encoded.admit(self, message, inventory, null, admission);
     }
-    if (message == .gc_export) return enqueueRelease(self, message, inventory);
+    if (message == .gc_export) return enqueueRelease(self, message, inventory, admission);
     // The queue row's charge: the message's envelope plus the tree the
     // inventory measured.
     const charge = messageCharge(message, inventory) catch |err| {
@@ -240,7 +248,7 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
     var owned_needs_free = true;
     errdefer if (owned_needs_free) freeMessage(self.allocator, message);
 
-    const reservation = try self.reservePendingCharged(charge, message == .start_session);
+    const reservation = try self.reservePendingCharged(charge, admission);
     self.pushPendingAssume(reservation, .{ .message = message });
     owned_needs_free = false;
     var appended = true;
@@ -256,7 +264,7 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
 /// the caller's. An entry naming a held row stays off the wire and with the
 /// table (`Session.wireRelease`). A release naming
 /// only held rows records without a frame. Consumes `message`.
-fn enqueueRelease(self: *Peer, message: model.Message, inventory: session.Inventory) !void {
+fn enqueueRelease(self: *Peer, message: model.Message, inventory: session.Inventory, admission: Peer.OutboundAdmission) !void {
     var owned = message;
     var owned_needs_free = true;
     errdefer if (owned_needs_free) freeMessage(self.allocator, owned);
@@ -271,7 +279,7 @@ fn enqueueRelease(self: *Peer, message: model.Message, inventory: session.Invent
             .none => unreachable,
         };
         const charge = try messageCharge(frame_message, inventory);
-        const reservation = try self.reservePendingCharged(charge, false);
+        const reservation = try self.reservePendingCharged(charge, admission);
         self.pushPendingAssume(reservation, .{ .message = frame_message });
         wire_needs_free = false;
         if (wire == .all) owned_needs_free = false;
@@ -340,6 +348,7 @@ pub fn enqueueAnswerResolutionOwned(
     self: *Peer,
     answer: model.AnswerName,
     resolution: model.Resolution,
+    admission: Peer.OutboundAdmission,
 ) !void {
     const settlement = self.session_state.beginAnswerSettlementNamed(answer) catch |err| {
         model.freeResolution(self.allocator, resolution);
@@ -349,6 +358,7 @@ pub fn enqueueAnswerResolutionOwned(
         .target = settlement.target,
         .payload = settlement.payload,
         .resolution = resolution,
+        .admission = admission,
     }, .fresh);
 }
 
@@ -357,7 +367,19 @@ pub fn enqueueAnswerTargetResolutionOwned(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
-    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh);
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .producer);
+}
+
+/// Settle the answer to a call this Peer served, for a caller that keeps no
+/// retry. The call already ran, so outbound pressure does not refuse its
+/// answer (`Peer.OutboundAdmission`). `enqueueAnswerTargetResolutionOwned`
+/// is for a caller that parks a refused settlement and sends it again.
+pub fn settleServedAnswerOwned(
+    self: *Peer,
+    target: session.AnswerTarget,
+    resolution: model.Resolution,
+) !void {
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .completion);
 }
 
 /// Settle a local promise projection the Node owns, keeping the settlement
@@ -372,7 +394,7 @@ pub fn settleAnswerTargetGuaranteed(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
-    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .guaranteed);
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .guaranteed, .producer);
 }
 
 /// Break a local promise projection the Node owns with an owned `reason`,
@@ -398,6 +420,7 @@ fn enqueueAnswerTargetResolutionAdmitted(
     target: session.AnswerTarget,
     resolution: model.Resolution,
     admission: AnswerSettlementAdmission,
+    flow: Peer.OutboundAdmission,
 ) !void {
     const settlement = self.session_state.beginAnswerSettlement(target) catch |err| {
         model.freeResolution(self.allocator, resolution);
@@ -407,6 +430,7 @@ fn enqueueAnswerTargetResolutionAdmitted(
         .target = settlement.target,
         .payload = settlement.payload,
         .resolution = resolution,
+        .admission = flow,
     }, admission);
 }
 
@@ -502,15 +526,11 @@ fn enqueueAnswerSettlementOwned(
         .reservation_charge = charge.total,
     } };
     var reservation = switch (admission) {
-        .fresh => self.reservePending(item),
-        .guaranteed => self.reservePending(item) catch |err| switch (err) {
+        .fresh => self.reservePendingCharged(charge.total, settlement.admission),
+        .guaranteed => self.reservePendingCharged(charge.total, settlement.admission) catch |err| switch (err) {
             error.OutOfMemory, error.OutboundBackpressure => return deferAnswerSettlement(self, settlement, inventory),
-            else => {
-                semantic.deinit(&self.session_state);
-                return err;
-            },
         },
-        .staged => |staged| transferAnswerStaging(self, staged.owner, item),
+        .staged => |staged| transferAnswerStaging(self, staged.owner, item, settlement.admission),
     } catch |err| {
         semantic.deinit(&self.session_state);
         return err;
@@ -571,10 +591,11 @@ fn transferAnswerStaging(
     self: *Peer,
     staged_owner: *?Peer.InlinePassableStagingReservation,
     item: Outbound,
+    flow: Peer.OutboundAdmission,
 ) !Peer.PendingReservation {
     // `finish` passes the batch's staging reservation, which the batch holds
     // until this transfer consumes it.
-    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item);
+    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item, flow);
     staged_owner.* = null;
     return transferred;
 }

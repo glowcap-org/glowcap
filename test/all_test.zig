@@ -182,6 +182,7 @@ comptime {
         _ = @import("engine/peer/v1_translation/shared_resolver_test.zig");
         _ = @import("engine/peer/pipeline_test.zig");
         _ = @import("engine/peer/pipeline_undeliverable_test.zig");
+        _ = @import("engine/peer/pipeline_pressure_test.zig");
         _ = @import("engine/peer/pipeline_reply_identity_test.zig");
         _ = @import("engine/peer/pipeline_remote_forward_test.zig");
         _ = @import("engine/peer/pipeline_local_promise_test.zig");

@@ -35,7 +35,7 @@ test "a seat the Node cannot reserve closes that wire with OutOfMemory, and the 
 
     // The sibling's read waits behind a reservation, and so does the rig's.
     const other_peer = sibling.session.served.port.peer;
-    const other_hold = try other_peer.reservePendingCharged(other_peer.outbound_budget - other_peer.queuedOutboundBytes(), false);
+    const other_hold = try other_peer.reservePendingCharged(other_peer.outbound_budget - other_peer.queuedOutboundBytes(), .producer);
     try sibling.ask();
     _ = try sibling.step();
     try std.testing.expect(other.link.read_deferred and other_peer.relief_latched);
@@ -51,7 +51,7 @@ test "a seat the Node cannot reserve closes that wire with OutOfMemory, and the 
 
     // A local charge takes the rig's session back to its waterline while its
     // wire is listed, and the Node's queue has no seat to spare.
-    var again: ?PendingReservation = try peer.reservePendingCharged(peer.outbound_budget - rig.queued(), false);
+    var again: ?PendingReservation = try peer.reservePendingCharged(peer.outbound_budget - rig.queued(), .producer);
     defer if (again) |reservation| peer.cancelPendingReservation(reservation);
     failing.lasting = true;
     failing.fail_index = failing.alloc_index;
@@ -101,7 +101,7 @@ test "a latch refused at the listing lists the wire, and the next sweep closes i
     const wire = rig.wire();
     const peer = rig.session.served.port.peer;
     const other_peer = sibling.session.served.port.peer;
-    const other_hold = try other_peer.reservePendingCharged(other_peer.outbound_budget - other_peer.queuedOutboundBytes(), false);
+    const other_hold = try other_peer.reservePendingCharged(other_peer.outbound_budget - other_peer.queuedOutboundBytes(), .producer);
     try sibling.ask();
     _ = try sibling.step();
     try std.testing.expect(other.link.read_deferred and other_peer.relief_latched);

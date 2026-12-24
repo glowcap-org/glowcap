@@ -187,6 +187,14 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                         try s.parkSuffix(consumed);
                         break;
                     }
+                    // A record's frames may have brought the session to its
+                    // waterline, where the unsealed arm stops between frames.
+                    // Stop between records too, and own the ciphertext a
+                    // later resume opens.
+                    if (s.c.outboundAtWaterline()) {
+                        try s.parkSuffix(consumed);
+                        break;
+                    }
                     continue;
                 }
 

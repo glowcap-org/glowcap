@@ -241,7 +241,8 @@ pub fn rollbackCapabilityLift(self: *Host, lifted: CapabilityLift) void {
             const deltas = [_]u64{1};
             if (session.served.port.peer.sendBorrowed(.{ .gc_export = .{ .positions = &positions, .deltas = &deltas } })) |_| {
                 session.served.port.peer.session_state.releaseHostCapabilityRetains(remote.far.import_position, lifted.ref.raw(), 1);
-                host_pump.dirtyThenPump(self, remote.peer_handle) catch {
+                host_pump.markDirty(self, remote.peer_handle);
+                host_pump.pumpCommitted(self) catch {
                     cleanup_failed = true;
                 };
             } else |_| {
@@ -453,13 +454,13 @@ pub fn retainCapability(self: *Host, ref: capability.Ref) !capability.Ref {
 pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
     switch (try releaseRetains(self, ref, delta)) {
         .none => {},
-        .flush => |peer_handle| host_pump.dirtyThenPump(self, peer_handle) catch {
-            // The GC message, import decrement, and Host retain release already
-            // committed. Report consumed success and surface the cleanup
-            // failure as a typed close instead of inviting retry.
-            if (self.sessions.get(peer_handle)) |session|
-                host_pump.condemnAndClose(self, session, .resource_exhausted, "capability release cleanup failed");
-        },
+        // The GC message, import decrement, and Host retain release already
+        // committed, so this reports consumed success and never invites a
+        // retry.
+        .flush => |peer_handle| if (self.sessions.get(peer_handle)) |session|
+            host_pump.finishCommittedSend(self, session)
+        else
+            host_pump.finishCommittedVerb(self, "capability release cleanup failed"),
         .cleanup => |id| {
             capability_promise.abandon(self, id);
             host_pump.finishCommittedVerb(self, "capability release cleanup failed");

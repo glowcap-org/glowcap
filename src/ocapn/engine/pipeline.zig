@@ -367,7 +367,7 @@ fn settleProjection(peer: *Peer, projection: session.Projection, resolution: mod
     if (peer.session_state.answerPayloadForTarget(target)) |payload| {
         if (peer.session_state.answerPayloadResolution(payload) != null) return;
     }
-    try peer.sendAnswerTargetResolutionCopying(target, resolution);
+    try peer.sendServedAnswerResolutionCopying(target, resolution);
 }
 
 /// Dispatch one owned call against the shared exact-incarnation chain result.
@@ -446,7 +446,7 @@ fn propagateBreakToDrainedCall(peer: *Peer, queued: session.QueuedCall, resoluti
         // it surfaces as a step error like every other drain refusal
         // (the resolution frame is already on `outbound`; see
         // `drainPipelinedCalls`).
-        peer.sendAnswerTargetResolutionCopying(target, .{ .@"break" = break_reason }) catch |err| {
+        peer.sendServedAnswerResolutionCopying(target, .{ .@"break" = break_reason }) catch |err| {
             queued.deinit(peer.allocator);
             return err;
         };

@@ -438,6 +438,42 @@ test "settlement admission refusal leaves named answer and projection authority 
     try std.testing.expect(exporter.takeOutbound() == null);
 }
 
+test "a served answer naming foreign references settles with no outbound budget left" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xc8)));
+    defer node.deinit();
+
+    const recipient_id = try node.registerPeer(.{});
+    const exporter_id = try node.registerPeer(.{});
+    const recipient = node.peer(recipient_id).?;
+    const exporter = node.peer(exporter_id).?;
+    var recipient_counterpart = try openKeyedSessionWithCounterpart(allocator, &node, recipient, @as([crypto.seed_bytes]u8, @splat(0xc9)));
+    defer recipient_counterpart.deinit();
+    var exporter_counterpart = try openKeyedSessionWithCounterpart(allocator, &node, exporter, @as([crypto.seed_bytes]u8, @splat(0xca)));
+    defer exporter_counterpart.deinit();
+
+    const answer = model.AnswerName.fromWire(.from(42));
+    try recipient.session_state.installInboundAnswerNamed(answer);
+    try exporter.session_state.registerImport(.from(4));
+    const foreign = try node.enrollForeign(exporter_id, model.FarRef.object(4));
+    const resolution: model.Resolution = .{ .fulfill = .{ .list = &.{
+        .{ .reference = foreign },
+        .{ .list = &.{.{ .reference = foreign }} },
+    } } };
+    // The call ran, so neither the waterline nor the one-carrier ceiling
+    // refuses its answer, at staging or when the signed gives replace the
+    // leaves.
+    recipient.outbound_budget = 0;
+    try recipient.sendServedAnswerResolutionCopying(recipient.session_state.answerTargetNamed(answer).?, resolution);
+    const first = node.nextAction().?.need_gift_id.ticket;
+    const second = node.nextAction().?.need_gift_id.ticket;
+    try handoff_fixtures.heard(try node.provideGiftId(first, &@as([model.handoff_gift_id_bytes]u8, @splat(0xcb))));
+    try handoff_fixtures.heard(try node.provideGiftId(second, &@as([model.handoff_gift_id_bytes]u8, @splat(0xcc))));
+    while (node.nextAction()) |action| try std.testing.expect(action != .fail);
+    try std.testing.expect(recipient.session_state.answerResolvedNamed(answer));
+    try std.testing.expect(recipient.sessionIsOpen());
+}
+
 test "settled answer admission charges its full fixed carrier plus resolution" {
     const allocator = std.testing.allocator;
     var peer = engine.testing.initRawOpenPeer(allocator);
