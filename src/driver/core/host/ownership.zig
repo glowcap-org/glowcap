@@ -51,10 +51,7 @@ pub fn init(
     session_seed_root: [crypto.seed_bytes]u8,
     opts: Host.Options,
 ) Host.InitError!Host {
-    if (opts.host_work_quantum == 0)
-        return error.InvalidHostWorkQuantum;
-    if (opts.max_sessions) |cap| if (cap == 0) return error.InvalidSessionLimit;
-    if (opts.outbound_high_water_bytes) |bytes| if (bytes == 0) return error.InvalidOutboundHighWater;
+    try opts.validate();
     const node = engine.Node.init(allocator, seed);
     return .{
         .allocator = allocator,

@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A Zig Host refuses a frame cap or queue cap of zero with `InvalidSessionLimit`, at construction and from `setSessionLimits`. It used to accept them and then refuse every frame or every queued call. A refused `setSessionLimits` call now changes no limit.
 - A Cap'n Proto frame whose flag word disagrees with the rest of the frame is refused as malformed. A deliver could flag a resolver it did not carry, or carry one it did not flag, and a locator's flag word could hold stray bits.
 - A handoff dial whose last waiting session has left no longer tries its remaining fallback addresses. It ends when the attempts already running report.
 - A listen waiting on a promise that shortens onto one that had already shortened now moves to the end of that chain. It used to stop one step short, where a second listen on the same promise could pass it and send its own.
