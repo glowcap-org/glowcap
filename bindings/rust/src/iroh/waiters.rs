@@ -13,14 +13,14 @@ pub(super) struct ConnSlot {
 	pub(super) write_waker: Option<Waker>,
 	pub(super) readable: bool,
 	pub(super) writable: bool,
-	pub(super) closed: bool,
 }
 
 #[derive(Default)]
 pub(super) struct LoopState {
 	pub(super) conns: HashMap<usize, ConnSlot>,
 	pub(super) dials: HashMap<usize, oneshot::Sender<Result<usize>>>,
-	closed: bool,
+	/// The dispatcher ended, so no later event wakes a reader or a writer.
+	pub(super) closed: bool,
 	/// Why the dispatcher ended by itself. `None` while it runs and after a
 	/// requested shutdown.
 	failure: Option<Error>,
@@ -49,7 +49,7 @@ impl LoopState {
 				slot.readable = false;
 				ReadGate::Probe
 			}
-			Some(slot) if slot.closed => match &self.failure {
+			Some(_) if self.closed => match &self.failure {
 				Some(failure) => ReadGate::Failed(failure.clone()),
 				None => ReadGate::End,
 			},
@@ -60,16 +60,9 @@ impl LoopState {
 		}
 	}
 
-	/// Track a connection. One registered after the dispatcher ended starts
-	/// closed, because no later event can wake its reader or writer.
+	/// Track a connection.
 	pub(super) fn admit_conn(&mut self, key: usize) {
-		self.conns.insert(
-			key,
-			ConnSlot {
-				closed: self.closed,
-				..ConnSlot::default()
-			},
-		);
+		self.conns.insert(key, ConnSlot::default());
 	}
 
 	/// Track a dial, or refuse it once the dispatcher ended: nothing would
@@ -106,7 +99,6 @@ impl LoopState {
 		}
 		let mut wakers = Vec::new();
 		for slot in self.conns.values_mut() {
-			slot.closed = true;
 			wakers.extend(slot.read_waker.take());
 			wakers.extend(slot.write_waker.take());
 		}
@@ -255,7 +247,6 @@ mod tests {
 			.admit_dial(1, sender)
 			.expect("a running dispatcher takes the dial");
 		state.admit_conn(3);
-		assert!(!state.conns[&3].closed);
 
 		state.closed = true;
 		let (sender, _receiver) = oneshot::channel();
@@ -265,7 +256,8 @@ mod tests {
 		assert_eq!(refused.code(), sys::ERR_CLOSED);
 		assert!(!state.dials.contains_key(&2));
 		state.admit_conn(4);
-		assert!(state.conns[&4].closed);
+		let waker = count_waker(&Arc::new(AtomicUsize::new(0)));
+		assert_eq!(state.read_gate(4, &waker), ReadGate::End);
 	}
 
 	#[test]
@@ -338,7 +330,6 @@ mod tests {
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 1);
 		assert_eq!(state.read_gate(3, &waker), ReadGate::Probe);
-		assert!(!state.conns[&3].closed);
 		assert_eq!(state.read_gate(3, &waker), ReadGate::Park);
 
 		drop(state.end(None));

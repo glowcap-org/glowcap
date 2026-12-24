@@ -23,6 +23,7 @@
 ;; netlayer beneath it.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
          "private/constants.rkt"
          "private/ffi-tcp.rkt"
@@ -74,8 +75,11 @@
 (define (check/tcp code) (check-with code tcp-last-error))
 
 (struct netlayer (owner))
-(struct listener (handle fd accept-gate closing netlayer) #:mutable)
-(struct connection (handle read-gate write-gate netlayer) #:mutable)
+(struct listener (handle fd accepts closing netlayer) #:mutable)
+;; Every frame call runs on the place's own thread, so one atomic section holds the
+;; handle check and the call. No thread owns the connection between calls, and a
+;; kill leaves nothing held.
+(struct connection (handle netlayer) #:mutable)
 
 (define (netlayer-forget! nl child)
   (ffi-parent-forget! (netlayer-owner nl) child))
@@ -105,7 +109,7 @@
        (define-values (fd-rc fd) (glowcap_tcp_listener_readiness_fd h))
        (with-handlers ([exn? (lambda (e) (glowcap_tcp_listener_release h) (raise e))])
          (check/tcp fd-rc))
-       (listener h fd (make-semaphore 1) (make-semaphore 0) nl))
+       (listener h fd (box 0) (make-semaphore 0) nl))
      listener-release!))
   (register-transport-finalizer! lst "tcp-listener.finalize" listener-release!)
   lst)
@@ -122,7 +126,7 @@
                               port (optional-tcp-stream-options->c options)
                               (codec-id codec) max-frame))
        (check/tcp rc)
-       (connection h (make-semaphore 1) (make-semaphore 1) nl))
+       (connection h nl))
      connection-release!))
   (register-transport-finalizer! cn "tcp-connection.finalize" connection-release!)
   cn)
@@ -140,7 +144,7 @@
   (define nl (listener-netlayer lst))
   (ffi-parent-accept-child
    (netlayer-owner nl) 'listener-accept
-   #:accept-gate (listener-accept-gate lst)
+   #:accepts (listener-accepts lst)
    #:closing (listener-closing lst)
    #:readiness-fd (lambda () (listener-readiness-fd lst))
    #:accept
@@ -150,75 +154,68 @@
                            (optional-tcp-stream-options->c options)
                            (codec-id codec) max-frame))
      (check/tcp rc)
-     (connection h (make-semaphore 1) (make-semaphore 1) nl))
+     (connection h nl))
    #:release connection-release!
    #:finalizer "tcp-connection.finalize"))
 
+;; Closing wakes every parked accepter. An accept is one atomic section, so none
+;; is under way when the release runs in another.
 (define (listener-release! lst)
   (when (listener-handle lst)
-    ;; Wake an accepter parked on readiness, then take the same gate that owns
-    ;; readiness + FFI accept. FFI release can therefore never free the
-    ;; listener under an in-flight blocking FFI call.
     (semaphore-post (listener-closing lst))
-    (glowcap_tcp_listener_shutdown (listener-handle lst))
-    (call-with-semaphore
-     (listener-accept-gate lst)
+    (call-as-atomic
      (lambda ()
-       (when (listener-handle lst)
+       (define h (listener-handle lst))
+       (when h
+         (glowcap_tcp_listener_shutdown h)
          ;; rktio registrations are per descriptor and re-armed by each 'read
          ;; call. Remove the registration before FFI release closes the
          ;; borrowed fd.
          (unsafe-file-descriptor->semaphore (listener-readiness-fd lst) 'remove)
-         (glowcap_tcp_listener_release (listener-handle lst))
          (set-listener-handle! lst #f)
          (set-listener-fd! lst #f)
-         (netlayer-forget! (listener-netlayer lst) lst))))))
+         (glowcap_tcp_listener_release h))))
+    (netlayer-forget! (listener-netlayer lst) lst)))
 
 (define (connection-read-frame cn)
-  (call-with-semaphore
-   (connection-read-gate cn)
+  (call-as-atomic
    (lambda ()
-     (define h (connection-handle cn))
-     (unless h (error 'connection-read-frame "connection is closed"))
+     (define h (live-handle 'connection-read-frame cn))
      (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
      (check/tcp (glowcap_tcp_conn_read_frame h mf))
-     (dynamic-wind
-      void
-      (lambda ()
-        (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf)))
-      (lambda () (glowcap_managed_frame_release mf))))))
+     (begin0 (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf))
+             (glowcap_managed_frame_release mf)))))
 
 (define (connection-write-frame! cn frame)
-  (call-with-semaphore
-   (connection-write-gate cn)
+  (define buf (pin-immobile frame))
+  (call-as-atomic
    (lambda ()
-     (define h (connection-handle cn))
-     (unless h (error 'connection-write-frame! "connection is closed"))
-     (define buf (pin-immobile frame))
-     (define rc (glowcap_tcp_conn_write_frame h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))
-     ;; The frame cstruct is retained as the call's argument, but it carries
-     ;; only `buf`'s raw address; the sink keeps the pinned payload live for
-     ;; the blocking write.
-     (void/reference-sink buf)
-     (check/tcp rc))))
+     (define h (live-handle 'connection-write-frame! cn))
+     (check/tcp
+      (glowcap_tcp_conn_write_frame
+       h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))))
+  ;; The frame cstruct is retained as the call's argument, but it carries only
+  ;; `buf`'s raw address. The sink keeps the pinned payload live for the
+  ;; blocking write.
+  (void/reference-sink buf))
+
+(define (live-handle who cn)
+  (or (connection-handle cn) (error who "connection is closed")))
 
 (define (connection-release! cn)
   (when (connection-handle cn)
     (define shutdown-failure #f)
     (define release-failure #f)
-    (with-handlers ([(lambda (_) #t)
-                     (lambda (raised) (set! shutdown-failure raised))])
-      (check/tcp (glowcap_tcp_conn_shutdown (connection-handle cn))))
-    (call-with-semaphore
-     (connection-read-gate cn)
+    (define (attempt proc record!)
+      (with-handlers ([exn:fail? record!]) (check/tcp (proc))))
+    (call-as-atomic
      (lambda ()
-       (call-with-semaphore
-        (connection-write-gate cn)
-        (lambda ()
-          (when (connection-handle cn)
-            (with-handlers ([(lambda (_) #t)
-                             (lambda (raised) (set! release-failure raised))])
-              (check/tcp (glowcap_tcp_conn_release (connection-handle cn))))
-            (set-connection-handle! cn #f)
-            (netlayer-forget! (connection-netlayer cn) cn))))))
+       (define h (connection-handle cn))
+       (when h
+         (set-connection-handle! cn #f)
+         (attempt (lambda () (glowcap_tcp_conn_shutdown h))
+                  (lambda (raised) (set! shutdown-failure raised)))
+         (attempt (lambda () (glowcap_tcp_conn_release h))
+                  (lambda (raised) (set! release-failure raised))))))
+    (netlayer-forget! (connection-netlayer cn) cn)
     (raise-retained-failures shutdown-failure release-failure)))
