@@ -46,7 +46,10 @@ _OK = _abi.OK
 
 @dataclass
 class _BehaviorEntry:
-    """One hosted object's behavior and its Host-local reference resolver.
+    """One hosted object's behavior, its Host, and its Host-local resolver.
+
+    The Host is named at registration, so a turn knows its Host whichever
+    library call runs it. Any call that finishes queued work can run one.
 
     The resolver lets a :class:`Forward` chain, such as a caretaker over an
     attenuator, compose in process. A Host publication has no resolver until a session
@@ -60,13 +63,16 @@ class _BehaviorEntry:
     # The Host capability a session spawn indexed this entry under, so the
     # library's free callback retires that row with the entry.
     hosted_id: int | None = None
+    # The Host this entry is registered with, which retains the entry. Weak, so
+    # the pair forms no cycle that would delay the Host's own release.
+    host: weakref.ref | None = None
 
 
 # Process-global callback lookup is weak: the owning Host strongly retains each
 # entry, so a behavior that closes over that Host forms a collectable Host-local
 # cycle rather than a process-global root. Host.close removes the weak rows
-# deterministically after FFI teardown. A registration with an FFI owner also
-# leaves at the library's free callback (_HOSTED_FREE).
+# deterministically after FFI teardown. A registration that passed the library
+# _HOSTED_FREE also leaves at that callback.
 #
 # Every Host on every thread shares the id counter, so taking an id and
 # claiming its rows happen under one lock: a shared id would let one actor's
@@ -74,23 +80,20 @@ class _BehaviorEntry:
 # finalizer can run during an allocation inside it, on the same thread, and
 # its release fires _HOSTED_FREE. No FFI call or owner callback runs under it.
 _registry: weakref.WeakValueDictionary[int, _BehaviorEntry] = weakref.WeakValueDictionary()
-_ffi_owners: dict[int, weakref.ref] = {}
 _registry_lock = threading.RLock()
 _next_id = 1
 
 
-def _register_behavior(entry: _BehaviorEntry, ffi_owner: object | None = None) -> int:
+def _register_behavior(entry: _BehaviorEntry, host: object) -> int:
     """Register a hosted object's behavior, returning the ctx id to pass as the
-    trampoline's ctx pointer. ``ffi_owner`` is told through
+    trampoline's ctx pointer. ``host`` runs its turns, and is told through
     ``_ffi_behavior_released`` when the library frees the registration."""
     global _next_id
-    owner_ref = weakref.ref(ffi_owner) if ffi_owner is not None else None
+    entry.host = weakref.ref(host)
     with _registry_lock:
         ctx_id = _next_id
         _next_id += 1
         _registry[ctx_id] = entry
-        if owner_ref is not None:
-            _ffi_owners[ctx_id] = owner_ref
     return ctx_id
 
 
@@ -98,7 +101,6 @@ def _unregister_behavior(ctx_id: int) -> None:
     """Drop a hosted object's registry entry. Idempotent, so a refused mint and
     the library's free callback may both run it."""
     with _registry_lock:
-        _ffi_owners.pop(ctx_id, None)
         _registry.pop(ctx_id, None)
 
 
@@ -108,16 +110,20 @@ def _release_ffi_behavior(ctx: int | None) -> None:
     # function. Dict pops cannot raise, so nothing crosses the C boundary.
     ctx_id = ctx or 0
     with _registry_lock:
-        owner_ref = _ffi_owners.pop(ctx_id, None)
-        _registry.pop(ctx_id, None)
-    owner = owner_ref() if owner_ref is not None else None
-    if owner is not None:
-        owner._ffi_behavior_released(ctx_id)
+        entry = _registry.pop(ctx_id, None)
+    host = _entry_host(entry) if entry is not None else None
+    if host is not None:
+        host._ffi_behavior_released(ctx_id)
 
 
 # Module-lifetime for the same reason as _TRAMPOLINE: the library may call it
 # for as long as any Host holds a Host-spawned actor.
 _HOSTED_FREE = _HostCtxFree(_release_ffi_behavior)
+
+
+def _entry_host(entry: _BehaviorEntry):
+    """The live Host ``entry`` is registered with, or None once it is gone."""
+    return entry.host() if entry.host is not None else None
 
 
 def _entry_for(ctx_id: int | None) -> _BehaviorEntry | None:
@@ -154,15 +160,14 @@ def _chase_local_forwards(entry: _BehaviorEntry, result):
     return result
 
 
-def _run_hosted(entry: _BehaviorEntry, verb: str | None, args: list, turn=None):
-    """Run a hosted behavior and chase the local Forward prefix. When ``turn``
-    is set, latch ``_current_turn`` for the duration (the wire trampoline path).
-    Local send/tell omit the latch."""
+def _run_hosted(entry: _BehaviorEntry, verb: str | None, args: list, turn: tuple[int, object] | None = None):
+    """Run a hosted behavior and chase the local Forward prefix. ``turn`` is
+    the library's turn and its Host, latched as the current turn for the
+    duration. Local send/tell omit it."""
     if turn is None:
         return _chase_local_forwards(entry, entry.run(verb, args))
     prev = getattr(_turn_state, "current_turn", None)
-    arriving = getattr(_turn_state, "active_deliver_owner", None)
-    _turn_state.current_turn = (turn, _deliver_host(arriving))
+    _turn_state.current_turn = turn
     try:
         return _chase_local_forwards(entry, entry.run(verb, args))
     finally:
@@ -230,43 +235,17 @@ async def _tell_local(session, ctx: int, verb: str | None, args: list) -> None:
 _turn_state = threading.local()
 
 
-def _enter_deliver(owner: object) -> object | None:
-    """Bracket synchronous FFI progress that may run an actor."""
-    prior = getattr(_turn_state, "active_deliver_owner", None)
-    _turn_state.active_deliver_owner = owner
-    return prior
+def _turn_arriving_session(host, turn: int):
+    """Resolve the core-owned turn to its Session wrapper, or to ``host``.
 
-
-def _enter_host_deliver(host: object) -> object | None:
-    return _enter_deliver(host)
-
-
-def _exit_deliver(prior: object | None) -> None:
-    _turn_state.active_deliver_owner = prior
-
-
-def _deliver_host(owner: object | None):
-    """Resolve either delivery carrier to its Host without allocating."""
-    if owner is None:
-        return None
-    return getattr(owner, "host", owner)
-
-
-def _turn_arriving_session(turn: int) -> tuple[object, object]:
-    """Resolve the core-owned turn to its Session wrapper or owning Host.
-
-    The turn is authoritative for ingress. An internal redeemed session may
-    have no public wrapper, in which case Host identity still supports turn
-    verbs and async settlement while per-session policy remains absent.
+    The turn is authoritative for ingress. A local turn and an internal
+    redeemed session have no public wrapper, in which case Host identity still
+    supports turn verbs and async settlement while per-session policy remains
+    absent.
     """
-    carrier = getattr(_turn_state, "active_deliver_owner", None)
-    owner = _deliver_host(carrier)
-    if owner is None:
-        raise RuntimeError("hosted callback ran outside FFI Host progress")
     out = ctypes.c_void_p()
     _check_host(_host.glowcap_host_turn_session(turn, ctypes.byref(out)))
-    arriving = owner.get_session(out.value) or owner
-    return carrier, arriving
+    return host.get_session(out.value) or host
 
 
 def _current_turn_for(session: object) -> int | None:
@@ -305,18 +284,14 @@ def _turn_break(turn: int, message: str) -> int:
     return _OK if rc == _OK else rc
 
 
-def _settle_reply(turn: int, result, out_reply) -> int:
+def _settle_reply(host, turn: int, result, out_reply) -> int:
     # Resolve a behavior's already-chased result into the turn's answer: a
     # plain value (None is the void ack) marshals into the reply slot; a
     # surviving `Forward` defers through the host's turn-forward; an
-    # awaitable (an async behavior) defers onto a resolver vow the enclosing
-    # feed's Host settles when the awaitable completes.
+    # awaitable (an async behavior) defers onto a resolver vow ``host``
+    # settles when the awaitable completes.
     if inspect.isawaitable(result):
-        arriving = getattr(_turn_state, "active_deliver_owner", None)
-        owner = _deliver_host(arriving)
-        if owner is None:
-            return _turn_break(turn, "async behavior outside FFI Host progress")
-        if not owner._defer_turn_to_awaitable(turn, result):
+        if not host._defer_turn_to_awaitable(turn, result):
             return _turn_break(turn, _host_last_error() or "deferral refused")
         # The behavior's own reply is a void placeholder; the real answer
         # rides the resolver vow.
@@ -376,25 +351,21 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
     entry = _registry.get(ctx or 0)
     if entry is None:
         return _turn_break(turn, "no such hosted object")
-    carrier = None
-    restore_deliver = False
+    host = _entry_host(entry)
+    if host is None:
+        return _turn_break(turn, "the hosted object's Host is gone")
     try:
-        carrier, arriving = _turn_arriving_session(turn)
-        _turn_state.active_deliver_owner = arriving
-        restore_deliver = True
+        arriving = _turn_arriving_session(host, turn)
         verb = ctypes.string_at(verb_ptr, verb_len).decode(errors="replace") if verb_ptr else None
         args = [_arg_from_c(args_ptr[i]) for i in range(args_len)]
-        refusal = _deliver_host(arriving)._refuse_tell_at_cap(turn, args)
+        refusal = host._refuse_tell_at_cap(turn, args)
         if refusal is not None:
             return _turn_break(turn, str(refusal))
         if getattr(arriving, "gc_enabled", False):
             getattr(arriving, "gc").track_arguments(args)
-        return _settle_reply(turn, _run_hosted(entry, verb, args, turn=turn), out_reply)
+        return _settle_reply(host, turn, _run_hosted(entry, verb, args, turn=(turn, host)), out_reply)
     except BaseException as error:
         return _turn_break(turn, _break_reason(error))
-    finally:
-        if restore_deliver:
-            _turn_state.active_deliver_owner = carrier
 
 
 # The one FFI callback, module-lifetime by construction: a per-spawn
@@ -488,7 +459,7 @@ def _spawn_hosted(session, behavior) -> Ref:
     if turn is None:
         session.guard_open()
     entry = _actor_entry(session, behavior)
-    ctx = session.host._register_behavior(entry, ffi_owned=True)
+    ctx = session.host._register_behavior(entry)
     try:
         if turn is not None:
             ref_id = _turn_spawn(turn, ctx, _HOSTED_FREE)

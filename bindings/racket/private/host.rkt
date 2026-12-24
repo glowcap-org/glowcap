@@ -532,7 +532,7 @@
 ;; the trampoline alive. The behavior is an ordinary actor behavior
 ;; `(lambda (method . args) …)`, e.g. one built with `methods`.
 (define (host-publish m name behavior)
-  (define tramp (make-publication-trampoline behavior))
+  (define tramp (make-publication-trampoline m behavior))
   (define nb (string->bytes/utf-8 name))
   (call-with-publication m tramp
     (lambda ()
@@ -599,7 +599,7 @@
 ;; this method draws it from the OS RNG.
 (define (host-publish-durable m behavior [entropy #f])
   (define seed (durable-entropy 'host-publish-durable entropy))
-  (define tramp (make-publication-trampoline behavior))
+  (define tramp (make-publication-trampoline m behavior))
   (call-minting-durable-name m
     (lambda (out)
       (call-with-publication m tramp

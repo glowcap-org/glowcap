@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .. import _constants as _abi
 from .. import _pump
-from .._errors import AbortDetail, GlowcapError, PartnerAbort, TerminalFailures, _check_host
+from .._errors import AbortDetail, GlowcapError, PartnerAbort, TerminalFailures, _check_host, _retain_cleanup_failure
 from .._ffi_host import _host
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
 from .._trampoline import _inside_turn
@@ -41,11 +41,13 @@ class _LifecycleMixin:
         _release_pending: bool
         _close_future: asyncio.Future[None] | None
         _wire_failure: BaseException | None
+        _held_read_failure: BaseException | None
         _failure_ledger: TerminalFailures
         _terminal_task: asyncio.Task[None] | None
         _loop_close_tasks: set[asyncio.Task[None]]
         _close_request_signature: tuple[int, int, int] | None
         _transport_lost: bool
+        transport_reported: bool
         _transport_close_started: bool
         _close_deadline: asyncio.TimerHandle | None
         _close_expired: bool
@@ -110,16 +112,16 @@ class _LifecycleMixin:
         ptr = self._ptr
         return self._partner_abort if ptr is None else _pump.read_partner_abort(ptr)
 
-    async def flush_outbound(self) -> bool:
-        """Drain encoded frames to this session's transport, in order,
-        returning whether any frame left the core. The session's writer is
-        the one caller. On a loop-backed session one loop step is the flush."""
+    async def flush_outbound(self) -> None:
+        """Drain encoded frames to this session's transport, in order. The
+        session's writer is the one caller. On a loop-backed session one loop
+        step is the flush."""
         try:
             loop_ref = getattr(self._transport, "_driver_loop", None)
             if loop_ref is not None:
                 loop_ref.step_now()
-                return False
-            return await _pump.flush_outbound(self)
+                return
+            await _pump.flush_outbound(self)
         except BaseException as error:
             self.record_outbound_failure(error)
             self.close_transport()
@@ -127,9 +129,33 @@ class _LifecycleMixin:
 
     def record_wire_failure(self, error: BaseException) -> None:
         """Retain the exact first terminal failure. Pump-internal seam."""
+        self._record_held_read_failure()
         self._record_terminal_failure(error)
         if self._wire_failure is None:
             self._wire_failure = error
+
+    def record_wire_consequence(self, error: BaseException) -> None:
+        """Attach a teardown error to the failure that ended this session, or
+        make it that failure when none came first. Pump-internal seam."""
+        self._record_held_read_failure()
+        if self._wire_failure is None:
+            self.record_wire_failure(error)
+        else:
+            _retain_cleanup_failure(self._wire_failure, error)
+
+    def hold_read_failure(self, error: BaseException) -> None:
+        """Keep a read that failed under a close until something fails after
+        it, which makes it the session's first failure. A close that loses
+        nothing stays clean. Pump-internal seam."""
+        # A read that ends once this side closes the transport reports only
+        # that close, and one that follows a recorded failure is not the first.
+        if not self._transport_close_started and self._wire_failure is None:
+            self._held_read_failure = error
+
+    def _record_held_read_failure(self) -> None:
+        held, self._held_read_failure = self._held_read_failure, None
+        if held is not None:
+            self.record_wire_failure(held)
 
     def _record_terminal_failure(self, error: BaseException) -> None:
         self._failure_ledger.record(error)
@@ -346,10 +372,10 @@ class _LifecycleMixin:
                 if not self._released:
                     await self._host.wait_close_wake()
         except BaseException as error:
-            self.close_transport()
             future = self._close_future
             if future is not None and not future.done():
                 future.set_exception(error)
+            self.close_transport()
 
     def _finish_close(self, result: int) -> None:
         future = self._close_future
@@ -461,6 +487,7 @@ class _LifecycleMixin:
                 if loop_ref is not None:
                     loop_ref._ffi_session_release(p)
                 else:
+                    _pump.report_transport_closed(self)
                     _check_host(_host.glowcap_host_session_release(p))
             except BaseException as error:
                 self._release_pending = False
@@ -475,6 +502,10 @@ class _LifecycleMixin:
             self._host.unregister_session(self._key)
             self._ptr = None
             self._publish_retirement()
+            if not self._outbound.close_delivered:
+                # No CLOSE can reach a released session, so a close still
+                # waiting for one settles here, with the first failure if any.
+                self._finish_close(_abi.ERR_CLOSED)
             self._host.signal_close_activity()
             self._host.schedule_kick()
 

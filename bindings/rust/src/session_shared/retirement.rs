@@ -4,6 +4,37 @@
 use super::*;
 
 impl SessionShared {
+	/// Tell the Host this session's channel is gone, once, however the channel
+	/// ended. The Host retires the session and breaks its pending calls. The
+	/// input or output it reports discarding follows an earlier failure, or is
+	/// the session's failure when there was none. The driver reports its own
+	/// transports.
+	///
+	/// Fails only when the Host refuses the report, as it does inside a
+	/// callback. A refusal retires nothing, so the release waits and reports
+	/// again.
+	pub(super) fn report_transport_closed(&self) -> Result<()> {
+		let Some(channel) = self.channel() else { return Ok(()) };
+		if channel.close_reported.get() {
+			return Ok(());
+		}
+		let message = b"connection closed";
+		// SAFETY: `self.ptr` is this session's `GlowcapHostSession` handle, live because `finish_ffi_release` checked
+		// `released` with no await since and frees the handle only after this returns; `message` is a `'static` byte
+		// string whose pointer and length stay live for the call.
+		let reported = check_host(unsafe {
+			ffi::glowcap_host_session_transport_closed(self.ptr.get(), message.as_ptr(), message.len())
+		});
+		if let Err(error) = reported {
+			if error.code() == sys::ERR_INVALID_ARGUMENT {
+				return Err(error);
+			}
+			self.record_wire_consequence(error);
+		}
+		channel.close_reported.set(true);
+		Ok(())
+	}
+
 	pub(super) fn retire_channel(self: &Rc<Self>) -> Result<bool> {
 		let Some(channel) = self.channel() else { return Ok(true) };
 		if channel.close_started.get() {

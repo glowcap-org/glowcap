@@ -33,7 +33,7 @@ import { loopS } from "../internal/ffi/driver.ts";
 import { L } from "../internal/layout.ts";
 import { ab } from "../internal/seam.ts";
 import { traceDrainHost } from "../trace.ts";
-import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
+import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
 import { Parker, parkerLibc } from "./parker.ts";
 
@@ -205,15 +205,8 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 				// op:gc-exports flushes before another wire turn can run.
 				host?.drainParkedReleases();
 				host?.drainGc();
-				// The step is the deliver: behaviors fire inside it, and the bracket
-				// latches their turns to this loop's wrapper Host.
-				const prev = host != null ? enterDeliver(host) : null;
-				let rc: number;
-				try {
-					rc = loopS.glowcap_driver_step(this._h, 0);
-				} finally {
-					if (host != null) exitDeliver(prev);
-				}
+				// Behaviors run inside the step.
+				const rc = loopS.glowcap_driver_step(this._h, 0);
 				if (rc === WOULD_BLOCK) break;
 				checkDriver(rc);
 				steps += 1;

@@ -35,8 +35,8 @@ pub(crate) struct Outbound {
 	closing: Notify,
 	started: Cell<u64>,
 	finished: Cell<u64>,
-	// The last pass that wrote a frame.
-	wrote: Cell<u64>,
+	// The pass that takes every frame requested so far.
+	requested: Cell<u64>,
 	// Set when the close begins. The writes left when the partner ends its
 	// stream, the writer's final pass, and the channel's own close share it.
 	close_by: Cell<Option<Deadline>>,
@@ -51,9 +51,19 @@ impl Outbound {
 			closing: Notify::new(),
 			started: Cell::new(0),
 			finished: Cell::new(0),
-			wrote: Cell::new(0),
+			requested: Cell::new(0),
 			close_by: Cell::new(None),
 		}
+	}
+
+	/// Whether a pass is running or has been requested. While neither is true,
+	/// no frame the core announced waits to be written.
+	fn writing(&self) -> bool {
+		self.in_pass() || self.finished.get() < self.requested.get()
+	}
+
+	fn in_pass(&self) -> bool {
+		self.finished.get() < self.started.get()
 	}
 
 	/// The time left before the close deadline, `DRIVER_TRANSPORT_CLOSE_MS`
@@ -76,6 +86,7 @@ pub(crate) fn request_flush(shared: &Rc<SessionShared>) -> Result<u64> {
 	let outbound = &channel.outbound;
 	outbound.wanted.notify_one();
 	let covering = outbound.started.get() + 1;
+	outbound.requested.set(covering);
 	if outbound.phase.get() == Phase::Idle {
 		// Host-owned, because a CLOSE leaves the transport close to this task
 		// and the Host's release must wait for it.
@@ -118,39 +129,53 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 	}
 }
 
+/// Whether a pass is waiting for the transport to take its frames. A requested
+/// pass first gets the turn it needs to start, because one with nothing to
+/// write, or with room to write it, ends in that turn.
+pub(crate) async fn write_waits(shared: &SessionShared) -> Result<bool> {
+	let channel = shared.pump()?;
+	let outbound = &channel.outbound;
+	if outbound.writing() && !outbound.in_pass() {
+		tokio::task::yield_now().await;
+	}
+	Ok(outbound.in_pass() && !channel.retiring.get())
+}
+
 /// Write everything the Host queued before the partner ended its stream. Each
 /// round drains the Host's actions and waits for the pass that takes their
-/// frames, until a pass finds none, because room made by one take can release
-/// input or work that queues more. Fails with a timeout when frames are still
-/// unread at the close deadline. A session that closes first, as a failed write
-/// closes it, keeps its own terminal result, so this returns `Ok`.
+/// frames. A take can release input or work that queues more, so the rounds
+/// end only when a drain leaves the writer nothing to do. The drain returns
+/// from its last look at the action queue without suspending, so nothing can be
+/// queued between that look and the caller's close of the transport.
+///
+/// The close deadline starts with the first round and covers them all. Fails
+/// with a timeout when it passes first. A session that closes first, as a
+/// failed write closes it, keeps its own terminal result, so this returns `Ok`.
 pub(crate) async fn write_remaining(shared: &Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
 	let outbound = &channel.outbound;
 	let closed = || shared.released.get() || channel.retiring.get() || shared.close_delivered();
-	loop {
-		shared.host.kick_actions().await?;
-		if closed() {
-			return Ok(());
-		}
-		let covering = request_flush(shared)?;
-		let waited = crate::execution::timeout(outbound.close_time_left(), written(shared, covering)).await;
-		if closed() {
-			return Ok(());
-		}
-		match waited {
-			Ok(passed) => passed?,
-			Err(_) => {
-				return Err(Error::with_detail(
-					sys::ERR_TIMEOUT,
-					"the partner ended its stream and did not read the session's last frames before the close deadline"
-						.to_string(),
-				));
+	let rounds = async {
+		loop {
+			shared.host.kick_actions().await?;
+			if closed() || !outbound.writing() {
+				return Ok(());
 			}
+			let passed = written(shared, request_flush(shared)?).await;
+			if closed() {
+				return Ok(());
+			}
+			passed?;
 		}
-		if outbound.wrote.get() < covering {
-			return Ok(());
-		}
+	};
+	match crate::execution::timeout(outbound.close_time_left(), rounds).await {
+		Ok(done) => done,
+		Err(_) if closed() => Ok(()),
+		Err(_) => Err(Error::with_detail(
+			sys::ERR_TIMEOUT,
+			"the partner ended its stream and the session's last frames were not written before the close deadline"
+				.to_string(),
+		)),
 	}
 }
 
@@ -218,22 +243,25 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 				Err(unread)
 			}
 		};
-		if matches!(drained, Ok(true)) {
-			outbound.wrote.set(outbound.started.get());
-		}
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();
 		match drained {
 			Err(error) => {
-				shared.record_wire_consequence(error);
+				if channel.retiring.get() {
+					// The transport closed under this pass, so a retained
+					// failure already says why and the refused write adds nothing.
+					shared.record_wire_failure(error);
+				} else {
+					shared.record_wire_consequence(error);
+				}
 				shared.close_transport();
 				break;
 			}
-			Ok(_) if closing => {
+			Ok(()) if closing => {
 				shared.close_transport();
 				break;
 			}
-			Ok(_) => {}
+			Ok(()) => {}
 		}
 	}
 	outbound.phase.set(Phase::Exited);

@@ -113,6 +113,7 @@
                      (box #f)
                      (box #f)
                      (box #f)
+                     (box #f)
                      (make-claim)
                      (box #f)
                      (box #f)))
@@ -228,9 +229,7 @@
   (when close-error (record-session-wire-failure! c close-error))
   (close-session-transport! c)
   (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (record-session-wire-failure! c error)
-                     (void))])
+                   (lambda (error) (record-session-wire-consequence! c error))])
     (abandon-session! c)))
 
 ;; ── Spawning, publishing, and the proxy verbs ─────────────────────────────────

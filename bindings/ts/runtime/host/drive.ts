@@ -23,7 +23,7 @@ import { ab, outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
 import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { traceDrainHost } from "../trace.ts";
-import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
+import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
 import { MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
@@ -294,7 +294,11 @@ export abstract class HostDrive extends HostApplication {
 		// Register before execution starts. A drain can synchronously cause Host
 		// teardown through an action it runs; deferring its body to a microtask
 		// closes the admission window before that body can make progress.
-		const drain = Promise.resolve().then(() => this._drainActions());
+		this._drainWaiting = true;
+		const drain = Promise.resolve().then(() => {
+			this._drainWaiting = false;
+			return this._drainActions();
+		});
 		this._actionDrains.add(drain);
 		const retire = () => {
 			this._actionDrains.delete(drain);
@@ -303,19 +307,22 @@ export abstract class HostDrive extends HostApplication {
 		return drain;
 	}
 
-	/** Schedule an unowned action drain and retain its first exact failure. */
-	scheduleKick(): void {
-		void this.kickActions().catch((error) => this.recordBackgroundFailure(error));
+	/** Whether a drain has yet to look at the action queue, or to run what it
+	 * took. While none does, every action queued so far has run.
+	 * Binding-internal. */
+	get drainPending(): boolean {
+		return this._drainWaiting || this._runningBatches > 0;
 	}
 
-	/** Drain newly queued effects and join every drain already admitted before
-	 * returning. Session transport teardown uses this barrier before releasing
-	 * its wrapper: another drain may have popped that session's CLOSE action
-	 * and be awaiting its flush, so waiting only the caller's fresh drain would
-	 * release the session underneath the real owner of the terminal effect. */
-	async settleActions(): Promise<void> {
-		await this.kickActions();
-		await this._joinActionDrains();
+	/** Schedule an unowned action drain and retain its first exact failure. A
+	 * drain that has not started covers every kick before it, so a burst
+	 * shares one. */
+	scheduleKick(): void {
+		if (this._drainWaiting && this._driverLoop == null) {
+			this.drainParkedReleases();
+			return;
+		}
+		void this.kickActions().catch((error) => this.recordBackgroundFailure(error));
 	}
 
 	protected async _drainActions(): Promise<void> {
@@ -331,20 +338,14 @@ export abstract class HostDrive extends HostApplication {
 		while (true) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first
-			// external action. That work may deliver to a hosted behavior, so the
-			// synchronous drain call is a Host-carried delivery just like a loop step.
-			const prior = enterDeliver(this);
-			let parked: ReturnType<typeof parkActions>;
-			try {
-				parked = parkActions(this);
-			} finally {
-				exitDeliver(prior);
-			}
+			// external action, so behaviors may run inside this call.
+			const parked = parkActions(this);
 			const { actions, yielded } = parked;
 			let firstFailure = parked.failure ?? null;
 			if (actions.length === 0 && !yielded && firstFailure === null) return;
+			this._runningBatches++;
 			for (const action of actions) {
-				if (this._raw === NULL) return;
+				if (this._raw === NULL) break;
 				// One failing action must not strand the rest of the drain: a
 				// FLUSH to a session whose socket just died throws here while
 				// the actions behind it belong to other, live sessions. The
@@ -358,6 +359,7 @@ export abstract class HostDrive extends HostApplication {
 					if (firstFailure === null) firstFailure = { error };
 				}
 			}
+			this._runningBatches--;
 			// A drained batch may have advanced close-relevant state (FLUSH,
 			// CLOSE, SETTLE, dial retirement); wake any parked close driver.
 			// Signaling only when work ran keeps a close driver's own no-op
@@ -366,7 +368,9 @@ export abstract class HostDrive extends HostApplication {
 			if (firstFailure !== null) throw firstFailure.error;
 			if (yielded) {
 				if (this._raw === NULL) return;
+				this._drainWaiting = true;
 				await yieldToRuntime();
+				this._drainWaiting = false;
 			}
 		}
 	}

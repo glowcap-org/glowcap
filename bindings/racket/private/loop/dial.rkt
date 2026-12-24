@@ -185,8 +185,7 @@
                      (define-values (callback-failure rc)
                        (call-latching-callbacks
                         (lambda ()
-                          (parameterize ([current-deliver-owner m])
-                            (glowcap_driver_session_serve (driver-loop-handle lp) ptr)))))
+                          (glowcap_driver_session_serve (driver-loop-handle lp) ptr))))
                      (unless callback-failure (check/driver rc))
                      (merge-drain-effects (drain-effects '() #f #t callback-failure)
                                           (loop-drain! m lp))])))))

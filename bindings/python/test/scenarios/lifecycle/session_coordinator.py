@@ -203,10 +203,9 @@ async def passive_observers_join_physical_retirement(*, pending_writer=False) ->
     session = _stub_session(TransportStub(), released=False)
     writer_started, writer_finish = asyncio.Event(), asyncio.Event()
 
-    async def flush() -> bool:
+    async def flush() -> None:
         writer_started.set()
         await writer_finish.wait()
-        return False
 
     if pending_writer:
         session.flush_outbound = flush

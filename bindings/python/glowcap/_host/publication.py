@@ -309,10 +309,10 @@ class _PublicationMixin(HostMixinBase):
         self.schedule_kick()
         return name
 
-    def _register_behavior(self, entry: _BehaviorEntry, *, ffi_owned: bool = False) -> int:
+    def _register_behavior(self, entry: _BehaviorEntry) -> int:
         """Retain one callback entry for this Host's FFI lifetime, or until the
-        library's free callback when ``ffi_owned``."""
-        ctx = _register_global_behavior(entry, self if ffi_owned else None)
+        library's free callback when the registration passes one."""
+        ctx = _register_global_behavior(entry, self)
         self._behavior_entries[ctx] = entry
         return ctx
 

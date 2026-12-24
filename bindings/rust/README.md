@@ -164,6 +164,10 @@ reference).
 - `Session::resolve` accepts an object or a promise through the same opaque
   reference, so callers need not inspect reference kinds. The wire-level
   `Session::listen` follows the promise rules of the CapTP version in use.
+- A `tell` has no answer to break, so a told behavior that returns an error or
+  panics leaves one `tell.behavior` record for the Host that ran it, which
+  `Host::take_failures` returns. `defer_turn_if_answer` gives a told behavior no
+  resolver, so a task it starts must report its own failure.
 - A refused `tell` never shows up as the error of a later, unrelated call.
   Cancelling the session that started a local call may close that call before
   its answer arrives.
@@ -393,10 +397,15 @@ After a channel is transferred to the Host, the Host owns closing it:
   receive the error. Unrelated sessions keep running.
 - `serve()` reports a previously retained outbound failure instead of clean
   EOF.
+- However the channel ends, `serve()` fails if the Host then discards input or
+  output. After a finishing close only discarded output counts, and after a
+  cancelling close neither does. When something else failed first, `serve()`
+  reports that error and keeps the discard in its `secondary_errors()`.
+- A read that fails while a close still has frames to write is the result of
+  that close. With nothing left to write, the close is clean.
 - When the partner ends its stream, the session writes what the Host already
   queued before it closes the channel. `serve()` fails if a write fails, or
-  with a timeout if frames are still unread at the close deadline. What the
-  Host then discards is kept in that error's `secondary_errors()`.
+  with a timeout if frames are still unread at the close deadline.
 - A refused channel or handshake closes the transferred channel before
   returning its error. Cancelling an unfinished handshake abandons its
   channel.

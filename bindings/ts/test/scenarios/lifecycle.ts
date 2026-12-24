@@ -456,7 +456,7 @@ export async function run(managed: Runtime): Promise<void> {
 		const firstEnded = first.serve();
 		// Retire the serve loop's admitted initial drain so this is an idle-peer
 		// EOF, not a peer close racing bytes already committed for delivery.
-		await Promise.all([host.settleActions(), serverHost.settleActions()]);
+		await Promise.all([host.kickActions(), serverHost.kickActions()]);
 		serverFirst.closeTransport();
 		await within(firstEnded, 2_000, "the lost client session retiring");
 		assert(first.raw === NULL, "natural transport loss resolved serve before releasing the Host session");

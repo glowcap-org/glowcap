@@ -32,7 +32,7 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 			await beginCancel.promise;
 			// Queue core cancellation without starting a competing Host close drain.
 			checkHost(hostS.glowcap_host_close(owner.raw, ab(encodeCloseOptions()), monotonicNowMs()));
-			await owner.settleActions();
+			await owner.kickActions();
 			aborted = signal?.aborted === true;
 			drained.resolve();
 			await retire.promise;
@@ -42,7 +42,7 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 	const fetched = Promise.allSettled([host.fetchAt(bareLocator("tcp", "127.0.0.1:9012"), "service")]);
 	try {
 		await within(started.promise, 2_000, "pending dial");
-		await host.settleActions();
+		await host.kickActions();
 		beginCancel.resolve();
 		await within(drained.promise, 2_000, "pending dial cancellation drain");
 		assert(aborted, "the cancellation did not reach the worker");

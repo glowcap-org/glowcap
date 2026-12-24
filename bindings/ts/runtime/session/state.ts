@@ -20,7 +20,6 @@ import { L } from "../internal/layout.ts";
 import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
 import { type MintAwaitHandle, type PromiseFactoryHandle } from "../promise.ts";
 import {
-	coreEndedSession,
 	flushOutbound as pumpFlushOutbound,
 	type HandshakeBudget,
 	lastAbort as pumpLastAbort,
@@ -36,6 +35,8 @@ import { settled } from "../settled.ts";
 import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
+
+const utf8Encoder = new TextEncoder();
 
 function isLoopChannel(transport: Channel): transport is LoopChannel {
 	return (transport as { driverLoop?: unknown }).driverLoop != null;
@@ -66,15 +67,16 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// terminal wire fault does not fail an unrelated Host drain. Retain the
 	// exact first value here for both observable Session boundaries.
 	#wireFailure: { readonly error: unknown } | null = null;
-	// Nothing more arrives from the partner: its stream ended, or a read or
-	// protocol failure ended this side's reading.
-	#inboundEnded = false;
+	// The Host was told once that this session's transport is gone.
+	#closeReported = false;
 	// The `performance.now()` instant by which this session's close ends. The
 	// wait for the partner and the wait for the channel's own close share it.
 	#closeDeadline: number | null = null;
 	// Armed when the partner's stream ends or the core delivers this session's
 	// CLOSE, and cleared when the writer commits that CLOSE or the channel closes.
 	#closeTimer: ReturnType<typeof setTimeout> | null = null;
+	// Rejects when that timer fires, for the work the deadline bounds.
+	#closeExpired: PromiseWithResolvers<never> | null = null;
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
 	// session through a later failed send.
@@ -109,9 +111,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	get hosted(): Map<bigint, bigint> {
 		return this.#host.hosted;
 	}
-	get deliverHost(): Host {
-		return this.#host;
-	}
 	get released(): boolean {
 		return this.#released;
 	}
@@ -133,8 +132,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	get outboundScratch(): PumpHandle["outboundScratch"] {
 		return this.#outboundScratch;
 	}
-	get lastWritingPass(): number {
-		return this.#outbound.lastWritingPass;
+	get outputPending(): boolean {
+		return this.#outbound.writing || this.#host.drainPending;
 	}
 	written(covering: number): Promise<void> {
 		return this.#outbound.written(covering);
@@ -150,9 +149,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 	kickActions(): Promise<void> {
 		return this.#host.kickActions();
-	}
-	settleActions(): Promise<void> {
-		return this.#host.settleActions();
 	}
 	signalCloseActivity(): void {
 		this.#host.signalCloseActivity();
@@ -287,23 +283,35 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return Math.max(0, this.#closeDeadline - now);
 	}
 
-	/** Bound the writer's last passes, which wait for the partner to read. A
+	/** Bound the session's last work, which waits for the partner to read. A
 	 * partner that stops reading would hold this session and every close that
 	 * joins it, so the wait ends at the deadline and the channel's `close` stops
 	 * the parked write. Before the core delivers CLOSE, the serve loop still
-	 * reports the transport and closes the channel, so expiry only ends its
-	 * wait. A loop-backed session's driver keeps the same deadline. */
+	 * reports the transport and closes the channel, so expiry only ends
+	 * `withinCloseDeadline`. A loop-backed session's driver keeps the same
+	 * deadline. */
 	startCloseDeadline(): void {
 		if (this.#closeTimer !== null || this.#transportClose !== null || isLoopChannel(this.#transport)) return;
+		const expired = Promise.withResolvers<never>();
+		// tolerant: the timer records this failure whether or not work waits.
+		void settled(expired.promise);
+		this.#closeExpired = expired;
 		this.#closeTimer = setTimeout(() => {
 			const closing = this.closeDelivered;
-			const unread = closing ? "the session's close" : "what the session queued";
-			const failure = new GlowcapError(TIMEOUT, `the partner did not read ${unread} before its deadline`);
-			this.recordWireFailure(failure);
+			const late = closing
+				? "the partner did not read the session's close"
+				: "the session did not write what it queued";
+			const failure = new GlowcapError(TIMEOUT, `${late} before its deadline`);
+			this.recordWireConsequence(failure);
 			this.#host.recordRetirementFailure(failure);
+			expired.reject(failure);
 			if (closing) void settled(this.closeTransport());
-			else this.#outbound.expire(failure);
 		}, this.#closeTimeLeft());
+	}
+
+	/** Wait for `work`, or reject at the close deadline if one is running. */
+	withinCloseDeadline(work: Promise<void>): Promise<void> {
+		return this.#closeExpired === null ? work : Promise.race([work, this.#closeExpired.promise]);
 	}
 
 	closeAfterFlush(result: number): void {
@@ -311,14 +319,14 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#outbound.closeAfterFlush(result);
 	}
 
-	async flushOutbound(): Promise<boolean> {
+	async flushOutbound(): Promise<void> {
 		try {
 			const transport = this.#transport;
 			if (isLoopChannel(transport)) {
 				transport.driverLoop.stepNow();
-				return false;
+				return;
 			}
-			return await pumpFlushOutbound(this);
+			await pumpFlushOutbound(this);
 		} catch (error) {
 			// The pump records before retiring a byte stream; this also owns a
 			// loop-step refusal, where no byte pump exists. First-cause retention
@@ -333,8 +341,31 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		if (this.#wireFailure === null) this.#wireFailure = { error };
 	}
 
-	markInboundEnded(): void {
-		this.#inboundEnded = true;
+	recordWireConsequence(error: unknown): void {
+		if (this.#wireFailure === null) this.recordWireFailure(error);
+		else retainSecondaryFailure(this.#wireFailure.error, error);
+	}
+
+	recordReadFailure(error: unknown): void {
+		if (this.closeDelivered) return;
+		if (!this.closing) this.recordWireConsequence(error);
+		else if (!this.#released && this.#transportClose === null) {
+			if (this.#outbound.inPass) this.recordWireConsequence(error);
+			this.reportTransportClosed(error);
+		}
+	}
+
+	reportTransportClosed(cause?: unknown): void {
+		if (this.#closeReported) return;
+		this.#closeReported = true;
+		const message = utf8Encoder.encode("connection closed");
+		try {
+			checkHost(hostS.glowcap_host_session_transport_closed(this.#ptr, ab(message), BigInt(message.length)));
+		} catch (error) {
+			// The core retires the session whatever it returns, so teardown goes on.
+			if (cause !== undefined) this.recordWireConsequence(cause);
+			this.recordWireConsequence(error);
+		}
 	}
 
 	recordOutboundFailure(error: unknown): void {
@@ -342,11 +373,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		// already released here, local teardown caused this late write refusal;
 		// the committed closed state remains authoritative.
 		if (this.#released || this.#transportClose !== null) return;
-		// The core ended this session and the partner's stream ended too, so the
-		// failed write was cleanup for a session that is already over.
-		if (this.#inboundEnded && coreEndedSession(this.#ptr)) return;
-		if (this.#wireFailure === null) this.recordWireFailure(error);
-		else retainSecondaryFailure(this.#wireFailure.error, error);
+		this.recordWireConsequence(error);
 	}
 
 	throwWireFailure(): void {
@@ -444,11 +471,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	#beginClose(encoded: Uint8Array): void {
-		checkHost(hostS.glowcap_host_session_close(
-			this.#ptr,
-			ab(encoded),
-			monotonicNowMs(),
-		));
+		checkHost(hostS.glowcap_host_session_close(this.#ptr, ab(encoded), monotonicNowMs()));
 		this.#closing = true;
 		// The close call escalates pending-work policy while a close driver may
 		// already be parked; wake it so it re-reads progress.
@@ -588,7 +611,10 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			try {
 				this.retainPartnerAbort();
 				if (isLoopChannel(transport)) transport.driverLoop.ffiSessionRelease(ptr);
-				else checkHost(hostS.glowcap_host_session_release(ptr));
+				else {
+					this.reportTransportClosed();
+					checkHost(hostS.glowcap_host_session_release(ptr));
+				}
 			} catch (error) {
 				this.#releasePending = false;
 				throw error;

@@ -206,6 +206,8 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # Every admitted action drain, including directly awaited drains. Host
         # release joins this barrier before invalidating FFI storage.
         self._action_drains: set[asyncio.Task] = set()
+        # The scheduled drain that has not started, which later kicks share.
+        self._waiting_drain: asyncio.Task[None] | None = None
         # Each session's writer task. A CLOSE leaves the transport close to its
         # writer, so Host release waits for every writer to exit. Live inbound
         # delivery does not join writes; terminal retirement joins both.
@@ -453,10 +455,10 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         the call would leave effects behind. An answered call holds a row the
         session's answer cap counts. A tell holds nothing, so only this bound
         keeps a partner that tells faster than the behaviors finish from
-        growing the task set without limit. The refusal is recorded, and the
-        references the tell carried are released. None admits the turn. The
-        library refuses the question for a near call, whose caller waits for
-        the return."""
+        growing the task set without limit. The caller breaks the turn with
+        the refusal, which the library records, and the references the tell
+        carried are released here. None admits the turn. The library refuses
+        the question for a near call, whose caller waits for the return."""
         if self._told_running < _abi.BINDING_BEHAVIOR_TASK_CAP:
             return None
         has_answer = ctypes.c_uint32(0)
@@ -465,7 +467,6 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         refusal = GlowcapError(
             _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
         )
-        self._record_callerless_failure("tell.behavior", refusal)
         for value in args:
             self._gc.discard_argument(value)
         return refusal
@@ -478,8 +479,9 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         data only: a value the settle refuses (a capability, per the off-turn
         contract) breaks the answer with the refusal's reason instead of
         stranding it. A tell has no answer, so its awaitable runs as its own
-        task and a failure is recorded as callerless. False when the deferral
-        itself refused, and ``pending`` is then closed or cancelled."""
+        task, and its failure is recorded here because the library's turn ended
+        before it. False when the deferral itself refused, and ``pending`` is
+        then closed or cancelled."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:

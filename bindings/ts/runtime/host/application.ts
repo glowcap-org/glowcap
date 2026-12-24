@@ -251,7 +251,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		// through the host, and a turn it runs belongs to whichever session
 		// the deliver arrived on.
 		const bytes = encodeWireText(name);
-		const ctx = this.registerHostedBehavior({ run: behavior, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
 		try {
 			checkHost(hostS.glowcap_host_publish(
 				this._raw,
@@ -289,7 +289,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				`durable entropy must be exactly ${HOST_DURABLE_ENTROPY_LEN} bytes`,
 			);
 		}
-		const ctx = this.registerHostedBehavior({ run: behavior, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
 		const swiss = new Uint8Array(HOST_DURABLE_SWISS_LEN);
 		let written: number;
 		try {
@@ -323,7 +323,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	spawn(behavior: Behavior): Ref {
 		const turn = currentTurnFor(this);
 		const raw = turn === null ? this.raw : NULL;
-		const ctx = this.registerHostedBehavior({ run: behavior, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
 		const out = new Uint8Array(8);
 		try {
 			checkHost(

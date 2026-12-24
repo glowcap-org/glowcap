@@ -162,12 +162,6 @@ export abstract class HostLifecycle extends HostState {
 		failures.throwIfAny();
 	}
 
-	protected async _joinActionDrains(): Promise<void> {
-		while (this._actionDrains.size !== 0) {
-			await Promise.allSettled([...this._actionDrains]);
-		}
-	}
-
 	/** Request terminal teardown and wait until every action drain, dial, and
 	 * admission worker has stopped before the FFI Host is released. */
 	close(options: CloseOptions = {}): Promise<void> {

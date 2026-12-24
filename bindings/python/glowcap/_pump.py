@@ -35,7 +35,6 @@ from ._errors import (
 from ._ffi_host import _host
 from ._ffi_ocapn import _byte_buf, _copy_managed_frame, _LastAbort
 from ._lifecycle import _lifecycle_closed
-from ._trampoline import _enter_deliver, _exit_deliver
 
 _OK = _abi.OK
 _WOULD_BLOCK = _abi.WOULD_BLOCK
@@ -79,26 +78,21 @@ async def _serve_loop(session) -> None:
             if session.close_delivered:
                 break
             await _feed(session, chunk)
-    except (asyncio.CancelledError, OSError) as error:
-        # A read cancelled by our own close, or one that fails after the core
-        # ended the session, is a clean shutdown; any other failure is a real
-        # fault the awaiting caller should see.
-        if session.close_delivered:
-            session.mark_transport_lost()
-        elif not session.is_closing:
-            session.mark_transport_lost()
-            session.record_wire_failure(error)
-            failure = error
     except BaseException as error:
-        if not session.is_closing and not session.close_delivered:
+        if session.close_delivered or not session.is_closing:
             session.mark_transport_lost()
+        if not session.close_delivered and not session.is_closing:
             session.record_wire_failure(error)
             failure = error
+        elif not isinstance(error, asyncio.CancelledError):
+            # Under a close, the core knows whether the lost read cost
+            # anything. A read our own close cancelled is a clean shutdown.
+            session.hold_read_failure(error)
 
-    # Preserve a feed/read failure as primary. On a clean EOF, failure to tell
-    # the core that the wire disappeared is itself the serve failure; it must
-    # not look like a successful end of stream. An application-driven close
-    # already has its own result path, so its redundant report remains cleanup.
+    # Preserve a feed/read failure as primary, and keep what teardown reports
+    # after it as its consequence. On a clean EOF, what the core reports about
+    # the lost wire is itself the serve failure; it must not look like a
+    # successful end of stream.
     # A delivered CLOSE already retired the session, and its writer owns the
     # transport close, so serve() returns once that writer has released it.
     if session.close_delivered:
@@ -106,52 +100,59 @@ async def _serve_loop(session) -> None:
     elif not session.released:
         was_closing = session.is_closing
         session.closing_flag = True
-        msg = b"connection closed"
-        buf, ptr = _byte_buf(msg)
-
-        async def report_loss() -> None:
-            _check_host(_host.glowcap_host_session_transport_closed(session.raw, ptr, len(msg)))
-
-        async def settle() -> None:
-            # The physical loss retires close-relevant session state; wake
-            # any parked close driver.
-            session.host.signal_close_activity()
+        # The report queues the CLOSE that carries a waiting close's result, so
+        # drain it before the release drops the session's actions.
+        report_transport_closed(session)
+        session.host.signal_close_activity()
+        try:
             await session.host.kick_actions()
-
-        async def close_transport() -> None:
-            session.close_transport()
-
-        # The core retires the session whatever the report returns, so each
-        # step runs even when an earlier one failed. The first failure is the
-        # one serve() raises.
-        for step in (report_loss, settle, close_transport):
-            try:
-                await step()
-            except BaseException as error:
-                if failure is None and not was_closing:
-                    session.record_wire_failure(error)
-                    failure = error
+        except BaseException as error:
+            # An application close raises its own result, so under one this
+            # error is lost: the first action that failed in the drain, or this
+            # task's cancellation. The drain still ran every action it popped,
+            # a failed write stays with the session that wrote, and what the
+            # core discarded was recorded by the report above.
+            if not was_closing:
+                session.record_wire_consequence(error)
+        session.close_transport()
 
     if failure is not None:
         raise failure
     session.raise_wire_failure()
 
 
+def report_transport_closed(session) -> None:
+    """Tell the core once that this session's transport is gone. The release
+    calls this before it frees the handle, however the transport ended. The
+    core retires the session whatever this returns, so teardown continues. The
+    input or output it reports discarding is the consequence of an earlier
+    failure, or the session's failure when it had none."""
+    if session.transport_reported:
+        return
+    session.transport_reported = True
+    msg = b"connection closed"
+    buf, ptr = _byte_buf(msg)
+    try:
+        _check_host(_host.glowcap_host_session_transport_closed(session.raw, ptr, len(msg)))
+    except GlowcapError as error:
+        session.record_wire_consequence(error)
+
+
 async def _write_queued_output(session) -> None:
     # Write everything the Host has queued. A taken frame can open the room
-    # that queued work or held input waited for, so this ends at the first
-    # round in which no frame left. The close deadline bounds it and stays armed for the
-    # transport close that follows. A failed write or a passed deadline has
-    # recorded its cause and released the session.
+    # that queued work or held input waited for, so this ends only when a drain
+    # leaves the writer nothing to do. The drain returns from its last look at
+    # the action queue without suspending, so nothing can be queued between
+    # that look and the caller's report of the closed transport. The close
+    # deadline bounds the waits and stays armed for the transport close that
+    # follows. A failed write or a passed deadline has recorded its cause and
+    # released the session.
     session.arm_close_deadline()
     while True:
-        passes = session.write_passes
         await session.host.kick_actions()
-        if session.released or session.close_delivered:
+        if session.released or session.close_delivered or not session.writing:
             return
         await session.written(session.request_flush())
-        if session.released or session.write_passes == passes:
-            return
 
 
 async def _feed(session, chunk: bytes) -> None:
@@ -170,11 +171,7 @@ async def _feed(session, chunk: bytes) -> None:
         if session.released:
             return
         input_was_closed = _input_already_closed(session)
-        prior = _enter_deliver(session)
-        try:
-            rc = _host.glowcap_host_session_feed_bytes(session.raw, ptr, n)
-        finally:
-            _exit_deliver(prior)
+        rc = _host.glowcap_host_session_feed_bytes(session.raw, ptr, n)
         session.host.drain_parked_releases()
         # The feed dispatched frames and may have advanced close-relevant
         # state even when it queued no action; wake any parked close driver.
@@ -199,11 +196,7 @@ async def _resume_feed(session) -> None:
         if session.released:
             return
         input_was_closed = _input_already_closed(session)
-        prior = _enter_deliver(session)
-        try:
-            rc = _host.glowcap_host_session_resume_feed(session.raw)
-        finally:
-            _exit_deliver(prior)
+        rc = _host.glowcap_host_session_resume_feed(session.raw)
         session.host.drain_parked_releases()
         session.host.signal_close_activity()
         # Cancellation may seal ingress before its CLOSE action is delivered.
@@ -316,21 +309,19 @@ def last_abort(session) -> AbortDetail | None:
     )
 
 
-async def flush_outbound(session) -> bool:
-    """Drain transport-ready prefix/payload vectors and write them in order,
-    returning whether any frame left the core. Only the session's writer calls
-    this, so one drain runs at a time.
+async def flush_outbound(session) -> None:
+    """Drain transport-ready prefix/payload vectors and write them in order.
+    Only the session's writer calls this, so one drain runs at a time.
 
     The host owns whether a prefix is present: clear sessions return canonical
     outer framing, while sealed sessions return wire-ready payloads with an
     empty prefix. Binding-internal.
     """
     scratch = session.outbound_scratch
-    wrote = False
     try:
         while True:
             if session.released:
-                return wrote
+                return
             rc = _host.glowcap_host_session_take_outbound(
                 session.raw,
                 ctypes.byref(scratch.frame),
@@ -339,10 +330,9 @@ async def flush_outbound(session) -> bool:
                 ctypes.byref(scratch.prefix_len),
             )
             if rc == _WOULD_BLOCK:
-                return wrote
+                return
             _check_host(rc)
             frame = _copy_managed_frame(scratch.frame)
-            wrote = True
             # The taken frame can make room for work the Host held. This
             # starts the drain that runs it, so it never waits on the write.
             session.host.schedule_kick()

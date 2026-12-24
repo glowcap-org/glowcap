@@ -10,9 +10,9 @@ import { settled } from "../settled.ts";
 
 /** What the writer drives on its Session. */
 export interface WriterOwner {
-	/** Take and write every queued frame, resolving whether any left the core.
-	 * A rejection has already retained its cause and retired the session. */
-	flushOutbound(): Promise<boolean>;
+	/** Take and write every queued frame. A rejection has already retained its
+	 * cause and retired the session. */
+	flushOutbound(): Promise<void>;
 	closeTransport(): Promise<void>;
 	/** Settle an explicit close with the CLOSE action's result. */
 	finishClose(result: number): void;
@@ -30,8 +30,6 @@ export class Outbound {
 	#stopped = false;
 	#started = 0;
 	#finished = 0;
-	#lastWriting = 0;
-	#expired: GlowcapError | null = null;
 	#progress: Array<() => void> = [];
 	#closeResult: number | null = null;
 	#exited: Promise<void> = Promise.resolve();
@@ -68,23 +66,22 @@ export class Outbound {
 		return covering;
 	}
 
-	/** The latest finished pass that took any frame from the core. */
-	get lastWritingPass(): number {
-		return this.#lastWriting;
+	/** Whether a pass is running or has been requested. While neither is true,
+	 * no frame the core announced waits to be written. */
+	get writing(): boolean {
+		return this.#wanted || this.inPass;
 	}
 
-	/** Fail every wait on a pass, now and later, with `failure`. The writer
-	 * keeps its pass in flight until the transport closes. */
-	expire(failure: GlowcapError): void {
-		this.#expired = failure;
-		this.#notifyProgress();
+	/** Whether a pass is running. One the reader can observe is waiting on the
+	 * transport, with a frame the core no longer counts as queued. */
+	get inPass(): boolean {
+		return this.#finished < this.#started;
 	}
 
 	/** Wait until pass `covering` has finished. A writer that exited first
 	 * closed the transport, so frames it had not taken never leave. */
 	async written(covering: number): Promise<void> {
 		while (this.#finished < covering) {
-			if (this.#expired !== null) throw this.#expired;
 			if (this.#phase === "exited") {
 				throw new GlowcapError(CLOSED, "the connection closed before its queued frames were written");
 			}
@@ -138,7 +135,7 @@ export class Outbound {
 				const closing = this.#phase === "closing";
 				this.#started++;
 				try {
-					if (await this.#owner.flushOutbound()) this.#lastWriting = this.#started;
+					await this.#owner.flushOutbound();
 				} catch {
 					// flushOutbound retained the exact cause and retired the session.
 					break;

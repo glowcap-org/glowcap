@@ -26,7 +26,6 @@ from .._ffi_driver import _driver, _TransportProvider
 from .._ffi_host import _host, _host_key_material
 from .._listener import ListenerOwner
 from .._locator import Locator
-from .._trampoline import _enter_host_deliver, _exit_deliver
 from .configuration import _driver_options
 from .dialing import _DialingMixin
 from .errors import _as_driver_error, _check
@@ -316,11 +315,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
             return
         # Serving releases application frames parked behind the handshake and
         # may invoke a hosted behavior before the FFI call returns.
-        prior = _enter_host_deliver(self._wrapper)
-        try:
-            _check(_driver.glowcap_driver_session_serve(self._h, ptr))
-        finally:
-            _exit_deliver(prior)
+        _check(_driver.glowcap_driver_session_serve(self._h, ptr))
         self.schedule_step()
 
     # ── Extension transports ────────────────────────────────────────────────

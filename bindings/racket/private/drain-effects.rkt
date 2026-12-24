@@ -9,6 +9,7 @@
          "host/state.rkt"
          "host/owed-fires.rkt"
          "vat.rkt"
+         "callback.rkt"
          "kept-thread.rkt"
          (only-in "turn.rkt" call-waiting inside-turn? park))
 
@@ -160,8 +161,8 @@
 ;; thread runs until it returns.
 ;;
 ;; `idle-silent?` skips the bump for a pass that was not
-;; `drain-effects-productive?`, so parked drivers cannot wake each other in an
-;; endless idle exchange. Only a caller whose thunk commits nothing outside its
+;; `drain-effects-productive?` and whose verb ran no behavior either, so parked
+;; drivers cannot wake each other in an endless idle exchange. Only a caller whose thunk commits nothing outside its
 ;; effects record may set it.
 (define (call-with-host-pass m thunk #:idle-silent? [idle-silent? #f])
   (call-with-host/terminal
@@ -174,9 +175,9 @@
            ;; A thunk that raises may have committed something first.
            (with-handlers ([(lambda (_) #t)
                             (lambda (error) (host-bump-progress! m) (raise error))])
-             (thunk)))
-         (lambda (fx . rest)
-           (unless (and idle-silent? (not (drain-effects-productive? fx)))
+             (call-noting-callbacks thunk)))
+         (lambda (called-back? fx . rest)
+           (unless (and idle-silent? (not called-back?) (not (drain-effects-productive? fx)))
              (host-bump-progress! m))
            (apply values fx rest))))))))
 

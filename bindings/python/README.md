@@ -119,8 +119,8 @@ owned reference, `host.send(ref, verb, args)` returns an `asyncio.Future` for
 the answer, and `host.tell(ref, verb, args)` queues a notification. Inside a
 behavior these calls join its turn.
 
-A told async behavior runs to completion,
-and its failure reaches `host.take_failures()`. A Host bounds the told async
+A told async behavior runs to completion. A told behavior's failure, in its turn
+or after it, reaches `host.take_failures()` once. A Host bounds the told async
 behaviors it runs at once. Past the bound it refuses every tell before its
 behavior runs, and reports the refusal the same way. Behaviors that answer a
 call do not count.

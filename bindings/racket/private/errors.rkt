@@ -137,6 +137,7 @@
 ;; Preserve the first glowcap failure while attaching the first later cleanup
 ;; failure and its total count. Racket exceptions are immutable values, so the
 ;; projection returns the equivalent enriched value rather than mutating it.
+;; A later failure that carries the library's typed cause is named by that cause.
 ;; Only a glowcap failure has room for a second one, so any other pair sends
 ;; the later failure to the runtime failure journal.
 (define (retain-cleanup-failure primary cleanup)
@@ -145,7 +146,11 @@
      (define first? (zero? (exn:fail:glowcap-secondary-count primary)))
      (define code
        (if first? (exn:fail:glowcap-code cleanup) (exn:fail:glowcap-secondary-code primary)))
-     (define name (if first? "GlowcapError" (exn:fail:glowcap-secondary-name primary)))
+     (define cleanup-abort (exn:fail:glowcap-abort cleanup))
+     (define name
+       (cond [(not first?) (exn:fail:glowcap-secondary-name primary)]
+             [(and cleanup-abort (abort-info-error-name cleanup-abort)) => values]
+             [else "GlowcapError"]))
      (define count (min #xffffffff (add1 (exn:fail:glowcap-secondary-count primary))))
      ;; A copy keeps the primary's own type, so a broken vow stays one.
      (if (exn:fail:glowcap:broken? primary)

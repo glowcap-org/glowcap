@@ -62,6 +62,8 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._release_pending = False
         self._close_future: asyncio.Future[None] | None = None
         self._wire_failure: BaseException | None = None
+        # A read that failed under a close, until something fails after it.
+        self._held_read_failure: BaseException | None = None
         self._failure_ledger = TerminalFailures()
         # Every close caller shields this one effect owner. It remains strongly
         # held after completion so repeated close observes the exact outcome.
@@ -71,6 +73,8 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._loop_close_tasks: set[asyncio.Task[None]] = set()
         self._close_request_signature: tuple[int, int, int] | None = None
         self._transport_lost = False
+        # Set by the one report of a closed transport. Pump-internal.
+        self.transport_reported = False
         self._transport_close_started = False
         self._close_deadline: asyncio.TimerHandle | None = None
         # Whether that deadline passed, and the terminal join it ends if so.
@@ -306,9 +310,9 @@ class Session(_LifecycleMixin, _VerbsMixin):
         await self._outbound.written(covering)
 
     @property
-    def write_passes(self) -> int:
-        """How many writer passes have written a frame. Pump seam."""
-        return self._outbound.write_passes
+    def writing(self) -> bool:
+        """Whether a writer pass is running or requested. Pump seam."""
+        return self._outbound.writing
 
     async def writer_exited(self) -> None:
         """Return once this session's writer has exited. Pump seam."""
