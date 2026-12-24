@@ -1,9 +1,9 @@
 //! Shared iroh transport policy that must cross the Zig/Rust sidecar boundary.
 
-/// Accepted loop connections each endpoint may retain before the completion
-/// backend claims them. The Rust sidecar producer queue and Zig backend stash
-/// share this admission posture. The sidecar holds the same number of arrivals
-/// between their first packet and their first stream, and refuses one past it.
+/// Incoming connections the sidecar holds for one endpoint, counted from a
+/// connection's first packet until the completion backend claims it. An
+/// arrival past the bound is refused before its handshake. The Zig backend
+/// stashes up to the same number of claimed connections for its accept.
 pub const accept_queue_bound: usize = 128;
 
 /// Raw bytes a non-blocking iroh reader asks from one QUIC chunk at a time.

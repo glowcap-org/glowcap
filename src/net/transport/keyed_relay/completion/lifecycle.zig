@@ -213,11 +213,12 @@ pub fn Machine(
             Leg.beginInnerClose(backend, &backend.platform, c);
         }
 
-        /// Shut down the socket under every close whose grace has run out.
-        /// The goodbye waits on writes the relay must read, and a relay that
-        /// reads nothing could hold the row open without limit. The shutdown
-        /// fails whatever write or read the row still waits on, and that
-        /// failure carries the close on to the socket.
+        /// Close the socket under every close whose grace has run out. The
+        /// goodbye waits on writes the relay must read, and a relay that
+        /// reads nothing could hold the row open without limit. The socket
+        /// close shuts the descriptor down first, which fails whatever write
+        /// or read the row still waits on, and it finishes a row that waits
+        /// on none.
         pub fn endOverdueCloses(backend: *Backend) void {
             if (backend.close_graces.count == 0) return;
             const now = clock.nowMonotonicMs();
@@ -225,8 +226,7 @@ pub fn Machine(
                 if (now < c.close.grace_due_ms) return;
                 backend.close_graces.removeQueued(&backend.conns, c);
                 c.close.graceful = false;
-                // A close already submitted owns the descriptor.
-                if (c.inner_close == .open) backend.platform.shutdownFd(c.inner_fd);
+                beginPlatformClose(backend, c);
             }
         }
 

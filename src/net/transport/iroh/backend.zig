@@ -381,15 +381,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
         }
 
         fn stashAccepts(self: *Self) void {
-            while (sidecar.glowcap_iroh_sidecar_endpoint_try_accept(self.endpoint)) |cconn| {
+            // A full stash leaves the rest with the sidecar, whose own bound
+            // then refuses new arrivals before their handshake. Every claim
+            // comes back through here, so the stash refills as it drains.
+            while (!self.accept_enabled or self.accept_stash.len < max_accept_stash) {
+                const cconn = sidecar.glowcap_iroh_sidecar_endpoint_try_accept(self.endpoint) orelse return;
                 if (!self.accept_enabled) {
-                    sidecar.glowcap_iroh_sidecar_conn_free(cconn);
-                    continue;
-                }
-                if (self.accept_stash.len >= max_accept_stash) {
-                    // Overload policy: the Zig-side stash is the admission boundary
-                    // for accepted loop connections. Drop excess accepts and keep
-                    // the backend live; sidecar producer queues are bounded too.
                     sidecar.glowcap_iroh_sidecar_conn_free(cconn);
                     continue;
                 }

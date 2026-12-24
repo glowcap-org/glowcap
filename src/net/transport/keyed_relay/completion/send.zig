@@ -40,9 +40,12 @@ pub fn Machine(
                 c.external_send_remainder = bytes;
                 errdefer clearExternal(c);
                 if (c.pending.get(.send)) {
-                    // Only a control reply can own this seat: another
-                    // application send would already hold external_send_ud.
-                    std.debug.assert(c.ws_send_kind == .control);
+                    // A control reply owns this seat, or bytes the TLS client
+                    // wrote for itself, such as an alert. Another application
+                    // send would already hold external_send_ud. The owner's
+                    // completion stages this send.
+                    std.debug.assert(c.ws_send_kind == .control or
+                        (c.ws_send_kind == .none and Access.isSecure(backend, c)));
                     return;
                 }
                 try stageExternalChunk(backend, c);

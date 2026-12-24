@@ -5,6 +5,7 @@ const std = @import("std");
 const model = @import("model");
 
 const crypto = @import("crypto");
+const locator_vocabulary = @import("validate/locator_vocabulary.zig");
 
 pub const Error = error{ UnparseableId, UnsupportedId };
 
@@ -57,9 +58,10 @@ const IdentityRouteValidator = struct {
 
 /// Validate an identity locator without materializing its route list. Session
 /// admission uses this on borrowed codec views. Dial planning follows it with
-/// the owned parser above.
+/// the owned parser above, which refuses exactly what this refuses.
 pub fn validateLocator(locator: anytype) Error!?crypto.DurableName {
     if (!std.mem.eql(u8, locator.transport, model.transport.id)) return null;
+    locator_vocabulary.validateLocatorShape(locator) catch return error.UnparseableId;
     const expected = idKey(locator.designator) orelse return error.UnparseableId;
     const routes = hintString(locator.hints, model.transport.hint_via) orelse
         return error.UnparseableId;

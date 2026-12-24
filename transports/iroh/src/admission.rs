@@ -13,8 +13,7 @@ use tokio::task::JoinSet;
 
 /// Incoming connections working toward their first stream. Each runs on its
 /// own task, so a dialer that stalls its handshake or never opens a stream
-/// delays no other dialer. At most `ACCEPT_QUEUE_BOUND` are in flight, and an
-/// incoming connection past that is refused.
+/// delays no other dialer. The caller's `admit` bounds how many are in flight.
 pub(crate) struct Establishing<G> {
 	tasks: JoinSet<(G, Option<AcceptedRaw>)>,
 }
@@ -26,7 +25,9 @@ impl<G: Send + 'static> Establishing<G> {
 
 	/// The next connection that has its first bidirectional stream, or `None`
 	/// once the endpoint is closed. `admit` decides each incoming connection
-	/// as it arrives, and the token it grants returns with the connection.
+	/// as it arrives, given how many are already in flight, and the token it
+	/// grants returns with the connection. A connection it turns away is
+	/// refused before its handshake.
 	/// `deadline` covers the handshake and the first stream together.
 	///
 	/// Dropping this future loses nothing: establishments in flight stay in
@@ -35,17 +36,17 @@ impl<G: Send + 'static> Establishing<G> {
 		&mut self,
 		ep: &Endpoint,
 		deadline: Duration,
-		mut admit: impl FnMut() -> Option<G>,
+		mut admit: impl FnMut(usize) -> Option<G>,
 	) -> Option<(G, AcceptedRaw)> {
 		loop {
 			tokio::select! {
 				incoming = ep.accept() => {
 					let incoming = incoming?;
-					match admit() {
-						Some(token) if self.tasks.len() < ACCEPT_QUEUE_BOUND => {
+					match admit(self.tasks.len()) {
+						Some(token) => {
 							self.tasks.spawn(async move { (token, establish(incoming, deadline).await) });
 						}
-						_ => incoming.refuse(),
+						None => incoming.refuse(),
 					}
 				}
 				Some(done) = self.tasks.join_next() => {
@@ -92,9 +93,12 @@ impl<T> Queue<T> {
 	}
 
 	/// The token for a connection arriving now, or `None` while admission is
-	/// sealed or the queue has no room for what the connection would become.
-	pub(crate) fn admission(&self) -> Option<u64> {
-		self.generation().filter(|_| self.ready.len() < ACCEPT_QUEUE_BOUND)
+	/// sealed or every seat is taken. A connection holds one seat from its
+	/// first packet until it is claimed, so one that finishes its handshake
+	/// always has room here. `establishing` counts those still on the way.
+	pub(crate) fn admission(&self, establishing: usize) -> Option<u64> {
+		self.generation()
+			.filter(|_| self.ready.len() + establishing < ACCEPT_QUEUE_BOUND)
 	}
 
 	pub(crate) fn set_enabled(&mut self, enabled: bool) -> VecDeque<T> {
@@ -145,6 +149,19 @@ mod tests {
 		assert_eq!(queue.pop(), None);
 		assert!(queue.push(queue.generation().unwrap(), 1002));
 		assert_eq!(queue.pop(), Some(1002));
+	}
+
+	#[test]
+	fn a_seat_covers_a_connection_from_arrival_until_it_is_claimed() {
+		let bound = super::super::ACCEPT_QUEUE_BOUND;
+		let mut queue = Queue::new(Readiness::new().unwrap());
+		let generation = queue.generation().unwrap();
+		assert!(queue.push(generation, 0));
+		// Every other seat is on its way, so the next arrival has none.
+		assert_eq!(queue.admission(bound - 2), Some(generation));
+		assert_eq!(queue.admission(bound - 1), None);
+		assert_eq!(queue.pop(), Some(0));
+		assert_eq!(queue.admission(bound - 1), Some(generation));
 	}
 
 	#[test]
