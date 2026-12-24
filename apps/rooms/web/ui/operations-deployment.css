@@ -162,10 +162,6 @@
 .deployment .confirm > .deployment-work {
 	margin-block: var(--gap-row);
 }
-/* The fold's word stands on the edge of the sentences above it. */
-.deployment-settings > summary {
-	margin-inline-start: -10px;
-}
 .deployment-settings[open] {
 	margin-block-end: var(--gap-row);
 }
@@ -286,11 +282,9 @@
 	padding-top: var(--gap-section);
 	border-top-color: var(--rule);
 }
-/* An approved repair of several resources lists them under its own line. */
+/* An approved repair of several resources lists them under their kind. */
 .deployment-work > .entry > .entries {
 	margin-block: var(--gap-row);
-	padding-top: var(--gap-group);
-	border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
 }
 /* A name here is short enough to keep its tag beside it on a phone. */
 .deployment .entry-head[data-one-line] > .entry-name {
@@ -350,6 +344,10 @@
 .deployment-row > .deployment-values {
 	padding-block-end: var(--gap-group);
 }
+/* Steps have no label over them to hold them off the row's own shade. */
+.deployment-row > .deployment-values:has(> .deployment-steps:first-child) {
+	padding-block-start: var(--gap-row);
+}
 /* A closed row keeps a press's height around one line of text. Where one ends
    or begins its well, the well's padding would add to that, so it gives way. */
 .deployment-subjects:last-child,
@@ -361,7 +359,7 @@
 }
 /* The columns' names are not drawn here, so the first row begins the well. */
 @container (max-width: 719.98px) {
-	.deployment-columns + .deployment-subjects {
+	.deployment-columns:first-child + .deployment-subjects {
 		margin-block-start: calc(-1 * var(--gap-row));
 	}
 }
@@ -410,6 +408,9 @@
 		font-size: var(--type-caption);
 		font-weight: 700;
 		color: var(--ink-soft);
+	}
+	.guidance + .deployment-columns {
+		margin-block-start: var(--gap-row);
 	}
 }
 .deployment-source {

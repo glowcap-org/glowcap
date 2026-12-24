@@ -11,7 +11,7 @@ declare const notices: NoticesPage;
 
 const WHY = "the route broke";
 /** The answer the page's host gives when it does not take a request. */
-const HOST_REFUSED = "The plan changed before this was sent. Review it again.";
+const HOST_REFUSED = "The deployment changed before this was sent. Check the latest report.";
 
 export async function lateDeployment(
 	page: Page,

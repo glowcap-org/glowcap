@@ -249,7 +249,11 @@ export function Deployment({ selection }: { selection: string }) {
 							onBlur={() => was.current.focused = false}
 						>
 							<div className="entry-head">
-								<span className="entry-name">
+								<span
+									className={groups.some(({ key }) => key === approved.node)
+										? "group-label"
+										: "entry-name"}
+								>
 									{resource(approved.node, report.target, report.conditions)}
 									{own && <StateTag row={own} />}
 								</span>

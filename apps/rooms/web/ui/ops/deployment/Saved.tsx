@@ -83,6 +83,7 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 						? unchecked > 0 ? copy.unlooked(unchecked, subjects.length) : undefined
 						: copy.asSaved(asSaved, subjects.length)}
 				>
+					{key === "rooms" && <p className="hint guidance">{copy.membershipScope}</p>}
 					<Columns subjects={subjects} />
 					<ul className="entries deployment-subjects">
 						{subjects.map((subject) => (
@@ -94,7 +95,6 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 							/>
 						))}
 					</ul>
-					{key === "rooms" && <p className="hint guidance">{copy.membershipScope}</p>}
 				</Section>
 			))}
 			<Section id="deploymentSaved" title={copy.saved}>
