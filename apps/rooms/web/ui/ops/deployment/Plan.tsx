@@ -19,8 +19,8 @@ type Props = {
 	groups: Branch[];
 	conditions: Conditions;
 	reviewing: string | undefined;
-	/** The approved repair tells its own work. The controller runs it only when
-	 * nothing outside it is pending, so no other change can be reviewed. */
+	/** The approved repair tells its own work. Its report looks at nothing else
+	 * and offers nothing, so there is no change to review until it ends. */
 	approved: boolean;
 	/** What was said about a change, drawn beside it. */
 	answer: (key: string) => ReactNode;

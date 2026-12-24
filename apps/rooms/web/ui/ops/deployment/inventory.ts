@@ -21,7 +21,8 @@ export interface Subject {
 	readonly row: Row;
 	/** The most pressing of its own standing and its parts'. */
 	readonly standing: Pick<Row, "state" | "label">;
-	/** The memberships, links and session of this subject that are not as saved. */
+	/** The memberships and links of this subject that are not as saved. A bot's
+	 * own row already tells its session's steps. */
 	readonly parts: readonly Row[];
 }
 
@@ -42,7 +43,7 @@ export function inventory(groups: readonly Branch[]) {
 	];
 	const known = new Set(subjects.flatMap((group) => group.rows.map((row) => row.key)));
 	const parts = new Map<string, Row[]>();
-	for (const row of rows("sessions", "access", "memberships")) {
+	for (const row of rows("access", "memberships")) {
 		if (row.state === "reconciled") continue;
 		// A link for a session that is not on this page still has to be seen.
 		const subject = subjectOf(row.key);

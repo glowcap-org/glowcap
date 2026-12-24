@@ -1,5 +1,5 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { type Conditions, membership, sessions, states, type Target } from "./report.ts";
+import { type Conditions, membership, type Report, sessions, states, type Target } from "./report.ts";
 
 function sessionName(cfg: Target, key: string) {
 	if (key === "@shared") return cfg.owner;
@@ -203,6 +203,20 @@ export function work(groups: readonly Branch[]) {
 		changes,
 		toReview: changes.reduce((sum, group) => sum + group.changes.length, 0),
 	};
+}
+
+/** The rows less those another here already tells. A bot's row carries the
+ * steps of its session and of every room it joins. */
+export function told(rows: readonly Row[]): Row[] {
+	const bots = new Set(rows.map((row) => row.key).filter((key) => key.startsWith("bot/")));
+	return rows.filter(({ key }) => !/^(session|seat)\//.test(key) || !bots.has("bot/" + key.split("/")[1]));
+}
+
+/** What stopped the last run as a whole. The controller also lists a withdrawal
+ * here, which is what the operator asked for and is no trouble. */
+export function troubles({ conditions, receipts }: Report): string[] {
+	const asked = receipts?.filter((ack) => ack.withdrawn).map((ack) => ack.reason) ?? [];
+	return conditions.deployment?.messages.filter((said) => !asked.includes(said)) ?? [];
 }
 
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {

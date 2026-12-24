@@ -1,7 +1,7 @@
 // Operator reports keep names scoped and incomplete work visible.
 import { advance, failed, fresh, nextRead, receipt, reviewClosed } from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
-import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
+import { branches, dependencies, resource, told, work } from "../../web/ui/ops/deployment/tree.ts";
 import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
 import { opsAddressOf } from "../../web/ui/ops/address.ts";
@@ -194,7 +194,6 @@ Deno.test("a room or bot stands as the most pressing of its own checks and shows
 	const failing = (key: string) => seen({ ...settled, [key]: { ...settled[key], status: "failed" } });
 	assertEquals(failing("seat/desk/desk")["room/desk"], ["blocked", "seat/desk/desk"]);
 	assertEquals(failing("control/desk/@shared")["bot/desk"], ["blocked", "control/desk/@shared"]);
-	assertEquals(failing("session/desk")["bot/desk"], ["blocked", "session/desk"]);
 	assertEquals(failing("operation/@shared/diagnostics").owner, ["blocked", "operation/@shared/diagnostics"]);
 	// Its own pending change is not as pressing as a membership that failed.
 	assertEquals(
@@ -213,6 +212,36 @@ Deno.test("a room or bot stands as the most pressing of its own checks and shows
 	// A link for a session with no row of its own is still shown.
 	const stray = { ...settled["operation/@shared/diagnostics"], status: "failed" as const };
 	assertEquals(seen({ ...settled, "operation/gone/trace": stray }).owner, ["blocked", "operation/gone/trace"]);
+});
+Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble", () => {
+	const report = fixture();
+	const row = report.conditions["bot/desk"];
+	const change = { status: "pending" as const, messages: ["Install"] };
+	const pending = { ...row, ...change, needs: [] };
+	const keys = (conditions: Report["conditions"]) =>
+		told(work(branches(report.target, conditions)).changes.flatMap((group) => group.changes)).map(({ key }) => key);
+	const settled = Object.fromEntries(
+		Object.entries(report.conditions).map((
+			[key, one],
+		) => [key, { ...one, status: "current" as const, messages: [], needs: [] }]),
+	);
+	const parts = {
+		...settled,
+		"session/desk": pending,
+		"seat/desk/desk": { ...settled["seat/desk/desk"], ...change },
+	};
+	assertEquals(keys({ ...parts, "bot/desk": pending }), ["bot/desk"]);
+	assertEquals(keys(parts).sort(), ["seat/desk/desk", "session/desk"]);
+	const reason = "Approval withdrawn";
+	const stopped = {
+		...report,
+		conditions: { ...settled, deployment: { ...pending, status: "failed" as const, messages: [reason] } },
+	};
+	const ack = { request: "a", node: "bot/desk", verified: false, reason };
+	const said = (withdrawn: boolean) =>
+		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })?.said;
+	assertEquals(said(false), copy.problems(1));
+	assertEquals(said(true) === copy.problems(1), false);
 });
 Deno.test("impact follows transitive dependencies once even with overlapping paths and cycles", () => {
 	const report = fixture();

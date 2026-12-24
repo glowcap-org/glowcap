@@ -133,6 +133,8 @@ export async function lateDeployment(
 	await restore();
 	await page.click("#deploymentVerify");
 	await page.getByText(copy.verified).waitFor();
+	// The reader had gone on to another control, so the answer leaves them there.
+	if (await page.locator("#deploymentVerify:focus").count() === 0) fail("a verified repair took the reader's place");
 	await page.click("#deploymentLeave");
 	await refuse();
 	await page.waitForTimeout(100);

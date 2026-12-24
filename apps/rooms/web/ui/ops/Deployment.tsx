@@ -22,7 +22,7 @@ import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
-import { branches, resource, type Row, work } from "./deployment/tree.ts";
+import { branches, resource, type Row, told, troubles, work } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
 
 const READ_MS = 3000;
@@ -47,8 +47,9 @@ export function Deployment({ selection }: { selection: string }) {
 	const approved = report?.active;
 	const plan = work(groups);
 	// An answer is said beside the change it is about. One whose change has left
-	// the page is said in the head.
-	const about = pending?.node ?? ended?.node;
+	// the page is said in the head, as a success is: its change is done, and one
+	// listed there since is another.
+	const about = pending?.node ?? (ended?.kind === "success" ? undefined : ended?.node);
 	const beside = about !== undefined &&
 		(approved
 			? approved.node === about
@@ -57,17 +58,29 @@ export function Deployment({ selection }: { selection: string }) {
 			));
 	const place = beside ? about : "";
 	const answers = useRef<HTMLDivElement>(null);
-	const wasReviewing = useRef(false);
-	// Whether the reader is with the answer, so it takes them along when it moves.
-	const following = useRef(false);
 	const placed = `${approved ? "approved" : "changes"} ${place}`;
-	const wasAt = useRef(placed);
+	// The focus goes to an answer only from what it replaced: the question, the
+	// Withdraw press, or the answer's own last place. A reader who has gone on to
+	// something else keeps their place.
+	const was = useRef({ interaction, placed, focused: false, seen: false });
 	useEffect(() => {
-		const moved = wasAt.current !== placed && following.current;
-		if (moved || (!review && (pending || (wasReviewing.current && interaction)))) answers.current?.focus();
-		wasAt.current = placed;
-		wasReviewing.current = !!review;
+		const { interaction: before, placed: from, focused, seen } = was.current;
+		was.current.interaction = interaction;
+		was.current.placed = placed;
+		const lost = document.activeElement === document.body;
+		const closed = before != null && "review" in before && interaction != null && !review;
+		const withdrew = before !== interaction && pending?.withdrawing && !pending.notice;
+		if ((closed && lost) || withdrew) answers.current?.focus();
+		else if (from !== placed && focused && lost) answers.current?.focus({ preventScroll: !seen });
 	}, [interaction, pending, review, placed]);
+	useEffect(() => {
+		if (!answers.current) return;
+		const watch = new IntersectionObserver(([entry]) => {
+			was.current.seen = entry.isIntersecting;
+		});
+		watch.observe(answers.current);
+		return () => watch.disconnect();
+	}, [placed]);
 	const enabled = !stale && !pending;
 	async function request(node?: string) {
 		if (!report) return;
@@ -171,8 +184,8 @@ export function Deployment({ selection }: { selection: string }) {
 				className="deployment-answers"
 				ref={answers}
 				tabIndex={-1}
-				onFocus={() => following.current = true}
-				onBlur={() => following.current = false}
+				onFocus={() => was.current.focused = true}
+				onBlur={() => was.current.focused = false}
 			>
 				{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
 				{waiting !== "" && <p className="entry-meta" role="status">{waiting}</p>}
@@ -181,7 +194,7 @@ export function Deployment({ selection }: { selection: string }) {
 					: <p className="entry-meta" role="status">{ended.said}</p>)}
 			</div>
 		);
-	const doing = approved ? [...plan.working, ...plan.changes.flatMap((group) => group.changes)] : [];
+	const doing = approved ? told([...plan.working, ...plan.changes.flatMap((group) => group.changes)]) : [];
 	const own = doing.find((row) => row.key === approved?.node);
 	return (
 		<div className="ops-pane deployment">
@@ -197,7 +210,7 @@ export function Deployment({ selection }: { selection: string }) {
 			>
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
-				{report?.conditions.deployment?.messages.map((said, at) => <Said key={at} kind="failure">{said}</Said>)}
+				{report && troubles(report).map((said, at) => <Said key={at} kind="failure">{said}</Said>)}
 				{answer("")}
 			</OpsSubpageHead>
 			{report === undefined && !lost && <OpsLoading what={copy.report} />}

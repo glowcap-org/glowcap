@@ -1,7 +1,7 @@
 // How the deployment stands, in a tag. The door on the Operator page and the
 // page's own head say it the same way.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { branches, work } from "./tree.ts";
+import { branches, troubles, work } from "./tree.ts";
 import { type ReportWatch, useDeploymentReport } from "./watch.ts";
 
 /** The door's reading only has to be recent, and it stands on a page opened
@@ -18,7 +18,7 @@ export function standing({ report, lost, stale }: ReportWatch): { said: string; 
 	if (report.active) return { said: copy.repairing };
 	if (report.target === null) return null;
 	const { working, problems, removals, toReview } = work(branches(report.target, report.conditions));
-	const count = problems.length + (report.conditions.deployment?.messages.length ? 1 : 0);
+	const count = problems.length + (troubles(report).length > 0 ? 1 : 0);
 	if (count > 0) return { said: copy.problems(count), tone: "danger" };
 	if (toReview > 0) {
 		return { said: copy.toReview(toReview), tone: "accent" };
