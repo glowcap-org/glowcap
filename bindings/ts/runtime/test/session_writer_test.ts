@@ -1,10 +1,10 @@
 // Session writes over bounded channels, retirement callbacks, and task failures.
 import {
-	BINDING_SESSION_CLOSE_TIMEOUT_MS,
 	CLOSED,
 	CODEC,
 	DESIGNATOR_SCHEME_ADDRESS,
 	DESIGNATOR_SCHEME_KEY,
+	DRIVER_TRANSPORT_CLOSE_MS,
 	FRAME_TOO_LARGE,
 	TIMEOUT,
 } from "@glowcap/abi";
@@ -154,7 +154,7 @@ async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
 	const install = (value: unknown) =>
 		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
 	install((handler: () => void, delay?: number) =>
-		realSetTimeout(handler, delay === BINDING_SESSION_CLOSE_TIMEOUT_MS ? 20 : delay)
+		realSetTimeout(handler, delay === DRIVER_TRANSPORT_CLOSE_MS ? 20 : delay)
 	);
 	let closed: PromiseSettledResult<void>;
 	try {

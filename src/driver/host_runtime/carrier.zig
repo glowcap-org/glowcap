@@ -12,7 +12,7 @@ const Internal = runtime.Internal;
 const pending_state = @import("pending.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const Wire = HostRuntime.Wire;
-const transport_close_ms: i32 = 5_000;
+const transport_close_ms = runtime.transport_close_ms;
 
 /// Report whether a deadline was due and the carrier sweep ran.
 pub fn progressCarrierCloseDeadlines(self: *HostRuntime) bool {

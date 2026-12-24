@@ -80,6 +80,34 @@ class RelayFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(isinstance(chunk, memoryview) for chunk in chunks))
         self.assertTrue(all(chunk.obj is oversized for chunk in chunks))
 
+    async def test_websocket_abort_ends_a_send_and_a_close_the_partner_never_reads(self) -> None:
+        class UnreadWebSocket:
+            """Parks every send and close until its socket is dropped."""
+
+            def __init__(self) -> None:
+                self.dropped = asyncio.Event()
+                self.transport = self
+
+            def abort(self) -> None:
+                self.dropped.set()
+
+            async def send(self, _chunk) -> None:
+                await self.dropped.wait()
+                raise ConnectionError("the socket closed")
+
+            async def close(self) -> None:
+                await self.dropped.wait()
+
+        transport = _WebSocketTransport(UnreadWebSocket())
+        writing = asyncio.ensure_future(transport.write(b"frame"))
+        closing = asyncio.ensure_future(transport.wait_closed())
+        _done, parked = await asyncio.wait({writing, closing}, timeout=0.05)
+        self.assertEqual(parked, {writing, closing})
+        transport.abort()
+        await asyncio.wait_for(closing, 5)
+        with self.assertRaisesRegex(ConnectionError, "the socket closed"):
+            await asyncio.wait_for(writing, 5)
+
     async def test_pump_preserves_primary_and_both_close_failures(self) -> None:
         primary = OSError("WebSocket read failed")
         channel_close = OSError("channel close failed")

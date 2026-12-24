@@ -1,7 +1,9 @@
-import { INTERNAL } from "@glowcap/abi";
+import { INTERNAL, OK } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
+import { loopS } from "../internal/ffi/driver.ts";
+import type { Ptr } from "../internal/ffi/runtime.ts";
 import type { Session } from "../session.ts";
 import { assert } from "../../test/assert.ts";
 
@@ -38,6 +40,29 @@ Deno.test("a background failure runs each retained release once", async () => {
 	await loop.close().catch(() => {});
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert(ran === 1, `the release ran ${ran} times`);
+});
+
+Deno.test("a wake has left the loop before a failure releases it", async () => {
+	const loop = DriverLoop.takeHost(new Host());
+	const inner = loop as unknown as {
+		_h: Ptr;
+		_parkExited: Promise<void> | null;
+		_failBackground(error: unknown): void;
+	};
+	const failure = new GlowcapError(INTERNAL, "driver loop failed");
+	loop.start();
+	// A status returned here, instead of a promise, is a call no release can overtake.
+	assert(loopS.glowcap_driver_wake(inner._h) === OK, "the wake is still running inside the loop");
+	loop.parkWake();
+	inner._failBackground(failure);
+	let observed: unknown;
+	try {
+		await loop.close();
+	} catch (error) {
+		observed = error;
+	}
+	assert(observed === failure, "close lost the loop's failure");
+	await inner._parkExited;
 });
 
 Deno.test("Host retirement invalidates the consumed handle before notifying session wrappers", async () => {

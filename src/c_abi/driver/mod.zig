@@ -184,6 +184,9 @@ pub const GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS: u32 = @intCast(driver.default_han
 pub const GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS: u32 = @intCast(driver.default_listener_setup_ms);
 /// Default application-answer progress budget in milliseconds.
 pub const GLOWCAP_DRIVER_DEFAULT_SETTLE_MS: u32 = @intCast(driver.default_settle_ms);
+/// Milliseconds a closed session's partner has to read its final frames
+/// before the loop ends the transport.
+pub const GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS: u32 = @intCast(driver.transport_close_ms);
 /// Default busy-poll window in nanoseconds: zero parks at once.
 pub const GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS: u64 = 0;
 /// The longest busy-poll window the loop adopts. A cross-thread settle or

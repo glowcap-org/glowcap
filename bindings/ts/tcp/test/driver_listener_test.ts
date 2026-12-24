@@ -5,6 +5,7 @@ import {
 	formatLocatorUri,
 	GlowcapError,
 	Host,
+	type Ref,
 	Runtime,
 	type Session,
 } from "../../runtime/mod.ts";
@@ -177,6 +178,31 @@ Deno.test("a Host on a driver loop runs its own tell and still closes", async ()
 	assert(ran, "the Host's own tell never reached its actor");
 	await server.close();
 	await host.close();
+});
+
+Deno.test("a driver loop that never goes idle lets a timer fire", async () => {
+	// The actor tells itself until the deadline, so every driver step finds
+	// work. A timer on the same thread must fire long before the storm ends,
+	// and the close that follows must complete over the work still queued.
+	const host = new Host();
+	const server = await tcp.listen("127.0.0.1", 0, { host });
+	try {
+		const stormEnds = performance.now() + 2_000;
+		let own: Ref | null = null;
+		own = host.spawn(() => {
+			if (own != null && performance.now() < stormEnds) host.tell(own, "again");
+			return null;
+		});
+		host.tell(own, "again");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert(
+			performance.now() < stormEnds - 1_000,
+			"the timer waited for the driver loop to go idle",
+		);
+	} finally {
+		await server.close();
+		await host.close();
+	}
 });
 
 Deno.test("keyed and Noise listeners preserve a supplied Host", async () => {

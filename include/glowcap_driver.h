@@ -40,6 +40,8 @@ typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 #define GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS 10000
 /* Default GlowcapDriverOptions.settle_ms. */
 #define GLOWCAP_DRIVER_DEFAULT_SETTLE_MS 10000
+/* Milliseconds a closed session's partner has to read its final frames before the loop ends the transport. */
+#define GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS 5000
 /* Default GlowcapDriverOptions.busy_poll_ns. */
 #define GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS 0
 /* Longest GlowcapDriverOptions.busy_poll_ns the loop adopts; a longer window is refused. */
@@ -250,7 +252,8 @@ int32_t glowcap_driver_readiness_fd(GlowcapDriverLoop *loop, int32_t *out_fd);
 /* Advance listeners, in-flight opens, wires, Host actions, and handshakes.
    GLOWCAP_OK means immediate work was observed or an event remains queued;
    GLOWCAP_ERR_WOULD_BLOCK means the loop is drained after the requested wait.
-   Edge-triggered embedders call until WOULD_BLOCK before clearing readiness.
+   Edge-triggered embedders call until WOULD_BLOCK before clearing readiness,
+   or stop early and post glowcap_driver_wake first.
    Drain events after every call that returns GLOWCAP_OK. After admission, any
    other result is terminal. Later steps and consuming release preserve its cause.
    A null handle, wrong thread, or reentrant call is refused before admission. */
