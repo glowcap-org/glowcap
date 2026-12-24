@@ -17,19 +17,13 @@ export function standing({ report, lost, stale }: ReportWatch): { said: string; 
 	if (stale) return { said: copy.notUpdating, tone: "warn" };
 	if (report.active) return { said: copy.repairing };
 	if (report.target === null) return null;
-	const { working, problems, toReview } = work(branches(report.target, report.conditions));
+	const { working, problems, removals, toReview } = work(branches(report.target, report.conditions));
 	const count = problems.length + (report.conditions.deployment?.messages.length ? 1 : 0);
 	if (count > 0) return { said: copy.problems(count), tone: "danger" };
 	if (toReview > 0) {
 		return { said: copy.toReview(toReview), tone: "accent" };
 	}
-	if (
-		Object.entries(report.conditions).some(([key, row]) =>
-			key.startsWith("remove/") && (row.status === "pending" || row.managed && row.status === "current")
-		)
-	) {
-		return { said: copy.hostRemoval, tone: "warn" };
-	}
+	if (removals.length > 0) return { said: copy.states.removal, tone: "warn" };
 	if (working.length > 0) return { said: copy.states.reconciling };
 	// The host's own rule for a deployment with nothing left to do.
 	const settled = Object.values(report.conditions).every((row) => row.status === "current");

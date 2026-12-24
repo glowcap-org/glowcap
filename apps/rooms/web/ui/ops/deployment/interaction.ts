@@ -8,9 +8,9 @@ type Pending = Approval & {
 	/** The notice says that nothing answered, which a later report can. */
 	unanswered?: true;
 };
-/** How a review or a request ended. One with no `kind` is neither the
- * operator's success nor a refusal, such as a withdrawal that was taken. */
-type Ended = { said: string; kind?: "success" | "warning" | "failure" };
+/** How a review or a request for `node` ended. One with no `kind` is neither
+ * the operator's success nor a refusal, such as a withdrawal that was taken. */
+type Ended = { node: string; said: string; kind?: "success" | "warning" | "failure" };
 export type Interaction = null | Ended | { review: Approval } | Pending;
 /** What a page drawn again keeps: a request the host has still to answer. A
  * review, and an outcome already said, went with the page before it. */
@@ -31,8 +31,8 @@ export function fresh(report: Report, now: number) {
 
 /** Why a review closed by itself: the report stopped, or a newer check
  * replaced what it showed. */
-export function reviewClosed(stale: boolean): Ended {
-	return { said: stale ? copy.interrupted : copy.expired, kind: "warning" };
+export function reviewClosed(node: string, stale: boolean): Ended {
+	return { node, said: stale ? copy.interrupted : copy.expired, kind: "warning" };
 }
 
 /** A review belongs to a single uninterrupted offer. A submitted request
@@ -41,10 +41,10 @@ export function advance(current: Interaction, report: Report | null | undefined,
 	if (current == null || "said" in current) return current;
 	if ("review" in current) {
 		const { request, node } = current.review;
-		return !stale && report?.revision === request && report.offers[node] ? current : reviewClosed(stale);
+		return !stale && report?.revision === request && report.offers[node] ? current : reviewClosed(node, stale);
 	}
 	if (report === undefined) return current;
-	if (report === null) return unconfirmed;
+	if (report === null) return unconfirmed(current.node);
 	const ended = receipt(current, report);
 	if (ended != null) return ended;
 	// An approval the report lists as active was heard after all.
@@ -62,21 +62,28 @@ export function failed(current: Interaction, sent: Pending, failure: DeploymentF
 	if (failure.unanswered) return { ...sent, notice: failure.why, unanswered: true };
 	return sent.withdrawing
 		? { request: sent.request, node: sent.node, notice: failure.why }
-		: { said: failure.why, kind: "failure" };
+		: { node: sent.node, said: failure.why, kind: "failure" };
 }
 
-const unconfirmed: Ended = { said: copy.unconfirmed, kind: "warning" };
+function unconfirmed(node: string): Ended {
+	return { node, said: copy.unconfirmed, kind: "warning" };
+}
 
 export function receipt(pending: Pending, report: Report): Ended | undefined {
+	const { node } = pending;
 	const matches = (item: Approval) => item.request === pending.request && item.node === pending.node;
 	const ack = report.receipts?.find(matches);
 	if (ack?.verified) {
-		return pending.withdrawing ? { said: copy.alreadyFinished } : { said: copy.verified, kind: "success" };
+		return pending.withdrawing
+			? { node, said: copy.alreadyFinished }
+			: { node, said: copy.verified, kind: "success" };
 	}
 	if (ack?.reason) {
-		return pending.withdrawing && ack.withdrawn ? { said: ack.reason } : { said: ack.reason, kind: "failure" };
+		return pending.withdrawing && ack.withdrawn
+			? { node, said: ack.reason }
+			: { node, said: ack.reason, kind: "failure" };
 	}
-	if (ack) return unconfirmed;
+	if (ack) return unconfirmed(node);
 	if (report.revision === pending.request || (report.active && matches(report.active))) return;
-	return unconfirmed;
+	return unconfirmed(node);
 }

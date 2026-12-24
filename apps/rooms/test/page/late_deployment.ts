@@ -25,17 +25,21 @@ export async function lateDeployment(
 		await page.getByText(copy.waiting).waitFor();
 	};
 	await show({ late: "deployment" });
-	const saved = page.locator("#late details", { hasText: copy.rooms }).first();
+	const saved = page.locator("#late #deployment-rooms details").first();
 	await saved.locator("summary").click();
-	await saved.getByText("#desk").waitFor();
+	await saved.getByText(copy.manager, { exact: true }).waitFor();
 	await saved.locator("summary").click();
 	// The fold hears that it closed a task after the click.
 	await page.waitForTimeout(100);
-	if (await saved.getByText("#desk").count() === 0) fail("a closing fold dropped what it was closing over");
+	if (await saved.getByText(copy.manager, { exact: true }).count() === 0) {
+		fail("a closing fold dropped what it was closing over");
+	}
 	await restore();
 	await refuse();
-	await page.locator("#late [role=alert]", { hasText: WHY }).waitFor()
-		.catch((error) => fail(`the deployment page did not show its refusal: ${error}`));
+	// Said beside the change it is about, with the reader's place kept there.
+	const beside = page.locator("#deploymentChanges .entry", { hasText: "scout" }).locator(".deployment-answers:focus");
+	await beside.locator("[role=alert]", { hasText: WHY }).waitFor()
+		.catch((error) => fail(`the deployment page did not show its refusal beside the change: ${error}`));
 	if (await page.locator(".toast").count() > 0) fail("a refusal the deployment page shows was also a notice");
 	await show({ late: null });
 

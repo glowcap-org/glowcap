@@ -35,18 +35,27 @@ export const deployment = {
 	working: "In progress",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
-	reviewFor: (action: string, name: string) => `${action} for ${name}`,
-	botScope:
-		"This repair can stop the bot, update its session and join rooms. Operator links require separate approval.",
+	reviewFor: (action: string, name: string) => `${action}: ${name}`,
+	botScope: (count: number) =>
+		(count === 1
+			? "This repair can stop the bot, update its session and join rooms."
+			: "This repair can stop the bots, update their sessions and join rooms.") +
+		" Operator links require separate approval.",
 	savedManager: (manager: string) => `The saved configuration names ${manager} as manager.`,
-	stoppedCount: (n: number) => n === 1 ? "1 bot" : `${n} bots`,
-	ready: (current: number, total: number) => `${current} of ${total} ready`,
+	asSaved: (current: number, total: number) =>
+		current < total ? `${current} of ${total} as saved` : total === 1 ? "As saved" : "All as saved",
+	roomLine: (manager: string, members: number) =>
+		`Managed by ${manager}, ` +
+		(members === 0 ? "no planned members" : members === 1 ? "1 planned member" : `${members} planned members`),
+	botLine: (harness: string, permission: string, project: string | null) =>
+		`${harness} with ${permission} permission` + (project === null ? "" : ` in ${project}`),
+	receives: "Directory access",
 	waitingOn: (names: string[]) => "Waiting on " + names.join(", "),
 	source: "View configuration JSON",
 	restore: "Restore settings",
-	review: "Review changes",
+	review: "Review",
 	saved: "Saved configuration",
-	edit: "The host sets these values with configure --register.",
+	edit: "The host sets the rooms, bots and access on this page with configure --register.",
 	confirm: (name: string) =>
 		`Restore the saved settings for ${name}? Messages and unrelated memberships stay in place.`,
 	shared: "Shared session",
@@ -62,10 +71,8 @@ export const deployment = {
 	managed: "Plan permanent removal",
 	unmanaged: "Leave in place",
 	omitted: "This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it.",
-	hostRemoval: "Removal needs host review",
 	absent: "Absent",
 	offline: "Offline",
-	absentCount: (current: number, total: number) => `${current} of ${total} absent`,
 	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
 	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
@@ -103,5 +110,6 @@ export const deployment = {
 		reconciled: "Ready",
 		unchecked: "Unchecked",
 		reconciling: "In progress",
+		removal: "Removal needs host review",
 	},
 };

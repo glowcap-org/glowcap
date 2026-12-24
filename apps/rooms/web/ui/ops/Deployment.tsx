@@ -14,17 +14,19 @@ import { Said } from "../Said.tsx";
 import { dayLabel, fmtTime } from "../text.ts";
 import { dayToday } from "../../../lib/text/directory.ts";
 import { OpsLoading } from "./Loading.tsx";
-import { SectionTitle } from "./Section.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
-import { Plan, Reason, Settings } from "./deployment/Plan.tsx";
+import { Plan } from "./deployment/Plan.tsx";
+import { Saved } from "./deployment/Saved.tsx";
+import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
-import { resource, type Row } from "./deployment/tree.ts";
+import { branches, resource, type Row, work } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
 
 const READ_MS = 3000;
+const NAMES = new Intl.ListFormat("en");
 
 function checked(at: number): string {
 	const time = fmtTime(new Date(at));
@@ -40,12 +42,32 @@ export function Deployment({ selection }: { selection: string }) {
 	const pending = interaction != null && "request" in interaction ? interaction : undefined;
 	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
 	const ended = interaction != null && "said" in interaction ? interaction : undefined;
+	const target = report?.target;
+	const groups = target ? branches(target, report.conditions) : [];
+	const approved = report?.active;
+	const plan = work(groups);
+	// An answer is said beside the change it is about. One whose change has left
+	// the page is said in the head.
+	const about = pending?.node ?? ended?.node;
+	const beside = about !== undefined &&
+		(approved
+			? approved.node === about
+			: plan.changes.some(({ key, changes }) =>
+				key === about ? changes.length > 1 : changes.some((row) => row.key === about)
+			));
+	const place = beside ? about : "";
 	const answers = useRef<HTMLDivElement>(null);
 	const wasReviewing = useRef(false);
+	// Whether the reader is with the answer, so it takes them along when it moves.
+	const following = useRef(false);
+	const placed = `${approved ? "approved" : "changes"} ${place}`;
+	const wasAt = useRef(placed);
 	useEffect(() => {
-		if (!review && (pending || (wasReviewing.current && interaction))) answers.current?.focus();
+		const moved = wasAt.current !== placed && following.current;
+		if (moved || (!review && (pending || (wasReviewing.current && interaction)))) answers.current?.focus();
+		wasAt.current = placed;
 		wasReviewing.current = !!review;
-	}, [interaction, pending, review]);
+	}, [interaction, pending, review, placed]);
 	const enabled = !stale && !pending;
 	async function request(node?: string) {
 		if (!report) return;
@@ -56,7 +78,7 @@ export function Deployment({ selection }: { selection: string }) {
 			(review?.node !== node || review.request !== report.revision || !enabled || !fresh(report, Date.now()) ||
 				!report.offers[node])
 		) {
-			setInteraction(reviewClosed(stale));
+			setInteraction(reviewClosed(node, stale));
 			return;
 		}
 		const sent = node ? approval : { ...approval, withdrawing: true };
@@ -85,8 +107,8 @@ export function Deployment({ selection }: { selection: string }) {
 			return failed(current, sent, refusal);
 		});
 		if (answered) return;
-		const about = resource(approval.node, report.target, report.conditions);
-		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, about));
+		const name = resource(approval.node, report.target, report.conditions);
+		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, name));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
@@ -103,6 +125,7 @@ export function Deployment({ selection }: { selection: string }) {
 				<Button
 					variant="quiet"
 					disabled={!enabled || asking}
+					busy={!stale && pending?.node === node && !pending.notice}
 					aria-label={label}
 					onClick={() => setInteraction({ review: { request: report.revision, node } })}
 				>
@@ -113,7 +136,7 @@ export function Deployment({ selection }: { selection: string }) {
 				<Confirm
 					key={node}
 					label={label}
-					say={copy.confirm(title)}
+					say={copy.confirm(NAMES.format(rows.map((row) => row.title)))}
 					keep={copy.cancel}
 					commit={copy.restore}
 					tone="primary"
@@ -121,14 +144,19 @@ export function Deployment({ selection }: { selection: string }) {
 					onKeep={() => setInteraction(null)}
 					onCommit={() => void request(node)}
 				>
-					{rows.map((row) => (
-						<div className="deployment-values" key={row.key}>
-							{rows.length > 1 && <p className="group-label">{row.title}</p>}
-							{rows.length > 1 && <Reason row={row} />}
-							<Settings row={row} />
-						</div>
-					))}
-					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope}</p>}
+					{rows.length > 1
+						? (
+							<ul className="entries">
+								{rows.map((row) => (
+									<Entry key={row.key} row={row} tag={false}>
+										<Reason row={row} />
+										<Settings row={row} wide />
+									</Entry>
+								))}
+							</ul>
+						)
+						: rows.map((row) => <Settings key={row.key} row={row} wide />)}
+					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope(rows.length)}</p>}
 				</Confirm>
 			),
 		};
@@ -137,6 +165,24 @@ export function Deployment({ selection }: { selection: string }) {
 	const waiting = pending && !pending.notice && !stale && (pending.withdrawing || !report?.active)
 		? pending.withdrawing ? copy.withdrawing : copy.waiting
 		: "";
+	const answer = (key: string) =>
+		key === place && (
+			<div
+				className="deployment-answers"
+				ref={answers}
+				tabIndex={-1}
+				onFocus={() => following.current = true}
+				onBlur={() => following.current = false}
+			>
+				{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
+				{waiting !== "" && <p className="entry-meta" role="status">{waiting}</p>}
+				{ended && (ended.kind
+					? <Said kind={ended.kind}>{ended.said}</Said>
+					: <p className="entry-meta" role="status">{ended.said}</p>)}
+			</div>
+		);
+	const doing = approved ? [...plan.working, ...plan.changes.flatMap((group) => group.changes)] : [];
+	const own = doing.find((row) => row.key === approved?.node);
 	return (
 		<div className="ops-pane deployment">
 			<OpsSubpageHead
@@ -152,13 +198,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
 				{report?.conditions.deployment?.messages.map((said, at) => <Said key={at} kind="failure">{said}</Said>)}
-				<div className="deployment-answers" ref={answers} tabIndex={-1}>
-					{pending?.notice && <Said kind="failure">{pending.notice}</Said>}
-					{waiting !== "" && <p className="lead" role="status">{waiting}</p>}
-					{ended && (ended.kind
-						? <Said kind={ended.kind}>{ended.said}</Said>
-						: <p className="lead" role="status">{ended.said}</p>)}
-				</div>
+				{answer("")}
 			</OpsSubpageHead>
 			{report === undefined && !lost && <OpsLoading what={copy.report} />}
 			{report === null && (
@@ -166,37 +206,50 @@ export function Deployment({ selection }: { selection: string }) {
 					<p className="empty">{copy.empty}</p>
 				</div>
 			)}
-			{report?.active && (
-				<section className="ops-section" id="deploymentApproved">
-					<SectionTitle>{copy.approved}</SectionTitle>
-					<div className="group well">
-						<div className="entry">
-							<div className="entry-head" data-one-line>
-								<span className="entry-name">
-									{resource(report.active.node, report.target, report.conditions)}
-								</span>
-								<div className="actions">
-									<Button
-										variant="quiet"
-										busy={!!pending?.withdrawing && !pending.notice}
-										onClick={() => void request()}
-									>
-										{copy.withdraw}
-									</Button>
-								</div>
+			{approved && (
+				<Section id="deploymentApproved" title={copy.approved}>
+					<div className="entry">
+						<div className="entry-head">
+							<span className="entry-name">
+								{resource(approved.node, report.target, report.conditions)}
+							</span>
+							<div className="actions">
+								<Button
+									variant="quiet"
+									busy={!!pending?.withdrawing && !pending.notice}
+									onClick={() => void request()}
+								>
+									{copy.withdraw}
+								</Button>
 							</div>
-							<p className="entry-meta">{copy.stopping}</p>
 						</div>
+						{own && <Reason row={own} />}
+						{doing.length > (own ? 1 : 0) && (
+							<ul className="entries">
+								{doing.filter((row) => row !== own).map((row) => (
+									<Entry key={row.key} row={row}>
+										<Reason row={row} />
+									</Entry>
+								))}
+							</ul>
+						)}
+						<p className="hint guidance">{copy.stopping}</p>
+						{answer(approved.node)}
 					</div>
-				</section>
+				</Section>
 			)}
-			{report?.target && (
-				<Plan
-					target={report.target}
-					conditions={report.conditions}
-					repair={repair}
-					reviewing={review?.request === report.revision ? review.node : undefined}
-				/>
+			{target && (
+				<>
+					<Plan
+						groups={groups}
+						conditions={report.conditions}
+						repair={repair}
+						reviewing={review?.request === report.revision ? review.node : undefined}
+						approved={approved != null}
+						answer={answer}
+					/>
+					<Saved groups={groups} target={target} />
+				</>
 			)}
 		</div>
 	);
