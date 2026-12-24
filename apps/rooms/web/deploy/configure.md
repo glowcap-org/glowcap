@@ -405,9 +405,9 @@ Run `deployment up` again to attach the directories. The container reads the rep
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Operator** and choose **Deployment**. If the workshop is blocked, expand the list under **#workshop** to see which bots and memberships depend on it. Open a row under **Rooms** or **Bots** to check its manager or settings, who is meant to join or operate it, and any membership or link that isn’t ready.
+Under **Operations**, open **Operator** and choose **Deployment**. If the workshop is blocked, expand the list under **#workshop** to see which bots and memberships depend on it. Each row under **Rooms** and **Bots** shows its main settings. Open one to see who is meant to join or operate it, and any membership or link that isn’t ready.
 
-Under **Changes to review**, choose **Review** for one item or **Review all** for a group. Check the names and saved settings, then choose **Restore settings**. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
+Under **Changes to review**, choose **Review** for one item or **Review all** for a group. Check the names and changes, then choose **Approve**. **Saved settings** shows what each room or bot is set to. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
 
 Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 

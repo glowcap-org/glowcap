@@ -177,7 +177,7 @@ function OperatorRow({ request }: { request: () => Promise<string> }) {
 }
 
 /** The one answer that says the host did not take a deployment request. */
-const HOST_REFUSED = "refresh the deployment plan first";
+const HOST_REFUSED = "The deployment changed before this was sent. Check the latest report.";
 
 /** The deployment page over one bot the host offers to restore. A press on its
  * way back to the operator page leaves the request running, and another returns. */

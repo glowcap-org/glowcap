@@ -54,7 +54,7 @@ impl Console {
 		// Polling may share a recent snapshot. An approval must consult the current file.
 		let view = review(root)?.ok_or("missing report")?;
 		if !request.allowed(&view) {
-			return Err("refresh the deployment plan first".into());
+			return Err("The deployment changed before this was sent. Check the latest report.".into());
 		}
 		#[cfg(unix)]
 		{
@@ -94,7 +94,7 @@ mod tests {
 		view["revision"] = json!("b".repeat(32));
 		std::fs::write(&path, view.to_string()).unwrap();
 		let request = json!({"revision":revision,"work":{"action":"approve","node":"owner"}});
-		assert!(matches!(console.request(request.to_string()), Err(reason) if reason.contains("refresh")));
+		assert!(matches!(console.request(request.to_string()), Err(reason) if reason.contains("deployment changed")));
 		view["admissionDirectories"] = json!({});
 		std::fs::write(&path, view.to_string()).unwrap();
 		assert!(review(&root).is_err());

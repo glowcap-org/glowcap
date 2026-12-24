@@ -38,7 +38,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 		<>
 			{problems.length > 0 && (
 				<Section id="deploymentProblems" title={copy.attention} count={problems.length}>
-					<ul className="entries">
+					<ul className="entries deployment-work">
 						{problems.map((row) => (
 							<Entry key={row.key} row={row}>
 								<Reason row={row} />
@@ -62,7 +62,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 								{all?.question}
 								{answer(group.key)}
 								{reviewing !== group.key && (
-									<ul className="entries">
+									<ul className="entries deployment-work">
 										{group.changes.map((row) => {
 											const stop = row.key.startsWith("stop/");
 											const one = stop ? null : repair(row.key, row.title, [row]);

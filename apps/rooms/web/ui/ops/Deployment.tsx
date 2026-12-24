@@ -18,7 +18,7 @@ import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
-import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
+import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, placeOf, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
@@ -113,7 +113,7 @@ export function Deployment({ selection }: { selection: string }) {
 		});
 		if (answered) return;
 		const name = resource(approval.node, report.target, report.conditions);
-		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, name));
+		sayAway(pressRefused(node ? copy.approve : copy.withdraw, refusal.why, name));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
@@ -125,6 +125,10 @@ export function Deployment({ selection }: { selection: string }) {
 		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
 		const label = copy.reviewFor(action, title);
 		const asking = review?.request === report.revision && review.node === node;
+		// A note every row shares is said once, under them all.
+		const note = rows.every((row) => row.detail === rows[0].detail) ? rows[0].detail : undefined;
+		const saved = rows.some((row) => row.cells ?? row.facts);
+		const settings = (row: Row) => <Settings row={{ cells: row.cells, facts: row.facts }} />;
 		return {
 			asker: (
 				<Button
@@ -143,31 +147,44 @@ export function Deployment({ selection }: { selection: string }) {
 					label={label}
 					say={copy.confirm(
 						rows.length > 1
-							? copy.theseChanges
-							: /^(seat|control|operation)\//.test(node)
+							? copy.theseChanges(rows.length)
+							: /^(seat|control|operation|session)\//.test(node)
 							? copy.thisChange
-							: title,
+							: copy.changesTo(title),
 					)}
 					keep={copy.cancel}
-					commit={copy.restore}
+					commit={copy.approve}
 					tone="primary"
 					commitDisabled={!enabled}
 					onKeep={() => setInteraction(null)}
 					onCommit={() => void request(node)}
 				>
-					{rows.length > 1
-						? (
-							<ul className="entries">
-								{rows.map((row) => (
-									<Entry key={row.key} row={row} tag={false}>
-										<Reason row={row} />
-										<Settings row={row} wide />
-									</Entry>
-								))}
-							</ul>
-						)
-						: rows.map((row) => <Settings key={row.key} row={row} wide />)}
+					{rows.length > 1 && (
+						<ul className="entries deployment-work">
+							{rows.map((row) => (
+								<Entry key={row.key} row={row} tag={false}>
+									<Reason row={row} />
+									{!note && row.detail && <p className="entry-meta">{row.detail}</p>}
+								</Entry>
+							))}
+						</ul>
+					)}
+					{note && <p>{note}</p>}
 					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope(rows.length)}</p>}
+					{saved && (
+						<Fold className="deployment-settings" summary={copy.settings}>
+							{() =>
+								rows.length > 1
+									? (
+										<ul className="entries deployment-work">
+											{rows.map((row) => (
+												<Entry key={row.key} row={row} tag={false}>{settings(row)}</Entry>
+											))}
+										</ul>
+									)
+									: settings(rows[0])}
+						</Fold>
+					)}
 				</Confirm>
 			),
 		};
@@ -225,37 +242,44 @@ export function Deployment({ selection }: { selection: string }) {
 			)}
 			{approved && (
 				<Section id="deploymentApproved" title={copy.approved}>
-					<div
-						className="entry"
-						onFocus={() => was.current.focused = true}
-						onBlur={() => was.current.focused = false}
-					>
-						<div className="entry-head">
-							<span className="entry-name">
-								{resource(approved.node, report.target, report.conditions)}
-							</span>
-							<div className="actions">
-								<Button
-									variant="quiet"
-									busy={!!pending?.withdrawing && !pending.notice}
-									onClick={() => void request()}
+					<div className="deployment-work">
+						<div
+							className="entry"
+							onFocus={() => was.current.focused = true}
+							onBlur={() => was.current.focused = false}
+						>
+							<div className="entry-head">
+								<span
+									className={groups.some(({ key }) => key === approved.node)
+										? "group-label"
+										: "entry-name"}
 								>
-									{copy.withdraw}
-								</Button>
+									{resource(approved.node, report.target, report.conditions)}
+									{own && <StateTag row={own} />}
+								</span>
+								<div className="actions">
+									<Button
+										variant="quiet"
+										busy={!!pending?.withdrawing && !pending.notice}
+										onClick={() => void request()}
+									>
+										{copy.withdraw}
+									</Button>
+								</div>
 							</div>
+							{own && <Reason row={own} />}
+							{doing.length > (own ? 1 : 0) && (
+								<ul className="entries deployment-work">
+									{doing.filter((row) => row !== own).map((row) => (
+										<Entry key={row.key} row={row}>
+											<Reason row={row} />
+										</Entry>
+									))}
+								</ul>
+							)}
+							<p className="hint guidance">{copy.stopping}</p>
+							{answer(approved.node)}
 						</div>
-						{own && <Reason row={own} />}
-						{doing.length > (own ? 1 : 0) && (
-							<ul className="entries">
-								{doing.filter((row) => row !== own).map((row) => (
-									<Entry key={row.key} row={row}>
-										<Reason row={row} />
-									</Entry>
-								))}
-							</ul>
-						)}
-						<p className="hint guidance">{copy.stopping}</p>
-						{answer(approved.node)}
 					</div>
 				</Section>
 			)}

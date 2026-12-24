@@ -16,19 +16,23 @@ type Item = {
 	kind?: string;
 	detail?: string;
 	manager?: string;
+	/** The settings its row shows in columns, by name. */
+	cells?: Record<string, string>;
+	/** The settings its row leaves for when it opens. */
 	facts?: Record<string, string>;
 };
 
 function profile(name: string, bot: Extract<Target["bots"][string], { state: "running" }>) {
-	const facts: Record<string, string> = {
+	const cells = {
 		[copy.agent]: bot.harness,
 		[copy.permission]: bot.permission,
+		[copy.project]: bot.project ?? copy.noProject,
 	};
+	const facts: Record<string, string> = {};
 	if (bot.nickname && bot.nickname !== name) facts[copy.key] = name;
-	if (bot.project) facts[copy.project] = bot.project;
 	if (bot.model) facts[copy.model] = bot.model;
 	if (bot.effort) facts[copy.effort] = bot.effort;
-	return facts;
+	return { cells, facts };
 }
 
 function groups(cfg: Target, conditions: Conditions): { key: string; title: string; rows: Item[] }[] {
@@ -63,7 +67,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				const key = "session/" + name;
 				const check = conditions[key];
 				if (!check || (check.status === "current" && !check.needs.length)) return [];
-				return [{ key, title: copy.botSession(label(name)), facts: profile(name, bot), detail: copy.prepare }];
+				return [{ key, title: copy.botSession(label(name)), ...profile(name, bot), detail: copy.prepare }];
 			}),
 		},
 		{
@@ -71,10 +75,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			title: copy.rooms,
 			rows: cfg.rooms.map((room) => {
 				const manager = label(room.manager);
-				const facts: Record<string, string> = {
-					[copy.policy]: room.policy,
-					[copy.manager]: manager,
-				};
+				const facts: Record<string, string> = {};
 				const { named, rules } = membership(room);
 				if (rules.length) {
 					if (named.length) facts[copy.namedMembers] = named.join(", ");
@@ -83,14 +84,19 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 					).join(" or ");
 				}
 				const selected = eligible.filter((key) => conditions[`seat/${key}/${room.name}`]);
-				facts[copy.members] = selected.map(label).join(", ") || copy.noMembers;
 				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
+				facts[copy.members] = selected.map(label).join(", ") || copy.noMembers;
 				return {
 					key: "room/" + room.name,
 					title: "#" + room.name,
 					line: copy.roomLine(manager, selected.length),
 					kind: room.policy,
 					manager,
+					cells: {
+						[copy.policy]: room.policy,
+						[copy.manager]: manager,
+						[copy.members]: String(selected.length),
+					},
 					facts,
 					detail: copy.membershipScope,
 				};
@@ -102,11 +108,22 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
 				if (bot.state !== "running") return [];
 				const key = "bot/" + name;
-				const facts = { ...profile(name, bot), ...ownership(key) };
-				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
+				const { cells, facts: agent } = profile(name, bot);
+				// What every bot has comes first, so it keeps its column from bot to bot.
+				const facts: Record<string, string> = {
+					[copy.operators]: bot.operators.map(label).join(", ") || copy.noOperators,
+					...ownership(key),
+					...agent,
+				};
 				if (receives(name)) facts[copy.receives] = receives(name);
 				facts[copy.rooms] = conditions[key].rooms.map((room) => "#" + room).join(", ") || copy.dm;
-				return { key, title: label(name), line: copy.botLine(bot.harness, bot.permission, bot.project), facts };
+				return {
+					key,
+					title: label(name),
+					line: copy.botLine(bot.harness, bot.permission, bot.project),
+					cells,
+					facts,
+				};
 			}),
 		},
 		{

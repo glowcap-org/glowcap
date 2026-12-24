@@ -1,6 +1,6 @@
 // What every row on the deployment page is drawn from: a section, an entry in
 // it, why the entry is not as saved, what the host saved for it, and a fold.
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { classNames } from "../../classes.ts";
 import { SectionTitle } from "../Section.tsx";
@@ -70,21 +70,25 @@ export function Reason({ row }: { row: Row }) {
 	);
 }
 
+/** Facts that name every member or room, which can run long. */
+const LISTS: readonly string[] = [copy.members, copy.rooms];
+
 /** What the host saved for one resource. */
-export function Settings({ row, wide }: {
-	row: Pick<Row, "facts" | "detail">;
-	/** Pairs share a line where the column has room for two. */
-	wide?: boolean;
-}) {
+export function Settings({ row }: { row: Pick<Row, "cells" | "facts" | "detail"> }) {
+	const saved = row.facts ?? {};
+	// A room's row counts its members and its facts name them. The names stand
+	// in for the count, in their own place at the end.
+	const cells = Object.entries(row.cells ?? {}).filter(([key]) => !(key in saved));
+	const facts = [...cells, ...Object.entries(saved)];
 	return (
 		<>
-			{row.facts && (
-				<dl className={classNames("dirfacts", wide && "deployment-wide")}>
-					{Object.entries(row.facts).map(([key, value]) => (
-						<Fragment key={key}>
+			{facts.length > 0 && (
+				<dl className="dirfacts deployment-facts">
+					{facts.map(([key, value]) => (
+						<div key={key} data-list={LISTS.includes(key) || undefined}>
 							<dt>{key}</dt>
 							<dd>{value}</dd>
-						</Fragment>
+						</div>
 					))}
 				</dl>
 			)}

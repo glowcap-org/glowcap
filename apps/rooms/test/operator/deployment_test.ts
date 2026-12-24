@@ -153,14 +153,14 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const rows = preparing.flatMap((group) => group.rows);
 	const session = rows.find((row) => row.key === "session/desk");
 	assertEquals(session?.title, "Session for scout");
-	assertEquals(session?.facts?.Permission, "full");
+	assertEquals(session?.cells?.Permission, "full");
 	assertEquals(session?.facts?.["Default model"], "local/example");
 	assertEquals(rows.find((row) => row.key === "seat/desk/desk")?.needs, ["Session for scout"]);
 	assertEquals(bot.title, "scout");
 	assertEquals(bot.facts?.["Default model"], "local/example");
 	assertEquals(bot.facts?.["Default effort"], "high");
 	assertEquals(bot.needs, ["#desk"]);
-	assertEquals(bot.facts?.["Working copy"], "desk");
+	assertEquals(bot.cells?.["Working copy"], "desk");
 	assertEquals(bot.messages, ["#desk: Grant membership"]);
 	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), [
 		"owner",
@@ -173,7 +173,7 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	]);
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
-	assertEquals(room.facts?.Manager, "pat");
+	assertEquals(room.cells?.Manager, "pat");
 	assertEquals(room.facts?.[copy.membershipRule], "Bots marked running in project desk using pi");
 	assertEquals(room.detail, copy.membershipScope);
 	assertEquals(room.facts?.[copy.members], "scout");
@@ -217,6 +217,14 @@ Deno.test("a room or bot stands as the most pressing of its own checks and shows
 		inventory(branches(report.target, conditions)).map((group) => group.asSaved);
 	assertEquals(counts(settled), [1, undefined, 1]);
 	assertEquals(counts({ ...settled, "room/desk": { ...settled["room/desk"], status: "unchecked" } })[0], undefined);
+	// A section where nothing was verified says so once. One with a verified row
+	// marks the rest, because a row without a mark reads as saved.
+	const said = (conditions: Report["conditions"]) => {
+		const [rooms, bots] = inventory(branches(report.target, conditions));
+		return [rooms, bots].map(({ unchecked, quiet }) => [unchecked, quiet]);
+	};
+	assertEquals(said(settled), [[0, false], [1, false]]);
+	assertEquals(said({ ...settled, "bot/desk": { ...settled["bot/desk"], status: "working" } })[1], [1, true]);
 	// A link for a session with no row of its own is still shown.
 	const stray = { ...settled["operation/@shared/diagnostics"], status: "failed" as const };
 	assertEquals(seen({ ...settled, "operation/gone/trace": stray }).owner, ["blocked", "operation/gone/trace"]);

@@ -262,6 +262,10 @@ async fn scenario() -> Result<()> {
 	host::Managed::created(&writer, "old", "old".into())?;
 	let cleanup = survey(false, None).await?.finish(&root)?.0;
 	assert_eq!(cleanup["converged"], false);
+	assert_eq!(
+		cleanup["summary"],
+		"Apply the plan on the host to clear the records of removed bots."
+	);
 	assert_eq!(cleanup["execution"]["actions"][0]["action"], "forget");
 	let mut resumed = survey(true, cleanup["confirm"].as_str()).await?;
 	let approved = resumed.approve(&Scope::All).unwrap();

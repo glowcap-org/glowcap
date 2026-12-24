@@ -180,6 +180,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	assert_eq!(view["converged"], false);
 	assert_eq!(view["offers"], json!({"owner": true}));
 	assert_eq!(view["conditions"]["remove/old"]["status"], "pending");
+	assert_eq!(view["summary"], "Review pending changes before applying.");
 	assert!(view.get("confirm").is_none() && view.get("execution").is_none());
 	report.removal(name.clone(), Err("Removal is incomplete".into()));
 	let view = report.view("preview", Publication::Review);
@@ -192,6 +193,10 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	assert!(failure.contains("configure --remove old"));
 	assert!(!report.blocks_execution());
 	report.observe(&Step::Owner, &Observation::new(None, None));
+	// With nothing else to do, the summary names what only the host can do.
+	report.pending_removal(name.clone(), vec!["Host approval required".into()]);
+	let view = report.view("preview", Publication::Review);
+	assert_eq!(view["summary"], "Review the pending bot removals on the host.");
 	report.removal(name, Ok(()));
 	assert!(report.converged());
 	let view = report.view("verified", Publication::Review);

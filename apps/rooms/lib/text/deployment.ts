@@ -48,17 +48,20 @@ export const deployment = {
 		(members === 0 ? "no planned members" : members === 1 ? "1 planned member" : `${members} planned members`),
 	botLine: (harness: string, permission: string, project: string | null) =>
 		`${harness} with ${permission} permission` + (project === null ? "" : ` in ${project}`),
+	unlooked: (count: number, total: number) =>
+		count < total ? `${count} of ${total} not checked yet` : "Not checked yet",
 	receives: "Directory access",
 	waitingOn: (names: string[]) => "Waiting on " + names.join(", "),
 	source: "View configuration JSON",
-	restore: "Restore settings",
+	approve: "Approve",
 	review: "Review",
 	saved: "Saved configuration",
 	edit: "The host sets the rooms, bots and access on this page with configure --register.",
 	thisChange: "this change",
-	theseChanges: "the changes below",
-	confirm: (name: string) =>
-		`Restore the saved settings for ${name}? Messages and unrelated memberships stay in place.`,
+	changesTo: (name: string) => `the changes to ${name}`,
+	theseChanges: (count: number) => `these ${count} changes`,
+	confirm: (changes: string) => `Approve ${changes}? Messages and unrelated memberships stay in place.`,
+	settings: "Saved settings",
 	shared: "Shared session",
 	sessions: "Bot sessions needing attention",
 	botSession: (name: string) => `Session for ${name}`,
@@ -94,6 +97,7 @@ export const deployment = {
 	runningBots: (project?: string, harness?: string) =>
 		"Bots marked running" + (project ? ` in project ${project}` : "") + (harness ? ` using ${harness}` : ""),
 	operators: "Operators",
+	noOperators: "None",
 	key: "Bot key",
 	admission: "May be invited",
 	agent: "Agent",
@@ -101,6 +105,7 @@ export const deployment = {
 	model: "Default model",
 	effort: "Default effort",
 	project: "Working copy",
+	noProject: "None",
 	dm: "No rooms",
 	stop: "Keep this bot offline. Applying this setting preserves its data.",
 	states: {
