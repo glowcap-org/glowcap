@@ -114,6 +114,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A call that passes a capability from a third connection and then fails before it is sent now gives back its answer number. Before, each such failure kept one answer slot until the connection closed. This happened when the capability's own connection closed first, when the call's turn failed, and when no random bytes were available.
 - In Zig, a blocking `connectLocator` now ends another session's close grace when it runs out. Before, the close stayed pending until the connect finished, and the connect used a full processor core while it waited.
 - In Zig, a blocking `HostRuntime` step with no connection, listener, or pending settle now waits for its timeout. Before, it returned at once, so a loop around `stepAny` or a close waiting on unfinished work used a full processor core.
 - A call's reply is sent even when the connection's outgoing queue is full. Before, a reply produced while the queue was at its limit was discarded without an error, so the caller's promise never settled. This happened when a handler sent enough to fill the queue and then returned, and when a reply was larger than the whole limit.

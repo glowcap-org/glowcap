@@ -294,7 +294,7 @@ fn finishEmpty(
         }
         var restored = batches.removeRow(self, batch_id) orelse unreachable;
         // The caller gets its carrier back, so no row holds its place.
-        const removed = recipient.removeStagedRow(batch_id);
+        const removed = recipient.removeStagedRow(batch_id, .returned);
         std.debug.assert(removed != .absent);
         batches.spendTerminalReservations(self, &restored);
         batches.unclaimProjectionLeases(self, &restored);

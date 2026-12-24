@@ -248,6 +248,8 @@ test "inline gift entropy failure breaks only the answered message" {
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(engine.StepOutcome.idle, try exporter.step());
     try std.testing.expect(exporter.takeOutbound() == null);
+    // The partner never saw the answer, so its position is free again.
+    try std.testing.expectEqual(answer.position, (try recipient.allocateAnswer()).position);
 
     // A send-only delivery has no answer. Retire it once without a fake
     // completion; a later call for the retired ticket owes no second report.
