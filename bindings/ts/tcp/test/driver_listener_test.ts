@@ -181,23 +181,27 @@ Deno.test("a Host on a driver loop runs its own tell and still closes", async ()
 });
 
 Deno.test("a driver loop that never goes idle lets a timer fire", async () => {
-	// The actor tells itself until the deadline, so every driver step finds
-	// work. A timer on the same thread must fire long before the storm ends,
-	// and the close that follows must complete over the work still queued.
+	// The actor tells itself on every delivery, so every driver step finds
+	// work. The storm is far longer than one pass of the loop, so a timer that
+	// fires before its last delivery interrupted it. The close that follows
+	// must complete over the work still queued.
+	const stormDeliveries = 100_000;
 	const host = new Host();
 	const server = await tcp.listen("127.0.0.1", 0, { host });
 	try {
-		const stormEnds = performance.now() + 2_000;
+		let delivered = 0;
 		let own: Ref | null = null;
 		own = host.spawn(() => {
-			if (own != null && performance.now() < stormEnds) host.tell(own, "again");
+			delivered++;
+			if (own != null && delivered < stormDeliveries) host.tell(own, "again");
 			return null;
 		});
 		host.tell(own, "again");
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		const atTheTimer = await new Promise<number>((resolve) => setTimeout(() => resolve(delivered), 1));
+		own = null;
 		assert(
-			performance.now() < stormEnds - 1_000,
-			"the timer waited for the driver loop to go idle",
+			atTheTimer > 0 && atTheTimer < stormDeliveries,
+			`the timer waited for the driver loop to go idle, after ${atTheTimer} deliveries`,
 		);
 	} finally {
 		await server.close();

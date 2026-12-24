@@ -149,7 +149,10 @@ type Contract = {
 	release_tag_template: string;
 	cache_layout: string;
 	version_header: string;
+	checkout_marker: string;
+	package_copies: string[];
 	marker_shared_stem: string;
+	bare_name_refused_os: string[];
 	user_agent: string;
 	max_tarball_bytes: number;
 	max_sums_bytes: number;
@@ -187,7 +190,10 @@ function loadContract(): Contract {
 		release_tag_template: requireField(raw, "release_tag_template"),
 		cache_layout: requireField(raw, "cache_layout"),
 		version_header: requireField(raw, "version_header"),
+		checkout_marker: requireField(raw, "checkout_marker"),
+		package_copies: requireField(raw, "package_copies"),
 		marker_shared_stem: requireField(raw, "marker_shared_stem"),
+		bare_name_refused_os: requireField(raw, "bare_name_refused_os"),
 		user_agent: requireField(raw, "user_agent"),
 		max_tarball_bytes: requireField(raw, "max_tarball_bytes"),
 		max_sums_bytes: requireField(raw, "max_sums_bytes"),
@@ -227,23 +233,23 @@ function applyContractTemplate(
 		.replaceAll("{cache_base}", cacheBasePath);
 }
 
-// Where this module sits inside a glowcap checkout.
-const CHECKOUT_POSITION = ["bindings", "ts", "runtime", "internal", "ffi"];
-
-/** The checkout this module runs from. Only the module's own position inside
- * a checkout counts. A search through every directory above would let whoever
+/** The checkout this module runs from. Only the position of a package in a
+ * checkout counts, the directory that holds its copy of the contract. A search through every directory above would let whoever
  * can write to one of them, such as a shared temporary directory holding an
  * installed package, supply the libraries this process loads. */
 export function findDevRoot(moduleDir: string | null = packageDir()): string | null {
 	if (moduleDir === null || host === null) return null;
-	let root = moduleDir;
-	for (let depth = CHECKOUT_POSITION.length - 1; depth >= 0; depth--) {
-		if (host.path.basename(root) !== CHECKOUT_POSITION[depth]) return null;
-		root = dirname(root);
+	const contract = loadContract();
+	for (const copy of contract.package_copies) {
+		const position = dirname(copy);
+		const root = join(moduleDir, ...position.split("/").map(() => ".."));
+		if (join(root, position) !== join(moduleDir)) continue;
+		try {
+			if (existsSync(join(root, contract.checkout_marker)) && existsSync(join(root, contract.version_header))) {
+				return root;
+			}
+		} catch { /* no read permission */ }
 	}
-	try {
-		if (existsSync(join(root, "build.zig")) && existsSync(join(root, "include/glowcap_ocapn.h"))) return root;
-	} catch { /* no read permission */ }
 	return null;
 }
 
@@ -505,11 +511,11 @@ function markerPath(dir: string, contract: Contract): string {
 	return join(dir.replace(/\/$/, ""), libFile(contract.marker_shared_stem));
 }
 
-/** Whether `platform` (a Node `process.platform` value) refuses a library
- * named without a path. The Windows and macOS loaders search the working
- * directory for one, so a library planted there would load. */
-export function bareNameRefused(platform: string): boolean {
-	return platform === "win32" || platform === "darwin";
+/** Whether a library named without a path is refused on `hostOs`, the system
+ * half of a release target. The loaders there search the working directory for
+ * one, so a library planted there would load. */
+export function bareNameRefused(hostOs: string): boolean {
+	return loadContract().bare_name_refused_os.includes(hostOs);
 }
 
 function libDir(): string | null {
@@ -585,7 +591,7 @@ export function libPath(stem: string): string {
 		const file = libFile(stem);
 		const dir = libDir();
 		if (dir !== null) return `${dir.replace(/\/$/, "")}/${file}`;
-		if (bareNameRefused(process.platform)) {
+		if (bareNameRefused(hostTargetTriple().split("-")[1])) {
 			throw new Error(
 				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)`,
 			);

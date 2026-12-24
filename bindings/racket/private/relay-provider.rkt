@@ -181,7 +181,9 @@
                             #:relay-alias-url relay-alias-url))))
 
 ;; A WebSocket is only the byte channel. The shared Host applies
-;; noise-relay's end-to-end sealing after the channel is established.
+;; noise-relay's end-to-end sealing after the channel is established. One
+;; budget covers the whole dial, so a relay that stays silent at any step holds
+;; it no longer than a silent partner does.
 (define (relay-connector)
   (make-byte-connector
    (list TRANSPORT-KEYED-RELAY TRANSPORT-NOISE-RELAY)
@@ -190,16 +192,24 @@
      (unless route
        (raise-glowcap 'relay-connector ERR-INVALID-ARGUMENT
                       "relay connector requires a rendezvous-relay hint"))
+     (define bounded? (and handshake-timeout-ms (positive? handshake-timeout-ms)))
+     (define started (current-inexact-monotonic-milliseconds))
+     (define channel
+       (ws-transport (relay-dial-url route (locator-designator loc))
+                     #:open-timeout-ms handshake-timeout-ms))
+     (define opening-ms
+       (inexact->exact (ceiling (- (current-inexact-monotonic-milliseconds) started))))
      (establish-dialed-locator-session
-      m loc
-      (ws-transport (relay-dial-url route (locator-designator loc)))
+      m loc channel
       #:verified-channel-key #f
       #:pending-dial pending-dial
-      #:handshake-timeout-ms handshake-timeout-ms))))
+      #:handshake-timeout-ms
+      (and bounded? (max 1 (- handshake-timeout-ms opening-ms)))))))
 
 (module+ test
   (require json
            racket/runtime-path
+           racket/tcp
            rackunit)
   (define-runtime-path route-corpus-path "../../../test/net/fixtures/relay_routes.json")
   (define route-corpus (call-with-input-file route-corpus-path read-json))
@@ -225,4 +235,14 @@
      (string-append route (if (string-contains? route "?") "&" "?")
                     RENDEZVOUS-QUERY "=" designator)))
   (for ([route (in-list (hash-ref route-corpus 'rejected))])
-    (check-exn exn:fail? (lambda () (relay-dial-url route designator)))))
+    (check-exn exn:fail? (lambda () (relay-dial-url route designator))))
+  ;; The dial's own budget covers a relay that accepts and never upgrades.
+  (define silent (tcp-listen 0 5 #t "127.0.0.1"))
+  (define-values (_host port _peer _peer-port) (tcp-addresses silent #t))
+  (check-exn
+   (lambda (failure)
+     (and (exn:fail:glowcap? failure) (= (exn:fail:glowcap-code failure) ERR-TIMEOUT)))
+   (lambda ()
+     ((byte-connector-realize (relay-connector))
+      #f (keyed-relay-locator designator (format "ws://127.0.0.1:~a/" port)) 50 #f #f)))
+  (tcp-close silent))

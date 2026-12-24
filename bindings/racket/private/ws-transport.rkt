@@ -8,7 +8,7 @@
 ;; message is one inbound chunk, and the host's stream delimiter owns framing,
 ;; as over TCP.
 ;;
-;; `ws-recv` blocks its thread, but `read-some!` must also wait on the pump's
+;; `websocket-receive` blocks its thread, but `read-some!` must also wait on the pump's
 ;; wake event. A reader thread bridges the two: it pulls one message and posts
 ;; it to a synchronous channel, so the adapter never queues an unbounded
 ;; backlog while the pump is stalled. The put is an event, not
@@ -18,11 +18,11 @@
 ;; This module loads lazily from the dial path, so a program that never dials
 ;; a keyed-relay locator never loads the WebSocket client.
 
-(require net/rfc6455
-         net/url
+(require net/url
          "atomic.rkt"
          "async.rkt"
          "constants.rkt"
+         "errors.rkt"
          "ws-client.rkt")
 
 (provide ws-transport)
@@ -31,22 +31,24 @@
 ;; frames. This bound is independent from DEFAULT-FRAME-CAP.
 (define WS-MESSAGE-HIGH-WATER BINDING-WEBSOCKET-MESSAGE-CAP-BYTES)
 
-;; Open a WebSocket and adapt it. Procedures are injectable only at this private
-;; seam so tests can force asynchronous failures without a timing-dependent
-;; network peer.
+;; Open a WebSocket and adapt it. `open-timeout-ms` bounds the TCP connect, the
+;; TLS handshake and the HTTP upgrade together, and #f or 0 leaves them
+;; unbounded. Procedures are injectable only at this private seam so tests can
+;; force asynchronous failures without a timing-dependent network peer.
 (define (ws-transport url-string
-                      #:connect [connect open-websocket]
-                      #:recv [recv ws-recv]
-                      #:send [send ws-send!]
-                      #:close [close ws-close!])
+                      #:open-timeout-ms open-timeout-ms
+                      #:connect [connect (lambda (url) (open-websocket url WS-MESSAGE-HIGH-WATER))]
+                      #:recv [recv websocket-receive]
+                      #:send [send websocket-send!]
+                      #:close [close websocket-close!])
   ;; The custodian owns the socket and its reader, so shutting it down ends a
   ;; send or close parked on a partner that reads nothing.
   (define connection (make-custodian))
   (define (abort!) (custodian-shutdown-all connection))
   (define c
     (with-handlers ([(lambda (_) #t) (lambda (error) (abort!) (raise error))])
-      (parameterize ([current-custodian connection])
-        (connect (string->url url-string)))))
+      (open-within connection open-timeout-ms
+                   (lambda () (connect (string->url url-string))))))
   (define ch (make-channel))
   (define closed? (box #f))
   (define terminal (box #f))
@@ -64,8 +66,8 @@
     (semaphore-post close-signal)
     (unbox failure))
 
-  ;; The WebSocket package may block while closing. Its foreign wait stays on
-  ;; an owned worker, and transport close joins the worker's exact result.
+  ;; Closing waits for the server's answer. That wait stays on an owned worker,
+  ;; and transport close joins the worker's exact result.
   (define (request-close!)
     (when (box-cas-strong! close-requested? #f #t)
       (thread
@@ -92,16 +94,9 @@
     (eq? (sync put-evt close-evt) put-token))
 
   (define (send-bytes! frame)
-    (cond
-      [(<= (bytes-length frame) WS-MESSAGE-HIGH-WATER)
-       (send c frame #:payload-type 'binary)]
-      [else
-       (for ([start (in-range 0 (bytes-length frame) WS-MESSAGE-HIGH-WATER)])
-         (send c
-               (subbytes frame start
-                         (min (bytes-length frame)
-                              (+ start WS-MESSAGE-HIGH-WATER)))
-               #:payload-type 'binary))]))
+    (define length (bytes-length frame))
+    (for ([start (in-range 0 length WS-MESSAGE-HIGH-WATER)])
+      (send c frame start (min length (+ start WS-MESSAGE-HIGH-WATER)))))
 
   (define reader
     (thread
@@ -111,16 +106,10 @@
                           (record-failure! error)
                           (stop!))])
          (let loop ()
-           (define msg (recv c #:payload-type 'binary))
+           (define msg (recv c))
            (cond
              [(eof-object? msg) (stop!)]
-             [(not (bytes? msg))
-              (error 'ws-transport "received a non-binary WebSocket message")]
-             [(> (bytes-length msg) WS-MESSAGE-HIGH-WATER)
-              (error 'ws-transport
-                     "received ~a bytes, above the ~a-byte transport bound"
-                     (bytes-length msg) WS-MESSAGE-HIGH-WATER)]
-             [else (when (post! msg) (loop))]))))))
+             [(post! msg) (loop)]))))))
 
   (abortable-transport
    send-bytes!
@@ -143,12 +132,34 @@
        [else (deliver ready)]))
    (lambda ()
      (stop!)
-     (sync (semaphore-peek-evt close-done))
+     ;; A server that never answers the close frame ends at this bound.
+     (unless (sync/timeout (/ BINDING-WEBSOCKET-CLOSE-TIMEOUT-MS 1000)
+                           (semaphore-peek-evt close-done))
+       (abort!)
+       (sync (semaphore-peek-evt close-done)))
      (unless (eq? reader (current-thread)) (thread-wait reader))
      (abort!)
      (define error (unbox failure))
      (when error (raise error)))
    abort!))
+
+;; Run `open` within `timeout-ms`. Its thread and socket belong to
+;; `connection`, which the caller shuts down when this raises, so an open
+;; parked on a silent server ends with it.
+(define (open-within connection timeout-ms open)
+  (define outcome #f) ; a thunk that returns the open's value or raises its error
+  (define worker
+    (parameterize ([current-custodian connection])
+      (thread
+       (lambda ()
+         (set! outcome
+               (with-handlers ([(lambda (_) #t) (lambda (error) (lambda () (raise error)))])
+                 (define opened (open))
+                 (lambda () opened)))))))
+  (unless (sync/timeout (and timeout-ms (positive? timeout-ms) (/ timeout-ms 1000)) worker)
+    (raise-glowcap 'ws-transport ERR-TIMEOUT
+                   "the server did not open the WebSocket within ~a ms" timeout-ms))
+  (outcome))
 
 (module+ test
   (require openssl
@@ -157,20 +168,20 @@
            racket/runtime-path
            racket/tcp)
 
-  ;; Ordinary writes retain the caller's immutable byte string. Oversized
-  ;; writes pay one explicit `subbytes` copy per bounded WebSocket message;
-  ;; net/rfc6455 then owns framing and masking.
+  ;; Every write hands on the caller's byte string, uncopied. An oversized one
+  ;; goes out as bounded messages, each a range of it.
   (define release-reader (make-semaphore 0))
   (define sent '())
   (define transport
     (ws-transport
      "ws://copy.test/"
+     #:open-timeout-ms #f
      #:connect (lambda (_url) 'fake-websocket)
-     #:recv (lambda (_connection #:payload-type _payload-type)
+     #:recv (lambda (_connection)
               (sync release-reader)
               eof)
-     #:send (lambda (_connection bytes #:payload-type _payload-type)
-              (set! sent (cons bytes sent)))
+     #:send (lambda (_connection bytes start end)
+              (set! sent (cons (list bytes start end) sent)))
      #:close (lambda (_connection) (semaphore-post release-reader))))
   ;; Only one branch can fire in each wait. A choice returns the winning
   ;; branch's value, which differs from the event passed to the transport.
@@ -180,12 +191,14 @@
   (check-eq? (read-some! (choice-evt never-evt (alarm-evt 0))) 'woke)
   (define ordinary #"ordinary")
   ((async-transport-write-frame! transport) ordinary)
-  (check-eq? (car sent) ordinary)
+  (check-eq? (caar sent) ordinary)
   (define oversized (make-bytes (+ WS-MESSAGE-HIGH-WATER 7)))
   ((async-transport-write-frame! transport) oversized)
-  (define chunks (reverse (take sent 2)))
-  (check-equal? (map bytes-length chunks) (list WS-MESSAGE-HIGH-WATER 7))
-  (check-false (ormap (lambda (chunk) (eq? chunk oversized)) chunks))
+  (define messages (reverse (take sent 2)))
+  (check-equal? (map cdr messages)
+                (list (list 0 WS-MESSAGE-HIGH-WATER)
+                      (list WS-MESSAGE-HIGH-WATER (bytes-length oversized))))
+  (check-true (andmap (lambda (message) (eq? (car message) oversized)) messages))
   ((async-transport-close! transport))
 
   ;; A read exception is not EOF. Close joins the worker and keeps that first
@@ -197,10 +210,10 @@
   (define failed
     (ws-transport
      "ws://failure.invalid/"
+     #:open-timeout-ms #f
      #:connect (lambda (_url) 'fake-websocket)
-     #:recv (lambda (_connection #:payload-type _payload-type)
-              (raise read-failure))
-     #:send (lambda (_connection _bytes #:payload-type _payload-type) (void))
+     #:recv (lambda (_connection) (raise read-failure))
+     #:send (lambda (_connection _bytes _start _end) (void))
      #:close (lambda (_connection) (raise close-failure))))
   (check-eq?
    (with-handlers ([exn:fail? values])
@@ -226,13 +239,14 @@
   (define unread
     (ws-transport
      "ws://unread.test/"
+     #:open-timeout-ms #f
      #:connect (lambda (_url)
                  (set! unread-socket (thread (lambda () (sync never-evt))))
                  'fake-websocket)
-     #:recv (lambda (_connection #:payload-type _payload-type)
+     #:recv (lambda (_connection)
               (sync unread-socket)
               eof)
-     #:send (lambda (connection _bytes #:payload-type _payload-type)
+     #:send (lambda (connection _bytes _start _end)
               (wait-for-socket connection))
      #:close wait-for-socket))
   (define (parked-on operation)
@@ -262,8 +276,8 @@
   (define tls-port (listener-port ssl-addresses tls-listener))
   (define tcp-port (listener-port tcp-addresses tcp-listener))
   (define upgrades 0)
-  ;; Answer each upgrade with one binary message, "hi".
-  (define (serve accept listener)
+  ;; Answer each upgrade, then run `converse` on the socket.
+  (define (serve accept listener converse)
     (thread
      (lambda ()
        (let loop ()
@@ -273,14 +287,20 @@
            (set! upgrades (add1 upgrades))
            (write-bytes (bytes-append #"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                                       #"Connection: Upgrade\r\nSec-WebSocket-Accept: "
-                                      (websocket-accept-key key) #"\r\n\r\n\202\2hi")
+                                      (websocket-accept-key key) #"\r\n\r\n")
                         out)
+           (flush-output out)
+           (converse in out)
            (flush-output out))
          (loop)))))
-  (define servers (list (serve ssl-accept tls-listener) (serve tcp-accept tcp-listener)))
+  (define (say-hi _in out) (write-bytes #"\202\2hi" out))
+  (define servers (list (serve ssl-accept tls-listener say-hi)
+                        (serve tcp-accept tcp-listener (lambda (in out) (tcp-conversation in out)))))
+  (define tcp-conversation say-hi)
   (define (first-message url)
-    (define opened (ws-transport url))
-    (begin0 ((async-transport-read-some! opened) never-evt)
+    (define opened (ws-transport url #:open-timeout-ms 5000))
+    (begin0 ((async-transport-read-some! opened)
+             (alarm-evt (+ (current-inexact-milliseconds) 5000)))
       ((abortable-transport-abort! opened))))
   (define (tls-url scheme host) (format "~a://~a:~a/relay" scheme host tls-port))
   (for ([scheme (in-list '("wss" "WSS"))])
@@ -294,7 +314,74 @@
   (check-equal? upgrades 0 "a refused server saw a request")
   (parameterize ([ssl-default-verify-sources (list (fixture "tls_root.pem"))])
     (check-equal? (first-message (tls-url "wss" "localhost")) #"hi"))
-  (check-equal? (first-message (format "ws://127.0.0.1:~a/relay" tcp-port)) #"hi")
+  (define tcp-url (format "ws://127.0.0.1:~a/relay" tcp-port))
+  (check-equal? (first-message tcp-url) #"hi")
+
+  ;; Speak as a server would over one socket, and take the first message.
+  (define (message-after . frames)
+    (set! tcp-conversation (lambda (_in out) (write-bytes (apply bytes-append frames) out)))
+    (first-message tcp-url))
+  (define (header first-byte length)
+    (bytes-append (bytes first-byte 127) (integer->integer-bytes length 8 #f #t)))
+  (check-equal? (message-after #"\2\1h" #"\211\1p" #"\0\0" #"\200\1i") #"hi"
+                "a control frame may sit between fragments")
+  (define full (make-bytes WS-MESSAGE-HIGH-WATER 7))
+  (check-equal? (message-after (header #x82 (bytes-length full)) full) full)
+  ;; Each of these servers stops after the header it sends and keeps the socket
+  ;; open, so only a refusal made from the header answers at all.
+  (for ([frames (in-list (list (list (header #x82 (add1 WS-MESSAGE-HIGH-WATER)))
+                               (list (header #x82 (sub1 (expt 2 63))))
+                               (list #"\2\1h" (header #x80 WS-MESSAGE-HIGH-WATER))))])
+    (check-exn #rx"above the 1048576-byte bound" (lambda () (apply message-after frames))))
+  (check-exn #rx"malformed control frame" (lambda () (message-after (header #x89 126))))
+  (check-exn #rx"malformed control frame" (lambda () (message-after #"\11\0")))
+  (check-exn #rx"reserved frame bit" (lambda () (message-after #"\302\0")))
+  (check-exn #rx"masked a frame" (lambda () (message-after #"\202\200")))
+  (check-exn #rx"opcode 1 where a binary message starts" (lambda () (message-after #"\201\0")))
+  (check-exn #rx"opcode 2 where a binary message continues"
+             (lambda () (message-after #"\2\1h" #"\202\1i")))
+
+  ;; What this side sends is masked and arrives whole at every length form, and
+  ;; its close frame is answered before the socket closes.
+  (define heard (make-channel))
+  (define (read-client-frame in)
+    (define first-byte (read-byte in))
+    (define short (- (read-byte in) 128))
+    (define length
+      (case short
+        [(126) (integer-bytes->integer (read-bytes 2 in) #f #t)]
+        [(127) (integer-bytes->integer (read-bytes 8 in) #f #t)]
+        [else short]))
+    (define key (read-bytes 4 in))
+    (define payload (if (zero? length) #"" (read-bytes length in)))
+    (cons first-byte
+          (apply bytes (for/list ([byte (in-bytes payload)] [mask (in-cycle key)])
+                         (bitwise-xor byte mask)))))
+  (set! tcp-conversation
+        (lambda (in out)
+          (for ([_ (in-range 4)]) (channel-put heard (read-client-frame in)))
+          (write-bytes #"\210\0" out)))
+  (define sending (ws-transport tcp-url #:open-timeout-ms 5000))
+  (for ([length (in-list '(5 300 70000))])
+    (define payload (apply bytes (for/list ([i (in-range length)]) (modulo i 251))))
+    ((async-transport-write-frame! sending) payload)
+    (check-equal? (sync/timeout 5 heard) (cons #x82 payload)))
+  (define closing (thread (async-transport-close! sending)))
+  (check-equal? (sync/timeout 5 heard) (cons #x88 #"\3\350"))
+  (check-not-false (sync/timeout 5 closing))
+
+  ;; A server that accepts and says nothing ends the open at its deadline, on
+  ;; either scheme.
+  (define silent-listener (tcp-listen 0 5 #t "127.0.0.1"))
+  (for ([scheme (in-list '("ws" "wss"))])
+    (check-exn
+     (lambda (failure)
+       (and (exn:fail:glowcap? failure)
+            (= (exn:fail:glowcap-code failure) ERR-TIMEOUT)))
+     (lambda ()
+       (ws-transport (format "~a://127.0.0.1:~a/" scheme (listener-port tcp-addresses silent-listener))
+                     #:open-timeout-ms 50))))
+  (tcp-close silent-listener)
   (for-each kill-thread servers)
   (ssl-close tls-listener)
   (tcp-close tcp-listener))

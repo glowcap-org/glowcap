@@ -598,21 +598,27 @@
 ;; An actor that tells itself keeps every driver step productive. A waiting
 ;; send on the same Host still answers, because a drain is one bounded pass
 ;; and the send reads its answer between passes.
+;; The storm is far longer than one pass, so an answer that arrives before its
+;; last delivery interrupted it.
 (let* ([storm-host (make-fresh-host)]
        [storm-server (listen "127.0.0.1" 0 #:host storm-host)]
-       [storm-ends (+ (current-inexact-milliseconds) 2000)]
+       [storm-deliveries 100000]
+       [delivered 0]
+       [storming? #t]
        [own #f]
        [probe (host-spawn storm-host (lambda (method . args) "answered"))])
   (set! own
         (host-spawn storm-host
                     (lambda (method . args)
-                      (when (< (current-inexact-milliseconds) storm-ends)
+                      (set! delivered (add1 delivered))
+                      (when (and storming? (< delivered storm-deliveries))
                         (host-tell storm-host own 'again))
                       (void))))
   (host-tell storm-host own 'again)
   (expect (equal? "answered" (host-send storm-host probe 'ask)) "the storm Host answers a send")
-  (expect (< (current-inexact-milliseconds) (- storm-ends 1000))
-          "a waiting send returned only after the driver loop went idle")
+  (set! storming? #f)
+  (expect (< 0 delivered storm-deliveries)
+          (format "a waiting send returned after ~a deliveries, once the driver loop went idle" delivered))
   (server-close! storm-server)
   (host-close! storm-host))
 (printf "racket test OK: a driver loop that never goes idle still answers a waiting send\n")

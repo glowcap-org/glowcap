@@ -11,7 +11,6 @@
          "../../private/session/state.rkt"
          "../../private/host.rkt"
          (only-in "../../private/host/state.rkt" host-take-failures!)
-         (only-in "../../private/finalizer-diagnostics.rkt" failure-event-primary-message)
          "../../private/async.rkt"
          "../../private/constants.rkt"
          "../../private/errors.rkt"
@@ -31,7 +30,7 @@
 ;; receives the dialing session, its Host, a far capability, and the thread
 ;; that reads for the partner. Breaking that thread leaves a live partner that
 ;; reads nothing.
-(define (with-socket-pair deadline-ms use)
+(define (with-socket-pair use)
   (define listener (tcp-listen 0 4 #t "127.0.0.1"))
   (define-values (_host port _remote _remote-port) (tcp-addresses listener #t))
   (define exporter (make-host (crypto-random-bytes 32)))
@@ -49,19 +48,18 @@
                                     #:designator-scheme DESIGNATOR-SCHEME-ADDRESS
                                     #:verified-channel-key #f
                                     #:handshake-timeout-ms 5000)))))
-  (parameterize ([session-close-timeout-ms deadline-ms])
-    (define dialed
-      (establish-dialed-locator-session dialer (tcp-locator "127.0.0.1" port)
-                                        (open-tcp-byte-transport "127.0.0.1" port)
-                                        #:verified-channel-key #f
-                                        #:handshake-timeout-ms 5000))
-    (define accepted (channel-get accepted-ch))
-    (when (exn? accepted) (raise accepted))
-    (define reader
-      (thread (lambda () (with-handlers ([exn? void]) (session-serve accepted)))))
-    (define sink (within 5 "the fetch" (lambda () (session-fetch dialed "sink"))))
-    (when (exn? sink) (raise sink))
-    (use dialed dialer sink reader))
+  (define dialed
+    (establish-dialed-locator-session dialer (tcp-locator "127.0.0.1" port)
+                                      (open-tcp-byte-transport "127.0.0.1" port)
+                                      #:verified-channel-key #f
+                                      #:handshake-timeout-ms 5000))
+  (define accepted (channel-get accepted-ch))
+  (when (exn? accepted) (raise accepted))
+  (define reader
+    (thread (lambda () (with-handlers ([exn? void]) (session-serve accepted)))))
+  (define sink (within 5 "the fetch" (lambda () (session-fetch dialed "sink"))))
+  (when (exn? sink) (raise sink))
+  (use dialed dialer sink reader)
   (tcp-close listener)
   (within 5 "the partner's Host close" (lambda () (host-close! exporter))))
 
@@ -89,41 +87,39 @@
 
 ;; A session close ends at the deadline and names the partner that did not
 ;; read, and the Host close after it completes.
-(with-socket-pair 100
+(with-socket-pair
   (lambda (dialed dialer sink reader)
     (void (park-writer! dialed sink reader))
+    (arm-session-close-deadline! dialed 100)
     (define closed (within 3 "the unread session close" (lambda () (session-close! dialed))))
     (expect (timeout-failure? closed) (format "an unread session close times out: ~s" closed))
     (define host-closed (within 3 "the Host close" (lambda () (host-close! dialer))))
     (expect (void? host-closed) (format "the Host close completes: ~s" host-closed))))
 
-;; A Host close with no session close before it returns at once, and the
-;; deadline still ends the writer it left parked. The Host's journal keeps the
-;; failure, since no close is left to raise it.
-(with-socket-pair 100
+;; A Host close with no session close before it waits for the writer it finds
+;; parked, and raises the missed deadline that no session close is left to raise.
+(with-socket-pair
   (lambda (dialed dialer sink reader)
     ;; With no thread waiting on the writer, only the deadline can end it.
     (kill-thread (park-writer! dialed sink reader))
+    (arm-session-close-deadline! dialed 100)
     (define closed (within 3 "the unread Host close" (lambda () (host-close! dialer))))
-    (expect (void? closed) (format "an unread Host close completes: ~s" closed))
+    (expect (timeout-failure? closed) (format "an unread Host close times out: ~s" closed))
     (define writer (session-outbound dialed))
     (within 3 "the parked writer"
             (lambda ()
               (let loop ()
                 (unless (eq? (outbound-written-state writer +inf.0) 'exited)
                   (sync/timeout 0.01 never-evt)
-                  (loop)))))
-    (define failures (map failure-event-primary-message (host-take-failures! dialer)))
-    (expect (ormap (lambda (message) (regexp-match? unread-message message)) failures)
-            (format "the Host's journal keeps the unread close: ~s" failures))))
+                  (loop)))))))
 
 ;; A partner that reads sees an ordinary close, which disarms the deadline.
-(with-socket-pair 5000
+(with-socket-pair
   (lambda (dialed dialer sink reader)
     (session-tell dialed sink 'keep (make-bytes (* 512 1024) 7))
     (define closed (within 5 "the read session close" (lambda () (session-close! dialed))))
     (expect (void? closed) (format "a read session closes cleanly: ~s" closed))
-    (expect (sync/timeout 0 (semaphore-peek-evt (unbox (session-close-deadline dialed))))
+    (expect (sync/timeout 0 (semaphore-peek-evt (close-wait-done (unbox (session-close-deadline dialed)))))
             "a read close disarms its deadline")
     (expect (not (unbox (session-wire-failure dialed))) "a read close records no failure")
     (expect (null? (host-take-failures! dialer)) "a read close leaves its Host no failure")

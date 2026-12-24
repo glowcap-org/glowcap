@@ -91,22 +91,20 @@ def _want_release_fetch(dev_root: pathlib.Path | None) -> bool:
     return _env_truthy("GLOWCAP_DOWNLOAD")
 
 
-# Where this package sits inside a glowcap checkout.
-_CHECKOUT_POSITION = ("bindings", "python", "glowcap")
-
-
 def _find_dev_root(package_dir: pathlib.Path | None = None) -> pathlib.Path | None:
-    """The checkout this package runs from. Only the package's own position
-    inside a checkout counts. A search through every directory above would let
+    """The checkout this package runs from. Only the position of a package in a
+    checkout counts, the directory that holds its copy of the contract. A search through every directory above would let
     whoever can write to one of them, such as a shared temporary directory
     holding an installed package, supply the libraries this process loads."""
     here = _package_dir() if package_dir is None else package_dir
-    depth = len(_CHECKOUT_POSITION)
-    if here.parts[-depth:] != _CHECKOUT_POSITION:
-        return None
-    root = here.parents[depth - 1]
-    if (root / "build.zig").is_file() and (root / "include" / "glowcap_ocapn.h").is_file():
-        return root
+    contract = _contract()
+    for copy in contract["package_copies"]:
+        position = pathlib.PurePosixPath(copy).parent.parts
+        if here.parts[-len(position) :] != position:
+            continue
+        root = here.parents[len(position) - 1]
+        if (root / contract["checkout_marker"]).is_file() and (root / contract["version_header"]).is_file():
+            return root
     return None
 
 
@@ -461,9 +459,9 @@ def _resolve_lib_path(stem: str) -> str:
         return str(directory / name)
     # A bare name rides the OS search path. The Windows and macOS loaders
     # search the working directory for one, so a library planted there would
-    # load. Refuse on both, and note the fallback elsewhere (a system install
-    # or LD_LIBRARY_PATH).
-    if sys.platform in ("win32", "darwin"):
+    # load. The contract refuses it on both, and elsewhere the fallback is noted
+    # (a system install or LD_LIBRARY_PATH).
+    if _host_target_triple().rpartition("-")[2] in _contract()["bare_name_refused_os"]:
         raise RuntimeError(
             "glowcap: could not resolve an absolute path for "
             f"{name}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache "

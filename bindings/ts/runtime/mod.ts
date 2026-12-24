@@ -149,6 +149,7 @@ export {
 	serveRendezvous,
 } from "./rendezvous.ts";
 export { openWebSocketChannel, webSocketChannel } from "./websocket.ts";
+export { dialWebSocketSession } from "./websocket_dial.ts";
 // Bun loads its FFI adapter asynchronously (its `bun:ffi` import stays off the
 // static graph), so a Bun program awaits this once before the first
 // synchronous FFI use (`new Host()`, `abiVersion()`). Deno and the browser

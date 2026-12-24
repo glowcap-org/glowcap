@@ -378,6 +378,11 @@ export abstract class HostState {
 		return this._raw;
 	}
 
+	/** Pop the next embedder action into `out`, or answer WOULD_BLOCK. */
+	nextAction(out: Uint8Array): number {
+		return hostS.glowcap_host_next_action(this.raw, ab(out));
+	}
+
 	/** Whether terminal Host teardown has invalidated the FFI handle. */
 	get released(): boolean {
 		return this._raw === NULL;

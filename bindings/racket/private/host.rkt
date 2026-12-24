@@ -25,7 +25,7 @@
          "abi-value.rkt"
          "trampoline.rkt"
          "host/state.rkt"
-         (only-in "session/state.rkt" retain-partner-abort!))
+         (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
 (provide (all-defined-out))
 
@@ -84,18 +84,20 @@
   ;; key and a restart cannot recreate a prior session's handoff names; the
   ;; durable half stays exactly `seed`, since a keyed locator's designator
   ;; derives from it.
-  (define seed+root (bytes-append durable-seed (crypto-random-bytes 32)))
-  (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
   (define-values (context-rc context) (glowcap_context_new))
   (check context-rc)
+  (define root (crypto-random-bytes 32))
+  (define seed+root (bytes-append durable-seed root))
+  (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
   (define-values (rc ptr)
     (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 (codec-id selected-codec)
                         (captp-version-id selected-captp-version) (feature-mask features)
                         local-turn-budget 0))
   ;; The Host copied both halves and moves its root forward at each session,
-  ;; so this copy of the root is cleared.
+  ;; so every copy of the root made here is cleared.
   (memset sbuf 0 64)
   (bytes-fill! seed+root 0)
+  (bytes-fill! root 0)
   (with-handlers ([(lambda (_) #t)
                    (lambda (error)
                      (glowcap_context_release context)
@@ -175,6 +177,12 @@
                        (record-host-runtime-failure! m error)
                        (release-result (host-runtime-primary m)))])
       (define close-code OK)
+      ;; Held from the start, because a session leaves the Host's table when its
+      ;; own close ends.
+      (define closing-sessions
+        (if close-sessions?
+            (call-with-host/terminal m (lambda () (hash-values (host-sessions m))))
+            '()))
       (dynamic-wind
        void
        (lambda ()
@@ -185,7 +193,12 @@
                        ((unbox loop-close-barrier-hook) lp)
                        ((unbox host-close-barrier-hook) m)))
              (unless (or (= close-code OK) (= close-code ERR-TIMEOUT))
-               (check/host close-code)))
+               (check/host close-code))
+             ;; Each byte-fed session's writer closes its own channel. The
+             ;; close deadline bounds this wait.
+             (for ([c (in-list closing-sessions)])
+               (define missed (await-armed-close! c))
+               (when missed (record-host-runtime-failure! m missed))))
            ;; Stop stepping and join the park thread OUTSIDE the host lock,
            ;; after the FFI barrier projected every terminal event.
            (when lp ((unbox loop-prestop-hook) lp close-sessions?)))

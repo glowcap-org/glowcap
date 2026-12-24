@@ -170,6 +170,22 @@ Runtime becomes the shutdown barrier for the Host it adopts.
 | Python | `await host.close()` waits for Host-owned dial work and listener shutdown before releasing the Host. |
 | Racket | `host-close!` stops the driver loop or byte-channel workers before releasing C-side state. Callback-time release is parked until the turn returns. |
 
+### When the partner stops reading
+
+A closing session writes its last frames and then closes its channel, and both
+can wait on the partner. One deadline covers the two together,
+<!-- value ../src/driver/host_runtime/contract.zig transport_close_ms milliseconds -->5 seconds<!-- /value --> from the moment the close
+reaches the session's writer. At the deadline the binding ends the channel,
+releases the session, and fails with a timeout.
+
+The close you are waiting on raises that failure: the session's close, or the
+Host's close for a session the Host was closing. This holds in every binding
+for a channel the binding reads and writes itself. For a session the driver
+loop runs, the driver keeps the same deadline.
+
+A grace period is separate. It bounds how long a finishing close waits for
+pending answers before this deadline starts.
+
 At the C boundary, a release result says whether ownership was consumed and
 with which failure, read by `glowcap_release_result_consumed` and
 `glowcap_release_result_code`. All four bindings use generated accessors for it.
@@ -194,6 +210,9 @@ because the C code may still borrow the Rust callbacks or allocator.
 - TypeScript, Python, and Rust keep at most <!-- value ../tools/gen/binding/policy.zig unobserved_outcome_cap -->1,024<!-- /value --> settled outcomes that no
   caller has awaited yet. Past it, the oldest result is dropped and a late
   await fails. Racket waits at the call site and needs no queue.
+- TypeScript and Python run a told async behavior as a task, and refuse every
+  `tell` while <!-- value ../tools/gen/binding/policy.zig behavior_task_cap -->65,536<!-- /value --> of them are still running. Rust and Racket start no
+  task for a behavior, so they have no such cap.
 - Racket keeps its own actor vocabulary: `spawn`, `$`, `<-`, `on`, `bcom`,
   and `methods`.
 - Every binding has a regular check in which Goblins dials it as a server,

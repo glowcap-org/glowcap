@@ -6,9 +6,11 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use tokio::sync::Notify;
 
+use crate::execution::Deadline;
 use crate::session_shared::SessionShared;
 use crate::{Error, Result, sys};
 
@@ -33,6 +35,9 @@ pub(crate) struct Outbound {
 	closing: Notify,
 	started: Cell<u64>,
 	finished: Cell<u64>,
+	// Set when the close begins. The writer's final pass and the channel's own
+	// close share it.
+	close_by: Cell<Option<Deadline>>,
 }
 
 impl Outbound {
@@ -44,7 +49,19 @@ impl Outbound {
 			closing: Notify::new(),
 			started: Cell::new(0),
 			finished: Cell::new(0),
+			close_by: Cell::new(None),
 		}
+	}
+
+	/// The time left before the close deadline, `DRIVER_TRANSPORT_CLOSE_MS`
+	/// after the first call. The driver gives its own transports the same time.
+	pub(crate) fn close_time_left(&self) -> Duration {
+		let close_by = self
+			.close_by
+			.get()
+			.unwrap_or_else(|| Deadline::after(Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64)));
+		self.close_by.set(Some(close_by));
+		close_by.remaining()
 	}
 }
 
@@ -115,14 +132,13 @@ pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 	Ok(())
 }
 
-/// Ends `DRIVER_TRANSPORT_CLOSE_MS` after a CLOSE reaches a running
-/// writer, so a partner that stops reading cannot hold the final write open.
-/// The driver gives its own transports the same time to close.
+/// Ends at the close deadline once a CLOSE reaches a running writer, so a
+/// partner that stops reading cannot hold the final write open.
 async fn close_deadline(outbound: &Outbound) {
 	if outbound.phase.get() != Phase::Closing {
 		outbound.closing.notified().await;
 	}
-	crate::execution::sleep(std::time::Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64)).await;
+	crate::execution::sleep(outbound.close_time_left()).await;
 }
 
 /// Each wake drains everything queued, so FLUSH actions coalesce. Taken frames
@@ -152,10 +168,17 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 		let drained = tokio::select! {
 			biased;
 			drained = super::flush_outbound(&shared) => drained,
-			() = &mut deadline => Err(Error::with_detail(
-				sys::ERR_TIMEOUT,
-				"the partner did not read the session's close before its deadline".to_string(),
-			)),
+			() = &mut deadline => {
+				let unread = Error::with_detail(
+					sys::ERR_TIMEOUT,
+					"the partner did not read the session's close before its deadline".to_string(),
+				);
+				// A Host close has no session close to raise this for it.
+				if shared.host.closing() {
+					shared.host.record_retirement_failure(unread.clone());
+				}
+				Err(unread)
+			}
 		};
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();

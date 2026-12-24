@@ -11,24 +11,20 @@
 // buffer drain could never run there.
 
 import { hostS } from "./internal/ffi/host.ts";
-import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab } from "./internal/seam.ts";
 import { L } from "./internal/layout.ts";
 import { HOST_ACTION_FAIL, HOST_ACTION_RESUME, HOST_ACTION_SETTLE, INTERNAL, WOULD_BLOCK } from "@glowcap/abi";
 import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
 import { checkHost, GlowcapError, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
-import type { Session } from "./session.ts";
 import type { Argument } from "./value.ts";
 
 export type { HostAction };
 
-/** Live host state the action drain needs. `Host` satisfies this structurally
- * via its binding-internal methods so `parkActions` / `runAction` never reach
- * into private class fields. */
+/** What the pop loop needs of a Host: the next action record, written to
+ * `out`, and a place to settle the promise of a record it cannot read. */
 export interface ActionHost {
-	readonly raw: Ptr;
-	getSession(ptr: Ptr): Session | undefined;
+	nextAction(out: Uint8Array): number;
 	settleVow(vow: bigint, outcome: { ok: Argument } | { err: GlowcapError }): void;
 }
 
@@ -59,27 +55,18 @@ export interface Parked {
 	failure?: { error: unknown };
 }
 
-/** Pop every pending embedder action (`glowcap_host_next_action` until
+/** Pop every pending embedder action (`nextAction` until
  * WOULD_BLOCK); return them decoded, in queue order. A popped action's byte
  * views are host-owned and valid only until the next pop frees them, so
  * `decodeHostAction` copies each out before the loop continues. */
 export function parkActions(host: ActionHost): Parked {
-	return parkFrom(host, (out) => hostS.glowcap_host_next_action(host.raw, ab(out)));
-}
-
-/** The pop loop over any source of action records. Package-internal and
- * exported for the binding-boundary regression. */
-export function parkFrom(
-	host: Pick<ActionHost, "settleVow">,
-	pop: (out: Uint8Array) => number,
-): Parked {
 	const parked: HostAction[] = [];
 	const out = new Uint8Array(L.HOST_ACTION_SIZE);
 	const record = new DataView(out.buffer);
 	while (true) {
 		let action: HostAction;
 		try {
-			const rc = pop(out);
+			const rc = host.nextAction(out);
 			if (rc === WOULD_BLOCK) return { actions: parked, yielded: false };
 			checkHost(rc);
 			try {
