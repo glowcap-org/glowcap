@@ -153,6 +153,7 @@ comptime {
         _ = @import("codec/syrup/view_test.zig");
         _ = @import("codec/capnp_test.zig");
         _ = @import("codec/capnp_malformed_test.zig");
+        _ = @import("codec/capnp_flag_word_test.zig");
         _ = @import("codec/capnp_word_run_test.zig");
         _ = @import("codec/capnp_view_encode_test.zig");
         _ = @import("codec/sequence_length_test.zig");
