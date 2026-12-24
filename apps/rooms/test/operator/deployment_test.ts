@@ -1,7 +1,16 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, failed, fresh, nextRead, receipt, reviewClosed } from "../../web/ui/ops/deployment/interaction.ts";
+import {
+	advance,
+	failed,
+	fresh,
+	nextRead,
+	placeOf,
+	receipt,
+	reviewClosed,
+} from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
-import { branches, dependencies, resource } from "../../web/ui/ops/deployment/tree.ts";
+import { branches, dependencies, resource, told, work } from "../../web/ui/ops/deployment/tree.ts";
+import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
 import { opsAddressOf } from "../../web/ui/ops/address.ts";
 import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
@@ -121,7 +130,6 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const bot = tree[2].rows[0];
 	assertEquals(resource("control/desk/@shared", report.target, report.conditions), "pat operates scout");
 	assertEquals(resource("bot/desk", report.target, report.conditions), "scout");
-	assertEquals(tree[3].current, 1);
 	assertEquals(tree[3].rows.map((r) => r.title), ["pat receives directory diagnostics", "pat operates scout"]);
 	for (const key of ["control/desk/@shared", "seat/desk/desk", "session/desk"]) {
 		const missing = { ...report.conditions };
@@ -172,6 +180,83 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	assertEquals(bot.facts?.Operators, "pat");
 	assertEquals(bot.facts?.["Bot key"], "desk");
 });
+Deno.test("a room or bot stands as the most pressing of its own checks and shows the parts behind it", () => {
+	const report = fixture();
+	const seen = (conditions: Report["conditions"]) =>
+		Object.fromEntries(
+			inventory(branches(report.target, conditions)).flatMap((group) =>
+				group.subjects.map((one) => [one.row.key, [one.standing.state, ...one.parts.map((part) => part.key)]])
+			),
+		);
+	const settled = Object.fromEntries(
+		Object.entries(report.conditions).map((
+			[key, row],
+		) => [key, { ...row, status: "current" as const, messages: [], needs: [] }]),
+	);
+	assertEquals(seen(settled), {
+		"room/desk": ["reconciled"],
+		"bot/desk": ["reconciled"],
+		"stop/off": ["unchecked"],
+		owner: ["reconciled"],
+	});
+	const failing = (key: string) => seen({ ...settled, [key]: { ...settled[key], status: "failed" } });
+	assertEquals(failing("seat/desk/desk")["room/desk"], ["blocked", "seat/desk/desk"]);
+	assertEquals(failing("control/desk/@shared")["bot/desk"], ["blocked", "control/desk/@shared"]);
+	assertEquals(failing("operation/@shared/diagnostics").owner, ["blocked", "operation/@shared/diagnostics"]);
+	// Its own pending change is not as pressing as a membership that failed.
+	assertEquals(
+		seen({
+			...settled,
+			"room/desk": { ...settled["room/desk"], status: "pending" },
+			"seat/desk/desk": { ...settled["seat/desk/desk"], status: "failed" },
+		})["room/desk"],
+		["blocked", "seat/desk/desk"],
+	);
+	// A repair looks at only its own rows, so nothing is counted as changed.
+	const counts = (conditions: Report["conditions"]) =>
+		inventory(branches(report.target, conditions)).map((group) => group.asSaved);
+	assertEquals(counts(settled), [1, undefined, 1]);
+	assertEquals(counts({ ...settled, "room/desk": { ...settled["room/desk"], status: "unchecked" } })[0], undefined);
+	// A link for a session with no row of its own is still shown.
+	const stray = { ...settled["operation/@shared/diagnostics"], status: "failed" as const };
+	assertEquals(seen({ ...settled, "operation/gone/trace": stray }).owner, ["blocked", "operation/gone/trace"]);
+});
+Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble", () => {
+	const report = fixture();
+	const row = report.conditions["bot/desk"];
+	const change = { status: "pending" as const, messages: ["Install"] };
+	const pending = { ...row, ...change, needs: [] };
+	const keys = (conditions: Report["conditions"], approved: string) =>
+		told(work(branches(report.target, conditions)).changes.flatMap((group) => group.changes), approved)
+			.map(({ key }) => key);
+	const settled = Object.fromEntries(
+		Object.entries(report.conditions).map((
+			[key, one],
+		) => [key, { ...one, status: "current" as const, messages: [], needs: [] }]),
+	);
+	const parts = {
+		...settled,
+		"session/desk": pending,
+		"seat/desk/desk": { ...settled["seat/desk/desk"], ...change },
+	};
+	const all = { ...parts, "bot/desk": pending };
+	assertEquals(keys(all, "bot/desk"), ["bot/desk"]);
+	assertEquals(keys(all, "bots"), ["bot/desk"]);
+	// The bot's row repeats the seat's step, but the approval is for the seat.
+	const seat = { ...settled, "seat/desk/desk": parts["seat/desk/desk"], "bot/desk": pending };
+	assertEquals(keys(seat, "seat/desk/desk"), ["seat/desk/desk"]);
+	assertEquals(keys(seat, "memberships"), ["seat/desk/desk"]);
+	const reason = "Approval withdrawn";
+	const stopped = {
+		...report,
+		conditions: { ...settled, deployment: { ...pending, status: "failed" as const, messages: [reason] } },
+	};
+	const ack = { request: "a", node: "bot/desk", verified: false, reason };
+	const said = (withdrawn: boolean) =>
+		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })?.said;
+	assertEquals(said(false), copy.problems(1));
+	assertEquals(said(true) === copy.problems(1), false);
+});
 Deno.test("impact follows transitive dependencies once even with overlapping paths and cycles", () => {
 	const report = fixture();
 	const tree = branches(report.target, report.conditions);
@@ -187,7 +272,7 @@ Deno.test("impact follows transitive dependencies once even with overlapping pat
 });
 Deno.test("only an exact verified receipt confirms a request", () => {
 	const pending = { request: "a".repeat(32), node: "room/desk" };
-	const verified = { said: "The host verified the requested changes.", kind: "success" as const };
+	const verified = { node: pending.node, said: "The host verified the requested changes.", kind: "success" as const };
 	const report: Report = {
 		format: REVIEW_FORMAT,
 		revision: "b".repeat(32),
@@ -211,14 +296,21 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 			...report,
 			receipts: [{ ...ack, verified: false, withdrawn: true, reason: "Approval withdrawn" }],
 		}),
-		{ said: "Approval withdrawn" },
+		{ node: pending.node, said: "Approval withdrawn" },
 	);
 	// A step that failed before the withdrawal was read is still a failure.
 	const ended = { ...ack, verified: false, withdrawn: false, reason: "Container failed to start" };
-	assertEquals(receipt(withdrawal, { ...report, receipts: [ended] }), { said: ended.reason, kind: "failure" });
+	assertEquals(receipt(withdrawal, { ...report, receipts: [ended] }), {
+		node: pending.node,
+		said: ended.reason,
+		kind: "failure",
+	});
 	assertEquals(parseReport({ ...report, receipts: [{ ...ack, withdrawn: "yes" }] }), undefined);
 	const finished = { ...report, receipts: [ack] };
-	const tooLate = { said: "The host finished and verified the repair before it could be withdrawn." };
+	const tooLate = {
+		node: pending.node,
+		said: "The host finished and verified the repair before it could be withdrawn.",
+	};
 	assertEquals(receipt(withdrawal, finished), tooLate);
 	assertEquals(
 		advance(failed(withdrawal, withdrawal, { why: "No reply", unanswered: true }), finished, false),
@@ -236,13 +328,36 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 	assertEquals(receipt(pending, { ...report, receipts: [ack] }), verified);
 	assertEquals(
 		receipt(pending, { ...report, receipts: [{ ...ack, verified: false, reason: "Room changed" }] }),
-		{ said: "Room changed", kind: "failure" as const },
+		{ node: pending.node, said: "Room changed", kind: "failure" as const },
 	);
 	assertEquals(
 		receipt(pending, { ...report, receipts: [{ ...ack, node: "bot/desk" }] })?.said.includes("did not confirm"),
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
+});
+
+Deno.test("an answer is said beside the change it is about, and in the head once that is another's", () => {
+	const node = "bot/desk";
+	const groups = [
+		{ key: "bots", changes: [{ key: node }, { key: "bot/two" }] },
+		{ key: "rooms", changes: [{ key: "room/desk" }] },
+	];
+	const sent = { request: "a", node };
+	const refused = { node, said: "Not now", kind: "failure" as const };
+	assertEquals(placeOf(sent, null, groups), node);
+	assertEquals(placeOf(refused, null, groups), node);
+	assertEquals(placeOf({ ...sent, node: "bots" }, null, groups), "bots");
+	// A group of one has no review of its own, and a change can leave the list.
+	assertEquals(placeOf({ ...sent, node: "rooms" }, null, groups), "");
+	assertEquals(placeOf({ ...refused, node: "bot/gone" }, null, groups), "");
+	assertEquals(placeOf({ node, said: "Verified", kind: "success" }, null, groups), "");
+	// A refused withdrawal still waits on the repair. An older refusal does not.
+	assertEquals(placeOf({ ...sent, notice: "Too late" }, sent, []), node);
+	assertEquals(placeOf(refused, { request: "b", node }, []), "");
+	assertEquals(placeOf(reviewClosed(node, false), { request: "b", node }, []), "");
+	assertEquals(placeOf(sent, { request: "b", node: "bot/two" }, []), "");
+	assertEquals([placeOf(null, null, groups), placeOf({ review: sent }, null, groups)], ["", ""]);
 });
 
 Deno.test("a broken review cannot silently resume but a submitted repair can still be confirmed", () => {
@@ -280,10 +395,10 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 	assertEquals(fresh(report, 190_000), false);
 	assertEquals(fresh(report, 10_000), false);
 	assertEquals(advance(review, report, false), review);
-	const expired = reviewClosed(false);
+	const expired = reviewClosed(node, false);
 	// A report that stopped is not a newer check, and the review says which.
-	assertEquals(advance(review, report, true), reviewClosed(true));
-	assertEquals(reviewClosed(true).said === expired.said, false);
+	assertEquals(advance(review, report, true), reviewClosed(node, true));
+	assertEquals(reviewClosed(node, true).said === expired.said, false);
 	assertEquals(advance(review, { ...report, offers: {} }, false), expired);
 	assertEquals(advance(review, { ...report, revision: "b".repeat(32) }, false), expired);
 	assertEquals(advance(expired, report, false), expired);
@@ -302,12 +417,12 @@ Deno.test("a broken review cannot silently resume but a submitted repair can sti
 		assertEquals(advance(said, active, false), said);
 	}
 	const done = advance(uncertain, verified, false);
-	assertEquals(done, { said: "The host verified the requested changes.", kind: "success" });
+	assertEquals(done, { node, said: "The host verified the requested changes.", kind: "success" });
 	for (const unanswered of [true, false]) {
 		assertEquals(failed(done, pending, { why: "Late failure", unanswered }), done);
 	}
 	const refused = failed(pending, pending, { why: "Not now", unanswered: false });
-	assertEquals(refused, { said: "Not now", kind: "failure" });
+	assertEquals(refused, { node, said: "Not now", kind: "failure" });
 	assertEquals(advance(refused, report, false), refused, "a refused request waits for nothing");
 	assertEquals(advance(pending, verified, false), done);
 });
@@ -321,11 +436,26 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	assertEquals(removed()?.rows[0].state, "unchecked");
 	report.conditions[key] = { ...report.conditions.owner, status: "failed", messages: ["Run configure --remove old"] };
 	assertEquals(removed()?.rows[0].messages, ["Run configure --remove old"]);
-	assertEquals(removed()?.current, 0);
+	assertEquals(removed()?.rows[0].state, "blocked");
 	report.conditions[key] = { ...report.conditions.owner, status: "current" };
-	assertEquals(removed()?.current, 1);
+	assertEquals(removed()?.rows[0].state, "reconciled");
 	assertEquals(removed()?.rows[0].label, "Absent");
-	report.conditions[key].status = "pending";
+	const bots = () => inventory(branches(report.target, report.conditions))[1];
+	const settle = () => {
+		report.conditions["stop/off"] ??= { ...report.conditions.owner };
+		for (const row of Object.values(report.conditions)) {
+			Object.assign(row, { status: "current", messages: [], needs: [] });
+		}
+	};
+	settle();
+	assertEquals([bots().asSaved, bots().subjects.length], [3, 3]);
+	// Gone, but the host still holds its record.
+	report.conditions[key].managed = true;
+	assertEquals(removed()?.rows[0].label, copy.states.removal);
+	assertEquals([bots().asSaved, bots().subjects[0].row.key], [2, key]);
+	assertEquals(standing({ report, lost: false, stale: false })?.said, copy.states.removal);
+	report.conditions[key] = { ...report.conditions[key], status: "pending", managed: false };
+	assertEquals(removed()?.rows[0].label, copy.states.removal);
 	assertEquals(removed()?.changes, []);
 	delete report.target.bots.old;
 	report.conditions[key].managed = true;

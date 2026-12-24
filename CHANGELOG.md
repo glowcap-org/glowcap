@@ -21,6 +21,7 @@ Releases before 0.1.7 are in the
   Omit a managed bot from the target to plan its permanent removal. Use
   `configure --unmanage KEY` to keep it instead. Existing projects stay
   unmanaged until you adopt them with `configure --adopt KEY`.
+
   The plan shows omitted managed bots and bots marked `removed` with the rooms
   they’ll leave, access they’ll revoke and local data they’ll lose. Review
   the whole plan and run `configure --apply --confirm DIGEST` on the host.
@@ -59,7 +60,7 @@ Releases before 0.1.7 are in the
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
 
 - The documentation site has larger section headings with more space above them, keeps its header on one row on a phone, and lines up the module diagram in columns.
-- In Rooms, **Deployment** is a page of its own at `/ops/operator/deployment`, so you can link to it, reload it and leave it with Back. Update bookmarks that end in `#deployment`, which now open **Operator**. The **Operator** page shows whether anything there needs attention. Each problem or change is one row with its state, and the review opens under the row it is about.
+- In Rooms, **Deployment** is a page of its own at `/ops/operator/deployment`, so you can link to it, reload it and leave it with Back. Update bookmarks that end in `#deployment`, which now open **Operator**. The **Operator** page shows whether anything there needs attention. Each room and bot is one row with its state, which opens on its settings. A review and its answer appear under the change they are about.
 - In Rooms, dialogs close faster than they open, folded steps turn smoothly, and loading rows shimmer without a jump. A live record that loses its session sets the message clear of the title, short step output no longer fades at the top, and status words show their whole letters.
 - In Rooms, what loads after a wait fades in where its placeholder stood, and an agent's turn opens once instead of twice. Starting a direct message shows its row in the sidebar at once, with a way to stop it.
 - In Rooms, captions that explain a setting or an operator page, and lines that say a list is empty, are in italics like other captions. Apostrophes in the page’s own words are curled.
