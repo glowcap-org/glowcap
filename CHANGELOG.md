@@ -151,6 +151,13 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Zig Host that held encrypted input because its outbound queue was full reads it again when `takeStreamOutbound` drains the queue, as it already did for input that is not encrypted. Before, that input waited for the next feed or the runtime's next sweep.
+- A reply a peer forwards to someone else's question now settles when it arrives at a full outbound queue. Before, it was refused with `OutboundBackpressure` and the question stayed open.
+- A session whose connection fails while it is finishing a close gives up its close deadline at once. Before, the deadline could come due on a session already being taken down, which stopped a checked build.
+- A served turn that defers its answer and then fails now breaks that answer only after the whole turn has been undone. Before, the break could run a callback while part of the failed turn was still in place. A Host verb called from a callback during that undoing is refused with `ReenteredHost`, as it is from any other callback.
+- Checking a message for duplicate set members now counts the length of each long value it compares toward `max_compare_visits`. Before, comparing two strings, byte arrays or handoffs cost one visit whatever their length.
+- A blocking `HostRuntime` wait with no transport, no mailbox and no deadline can be cancelled. Before, it slept with cancellation held off.
+- A Cap'n Proto frame is refused as malformed when a deliver that asks for no answer still names one, when a value sets a flag bit it has no use for, or when an empty text or byte field points at a list of another element type.
 - In Rooms, a message of files alone shows its pictures at the top of the agent's turn, and the turn goes by the file names. Before, both were blank. Update the bot for the names. A turn from an older bot says **Files only**.
 - The `HostRuntime` step that completes a close now answers progress wherever in the step the close completes. A close completed after the step's wait, as one ended by its transport close deadline is, answered no progress, so a caller waiting on step activity never saw it.
 - `Vat.restore` keeps the state it replaces until the next turn begins, as releasing an actor does. It used to free that state at once, so a reply a `near` call had lent from it pointed at freed memory. Destructors of the replaced state now run when that next turn begins.

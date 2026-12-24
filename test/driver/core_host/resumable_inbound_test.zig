@@ -359,7 +359,7 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
     try std.testing.expectEqual(tail, pair.b.feed_tail.len);
 }
 
-test "a sealed feed whose first record reaches the waterline keeps the next record staged" {
+test "a sealed feed whose first record reaches the waterline keeps the next record staged until the drain opens it" {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0x61);
     const seed_b: [32]u8 = @splat(0x62);
@@ -396,6 +396,15 @@ test "a sealed feed whose first record reaches the waterline keeps the next reco
     try std.testing.expect(pair.b.sealed.?.hasStagedInbound());
     try std.testing.expectEqual(@as(usize, 0), pair.b.feed_tail.len);
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
+
+    // Draining the queue is the edge that makes room, so the drain opens the
+    // staged record with no further input from the partner.
+    while (try pair.b.takeStreamOutbound()) |taken| {
+        var packet = taken;
+        packet.payload.deinit();
+    }
+    try std.testing.expect(!pair.b.sealed.?.hasStagedInbound());
+    try std.testing.expect(!pair.b.inboundResumable());
 }
 
 test "a held malformed tail ends its session once, with the decode abort and the decode cause alone" {

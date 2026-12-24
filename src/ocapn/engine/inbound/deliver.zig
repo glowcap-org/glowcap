@@ -364,12 +364,12 @@ fn commitForwardingCallback(
     if (!stores) {
         prepared.commitRelease(self);
         if (forwarding.carries_answer)
-            try copying.answerTargetView(self, target, .{ .@"break" = .{ .message = resolution_chain.reply_answer_reference_message } });
+            try copying.servedAnswerTargetView(self, target, .{ .@"break" = .{ .message = resolution_chain.reply_answer_reference_message } });
         reply.complete(&self.session_state, null);
         return;
     }
     prepared.commitShortening(self);
-    try copying.answerTargetView(self, target, forwarding.carried);
+    try copying.servedAnswerTargetView(self, target, forwarding.carried);
     reply.complete(&self.session_state, held);
     held = null;
 }

@@ -47,7 +47,17 @@ comptime {
     model.assertMirrorsMessageKinds(Kind);
 }
 
-pub const RefTag = enum(u16) { near = 0, far = 1, promise = 2, sturdy = 3 };
+pub const RefTag = enum(u16) {
+    near = 0,
+    far = 1,
+    promise = 2,
+    sturdy = 3,
+
+    /// A near or far reference says whether it is a promise in `data0_flag`.
+    pub fn carriesFlag(self: RefTag) bool {
+        return self == .near or self == .far;
+    }
+};
 pub const ArgKind = enum(u16) {
     bytes = 0,
     symbol = 1,
@@ -70,6 +80,11 @@ pub const ArgKind = enum(u16) {
     /// Sign in data word 0 bit 16 (the boolean arm's bit), canonical decimal
     /// magnitude digits as the pointer-0 data field.
     big_integer = 15,
+
+    /// A boolean holds its value in `data0_flag` and a big integer its sign.
+    pub fn carriesFlag(self: ArgKind) bool {
+        return self == .boolean or self == .big_integer;
+    }
 };
 
 comptime {
@@ -105,7 +120,17 @@ pub const HandoffKind = enum(u16) { give = 0, receive = 1 };
 /// A `model.HintValue` entry's discriminant, carried in a hint-entry element's
 /// data word 0 (bit 16 doubles as the boolean value, mirroring `ArgKind`'s
 /// boolean/big-integer bit reuse).
-pub const HintValueKind = enum(u16) { string = 0, bytes = 1, boolean = 2, integer = 3 };
+pub const HintValueKind = enum(u16) {
+    string = 0,
+    bytes = 1,
+    boolean = 2,
+    integer = 3,
+
+    /// A boolean hint holds its value in `data0_flag`.
+    pub fn carriesFlag(self: HintValueKind) bool {
+        return self == .boolean;
+    }
+};
 
 comptime {
     model.assertKindSetMatches(model.HintValue, HintValueKind);
@@ -287,13 +312,18 @@ pub fn followList(reader: Reader, loc: StructLoc, i: u16) Error!ListLoc {
 /// behavior (a panic in a safe build, undefined behavior otherwise).
 pub fn enumFromWire(comptime E: type, raw: u64) Error!E {
     // The discriminant occupies the low sixteen bits and `data0_flag` sits
-    // directly above it, so bit 16 is dropped. Nothing writes any
-    // bit above that, and silently ignoring them would let two different words
-    // spell the same message.
+    // directly above it. Nothing writes any bit above that, and the flag
+    // means something only on the arms whose enum says so (`carriesFlag`).
+    // Ignoring a stray bit would let two different words encode the same
+    // message.
     if (raw >> 17 != 0) return Error.MalformedFrame;
     const value: u16 = @truncate(raw);
     inline for (@typeInfo(E).@"enum".field_values) |field_value| {
-        if (value == field_value) return @fromBackingInt(@intCast(value));
+        if (value == field_value) {
+            const arm: E = @fromBackingInt(@intCast(value));
+            if (raw & data0_flag != 0 and !(@hasDecl(E, "carriesFlag") and arm.carriesFlag())) return Error.MalformedFrame;
+            return arm;
+        }
     }
     return Error.MalformedFrame;
 }

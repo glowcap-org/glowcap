@@ -330,49 +330,58 @@ fn viewArgumentsEqualDepth(
 ) CompareError!bool {
     if (depth > model.max_value_depth) return false;
     try ctx.budget.charge();
-    const scratch = ctx.scratch;
     return switch (a) {
-        .bytes => |x| b == .bytes and std.mem.eql(u8, x, b.bytes),
-        .symbol => |x| b == .symbol and std.mem.eql(u8, x, b.symbol),
-        .string => |x| b == .string and std.mem.eql(u8, x, b.string),
-        .keyword => |x| b == .keyword and std.mem.eql(u8, x, b.keyword),
-        .reference => |x| b == .reference and try viewReferencesEqual(x, b.reference),
-        .@"error" => |x| b == .@"error" and std.mem.eql(u8, x.message, b.@"error".message),
-        .handoff => |x| b == .handoff and try viewHandoffsEqual(try x.project(), try b.handoff.project(), scratch),
+        .bytes => |x| b == .bytes and try bytesEqual(ctx.budget, x, b.bytes),
+        .symbol => |x| b == .symbol and try bytesEqual(ctx.budget, x, b.symbol),
+        .string => |x| b == .string and try bytesEqual(ctx.budget, x, b.string),
+        .keyword => |x| b == .keyword and try bytesEqual(ctx.budget, x, b.keyword),
+        .reference => |x| b == .reference and try viewReferencesEqual(x, b.reference, ctx.budget),
+        .@"error" => |x| b == .@"error" and try bytesEqual(ctx.budget, x.message, b.@"error".message),
+        .handoff => |x| b == .handoff and try viewHandoffsEqual(try x.project(), try b.handoff.project(), ctx),
         .integer => |x| b == .integer and x == b.integer,
         .boolean => |x| b == .boolean and x == b.boolean,
         .float64 => |x| b == .float64 and float64Equal(x, b.float64),
         .void => b == .void,
         .list => |x| b == .list and try viewArgsEqualDepth(.list, x, b.list, depth + 1, ctx),
         .set => |x| b == .set and try viewArgsEqualDepth(.set, x, b.set, depth + 1, ctx),
-        .tagged => |x| b == .tagged and std.mem.eql(u8, x.tag, b.tagged.tag) and
+        .tagged => |x| b == .tagged and try bytesEqual(ctx.budget, x.tag, b.tagged.tag) and
             try viewArgsEqualDepth(.list, x.value, b.tagged.value, depth + 1, ctx),
         .@"struct" => |x| b == .@"struct" and try viewStructsEqualDepth(x, b.@"struct", depth + 1, ctx),
         .big_integer => |x| b == .big_integer and x.negative == b.big_integer.negative and
-            std.mem.eql(u8, x.digits, b.big_integer.digits),
+            try bytesEqual(ctx.budget, x.digits, b.big_integer.digits),
     };
+}
+
+/// Compare two byte leaves. A comparison of equal lengths may read every
+/// byte, so it charges them at the rate a repeated hash does. Without that a
+/// partner buys a long comparison for the price of one visit.
+fn bytesEqual(budget: *CompareBudget, a: []const u8, b: []const u8) error{CompareBudgetExhausted}!bool {
+    if (a.len != b.len) return false;
+    try budget.spend(a.len / bytes_per_visit);
+    return std.mem.eql(u8, a, b);
 }
 
 fn viewReferencesEqual(
     a: model.view.Reference,
     b: model.view.Reference,
-) model.view.ProjectError!bool {
+    budget: *CompareBudget,
+) CompareError!bool {
     return switch (a) {
         .near => |x| b == .near and x.export_position == b.near.export_position,
         .far => |x| b == .far and x.import_position == b.far.import_position,
         .routed => |x| b == .routed and x.id == b.routed.id and x.kind == b.routed.kind,
         .promise => |x| b == .promise and x.answer_position == b.promise.answer_position,
-        .sturdy => |x| b == .sturdy and try lazySturdyRefsEqual(x, b.sturdy),
-        .broken => |x| b == .broken and std.mem.eql(u8, x.message, b.broken.message),
+        .sturdy => |x| b == .sturdy and try lazySturdyRefsEqual(x, b.sturdy, budget),
+        .broken => |x| b == .broken and try bytesEqual(budget, x.message, b.broken.message),
     };
 }
 
-fn lazySturdyRefsEqual(a: model.view.LazySturdyRef, b: model.view.LazySturdyRef) model.view.ProjectError!bool {
+fn lazySturdyRefsEqual(a: model.view.LazySturdyRef, b: model.view.LazySturdyRef, budget: *CompareBudget) CompareError!bool {
     const x = try a.project();
     const y = try b.project();
-    return std.mem.eql(u8, x.peer.transport, y.peer.transport) and
-        std.mem.eql(u8, x.peer.designator, y.peer.designator) and
-        std.mem.eql(u8, x.swissnum, y.swissnum);
+    return try bytesEqual(budget, x.peer.transport, y.peer.transport) and
+        try bytesEqual(budget, x.peer.designator, y.peer.designator) and
+        try bytesEqual(budget, x.swissnum, y.swissnum);
 }
 
 /// Equal positions cancel in a multiset. Any surplus on the left must
@@ -435,7 +444,7 @@ fn viewStructsEqualDepth(
     while (try a_it.next()) |entry| {
         const peer = try b_it.next() orelse return false;
         try ctx.budget.charge();
-        const other = if (std.mem.eql(u8, entry.key, peer.key))
+        const other = if (try bytesEqual(ctx.budget, entry.key, peer.key))
             peer.value
         else
             try findViewEntry(b, entry.key, ctx) orelse return false;
@@ -453,31 +462,33 @@ fn findViewEntry(
     var it = entries.iterator();
     while (try it.next()) |entry| {
         try ctx.budget.charge();
-        if (std.mem.eql(u8, entry.key, key)) return entry.value;
+        if (try bytesEqual(ctx.budget, entry.key, key)) return entry.value;
     }
     return null;
 }
 
-fn viewHandoffsEqual(a: model.view.Handoff, b: model.view.Handoff, scratch: std.mem.Allocator) model.view.Error!bool {
+fn viewHandoffsEqual(a: model.view.Handoff, b: model.view.Handoff, ctx: CompareCtx) CompareError!bool {
+    const budget = ctx.budget;
     return switch (a) {
-        .give => |x| b == .give and try viewGiveEqual(x, b.give, scratch),
+        .give => |x| b == .give and try viewGiveEqual(x, b.give, ctx),
         .receive => |x| b == .receive and
-            std.mem.eql(u8, x.receiving_session, b.receive.receiving_session) and
-            std.mem.eql(u8, x.receiving_side, b.receive.receiving_side) and
+            try bytesEqual(budget, x.receiving_session, b.receive.receiving_session) and
+            try bytesEqual(budget, x.receiving_side, b.receive.receiving_side) and
             x.handoff_count == b.receive.handoff_count and
-            try viewGiveEqual(x.signed_give, b.receive.signed_give, scratch) and
+            try viewGiveEqual(x.signed_give, b.receive.signed_give, ctx) and
             x.signature.eql(b.receive.signature),
     };
 }
 
-fn viewGiveEqual(a: model.view.HandoffGive, b: model.view.HandoffGive, scratch: std.mem.Allocator) model.view.Error!bool {
-    return std.mem.eql(u8, a.recipient_key, b.recipient_key) and
-        std.mem.eql(u8, a.exporter.transport, b.exporter.transport) and
-        std.mem.eql(u8, a.exporter.designator, b.exporter.designator) and
-        try viewHintsEqual(a.exporter.hints, b.exporter.hints, scratch) and
-        std.mem.eql(u8, a.gifter_exporter_session, b.gifter_exporter_session) and
-        std.mem.eql(u8, a.gifter_side, b.gifter_side) and
-        std.mem.eql(u8, a.gift_id, b.gift_id) and
+fn viewGiveEqual(a: model.view.HandoffGive, b: model.view.HandoffGive, ctx: CompareCtx) CompareError!bool {
+    const budget = ctx.budget;
+    return try bytesEqual(budget, a.recipient_key, b.recipient_key) and
+        try bytesEqual(budget, a.exporter.transport, b.exporter.transport) and
+        try bytesEqual(budget, a.exporter.designator, b.exporter.designator) and
+        try viewHintsEqual(a.exporter.hints, b.exporter.hints, ctx) and
+        try bytesEqual(budget, a.gifter_exporter_session, b.gifter_exporter_session) and
+        try bytesEqual(budget, a.gifter_side, b.gifter_side) and
+        try bytesEqual(budget, a.gift_id, b.gift_id) and
         a.signature.eql(b.signature);
 }
 
@@ -492,18 +503,22 @@ fn materializeBorrowedHints(
     };
 }
 
+/// Materializing a lazy hint list reads every entry, so each list charges its
+/// entries before the comparison reads them again.
 fn viewHintsEqual(
     a: model.view.BorrowedHints,
     b: model.view.BorrowedHints,
-    scratch: std.mem.Allocator,
-) model.view.Error!bool {
+    ctx: CompareCtx,
+) CompareError!bool {
     if (a.wireForm() != b.wireForm()) return false;
+    const scratch = ctx.scratch;
     const ah = try materializeBorrowedHints(a, scratch);
     // Only a lazy projection allocates. Release it here, including when the
     // second materialization refuses, without freeing borrowed owned hints.
     defer if (a == .lazy) model.freeHints(scratch, ah);
     const bh = try materializeBorrowedHints(b, scratch);
     defer if (b == .lazy) model.freeHints(scratch, bh);
+    try ctx.budget.spend(ah.entries.len + bh.entries.len);
     return hintsEqual(ah, bh);
 }
 

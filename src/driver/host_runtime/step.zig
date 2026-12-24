@@ -339,16 +339,13 @@ pub fn waitForTerminalSignal(self: *HostRuntime, timeout_ms: i32) error{ LoopTer
         .stepped => |*stepped| self.extra_fd_scratch.appendAssumeCapacity(stepped.ready_set.wakeFd()),
     }
 
-    if (self.extra_fd_scratch.items.len == 0) {
-        const timeout = limit.remaining(net.clock.nowMs(self.io));
-        const sleep_ms = if (timeout < 0) std.math.maxInt(i32) else timeout;
-        try std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(sleep_ms), .awake);
-        return;
-    }
-    // Descriptor failure latched behind the primary. Only the caller's I/O
-    // sleep above can cancel this wait. The limit's reading can be a turn's,
-    // taken before the cleanup above, so the wait takes its own.
-    _ = descriptor_wait.wait(self, .terminal, limit, null) catch return error.LoopTerminal;
+    // The limit's reading can be a turn's, taken before the cleanup above, so
+    // the wait takes its own.
+    _ = descriptor_wait.wait(self, .terminal, limit, null) catch |err| return switch (err) {
+        error.Canceled => error.Canceled,
+        // The descriptor failure latched behind the primary.
+        else => error.LoopTerminal,
+    };
 }
 
 pub fn terminalCleanupPending(self: *HostRuntime) bool {

@@ -559,3 +559,32 @@ fn compareHintedHandoffs(
         .{ .scratch = allocator, .budget = &budget },
     ));
 }
+
+test "comparing long byte values spends the budget by their length" {
+    const long_a: [4096]u8 = @splat('a');
+    var long_b = long_a;
+    long_b[long_b.len - 1] = 'b';
+
+    // Two visits cannot pay for reading four kilobytes twice over.
+    var small: model.equality.CompareBudget = .{ .remaining = 2 };
+    try std.testing.expectError(error.CompareBudgetExhausted, model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = &long_b },
+        .{ .scratch = std.testing.allocator, .budget = &small },
+    ));
+
+    // A different length answers without reading, so it costs the one visit.
+    var one: model.equality.CompareBudget = .{ .remaining = 1 };
+    try std.testing.expect(!try model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = long_b[0..100] },
+        .{ .scratch = std.testing.allocator, .budget = &one },
+    ));
+
+    var enough: model.equality.CompareBudget = .{ .remaining = 1024 };
+    try std.testing.expect(!try model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = &long_b },
+        .{ .scratch = std.testing.allocator, .budget = &enough },
+    ));
+}

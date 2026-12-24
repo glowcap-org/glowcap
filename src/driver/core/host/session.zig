@@ -255,8 +255,23 @@ pub const HostSession = struct {
                 return outbound;
             }
             if (!self.flow.feed_resume_pending) return null;
-            try stream_feed.resumeFeedTail(self.host, self);
+            try self.resumeAtDrain();
         }
+    }
+
+    /// The drain's resume. A drain has no caller that can own an arbitrary
+    /// dispatch error, so a cause outside `HostError` ends the session with
+    /// that cause recorded, as a refused tail does. Allocation pressure moved
+    /// nothing, and the next drain tries again.
+    fn resumeAtDrain(self: *HostSession) HostError!void {
+        self.resumeHeldInput() catch |err| {
+            if (err == error.OutOfMemory) self.flow.feed_resume_pending = true;
+            inline for (@typeInfo(HostError).error_set.error_names.?) |name| {
+                if (err == @field(anyerror, name)) return @field(HostError, name);
+            }
+            host_pump.endSession(self.host, self, err);
+            return HostError.SessionCondemned;
+        };
     }
 
     pub fn takeTransportOutbound(self: *HostSession) HostError!?TransportOutbound {
@@ -282,7 +297,14 @@ pub const HostSession = struct {
         try self.host.checkSession(self);
         if (!self.canResumeStreamInput()) return;
         if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
+        try self.resumeHeldInput();
+    }
 
+    /// Move the input this session holds: the plaintext tail, then a sealed
+    /// channel's staged records. It stops at the opening hello and at the
+    /// waterline. `resumeFeed` and the outbound drain both resume through it,
+    /// so the drain that makes room moves everything a stop left behind.
+    fn resumeHeldInput(self: *HostSession) !void {
         const was_open = self.served.port.peer.sessionIsOpen();
         if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
             try stream_feed.resumeFeedTail(self.host, self);
