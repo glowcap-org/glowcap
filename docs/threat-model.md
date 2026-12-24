@@ -406,9 +406,12 @@ law states them.
   handoffs and `max_pending_opens` across every open. A relay hint is
   followed only by a backend built with relay options, which carry the
   WebSocket entropy a relay leg draws from. Whether a program should reach
-  that address is the program's to decide, above the host. A session reached
-  this way serves later dials for a key only after it has proved that key
-  (`engine/node/dial/exporter_cache_test.zig`).
+  that address is the program's to decide, above the host. On a transport
+  that proves a key, a session reached this way serves later dials for that
+  key only after it has proved it
+  (`engine/node/dial/exporter_cache_test.zig`). `keyed-tcp` and `keyed-relay`
+  prove none. A session dialed there under a key's name serves later handoffs
+  that name the key, wherever the first handoff pointed the dial.
 - **How long a relay lets a dialer hold a listener.** A listener keeps one
   registration at its relay, and learns a dialer arrived from that dialer's
   first frame. The relay tells it nothing when it pairs the two, so a dialer

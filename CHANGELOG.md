@@ -21,6 +21,7 @@ Releases before 0.1.10 are in the
   Omit a managed bot from the target to plan its permanent removal. Use
   `configure --unmanage KEY` to keep it instead. Existing projects stay
   unmanaged until you adopt them with `configure --adopt KEY`.
+
   The plan shows omitted managed bots and bots marked `removed` with the rooms
   they’ll leave, access they’ll revoke and local data they’ll lose. Review
   the whole plan and run `configure --apply --confirm DIGEST` on the host.
@@ -178,6 +179,8 @@ Releases before 0.1.10 are in the
 - A Zig Host refuses a frame cap or queue cap of zero with `InvalidSessionLimit`, at construction and from `setSessionLimits`. It used to accept them and then refuse every frame or every queued call. A refused `setSessionLimits` call now changes no limit.
 - A Cap'n Proto frame whose flag word disagrees with the rest of the frame is refused as malformed. A deliver could flag a resolver it did not carry, or carry one it did not flag, and a locator's flag word could hold stray bits.
 - A handoff dial whose last waiting session has left no longer tries its remaining fallback addresses. It ends when the attempts already running report.
+- A promise passed on to a third peer after it shortened more times than `max_resolution_chain` allows in one walk now listens on the promise the walk stopped at. Before, it listened one walk further on while it was recorded under the first.
+- A connection a handoff opened is remembered for a peer's key only once it has proved that key. Before, a connection opened through an address a handoff supplied was remembered for the key the handoff named. `keyed-tcp` and `keyed-relay` prove no key, so a program that drives `engine.Node` itself dials again for each handoff there. A Host still reuses a live connection it dialed under that name.
 - A listen waiting on a promise that shortens onto one that had already shortened now moves to the end of that chain. It used to stop one step short, where a second listen on the same promise could pass it and send its own.
 - A peer that sends its hello followed by many tiny encrypted records in one read no longer makes a Host copy the rest of that read once for every record. The cost of draining held input now grows with its size, where before it grew with the square of it.
 - A message that nests sets many levels deep around a large value is now refused with `CompareBudgetExhausted` once checking it for duplicates would read that value more than a few megabytes over. Before, one 1 MiB Syrup message could cost about two gigabytes of scanning. `max_compare_visits` now counts one visit for each 64 bytes read again.

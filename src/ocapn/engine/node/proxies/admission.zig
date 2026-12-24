@@ -242,6 +242,7 @@ fn releaseAdoptedListener(home: *engine.Peer, listener: model.ExportPosition, cu
 /// there, which a shortening of the promise has already advanced.
 fn homeKeyOf(self: *Node, promise: passable.PromiseProjection) !topology.HomeKey {
     const home = self.peer(promise.home) orelse return error.PeerGone;
+    // The one walk of the shortening chain. Every later use takes the key.
     return .{
         .home = promise.home,
         .wire_pos = home.session_state.promiseWirePosition(promise.source.import_position).int(),
@@ -251,17 +252,18 @@ fn homeKeyOf(self: *Node, promise: passable.PromiseProjection) !topology.HomeKey
 fn prepareHome(
     self: *Node,
     key: topology.HomeKey,
-    wire_far: model.FarRef,
     recipient_count: usize,
 ) !PreparedHome {
     const home = self.peer(key.home) orelse return error.PeerGone;
     if (!home.sessionIsOpen()) return error.SessionNotOpen;
     const next = home.session_state.captp_version == .next;
-    const settling_target = home.session_state.promiseWirePosition(wire_far.import_position);
+    // The key holds the one resolved position. Resolving again from it can
+    // pass the hop bound the first walk stopped at and name another promise.
+    const settling_target: model.ImportPosition = .from(key.wire_pos);
     // The promise is the home's own now, and no listen for it is answered.
     if (home.session_state.promiseShortenedToOwnPromise(settling_target)) return error.InvalidReference;
     if (next and home.session_state.promiseSettlingListenerUnconsumed(settling_target))
-        return adoptHome(self, key, home, settling_target, recipient_count);
+        return adoptHome(self, key, home, recipient_count);
     const listener = try home.session_state.allocateExport();
     {
         errdefer home.session_state.releaseUnsharedExport(listener);
@@ -301,13 +303,12 @@ fn adoptHome(
     self: *Node,
     key: topology.HomeKey,
     home: *engine.Peer,
-    settling_target: model.ImportPosition,
     recipient_count: usize,
 ) !PreparedHome {
     var proxy: topology.Proxy = .{ .listener_export = 0 };
     errdefer proxy.deinit(self.allocator);
     try proxy.recipients.ensureUnusedCapacity(self.allocator, recipient_count);
-    const listener = try home.session_state.adoptPromiseSettlingListener(settling_target, null);
+    const listener = try home.session_state.adoptPromiseSettlingListener(.from(key.wire_pos), null);
     proxy.listener_export = listener.int();
     return .{
         .key = key,
@@ -378,7 +379,6 @@ pub fn prepare(
         entry.value_ptr.prepared_home = try prepareHome(
             self,
             entry.key_ptr.*,
-            model.FarRef.promise(entry.key_ptr.*.wire_pos),
             entry.value_ptr.count,
         );
     }
