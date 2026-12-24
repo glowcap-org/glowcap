@@ -380,7 +380,7 @@ class _LifecycleMixin:
         The writer's last pass and the channel's own close both wait for the
         partner to read. A partner that stops reading would hold the session,
         its channel, and every close that joins them, so the wait ends at
-        ``BINDING_SESSION_CLOSE_TIMEOUT_MS``. A loop-backed session has no
+        ``DRIVER_TRANSPORT_CLOSE_MS``. A loop-backed session has no
         byte channel here, and its driver keeps the same deadline."""
         if self._close_deadline is not None or getattr(self._transport, "_driver_loop", None) is not None:
             return
@@ -389,7 +389,7 @@ class _LifecycleMixin:
         except RuntimeError:
             # A synchronous release runs no writer and joins no close here.
             return
-        self._close_deadline = loop.call_later(_abi.BINDING_SESSION_CLOSE_TIMEOUT_MS / 1000, self._abort_unread_close)
+        self._close_deadline = loop.call_later(_abi.DRIVER_TRANSPORT_CLOSE_MS / 1000, self._abort_unread_close)
 
     def _disarm_close_deadline(self) -> None:
         deadline = self._close_deadline

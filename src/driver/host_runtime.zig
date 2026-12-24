@@ -30,6 +30,7 @@ pub const default_wire_buffer_bytes = runtime_contract.default_wire_buffer_bytes
 pub const default_max_pending_opens = runtime_contract.default_max_pending_opens;
 pub const default_listener_setup_ms = runtime_contract.default_listener_setup_ms;
 pub const default_settle_ms: i64 = 10_000;
+pub const transport_close_ms = runtime_contract.transport_close_ms;
 const settle_mailbox = @import("settle_mailbox.zig");
 const runtime_admission = @import("host_runtime/admission.zig");
 const runtime_actions = @import("host_runtime/actions.zig");

@@ -29,9 +29,8 @@ impl LoopShared {
 		}
 		self.guard_handle()?;
 		self.driver.begin_session_close(session, pending)?;
-		self.schedule_step();
 		self.note_step_activity();
-		Ok(())
+		self.schedule_step()
 	}
 
 	pub(crate) fn request_close(self: &Rc<Self>, pending: PendingWork) -> Result<()> {

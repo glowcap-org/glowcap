@@ -168,6 +168,8 @@ export const DRIVER_DEFAULT_HANDSHAKE_MS = 10000;
 export const DRIVER_DEFAULT_LISTENER_SETUP_MS = 10000;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_DEFAULT_SETTLE_MS`. */
 export const DRIVER_DEFAULT_SETTLE_MS = 10000;
+/** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS`. */
+export const DRIVER_TRANSPORT_CLOSE_MS = 5000;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS`. */
 export const DRIVER_DEFAULT_BUSY_POLL_NS = 0;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_MAX_BUSY_POLL_NS`. */
@@ -338,6 +340,8 @@ export const WEBRTC_DATA_CHANNEL_QUEUE_BYTES = 1048576;
 export const BINDING_UNOBSERVED_OUTCOME_CAP = 1024;
 /** A resource policy the language bindings own, with no C declaration behind it. Readiness records a binding pulls from a transport endpoint per drain call. */
 export const BINDING_READINESS_DRAIN_CAP = 64;
+/** A resource policy the language bindings own, with no C declaration behind it. Zero-timeout driver steps a binding runs in one pass before it posts the loop's wake and returns to its reactor, so a loop that never goes idle cannot starve the tasks beside it. */
+export const BINDING_LOOP_STEP_BURST = 16;
 /** A resource policy the language bindings own, with no C declaration behind it. Bytes one binding-owned byte-stream read asks its language runtime for. */
 export const BINDING_STREAM_READ_CHUNK_BYTES = 65536;
 /** A resource policy the language bindings own, with no C declaration behind it. Default message-frame bytes a binding trace producer forwards per event. */
@@ -364,8 +368,8 @@ export const BINDING_WEBSOCKET_SEND_HIGH_WATER_BYTES = 1048576;
 export const BINDING_WEBSOCKET_DRAIN_POLL_MS = 4;
 /** A resource policy the language bindings own, with no C declaration behind it. WebSocket close deadline in milliseconds, the same policy as browser channel retirement. */
 export const BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS = 5000;
-/** A resource policy the language bindings own, with no C declaration behind it. Deadline in milliseconds for a byte-fed session's partner to read its final frames once the session closes, after which the binding aborts the channel. */
-export const BINDING_SESSION_CLOSE_TIMEOUT_MS = 5000;
+/** A resource policy the language bindings own, with no C declaration behind it. Async behaviors one Host runs at once before it refuses another tell. */
+export const BINDING_BEHAVIOR_TASK_CAP = 65536;
 /** A resource policy the language bindings own, with no C declaration behind it. Retained inbound WebSocket bytes before the shared adapter closes the channel. */
 export const BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES = 1048576;
 /** A resource policy the language bindings own, with no C declaration behind it. Maximum pending messages per direction in a browser channel adapter. */
@@ -463,7 +467,7 @@ export const OCAPN_ARCHIVE_FINGERPRINT = 14772782998875676485n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const HOST_ARCHIVE_FINGERPRINT = 6287342248514547235n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const DRIVER_ARCHIVE_FINGERPRINT = 15627938340304158807n;
+export const DRIVER_ARCHIVE_FINGERPRINT = 2370009923873715598n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const TCP_ARCHIVE_FINGERPRINT = 12235054440520285484n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */

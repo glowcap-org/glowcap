@@ -51,6 +51,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         self._aio: asyncio.AbstractEventLoop | None = None
         self._fd: int | None = None
         self._stepping = False
+        self._step_scheduled = False
         self._pending_dials: dict[int, asyncio.Future[int]] = {}
         self._progress_timer: asyncio.TimerHandle | None = None
         self._completions: dict[int, asyncio.Future[bool]] = {}
@@ -216,12 +217,15 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
     def schedule_step(self) -> None:
         """Schedule one loop step soon, from the driving thread: how a
         wrapper verb's kick reaches the drain. A thread-driven loop (no
-        :meth:`start`) pumps continuously and needs no nudge."""
-        if self._released or self._terminal_failure is not None:
+        :meth:`start`) pumps continuously and needs no nudge. One scheduled
+        step serves every verb that asks before it runs, so a burst of verbs
+        costs one pass and not one pass each."""
+        if self._released or self._terminal_failure is not None or self._step_scheduled:
             return
         if self._aio is not None:
             try:
                 self._aio.call_soon(self._step_background)
+                self._step_scheduled = True
             except BaseException as error:
                 self._fail_background(error)
                 failure = self._terminal_failure
@@ -230,6 +234,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
 
     def _step_background(self) -> None:
         """Drive one scheduled step and terminalize any uncaught failure."""
+        self._step_scheduled = False
         try:
             self.step_now()
         except BaseException as error:

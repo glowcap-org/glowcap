@@ -51,15 +51,22 @@ class _ProgressMixin(DriverLoopMixinBase):
         self._step_background()
 
     def step_now(self) -> None:
-        """Drain zero-timeout steps and events through quiescence on the loop
+        """Run one pass of zero-timeout steps and their events on the loop
         thread. Call after ``glowcap_host_*`` verbs so queued flushes reach the
         wire before the next park."""
         self.step(0)
 
     def step(self, timeout_ms: int) -> None:
-        """Wait up to ``timeout_ms``, then drain steps and events through
-        quiescence. This is the whole pump for a loop driven by a plain thread
-        instead of asyncio (a server that never calls :meth:`start`)."""
+        """Wait up to ``timeout_ms``, then run steps and their events until
+        the loop is idle or the pass reaches ``BINDING_LOOP_STEP_BURST``. This
+        is the whole pump for a loop driven by a plain thread instead of
+        asyncio (a server that never calls :meth:`start`).
+
+        A partner or a local actor that keeps every step productive would
+        otherwise hold the thread and starve asyncio's timers and sockets. A
+        pass that stops at the bound posts the loop's wake, so the readiness
+        reader continues after the event loop's next turn and a thread-driven
+        caller's next ``step`` returns at once."""
         if self._terminal_failure is not None:
             raise self._terminal_failure
         if self._released or self._stepping or _inside_turn():
@@ -74,6 +81,7 @@ class _ProgressMixin(DriverLoopMixinBase):
         progressed = False
         try:
             wait_ms = timeout_ms
+            steps = 0
             while self._step_ffi(wait_ms):
                 progressed = True
                 self._dispatch_many(self._pop_events())
@@ -82,6 +90,10 @@ class _ProgressMixin(DriverLoopMixinBase):
                     self._wrapper.drain_parked_releases()
                 if self._released:
                     return
+                steps += 1
+                if steps == _c.BINDING_LOOP_STEP_BURST:
+                    _check(_driver.glowcap_driver_wake(self._h))
+                    break
                 wait_ms = 0
         finally:
             self._stepping = False

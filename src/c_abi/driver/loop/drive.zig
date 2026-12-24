@@ -43,7 +43,8 @@ pub export fn glowcap_driver_readiness_fd(raw: ?*c.GlowcapDriverLoop, out_fd: ?*
 /// until readiness, `0` never parks. Returns `GLOWCAP_OK` when immediate work
 /// was observed or an event remains queued, and `GLOWCAP_ERR_WOULD_BLOCK` when
 /// the loop is drained after that wait. Edge-triggered embedders therefore call
-/// until WOULD_BLOCK before clearing readiness. Drain
+/// until WOULD_BLOCK before clearing readiness, or stop early and post
+/// `glowcap_driver_wake` first. Drain
 /// `glowcap_driver_next_event` after every call that returns OK. After
 /// admission any other code names a latched failure. Subsequent steps and
 /// consuming release report it, even when events remain queued.

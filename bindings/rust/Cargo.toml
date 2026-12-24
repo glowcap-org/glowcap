@@ -124,8 +124,9 @@ serde_json = "1"
 # launch a Racket Goblins peer). Dev builds union this `process` feature onto
 # the lib's tokio, so examples and tests get it while the shipped library
 # stops carrying it.
+# `test-util` pauses the clock for tests that wait out a deadline.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-tokio = { version = "1.54.1", default-features = false, features = ["process"] }
+tokio = { version = "1.54.1", default-features = false, features = ["process", "test-util"] }
 # dep serde_json: The live WebRTC tests read the Zig peers' JSON signaling lines.
 serde_json = "1"
 
