@@ -30,7 +30,8 @@ pub trait PacketWrite: Unpin {
 /// read/write operations. Completion means callbacks and workers are retired.
 /// Failure must retain a diagnostic when the platform cannot confirm closure.
 /// This owner outlives read/write halves and stays owned by the Host until its
-/// result is observed. Implementations own their platform close deadline.
+/// result is observed. A Session drops this owner if it has not completed by the
+/// session's close deadline, so `Drop` must release what `poll_close` left open.
 pub trait ChannelClose: Unpin {
 	fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>>;
 }

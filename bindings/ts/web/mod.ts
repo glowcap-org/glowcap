@@ -240,36 +240,6 @@ function browserConnectors(
 	options: WebInitOptions,
 ): Connector[] {
 	const wsUrl = options.wsUrl ?? ((host: string, port: number) => `ws://${host}:${port}/`);
-	const establish = async (
-		host: Host,
-		locator: Locator,
-		request: ConnectorRequest,
-		url: string,
-		verifiedChannelKey: string | null = null,
-		handshakeAllowanceMs = 0,
-	) => {
-		const channel = await runtimeApi.openWebSocketChannel(url, undefined, request.signal);
-		try {
-			return await runtimeApi.abortable(
-				runtimeApi.Session.establishDialedLocator(
-					host,
-					locator,
-					channel,
-					request.handshakeTimeoutMs
-						? request.handshakeTimeoutMs + handshakeAllowanceMs
-						: request.handshakeTimeoutMs,
-					verifiedChannelKey,
-					request.pendingDial,
-				),
-				request.signal,
-				(error) => host.recordCallerlessBindingFailure("web.session.cancel.cleanup", error),
-				(session) => session.closeTransport(),
-			);
-		} catch (error) {
-			await runtimeApi.retainCleanupFailures(error, [() => channel.close()]);
-			throw error;
-		}
-	};
 	const tcp = new runtimeApi.Connector(
 		[runtimeApi.TRANSPORT_TCP, runtimeApi.TRANSPORT_KEYED_TCP],
 		async (host, locator, request) => {
@@ -283,7 +253,7 @@ function browserConnectors(
 				);
 			}
 			const { hostname, port } = runtimeApi.designatorHostPort(address);
-			return await establish(host, locator, request, wsUrl(hostname, port));
+			return await runtimeApi.dialWebSocketSession(host, locator, request, wsUrl(hostname, port), null);
 		},
 	);
 	const connectors = [tcp];
@@ -291,13 +261,13 @@ function browserConnectors(
 		const viaRelay =
 			(verifiedChannelKey: (locator: Locator) => string | null, handshakeAllowanceMs = 0) =>
 			async (host: Host, locator: Locator, request: ConnectorRequest) =>
-				await establish(
+				await runtimeApi.dialWebSocketSession(
 					host,
 					locator,
 					request,
 					options.relayUrl!(runtimeApi.formatLocatorUri(locator)),
 					verifiedChannelKey(locator),
-					handshakeAllowanceMs,
+					request.handshakeTimeoutMs ? request.handshakeTimeoutMs + handshakeAllowanceMs : null,
 				);
 		connectors.push(
 			// The relay dials iroh itself and its QUIC handshake proves the node

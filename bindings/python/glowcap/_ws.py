@@ -25,8 +25,9 @@ from ._constants import ERR_INVALID_ARGUMENT
 from ._errors import GlowcapError
 
 # A WebSocket message is a transport chunk and may coalesce several CapTP
-# frames. Keep this independent from DEFAULT_FRAME_CAP; `websockets` enforces
-# it before retaining an untrusted message for the binding.
+# frames. Keep this independent from DEFAULT_FRAME_CAP. `websockets` checks it
+# against each frame header, less the fragments it already holds, before it reads
+# that payload.
 _WS_MESSAGE_HIGH_WATER = _abi.BINDING_WEBSOCKET_MESSAGE_CAP_BYTES
 
 
@@ -44,10 +45,11 @@ async def connect_websocket(url: str, trust: ssl.SSLContext | None = None) -> _W
             "keyed-relay dial needs the optional websockets package: pip install glowcap[rendezvous]",
         ) from exc
     # A URL scheme has no case, and `websockets` picks TLS by the parsed scheme.
+    # The dial owns the deadline, so the library's own open timeout is off.
     if trust is not None and urlsplit(url).scheme == "wss":
-        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER, ssl=trust)
+        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER, open_timeout=None, ssl=trust)
     else:
-        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER)
+        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER, open_timeout=None)
     return _WebSocketTransport(ws)
 
 

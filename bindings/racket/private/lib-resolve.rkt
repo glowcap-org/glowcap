@@ -52,23 +52,20 @@
     (check-false (complete-cache-path? (bytes->path value 'windows))))
   (for ([value '(#"C:\\cache" #"C:/cache" #"\\\\server\\share\\cache")])
     (check-true (complete-cache-path? (bytes->path value 'windows))))
-  ;; This package finds the checkout it sits in. A directory above an
-  ;; installed package is not its checkout, whatever files it holds.
-  (check-equal? (path->directory-path (find-dev-root))
-                (simplify-path (build-path package-private-dir 'up 'up 'up) #f))
-  (define planted (make-temporary-file "glowcap-planted~a" 'directory))
-  (dynamic-wind
-   void
-   (lambda ()
-     (define installed (build-path planted "pkgs" "glowcap" "private"))
-     (define positioned (build-path planted "bindings" "racket" "private"))
-     (for ([directory (list installed positioned (build-path planted "include"))])
-       (make-directory* directory))
-     (for ([marker (list (build-path planted "build.zig") (build-path planted "include" "glowcap_ocapn.h"))])
-       (call-with-output-file marker void))
-     (check-false (find-dev-root installed))
-     (check-equal? (find-dev-root positioned) planted))
-   (lambda () (delete-directory/files planted)))
+  ;; The cases every binding's resolver answers alike.
+  (define checkout (simplify-path (build-path package-private-dir 'up 'up 'up) #f))
+  (check-equal? (path->directory-path (find-dev-root)) checkout)
+  (define shared-cases
+    (call-with-input-file (build-path checkout "tools" "c-abi" "c-abi-resolve-cases.json") read-json))
+  (for ([case (in-list (hash-ref shared-cases 'checkout_cases))])
+    (define package
+      (build-path checkout (string-replace (hash-ref case 'package) "{position}" "bindings/racket/private")))
+    (define found (find-dev-root package))
+    (check-equal? (and found (path->directory-path found))
+                  (and (hash-ref case 'checkout) checkout)
+                  (hash-ref case 'id)))
+  (for ([case (in-list (hash-ref shared-cases 'bare_name_cases))])
+    (check-equal? (bare-name-refused? (hash-ref case 'os)) (hash-ref case 'refused) (hash-ref case 'os)))
   (define temporary (make-temporary-file "glowcap-cache~a" 'directory))
   (dynamic-wind
    void
@@ -180,24 +177,29 @@
     "{target}" target #:all? #t)
    "{cache_base}" cache-base #:all? #t))
 
-;; Where this directory sits inside a glowcap checkout.
-(define checkout-position '("bindings" "racket" "private"))
-
-;; The checkout this package runs from. Only the package's own position inside
-;; a checkout counts. A search through every directory above would let whoever
-;; can write to one of them, such as a shared temporary directory holding an
-;; installed package, supply the libraries this process loads.
+;; The checkout this package runs from. Only the position of a package in a
+;; checkout counts, the directory that holds its copy of the contract. A search
+;; through every directory above would let whoever can write to one of them, such
+;; as a shared temporary directory holding an installed package, supply the
+;; libraries this process loads.
 (define (find-dev-root [private-dir package-private-dir])
+  (define contract (load-contract))
   (define parts (explode-path (simplify-path private-dir #f)))
-  (define depth (length checkout-position))
-  (and (> (length parts) depth)
-       (let-values ([(above position) (split-at-right parts depth)])
-         (and (andmap path? position)
-              (equal? (map path->string position) checkout-position)
-              (let ([root (apply build-path above)])
-                (and (file-exists? (build-path root "build.zig"))
-                     (file-exists? (build-path root "include" "glowcap_ocapn.h"))
-                     root))))))
+  (for/or ([copy (in-list (hash-ref contract 'package_copies))])
+    (define position (drop-right (explode-path copy) 1))
+    (define depth (length position))
+    (and (> (length parts) depth)
+         (equal? (take-right parts depth) position)
+         (let ([root (apply build-path (drop-right parts depth))])
+           (and (file-exists? (build-path root (hash-ref contract 'checkout_marker)))
+                (file-exists? (build-path root (hash-ref contract 'version_header)))
+                root)))))
+
+;; Whether a library named without a path is refused on `host-os`, the system
+;; half of a release target. The loaders there search the working directory for
+;; one, so a library planted there would load.
+(define (bare-name-refused? host-os)
+  (and (member host-os (hash-ref (load-contract) 'bare_name_refused_os)) #t))
 
 (define (resolve-abi-version contract [root (find-dev-root)])
   (cond
@@ -619,7 +621,7 @@
 
 (define (open-bare-archive name notes fail)
   (cond
-    [(memq (system-type) '(windows macosx))
+    [(bare-name-refused? (last (string-split (host-target-triple) "-")))
      (error 'glowcap
             "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
             name)]

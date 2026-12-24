@@ -6,12 +6,11 @@
 
 import {
 	abiLayout,
-	abortable,
 	Connector,
+	dialWebSocketSession,
 	ffi,
 	FfiDiagnostic,
 	GlowcapError,
-	openWebSocketChannel,
 	outPointer,
 	readErrorSlot,
 	RELAY_CONFIG_ABI_VERSION,
@@ -30,8 +29,6 @@ import {
 	RELAY_TRUST_COPIED_PEM,
 	RELAY_TRUST_SYSTEM,
 	requireOffThreadFfi,
-	retainCleanupFailures,
-	Session,
 	TRANSPORT_PROVIDER_SIZE,
 	withCleanup,
 } from "@glowcap/runtime/transport";
@@ -154,38 +151,7 @@ export function connector(): Connector {
 				}… hints=[${[...locator.hints.keys()].join(",")}] wireForm=${locator.hintWireForm}`,
 			);
 		}
-		const channel = await openWebSocketChannel(
-			dialUrl(route, locator.designator),
-			undefined,
-			request.signal,
-		);
-		const cancel = (): void => {
-			// The enclosing refused connect awaits this exact idempotent barrier and
-			// attaches its failure to that primary.
-			// best-effort: that connect reads the same barrier, so only the abort listener's copy is dropped.
-			void channel.close().catch(() => {});
-		};
-		request.signal?.addEventListener("abort", cancel, { once: true });
-		try {
-			return await abortable(
-				Session.establishDialedLocator(
-					host,
-					locator,
-					channel,
-					request.handshakeTimeoutMs,
-					// A relayed WebSocket proves nothing about the partner's key.
-					null,
-					request.pendingDial,
-				),
-				request.signal,
-				(error) => host.recordCallerlessBindingFailure("relay.session.cancel.cleanup", error),
-				(session) => session.closeTransport(),
-			);
-		} catch (error) {
-			await retainCleanupFailures(error, [() => channel.close()]);
-			throw error;
-		} finally {
-			request.signal?.removeEventListener("abort", cancel);
-		}
+		// A relayed WebSocket proves nothing about the partner's key.
+		return await dialWebSocketSession(host, locator, request, dialUrl(route, locator.designator), null);
 	});
 }

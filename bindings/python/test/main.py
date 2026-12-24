@@ -113,6 +113,8 @@ def main() -> int:
             raise AssertionError("unknown FFI discriminant was normalized")
     asyncio.run(failures._integers_too_wide_for_their_c_field_are_refused())
     print("python test OK: integers too wide for their C field are refused")
+    host_lifecycle._a_host_clears_the_key_material_it_was_made_from()
+    print("python test OK: a Host clears the key material it was made from")
     failures._stale_archive_is_refused_before_use()
     failures._dial_reports_require_fresh_local_causes()
     failures._publication_miss_query_respects_provenance()

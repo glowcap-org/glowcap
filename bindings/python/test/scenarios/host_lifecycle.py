@@ -11,7 +11,7 @@ import glowcap._host as _host_module
 import glowcap._host.finalizer as _host_finalizer
 from glowcap import GlowcapError, Host, Locator
 from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_IO, HOST_DURABLE_ENTROPY_LEN
-from glowcap._ffi_host import _host
+from glowcap._ffi_host import _host, _host_key_material
 from glowcap._loop import DriverLoop
 from glowcap._trampoline import _entry_for
 
@@ -275,3 +275,14 @@ def run() -> None:
         assert other != name
     finally:
         asyncio.run(restored.close())
+
+
+def _a_host_clears_the_key_material_it_was_made_from() -> None:
+    identity = bytes(range(32))
+    roots = set()
+    for _ in range(2):
+        with _host_key_material(identity) as material:
+            assert material.raw[:32] == identity
+            roots.add(material.raw[32:])
+        assert material.raw == bytes(64), "the key material outlived the Host's construction"
+    assert len(roots) == 2 and bytes(32) not in roots, "a session-key root was not drawn fresh"

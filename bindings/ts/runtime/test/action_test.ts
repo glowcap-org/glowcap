@@ -1,4 +1,4 @@
-import { answerGiftId, parkFrom } from "../action.ts";
+import { answerGiftId, parkActions } from "../action.ts";
 import { GlowcapError } from "../errors.ts";
 import { L } from "../internal/layout.ts";
 import { HOST_ACTION_DIAL, HOST_ACTION_SETTLE, OK, WOULD_BLOCK } from "@glowcap/abi";
@@ -48,9 +48,9 @@ Deno.test("a record that cannot be read keeps the actions popped before it", () 
 	};
 	const settled: Array<[bigint, unknown]> = [];
 	let pops = 0;
-	const parked = parkFrom(
-		{ settleVow: (vow, outcome) => settled.push([vow, "err" in outcome ? outcome.err : null]) },
-		(out) => {
+	const parked = parkActions({
+		settleVow: (vow, outcome) => settled.push([vow, "err" in outcome ? outcome.err : null]),
+		nextAction: (out) => {
 			pops++;
 			if (pops === 1) write(out, HOST_ACTION_DIAL, 7n);
 			// A settlement whose value names no argument kind.
@@ -59,7 +59,7 @@ Deno.test("a record that cannot be read keeps the actions popped before it", () 
 			} else return WOULD_BLOCK;
 			return OK;
 		},
-	);
+	});
 	assert(parked.actions.length === 1 && parked.actions[0].kind === HOST_ACTION_DIAL, "the popped dial was dropped");
 	assert(parked.failure?.error instanceof GlowcapError, "the refusal was not reported");
 	assert(pops === 2, "the drain kept popping after a refusal");

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from glowcap import relay
+from glowcap import _constants, relay
 from glowcap._errors import GlowcapError
 
 DESIGNATOR = "ab" * 32
@@ -41,7 +41,7 @@ class RelayRouteTests(unittest.TestCase):
 
         dialed: list[tuple[str, ssl.SSLContext | None]] = []
 
-        async def record(url: str, *, max_size: int, ssl: ssl.SSLContext | None = None) -> None:
+        async def record(url: str, *, max_size: int, open_timeout: None, ssl: ssl.SSLContext | None = None) -> None:
             dialed.append((url, ssl))
             raise ConnectionRefusedError
 
@@ -62,6 +62,23 @@ class RelayRouteTests(unittest.TestCase):
                 ((url, trust),) = dialed
                 self.assertEqual(url, f"{route}?rendezvous={DESIGNATOR}")
                 self.assertEqual(trust and trust.cert_store_stats()["x509_ca"], roots)
+
+    def test_a_silent_relay_ends_the_dial_at_its_handshake_budget(self) -> None:
+        async def dial() -> None:
+            held: list[asyncio.StreamWriter] = []
+            server = await asyncio.start_server(lambda _reader, writer: held.append(writer), "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            locator = relay.keyed.locator(DESIGNATOR, f"ws://127.0.0.1:{port}/")
+            try:
+                await relay.connector("").realize(None, locator, 50, None, None)
+            finally:
+                server.close()
+                for writer in held:
+                    writer.close()
+
+        with self.assertRaises(GlowcapError) as refused:
+            asyncio.run(asyncio.wait_for(dial(), 5))
+        self.assertEqual(refused.exception.code, _constants.ERR_TIMEOUT)
 
     def test_dial_url_preserves_admitted_query_bytes(self) -> None:
         route = "wss://Relay.Example.test/bridge?second=%2f&first=one"
