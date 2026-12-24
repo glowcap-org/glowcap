@@ -237,7 +237,9 @@ async def told_async_behaviors_are_bounded() -> None:
     """At the task cap every tell is refused before its behavior runs, and
     each refusal is reported. An answered call takes no part of the cap, and
     a behavior still forwards one."""
-    host = Host()
+    host, client = Host(), Host()
+    ends = held_pair()
+    pending: list[asyncio.Future] = []
     release = asyncio.Event()
     started = 0
     answered = asyncio.Event()
@@ -260,7 +262,19 @@ async def told_async_behaviors_are_bounded() -> None:
         ran.append(verb)
         return 7
 
+    def assert_refusals(count: int) -> None:
+        failures = host.take_failures()
+        assert len(failures) == count, failures
+        for failure in failures:
+            assert failure.operation == "tell.behavior", failure
+            assert failure.primary_result == _abi.WOULD_BLOCK, failure
+            assert "4 async behaviors are already running" in failure.primary_message, failure
+
     try:
+        accepted, dialed = await asyncio.gather(accept(host, ends[0]), dial(client, ends[1]))
+        pending += [accepted.serve(), dialed.serve()]
+        host.publish("plain", plain)
+        far = await asyncio.wait_for(dialed.fetch("plain"), 5)
         with patch.object(_abi, "BINDING_BEHAVIOR_TASK_CAP", 4):
             caller = host.spawn(answer)
             answers = [host.send(caller, "wait", []) for _ in range(4)]
@@ -272,16 +286,17 @@ async def told_async_behaviors_are_bounded() -> None:
             await asyncio.wait_for(host.send(probe, "after"), 5)
             await asyncio.sleep(0)
             assert started == 4, started
-            failures = host.take_failures()
-            assert len(failures) == 4, failures
-            assert all(failure.operation == "tell.behavior" for failure in failures), failures
+            assert_refusals(4)
+            client.tell(far, "refused")
+            await turns()
+            assert_refusals(1)
 
             served = host.spawn(plain)
             host.tell(served, "refused")
             proxy = host.spawn(lambda _verb, args: Forward(served, "forwarded", args))
             assert await asyncio.wait_for(host.send(proxy, "any"), 5) == 7
             assert ran == ["forwarded"], ran
-            assert len(host.take_failures()) == 1
+            assert_refusals(1)
 
             release.set()
             await asyncio.wait_for(asyncio.gather(*answers), 5)
@@ -292,7 +307,7 @@ async def told_async_behaviors_are_bounded() -> None:
             assert started == 5, "finished behaviors kept their part of the cap"
     finally:
         release.set()
-        await host.close()
+        await retire((host, client), ends, pending)
 
 
 class _MemoryChannel:

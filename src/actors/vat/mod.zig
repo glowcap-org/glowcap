@@ -198,10 +198,11 @@ pub const TurnBreak = struct { port: *Port, answer: engine.OutboundAnswerTarget 
 /// Hears why a told turn broke, since a tell has no answer to carry it. The
 /// Vat calls it once for each told turn that fails or breaks its call, and for
 /// a tell whose turn could not open. `broken` borrows the turn arena for the
-/// call, and `func` runs no behavior and does not enter the Vat. Its owner
-/// embeds this value and outlives the Vat that points at it.
+/// call. `code` is the behavior's own `Turn.refusal_code`. `func` runs no
+/// behavior and does not enter the Vat. Its owner embeds this value and
+/// outlives the Vat that points at it.
 pub const ToldFailureObserver = struct {
-    func: *const fn (self: *const ToldFailureObserver, broken: engine.Broken) void,
+    func: *const fn (self: *const ToldFailureObserver, broken: engine.Broken, code: i32) void,
 };
 
 /// One single-threaded container of local objects, the Goblins-shaped layer

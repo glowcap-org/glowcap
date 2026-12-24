@@ -46,6 +46,10 @@ pub const Turn = struct {
     /// Adapter-local payload borrowed only during this queued handler. Null
     /// for model messages, including nested near calls.
     opaque_message: ?vat_mod.OpaqueMessage = null,
+    /// The number an adapter's foreign behavior returned when it refused, in
+    /// that adapter's own vocabulary, or zero. Only `ToldFailureObserver`
+    /// reads it.
+    refusal_code: i32 = 0,
     /// The state box a `become` staged this turn, or null. Promoted when the
     /// turn frame returns successfully, released on a handler error.
     pending_become: ?*StateBox = null,
@@ -134,6 +138,14 @@ pub const Turn = struct {
     /// `forward` of its answer is.
     pub fn hasAnswer(self: *const Turn) error{NotLocal}!bool {
         return try forwarding.destination(self) != null;
+    }
+    /// Whether this turn runs a tell, whose sender asked for no answer.
+    pub fn isTold(self: *const Turn) bool {
+        return switch (self.origin) {
+            .local => false,
+            .eventual => |eventual| eventual.answer == null,
+            .served => |answer| answer == null,
+        };
     }
     /// Whether anybody receives this turn's reply. A near call's caller
     /// does. A tell has no answer, and a served caller may have released

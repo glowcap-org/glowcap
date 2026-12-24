@@ -12,13 +12,15 @@ const cross_peer = @import("../../support/cross_peer.zig");
 const Heard = struct {
     observer: actors.ToldFailureObserver = .{ .func = hear },
     count: usize = 0,
+    code: i32 = -1,
     application: bool = false,
     text: [64]u8 = undefined,
     len: usize = 0,
 
-    fn hear(observer: *const actors.ToldFailureObserver, broken: Broken) void {
+    fn hear(observer: *const actors.ToldFailureObserver, broken: Broken, code: i32) void {
         const self: *Heard = @constCast(@as(*const Heard, @fieldParentPtr("observer", observer)));
         self.count += 1;
+        self.code = code;
         self.application = broken.cause.isApplication();
         self.len = broken.detail.len;
         @memcpy(self.text[0..self.len], broken.detail);
@@ -28,6 +30,8 @@ const Heard = struct {
         try std.testing.expectEqual(@as(usize, 1), self.count);
         try std.testing.expectEqualStrings(detail, self.text[0..self.len]);
         try std.testing.expectEqual(application, self.application);
+        // A Zig behavior has no foreign number to give.
+        try std.testing.expectEqual(@as(i32, 0), self.code);
         self.count = 0;
     }
 };
@@ -81,6 +85,12 @@ test "a queued told turn that breaks is heard once" {
     try vat.tell(refuser, .{ .verb = "note" });
     try vat.drive();
     try std.testing.expectEqual(@as(usize, 0), heard.count);
+
+    // A tell queued for an actor that is gone opens no turn and is still heard.
+    try vat.tell(refuser, .{ .verb = "note" });
+    vat.releaseActor(refuser.local);
+    try vat.drive();
+    try heard.expectOne("NoSuchActor", false);
 }
 
 test "a partner's told turn that breaks is heard once and answers nothing" {

@@ -122,8 +122,8 @@ behavior these calls join its turn.
 A told async behavior runs to completion. A told behavior's failure, in its turn
 or after it, reaches `host.take_failures()` once. A Host bounds the told async
 behaviors it runs at once. Past the bound it refuses every tell before its
-behavior runs, and reports the refusal the same way. Behaviors that answer a
-call do not count.
+behavior runs, and records the refusal there with the result `WOULD_BLOCK`.
+Behaviors that answer a call do not count.
 
 `await host.enliven(sturdyref)`, `await host.enliven(sturdyref, captp_version=...)` and `await host.fetch_at(locator, name)` reach a capability without
 naming a session. They raise a `GlowcapError` whose `code`

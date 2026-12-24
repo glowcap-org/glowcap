@@ -360,7 +360,10 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
         args = [_arg_from_c(args_ptr[i]) for i in range(args_len)]
         refusal = host._refuse_tell_at_cap(turn, args)
         if refusal is not None:
-            return _turn_break(turn, str(refusal))
+            # The Host records the returned code with the break's text. A
+            # non-OK return drops what the turn sent, and no behavior ran.
+            broke = _turn_break(turn, str(refusal))
+            return _abi.WOULD_BLOCK if broke == _OK else broke
         if getattr(arriving, "gc_enabled", False):
             getattr(arriving, "gc").track_arguments(args)
         return _settle_reply(host, turn, _run_hosted(entry, verb, args, turn=(turn, host)), out_reply)

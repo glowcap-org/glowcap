@@ -5,6 +5,7 @@ import {
 	HOST_ACTION_NEED_GIFT_ID,
 	INTERNAL,
 	INVALID_ARGUMENT,
+	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { runAction } from "../action.ts";
 import { FetchFailed, GlowcapError, secondaryFailures } from "../errors.ts";
@@ -428,10 +429,10 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		assert(
 			failures.length === 2 &&
 				failures.every((f) =>
-					f.operation === "tell.behavior" &&
+					f.operation === "tell.behavior" && f.primaryResult === WOULD_BLOCK &&
 					f.primaryMessage.includes("async behaviors are already running")
 				),
-			`the refused tells reported ${failures.map((f) => `${f.operation}: ${f.primaryMessage}`).join()}`,
+			`the refused tells reported ${failures.map((f) => `${f.primaryResult}: ${f.primaryMessage}`).join()}`,
 		);
 
 		// An answered call has a caller to bound it, so the cap never refuses one.
@@ -453,6 +454,27 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 	} finally {
 		await host.close();
 	}
+});
+
+Deno.test("a partner's tell past the running-behavior cap is recorded as would-block", async () => {
+	const host = new CountedHost();
+	await withRig(
+		async ({ dialed, service }) => {
+			host.toldRunning = BINDING_BEHAVIOR_TASK_CAP;
+			await dialed.tell(service, "note", []);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			host.toldRunning = 0;
+			const records = host.takeFailures().map((f) => [f.operation, f.primaryResult, f.primaryMessage]);
+			const refusal = new GlowcapError(
+				WOULD_BLOCK,
+				`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
+			);
+			assertDeepEquals(records, [["tell.behavior", WOULD_BLOCK, refusal.message]]);
+		},
+		undefined,
+		undefined,
+		host,
+	);
 });
 
 Deno.test("an inspected Host prints neither its seed nor a durable name", async () => {

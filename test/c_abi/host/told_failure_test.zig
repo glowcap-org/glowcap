@@ -9,11 +9,14 @@ const harness = @import("harness.zig");
 const expectOk = harness.expectOk;
 
 /// `code` returns a refusal, `break` breaks the call with its own text and
-/// returns OK as every binding does, and `pass` hands the call to `target`.
-/// Anything else succeeds.
+/// returns OK, and `pass` hands the call to `target`. `busy` releases what it
+/// was handed, breaks with its text, and returns would-block. `stray` returns
+/// a number outside the ABI's set. Anything else succeeds.
 const Refuser = struct {
     target: c.GlowcapReference = .{ .id = 0 },
     calls: usize = 0,
+    host: ?*cd.GlowcapHost = null,
+    released: i32 = c.GLOWCAP_ERR_NOT_FOUND,
 
     const reason = "the ledger is closed";
 
@@ -22,8 +25,8 @@ const Refuser = struct {
         turn: ?*cd.GlowcapHostTurn,
         verb: ?[*]const u8,
         len: usize,
-        _: ?[*]const c.GlowcapArgument,
-        _: usize,
+        args: ?[*]const c.GlowcapArgument,
+        args_len: usize,
         reply: ?*c.GlowcapArgument,
     ) callconv(.c) i32 {
         const self: *Refuser = @ptrCast(@alignCast(ctx.?));
@@ -32,6 +35,12 @@ const Refuser = struct {
         const method = verb.?[0..len];
         if (std.mem.eql(u8, method, "code")) return c.GLOWCAP_ERR_INVALID_ARGUMENT;
         if (std.mem.eql(u8, method, "break")) return cd.glowcap_host_turn_break(turn, reason, reason.len);
+        if (std.mem.eql(u8, method, "stray")) return -99;
+        if (std.mem.eql(u8, method, "busy")) {
+            if (args_len != 0) self.released = cd.glowcap_host_ref_release(self.host, &args.?[0].reference, 1);
+            const broke = cd.glowcap_host_turn_break(turn, reason, reason.len);
+            return if (broke == c.GLOWCAP_OK) c.GLOWCAP_ERR_WOULD_BLOCK else broke;
+        }
         if (std.mem.eql(u8, method, "pass")) return cd.glowcap_host_turn_forward(turn, &self.target, "break", 5, null, 0, reply);
         return c.GLOWCAP_OK;
     }
@@ -41,7 +50,7 @@ const Journal = struct {
     context: *c.GlowcapContext,
     host_id: u64,
 
-    fn expectOne(self: Journal, message: []const u8) !void {
+    fn expectOne(self: Journal, message: []const u8, result: i32) !void {
         var event: c.GlowcapFailureEvent = undefined;
         var payload: [512]u8 = undefined;
         var required: usize = 0;
@@ -49,7 +58,7 @@ const Journal = struct {
         try std.testing.expectEqual(c.GLOWCAP_FAILURE_LAYER_APPLICATION_OBSERVER, event.layer);
         try std.testing.expectEqual(c.GLOWCAP_FAILURE_SCOPE_HOST, event.scope_kind);
         try std.testing.expectEqual(self.host_id, event.scope_id);
-        try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, event.primary_result);
+        try std.testing.expectEqual(result, event.primary_result);
         try std.testing.expectEqualStrings("tell.behavior", event.operation.?[0..event.operation_len]);
         try std.testing.expectEqualStrings("ForeignBehaviorBroke", event.primary_name.?[0..event.primary_name_len]);
         try std.testing.expectEqualStrings(message, event.primary_message.?[0..event.primary_message_len]);
@@ -75,6 +84,7 @@ const Fixture = struct {
         try expectOk(cd.glowcap_host_new_in(self.context, &seed, seed.len, harness.frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &self.host));
         try expectOk(cd.glowcap_host_spawn(self.host, Refuser.behavior, &self.refuser, null, &self.reference));
         self.refuser.target = self.reference;
+        self.refuser.host = self.host;
         var id: u64 = 0;
         try expectOk(cd.glowcap_host_diagnostic_id(self.host, &id));
         return .{ .context = self.context.?, .host_id = id };
@@ -92,24 +102,30 @@ const Fixture = struct {
     }
 };
 
+/// The verb told, the message its record keeps, and the record's result.
+const refusals = [_]struct { []const u8, []const u8, i32 }{
+    .{ "code", "ForeignBehaviorBroke", c.GLOWCAP_ERR_INVALID_ARGUMENT },
+    .{ "busy", Refuser.reason, c.GLOWCAP_ERR_WOULD_BLOCK },
+    .{ "stray", "ForeignBehaviorBroke", c.GLOWCAP_ERR_INTERNAL },
+    // A break returned with OK names no code.
+    .{ "break", Refuser.reason, c.GLOWCAP_ERR_INTERNAL },
+    // The forwarder succeeded, so the record is its target's alone.
+    .{ "pass", Refuser.reason, c.GLOWCAP_ERR_INTERNAL },
+};
+
 test "a behavior told on its own Host leaves one record when it refuses" {
     var f: Fixture = .{};
     defer f.deinit();
     const journal = try f.init();
-    for ([_]struct { []const u8, []const u8 }{
-        .{ "code", "ForeignBehaviorBroke" },
-        .{ "break", Refuser.reason },
-        // The forwarder succeeded, so the record is its target's alone.
-        .{ "pass", Refuser.reason },
-    }) |case| {
-        const verb, const message = case;
+    for (refusals) |case| {
+        const verb, const message, const result = case;
         try expectOk(cd.glowcap_host_tell(f.host, &f.reference, verb.ptr, verb.len, null, 0));
         try f.drain();
-        try journal.expectOne(message);
+        try journal.expectOne(message, result);
     }
     try expectOk(cd.glowcap_host_tell(f.host, &f.reference, "note", 4, null, 0));
     try f.drain();
-    try std.testing.expectEqual(@as(usize, 5), f.refuser.calls);
+    try std.testing.expectEqual(@as(usize, 7), f.refuser.calls);
     try journal.expectEmpty();
 }
 
@@ -132,17 +148,13 @@ test "a behavior a partner tells leaves one local record and nothing on the wire
     try harness.pump(&hosts, &.{pair}, &dials, &watches);
     const ledger = try fetched.requireRef();
 
-    for ([_]struct { []const u8, []const u8 }{
-        .{ "code", "ForeignBehaviorBroke" },
-        .{ "break", Refuser.reason },
-        .{ "pass", Refuser.reason },
-    }) |case| {
-        const verb, const message = case;
+    for (refusals) |case| {
+        const verb, const message, const result = case;
         try expectOk(cd.glowcap_host_session_tell(pair.a, &ledger, verb.ptr, verb.len, null, 0));
         // One delivery crosses, and the Host that ran it writes nothing back.
         try std.testing.expect(try harness.shuttle(pair.a, pair.b));
         try std.testing.expect(!try harness.shuttle(pair.b, pair.a));
-        try journal.expectOne(message);
+        try journal.expectOne(message, result);
     }
 
     // The caller of an answered call hears the refusal, so nothing is kept.
@@ -152,4 +164,19 @@ test "a behavior a partner tells leaves one local record and nothing on the wire
     try harness.pump(&hosts, &.{pair}, &dials, &watches);
     try std.testing.expectEqual(harness.CapturedSettle.Outcome.failed, answered.kind);
     try journal.expectEmpty();
+}
+
+test "a told refusal that gave back its argument leaves the caller's reference whole" {
+    var f: Fixture = .{};
+    defer f.deinit();
+    const journal = try f.init();
+    var argument = harness.argBase();
+    argument.kind = c.GLOWCAP_ARG_REFERENCE;
+    argument.reference = f.reference;
+    try expectOk(cd.glowcap_host_tell(f.host, &f.reference, "busy", 4, @ptrCast(&argument), 1));
+    try f.drain();
+    try expectOk(f.refuser.released);
+    try journal.expectOne(Refuser.reason, c.GLOWCAP_ERR_WOULD_BLOCK);
+    try expectOk(cd.glowcap_host_ref_release(f.host, &f.reference, 1));
+    try std.testing.expect(cd.glowcap_host_ref_release(f.host, &f.reference, 1) != c.GLOWCAP_OK);
 }

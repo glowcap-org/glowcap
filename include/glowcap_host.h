@@ -101,9 +101,12 @@ typedef struct GlowcapHostTurn GlowcapHostTurn;
    non-OK return settles the answer broken with a generic reason. A
    tell has no answer, so its failure becomes one "tell.behavior"
    record in the Context the Host was made in, which
-   glowcap_context_next_failure reads. The partner is told nothing. A
-   NULL verb means no leading selector. A non-NULL verb of length
-   zero is the empty-symbol selector. */
+   glowcap_context_next_failure reads. Its result is the code you
+   returned, or GLOWCAP_ERR_INTERNAL for OK after
+   glowcap_host_turn_break and for a number that is no GLOWCAP_ERR_*
+   code. The partner is told nothing. A NULL verb means no
+   leading selector. A non-NULL verb of length zero is the
+   empty-symbol selector. */
 typedef int32_t (*GlowcapHostBehavior)(void *ctx, GlowcapHostTurn *turn,
     const uint8_t *verb, size_t verb_len, const GlowcapArgument *args,
     size_t args_len, GlowcapArgument *out_reply);
@@ -1062,7 +1065,9 @@ int32_t glowcap_host_turn_spawn(GlowcapHostTurn *turn, GlowcapHostBehavior behav
    call; a local eventual answer breaks when its turn unwinds. A tell has
    no answer, so the Host's Context keeps the message for
    glowcap_context_next_failure. Leave out_reply untouched and return GLOWCAP_OK from the behavior, whose return value then resolves
-   nothing. message is borrowed and copied. */
+   nothing. This verb takes no code. A behavior that returns a non-OK code after
+   it keeps message, drops the sends its turn made, and gives a tell's record
+   that code. message is borrowed and copied. */
 int32_t glowcap_host_turn_break(GlowcapHostTurn *turn, const uint8_t *message, size_t message_len);
 /* Own another application occurrence of a live capability on its owning Host.
    On success *out_reference names the same opaque identity with one independent
