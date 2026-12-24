@@ -27,11 +27,11 @@ export async function lateDeployment(
 	await show({ late: "deployment" });
 	const saved = page.locator("#late #deployment-rooms details").first();
 	await saved.locator("summary").click();
-	await saved.getByText(copy.manager, { exact: true }).waitFor();
+	await saved.getByText(copy.members, { exact: true }).waitFor();
 	await saved.locator("summary").click();
 	// The fold hears that it closed a task after the click.
 	await page.waitForTimeout(100);
-	if (await saved.getByText(copy.manager, { exact: true }).count() === 0) {
+	if (await saved.getByText(copy.members, { exact: true }).count() === 0) {
 		fail("a closing fold dropped what it was closing over");
 	}
 	await restore();

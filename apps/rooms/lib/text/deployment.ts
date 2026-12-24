@@ -94,6 +94,7 @@ export const deployment = {
 	runningBots: (project?: string, harness?: string) =>
 		"Bots marked running" + (project ? ` in project ${project}` : "") + (harness ? ` using ${harness}` : ""),
 	operators: "Operators",
+	noOperators: "None",
 	key: "Bot key",
 	admission: "May be invited",
 	agent: "Agent",
@@ -101,6 +102,7 @@ export const deployment = {
 	model: "Default model",
 	effort: "Default effort",
 	project: "Working copy",
+	noProject: "None",
 	dm: "No rooms",
 	stop: "Keep this bot offline. Applying this setting preserves its data.",
 	states: {

@@ -1,6 +1,6 @@
 // What every row on the deployment page is drawn from: a section, an entry in
 // it, why the entry is not as saved, what the host saved for it, and a fold.
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { classNames } from "../../classes.ts";
 import { SectionTitle } from "../Section.tsx";
@@ -71,20 +71,17 @@ export function Reason({ row }: { row: Row }) {
 }
 
 /** What the host saved for one resource. */
-export function Settings({ row, wide }: {
-	row: Pick<Row, "facts" | "detail">;
-	/** Pairs share a line where the column has room for two. */
-	wide?: boolean;
-}) {
+export function Settings({ row }: { row: Pick<Row, "cells" | "facts" | "detail"> }) {
+	const facts = Object.entries({ ...row.cells, ...row.facts });
 	return (
 		<>
-			{row.facts && (
-				<dl className={classNames("dirfacts", wide && "deployment-wide")}>
-					{Object.entries(row.facts).map(([key, value]) => (
-						<Fragment key={key}>
+			{facts.length > 0 && (
+				<dl className="dirfacts deployment-facts">
+					{facts.map(([key, value]) => (
+						<div key={key}>
 							<dt>{key}</dt>
 							<dd>{value}</dd>
-						</Fragment>
+						</div>
 					))}
 				</dl>
 			)}

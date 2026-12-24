@@ -1,7 +1,6 @@
 // Everything the host saved: a row for each room and bot, which opens on its
 // settings, and the file itself at the foot.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { classNames } from "../../classes.ts";
 import { inventory, type Subject } from "./inventory.ts";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
 import type { Branch } from "./tree.ts";
@@ -16,11 +15,25 @@ function Head({ row, standing }: Subject) {
 		<span className="deployment-subject">
 			<span className="entry-head">
 				<span className="entry-name">{row.title}</span>
-				{row.kind && <span className="tag" data-tone="quiet">{row.kind}</span>}
+				{row.kind && <span className="tag deployment-kind" data-tone="quiet">{row.kind}</span>}
 				{!(settled && running) && <StateTag row={standing} {...(settled && { tone: "quiet" })} />}
 			</span>
-			{row.line && <span className="entry-meta">{row.line}</span>}
+			{row.line && <span className="entry-meta" data-told={row.cells ? "" : undefined}>{row.line}</span>}
+			{/* The line already says these to a reader who hears the page. */}
+			{Object.entries(row.cells ?? {}).map(([name, value]) => (
+				<span key={name} className="deployment-cell" aria-hidden="true">{value}</span>
+			))}
 		</span>
+	);
+}
+
+/** The names of the columns, where the page is wide enough to draw them. */
+function Columns({ subjects }: { subjects: readonly Subject[] }) {
+	const cells = subjects.find(({ row }) => row.cells)?.row.cells;
+	return cells && (
+		<div className="deployment-subject deployment-columns" aria-hidden="true">
+			{["", ...Object.keys(cells)].map((name) => <span key={name}>{name}</span>)}
+		</div>
 	);
 }
 
@@ -32,7 +45,7 @@ function SubjectRow({ subject, detail }: { subject: Subject; detail: boolean }) 
 				{() => (
 					<div className="deployment-values">
 						<Reason row={row} />
-						<Settings row={detail ? row : { facts: row.facts }} />
+						<Settings row={{ facts: row.facts, detail: detail ? row.detail : undefined }} />
 						{parts.length > 0 && (
 							<ul className="entries">
 								{parts.map((part) => (
@@ -60,18 +73,26 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 					count={key === "shared" ? undefined : subjects.length}
 					aside={asSaved === undefined ? undefined : copy.asSaved(asSaved, subjects.length)}
 				>
-					{key === "rooms" && <p className="hint guidance">{copy.membershipScope}</p>}
-					<ul className={classNames("entries deployment-subjects", subjects.length > 1 && "ops-two-up")}>
+					<Columns subjects={subjects} />
+					<ul className="entries deployment-subjects">
 						{subjects.map((subject) => (
 							<SubjectRow key={subject.row.key} subject={subject} detail={key !== "rooms"} />
 						))}
 					</ul>
+					{key === "rooms" && <p className="hint guidance">{copy.membershipScope}</p>}
 				</Section>
 			))}
 			<Section id="deploymentSaved" title={copy.saved}>
 				<p className="hint guidance">{copy.edit}</p>
 				<Fold className="deployment-row" summary={<span className="entry-name">{copy.source}</span>}>
-					{() => <pre className="deployment-source">{JSON.stringify(target, null, 2)}</pre>}
+					{() => (
+						<pre
+							className="deployment-source"
+							role="region"
+							aria-label={copy.saved}
+							tabIndex={0}
+						>{JSON.stringify(target, null, 2)}</pre>
+					)}
 				</Fold>
 			</Section>
 		</>

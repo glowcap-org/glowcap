@@ -153,14 +153,14 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const rows = preparing.flatMap((group) => group.rows);
 	const session = rows.find((row) => row.key === "session/desk");
 	assertEquals(session?.title, "Session for scout");
-	assertEquals(session?.facts?.Permission, "full");
+	assertEquals(session?.cells?.Permission, "full");
 	assertEquals(session?.facts?.["Default model"], "local/example");
 	assertEquals(rows.find((row) => row.key === "seat/desk/desk")?.needs, ["Session for scout"]);
 	assertEquals(bot.title, "scout");
 	assertEquals(bot.facts?.["Default model"], "local/example");
 	assertEquals(bot.facts?.["Default effort"], "high");
 	assertEquals(bot.needs, ["#desk"]);
-	assertEquals(bot.facts?.["Working copy"], "desk");
+	assertEquals(bot.cells?.["Working copy"], "desk");
 	assertEquals(bot.messages, ["#desk: Grant membership"]);
 	assertEquals(tree.flatMap((g) => g.rows.map((r) => r.key)), [
 		"owner",
@@ -173,7 +173,7 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	]);
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
-	assertEquals(room.facts?.Manager, "pat");
+	assertEquals(room.cells?.Manager, "pat");
 	assertEquals(room.facts?.[copy.membershipRule], "Bots marked running in project desk using pi");
 	assertEquals(room.detail, copy.membershipScope);
 	assertEquals(room.facts?.[copy.members], "scout");

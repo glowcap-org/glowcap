@@ -157,16 +157,16 @@ export function Deployment({ selection }: { selection: string }) {
 				>
 					{rows.length > 1
 						? (
-							<ul className="entries">
+							<ul className="entries deployment-work">
 								{rows.map((row) => (
 									<Entry key={row.key} row={row} tag={false}>
 										<Reason row={row} />
-										<Settings row={row} wide />
+										<Settings row={row} />
 									</Entry>
 								))}
 							</ul>
 						)
-						: rows.map((row) => <Settings key={row.key} row={row} wide />)}
+						: rows.map((row) => <Settings key={row.key} row={row} />)}
 					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope(rows.length)}</p>}
 				</Confirm>
 			),
@@ -225,37 +225,39 @@ export function Deployment({ selection }: { selection: string }) {
 			)}
 			{approved && (
 				<Section id="deploymentApproved" title={copy.approved}>
-					<div
-						className="entry"
-						onFocus={() => was.current.focused = true}
-						onBlur={() => was.current.focused = false}
-					>
-						<div className="entry-head">
-							<span className="entry-name">
-								{resource(approved.node, report.target, report.conditions)}
-							</span>
-							<div className="actions">
-								<Button
-									variant="quiet"
-									busy={!!pending?.withdrawing && !pending.notice}
-									onClick={() => void request()}
-								>
-									{copy.withdraw}
-								</Button>
+					<div className="deployment-work">
+						<div
+							className="entry"
+							onFocus={() => was.current.focused = true}
+							onBlur={() => was.current.focused = false}
+						>
+							<div className="entry-head">
+								<span className="entry-name">
+									{resource(approved.node, report.target, report.conditions)}
+								</span>
+								<div className="actions">
+									<Button
+										variant="quiet"
+										busy={!!pending?.withdrawing && !pending.notice}
+										onClick={() => void request()}
+									>
+										{copy.withdraw}
+									</Button>
+								</div>
 							</div>
+							{own && <Reason row={own} />}
+							{doing.length > (own ? 1 : 0) && (
+								<ul className="entries deployment-work">
+									{doing.filter((row) => row !== own).map((row) => (
+										<Entry key={row.key} row={row}>
+											<Reason row={row} />
+										</Entry>
+									))}
+								</ul>
+							)}
+							<p className="hint guidance">{copy.stopping}</p>
+							{answer(approved.node)}
 						</div>
-						{own && <Reason row={own} />}
-						{doing.length > (own ? 1 : 0) && (
-							<ul className="entries">
-								{doing.filter((row) => row !== own).map((row) => (
-									<Entry key={row.key} row={row}>
-										<Reason row={row} />
-									</Entry>
-								))}
-							</ul>
-						)}
-						<p className="hint guidance">{copy.stopping}</p>
-						{answer(approved.node)}
 					</div>
 				</Section>
 			)}
