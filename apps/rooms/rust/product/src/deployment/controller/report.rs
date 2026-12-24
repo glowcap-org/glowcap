@@ -91,14 +91,11 @@ impl Report {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
-	pub fn removal_keys(&self) -> Vec<std::sync::Arc<str>> {
-		self.conditions
-			.keys()
-			.filter_map(|step| match step {
-				Step::Remove(name) => Some(name.clone()),
-				_ => None,
-			})
-			.collect()
+	pub fn confirmed_absent(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
+		self.conditions.iter().filter_map(|(step, condition)| match step {
+			Step::Remove(name) if condition.status == State::Current => Some(name),
+			_ => None,
+		})
 	}
 	pub fn pending_removal(&mut self, name: std::sync::Arc<str>, messages: Vec<String>) {
 		self.conditions.insert(
@@ -130,10 +127,7 @@ impl Report {
 			.any(|(key, c)| !matches!(key, Step::Remove(_)) && c.failed())
 	}
 	pub fn absent_managed(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
-		self.conditions.iter().filter_map(|(step, condition)| match step {
-			Step::Remove(name) if condition.status == State::Current && self.managed.owns(name) => Some(name),
-			_ => None,
-		})
+		self.confirmed_absent().filter(|name| self.managed.owns(name))
 	}
 	pub fn converged(&self) -> bool {
 		self.conditions.values().all(|c| c.status == State::Current) && self.absent_managed().next().is_none()

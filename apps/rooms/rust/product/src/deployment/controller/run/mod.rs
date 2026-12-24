@@ -187,7 +187,10 @@ impl<'a> Run<'a> {
 			}
 			_ => Vec::new(),
 		};
-		if destroy.is_empty() && actions.values().all(|o| o.change().is_none()) {
+		if destroy.is_empty()
+			&& self.report.absent_managed().next().is_none()
+			&& actions.values().all(|o| o.change().is_none())
+		{
 			return None;
 		}
 		Some(Approved {
@@ -269,23 +272,6 @@ impl<'a> Run<'a> {
 		}
 		Ok((report, self.offer))
 	}
-	fn refresh_management(&mut self, lease: &host::Writer<'_>) -> Result<()> {
-		// A preparation can create a project before a later step fails.
-		self.report.managed = host::Managed::read(lease.root)?;
-		if matches!(
-			self.caller,
-			Caller::Host {
-				apply: true,
-				node: None,
-				..
-			}
-		) && !self.report.failed()
-		{
-			let verified: Vec<_> = self.report.absent_managed().cloned().collect();
-			self.report.managed.forget(lease, &verified)?;
-		}
-		Ok(())
-	}
 	async fn execute<P: Provider>(
 		&mut self,
 		provider: &P,
@@ -365,8 +351,9 @@ impl<'a> Run<'a> {
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;
-		if let Some(lease) = &writer {
-			self.refresh_management(lease)?;
+		if writer.is_some() {
+			// Preparation may create a project even when a later change fails.
+			self.report.managed = host::Managed::read(root)?;
 		}
 		let completes_reset = match self.caller {
 			Caller::Reset(Some(_)) => true,

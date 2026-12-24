@@ -120,6 +120,8 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
 	assertEquals(room.facts?.Manager, "pat");
+	assertEquals(room.facts?.[copy.membershipRule], copy.all);
+	assertEquals(room.facts?.[copy.members], "scout");
 	assertEquals(bot.facts?.Operators, "pat");
 	assertEquals(bot.facts?.["Bot key"], "desk");
 });

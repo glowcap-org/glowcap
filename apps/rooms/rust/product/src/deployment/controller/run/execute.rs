@@ -125,12 +125,13 @@ impl Run<'_> {
 					&error,
 					"Review the remaining work before retrying.",
 				);
-				return;
+				break;
 			}
 			self.report.removal(name, Ok(()));
 		}
-		// Absence is a postcondition even for keys that needed no action at review.
-		let keys = self.report.removal_keys();
+		// Verify successful deletions even if a later one failed. Never
+		// turn a failed or unattempted removal into evidence of absence.
+		let keys: Vec<_> = self.report.confirmed_absent().cloned().collect();
 		if !keys.is_empty() {
 			let mut inventory = deployment.provider.removals(deployment.root, &keys).await.ok();
 			for name in keys {
@@ -144,6 +145,23 @@ impl Run<'_> {
 					);
 				}
 			}
+			let verified: Vec<_> = self.report.absent_managed().cloned().collect();
+			if !verified.is_empty()
+				&& let Err(error) = self.clear_records(writer, &verified)
+			{
+				self.report.fail(
+					true,
+					&Step::Deployment,
+					&error,
+					"Review the remaining management records.",
+				);
+			}
 		}
+	}
+
+	fn clear_records(&mut self, writer: &host::Writer<'_>, verified: &[std::sync::Arc<str>]) -> Result<()> {
+		// A new project may have been recorded during this same apply.
+		self.report.managed = host::Managed::read(writer.root)?;
+		self.report.managed.forget(writer, verified)
 	}
 }

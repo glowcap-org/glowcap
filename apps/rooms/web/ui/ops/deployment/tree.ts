@@ -61,8 +61,12 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 					[copy.policy]: room.policy,
 					[copy.manager]: manager,
 				};
-				if (room.members === "all") facts[copy.members] = copy.all;
-				else if (room.members.length) facts[copy.members] = room.members.map(label).join(", ");
+				if (room.members === "all") facts[copy.membershipRule] = copy.all;
+				// Use the controller's planned seats. A manager already has a place in the room.
+				const seats = room.members === "all"
+					? Object.keys(cfg.bots).filter((key) => conditions[`seat/${key}/${room.name}`])
+					: room.members;
+				if (seats.length) facts[copy.members] = seats.map(label).join(", ");
 				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
 				return { key: "room/" + room.name, title: "#" + room.name, manager, facts };
 			}),
