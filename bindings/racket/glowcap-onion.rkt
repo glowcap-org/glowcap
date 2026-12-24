@@ -45,7 +45,9 @@
 ;; Reading and writing a frame runs on an OS thread of its own, so it parks only the
 ;; Racket thread that asked, and releasing the connection from another thread ends
 ;; it. A Racket built without OS threads runs the call on the place's thread, and
-;; then it stops the whole place too. Both handles also hand back the socket they sit on through
+;; then it stops the whole place too.
+;;
+;; Both handles also hand back the socket they sit on through
 ;; `onion-listener-readiness-fd` and `onion-connection-readiness-fd`, so a caller
 ;; with its own loop can `sync` on it and only accept or read when that will
 ;; return. An onion connection is an ordinary socket, which is why a real

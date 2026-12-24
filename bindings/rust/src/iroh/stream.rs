@@ -138,12 +138,6 @@ impl AsyncRead for Stream {
 					ReadGate::Probe => continue,
 					ReadGate::Park => return Poll::Pending,
 					ReadGate::End => return Poll::Ready(Ok(())), // zero bytes filled
-					ReadGate::Lost => {
-						return Poll::Ready(Err(io::Error::new(
-							io::ErrorKind::ConnectionAborted,
-							"iroh connection lost while reading",
-						)));
-					}
 					ReadGate::Failed(failure) => {
 						return Poll::Ready(Err(io::Error::other(failure)));
 					}

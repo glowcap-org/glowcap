@@ -59,8 +59,8 @@ Every binding sits on the Host, the C library that holds the protocol state.
 Most also use the driver, an event loop that owns sockets and moves bytes for
 the Host. Rust, Python, and Racket load both, then install the transport archives
 you need ([Using glowcap from C](../docs/consuming-from-c.md) lists them).
-Wasm, browser WebRTC, and a bare relay locator skip the driver and feed bytes
-to the Host themselves.
+Wasm, browser WebRTC, and browser relay dials skip the driver and feed bytes to
+the Host themselves.
 
 The bindings also restore saved references (sturdyrefs), pipeline calls on
 promises, attenuate, revoke, and collect references no peer still holds
@@ -286,8 +286,11 @@ The relay package exposes one Zig provider through the C ABI.
 - All four bindings offer managed keyed and Noise relay listeners. A listener
   registers one durable Host identity, publishes the relay-routed locator, and
   accepts sessions through the binding's ordinary server type.
-- Managed browser and event-loop connectors use their runtime's own WebSocket,
-  while the byte-fed Host still handles Noise and CapTP.
+- Rust, Python, Racket and Deno dial a relay with the provider, which owns the
+  WebSocket, its limits and the dial's deadline.
+- A browser has no socket for the provider to use. It dials with `connector`,
+  which carries bytes over the browser's own `WebSocket` while the byte-fed
+  Host handles Noise and CapTP.
 - Failures from installing a provider, closing a listener, or releasing the
   loop come back as one versioned failure record.
 - If the final release is refused, the binding retries it once at each later

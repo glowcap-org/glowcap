@@ -150,7 +150,7 @@ type Contract = {
 	cache_layout: string;
 	version_header: string;
 	checkout_marker: string;
-	package_copies: string[];
+	package_copies: { ts: string };
 	marker_shared_stem: string;
 	bare_name_refused_os: string[];
 	user_agent: string;
@@ -233,23 +233,22 @@ function applyContractTemplate(
 		.replaceAll("{cache_base}", cacheBasePath);
 }
 
-/** The checkout this module runs from. Only the position of a package in a
- * checkout counts, the directory that holds its copy of the contract. A search through every directory above would let whoever
- * can write to one of them, such as a shared temporary directory holding an
- * installed package, supply the libraries this process loads. */
+/** The checkout this module runs from. Only this binding's own position in a
+ * checkout counts, the directory that holds its copy of the contract. A search
+ * through every directory above would let whoever can write to one of them, such
+ * as a shared temporary directory holding an installed package, supply the
+ * libraries this process loads. */
 export function findDevRoot(moduleDir: string | null = packageDir()): string | null {
 	if (moduleDir === null || host === null) return null;
 	const contract = loadContract();
-	for (const copy of contract.package_copies) {
-		const position = dirname(copy);
-		const root = join(moduleDir, ...position.split("/").map(() => ".."));
-		if (join(root, position) !== join(moduleDir)) continue;
-		try {
-			if (existsSync(join(root, contract.checkout_marker)) && existsSync(join(root, contract.version_header))) {
-				return root;
-			}
-		} catch { /* no read permission */ }
-	}
+	const position = dirname(contract.package_copies.ts);
+	const root = join(moduleDir, ...position.split("/").map(() => ".."));
+	if (join(root, position) !== join(moduleDir)) return null;
+	try {
+		if (existsSync(join(root, contract.checkout_marker)) && existsSync(join(root, contract.version_header))) {
+			return root;
+		}
+	} catch { /* no read permission */ }
 	return null;
 }
 

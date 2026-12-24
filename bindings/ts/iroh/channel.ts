@@ -14,7 +14,7 @@ import {
 	type Symbols,
 	WOULD_BLOCK,
 } from "@glowcap/runtime/ffi";
-import { BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP, IO } from "@glowcap/abi";
+import { BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP } from "@glowcap/abi";
 import { IrohConnection, IrohNetlayer } from "./ffi_archive.ts";
 
 const READ_CHUNK = BINDING_IROH_READ_CHUNK_BYTES;
@@ -72,6 +72,8 @@ export class IrohLoop {
 	#dials = new Map<bigint, DialWaiter>();
 	#nextRequest = 1n;
 	#closed = false;
+	// The error that ended the loop. Its readers, writers, and dials all report it.
+	#failure: { error: unknown } | null = null;
 	#socket: Socket | null = null;
 	// Reused across `drain_ready` calls; held by the dispatcher so it stays live
 	// for the duration of the FFI call that borrows it.
@@ -89,7 +91,7 @@ export class IrohLoop {
 		// wakeup byte, which is our cue to drain the record queue.
 		this.#socket = new Socket({ fd: dup, readable: true, writable: false });
 		this.#socket.on("data", () => this.#onReady());
-		this.#socket.on("error", () => this.close()); // endpoint faulted
+		this.#socket.on("error", (error) => this.#fail(error)); // endpoint faulted
 		// Drain anything already queued before the first wakeup.
 		this.#onReady();
 	}
@@ -108,6 +110,9 @@ export class IrohLoop {
 	dial(nodeId: string, addrHints: string): Promise<IrohConnection> {
 		const requestId = this.#nextRequest++;
 		return new Promise<IrohConnection>((resolve, reject) => {
+			// Nothing settles a dial once the loop has ended.
+			this.throwIfFailed();
+			if (this.#closed) throw new GlowcapError(CLOSED, "iroh loop closed");
 			this.#dials.set(requestId, { resolve, reject });
 			try {
 				this.#netlayer.startConnect(requestId, nodeId, addrHints);
@@ -128,12 +133,15 @@ export class IrohLoop {
 		return this.#closed;
 	}
 
+	/** Throw the error that ended the loop, if one did. */
+	throwIfFailed(): void {
+		if (this.#failure !== null) throw this.#failure.error;
+	}
+
 	/** Resolve true to probe the sidecar again, false to stop reading. */
 	waitReadable(conn: IrohConnection): Promise<boolean> {
 		const w = this.#conns.get(conn.key());
-		if (w == null) return Promise.resolve(false);
-		// The sidecar still reported WOULD_BLOCK after a terminal event.
-		if (w.closed) return Promise.reject(new GlowcapError(IO, "iroh connection lost while reading"));
+		if (w == null || w.closed) return Promise.resolve(false);
 		if (w.readablePending) {
 			w.readablePending = false;
 			return Promise.resolve(true);
@@ -143,7 +151,7 @@ export class IrohLoop {
 		});
 	}
 
-	/** Resolve true when this connection is writable; false if it closed. */
+	/** Resolve true to try the write again, false once this side closed. */
 	waitWritable(conn: IrohConnection): Promise<boolean> {
 		const w = this.#conns.get(conn.key());
 		if (w == null || w.closed) return Promise.resolve(false);
@@ -182,9 +190,16 @@ export class IrohLoop {
 			} catch {
 				// Endpoint shutdown owns the terminal row.
 			}
-			waiter.reject(new GlowcapError(CLOSED, "iroh loop closed"));
+			waiter.reject(this.#failure === null ? new GlowcapError(CLOSED, "iroh loop closed") : this.#failure.error);
 		}
 		this.#dials.clear();
+	}
+
+	/** End the loop because its endpoint faulted. */
+	#fail(error: unknown): void {
+		if (this.#closed) return;
+		this.#failure = { error };
+		this.close();
 	}
 
 	#shutdownSocket(): void {
@@ -219,8 +234,8 @@ export class IrohLoop {
 			let n: number;
 			try {
 				n = this.#netlayer.drainReady(this.#buf, DRAIN_READY_CAP);
-			} catch {
-				this.close();
+			} catch (error) {
+				this.#fail(error);
 				return;
 			}
 			for (let i = 0; i < n; i++) {
@@ -250,12 +265,12 @@ export class IrohLoop {
 		}
 		const w = this.#conns.get(subject);
 		if (w == null) return; // a record for an already-released connection
-		if ((events & IROH_EV_CLOSED) !== 0) w.closed = true;
+		// A closed record only wakes the waiters. The sidecar answers their next
+		// try with buffered bytes, a clean end, or the fault.
 		if ((events & (IROH_EV_READABLE | IROH_EV_CLOSED)) !== 0) {
 			if (w.readable !== null) {
 				const r = w.readable;
 				w.readable = null;
-				// The sidecar returns buffered bytes before EOF or a read fault.
 				r(true);
 			} else {
 				w.readablePending = true;
@@ -309,26 +324,33 @@ export class IrohChannel implements Channel {
 
 	async read(): Promise<Uint8Array | null> {
 		while (true) {
+			// Local teardown and a failed loop both release the connection, so
+			// neither may reach the probe.
+			this.#loop.throwIfFailed();
+			if (this.#closePromise != null || this.#loop.closed) return null;
 			// Probe before parking on every read. Buffered bytes need no new
 			// readiness signal, and a busy peer cannot grow this result.
 			const n = this.#conn.tryReadInto(this.#readBuf);
 			if (n === CLOSED) return null;
 			if (n !== WOULD_BLOCK) return this.#readBuf.slice(0, n);
-			if (!(await this.#loop.waitReadable(this.#conn))) return null;
-			// Local teardown can run between a wake and this task resuming.
-			if (this.#closePromise != null || this.#loop.closed) return null;
+			if (!(await this.#loop.waitReadable(this.#conn))) {
+				this.#loop.throwIfFailed();
+				return null;
+			}
 		}
 	}
 
 	async write(data: Uint8Array): Promise<void> {
 		let offset = 0;
 		while (offset < data.length) {
+			this.#loop.throwIfFailed();
 			const n = this.#conn.tryWrite(data.subarray(offset));
 			if (n !== WOULD_BLOCK) {
 				offset += n;
 				continue;
 			}
 			if (!(await this.#loop.waitWritable(this.#conn))) {
+				this.#loop.throwIfFailed();
 				throw new Error("iroh connection closed while writing");
 			}
 		}

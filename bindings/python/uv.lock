@@ -7,14 +7,15 @@ name = "glowcap"
 version = "0.1.10"
 source = { editable = "." }
 
-[package.optional-dependencies]
-rendezvous = [
+[package.dev-dependencies]
+dev = [
     { name = "websockets" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "websockets", marker = "extra == 'rendezvous'", specifier = ">=17.4" }]
-provides-extras = ["rendezvous"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "websockets", specifier = ">=17.4" }]
 
 [[package]]
 name = "websockets"

@@ -2,14 +2,25 @@
 ;; A dial with no deadline waits on the endpoint's readiness thread alone. When
 ;; that thread fails, a dial already pending ends with its failure, and so does
 ;; a dial that starts afterward. A closed endpoint ends both the same way, as
-;; closed.
+;; closed. A connection's parked read ends with the loop's failure too.
 
 (require "../../glowcap-iroh.rkt"
-         (only-in "../../private/iroh.rkt" iroh-endpoint-record-failure!)
+         (only-in "../../private/iroh.rkt"
+                  iroh-endpoint-record-failure! iroh-endpoint-pending-dials)
          "../../private/constants.rkt"
          (only-in "../../private/errors.rkt" exn:fail:glowcap? exn:fail:glowcap-code)
          "support.rkt"
          (only-in racket/udp udp-open-socket udp-bind! udp-addresses udp-close))
+
+;; Wait for the endpoint to register the one dial `dialer` started.
+(define (await-pending-dial endpoint dialer)
+  (define deadline (+ (current-inexact-milliseconds) 5000))
+  (let loop ()
+    (unless (= (iroh-endpoint-pending-dials endpoint) 1)
+      (expect (thread-running? dialer) "the silent dial ended on its own")
+      (expect (< (current-inexact-milliseconds) deadline) "the dial never started")
+      (sleep 0.005)
+      (loop))))
 
 (let ()
   (define silent (udp-open-socket "127.0.0.1" #f))
@@ -23,7 +34,7 @@
       'connected))
   (define pending (box #f))
   (define dialer (thread (lambda () (set-box! pending (dial-outcome)))))
-  (expect (not (sync/timeout 0.3 dialer)) "iroh loop failure: the silent dial ended on its own")
+  (await-pending-dial endpoint dialer)
   (void (iroh-endpoint-record-failure! endpoint injected))
   (expect (sync/timeout 5 dialer) "iroh loop failure: the pending dial kept waiting")
   (expect (eq? (unbox pending) injected)
@@ -56,7 +67,7 @@
                    'connected)))))
   (define pending (box #f))
   (define dialer (start-dial pending))
-  (expect (not (sync/timeout 0.3 dialer)) "iroh endpoint close: the silent dial ended on its own")
+  (await-pending-dial endpoint dialer)
   (iroh-endpoint-close! endpoint)
   (expect (sync/timeout 5 dialer) "iroh endpoint close: the pending dial kept waiting")
   (expect (equal? (unbox pending) ERR-CLOSED)
@@ -69,3 +80,26 @@
   (iroh-endpoint-close! endpoint)
   (udp-close silent))
 (printf "racket test OK: a closed iroh endpoint ends its dials\n")
+
+(let ()
+  (define config (make-iroh-config IROH-REACH-DIRECT))
+  (define server (open-iroh-endpoint config))
+  (define client (open-iroh-endpoint config))
+  (define injected (exn:fail "iroh readiness loop failed" (current-continuation-marks)))
+  (define channel
+    (iroh-endpoint-dial client (iroh-endpoint-node-id server)
+                        (iroh-endpoint-direct-addresses server)))
+  (define (outcome operation) (with-handlers ([exn:fail? values]) (operation)))
+  (define read-outcome (box #f))
+  (define reader
+    (thread (lambda () (set-box! read-outcome (outcome (byte-channel-read channel))))))
+  (void (iroh-endpoint-record-failure! client injected))
+  (expect (sync/timeout 5 reader) "iroh loop failure: the read kept waiting")
+  (expect (eq? (unbox read-outcome) injected)
+          (format "iroh loop failure: the read ended as ~s" (unbox read-outcome)))
+  (define later (outcome (byte-channel-read channel)))
+  (expect (eq? later injected) (format "iroh loop failure: a later read ended as ~s" later))
+  (expect (eq? (outcome (lambda () (iroh-endpoint-close! client))) injected)
+          "iroh loop failure: close did not report the failure")
+  (iroh-endpoint-close! server))
+(printf "racket test OK: a failed iroh readiness loop fails its reads\n")

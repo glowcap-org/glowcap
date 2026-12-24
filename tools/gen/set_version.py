@@ -108,7 +108,7 @@ def edits(root, old, new, date="DATE"):
             )
     yield ("build.zig.zon", f'.version = "{old}",', f'.version = "{new}",', True)
     contract = json.loads((root / "bindings/c-abi-resolve.json").read_text())
-    for path in ["bindings/c-abi-resolve.json", *contract["package_copies"]]:
+    for path in ["bindings/c-abi-resolve.json", *contract["package_copies"].values()]:
         yield (path, f'"abi_version": "{old}",', f'"abi_version": "{new}",', True)
         yield (path, f'"user_agent": "glowcap-c-abi-fetch/{old}"', f'"user_agent": "glowcap-c-abi-fetch/{new}"', True)
     crates, packages = [], []
