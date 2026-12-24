@@ -104,3 +104,42 @@ test "core host: calls queued behind the waterline run as the queue drains" {
     try std.testing.expectEqual(@as(usize, calls), hits);
     for (&answers) |*answer| try std.testing.expect(answer.fired and !answer.broken and answer.text()[0] == 'r');
 }
+
+test "core host: a resume runs the accepted calls the pump has not reached, and holds at the waterline" {
+    const allocator = std.testing.allocator;
+    var client = test_host.init(allocator, @as([32]u8, @splat(0x4c)), Host.Options.init(.unchecked, frame_cap));
+    defer client.deinit();
+    var host = test_host.init(allocator, @as([32]u8, @splat(0x4d)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer dials.deinit(allocator);
+    const pair = try openPair(allocator, &client, &host, "127.0.0.1:7098", &dials);
+
+    var hits: usize = 0;
+    _ = try pair.b.served.publish(&host.vat, "bulky", Bulky, .{ .hits = &hits });
+    var fetched = promise_capture.CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "bulky"), .{ .ctx = &fetched, .func = promise_capture.CapturedRef.record });
+    try pumpToQuiescence(allocator, &.{ &client, &host }, &.{pair}, &dials);
+    const bulky = try fetched.require();
+
+    const calls = 4;
+    for (0..calls) |_| _ = try client.send(pair.a, bulky, .{ .verb = "bulk", .args = &.{} });
+    const peer = pair.b.served.port.peer;
+    while (try pair.a.takeOutbound()) |frame| try peer.feedOwned(frame);
+    try peer.stepToIdle();
+    try std.testing.expect(pair.b.owesInput() and !pair.b.inboundResumable());
+    try std.testing.expectEqual(@as(usize, 0), hits);
+
+    // At the waterline a resume moves nothing and refuses nothing, because
+    // the relief of the pressure is what brings the calls back.
+    const open_budget = peer.outbound_budget;
+    peer.outbound_budget = 0;
+    try pair.b.resumeFeed();
+    try std.testing.expectEqual(@as(usize, 0), hits);
+    try std.testing.expect(pair.b.owesInput());
+
+    peer.outbound_budget = open_budget;
+    try pair.b.resumeFeed();
+    try std.testing.expectEqual(@as(usize, calls), hits);
+    try std.testing.expect(!pair.b.owesInput());
+}

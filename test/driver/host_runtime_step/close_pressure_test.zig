@@ -12,6 +12,54 @@ const pressure_rig = @import("pressure_rig.zig");
 const Rig = pressure_rig.Rig;
 const max_rounds = pressure_rig.max_rounds;
 const net_would_block = glowcap.net.multiplexed_resident.would_block;
+const CapturedRef = @import("../../support/capture.zig").CapturedRef;
+const driver = glowcap.driver;
+
+/// Counts its calls and answers each with a reply that is a large share of
+/// the rig's waterline.
+const Bulky = struct {
+    hits: *usize,
+
+    const reply: [pressure_rig.waterline / 2]u8 = @splat('r');
+
+    pub fn handle(self: *Bulky, _: *driver.HostTurn, verb: ?[]const u8, _: driver.Args) !driver.Value {
+        if (!std.mem.eql(u8, verb orelse return error.NoSuchMethod, "bulk")) return error.NoSuchMethod;
+        self.hits.* += 1;
+        return .{ .string = &reply };
+    }
+};
+
+const bulk_calls = 8;
+
+/// Leave the session at its waterline behind a closed window with calls it
+/// accepted and has not run, and no held bytes. The calls are queued on the
+/// Peer at once, the state a settled answer leaves when it releases the calls
+/// pipelined onto it.
+fn holdAcceptedCalls(rig: *Rig, hits: *usize) !void {
+    try rig.runtime.publish("bulky", Bulky, .{ .hits = hits });
+    const partner = rig.partner.host;
+    var fetched: CapturedRef = .{};
+    try partner.vowOn(try partner.fetch(rig.partner.session, "bulky"), .{ .ctx = &fetched, .func = CapturedRef.record });
+    var request: std.ArrayList(u8) = .empty;
+    defer request.deinit(rig.allocator);
+    try rig.takeFrames(&request);
+    rig.resident.offer(&.{request.items});
+    for (0..4) |_| _ = try rig.step();
+    try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+    const bulky = try fetched.require();
+
+    rig.resident.write_open = false;
+    const peer = rig.session.served.port.peer;
+    for (0..bulk_calls) |_| _ = try partner.send(rig.partner.session, bulky, .{ .verb = "bulk", .args = &.{} });
+    while (try rig.partner.session.takeOutbound()) |frame| try peer.feedOwned(frame);
+    try peer.stepToIdle();
+    try rig.runtime.core.flushSession(rig.session);
+    for (0..4) |_| _ = try rig.step();
+    try std.testing.expect(rig.session.outboundPressured() and peer.hasEvent());
+    try std.testing.expect(!rig.session.inboundResumable());
+    try std.testing.expect(hits.* != 0 and hits.* < bulk_calls);
+    try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+}
 
 fn stepUntilClosed(rig: *Rig) !void {
     for (0..max_rounds) |_| {
@@ -188,4 +236,38 @@ test "a hello coalesced with the partner's abort, then its departure, end an att
     for (0..8) |_| _ = try rig.step();
     try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
     try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+}
+
+test "a clean end that arrives with the window reopening runs every call accepted behind the waterline" {
+    for ([_]bool{ false, true }) |message| {
+        const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .message = message });
+        defer rig.destroy();
+        var hits: usize = 0;
+        try holdAcceptedCalls(rig, &hits);
+
+        rig.resident.write_open = true;
+        rig.resident.read_result = 0;
+        rig.resident.signal_closed = true;
+        rig.resident.read_armed = true;
+        try stepUntilClosed(rig);
+        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+        try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+        try std.testing.expectEqual(@as(usize, bulk_calls), hits);
+    }
+}
+
+test "a departure closes the connection lost when the window never reopens for the calls accepted behind the waterline" {
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    var hits: usize = 0;
+    try holdAcceptedCalls(rig, &hits);
+
+    rig.resident.read_result = 0;
+    rig.resident.departs_on_close = true;
+    rig.resident.signal_closed = true;
+    rig.resident.read_armed = true;
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+    try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
+    try std.testing.expect(hits < bulk_calls);
 }

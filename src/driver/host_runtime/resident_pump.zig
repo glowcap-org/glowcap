@@ -353,12 +353,14 @@ fn wouldBlock(wire: *Wire, total: usize) error{ TruncatedFrame, EndOfStream }!us
 }
 
 /// The read reached the end of the stream. The end waits while an attended
-/// wire's core holds input a resume can move, because it would read as a
-/// truncated frame, and `read_deferred` brings the sweep back to it once that
-/// input has moved. An unattended wire dispatches nothing, so no resume moves
-/// that input and the end is final (`endOfStream`).
+/// wire's session owes input to the application (`HostSession.owesInput`).
+/// Held bytes would read as a truncated frame, and closing would drop calls
+/// the core already accepted. `read_deferred` brings the sweep back to the end
+/// once that input has moved, and bounds the wait as it bounds any deferred
+/// read (`heldForPressure`). An unattended wire dispatches nothing, so no
+/// resume moves that input and the end is final (`endOfStream`).
 fn endOfRead(wire: *Wire, total: usize) error{ TruncatedFrame, EndOfStream }!usize {
-    if (wire.attended and wire.session.inboundResumable()) {
+    if (wire.attended and wire.session.owesInput()) {
         wire.link.read_deferred = true;
         return total;
     }

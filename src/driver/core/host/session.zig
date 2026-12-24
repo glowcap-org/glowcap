@@ -335,16 +335,20 @@ pub const HostSession = struct {
     }
 
     /// Resume input already retained by a previous feed, without treating an
-    /// empty transport packet as new input. Byte streams may have a held tail.
-    /// Message-framed transports never do. A pressured session
-    /// (`outboundPressured`) that holds input a resume could move refuses
-    /// `error.OutboundBackpressure` before moving anything, as `feedBytes`
-    /// does for new bytes, so the caller calls again once the outbound drains
-    /// below the waterline. A resume that itself brings the session to the
-    /// waterline succeeds and keeps the rest of its input held for that call.
+    /// empty transport packet as new input. Accepted events run first, up to
+    /// the waterline, because they are older than any held bytes. Byte streams
+    /// may also have a held tail. Message-framed transports never do. A
+    /// pressured session (`outboundPressured`) that holds bytes a resume could
+    /// move refuses `error.OutboundBackpressure` before moving any of them, as
+    /// `feedBytes` does for new bytes, so the caller calls again once the
+    /// outbound drains below the waterline. A resume that itself brings the
+    /// session to the waterline succeeds and keeps the rest of its input held
+    /// for that call.
     pub fn resumeFeed(self: *HostSession) !void {
         try self.host.refuseReentry();
         try self.host.checkSession(self);
+        if (self.holdsAcceptedEvents() and !self.outboundAtWaterline())
+            try stream_feed.resumeEvents(self.host, self);
         if (!self.canResumeStreamInput()) return;
         if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
         try self.resumeHeldInput();
@@ -466,14 +470,33 @@ pub const HostSession = struct {
     /// holds no such input. The answer comes from the session's own fields
     /// and disregards the waterline, so `resumeFeed` still refuses
     /// `error.OutboundBackpressure` while the session is pressured. The
-    /// stepped runtime's sweep and its end-of-read ask this.
+    /// stepped runtime's sweep asks this. Accepted events are left out
+    /// because the Host's own pump drives them.
     pub fn inboundResumable(self: *const HostSession) bool {
         return self.canResumeStreamInput() and self.hasCompleteStreamInput();
     }
 
-    /// The Host shell may remain active long enough to flush a closed Peer's abort.
+    /// Whether the session still owes received input to the application:
+    /// bytes a resume can move (`inboundResumable`), or events accepted from
+    /// frames already consumed, which wait behind the outbound waterline or
+    /// for the pump's next slice. The end of the partner's stream is not this
+    /// session's end while it answers true. `resumeFeed` moves both.
+    pub fn owesInput(self: *const HostSession) bool {
+        return self.holdsAcceptedEvents() or self.inboundResumable();
+    }
+
+    fn holdsAcceptedEvents(self: *const HostSession) bool {
+        return self.canServeInput() and self.served.port.peer.hasEvent();
+    }
+
+    /// Whether held input can still reach the application. The Host shell may
+    /// remain active long enough to flush a closed Peer's abort.
+    pub fn canServeInput(self: *const HostSession) bool {
+        return !self.lifecyclePhase().condemned() and !self.sessionClosed();
+    }
+
     pub fn canResumeStreamInput(self: *const HostSession) bool {
-        return self.wire_framing == .byte_stream and !self.lifecyclePhase().condemned() and !self.sessionClosed();
+        return self.wire_framing == .byte_stream and self.canServeInput();
     }
 
     fn hasCompleteStreamInput(self: *const HostSession) bool {
