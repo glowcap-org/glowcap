@@ -34,9 +34,10 @@ pub fn scheduleDeferredSessionWork(self: *Host, peer_handle: engine.PeerHandle) 
 }
 
 /// A complete stream frame is retained behind local pressure. Reuse the
-/// session's already-reserved FLUSH wake: its outbound drain is the exact
-/// boundary that can make room, and `HostSession.takeStreamOutbound` resumes
-/// the tail once the existing bytes are gone.
+/// session's already-reserved FLUSH wake. The feed that holds the input
+/// queues it, and so does the taken frame that makes room
+/// (`HostSession.takeOutbound`). A byte-fed action drain resumes the input as
+/// it hands that FLUSH out (`HostSession.resumeAtDrain`).
 pub fn scheduleFeedResume(self: *Host, session: *HostSession) void {
     session.flow.feed_resume_pending = true;
     queueUniqueSessionAction(self, .flush, session.peer_handle);

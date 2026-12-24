@@ -689,7 +689,10 @@ int32_t glowcap_host_session_resume_feed(GlowcapHostSession *session);
    glowcap_managed_frame_release. prefix_cap must be at least
    GLOWCAP_HOST_OUTBOUND_PREFIX_CAP; undersizing is refused before the payload
    leaves the queue. Returns GLOWCAP_OK with outputs set, or
-   GLOWCAP_ERR_WOULD_BLOCK with outputs untouched. Refused inside a callback. */
+   GLOWCAP_ERR_WOULD_BLOCK with outputs untouched. No behavior runs inside this
+   call. A frame it returns can make room for input the session holds, so drain
+   glowcap_host_next_action after taking and before waiting on a write: that drain
+   runs the held calls. Refused inside a callback. */
 int32_t glowcap_host_session_take_packet(GlowcapHostSession *session, GlowcapManagedFrame *out_frame, uint8_t *out_prefix, size_t prefix_cap, size_t *out_prefix_len);
 /* Drain one transport-ready byte-stream vector. Write
    out_prefix[0..*out_prefix_len] and then the owned out_frame bytes. Clear
@@ -698,11 +701,15 @@ int32_t glowcap_host_session_take_packet(GlowcapHostSession *session, GlowcapMan
    through glowcap_managed_frame_release. prefix_cap must be at least
    GLOWCAP_HOST_OUTBOUND_PREFIX_CAP; undersizing is refused before the payload
    leaves the queue. Returns GLOWCAP_OK with outputs set, or
-   GLOWCAP_ERR_WOULD_BLOCK with outputs untouched. Refused inside a callback. */
+   GLOWCAP_ERR_WOULD_BLOCK with outputs untouched. No behavior runs inside this
+   call. A frame it returns can make room for input the session holds, so drain
+   glowcap_host_next_action after taking and before waiting on a write: that drain
+   runs the held calls. Refused inside a callback. */
 int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapManagedFrame *out_frame, uint8_t *out_prefix, size_t prefix_cap, size_t *out_prefix_len);
 /* Pop the next embedder action into *out_action, or return
-   GLOWCAP_ERR_WOULD_BLOCK when none is pending. Before the pop, queued Host work
-   resumes and may invoke GlowcapHostBehavior synchronously; binding runtimes must
+   GLOWCAP_ERR_WOULD_BLOCK when none is pending. Queued Host work resumes
+   before the pop, and a FLUSH first resumes input its session held for outbound
+   room. Both may invoke GlowcapHostBehavior synchronously; binding runtimes must
    install their Host delivery context around every drain. A DIAL carries ticket
    and route_index (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
@@ -1083,11 +1090,17 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
    FAIL completion inside this call, using the partner's retained abort
    diagnostic when one arrived and message otherwise. Returns GLOWCAP_ERR_SESSION
    with the cause ReceivedInputDiscarded when the session still owed received
-   input to the application. That input is discarded, and
-   glowcap_host_session_last_abort names the same cause. A session or Host the
-   application already asked to close does not report it. The session is retired
-   on every outcome the Host reports for the close, including this one, so finish
-   teardown. A repeated call returns the same result. Refused arguments, a call
+   input to the application, or QueuedOutputDiscarded when it still held output
+   for its partner. What the cause names is discarded, and
+   glowcap_host_session_last_abort names the same cause. When both are discarded
+   the input is the cause and the output its secondary error. Output counts until
+   glowcap_host_session_take_outbound takes it, so drain actions and finish the
+   session's writer before this call when the partner ended its stream cleanly.
+   A failed write of a taken frame is the embedder's to report. A session still
+   in its handshake reports no output, and a session or Host the application
+   already asked to close reports neither. The session is retired on every
+   outcome the Host reports for the close, including these, so finish teardown.
+   A repeated call returns the same result. Refused arguments, a call
    from inside a callback, and a call from the wrong thread retire nothing. Memory
    remains owned until glowcap_host_session_release. */
 int32_t glowcap_host_session_transport_closed(GlowcapHostSession *session, const uint8_t *message, size_t message_len);

@@ -22,7 +22,6 @@ const capability = @import("../capability.zig");
 const capability_lift = @import("../host/capabilities/lift.zig");
 const capability_promise = @import("../capability_promise.zig");
 const host_mod = @import("../host.zig");
-const host_pump = @import("../host/pump.zig");
 const local_completion = @import("../host/local_completion.zig");
 const promise_answer = @import("answer.zig");
 const promise_row = @import("row.zig");
@@ -148,21 +147,6 @@ fn liftedState(self: *Host, session: *HostSession, reference: *const model.Refer
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
     self.commitCapabilityLift(lifted);
     return .{ .settling = lifted };
-}
-
-/// The `promise_settled` action for a vow origin: finish what the fire
-/// staged. Memory or outbound pressure leaves the action retryable, as it
-/// does for an answer.
-pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
-    const row = self.capability_promises.getPtr(id) orelse return .done;
-    switch (row.state) {
-        .settling => |lifted| return capability_promise.fulfillLifted(self, id, lifted),
-        .settling_data => return promise_answer.finishData(self, id),
-        .breaking => return capability_promise.resumeBreak(self, id),
-        // The vow publishes only after staging.
-        .pending => unreachable,
-        .fulfilled, .fulfilled_data, .broken => return .done,
-    }
 }
 
 /// The promise reached its settlement or broke: give back a seat that never

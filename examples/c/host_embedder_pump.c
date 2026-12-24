@@ -1,8 +1,8 @@
 /* Two hosts open a keyed session over plain memory: feed received bytes,
    drain work (FLUSH copies take_outbound into the partner's inbox), refuse
-   an over-cap frame, and break far vows when the connection is gone. This
-   is the compiled checklist the language bindings mirror. glowcap_host_pump_drain
-   is the opt-in wrapper; it still pops glowcap_host_next_action internally.
+   an over-cap frame, and write what is queued before reporting a connection
+   gone. This is the compiled checklist the language bindings mirror.
+   glowcap_host_pump_drain is the opt-in wrapper; it still pops glowcap_host_next_action internally.
 
    Links libglowcap_host (and libglowcap_ocapn for managed frames). */
 
@@ -378,38 +378,72 @@ done:
     return status;
 }
 
+/* The partner ends its stream cleanly while this side still has output queued.
+   The end closes only the partner's direction, so the drain and the writer run
+   until nothing is left, and only then is the transport reported closed. A
+   report made earlier discards the output and returns GLOWCAP_ERR_SESSION. */
 static int scene_transport_closed(void) {
-    GlowcapHost *h = new_host(0xc1, GLOWCAP_DEFAULT_FRAME_CAP);
-    GlowcapHostSession *c = NULL;
+    GlowcapHost *client = new_host(0xc1, GLOWCAP_DEFAULT_FRAME_CAP);
+    GlowcapHost *server = new_host(0xc2, GLOWCAP_DEFAULT_FRAME_CAP);
+    GlowcapHostSession *accepted = NULL;
+    GlowcapHostSession *dialed = NULL;
+    BytePipe ab = {0};
+    BytePipe ba = {0};
+    uint64_t vow = 0;
     int status = 1;
 
-    if (!h) {
-        (void)fail("host_new (break)");
+    const char *designator = "127.0.0.1:11";
+    if (!client || !server || set_tcp_locator(server, designator) != GLOWCAP_OK
+        || open_accepted(server, "tcp", &accepted) != GLOWCAP_OK
+        || open_dialed(client, "tcp", designator, &dialed) != GLOWCAP_OK) {
+        (void)fail("transport_closed setup");
         goto done;
     }
-    const char *d3 = "127.0.0.1:11";
-    if (set_tcp_locator(h, d3) != GLOWCAP_OK) {
-        (void)fail("publish break locator");
+    for (int round = 0; round < 64
+        && !(glowcap_host_session_is_open(dialed) && glowcap_host_session_is_open(accepted)); round++) {
+        if (shuttle(client, dialed, &ab, server, accepted, &ba) != GLOWCAP_OK) {
+            (void)fail("transport_closed shuttle");
+            goto done;
+        }
+    }
+    if (!glowcap_host_session_is_open(dialed) || !glowcap_host_session_is_open(accepted)) {
+        fprintf(stderr, "host_embedder_pump: session did not open before its end\n");
         goto done;
     }
-    if (open_accepted(h, "tcp", &c) != GLOWCAP_OK) {
-        (void)fail("open_accepted break");
+
+    const char name[] = "greeter";
+    if (glowcap_host_session_fetch(accepted, (const uint8_t *)name, sizeof name - 1, &vow) != GLOWCAP_OK) {
+        (void)fail("fetch before the end");
+        goto done;
+    }
+    /* A drain can queue more output, so it repeats until one writes nothing. */
+    size_t written = 0;
+    do {
+        written += ba.len;
+        ba.len = 0;
+        if (drain_actions(server, &ba, accepted) != GLOWCAP_OK) {
+            (void)fail("drain after the partner's end");
+            goto done;
+        }
+    } while (ba.len != 0);
+    if (written == 0) {
+        fprintf(stderr, "host_embedder_pump: the queued fetch was never written\n");
         goto done;
     }
     const char msg[] = "connection closed";
-    if (glowcap_host_session_transport_closed(c, (const uint8_t *)msg, sizeof msg - 1) != GLOWCAP_OK) {
+    if (glowcap_host_session_transport_closed(accepted, (const uint8_t *)msg, sizeof msg - 1) != GLOWCAP_OK) {
         (void)fail("transport_closed");
         goto done;
     }
-    printf("host_embedder_pump: transport_closed retired the session\n");
+    printf("host_embedder_pump: transport_closed retired the session after its output was written\n");
     status = 0;
 
 done:
-    if (release_session(&c) != GLOWCAP_OK) {
+    if (release_session(&dialed) != GLOWCAP_OK || release_session(&accepted) != GLOWCAP_OK) {
         (void)fail("session_release");
         status = 1;
     }
-    if (release_host(&h) != GLOWCAP_OK) {
+    if (release_host(&client) != GLOWCAP_OK || release_host(&server) != GLOWCAP_OK) {
         (void)fail("host_release");
         status = 1;
     }

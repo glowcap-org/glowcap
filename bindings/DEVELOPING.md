@@ -83,6 +83,13 @@ queued so far, then retry the call, with the same byte chunk for `feed_bytes`.
 On output, prefix each bare `take_outbound` frame with its decimal byte length
 and `:`. Write the prefix and frame separately.
 
+A take runs no behavior. Behaviors run inside a feed, a resume, an action
+drain, or a verb that delivers locally, so install the delivery context there
+and not around a take. A taken frame can make room for calls the session held,
+and the Host then queues another `FLUSH`. The drain that pops it runs those
+calls first. After a take returns a frame, start an action drain before waiting
+on that frame's write, or the calls wait on a slow partner.
+
 Reading and writing are separate tasks. `FLUSH` and `CLOSE` wake the session's
 one writer, which takes and writes the frames, and the action drain never waits
 on that write. A reader that waits on its own write stops reading whenever the
@@ -97,11 +104,20 @@ admits input, so its failures remain new terminal causes.
 For a new failure, retain its typed refusal before looking up diagnostics or
 draining the abort. Those effects can themselves fail or retire the session.
 Retain their failures as consequences and preserve the original cause for all
-terminal observers. On EOF, call
-`glowcap_host_session_transport_closed` before releasing the session so the
-core retires the connection and settles pending calls. That call returns
-`GLOWCAP_ERR_SESSION` when it discards received input the application never
-saw. Finish the whole teardown, then fail the serve loop with that error.
+terminal observers.
+
+A clean end of the partner's stream ends only the partner's direction. Drain
+actions and let the session's writer finish what the Host queued, and repeat
+while a drain produces more output. Report a write that fails after the read
+side ended, as you would one before it. An answer a behavior has not produced
+yet is not queued output, so do not wait for it. The partner left without it,
+the close stays clean, and releasing the session breaks the call.
+
+Then call `glowcap_host_session_transport_closed` before releasing the session,
+so the core retires the connection and settles pending calls. That call returns
+`GLOWCAP_ERR_SESSION` when it discards received input the application never saw
+or queued output the writer never took. Finish the whole teardown, then fail the
+serve loop with that error.
 
 ## Shared module structure
 

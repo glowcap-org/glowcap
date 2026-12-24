@@ -477,7 +477,8 @@ test "core host: transport loss retires session authority and refuses later work
     const pair = try openPair(allocator, &client, &server, "127.0.0.1:7001", &dials);
 
     const parked = try client.fetch(pair.a, "never-answered");
-    try client.transportClosed(pair.a, "transport gone");
+    // The fetch never left the queue.
+    try std.testing.expectError(error.QueuedOutputDiscarded, client.transportClosed(pair.a, "transport gone"));
     try std.testing.expect(pair.a.isTerminating());
     try std.testing.expectError(driver.core.HostError.SessionCondemned, client.fetch(pair.a, "too-late"));
 
@@ -495,7 +496,7 @@ test "core host: transport loss retires session authority and refuses later work
     try std.testing.expect(failed);
 
     // Repeated physical-close reports are idempotent until explicit release.
-    try client.transportClosed(pair.a, "transport gone again");
+    try std.testing.expectError(error.QueuedOutputDiscarded, client.transportClosed(pair.a, "transport gone again"));
 }
 
 test "core host: direct session release classifies its pending vows as closed" {

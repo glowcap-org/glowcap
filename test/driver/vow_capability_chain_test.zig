@@ -4,11 +4,10 @@
 //! carry a chain past `max_resolution_chain`, breaks the promise that would
 //! close it, and a send to every promise of the chain returns.
 //!
-//! `a` lifts a projection that already resolved as what it resolved to, so
-//! each promise is also passed to `c`, and the tests hold `a`'s session with
-//! `c` at its waterline while `b` answers. Each settle then parks on the
-//! projection it owes `c`, the next answer from `b` lifts the promise itself,
-//! and the parked settles finish in order once the hold is released.
+//! `a` lifts a projection that already resolved as what it resolved to, so an
+//! answer from `b` lengthens a chain only while the promise it names is still
+//! pending. The chains built from their far end are therefore made of promises
+//! `a` settles itself, each passed to `b` and `c` like the ones `b` answers.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const driver = glowcap.driver;
@@ -20,8 +19,18 @@ const ReaderB = trio.ReaderB;
 const ReaderC = trio.ReaderC;
 const GreeterB = trio.GreeterB;
 
-/// One question `a` asked `b`, held as a promise on `a`, whose projection
-/// the reader on `b` kept.
+/// Defers its answer and records the resolver.
+const Later = struct {
+    resolver: *u64,
+
+    pub fn handle(self: *Later, turn: *driver.HostTurn, _: ?[]const u8, _: driver.Args) !driver.Value {
+        self.resolver.* = try turn.deferAnswer();
+        return .{ .void = {} };
+    }
+};
+
+/// One question `a` asked `b` or an actor of its own, held as a promise on
+/// `a`, whose projection the reader on `b` kept.
 const Link = struct {
     vow: u64,
     resolver: u64,
@@ -34,7 +43,20 @@ const Link = struct {
 fn link(t: *Trio) !Link {
     const vow = try t.a.sendValues(t.ab.a, t.greeter, "greet", &.{}, t.arena.allocator());
     try t.pump();
-    const resolver = GreeterB.resolver;
+    return pass(t, vow, GreeterB.resolver);
+}
+
+/// A link `a` settles itself, with the capability of the next one.
+fn ownLink(t: *Trio) !Link {
+    var resolver: u64 = 0;
+    const later = t.a.adoptReservedLocalCapability(try t.a.reserveFreshCapability(null), try t.a.vat.spawn(driver.core.Hosting(Later), .{ .inner = .{ .resolver = &resolver } }));
+    defer t.a.releaseCapabilityTerminal(later);
+    const vow = try t.a.sendApplicationValues(later, "ask", &.{}, t.arena.allocator());
+    try t.pump();
+    return pass(t, vow, resolver);
+}
+
+fn pass(t: *Trio, vow: u64, resolver: u64) !Link {
     const cap = try t.a.vowCapability(vow);
     ReaderB.keep = true;
     ReaderB.kept = null;
@@ -83,8 +105,8 @@ fn release(t: *Trio, links: []const Link, vows: []const ?u64) !void {
     try t.expectClean();
 }
 
-/// Answer every pair `froms[i]` with `tos[i]` while `a` cannot write to `b`,
-/// then let the parked settles finish in the order they were answered.
+/// Answer every pair `froms[i]` with `tos[i]` while `a` cannot write to `c`,
+/// then let the settles finish telling it in the order they were answered.
 fn settleParked(t: *Trio, froms: []const Link, tos: []const Link) !void {
     const held = try pressure.hold(t.ac.a.served.port.peer);
     for (froms, tos) |from, to| {
@@ -98,14 +120,11 @@ fn settleParked(t: *Trio, froms: []const Link, tos: []const Link) !void {
 /// Settle `links[i]` to `links[i + 1]` from the far end back, so each settle
 /// lengthens the chain behind the one before it.
 fn settleBackToFront(t: *Trio, links: []const Link) !void {
-    var froms: [8]Link = undefined;
-    var tos: [8]Link = undefined;
-    const count = links.len - 1;
-    for (0..count) |step| {
-        froms[step] = links[count - 1 - step];
-        tos[step] = links[count - step];
+    var step = links.len - 1;
+    while (step != 0) : (step -= 1) {
+        try t.a.resolverFulfillValue(links[step - 1].resolver, .{ .capability = links[step].cap }, t.arena.allocator());
+        try t.pump();
     }
-    try settleParked(t, froms[0..count], tos[0..count]);
 }
 
 fn cycleOfTwo(first: usize) !void {
@@ -158,20 +177,17 @@ test "data that names one settled promise many times is searched for a cycle onc
     // Read as a tree, the first promise stands for more elements than a
     // frame may hold. It holds no cycle, and nothing here sends it.
     var links: [22]Link = undefined;
-    for (&links) |*l| l.* = try link(&t);
+    for (&links) |*l| l.* = try ownLink(&t);
 
-    const held = try pressure.hold(t.ac.a.served.port.peer);
     var index = links.len - 1;
-    try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{} }, t.arena.allocator());
+    try t.a.resolverFulfillValue(links[index].resolver, .{ .list = &.{} }, t.arena.allocator());
     try t.pump();
     while (index != 0) {
         index -= 1;
-        const next: driver.Value = .{ .capability = links[index + 1].kept };
-        try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{ next, next } }, t.arena.allocator());
+        const next: driver.Value = .{ .capability = links[index + 1].cap };
+        try t.a.resolverFulfillValue(links[index].resolver, .{ .list = &.{ next, next } }, t.arena.allocator());
         try t.pump();
     }
-    held.release();
-    try t.pump();
 
     // Every promise holds its data. A partner owed more than `a` may queue
     // for it hears a break instead, and the promise settles all the same.
@@ -223,7 +239,7 @@ test "a chain of promises exactly at max_resolution_chain settles and carries se
     defer t.deinit();
     t.a.opts.limits.max_resolution_chain = bound;
     var links: [bound + 1]Link = undefined;
-    for (&links) |*l| l.* = try link(&t);
+    for (&links) |*l| l.* = try ownLink(&t);
 
     try settleBackToFront(&t, &links);
     for (links[0..bound]) |l| try t.expectState(l.cap, .fulfilled);
@@ -231,7 +247,7 @@ test "a chain of promises exactly at max_resolution_chain settles and carries se
     var vows: [bound + 1]?u64 = undefined;
     try sendToEach(&t, &links, &vows);
     for (vows) |vow| try std.testing.expect(vow != null);
-    try t.b.resolverFulfill(links[bound].resolver, .{ .string = "end" });
+    try t.a.resolverFulfill(links[bound].resolver, .{ .string = "end" });
     try t.pump();
     try release(&t, &links, &vows);
 }
@@ -242,7 +258,7 @@ test "a promise whose settle would carry its chain past max_resolution_chain bre
     defer t.deinit();
     t.a.opts.limits.max_resolution_chain = bound;
     var links: [bound + 2]Link = undefined;
-    for (&links) |*l| l.* = try link(&t);
+    for (&links) |*l| l.* = try ownLink(&t);
 
     try settleBackToFront(&t, &links);
     try expectBrokenWith(&t, links[0].cap, resolution_chain.chain_limit_message);
@@ -252,7 +268,7 @@ test "a promise whose settle would carry its chain past max_resolution_chain bre
     try sendToEach(&t, &links, &vows);
     try std.testing.expectEqual(@as(?u64, null), vows[0]);
     for (vows[1..]) |vow| try std.testing.expect(vow != null);
-    try t.b.resolverFulfill(links[bound + 1].resolver, .{ .string = "end" });
+    try t.a.resolverFulfill(links[bound + 1].resolver, .{ .string = "end" });
     try t.pump();
     try release(&t, &links, &vows);
 }

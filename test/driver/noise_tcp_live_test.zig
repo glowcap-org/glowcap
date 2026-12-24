@@ -9,6 +9,8 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const support_actors = @import("../support/actors.zig");
+const nameOnlyDesignator = @import("../support/sealed_ends.zig").nameOnlyDesignator;
+const ObservedOpen = @import("host_runtime_multiplexed/residents.zig").ObservedOpen;
 
 const model = glowcap.ocapn.model;
 const crypto = glowcap.crypto;
@@ -95,4 +97,48 @@ fn clientAsserts(allocator: std.mem.Allocator, io: std.Io, designator: []const u
     const settled = try client.call(greeter, "greet", &.{}, arena.allocator());
     try std.testing.expect(settled == .fulfilled and settled.fulfilled == .string);
     try std.testing.expectEqualStrings("hello through the sealed channel", settled.fulfilled.string);
+}
+
+test "noise-tcp: a stepped dial whose partner ends mid-handshake reports a closed connection" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    // The designator names a key, and the socket behind the hint never answers
+    // the channel handshake sent to it.
+    const designator = nameOnlyDesignator((try driver.drawSessionSecret(io)).publicKey());
+    const address: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+    var listener = try std.Io.net.IpAddress.listen(&address, io, .{ .reuse_address = true });
+    defer listener.deinit(io);
+    var hint_buf: [32]u8 = undefined;
+    const hint = try std.mem.print(&hint_buf, "127.0.0.1:{d}", .{listener.socket.address.getPort()});
+
+    var observed = ObservedOpen{};
+    var runtime = try driver.HostRuntime.init(allocator, io, .{ .symbols = &.{.noise_tcp} }, .ephemeral, observed.steppedOpts());
+    defer runtime.deinit();
+    var entries: [1]model.HintEntry = undefined;
+    try runtime.startDial(.{
+        .transport = model.transport.noise_tcp,
+        .designator = &designator,
+        .hints = model.Hints.forDirectAddresses(hint, &entries),
+    }, .inherit, 5, .{
+        .ctx = &observed,
+        .reserve = ObservedOpen.reserve,
+        .release = ObservedOpen.release,
+        .opened = ObservedOpen.opened,
+        .failed = ObservedOpen.failed,
+    });
+    for (0..20) |_| _ = try runtime.stepAny(5);
+    const stream = try listener.accept(io);
+    defer stream.close(io);
+    try stream.shutdown(io, .send);
+    for (0..100) |_| {
+        _ = try runtime.stepAny(5);
+        if (observed.failure != null) break;
+    }
+
+    const failure = observed.failure_detail orelse return error.DialNeverFailed;
+    try std.testing.expectEqual(error.ConnectionClosed, failure.chain.cause);
+    try std.testing.expectEqual(driver.OperationFailure.Kind.closed, failure.chain.classification.?);
 }

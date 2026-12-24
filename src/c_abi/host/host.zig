@@ -470,7 +470,8 @@ pub fn glowcap_host_fetch_at(
 // ── The action queue ─────────────────────────────────────────────────────────
 
 /// Pop one borrowed Host action, or WOULD_BLOCK without consuming anything.
-/// Before the pop, queued Host work resumes and may synchronously invoke a
+/// Queued Host work resumes before the pop, and a FLUSH first resumes input
+/// its session held for outbound room. Both may synchronously invoke a
 /// `GlowcapHostBehavior`. Binding runtimes must install their Host delivery
 /// context around every drain call.
 pub fn glowcap_host_next_action(host: ?*GlowcapHost, out_action: ?*GlowcapHostAction) callconv(.c) i32 {

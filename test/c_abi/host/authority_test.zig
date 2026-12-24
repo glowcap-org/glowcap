@@ -256,7 +256,8 @@ test "host action FAIL carries the core-owned broken or closed result" {
 
     var closed_vow: u64 = 0;
     try expectOk(cd.glowcap_host_session_fetch(pair.a, "pending", 7, &closed_vow));
-    try expectOk(cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14));
+    // The fetch never left the queue, so the close names what it discards.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_SESSION, cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14));
     var saw_closed = false;
     while (true) {
         var action: cd.GlowcapHostAction = undefined;

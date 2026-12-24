@@ -1,12 +1,11 @@
 //! Releasing a queued promise send can publish wire GC for its last argument
-//! retain. A break parked behind a recipient's outbound pressure returns to
-//! the Node queue when that recipient's bytes are taken, so the next pump
-//! retires every queued operation, including the one being released.
+//! retain. A break already on the Node's queue runs in the release's own
+//! pump, which retires every queued operation, including the one being
+//! released.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const h = @import("../harness.zig");
 const support = @import("../../../support/core_host.zig");
-const pressure = @import("../../../support/pressure.zig");
 const signedGive = @import("../../../engine/node/harness.zig").testGiveBytes;
 const Host = glowcap.driver.core.Host;
 const model = glowcap.ocapn.model;
@@ -52,21 +51,21 @@ test "core host: releasing a queued promise send survives its promise breaking i
             const send_vow = try host.queueSendValues(pair.a, promise, "poke", &.{.{ .capability = remote }}, arena.allocator());
             // The queued operation now owns the argument's last application retain.
             try host.releaseCapability(remote, 1);
-            const held = try pressure.hold(watch.a.served.port.peer);
-            try host.dialFailed(dial.ticket, dial.route_index, .peer_unreachable, "unavailable");
+            // The break waits on the queue with no pump to run it yet.
+            try host.node.actions.queue.reserve(a, 1);
+            host.node.actions.queue.pushReserved(.{ .fail = .{
+                .dest = .{ .deferred = .{ .recipient_peer = pair.a.peer_handle, .id = @backingInt(promise_id) } },
+                .reason = glowcap.ocapn.engine.Node.FailureReason.borrowed(.{}, "unavailable"),
+            } });
             const row = host.capability_promises.get(promise_id).?;
             try std.testing.expect(row.state == .pending);
             try std.testing.expectEqual(@as(usize, 1), row.operationCount());
-            held.release();
-            while (try watch.a.takeOutbound()) |frame_value| {
-                var frame = frame_value;
-                frame.deinit();
-            }
 
             try host.vowRelease(send_vow);
             try std.testing.expect(host.vows.get(send_vow) == null);
             // The release consumed the argument's last retain exactly once.
             try std.testing.expect(host.capabilities.retainCount(remote) == null);
+            try host.dialFailed(dial.ticket, dial.route_index, .peer_unreachable, "unavailable");
             try h.pumpToQuiescence(a, &.{ &host, &partner, &observer }, &.{ pair, watch }, &dials);
             try std.testing.expect(host.capability_promises.get(promise_id).?.state == .broken);
             try std.testing.expectEqual(@as(usize, 0), host.pending_operations);

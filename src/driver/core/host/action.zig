@@ -78,6 +78,8 @@ pub const HostAction = union(enum) {
     cancel_dial: struct { ticket: engine.Node.PendingId, route_index: usize },
     /// Outbound transport packets may be ready on this session: drain
     /// `HostSession.takeTransportOutbound` until empty and write them.
+    /// Input held for outbound room may be able to move, so an embedder that
+    /// owns the drive also calls `HostSession.resumeAtDrain`.
     flush: engine.PeerHandle,
     /// The host is done with this session: flush any queued terminal frame,
     /// then tear its transport down and release it. This covers condemned

@@ -12,6 +12,7 @@ const engine = @import("engine");
 const model = @import("model");
 
 const capability = @import("../capability.zig");
+const capability_promise = @import("../capability_promise.zig");
 const host_mod = @import("../host.zig");
 const Row = @import("row.zig").Row;
 
@@ -24,10 +25,10 @@ pub const Prepared = struct {
 };
 
 /// Project a Host promise onto one session. A promise awaiting its
-/// settlement owes the projection to that settlement. One that already broke
-/// owes it the break: the first projection owed since the break publishes a
-/// `promise_settled` action on a seat reserved here, the pump runs it after
-/// the surrounding send commits, and a rollback leaves it nothing to break.
+/// settlement owes the projection to that settlement. One that already settled
+/// or broke queues it again for the new projection
+/// (`capability_promise.settleAgain`): the pump runs it after the surrounding
+/// send commits, and a rollback leaves it nothing to tell.
 /// The session owns the paired export/answer rows once a surrounding send
 /// commits. `created` gives that transaction exact rollback authority until
 /// then.
@@ -44,11 +45,8 @@ pub fn prepare(self: *Host, id: capability.PromiseId, session: *HostSession) !Pr
         };
     }
     try row.projections.ensureUnusedCapacity(self.allocator, 1);
-    const publishes_break = row.state == .broken and row.projections.items.len == 0;
-    if (publishes_break) try self.node.reservePromiseSettlement();
-    errdefer if (publishes_break) self.node.releasePromiseSettlement();
+    try capability_promise.settleAgain(self, id, row);
     const projection = try session.served.port.peer.session_state.allocateLocalPromiseProjection();
-    if (publishes_break) self.node.publishPromiseSettled(@backingInt(id));
     row.projections.appendAssumeCapacity(.{
         .peer_handle = session.peer_handle,
         .export_position = projection.export_position,
@@ -93,6 +91,18 @@ pub fn rollback(
         return;
     }
     unreachable;
+}
+
+/// Whether a promise that settled or broke still has to tell `session`. Its
+/// projection leaves the promise's row when the settlement is sent, so the
+/// answer holds from the settling until then, whichever session it waits on.
+pub fn owesSettlement(self: *const Host, session: *const HostSession) bool {
+    var owed = session.served.port.peer.session_state.owedHostPromises();
+    while (owed.next()) |link| {
+        const row = self.capability_promises.getPtr(@fromBackingInt(link.promise)) orelse unreachable;
+        if (row.state != .pending) return true;
+    }
+    return false;
 }
 
 /// Forget projections whose session is being released, read from that

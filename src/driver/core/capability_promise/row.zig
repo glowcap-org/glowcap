@@ -301,8 +301,8 @@ pub const Row = struct {
     pub const State = union(enum) {
         pending,
         /// The settled capability is lifted and held while projections and
-        /// queued operations are still being finished, so a parked settle
-        /// resumes without lifting twice.
+        /// queued operations are still being finished, so a settle that
+        /// waited for room resumes without lifting twice.
         settling: Host.CapabilityLift,
         /// The settled data is owned and held while projections and queued
         /// operations are still being finished.
@@ -311,8 +311,9 @@ pub const Row = struct {
         /// Settled to data. A send to the promise breaks with the reason a
         /// message to a non-object gets, and a listen fulfills with the data.
         fulfilled_data: SettledData,
-        /// A vow broke and the break is held until the pump breaks the
-        /// promise, since the vow fires where nothing may refuse.
+        /// The promise breaks with this reason, and the pump has yet to tell
+        /// everyone: a vow fired where nothing may refuse, or a recipient of the
+        /// break is full.
         breaking: Failure,
         broken: Failure,
 
