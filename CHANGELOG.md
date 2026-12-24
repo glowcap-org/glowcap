@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A handoff dial whose last waiting session has left no longer tries its remaining fallback addresses. It ends when the attempts already running report.
 - A listen waiting on a promise that shortens onto one that had already shortened now moves to the end of that chain. It used to stop one step short, where a second listen on the same promise could pass it and send its own.
 - A peer that sends its hello followed by many tiny encrypted records in one read no longer makes a Host copy the rest of that read once for every record. The cost of draining held input now grows with its size, where before it grew with the square of it.
 - A message that nests sets many levels deep around a large value is now refused with `CompareBudgetExhausted` once checking it for duplicates would read that value more than a few megabytes over. Before, one 1 MiB Syrup message could cost about two gigabytes of scanning. `max_compare_visits` now counts one visit for each 64 bytes read again.

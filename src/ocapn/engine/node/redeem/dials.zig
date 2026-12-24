@@ -76,6 +76,12 @@ pub const Dialing = struct {
     /// Unsupported fallbacks cannot erase an earlier attempted connection.
     all_transports_unavailable: bool = true,
     waiters: std.ArrayList(Waiter) = .empty,
+
+    /// Whether nobody waits for this dial any longer. It then lives only
+    /// until the routes already running report, and takes no new one.
+    fn abandoned(self: *const Dialing) bool {
+        return self.waiters.items.len == 0 and !self.application_owned;
+    }
 };
 
 /// A winning route has settled the logical dial while these losing physical
@@ -281,10 +287,7 @@ pub fn cancelInlineGivesForPeer(self: *Node, recipient_peer: PeerHandle) void {
         if (kept == waiters.items.len) continue;
         releaseWaiterReservations(self, waiters.items.len - kept);
         waiters.shrinkRetainingCapacity(kept);
-        if (kept != 0 or
-            dialing.application_owned or
-            dialing.attempts.in_flight != 0)
-            continue;
+        if (!dialing.abandoned() or dialing.attempts.in_flight != 0) continue;
         var owned = dialing.*;
         std.debug.assert(state.by_identity.remove(owned.plan.identity));
         state.pending.removeByPtr(entry.key_ptr);
@@ -509,7 +512,16 @@ pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: Rout
     const pending_view = issuedRoute(self, pending, route_index) orelse return .stale;
     const waiter_count = pending_view.waiters.items.len;
 
-    const next = pending_view.attempts.previewAfterFailure(pending_view.plan, route_index);
+    const next: attempts.AfterFailure = switch (pending_view.attempts.previewAfterFailure(pending_view.plan, route_index)) {
+        .queue => |next_index| if (!pending_view.abandoned())
+            .{ .queue = next_index }
+        else if (pending_view.attempts.in_flight & ~attempts.bit(route_index) != 0)
+            .waiting
+        else
+            .exhausted,
+        .waiting => .waiting,
+        .exhausted => .exhausted,
+    };
     switch (next) {
         .queue => try actions.reserve(self, 1),
         .waiting, .exhausted => {},
