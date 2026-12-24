@@ -399,7 +399,7 @@ pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
 /// `origin_peer` is the peer of the row's origin, which the caller reads
 /// before the row leaves.
 pub fn releaseData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
-    capability_lower.releaseValueCapabilitiesTerminalAt(self, &.{data.value}, null);
+    capability_lower.releaseValueCapabilitiesTerminal(self, &.{data.value});
     discardData(self, data, origin_peer);
 }
 

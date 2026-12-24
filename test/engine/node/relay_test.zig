@@ -78,7 +78,7 @@ test "two recipients of one relayed capability each get their own give" {
         const gift_id = @as([32]u8, @splat(next_id));
         next_id += 1;
         ids_asked += 1;
-        try node.provideGiftId(action.need_gift_id.ticket, &gift_id);
+        _ = try node.provideGiftId(action.need_gift_id.ticket, &gift_id);
     }
     try std.testing.expectEqual(@as(usize, 2), ids_asked);
 
@@ -164,7 +164,7 @@ test "one relayed recipient can break under pressure without rolling back its si
         .need_gift_id => |request| {
             const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(@intCast(0xa0 + requested)));
             requested += 1;
-            try node.provideGiftId(request.ticket, &gift_id);
+            _ = try node.provideGiftId(request.ticket, &gift_id);
         },
         else => {},
     };

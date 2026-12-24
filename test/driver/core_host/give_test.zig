@@ -446,7 +446,7 @@ fn runNestedGivePipelining(case: PipeliningCase) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            try gifter.provideGiftId(needed.ticket, &gift_id);
+            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
             provided = true;
         },
         else => return error.UnexpectedAction,

@@ -42,9 +42,10 @@ pub fn drainActions(host: *Host, io: anytype, exec: anytype) !DrainResult {
         var gift_id: [32]u8 = undefined;
         if (next == .need_gift_id) io.randomSecure(&gift_id) catch |err| {
             if (err != error.EntropyUnavailable) return err;
-            if (try host.giftIdFailed(next.need_gift_id.ticket) == .unobserved)
-                return .{ .unobserved_gift_failure = err };
-            continue;
+            switch (try host.giftIdFailed(next.need_gift_id.ticket)) {
+                .unobserved => |cause| return .{ .unobserved_gift_failure = cause },
+                .stale, .provided, .delivered => continue,
+            }
         };
         if (@hasDecl(@TypeOf(exec), "prepare")) try exec.prepare(next);
 
@@ -53,11 +54,14 @@ pub fn drainActions(host: *Host, io: anytype, exec: anytype) !DrainResult {
             .flush => |peer_handle| try exec.flush(peer_handle),
             .close => |peer_handle| try exec.close(peer_handle),
             .need_gift_id => |n| {
-                host.provideGiftId(n.ticket, &gift_id) catch |err| {
-                    if (!host.node.hasPendingGift(n.ticket)) return .{ .unobserved_gift_failure = err };
+                const outcome = host.provideGiftId(n.ticket, &gift_id) catch |err| {
                     host_action.retryEffect(host, action);
                     return err;
                 };
+                switch (outcome) {
+                    .unobserved => |cause| return .{ .unobserved_gift_failure = cause },
+                    .stale, .provided, .delivered => {},
+                }
             },
             .dial => |d| exec.dial(d) catch |err| {
                 host_action.retryEffect(host, action);

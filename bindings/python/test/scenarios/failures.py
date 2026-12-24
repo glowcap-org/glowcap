@@ -600,9 +600,8 @@ def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:
         assert len(reports) == 1, "release retry duplicated its diagnostic"
     finally:
         _driver_finalizer._driver.glowcap_driver_release = original_release
-        with _driver_finalizer._deferred_driver_finalizers_lock:
-            if refused_state in _driver_finalizer._deferred_driver_finalizers:
-                _driver_finalizer._deferred_driver_finalizers.remove(refused_state)
+        # The state holds no real handle, so a drain after this only drops it.
+        refused_state.handle = None
 
     consumed_state = _driver_finalizer._DriverFinalizerState(456, FinalizerContext())
     consumed_name = ctypes.create_string_buffer(b"ConsumedDriverRelease")
@@ -620,8 +619,7 @@ def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:
         assert consumed_state.handle is None, "consumed release failure retained a dangling lease"
         assert len(reports) == 2, reports
         assert reports[1]["primary_result"] == ERR_IO, reports
-        with _driver_finalizer._deferred_driver_finalizers_lock:
-            assert consumed_state not in _driver_finalizer._deferred_driver_finalizers
+        assert _driver_finalizer._pending_driver_finalizer_retry_count() == 0
     finally:
         _driver_finalizer._driver.glowcap_driver_release = original_release
 

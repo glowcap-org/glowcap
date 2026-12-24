@@ -384,6 +384,9 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
         restore_deliver = True
         verb = ctypes.string_at(verb_ptr, verb_len).decode(errors="replace") if verb_ptr else None
         args = [_arg_from_c(args_ptr[i]) for i in range(args_len)]
+        refusal = _deliver_host(arriving)._refuse_tell_at_cap(turn, args)
+        if refusal is not None:
+            return _turn_break(turn, str(refusal))
         if getattr(arriving, "gc_enabled", False):
             getattr(arriving, "gc").track_arguments(args)
         return _settle_reply(turn, _run_hosted(entry, verb, args, turn=turn), out_reply)

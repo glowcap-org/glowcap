@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ssl
+from urllib.parse import urlsplit
 
 from . import _constants as _abi
 from ._constants import ERR_INVALID_ARGUMENT
@@ -42,7 +43,8 @@ async def connect_websocket(url: str, trust: ssl.SSLContext | None = None) -> _W
             ERR_INVALID_ARGUMENT,
             "keyed-relay dial needs the optional websockets package: pip install glowcap[rendezvous]",
         ) from exc
-    if trust is not None and url.startswith("wss:"):
+    # A URL scheme has no case, and `websockets` picks TLS by the parsed scheme.
+    if trust is not None and urlsplit(url).scheme == "wss":
         ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER, ssl=trust)
     else:
         ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER)

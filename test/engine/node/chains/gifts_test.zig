@@ -231,7 +231,7 @@ test "a batch that finishes leaves its recipient's chain" {
     try std.testing.expectEqual(@as(usize, 2), try batchChain(&node, recipient));
 
     // The gift id finishes the tail batch.
-    try node.provideGiftId(tickets[0], &@as([glowcap.ocapn.model.handoff_gift_id_bytes]u8, @splat(0x6f)));
+    _ = try node.provideGiftId(tickets[0], &@as([glowcap.ocapn.model.handoff_gift_id_bytes]u8, @splat(0x6f)));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, recipient));
     try std.testing.expectEqual(@as(usize, 1), try batchChain(&node, other));
 

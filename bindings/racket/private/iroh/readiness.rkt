@@ -32,9 +32,6 @@
 ;; drains the pending records with `drain-ready` and posts each to the connection
 ;; (or the accept queue) waiting on it. The per-connection try-read / try-write
 ;; never block, so a connection can be released at any time without racing a read.
-;; (Green threads are cooperative within a place, so the `conns` table and waiters
-;; mutate only while a thread is scheduled, never concurrently with a foreign
-;; call.)
 
 (define DRAIN-READY-CAP BINDING-READINESS-DRAIN-CAP)
 

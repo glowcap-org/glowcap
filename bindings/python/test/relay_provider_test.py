@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from glowcap import _ws, relay
+from glowcap import relay
 from glowcap._errors import GlowcapError
 
 DESIGNATOR = "ab" * 32
@@ -37,20 +37,31 @@ class RelayRouteTests(unittest.TestCase):
                 relay.connector(relay.RelayConfig("wss://relay.example.test/relay", trust_pem=unreadable))
 
     def test_connector_dials_with_its_configured_trust(self) -> None:
+        import websockets
+
         dialed: list[tuple[str, ssl.SSLContext | None]] = []
 
-        async def record(url: str, trust: ssl.SSLContext | None = None) -> None:
-            dialed.append((url, trust))
+        async def record(url: str, *, max_size: int, ssl: ssl.SSLContext | None = None) -> None:
+            dialed.append((url, ssl))
             raise ConnectionRefusedError
 
-        locator = relay.keyed.locator(DESIGNATOR, "wss://relay.example.test/relay")
         pinned = relay.connector(relay.RelayConfig("wss://relay.example.test/relay", trust_pem=TLS_ROOT))
-        with mock.patch.object(_ws, "connect_websocket", record), self.assertRaises(ConnectionRefusedError):
-            asyncio.run(pinned.realize(None, locator, None, None, None))
-        ((url, trust),) = dialed
-        self.assertTrue(url.startswith("wss://relay.example.test/relay"))
-        assert trust is not None
-        self.assertEqual(trust.cert_store_stats()["x509_ca"], 1)
+        unpinned = relay.connector("wss://relay.example.test/relay")
+        for connector, scheme, roots in (
+            (pinned, "wss", 1),
+            (pinned, "WSS", 1),
+            (pinned, "ws", None),
+            (unpinned, "wss", None),
+        ):
+            with self.subTest(scheme=scheme, roots=roots):
+                dialed.clear()
+                route = f"{scheme}://relay.example.test/relay"
+                locator = relay.keyed.locator(DESIGNATOR, route)
+                with mock.patch.object(websockets, "connect", record), self.assertRaises(ConnectionRefusedError):
+                    asyncio.run(connector.realize(None, locator, None, None, None))
+                ((url, trust),) = dialed
+                self.assertEqual(url, f"{route}?rendezvous={DESIGNATOR}")
+                self.assertEqual(trust and trust.cert_store_stats()["x509_ca"], roots)
 
     def test_dial_url_preserves_admitted_query_bytes(self) -> None:
         route = "wss://Relay.Example.test/bridge?second=%2f&first=one"

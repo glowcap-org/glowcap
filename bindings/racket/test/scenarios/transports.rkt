@@ -213,10 +213,13 @@
    (lambda (f) (inproc-connection-write-frame! inproc-server f))))
 ;; A read waiting on an idle partner parks its own thread. The timeout below could
 ;; not fire if the read stopped the place, and the write could not end the wait.
+;; The pair is fresh, so no frame the round trip left behind answers the read.
+(define idle-client (inproc-netlayer-connect inproc-nl "smoke-rendezvous"))
+(define idle-server (inproc-listener-accept inproc-lst))
 (define inproc-reading
-  (thread (lambda () (channel-put inproc-accepted (inproc-connection-read-frame inproc-server)))))
+  (thread (lambda () (channel-put inproc-accepted (inproc-connection-read-frame idle-server)))))
 (expect (not (sync/timeout 0.1 inproc-accepted)) "inproc: a read waits on an idle partner")
-(inproc-connection-write-frame! inproc-client #"late")
+(inproc-connection-write-frame! idle-client #"late")
 (expect (equal? #"late" (sync/timeout 5 inproc-accepted))
         "inproc: a write from the same place ends the parked read")
 (thread-wait inproc-reading)

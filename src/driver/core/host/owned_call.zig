@@ -116,10 +116,10 @@ const State = struct {
                 const producer = local.producer;
                 std.debug.assert(producer.destination == .owning and producer.destination.owning == @as(*Call, @ptrCast(self)));
                 producer.destination.owning = null;
-                if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null);
+                if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminal(self.host, &.{value});
                 @import("local_delivery.zig").withdrawWaiting(self.host, local.id);
             },
-            .ready => |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null),
+            .ready => |value| lower.releaseValueCapabilitiesTerminal(self.host, &.{value}),
             .failed => {},
             .starting => unreachable,
         }
@@ -286,7 +286,7 @@ pub fn finishLocal(observer: *Call, resolution: actors.Resolution, failure_kind:
         self.state.local.prepared = null;
         self.state = .{ .ready = value };
     } else {
-        if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null);
+        if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminal(self.host, &.{value});
         self.state.local.prepared = null;
         self.fail(failure_kind, if (resolution == .broken) resolution.broken else engine.Broken.unnamed("UnsupportedValue"));
     }
@@ -295,7 +295,7 @@ pub fn finishLocal(observer: *Call, resolution: actors.Resolution, failure_kind:
 /// Roll back a deferred result preparation if its resolver could not settle.
 pub fn cancelLocalPreparation(observer: *Call) void {
     const self: *State = @ptrCast(@alignCast(observer));
-    if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminalAt(self.host, &.{value}, null);
+    if (self.state.local.prepared) |value| lower.releaseValueCapabilitiesTerminal(self.host, &.{value});
     self.state.local.prepared = null;
     self.fixed.reset();
 }

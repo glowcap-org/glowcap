@@ -33,11 +33,7 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
     if (session.host != self or self.sessions.get(session.peer_handle) != session)
         return error.ForeignTurn;
     if (turn.vat != &self.vat) return error.ForeignTurn;
-    switch (turn.origin) {
-        .local => return error.NotLocal,
-        .eventual => |eventual| if (eventual.answer == null) return error.NoAnswer,
-        .served => |answer| if (answer == null) return error.NoAnswer,
-    }
+    if (!try turn.hasAnswer()) return error.NoAnswer;
     if (turn.port() != &session.served.port) return error.ForeignTurn;
     try self.admitSessionOperation(session);
     const resolver_id = try peekResolverId(self);
@@ -195,10 +191,7 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     if (producer.host != self or turn.port() != null or producer.phase != .running or producer.lease == null)
         return error.ForeignTurn;
     if (!self.lifecyclePhase().serving()) return error.HostClosing;
-    switch (turn.origin) {
-        .eventual => |eventual| if (eventual.answer == null) return error.NoAnswer,
-        else => return error.NoAnswer,
-    }
+    if (!try turn.hasAnswer()) return error.NoAnswer;
     const resolver = try peekResolverId(self);
     const row = try vows.reserveRow(self, null, .plain, .none, try vows.peekVowId(self));
     errdefer self.allocator.destroy(row);

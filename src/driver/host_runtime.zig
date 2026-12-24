@@ -494,7 +494,6 @@ pub const HostRuntime = struct {
     pub const operationFailure = runtime_failures.operationFailure;
 
     pub const stepWaitMs = runtime_step.stepWaitMs;
-    const clampTimeoutToPendingWork = runtime_step.clampTimeoutToPendingWork;
     const progressCarrierCloseDeadlines = runtime_carrier.progressCarrierCloseDeadlines;
 
     const bindWire = runtime_connections.bindWire;
@@ -590,7 +589,6 @@ pub const Internal = struct {
     pub const adoptPendingResidentDial = HostRuntime.adoptPendingResidentDial;
     pub const finishPendingListener = HostRuntime.finishPendingListener;
     pub const pendingResidentListener = HostRuntime.pendingResidentListener;
-    pub const clampTimeoutToPendingWork = HostRuntime.clampTimeoutToPendingWork;
     pub const progressCarrierCloseDeadlines = HostRuntime.progressCarrierCloseDeadlines;
     pub const progressWireCarrierClose = HostRuntime.progressWireCarrierClose;
     pub const writeOutbound = HostRuntime.writeOutbound;

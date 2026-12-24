@@ -128,6 +128,32 @@ test "each owner retries once per its own interval and the wait is the nearer de
     try std.testing.expect(next_wait > 0 and next_wait <= retry_ms - 100);
 }
 
+test "a resident's timed work bounds the embedder's wait as it bounds the park" {
+    var timed = try Debt.init();
+    defer timed.deinit();
+    const rig = try buildRig();
+    defer rig.destroy();
+    const runtime = &rig.runtime;
+    try joinAlternate(rig, &timed);
+    _ = try rig.step();
+    const untimed = runtime.stepWaitMs();
+    try std.testing.expect(untimed < 0 or untimed > 40);
+    timed.timed_work_ms = 40;
+    try std.testing.expectEqual(@as(i32, 40), runtime.stepWaitMs());
+
+    // The zero-timeout step after that wait services the resident, or the
+    // embedder would be told zero again with nothing done.
+    timed.timed_work_ms = 0;
+    try std.testing.expectEqual(@as(i32, 0), runtime.stepWaitMs());
+    const drained = timed.drain_calls;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(timed.drain_calls > drained);
+
+    // A terminal runtime services no resident, so its timer bounds nothing.
+    runtime.noteTerminalFailure(error.ProviderInternal);
+    try std.testing.expect(runtime.stepWaitMs() != 0);
+}
+
 test "a core drain refused for memory cannot skip a due resident batch" {
     var debt = try Debt.init();
     defer debt.deinit();

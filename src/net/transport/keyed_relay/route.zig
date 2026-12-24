@@ -91,10 +91,12 @@ pub const RelayUrl = struct {
     /// carries one. The relay appends its owned query pair after this slice.
     query: ?[]const u8,
 
+    /// Read `url`, whose scheme is `ws` or `wss` in any letter case (RFC 3986
+    /// section 3.1). Every other part is kept as the caller spelled it.
     pub fn parse(url: []const u8) error{InvalidRelayUrl}!RelayUrl {
-        const scheme: Scheme, const rest = if (std.mem.startsWith(u8, url, "ws://"))
+        const scheme: Scheme, const rest = if (std.ascii.startsWithIgnoreCase(url, "ws://"))
             .{ .ws, url["ws://".len..] }
-        else if (std.mem.startsWith(u8, url, "wss://"))
+        else if (std.ascii.startsWithIgnoreCase(url, "wss://"))
             .{ .wss, url["wss://".len..] }
         else
             return error.InvalidRelayUrl;

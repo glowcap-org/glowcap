@@ -182,7 +182,7 @@ const WireForward = struct {
         var arena = std.heap.ArenaAllocator.init(self.host.allocator);
         defer arena.deinit();
         const lifted = try self.host.liftValue(home, arena.allocator(), value, .partner);
-        defer lower.releaseValueCapabilitiesTerminalAt(self.host, &.{lifted}, null);
+        defer lower.releaseValueCapabilitiesTerminal(self.host, &.{lifted});
         var prepared = try self.host.prepareValues(source, arena.allocator(), &.{lifted});
         defer prepared.deinit();
         prepared.beginStaging();

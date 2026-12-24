@@ -423,13 +423,13 @@ fn runNestedForeignArguments(codec_id: model.CodecId) !void {
     const first = node.nextAction().?.need_gift_id.ticket;
     const second = node.nextAction().?.need_gift_id.ticket;
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa1));
-    try node.provideGiftId(second, &first_id);
+    _ = try node.provideGiftId(second, &first_id);
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(engine.StepOutcome.idle, try recipient.step());
     try std.testing.expectEqual(engine.StepOutcome.idle, try exporter.step());
 
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa2));
-    try node.provideGiftId(first, &second_id);
+    _ = try node.provideGiftId(first, &second_id);
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
     var flushes: usize = 0;
     while (node.nextAction()) |action| switch (action) {

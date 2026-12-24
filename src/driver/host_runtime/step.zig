@@ -465,15 +465,46 @@ pub fn publishResidentRecords(self: *HostRuntime) void {
 /// The longest a nonblocking embedder may park on readiness before its
 /// next zero-timeout step: milliseconds until the nearest pending-work
 /// deadline (the close grace, a session's close grace, a dial or listener
-/// setup budget, the retry of work a refused allocation left), clamped at
-/// zero, or -1 when no finite deadline is pending and readiness alone
-/// advances the loop. The blocking face applies the same bound inside its
-/// own park.
+/// setup budget, the retry of work a refused allocation left, a transport's
+/// own timer), clamped at zero, or -1 when no finite deadline is pending and
+/// readiness alone advances the loop. The blocking face applies the same
+/// bound inside its own park (`boundWait`).
 pub fn stepWaitMs(self: *const HostRuntime) i32 {
-    return clampTimeoutToPendingWork(self, -1);
+    const now_ms = self.nowMs();
+    return boundWait(self, .forever, now_ms).limit.remaining(now_ms);
 }
 
-/// The next timed owner that can advance a pending operation.
+pub const BoundedWait = struct {
+    limit: descriptor_wait.Wait,
+    /// The resident whose timed work ends the wait, which the runtime
+    /// services when it does. Null when another deadline comes first.
+    timed_resident: ?usize = null,
+};
+
+/// The wait `requested` allows, ended early by the nearest deadline of the
+/// runtime or of a resident's timed work, which no descriptor reports. A
+/// terminal runtime services no resident, so theirs no longer count.
+pub fn boundWait(self: *const HostRuntime, requested: descriptor_wait.Wait, now_ms: i64) BoundedWait {
+    var bounded: BoundedWait = .{ .limit = requested.sooner(pendingDeadline(self, now_ms)) };
+    if (self.terminal_failure != null) return bounded;
+    for (self.residents.items, 0..) |registered, index| {
+        const remaining_ms = bounded.limit.remaining(now_ms);
+        const bound = registered.resident.waitBoundMs(remaining_ms);
+        if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
+        bounded = .{ .limit = .{ .deadline = now_ms +| bound }, .timed_resident = index };
+    }
+    return bounded;
+}
+
+/// A resident whose timed work is due, which a poll of descriptors would miss.
+pub fn dueResident(self: *const HostRuntime) ?usize {
+    for (self.residents.items, 0..) |registered, index| {
+        if (registered.resident.waitBoundMs(-1) == 0) return index;
+    }
+    return null;
+}
+
+/// The next deadline the runtime itself owns.
 pub fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
     const core_wait = self.core.closeWaitMs(now_ms);
     var nearest: ?i64 = if (core_wait >= 0) now_ms +| core_wait else null;
@@ -494,10 +525,4 @@ pub fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
         nearest = @min(nearest orelse deadline, deadline);
     }
     return nearest;
-}
-
-pub fn clampTimeoutToPendingWork(self: *const HostRuntime, timeout_ms: i32) i32 {
-    if (timeout_ms == 0) return 0;
-    const now_ms = self.nowMs();
-    return descriptor_wait.Wait.forDuration(now_ms, timeout_ms).sooner(pendingDeadline(self, now_ms)).remaining(now_ms);
 }

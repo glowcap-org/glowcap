@@ -108,7 +108,9 @@ The wire codec is chosen for a host. `open-runtime` and every listener accept
 A `keyed-relay` locator names a peer that opens no socket of its own. A relay
 server holds its inbound connections under the peer's key. Install the provider with
 `(relay-provider)`, or pass `(relay-connector)` when an application owns the
-byte-fed Host. Only the relay value the application selected interprets a
+byte-fed Host. On a `wss` route the connector verifies the relay against
+`ssl-default-verify-sources` from `openssl`, and the provider against its
+`#:trust-pem` or the system store. Only the relay value the application selected interprets a
 `rendezvous-relay` hint. `runtime-connect` does not fall back to a WebSocket
 when a provider is missing.
 

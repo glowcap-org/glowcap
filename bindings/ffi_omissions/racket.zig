@@ -17,6 +17,7 @@ const next_trace = "The Racket binding installs the trace callback. The drained 
 const release_on_drop = "The Host attaches no behavior to this setting, which records scope-end release for a binding like Rust. The Racket binding releases through finalizers with the per-session opt-in.";
 const resolver_fulfill = "resolver_fulfill_value replaces it. It settles the resolver with plain data or capabilities.";
 const packet_framing = "feed_bytes and take_outbound carry every stream transport the Racket binding connects. Packet framing serves message transports such as WebRTC, whose C provider frames its own packets.";
+const has_answer = "A binding that awaits told behaviors itself asks this to refuse a tell at its cap before the behavior runs. The Racket binding starts no task for a behavior. The application defers through host-defer-turn-if-answer, whose result tells a call from a tell.";
 const transport_allocator = "A caller-supplied Context allocator for a transport handle serves a C embedder. The Racket binding builds transports on the library allocator.";
 const runtime_allocator = "A caller-supplied Context allocator for a relay runtime serves a C embedder. The Racket binding builds relay runtimes on the library allocator.";
 const peer_allocator = "A caller-supplied Context allocator for a WebRTC peer serves a C embedder. The Racket binding keeps peers on their netlayer's allocator.";
@@ -34,6 +35,7 @@ pub const omissions = .{
     .{ .name = "glowcap_host_session_take_packet", .reason = packet_framing },
     .{ .name = "glowcap_host_set_release_on_drop", .reason = release_on_drop },
     .{ .name = "glowcap_host_set_trace_queue", .reason = next_trace },
+    .{ .name = "glowcap_host_turn_has_answer", .reason = has_answer },
     // net_transport/iroh
     .{ .name = "glowcap_iroh_netlayer_new_in", .reason = transport_allocator },
     // net_transport/relay

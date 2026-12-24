@@ -169,6 +169,7 @@ def driver_sigs(
         "glowcap_host_turn_forward": ([P, ctypes.POINTER(_Reference), P, size, ctypes.POINTER(_Argument), size, ctypes.POINTER(_Argument)], i32),
         "glowcap_host_turn_send": ([P, ctypes.POINTER(_Reference), P, size, ctypes.POINTER(_Argument), size, u64_p], i32),
         "glowcap_host_turn_tell": ([P, ctypes.POINTER(_Reference), P, size, ctypes.POINTER(_Argument), size], i32),
+        "glowcap_host_turn_has_answer": ([P, u32_p], i32),
         "glowcap_host_turn_defer_if_answer": ([P, u64_p], i32),
         "glowcap_host_turn_spawn": ([P, _HostBehavior, P, P, ctypes.POINTER(_Reference)], i32),
         "glowcap_host_turn_break": ([P, P, size], i32),

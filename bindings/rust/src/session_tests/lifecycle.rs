@@ -583,3 +583,65 @@ async fn a_silent_partner_times_the_dial_out_rather_than_parking_it() {
 		})
 		.await;
 }
+
+/// A stream whose endpoint already failed: every read reports `cause`.
+struct FailedStream {
+	cause: crate::Error,
+}
+
+impl AsyncRead for FailedStream {
+	fn poll_read(
+		self: std::pin::Pin<&mut Self>,
+		_cx: &mut std::task::Context<'_>,
+		_buf: &mut tokio::io::ReadBuf<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::task::Poll::Ready(Err(std::io::Error::other(self.cause.clone())))
+	}
+}
+
+impl AsyncWrite for FailedStream {
+	fn poll_write(
+		self: std::pin::Pin<&mut Self>,
+		_cx: &mut std::task::Context<'_>,
+		src: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::task::Poll::Ready(Ok(src.len()))
+	}
+
+	fn poll_flush(
+		self: std::pin::Pin<&mut Self>,
+		_cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::task::Poll::Ready(Ok(()))
+	}
+
+	fn poll_shutdown(
+		self: std::pin::Pin<&mut Self>,
+		_cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::task::Poll::Ready(Ok(()))
+	}
+}
+
+#[tokio::test]
+async fn a_session_read_reports_the_code_its_stream_failed_with() {
+	LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let cause = crate::Error::with_detail(crate::sys::ERR_INTERNAL, "the readiness task panicked".to_string());
+			let refused = Session::dial_channel(
+				&host,
+				&crate::Locator::bare(crate::TRANSPORT_TCP, "127.0.0.1:1"),
+				crate::Channel::stream(FailedStream { cause: cause.clone() }),
+				None,
+				None,
+			)
+			.await
+			.err()
+			.expect("a failed stream cannot open a session");
+			assert_eq!(refused.code(), cause.code());
+			assert_eq!(refused.message(), cause.message());
+			host.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}

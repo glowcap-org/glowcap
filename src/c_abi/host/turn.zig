@@ -61,6 +61,25 @@ pub fn glowcap_host_turn_defer(
     return GLOWCAP_OK;
 }
 
+/// Write 1 to `*out_has_answer` when the call that runs this turn carries an
+/// answer, or 0 for a tell. The turn is left as it was, so a behavior can
+/// refuse a tell before it defers anything. A turn that has already deferred
+/// or forwarded its answer still reports 1. Refusal zeros the output. A near
+/// call, whose reply returns with the behavior, is refused as
+/// glowcap_host_turn_defer refuses it.
+pub fn glowcap_host_turn_has_answer(
+    turn: ?*GlowcapHostTurn,
+    out_has_answer: ?*u32,
+) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const slot = out_has_answer orelse return GLOWCAP_ERR_NULL_POINTER;
+    slot.* = 0;
+    const t = turnFrom(turn) orelse return GLOWCAP_ERR_NULL_POINTER;
+    const host_turn = driver_core.HostTurn.fromActorTurn(t) catch |err| return errToCode(err);
+    slot.* = @intFromBool(host_turn.hasAnswer() catch |err| return errToCode(err));
+    return GLOWCAP_OK;
+}
+
 /// Defer an answered call. A tell succeeds with zero and creates no resolver.
 /// Nonzero IDs carry the same one-shot authority as glowcap_host_turn_defer.
 /// Refusal zeros the output and leaves the current turn unchanged.

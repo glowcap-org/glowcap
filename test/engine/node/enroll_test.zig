@@ -55,7 +55,7 @@ test "interceptFulfilledRoute claims only a foreign-home reply, entropy as an ef
     // Unknown tickets remain idempotent even with malformed entropy. A live
     // ticket rejects the same bytes before it is consumed, then accepts the
     // correct-width retry.
-    try node.provideGiftId(ticket + 1, "short");
+    _ = try node.provideGiftId(ticket + 1, "short");
     try std.testing.expectError(error.InvalidArgument, node.provideGiftId(ticket, "short"));
     try std.testing.expect(node.hasPendingGift(ticket));
     try std.testing.expect(node.nextAction() == null);
@@ -64,7 +64,7 @@ test "interceptFulfilledRoute claims only a foreign-home reply, entropy as an ef
     // broken answer rather than a mis-encoded cross-connection reference; the
     // live positive proof is the `*-goblins-gift` matrix.
     const gift_id = @as([32]u8, @splat(0xCD));
-    try node.provideGiftId(ticket, &gift_id);
+    _ = try node.provideGiftId(ticket, &gift_id);
     const action = node.nextAction().?;
     try std.testing.expectEqual(
         model.AnswerName.fromWire(.from(52)),
@@ -73,7 +73,7 @@ test "interceptFulfilledRoute claims only a foreign-home reply, entropy as an ef
     try std.testing.expectEqualStrings("NoRecipientKey", action.fail.reason.text);
 
     // A settled ticket is retired: answering it again is a no-op.
-    try node.provideGiftId(ticket, &gift_id);
+    _ = try node.provideGiftId(ticket, &gift_id);
     try std.testing.expect(node.nextAction() == null);
 }
 

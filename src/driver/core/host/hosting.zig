@@ -104,6 +104,13 @@ pub const HostTurn = struct {
         return self.host.adoptReservedLocalCapability(reservation, ref);
     }
 
+    /// Whether the call that runs this turn carries an answer `deferAnswer`
+    /// could defer. A tell carries none.
+    pub fn hasAnswer(self: *const HostTurn) !bool {
+        try self.host.claimOwner();
+        return self.turn.hasAnswer();
+    }
+
     /// Defer this turn's answer and return the one-shot authority that settles
     /// it later from the Host's owning thread.
     pub fn deferAnswer(self: *HostTurn) !u64 {
@@ -113,7 +120,7 @@ pub const HostTurn = struct {
     /// Consume the application retains acquired while lifting incoming values.
     /// Release only observations the behavior neither keeps nor transfers.
     pub fn releaseValues(self: *HostTurn, values: []const value_mod.Value) void {
-        @import("capabilities/lower.zig").releaseValueCapabilitiesTerminalAt(self.host, values, null);
+        @import("capabilities/lower.zig").releaseValueCapabilitiesTerminal(self.host, values);
     }
 
     /// Consume incoming capability observations without materializing a view.
@@ -135,7 +142,7 @@ pub const HostTurn = struct {
         pub fn release(self: *ArgumentLease) void {
             const values = self.values;
             self.values = &.{};
-            @import("capabilities/lower.zig").releaseValueCapabilitiesTerminalAt(self.host, values, null);
+            @import("capabilities/lower.zig").releaseValueCapabilitiesTerminal(self.host, values);
         }
     };
 

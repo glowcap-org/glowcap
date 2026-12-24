@@ -63,7 +63,7 @@ fn exercise(codec_id: model.CodecId, profile: model.CaptpVersion, abandon: bool)
         return;
     }
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x84));
-    try node.provideGiftId(ticket, &gift_id);
+    _ = try node.provideGiftId(ticket, &gift_id);
     try recipient.stepToIdle();
     var frame = recipient.takeOutbound() orelse return error.MissingStagedDeliver;
     defer frame.deinit();

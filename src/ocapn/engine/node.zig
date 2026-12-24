@@ -583,7 +583,18 @@ pub const Node = struct {
     pub const interceptFulfilledRoute = gift_origination.interceptFulfilledRoute;
     pub const interceptFulfilledRouteNamed = gift_origination.interceptFulfilledRouteNamed;
     pub const provideGiftId = gift_origination.provideGiftId;
-    pub const GiftFailureDelivery = enum { delivered, unobserved, stale };
+    /// What answering a gift-id request did with its ticket.
+    pub const GiftOutcome = union(enum) {
+        /// No request holds the ticket, so nothing changed.
+        stale,
+        /// The handoff took its gift id.
+        provided,
+        /// The handoff failed, and its answer broke with the cause.
+        delivered,
+        /// The handoff failed with no answer to break. The caller reports
+        /// the cause.
+        unobserved: anyerror,
+    };
     pub const giftIdFailed = gift_origination.giftIdFailed;
 };
 
