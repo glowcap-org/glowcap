@@ -43,6 +43,7 @@ pub const Registered = struct {
     source_check_step: *std.Build.Step,
     /// The source-check run, which takes the test roots once the graph is whole.
     source_check_run: *std.Build.Step.Run,
+    lint_run: *std.Build.Step.Run,
     runtime_gate: *execution.RuntimeGate,
     test_filter: ?[]const u8,
     /// The wasm module's install step. Every serve path and browser proof
@@ -386,7 +387,7 @@ pub fn register(ctx: Context) Registered {
     const run_source_check_tests = execution.addZigTest(b, source_check_tests, .unit_test);
 
     const source_check_step = b.step("source-check", "Enforce formatting and cross-file source, generated, documentation, and scaffolding contracts");
-    registerZigLint(b, source_check_step);
+    const lint_run = registerZigLint(b, source_check_step);
     source_check_step.dependOn(&source_check_run.step);
     source_check_step.dependOn(&run_source_check_tests.step);
     agent_index_build.register(b, source_check_step);
@@ -477,6 +478,7 @@ pub fn register(ctx: Context) Registered {
     return .{
         .check_step = check_step,
         .source_check_step = source_check_step,
+        .lint_run = lint_run,
         .source_check_run = source_check_run,
         .runtime_gate = runtime_gate,
         .test_filter = test_filter,
@@ -486,7 +488,7 @@ pub fn register(ctx: Context) Registered {
     };
 }
 
-fn registerZigLint(b: *std.Build, source_check_step: *std.Build.Step) void {
+fn registerZigLint(b: *std.Build, source_check_step: *std.Build.Step) *std.Build.Step.Run {
     const paths = @import("../check/source_check/project_shape/registries.zig").zig_paths;
     const files = b.pathList(&paths);
     const write = b.addFmt(.{ .paths = files });
@@ -503,10 +505,10 @@ fn registerZigLint(b: *std.Build, source_check_step: *std.Build.Step) void {
         }),
     });
     const run = execution.addArtifact(b, .{ .deterministic = 30 }, exe);
-    run.addArgs(&paths);
     run.has_side_effects = true;
-    const lint = b.step("zig-lint", "Check Zig formatting, compiler diagnostics and unused private declarations");
+    const lint = b.step("zig-lint", "Check Zig formatting, compiler diagnostics, unused private declarations and unreachable files");
     lint.dependOn(fmt_check);
     lint.dependOn(&run.step);
     source_check_step.dependOn(lint);
+    return run;
 }

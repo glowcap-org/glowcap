@@ -1,6 +1,5 @@
-//! Run Zig’s source-only diagnostics, then flag private functions and file-level
-//! bindings whose names occur only at the declaration. This is a local
-//! spelling check, not a claim about reachability through the call graph.
+//! Run Zig source diagnostics and check file reachability and private names
+//! in the same parse. An import counts even in a conditional branch.
 const std = @import("std");
 const Ast = std.zig.Ast;
 const source_tree = @import("source_check/source_tree.zig");
@@ -11,11 +10,44 @@ fn identifier(token: []const u8) []const u8 {
     return if (std.mem.startsWith(u8, token, "@\"")) token[2 .. token.len - 1] else token;
 }
 
+const File = struct {
+    imports: std.ArrayList([]const u8) = .empty,
+    reached: bool = false,
+};
+
 const Lint = struct {
     gpa: std.mem.Allocator,
     findings: std.ArrayList([]const u8) = .empty,
+    arena: std.heap.ArenaAllocator,
+    files: std.array_hash_map.String(File) = .empty,
+
+    fn init(gpa: std.mem.Allocator) Lint {
+        return .{ .gpa = gpa, .arena = .init(gpa) };
+    }
+
+    fn reach(self: *Lint, roots: []const []const u8) !void {
+        const arena = self.arena.allocator();
+        var pending: std.ArrayList([]const u8) = .empty;
+        for (roots) |path| {
+            if (!self.files.contains(path)) {
+                try appendViolation(self.gpa, &self.findings, "{s}: build entry point missing from Zig sources", .{path});
+                continue;
+            }
+            try pending.append(arena, path);
+        }
+        while (pending.pop()) |path| {
+            const entry = self.files.getPtr(path) orelse continue;
+            if (entry.reached) continue;
+            entry.reached = true;
+            try pending.appendSlice(arena, entry.imports.items);
+        }
+        for (self.files.keys(), self.files.values()) |path, entry| {
+            if (!entry.reached) try appendViolation(self.gpa, &self.findings, "{s}: no import path from a build entry point", .{path});
+        }
+    }
 
     fn deinit(self: *Lint) void {
+        self.arena.deinit();
         for (self.findings.items) |msg| self.gpa.free(msg);
         self.findings.deinit(self.gpa);
     }
@@ -59,12 +91,20 @@ const Lint = struct {
             slot.value_ptr.* +|= 1;
         }
 
+        const arena = self.arena.allocator();
+        const entry = try self.files.getOrPutValue(arena, try arena.dupe(u8, path), .{});
+        const base = std.Io.Dir.path.dirname(path) orelse ".";
         // A literal field lookup names a declaration without an identifier.
         // Ordinary strings, including import paths, never count as uses.
         for (0..tree.nodes.len) |i| {
             const node: Ast.Node.Index = @fromBackingInt(@intCast(i));
             var buf: [2]Ast.Node.Index = undefined;
             const args = tree.builtinCallParams(&buf, node) orelse continue;
+            if (args.len == 1) {
+                const target = @import("source_check/zig_syntax.zig").importedFile(&tree, node) orelse continue;
+                try entry.value_ptr.imports.append(arena, try std.Io.Dir.path.resolve(arena, &.{ base, target }));
+                continue;
+            }
             if (args.len != 2 or tree.nodeTag(args[1]) != .string_literal) continue;
             if (!std.mem.eql(u8, tree.tokenSlice(tree.nodeMainToken(node)), "@field")) continue;
             const literal = tree.tokenSlice(tree.nodeMainToken(args[1]));
@@ -98,10 +138,10 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
     const root = std.Io.Dir.cwd();
-    var lint: Lint = .{ .gpa = gpa };
+    var lint = Lint.init(gpa);
     defer lint.deinit();
-    for (init.minimal.args.vector[1..]) |arg| {
-        const path = std.mem.span(arg);
+    const paths = @import("source_check/project_shape/registries.zig").zig_paths;
+    for (paths) |path| {
         if (std.mem.endsWith(u8, path, ".zon")) continue;
         if (source_tree.isZigPath(path)) {
             try lint.visit(io, path);
@@ -117,13 +157,19 @@ pub fn main(init: std.process.Init) !void {
         }
         for (files) |file| try lint.visit(io, file);
     }
+    if (lint.findings.items.len == 0) {
+        const args = init.minimal.args.vector[1..];
+        const roots = try init.arena.allocator().alloc([]const u8, args.len);
+        for (args, roots) |arg, *path| path.* = std.mem.span(arg);
+        try lint.reach(roots);
+    }
     for (lint.findings.items) |msg| std.debug.print("{s}\n", .{msg});
     if (lint.findings.items.len != 0) std.process.exit(1);
 }
 
 test "comments, import paths and string literals cannot keep a declaration alive" {
     const gpa = std.testing.allocator;
-    var lint: Lint = .{ .gpa = gpa };
+    var lint = Lint.init(gpa);
     defer lint.deinit();
     try lint.file("fixture.zig",
         \\const model = @import("model"); // model
@@ -146,7 +192,7 @@ test "comments, import paths and string literals cannot keep a declaration alive
 
 test "lint reports compiler diagnostics in uncalled functions with source locations" {
     const gpa = std.testing.allocator;
-    var lint: Lint = .{ .gpa = gpa };
+    var lint = Lint.init(gpa);
     defer lint.deinit();
     const cases = [_][2][]const u8{
         .{ "fn idle(x: u8) void {}", "unused function parameter" },
@@ -164,4 +210,24 @@ test "lint reports compiler diagnostics in uncalled functions with source locati
         try std.testing.expect(std.mem.startsWith(u8, lint.findings.items[index], "fixture.zig:1:"));
         try std.testing.expect(std.mem.find(u8, lint.findings.items[index], case[1]) != null);
     }
+}
+
+test "file reach follows relative imports and rejects disconnected cycles" {
+    var lint = Lint.init(std.testing.allocator);
+    defer lint.deinit();
+    try lint.file("main.zig",
+        \\pub const live = @import("sub/live.zig");
+        \\// @import("a.zig")
+    );
+    try lint.file("sub/live.zig",
+        \\pub const back = @import("../main.zig");
+        \\pub const leaf = @import("../leaf.zig");
+    );
+    try lint.file("leaf.zig", "");
+    try lint.file("a.zig", "pub const b = @import(\"b.zig\");");
+    try lint.file("b.zig", "pub const a = @import(\"a.zig\");");
+    try lint.reach(&.{"main.zig"});
+    try std.testing.expectEqual(2, lint.findings.items.len);
+    try std.testing.expect(std.mem.startsWith(u8, lint.findings.items[0], "a.zig:"));
+    try std.testing.expect(std.mem.startsWith(u8, lint.findings.items[1], "b.zig:"));
 }

@@ -118,7 +118,7 @@ const checks = .{
 };
 
 /// Create the `source-check` run. The build appends the test roots to it once
-/// every step is registered (`tools/build/test_roots.zig`).
+/// every step is registered (`tools/build/source_roots.zig`).
 pub fn create(b: *Build) *Step.Run {
     const exe = b.addExecutable(.{
         .name = "source-check-tool",
