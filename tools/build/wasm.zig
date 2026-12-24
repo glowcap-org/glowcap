@@ -4,8 +4,8 @@
 //! which forces both export families in and adds the JS<->wasm linear-memory
 //! primitives. The module graph is the sans-io core (the `core = true` prefix)
 //! plus the two ocapn C ABI vocabulary rows. The I/O layers (`net`, `driver`)
-//! wasm lacks are excluded. ReleaseSmall keeps the download small. The
-//! freestanding Host carries no thread-id reader, so it checks no affinity.
+//! wasm lacks are excluded. The freestanding Host carries no thread-id reader,
+//! so it checks no affinity.
 //!
 //! This file also registers its install step, the static Wasm archives, and the
 //! deno proofs of the module: `wasm-host`, `wasm-archives`, `wasm-host-test`,
@@ -58,7 +58,13 @@ const WasmModules = struct {
     loam: *std.Build.Module,
 };
 
-fn wasmModules(b: *std.Build, o: std.lang.Optimize) WasmModules {
+/// The module and the static archives are built with safety checks, as the
+/// released archives for other targets are. The Host reads frames from any
+/// peer, and a bounds or invariant failure must trap instead of running on in
+/// the page.
+const optimize: std.lang.Optimize = .safe;
+
+fn wasmModules(b: *std.Build) WasmModules {
     const t = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const mask = comptime wasmGraphMask();
     var buf: [layer_table.len]arch_check.LayerSpec = undefined;
@@ -70,7 +76,10 @@ fn wasmModules(b: *std.Build, o: std.lang.Optimize) WasmModules {
         }
     }
     const sub = buf[0..n];
-    const mods = graphFromTable(b, t, o, sub, false);
+    const mods = graphFromTable(b, t, optimize, sub, false);
+    // A browser has no use for debug sections or error return traces, and
+    // both are download size.
+    for (mods) |m| trimForDownload(m);
     const pick = struct {
         fn get(table: []const arch_check.LayerSpec, ms: []*std.Build.Module, name: []const u8) *std.Build.Module {
             for (table, 0..) |spec, i| {
@@ -91,8 +100,8 @@ fn wasmModules(b: *std.Build, o: std.lang.Optimize) WasmModules {
         .{ .name = "driver_core", .module = pick(sub, mods, "driver_core") },
         .{ .name = "c_abi_shared", .module = pick(sub, mods, "c_abi_shared") },
     };
-    const host_mod = transportAbiModule(b, t, o, "src/c_abi/host/mod.zig", &host_imports);
-    const host_archive = transportAbiModule(b, t, o, "src/c_abi/host/archive.zig", &host_imports);
+    const host_mod = transportAbiModule(b, t, optimize, "src/c_abi/host/mod.zig", &host_imports);
+    const host_archive = transportAbiModule(b, t, optimize, "src/c_abi/host/archive.zig", &host_imports);
     const loam_imports = [_]modules.AbiImport{
         .{ .name = "loam_core", .module = pick(sub, mods, "loam_core") },
         .{ .name = "loam_access", .module = pick(sub, mods, "loam_access") },
@@ -101,19 +110,25 @@ fn wasmModules(b: *std.Build, o: std.lang.Optimize) WasmModules {
         .{ .name = "c_abi_shared", .module = pick(sub, mods, "c_abi_shared") },
         .{ .name = "c_abi_host", .module = host_mod },
     };
-    const loam_mod = transportAbiModule(b, t, o, "src/c_abi/loam/mod.zig", &loam_imports);
-    const loam_archive = transportAbiModule(b, t, o, "src/c_abi/loam/archive.zig", &loam_imports);
-    const wasm_root = transportAbiModule(b, t, o, "src/c_abi/wasm/mod.zig", &.{
+    const loam_mod = transportAbiModule(b, t, optimize, "src/c_abi/loam/mod.zig", &loam_imports);
+    const loam_archive = transportAbiModule(b, t, optimize, "src/c_abi/loam/archive.zig", &loam_imports);
+    const wasm_root = transportAbiModule(b, t, optimize, "src/c_abi/wasm/mod.zig", &.{
         .{ .name = "c_abi_shared", .module = pick(sub, mods, "c_abi_shared") },
         .{ .name = "c_abi", .module = pick(sub, mods, "c_abi") },
         .{ .name = "c_abi_host", .module = host_mod },
         .{ .name = "c_abi_loam", .module = loam_mod },
     });
+    for ([_]*std.Build.Module{ host_mod, host_archive, loam_mod, loam_archive, wasm_root }) |m| trimForDownload(m);
     return .{ .browser = wasm_root, .host = host_archive, .ocapn = pick(sub, mods, "c_abi"), .loam = loam_archive };
 }
 
-fn wasmDriverExe(b: *std.Build, o: std.lang.Optimize) *std.Build.Step.Compile {
-    const exe = b.addExecutable(.{ .name = "glowcap_host", .root_module = wasmModules(b, o).browser });
+fn trimForDownload(module: *std.Build.Module) void {
+    module.error_tracing = false;
+    module.strip = true;
+}
+
+fn wasmDriverExe(b: *std.Build) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{ .name = "glowcap_host", .root_module = wasmModules(b).browser });
     // A loadable module, not a command: no `_start`, exports discovered from the
     // `export fn`s (`entry = .disabled`, `rdynamic`). The linker exports linear
     // memory so JS can read/write `ptr + len` across the boundary.
@@ -138,7 +153,7 @@ pub fn register(b: *std.Build, cross_check_step: *std.Build.Step) Registered {
     // drives with bytes. Building it also folds the whole browser-binding graph
     // (`c_abi_host`, `c_abi_wasm`) into `cross-check`, so a wasm regression
     // fails the gate.
-    const wasm_driver = wasmDriverExe(b, .small);
+    const wasm_driver = wasmDriverExe(b);
     const wasm_driver_install = b.addInstallArtifact(wasm_driver, .{
         .dest_dir = .{ .override = .{ .custom = "wasm" } },
     });
@@ -155,7 +170,7 @@ pub fn register(b: *std.Build, cross_check_step: *std.Build.Step) Registered {
 
     // Static consumers share a linear memory with the Host and call the C ABI
     // directly. They do not need the JavaScript trampolines in the browser root.
-    const wasm_static = wasmModules(b, .small);
+    const wasm_static = wasmModules(b);
     const wasm_archives_step = b.step("wasm-archives", "Build freestanding Host, OCapN, and Loam static archives for Wasm application linking");
     inline for (.{
         .{ "glowcap_host", wasm_static.host },

@@ -32,7 +32,7 @@ RELEASE = jobs(WORKFLOW)
 class ReleaseBuild(unittest.TestCase):
     def test_a_tag_push_releases_and_a_dispatch_only_rehearses(self):
         release = RELEASE["release"]
-        self.assertEqual(release["needs"], ["contract", "archives", "images"])
+        self.assertEqual(release["needs"], ["contract", "archives", "browser-proof", "images"])
         signature = step(RELEASE["contract"], "Verify the pushed tag's signature and commit")
         self.assertEqual(signature["run"], 'python3 ci/github_release.py verify-tag "$GITHUB_REF_NAME"')
         guarded = [
@@ -49,14 +49,19 @@ class ReleaseBuild(unittest.TestCase):
                 for job_or_step in guarded:
                     with self.subTest(event=event, ref_type=ref_type, name=job_or_step.get("name", "release")):
                         self.assertEqual(selected(job_or_step.get("if"), github), event == "push" and ref_type == "tag")
-        for name, needs in (("contract", None), ("archives", "contract"), ("images", ["contract", "archives"])):
+        for name, needs in (
+            ("contract", None),
+            ("archives", "contract"),
+            ("browser-proof", ["contract", "archives"]),
+            ("images", ["contract", "archives"]),
+        ):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 self.assertNotIn("if", job)
                 self.assertEqual(job.get("needs"), needs)
                 self.assertIn("timeout-minutes", job)
         self.assertNotIn("needs", RELEASE["contract"])
-        self.assertEqual(set(RELEASE), {"contract", "archives", "images", "release"})
+        self.assertEqual(set(RELEASE), {"contract", "archives", "browser-proof", "images", "release"})
 
     def test_triggers_are_a_version_tag_and_a_bare_dispatch(self):
         triggers = workflow(WORKFLOW)["on"]
@@ -70,7 +75,7 @@ class ReleaseBuild(unittest.TestCase):
         self.assertTrue(attest["uses"].startswith("actions/attest-build-provenance@"))
         self.assertEqual(archives["permissions"]["attestations"], "write")
         self.assertEqual(archives["permissions"]["id-token"], "write")
-        for name in ("contract", "images"):
+        for name in ("contract", "browser-proof", "images"):
             with self.subTest(job=name):
                 job = RELEASE[name]
                 body = json.dumps(job)
@@ -78,6 +83,35 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertNotIn("id-token", body)
                 self.assertNotIn("write", job["permissions"].values())
                 self.assertNotIn("attest", body)
+
+    def test_the_archives_are_attested_and_stored_before_any_proof_runs(self):
+        steps = RELEASE["archives"]["steps"]
+        labels = [found.get("name") or found.get("uses", "").split("@")[0] for found in steps]
+        built = labels.index("Build the release archives")
+        self.assertEqual(
+            labels[built:],
+            [
+                "Build the release archives",
+                "Build the browser bundle and WebAssembly libraries",
+                "Attest the archives' build provenance",
+                "actions/upload-artifact",
+                "Run the Rooms bot unit tests on macOS",
+                "Verify the Zig source package",
+            ],
+        )
+        # No condition: a proof that fails afterward leaves the archives stored.
+        self.assertNotIn("if", steps[labels.index("actions/upload-artifact")])
+        self.assertNotIn("browser-proof", json.dumps(steps))
+
+    def test_the_browser_proof_reads_the_stored_archives_and_never_packs(self):
+        proof = RELEASE["browser-proof"]
+        [download] = [
+            found for found in proof["steps"] if found.get("uses", "").startswith("actions/download-artifact@")
+        ]
+        self.assertEqual(download["with"], {"name": "archives-ubuntu-24.04", "path": "zig-out"})
+        commands = [found["run"] for found in proof["steps"] if "run" in found]
+        self.assertEqual(commands[-1], "python3 ci/release_build.py browser-proof")
+        self.assertNotIn("browser-archives", json.dumps(proof))
 
     def test_images_take_the_archives_of_their_own_run_and_check_them_before_extracting(self):
         images = RELEASE["images"]
@@ -124,15 +158,6 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(len(attestations), 3, "the checksums, the image, and its bill of materials")
         self.assertLess(max(attestations), public)
         self.assertLess(public, names.index("Publish the language packages at the tag"))
-
-    def test_failed_product_archives_are_preserved_without_qualifying_them(self):
-        [predicate] = [found["if"] for found in RELEASE["archives"]["steps"] if "hashFiles" in found.get("if", "")]
-        for present in (False, True):
-            expression = predicate.replace(
-                "hashFiles('zig-out/glowcap-release/*.tar.gz')", repr("digest" if present else "")
-            )
-            for cancelled in (False, True):
-                self.assertEqual(selected(expression, success=False, cancelled=cancelled), present and not cancelled)
 
     def test_packaging_contracts_run_before_product_compilation(self):
         archives = RELEASE["archives"]
@@ -248,8 +273,14 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(
             run(archives, "Install the matching browser compiler"), "python3 ci/release_build.py browser-compiler"
         )
-        bundle = step(archives, "Build and verify the browser bundle and WebAssembly libraries")
-        self.assertEqual(bundle["run"], "python3 ci/release_build.py browser-bundle")
+        self.assertEqual(
+            run(archives, "Build the browser bundle and WebAssembly libraries"),
+            "python3 ci/release_build.py browser-archives",
+        )
+        self.assertEqual(
+            run(RELEASE["browser-proof"], "Prove the stored browser bundle and WebAssembly libraries"),
+            "python3 ci/release_build.py browser-proof",
+        )
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "calls"
@@ -257,7 +288,8 @@ class ReleaseBuild(unittest.TestCase):
                 stub(directory, name, f'#!/bin/bash\nprintf "%s\\n" "{name} $*" >> "$CALL_LOG"\n')
             with mock.patch.dict(os.environ, on_path(directory, CALL_LOG=str(log)), clear=True):
                 self.assertEqual(BUILD.main(["browser-compiler"]), 0)
-                self.assertEqual(BUILD.main(["browser-bundle"]), 0)
+                self.assertEqual(BUILD.main(["browser-archives"]), 0)
+                self.assertEqual(BUILD.main(["browser-proof"]), 0)
             wasm_bindgen = subprocess.run(
                 [sys.executable, ".devcontainer/image/rooms-toolchain-version.py"],
                 cwd=ROOT,
@@ -271,8 +303,9 @@ class ReleaseBuild(unittest.TestCase):
                 [
                     "rustup target add wasm32-unknown-unknown",
                     f"cargo install wasm-bindgen-cli --version {wasm_bindgen} --locked",
+                    "zig build portable-pack",
                     f"npx --yes playwright@{BUILD.pin('PLAYWRIGHT_VERSION')} install --with-deps chromium",
-                    "zig build portable-package-test",
+                    "zig build portable-package-proof",
                 ],
             )
 

@@ -46,12 +46,16 @@ Every binding uses the same order:
 1. `GLOWCAP_LIB_DIR`, when set
 2. the versioned download cache
 3. `zig-out/lib` when running from a checkout
-4. the operating system's library search on Unix.
+4. the operating system's library search on Linux.
 
-Windows does not use a bare DLL name, because its search order can load a
-library from an unintended directory. Packaging targets Linux and macOS, so
-Windows needs `GLOWCAP_LIB_DIR` or an in-tree build until its runtime and
-release path exist.
+A set `GLOWCAP_LIB_DIR` is the only place searched. An archive missing from
+it is an error, and no later step is tried.
+
+Windows and macOS never reach the fourth step, because their loaders also
+search the working directory for a library named without a path, and a file
+placed there would load. Packaging targets Linux and macOS, so Windows needs
+`GLOWCAP_LIB_DIR` or an in-tree build until its runtime and release path
+exist.
 
 Rust resolves its libraries at build time. TypeScript, Python, and
 Racket resolve shared libraries when they load. iroh is a separate
@@ -102,10 +106,14 @@ describes. Racket installs as the `glowcap` collection, with imports such as
 
 A binding decides whether to download from where it runs. Outside a checkout,
 a cold cache downloads the binding's version unless `GLOWCAP_SKIP_DOWNLOAD=1`
-is set. Inside a checkout, found by `build.zig` beside
-`include/glowcap_ocapn.h`, the binding uses `zig-out/lib` and downloads only
+is set. Inside a checkout, the binding uses `zig-out/lib` and downloads only
 when `GLOWCAP_DOWNLOAD=1` is set, so a tree ahead of its release attempts no
 network.
+
+A binding is inside a checkout only at its own path in one, such as
+`bindings/python/glowcap`, under a root that holds `build.zig` beside
+`include/glowcap_ocapn.h`. It searches no other directory above itself, so a
+directory that holds an installed package cannot supply its libraries.
 
 Downloads require HTTPS through redirects and a matching entry in `SHA256SUMS`.
 Extraction accepts regular files under `lib/` only. Links and path traversal are refused.

@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 
 mod archive_hygiene;
+mod checkout;
 mod release_download;
 
 #[derive(Debug, Deserialize)]
@@ -163,7 +164,7 @@ fn resolve_lib_dir(manifest_dir: &Path) -> Option<PathBuf> {
 	}
 
 	let contract = load_contract();
-	let dev_root = find_dev_root(manifest_dir);
+	let dev_root = checkout::find_dev_root(manifest_dir);
 	let version = abi_version(dev_root.as_deref(), &contract);
 	let (target, checkout_lib) = sdk_target();
 	let zig_out = dev_root.as_ref().map(|r| r.join(checkout_lib));
@@ -252,17 +253,6 @@ fn sdk_target() -> (String, &'static str) {
 	} else {
 		(format!("{arch}-{os}"), "zig-out/lib")
 	}
-}
-
-fn find_dev_root(start: &Path) -> Option<PathBuf> {
-	let mut cur = Some(start);
-	while let Some(dir) = cur {
-		if dir.join("build.zig").is_file() && dir.join("include/glowcap_ocapn.h").is_file() {
-			return Some(dir.to_path_buf());
-		}
-		cur = dir.parent();
-	}
-	None
 }
 
 fn cache_base() -> Option<PathBuf> {

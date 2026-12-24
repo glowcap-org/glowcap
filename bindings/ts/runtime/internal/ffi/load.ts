@@ -10,7 +10,8 @@
 //   2. Abi-versioned download cache: a language-native fetch (HTTP + tar) that
 //      ships inside this package; no monorepo operator shell helper required.
 //   3. In-tree `zig-out/lib` when a glowcap checkout is discoverable (dev only).
-//   4. Bare library name (OS dynamic-linker search).
+//   4. Bare library name (OS dynamic-linker search), refused on Windows and
+//      macOS, whose loaders also search the working directory for one.
 //
 // Deno without `--allow-env` / `--allow-read` / `--allow-net` / `--allow-write`
 // / `--allow-run` degrades to the next rung instead of failing.
@@ -226,21 +227,23 @@ function applyContractTemplate(
 		.replaceAll("{cache_base}", cacheBasePath);
 }
 
-function findDevRoot(): string | null {
-	let dir: string | null = packageDir();
-	while (dir !== null) {
-		try {
-			if (
-				existsSync(join(dir, "build.zig")) &&
-				existsSync(join(dir, "include/glowcap_ocapn.h"))
-			) {
-				return dir;
-			}
-		} catch { /* no read permission */ }
-		const parent = dirname(dir);
-		if (parent === dir) break;
-		dir = parent;
+// Where this module sits inside a glowcap checkout.
+const CHECKOUT_POSITION = ["bindings", "ts", "runtime", "internal", "ffi"];
+
+/** The checkout this module runs from. Only the module's own position inside
+ * a checkout counts. A search through every directory above would let whoever
+ * can write to one of them, such as a shared temporary directory holding an
+ * installed package, supply the libraries this process loads. */
+export function findDevRoot(moduleDir: string | null = packageDir()): string | null {
+	if (moduleDir === null || host === null) return null;
+	let root = moduleDir;
+	for (let depth = CHECKOUT_POSITION.length - 1; depth >= 0; depth--) {
+		if (host.path.basename(root) !== CHECKOUT_POSITION[depth]) return null;
+		root = dirname(root);
 	}
+	try {
+		if (existsSync(join(root, "build.zig")) && existsSync(join(root, "include/glowcap_ocapn.h"))) return root;
+	} catch { /* no read permission */ }
 	return null;
 }
 
@@ -502,6 +505,13 @@ function markerPath(dir: string, contract: Contract): string {
 	return join(dir.replace(/\/$/, ""), libFile(contract.marker_shared_stem));
 }
 
+/** Whether `platform` (a Node `process.platform` value) refuses a library
+ * named without a path. The Windows and macOS loaders search the working
+ * directory for one, so a library planted there would load. */
+export function bareNameRefused(platform: string): boolean {
+	return platform === "win32" || platform === "darwin";
+}
+
 function libDir(): string | null {
 	const override = envVar("GLOWCAP_LIB_DIR");
 	if (override !== null) return override;
@@ -557,7 +567,7 @@ function libDir(): string | null {
 /** Resolve the shared library path for `stem`. The stem comes back unchanged when the active adapter does no filesystem
  * lookup. Otherwise the directory is `GLOWCAP_LIB_DIR`, the ABI-versioned cache, or a development checkout's
  * `zig-out/lib`, and resolution may fill the cache by downloading a release. With no directory the call throws on
- * Windows and returns the bare file name elsewhere. */
+ * Windows and macOS and returns the bare file name elsewhere. */
 export function libPath(stem: string): string {
 	// No host built-ins means no filesystem and no dlopen: the active adapter
 	// is the wasm one (ADR-0034), whose `dlopen` ignores the path. Hand back
@@ -575,9 +585,9 @@ export function libPath(stem: string): string {
 		const file = libFile(stem);
 		const dir = libDir();
 		if (dir !== null) return `${dir.replace(/\/$/, "")}/${file}`;
-		if (process.platform === "win32") {
+		if (bareNameRefused(process.platform)) {
 			throw new Error(
-				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (Windows refuses bare DLL names to avoid search-order plants)`,
+				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)`,
 			);
 		}
 		noteResolution(`loading bare ${file} via the OS search path`);

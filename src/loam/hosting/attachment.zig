@@ -311,9 +311,12 @@ pub const Attachment = struct {
         return (try self.entryFor(facet.inner.target)).id;
     }
 
+    /// Admit one top-level attachment verb. The owner thread is checked
+    /// before any attachment state is read, so a call from another thread is
+    /// refused `WrongThread` in every build mode.
     pub fn topLevel(self: *Attachment) !void {
+        try self.host.claimOwner();
         if (self.closing) return error.AttachmentClosed;
-        self.host.assertOwner();
         if (self.advancing or self.host.vat.turn_depth != 0 or self.host.callback_latch.isHeld()) return error.ReenteredAttachment;
     }
 };
