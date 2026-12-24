@@ -13,7 +13,6 @@ const actors = @import("actors");
 const host_mod = @import("../../host.zig");
 const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
-const vocab = @import("../../vocab.zig");
 const itemsDepth = @import("../../value.zig").itemsDepth;
 
 const Host = host_mod.Host;

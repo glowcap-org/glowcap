@@ -9,7 +9,6 @@ const node_actions = @import("actions.zig");
 const node_mod = @import("../node.zig");
 const dials = @import("redeem/dials.zig");
 const withdrawals = @import("redeem/withdrawals.zig");
-const model = @import("model");
 
 const Node = node_mod.Node;
 const PeerHandle = @import("../peer_handle.zig").PeerHandle;

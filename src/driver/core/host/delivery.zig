@@ -8,7 +8,6 @@ const std = @import("std");
 
 const model = @import("model");
 const actors = @import("actors");
-const engine = @import("engine");
 
 const host_mod = @import("../host.zig");
 const pending_send = @import("../pending_send.zig");

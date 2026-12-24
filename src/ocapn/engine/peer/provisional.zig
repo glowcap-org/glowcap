@@ -16,7 +16,6 @@
 //! recipients its sends committed (`admission.windowClosed`).
 
 const std = @import("std");
-const model = @import("model");
 const session = @import("session");
 
 const engine = @import("../mod.zig");

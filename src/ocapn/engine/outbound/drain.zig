@@ -15,7 +15,6 @@ const model = @import("model");
 const outbound = @import("../outbound.zig");
 const pipeline = @import("../pipeline.zig");
 const resolution_chain = @import("../resolution_chain.zig");
-const session = @import("session");
 const engine = @import("../mod.zig");
 const v1_0 = @import("../v1_0.zig");
 

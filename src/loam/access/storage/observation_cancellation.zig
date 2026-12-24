@@ -1,5 +1,4 @@
 //! Cancellation releases context authority and composes publication retirement.
-const std = @import("std");
 const loam = @import("loam_core");
 const records = @import("loam_access_records");
 const Load = @import("load.zig").Load;

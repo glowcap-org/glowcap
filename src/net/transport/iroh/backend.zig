@@ -5,7 +5,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
 const sidecar = @import("sidecar.zig");

@@ -12,8 +12,6 @@ const engine = glowcap.ocapn.engine;
 const tcp = glowcap.net.tcp;
 const Loop = glowcap.net.TcpLoop;
 const completion = glowcap.net.completion;
-const fetch_pump = @import("../../support/fetch_pump.zig");
-const handshake = @import("../../support/handshake.zig");
 const no_dial = @import("../../support/no_dial_locator.zig");
 const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
 

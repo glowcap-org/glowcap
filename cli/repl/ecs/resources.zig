@@ -1,5 +1,4 @@
 //! Singleton resources for the CapTP lab world.
-const std = @import("std");
 const select_mod = @import("../select.zig");
 
 pub const Mode = enum {

@@ -8,7 +8,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const actors = @import("actors");
 const engine = @import("engine");

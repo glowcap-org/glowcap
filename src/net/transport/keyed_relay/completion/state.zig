@@ -14,7 +14,6 @@ const intrusive_queue = @import("../../../completion/intrusive_queue.zig");
 const tls_engine = @import("../../../tls/engine.zig");
 const tls_runtime_owner = @import("../../../tls/runtime_owner.zig");
 const tls_transform = @import("../../../tls/transform.zig");
-const route = @import("../route.zig");
 const resolver = @import("resolver.zig");
 const configuration = @import("../configuration.zig");
 const options = @import("options.zig");

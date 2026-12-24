@@ -21,7 +21,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const clock = @import("../../../clock.zig");
 const options = @import("options.zig");
 const route = @import("../route.zig");

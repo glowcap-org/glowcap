@@ -5,7 +5,6 @@
 //! from the export position.
 
 const model = @import("model");
-const session = @import("session");
 
 const engine = @import("../mod.zig");
 const Peer = engine.Peer;

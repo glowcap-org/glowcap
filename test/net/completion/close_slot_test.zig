@@ -4,7 +4,6 @@
 //! reads, and escalates a second close to a hard close.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;

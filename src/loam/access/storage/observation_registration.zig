@@ -1,5 +1,4 @@
 //! Prepared registration pins authority and joins the caller's Store batch.
-const std = @import("std");
 const core = @import("loam_access_core");
 const loam = @import("loam_core");
 const records = @import("loam_access_records");

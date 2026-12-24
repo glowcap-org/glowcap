@@ -12,7 +12,6 @@ const model = glowcap.ocapn.model;
 const net = glowcap.net;
 const keyed_relay = net.relay;
 const ws_relay = @import("../../support/ws_relay.zig");
-const fetch_pump = @import("../../support/fetch_pump.zig");
 const handshake = @import("../../support/handshake.zig");
 const wait = @import("../../support/wait.zig");
 

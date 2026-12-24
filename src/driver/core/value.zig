@@ -7,8 +7,6 @@
 //! `driver_core.Host` exposes their direct aliases where the session context
 //! both directions need is in scope, the same boundary the C ABI crosses.
 
-const std = @import("std");
-
 const foundation = @import("foundation");
 const model = @import("model");
 const capability = @import("capability.zig");

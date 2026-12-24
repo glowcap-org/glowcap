@@ -20,7 +20,6 @@ const foundation = @import("foundation");
 
 const model = @import("model");
 const completion = @import("../../completion/loop.zig");
-const netlayer = @import("../../netlayer.zig");
 const provider_mod = @import("provider.zig");
 const carrier_failure = @import("../../carrier_failure.zig");
 const state = @import("state.zig");

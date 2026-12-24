@@ -2,7 +2,6 @@
 //! policies, and `ptr + len` views.
 
 const std = @import("std");
-const owners = @import("owners.zig");
 const access = @import("loam_access");
 const c = @import("layouts.zig");
 const core = @import("loam_core");

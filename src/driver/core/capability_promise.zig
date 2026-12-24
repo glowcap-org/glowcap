@@ -15,7 +15,6 @@
 const std = @import("std");
 const identity = @import("host/capabilities/identity.zig");
 
-const actors = @import("actors");
 const engine = @import("engine");
 const model = @import("model");
 const capability = @import("capability.zig");
@@ -29,7 +28,6 @@ const promise_row = @import("capability_promise/row.zig");
 const promise_vow = @import("capability_promise/vow.zig");
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
-const vows = @import("vows.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;

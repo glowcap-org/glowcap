@@ -110,7 +110,6 @@ const checks = .{
     @import("source_check/captp_product/cli_ux.zig"),
     @import("source_check/zig_docs.zig"),
     @import("source_check/zig_doc_names.zig"),
-    @import("source_check/zig_dead_fns.zig"),
     @import("source_check/fuzz.zig"),
     @import("source_check/file_length.zig"),
     @import("source_check/zig_duplicate_bodies.zig"),
@@ -221,6 +220,7 @@ pub fn check(
 
 test {
     _ = @import("toolchain_check.zig");
+    _ = @import("zig_lint.zig");
     // Every listed check module runs its tests. A nested module the list does
     // not name declares its tests here, and `test_wiring.zig` holds this block
     // to the tree.

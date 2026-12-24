@@ -17,7 +17,6 @@ const value_mod = @import("value.zig");
 
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
-const vocab = @import("vocab.zig");
 const capability_promise = @import("capability_promise.zig");
 const settlement = @import("vows/settlement.zig");
 const session_rows = @import("vows/session_rows.zig");

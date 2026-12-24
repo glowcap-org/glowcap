@@ -1,7 +1,6 @@
 const std = @import("std");
 const crypto = @import("crypto");
 const engine = @import("engine");
-const model = @import("model");
 const net = @import("net");
 const iroh = @import("iroh");
 const c = @import("c_abi_shared");

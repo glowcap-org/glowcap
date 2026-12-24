@@ -17,7 +17,6 @@
 //! reached the vat. A hook-claimed event keeps its observations under the hook
 //! owner's policy.
 
-const std = @import("std");
 const engine = @import("engine");
 const model = @import("model");
 const foundation = @import("foundation");

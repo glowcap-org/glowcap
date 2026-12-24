@@ -9,7 +9,6 @@
 //!
 //! No `export fn` here. The C wrapper lives in `pump.zig`.
 
-const std = @import("std");
 const driver_core = @import("driver_core");
 
 comptime {

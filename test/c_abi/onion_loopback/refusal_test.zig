@@ -11,9 +11,7 @@ const co = @import("c_abi_net_transport_onion");
 const model = glowcap.ocapn.model;
 const onion = glowcap.net.onion;
 const c_abi_loopback = @import("../../support/c_abi_loopback.zig");
-const handshake = @import("../../support/handshake.zig");
 const fake = @import("../../support/onion_fake_daemon.zig");
-const fetch_pump = @import("../../support/fetch_pump.zig");
 const wait = @import("../../support/wait.zig");
 
 const frame_cap = c_abi_loopback.frame_cap;

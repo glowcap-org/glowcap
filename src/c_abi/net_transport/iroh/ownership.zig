@@ -7,7 +7,6 @@
 
 const std = @import("std");
 
-const model = @import("model");
 const iroh = @import("iroh");
 const c = @import("c_abi_shared");
 

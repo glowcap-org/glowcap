@@ -10,7 +10,6 @@ const arch_check = @import("../check/arch_check.zig");
 const source_check = @import("../check/source_check.zig");
 const archives = @import("archives.zig");
 const commands = @import("commands.zig");
-const modules = @import("modules.zig");
 const execution = @import("execution.zig");
 const agent_index_build = @import("agent_index.zig");
 const dependencies_build = @import("dependencies.zig");
@@ -387,6 +386,7 @@ pub fn register(ctx: Context) Registered {
     const run_source_check_tests = execution.addZigTest(b, source_check_tests, .unit_test);
 
     const source_check_step = b.step("source-check", "Enforce formatting and cross-file source, generated, documentation, and scaffolding contracts");
+    registerZigLint(b, source_check_step);
     source_check_step.dependOn(&source_check_run.step);
     source_check_step.dependOn(&run_source_check_tests.step);
     agent_index_build.register(b, source_check_step);
@@ -484,4 +484,29 @@ pub fn register(ctx: Context) Registered {
         .wasm_archives = wasm.archives,
         .scenarios = scenarios_mod,
     };
+}
+
+fn registerZigLint(b: *std.Build, source_check_step: *std.Build.Step) void {
+    const paths = @import("../check/source_check/project_shape/registries.zig").zig_paths;
+    const files = b.pathList(&paths);
+    const write = b.addFmt(.{ .paths = files });
+    b.step("fmt", "Format Zig sources in place (zig fmt)").dependOn(&write.step);
+    const fmt_check = b.step("fmt-check", "Check Zig formatting without writing (zig fmt --check)");
+    fmt_check.dependOn(&b.addFmt(.{ .paths = files, .check = true }).step);
+
+    const exe = b.addExecutable(.{
+        .name = "zig-lint",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/check/zig_lint.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+        }),
+    });
+    const run = execution.addArtifact(b, .{ .deterministic = 30 }, exe);
+    run.addArgs(&paths);
+    run.has_side_effects = true;
+    const lint = b.step("zig-lint", "Check Zig formatting, compiler diagnostics and unused private declarations");
+    lint.dependOn(fmt_check);
+    lint.dependOn(&run.step);
+    source_check_step.dependOn(lint);
 }

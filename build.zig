@@ -8,9 +8,7 @@
 
 const std = @import("std");
 const execution = @import("tools/build/execution.zig");
-const builtin = @import("builtin");
 const arch_check = @import("tools/check/arch_check.zig");
-const source_check = @import("tools/check/source_check.zig");
 const archives = @import("tools/build/archives.zig");
 const cargo = @import("tools/build/cargo.zig");
 const modules = @import("tools/build/modules.zig");

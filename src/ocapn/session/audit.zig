@@ -13,7 +13,6 @@
 //! checks under runtime safety, which holds every test and fuzz run that
 //! tears a session down to these relations. The walk is linear in the
 //! session's rows and allocates nothing.
-const std = @import("std");
 const session = @import("mod.zig");
 const answers = @import("answers/store.zig");
 

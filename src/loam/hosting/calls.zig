@@ -7,7 +7,6 @@ const driver = @import("driver_core");
 const model = @import("model");
 const h = @import("attachment.zig");
 const values = @import("values.zig");
-const storage = @import("storage.zig");
 const forwarding = @import("forwarding.zig");
 const execution = @import("execution.zig");
 const call_memory = @import("call_memory.zig");

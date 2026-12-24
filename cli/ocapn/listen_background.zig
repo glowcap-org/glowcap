@@ -19,7 +19,6 @@ const ctx_mod = @import("../ctx.zig");
 const cmd_types = @import("../cmd/types.zig");
 const exit_codes = @import("../exit_codes.zig");
 const ocapn = @import("mod.zig");
-const builtins = @import("builtins.zig");
 const relay_runtime = @import("relay_runtime.zig");
 const listen_target = @import("listen_target.zig");
 const signals = @import("../operability/signals.zig");

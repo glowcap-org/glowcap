@@ -68,7 +68,6 @@ const builtin = @import("builtin");
 
 const foundation = @import("foundation");
 const engine = @import("engine");
-const model = @import("model");
 const driver_core = @import("driver_core");
 
 // The shared C-ABI vocabulary leaf (types, codes, allocation, the last-error
@@ -109,8 +108,6 @@ const session_lifecycle = @import("session/lifecycle.zig");
 const session_pump = @import("session/pump.zig");
 const turn = @import("turn.zig");
 const pump = @import("pump.zig");
-const instance = @import("instance.zig");
-const marshal = @import("marshal.zig");
 const trace_abi = @import("trace_abi.zig");
 const planning_abi = @import("planning_abi.zig");
 

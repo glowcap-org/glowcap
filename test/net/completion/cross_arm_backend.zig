@@ -3,14 +3,11 @@
 //! exposes is what pins ADR-0017's outbound arithmetic without a socket.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const engine = glowcap.ocapn.engine;
 const tcp = glowcap.net.tcp;
 const completion = glowcap.net.completion;
-const fetch_pump = @import("../../support/fetch_pump.zig");
-const handshake = @import("../../support/handshake.zig");
 const fixtures = @import("../../support/completion_loop_fixtures.zig");
 
 /// The shared completion-loop fixtures own the peer factory and the outbound

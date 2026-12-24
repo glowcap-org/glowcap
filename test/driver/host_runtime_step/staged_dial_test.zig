@@ -5,7 +5,6 @@
 //! deadline escalation, and one session's timeout leaving its Host active.
 
 const std = @import("std");
-const wait = @import("../../support/wait.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;

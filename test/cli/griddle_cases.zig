@@ -9,7 +9,6 @@
 
 const std = @import("std");
 const cli = @import("cli");
-const glowcap = @import("glowcap");
 
 const sim = cli.griddle_sim;
 

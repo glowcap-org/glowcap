@@ -1,7 +1,6 @@
 //! Canonical three-party handoff conversation.
 
 const std = @import("std");
-const foundation = @import("foundation");
 const model = @import("model");
 const engine = @import("engine");
 const appendTraceLine = @import("trace.zig").appendLine;

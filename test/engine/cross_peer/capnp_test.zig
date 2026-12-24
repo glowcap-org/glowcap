@@ -12,7 +12,6 @@ const crypto = glowcap.crypto;
 const syrup = glowcap.ocapn.codec.syrup;
 const cross_peer = @import("../../support/cross_peer.zig");
 const CountingAllocator = @import("../../support/alloc_metrics.zig").CountingAllocator;
-const peer_fixture = @import("../../support/peer_fixture.zig");
 
 const fixtures = @import("fixtures.zig");
 const repeated = fixtures.repeated;

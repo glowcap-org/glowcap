@@ -2,7 +2,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 
 const crypto = @import("crypto");

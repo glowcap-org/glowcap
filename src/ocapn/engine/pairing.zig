@@ -24,7 +24,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const codec = @import("codec");
-const foundation = @import("foundation");
 const model = @import("model");
 const session = @import("session");
 const engine = @import("mod.zig");

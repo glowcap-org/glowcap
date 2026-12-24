@@ -15,7 +15,6 @@ const actors = @import("actors");
 const host_mod = @import("../../host.zig");
 const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
-const vocab = @import("../../vocab.zig");
 const host_pump = @import("../pump.zig");
 
 /// The far reference `arg` names, or null when `arg` is not a plain far

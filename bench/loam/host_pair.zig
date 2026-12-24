@@ -1,5 +1,4 @@
 //! Byte-fed Host sessions expose protocol cost without socket latency.
-const std = @import("std");
 const g = @import("glowcap");
 const executor = @import("executor.zig");
 const m = @import("managed.zig");

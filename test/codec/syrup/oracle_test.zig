@@ -7,7 +7,6 @@ const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
 const syrup = glowcap.ocapn.codec.syrup;
-const protocol_oracle = @import("../../oracle/protocol_oracle.zig");
 const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 
 const harness = @import("harness.zig");

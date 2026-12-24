@@ -1,6 +1,5 @@
 //! Pure managed-content demand projection. Invocation and admission stay owned.
 const std = @import("std");
-const owners = @import("owners.zig");
 const access = @import("loam_access");
 const c = @import("layouts.zig");
 const cd = @import("c_abi_host");

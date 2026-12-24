@@ -15,7 +15,6 @@ const deliver_route = @import("deliver_route.zig");
 const events = @import("../events.zig");
 const inbound = @import("../inbound.zig");
 const pipeline = @import("../pipeline.zig");
-const remote_forward = @import("../remote_forward.zig");
 const resolution_chain = @import("../resolution_chain.zig");
 const shortening = @import("../inbound_shortening.zig");
 

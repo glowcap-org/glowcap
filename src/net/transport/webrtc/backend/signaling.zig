@@ -1,7 +1,6 @@
 //! Signaling exchange admission, cross-thread transfer, and publication.
 
 const std = @import("std");
-const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
 const sidecar = @import("../sidecar.zig");

@@ -6,7 +6,6 @@
 //! token, the signaling-authorized channel key, and per-publication seat
 //! reservation.
 
-const foundation = @import("foundation");
 const net = @import("net");
 const sidecar = @import("../sidecar.zig");
 

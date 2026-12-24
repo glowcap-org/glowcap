@@ -1,7 +1,7 @@
 //! The binding verification siblings: each language's test suite over the
 //! installed C ABI archives, the `bindings` and `bindings-onion` aggregates, the
 //! glowcap-only deno gifter handoff, and the formatting/type/lint half,
-//! `fmt`/`fmt-check` in-tree, `bindings-fmt`/`bindings-fmt-check` over every
+//! `bindings-fmt`/`bindings-fmt-check` over every
 //! language scope, with the TypeScript stack suites beside them.
 
 const std = @import("std");
@@ -287,52 +287,6 @@ pub fn registerChecks(
     reg.bindings_step.dependOn(&downloads.step);
     check_step.dependOn(&downloads.step);
     // ── Formatting ───────────────────────────────────────────────────────────
-    // The formatting gate splits the same way the correctness gate does, and on
-    // the same question: what a step needs on PATH. The Zig formatter needs only
-    // the Zig toolchain, so `fmt` (write) and `fmt-check` (check) are in-tree and
-    // `fmt-check` rides `check`. The Rust formatter needs cargo, so `bindings-fmt`
-    // and `bindings-fmt-check` are siblings of `check`, the same posture as
-    // `rust-test` and `bindings`. Python's Ruff formatting and lint checks belong
-    // to `source-check`. Racket has no formatter in the toolchain and follows
-    // `.editorconfig` because its indentation is alignment-sensitive. The
-    // indentation policy itself lives in `.editorconfig`, `rustfmt.toml`, and
-    // the `deno.json` `fmt` blocks; these steps only run the tools.
-    //
-    // Zig package caches under `site/zig-pkg/` and `tools/consumer/zig-pkg/`
-    // are generated and never formatted. Name the authored files and
-    // directories instead of their parents.
-    const zig_fmt_paths = [_][]const u8{
-        "build.zig",
-        "build.zig.zon",
-        "src",
-        "test",
-        "tools/build",
-        "tools/check",
-        "tools/consumer/build.zig",
-        "tools/consumer/build.zig.zon",
-        "tools/consumer/main.zig",
-        "tools/consumer/optional.zig",
-        "tools/fuzz",
-        "tools/gen",
-        "bench",
-        "conformance",
-        "interop",
-        "examples",
-        "site/build.zig",
-        "site/build.zig.zon",
-        "cli",
-        "apps",
-    };
-    const fmt_paths = b.pathList(&zig_fmt_paths);
-    const fmt_write = b.addFmt(.{ .paths = fmt_paths });
-    b.step("fmt", "Format Zig sources in place (zig fmt)").dependOn(&fmt_write.step);
-    const fmt_check = b.addFmt(.{ .paths = fmt_paths, .check = true });
-    b.step("fmt-check", "Check Zig formatting without writing (zig fmt --check)").dependOn(&fmt_check.step);
-    // Formatting is a source contract, so the focused gate a Zig edit runs
-    // catches it, not only the aggregate.
-    b.top_level_steps.get("source-check").?.step.dependOn(&fmt_check.step);
-    check_step.dependOn(&fmt_check.step);
-
     // Every Rust manifest in the tree that no listed workspace covers. They
     // share the root `rustfmt.toml` (hard tabs), which rustfmt finds by
     // searching upward. `source-check` (rust_manifest_inventory.zig) refuses a

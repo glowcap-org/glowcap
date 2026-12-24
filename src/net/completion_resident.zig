@@ -34,9 +34,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const model = @import("model");
 const completion = @import("completion/loop.zig");
-const netlayer = @import("netlayer.zig");
 const carrier_failure = @import("carrier_failure.zig");
 const resident_mod = @import("multiplexed_resident.zig");
 const failures = @import("completion_resident/failures.zig");

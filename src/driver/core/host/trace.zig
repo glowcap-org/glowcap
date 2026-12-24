@@ -4,8 +4,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
-
 const host_mod = @import("../host.zig");
 const trace = @import("../trace.zig");
 const admission = @import("admission.zig");

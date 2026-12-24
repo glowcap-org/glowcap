@@ -3,7 +3,6 @@
 //! close barrier the background front joins, so a cleanup failure is the
 //! command's outcome rather than an implicit `deinit`.
 
-const std = @import("std");
 const glowcap = @import("glowcap");
 const ctx_mod = @import("../ctx.zig");
 const Ctx = ctx_mod.Ctx;

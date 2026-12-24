@@ -1,6 +1,5 @@
 //! One wire fetch and answer release, with independently owned Host observers.
 const std = @import("std");
-const model = @import("model");
 const engine = @import("engine");
 const actors = @import("actors");
 const host_mod = @import("../host.zig");

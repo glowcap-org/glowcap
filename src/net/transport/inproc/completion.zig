@@ -8,7 +8,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const completion = @import("../../completion/loop.zig");
 const netlayer = @import("../../netlayer.zig");

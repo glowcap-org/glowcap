@@ -4,7 +4,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const tcp = @import("../../tcp.zig");
 const route = @import("../route.zig");

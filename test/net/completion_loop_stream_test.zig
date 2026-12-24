@@ -6,7 +6,6 @@
 //! aborted.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const engine = glowcap.ocapn.engine;

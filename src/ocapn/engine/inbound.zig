@@ -12,7 +12,6 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const crypto = @import("crypto");
 const model = @import("model");
 const session = @import("session");
 
@@ -20,10 +19,8 @@ const engine = @import("mod.zig");
 const Peer = engine.Peer;
 
 const abort_projection = @import("abort_projection.zig");
-const bootstrap = @import("bootstrap.zig");
 const deliver = @import("inbound/deliver.zig");
 const events = @import("events.zig");
-const outbound = @import("outbound.zig");
 const pipeline = @import("pipeline.zig");
 
 const codec = @import("codec");

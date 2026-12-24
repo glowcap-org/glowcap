@@ -1,7 +1,6 @@
 //! Stream-shaped connection lifetime and frame operations at the C waist.
 
 const std = @import("std");
-const foundation = @import("foundation");
 const frame = @import("frame.zig");
 const result = @import("result.zig");
 const last_error = @import("last_error.zig");
