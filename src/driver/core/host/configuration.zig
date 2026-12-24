@@ -118,7 +118,8 @@ pub const Options = struct {
     /// the limit setter both ask here, so a Host never holds one.
     pub fn validate(self: Options) InitError!void {
         if (self.host_work_quantum == 0) return error.InvalidHostWorkQuantum;
-        if (self.max_sessions == 0 or self.limits.max_frame_bytes == 0 or self.limits.queue_cap == 0)
+        if (self.max_sessions == 0 or self.limits.max_frame_bytes == 0 or self.limits.queue_cap == 0 or
+            self.limits.max_retained_sent_answer_bytes == 0)
             return error.InvalidSessionLimit;
         if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
     }

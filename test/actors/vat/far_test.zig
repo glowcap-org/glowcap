@@ -343,7 +343,7 @@ test "far observation cancellation and terminal refusal need no completion alloc
     try std.testing.expect(port.takeListener(&vat, vow) != null);
     try port.on(&vat, vow, listener);
     failing.fail_index = failing.alloc_index;
-    try port.settleFar(&vat, vow.far, .{ .broken = .{ .detail = "failed", .cause = BreakCause{} } });
+    try std.testing.expect(try port.settleFar(&vat, vow.far, .{ .broken = .{ .detail = "failed", .cause = BreakCause{} } }));
     try std.testing.expect(captured.broken);
     try std.testing.expectError(error.AlreadySettled, port.on(&vat, vow, listener));
     try std.testing.expect(!failing.has_induced_failure);
@@ -358,7 +358,7 @@ test "far observation cancellation and terminal refusal need no completion alloc
     try port.on(&vat, fresh, listener);
     try std.testing.expect(port.takeListener(&vat, fresh) != null);
     failing.fail_index = failing.alloc_index;
-    try port.settleFar(&vat, fresh.far, .{ .fulfilled = .{ .integer = 7 } });
+    try std.testing.expect(!try port.settleFar(&vat, fresh.far, .{ .fulfilled = .{ .integer = 7 } }));
     try std.testing.expectError(error.AlreadySettled, port.on(&vat, fresh, listener));
     try std.testing.expect(!failing.has_induced_failure);
 }

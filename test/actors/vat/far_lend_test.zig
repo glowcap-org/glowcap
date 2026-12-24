@@ -246,7 +246,7 @@ test "settleFar hands the listener leaves that are not the caller's" {
     var copy: Copy = .{ .source = source };
     const vow = try port.send(&vat, .{ .far = model.FarRef.object(5) }, .{ .verb = "ask" });
     try port.on(&vat, vow, .{ .ctx = &copy, .func = Copy.record });
-    try port.settleFar(&vat, vow.far, .{ .fulfilled = .{ .bytes = source } });
+    try std.testing.expect(try port.settleFar(&vat, vow.far, .{ .fulfilled = .{ .bytes = source } }));
     try std.testing.expect(copy.distinct);
     try std.testing.expect(copy.same_bytes);
 }

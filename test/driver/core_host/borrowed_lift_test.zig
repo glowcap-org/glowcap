@@ -221,6 +221,13 @@ const Exporter = struct {
 
     /// Redeem a fresh give for `far 7` and return the route that names it.
     fn route(self: *Exporter, f: *Fixture, answer: u64) !model.Argument {
+        try self.redeem(f, answer);
+        const id = (try nextNonFlush(&f.host.node)).settle.route_id;
+        return .{ .reference = .{ .routed = .{ .id = id } } };
+    }
+
+    /// Redeem a fresh give for `far 7`, leaving its settlement queued.
+    fn redeem(self: *Exporter, f: *Fixture, answer: u64) !void {
         // The harness's steps with the Host's real sessions: each session also
         // queues a flush the white-box mint has no use for.
         const node = &f.host.node;
@@ -236,10 +243,25 @@ const Exporter = struct {
         };
         const withdraw = node_harness.pendingWithdrawAnswer(node, self.pair.a.peer_handle);
         if (!try node.claimResolve(self.pair.a.peer_handle, withdraw, .{ .far = .object(7) })) return error.NotClaimed;
-        const id = (try nextNonFlush(node)).settle.route_id;
-        return .{ .reference = .{ .routed = .{ .id = id } } };
     }
 };
+
+test "a gift redeemed for an answer nobody waits on gives its capability back" {
+    var f: Fixture = undefined;
+    try f.init(0xA9, "127.0.0.1:9895");
+    defer f.deinit();
+    var third: Exporter = undefined;
+    try third.init(0xE2, "127.0.0.1:9915", &f);
+    defer third.deinit();
+    const held = third.state().importRefcount(.from(7));
+
+    // The answer has no listener, as after its vow was released.
+    try third.redeem(&f, 11);
+    try std.testing.expectEqual(@as(usize, 1), f.host.node.redeemed.count());
+    while (try f.host.nextAction()) |_| {}
+    try std.testing.expectEqual(@as(usize, 0), f.host.node.redeemed.count());
+    try std.testing.expect(third.state().importRefcount(.from(7)) < held + 1);
+}
 
 test "a refused borrowed lift leaves a redeemed route live for the retry, and one success consumes it once" {
     var f: Fixture = undefined;

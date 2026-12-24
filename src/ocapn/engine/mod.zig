@@ -308,7 +308,6 @@ pub const Peer = struct {
     pub const InlinePassableStagingReservation = peer_outbound.InlinePassableStagingReservation;
     pub const PendingBatch = peer_outbound.PendingBatch;
     pub const reservePending = peer_outbound.reservePending;
-    pub const pendingOutboundCharge = peer_outbound.pendingOutboundCharge;
     pub const reservePendingCharged = peer_outbound.reservePendingCharged;
     pub const reserveAnswerRelease = peer_outbound.reserveAnswerRelease;
     pub const publishAnswerRelease = peer_outbound.publishAnswerRelease;

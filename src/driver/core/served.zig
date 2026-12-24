@@ -147,6 +147,37 @@ pub const Served = struct {
         try self.port.peer.stepToIdle();
     }
 
+    /// What one bounded continuation left for the next.
+    pub const FedProgress = enum {
+        drained,
+        /// Work the next continuation can run now.
+        more_pending,
+        /// Events wait behind the outbound waterline (`nextEvent`). Only the
+        /// outbound drain can move them, so running again now does nothing.
+        held,
+    };
+
+    /// The next event to serve, or null when the queue is empty or outbound
+    /// is at its waterline. An event's work ends in a reply that pressure
+    /// never refuses (`Peer.OutboundAdmission`), so the bound on those
+    /// replies is kept here, before the work runs: a queued event costs what
+    /// its frame cost, and its reply is produced once there is room for it.
+    /// Input stops at the same line, which bounds the queue this leaves.
+    fn nextEvent(self: *Served) ?engine.Event {
+        if (self.port.peer.outboundSaturated()) return null;
+        return self.port.peer.pollEvent();
+    }
+
+    /// Whether events wait behind the waterline. Latches the Peer's relief
+    /// edge for them, so a charge that falls under the budget without a frame
+    /// leaving still wakes the session. Fails with `OutOfMemory`, having
+    /// latched nothing, when the edge's seat cannot be reserved.
+    fn holdsEvents(self: *Served) error{OutOfMemory}!bool {
+        if (!self.port.peer.hasEvent() or !self.port.peer.outboundSaturated()) return false;
+        try self.port.peer.latchOutboundRelief();
+        return true;
+    }
+
     /// One bounded Host continuation. It serves one queued event only when no
     /// local-work epoch is already being resumed, then drives one turn and
     /// encodes the work those operations produced. A `.more_pending` result is
@@ -154,7 +185,7 @@ pub const Served = struct {
     /// siblings receive their own quantum before this session runs again.
     /// `local_turn_budget` is checked against the epoch carried here, never
     /// against the Host scheduler's unrelated quantum.
-    pub fn driveFedBudgeted(self: *Served, vat: *actors.Vat) !actors.Vat.DriveProgress {
+    pub fn driveFedBudgeted(self: *Served, vat: *actors.Vat) !FedProgress {
         if (self.budgeted_local_turns) |used| {
             if (self.local_turn_budget) |limit| {
                 if (used >= limit) {
@@ -172,7 +203,7 @@ pub const Served = struct {
             }
         }
         if (self.budgeted_local_turns == null) {
-            if (self.port.peer.pollEvent()) |event_value| {
+            if (self.nextEvent()) |event_value| {
                 self.budgeted_local_turns = 0;
                 var event = event_value;
                 try self.serveTransferred(vat, &event);
@@ -206,7 +237,9 @@ pub const Served = struct {
         self.port.collectReleased(vat);
         // Encoding a deferred resolution can synthesize local pipeline
         // deliveries. Observe after stepToIdle so the Host schedules them.
-        return if (self.port.peer.hasEvent() or turn_progress == .more_pending) .more_pending else .drained;
+        if (turn_progress == .more_pending) return .more_pending;
+        if (try self.holdsEvents()) return .held;
+        return if (self.port.peer.hasEvent()) .more_pending else .drained;
     }
 
     /// Drain one encoded outbound frame for the caller to write to its
@@ -284,23 +317,32 @@ pub const Served = struct {
         };
     }
 
-    /// The blocking serve loop: serve every event the peer surfaced, then drive
-    /// queued local turns to quiescence (or to `local_turn_budget`, when one is
-    /// configured). Transport-free: a socket `step` and a byte-fed
-    /// `driveFed` both drive it, so they serve identically. A loop driver
-    /// may instead call `serveEvent` per event and `drivePostBatch` with its
-    /// budget directly, sharing the same per-event spine.
+    /// The blocking serve loop: serve the events the peer surfaced, up to the
+    /// outbound waterline (`nextEvent`), each with its queued local turns
+    /// driven to quiescence (or to `local_turn_budget`, when one is
+    /// configured) and its outbound encoded, so an event's reply counts at
+    /// the waterline before the next event is taken. Transport-free: a socket
+    /// `step` and a byte-fed `driveFed` both drive it, so they serve
+    /// identically. A loop driver may instead call `serveEvent` per event and
+    /// `drivePostBatch` with its budget directly, sharing the same per-event
+    /// spine.
     pub fn drainEvents(self: *Served, vat: *actors.Vat) !void {
-        while (self.port.peer.pollEvent()) |event_value| {
+        // A configured `local_turn_budget` caps each drive (fan-out
+        // embedders). Null drives unbounded.
+        const budget = self.local_turn_budget orelse std.math.maxInt(usize);
+        var served = false;
+        while (self.nextEvent()) |event_value| {
             var event = event_value;
             try self.serveTransferred(vat, &event);
+            try self.drivePostBatch(vat, budget);
+            try self.port.peer.stepToIdle();
+            served = true;
         }
+        _ = try self.holdsEvents();
         // Run any queued local turns so a local-target `send` settles through the
         // same drive that settles far sends. Nothing else calls `drive`, so a
-        // queued local deliver would otherwise never fire its listener. A
-        // configured `local_turn_budget` caps the drive (fan-out embedders);
-        // null drives unbounded.
-        try self.drivePostBatch(vat, self.local_turn_budget orelse std.math.maxInt(usize));
+        // queued local deliver would otherwise never fire its listener.
+        if (!served) try self.drivePostBatch(vat, budget);
     }
 
     /// Copy an inbound `op:abort`'s kind and bounded message into `last_abort`.
@@ -492,42 +534,14 @@ pub const Served = struct {
     /// the blocking `call`, so the chaining lives here once instead of as a
     /// shadow state machine in every embedder.
     pub fn beginSendNamed(self: *Served, vat: *actors.Vat, pending: *pending_send.PendingSend, name: []const u8, msg: actors.Message, terminal: actors.Listener) !void {
-        return self.beginDeliverNamed(vat, pending, name, msg, .send, terminal, null);
+        return self.beginDeliverNamed(vat, pending, name, msg, .send, terminal);
     }
 
     /// `beginSendNamed`'s fire-and-forget arm: fetch `name`, then `tell` it
     /// `msg`. The terminal fires `.fulfilled = .void` once the tell is queued
     /// (there is no answer to await), or the fetch's break.
     pub fn beginTellNamed(self: *Served, vat: *actors.Vat, pending: *pending_send.PendingSend, name: []const u8, msg: actors.Message, terminal: actors.Listener) !void {
-        return self.beginDeliverNamed(vat, pending, name, msg, .tell, terminal, null);
-    }
-
-    /// Host-core variant whose completion hook retires the enclosing owner's
-    /// pending-work row before the application terminal can release state.
-    /// Public only for the sibling `Host` implementation.
-    pub fn beginSendNamedCompleting(
-        self: *Served,
-        vat: *actors.Vat,
-        pending: *pending_send.PendingSend,
-        name: []const u8,
-        msg: actors.Message,
-        terminal: actors.Listener,
-        completion: pending_send.PendingSend.Completion,
-    ) !void {
-        return self.beginDeliverNamed(vat, pending, name, msg, .send, terminal, completion);
-    }
-
-    /// `beginSendNamedCompleting`'s fire-and-forget delivery arm.
-    pub fn beginTellNamedCompleting(
-        self: *Served,
-        vat: *actors.Vat,
-        pending: *pending_send.PendingSend,
-        name: []const u8,
-        msg: actors.Message,
-        terminal: actors.Listener,
-        completion: pending_send.PendingSend.Completion,
-    ) !void {
-        return self.beginDeliverNamed(vat, pending, name, msg, .tell, terminal, completion);
+        return self.beginDeliverNamed(vat, pending, name, msg, .tell, terminal);
     }
 
     fn beginDeliverNamed(
@@ -538,7 +552,6 @@ pub const Served = struct {
         msg: actors.Message,
         mode: pending_send.PendingSend.Mode,
         terminal: actors.Listener,
-        completion: ?pending_send.PendingSend.Completion,
     ) !void {
         pending.* = .{
             .served = self,
@@ -546,7 +559,6 @@ pub const Served = struct {
             .msg_arena = std.heap.ArenaAllocator.init(vat.allocator),
             .mode = mode,
             .terminal = terminal,
-            .completion = completion,
         };
         errdefer pending.msg_arena.deinit();
         const arena = pending.msg_arena.allocator();

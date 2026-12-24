@@ -20,12 +20,8 @@ fn prepareRelease(peer: *Peer, imports: ?[]model.ImportPosition) !?maintenance.P
     defer peer.allocator.free(mentions);
     var prepared = (try maintenance.prepareImportRelease(peer, mentions, .shortening)) orelse return null;
     errdefer maintenance.abandonPreparedOutboundMessage(peer, prepared);
-    // The queued call these mentions came with was accepted, so releasing
-    // them is not new work for the waterline to refuse.
-    if (prepared.wireMessage()) |wire| prepared.reservation = try peer.reservePendingCharged(
-        try Peer.pendingOutboundCharge(.{ .message = wire }),
-        .completion,
-    );
+    // A release is never refused at the waterline (`Peer.OutboundAdmission`).
+    if (prepared.wireMessage()) |wire| prepared.reservation = try peer.reservePending(.{ .message = wire });
     return prepared;
 }
 

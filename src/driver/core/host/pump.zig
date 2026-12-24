@@ -193,6 +193,8 @@ fn drainWork(self: *Host) !void {
                         markDirty(self, peer_handle);
                         queueUniqueSessionAction(self, .flush, peer_handle);
                     }
+                    // `.held` schedules nothing: the session is marked again
+                    // when a taken frame makes room (`HostSession.takeOutbound`).
                     if (progress == .drained and session.flow.enliven == .ready)
                         enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
@@ -387,11 +389,13 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         capability_promise.discardRoute(self, s.route_id);
                         return .done;
                     };
-                    try session.served.port.settleFar(
+                    const taken = try session.served.port.settleFar(
                         &self.vat,
                         answer.answer,
                         .{ .fulfilled = .{ .reference = .{ .routed = .{ .id = s.route_id, .kind = s.kind } } } },
                     );
+                    // A vow released before its gift arrived has no listener.
+                    if (!taken) capability_promise.discardRoute(self, s.route_id);
                     markDirty(self, answer.recipient_peer);
                 },
                 .deferred => |deferred| return capability_promise.fulfill(
@@ -405,7 +409,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             switch (f.dest) {
                 .answer => |answer| {
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
-                    try session.served.port.settleFar(&self.vat, answer.answer, .{ .broken = .{ .detail = f.reason.text, .cause = f.reason.cause } });
+                    _ = try session.served.port.settleFar(&self.vat, answer.answer, .{ .broken = .{ .detail = f.reason.text, .cause = f.reason.cause } });
                     markDirty(self, answer.recipient_peer);
                 },
                 .served_answer => |answer| {

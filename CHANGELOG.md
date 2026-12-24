@@ -156,10 +156,16 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
+- The Zig `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those.
 - **Breaking:** the Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
 
 ### Fixed
 
+- A session whose outbound queue is full leaves the calls it has already accepted waiting until the queue has room for their replies, and runs each one as the queue drains. Before, calls released together, such as those sent ahead to an answer that then settled, all ran at once and their replies grew the queue past its limit.
+- Releasing a promise on a session whose outbound queue is full now succeeds, since the release frees what the peer holds for it. Before, it was refused with `OutboundBackpressure` and the caller had to try again.
+- A Zig Host refuses a retained answer limit of zero with `InvalidSessionLimit`, at construction and in `setSessionLimits`, as it does every other zero limit. Before, the Host accepted it and every answer that kept data was then refused.
+- A gift withdrawn on a Zig `Peer` whose outbound queue is full is answered as its request arrives, like a fetch. Before, the request was refused with `OutboundBackpressure` after its frame had been consumed, so the withdrawal never settled.
+- A capability handed over for an answer whose promise was already released is given back to the peer that exported it. Before, the session kept the capability and its route until it closed.
 - A Zig Host that held encrypted input because its outbound queue was full reads it again when `takeStreamOutbound` drains the queue, as it already did for input that is not encrypted. Before, that input waited for the next feed or the runtime's next sweep.
 - A reply a peer forwards to someone else's question now settles when it arrives at a full outbound queue. Before, it was refused with `OutboundBackpressure` and the question stayed open.
 - A session whose connection fails while it is finishing a close gives up its close deadline at once. Before, the deadline could come due on a session already being taken down, which stopped a checked build.

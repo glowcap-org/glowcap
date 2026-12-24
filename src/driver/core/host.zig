@@ -338,8 +338,6 @@ pub const Host = struct {
     // ── Application verbs ────────────────────────────────────────────────────
 
     // Send/tell admission, staging, and commit live in `host/delivery.zig`.
-    pub const beginSendNamed = host_delivery.beginSendNamed;
-    pub const beginTellNamed = host_delivery.beginTellNamed;
     pub const beginSendNamedValues = host_delivery.beginSendNamedValues;
     pub const beginTellNamedValues = host_delivery.beginTellNamedValues;
 

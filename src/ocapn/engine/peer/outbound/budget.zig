@@ -27,10 +27,10 @@
 //! and new producers stay refused until the transport drains.
 //!
 //! The answer to a call this Peer served is a completion too (`Admission`).
-//! Its call was admitted when the frame carrying it was read, and input
-//! stops at the waterline, so the answers still owed are the ones the
-//! session's answer rows already count. A settlement whose sender parks and
-//! retries it stays a producer.
+//! Its bound is kept before the call runs: input stops at the waterline, and
+//! the serving layer takes no queued call while outbound is at it, so the
+//! answers made past the line are those of calls already running. A
+//! settlement whose sender parks and retries it stays a producer.
 
 const std = @import("std");
 const model = @import("model");
@@ -117,6 +117,9 @@ pub fn pendingCharge(item: semantic.Outbound) !usize {
 pub fn reservePending(self: *Peer, item: semantic.Outbound) !PendingReservation {
     const admission: Admission = switch (item) {
         .message => |message| admissionOf(message, .producer),
+        // The carrier an `op:gc-answer` leaves as, a release like the
+        // message is (`admissionOf`).
+        .answer_release => .completion,
         else => .producer,
     };
     return reservePendingCharged(self, try pendingCharge(item), admission);

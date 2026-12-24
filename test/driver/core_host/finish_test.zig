@@ -211,11 +211,12 @@ test "core host finish waits for an admitted named-send chain" {
     var pending: driver.PendingSend = undefined;
     defer pending.deinit();
     var outcome = CapturedString{};
-    try client.beginSendNamed(
+    try client.beginSendNamedValues(
         pair.a,
         &pending,
         "missing-during-close",
-        .{ .verb = "poke", .args = &.{} },
+        "poke",
+        &.{},
         .{ .ctx = &outcome, .func = CapturedString.record },
     );
     client.beginClose(.{ .finish = .unbounded }, 0);
