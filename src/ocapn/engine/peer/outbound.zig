@@ -216,13 +216,29 @@ pub const StagedRowRemoval = enum {
     unblocked,
 };
 
+/// Whether the sender still holds the answer a removed staged row reserved.
+pub const StagedAnswer = enum {
+    /// The send is refused to its caller, which unwinds its own reservation.
+    returned,
+    /// The send was accepted and then failed, so the row was the last owner.
+    abandoned,
+};
+
 /// Remove the row of a staged carrier that will never be sent.
-pub fn removeStagedRow(self: *Peer, batch: BatchId) StagedRowRemoval {
+pub fn removeStagedRow(self: *Peer, batch: BatchId, answer: StagedAnswer) StagedRowRemoval {
     const index = stagedRowIndex(self, batch) orelse return .absent;
+    const staged = self.pending_send.pending()[index].item.staged;
     removePendingRow(self, index);
+    if (answer == .abandoned) abandonStagedAnswer(self, staged);
     trimPendingIfIdle(self);
     const sendable = !self.pending_send.isEmpty() and !blockedOnStaging(self);
     return if (index == 0 and sendable) .unblocked else .removed;
+}
+
+/// Return the position a staged send reserved for its answer. The partner
+/// never saw it, and a release queued for it finds no answer and sends nothing.
+pub fn abandonStagedAnswer(self: *Peer, staged: semantic.Outbound.Staged) void {
+    if (staged.answer) |position| self.session_state.abandonOutboundAnswer(position);
 }
 
 /// Whether the row a staged carrier reserved belongs to an open provisional

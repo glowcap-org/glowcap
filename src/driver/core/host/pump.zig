@@ -197,7 +197,8 @@ fn drainWork(self: *Host) !void {
                         enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
                         session.flow.enliven == .idle and
-                        session.pendingOperations() == 0)
+                        session.pendingOperations() == 0 and
+                        !self.parked_node_actions.contains(peer_handle))
                     {
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;

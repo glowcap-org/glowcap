@@ -362,6 +362,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
             self.pending_enliven_count != 0 or
             self.node.pendingDialCount() != 0 or
             self.node.pendingGiftEffects() != 0 or
+            self.parked_node_actions.count() != 0 or
             self.actions.peek() != null or
             self.retry_last_action or
             pending_flush)

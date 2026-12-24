@@ -9,6 +9,7 @@ const glowcap = @import("glowcap");
 const driver = glowcap.driver;
 const HostRuntime = driver.HostRuntime;
 const Rig = @import("redeem_rig.zig").Rig;
+const fx = @import("open_fixture.zig");
 
 const faces = [_]bool{ false, true };
 
@@ -225,4 +226,54 @@ test "blocking enliven counts time spent preparing the resident to wait" {
         .swissnum = "another-publication",
     }));
     try std.testing.expectEqual(@as(usize, 0), rig.f.resident.park_calls);
+}
+
+/// Moves the clock past a sibling's close grace on the first wait. On the
+/// second it records that close's outcome and ends the connect.
+const GraceProbe = struct {
+    rig: *Rig,
+    session: *driver.core.HostSession,
+    waits: usize = 0,
+    outcome_after_grace: ?HostRuntime.CloseOutcome = null,
+
+    const grace_ms = 100;
+    const handshake_ms = 10_000;
+
+    fn beforeWait(ctx: *anyopaque) void {
+        const probe: *GraceProbe = @ptrCast(@alignCast(ctx));
+        probe.waits += 1;
+        switch (probe.waits) {
+            1 => probe.rig.f.clock.advanceMs(grace_ms + 1),
+            2 => {
+                probe.outcome_after_grace = probe.rig.f.runtime.sessionCloseOutcome(probe.session);
+                probe.rig.f.clock.advanceMs(handshake_ms);
+            },
+            else => {},
+        }
+    }
+};
+
+test "a blocking connect ends a sibling session's close grace when it falls due" {
+    var rig: Rig = undefined;
+    try rig.initRetrying(.{ .blocking = true }, .{ .ms = GraceProbe.handshake_ms }, .{ .max_attempts = 1 });
+    defer rig.deinit();
+    // The open session's redeem is never answered, so finishing it waits.
+    try rig.connect();
+    try rig.deliverHello();
+    try rig.step();
+    const runtime = &rig.f.runtime;
+    const peer = fx.Fixture.locator();
+    const session = runtime.core.dialedSessionFor(peer.transport, peer.designator) orelse return error.MissingSession;
+    try runtime.beginSessionClose(session, .{ .finish = .{ .ms = GraceProbe.grace_ms } });
+    try std.testing.expectEqual(HostRuntime.CloseOutcome.pending, runtime.sessionCloseOutcome(session));
+
+    var probe: GraceProbe = .{ .rig = &rig, .session = session };
+    rig.f.resident.connect_ready_at_start = false;
+    rig.f.resident.before_wait_hook = GraceProbe.beforeWait;
+    rig.f.resident.before_wait_ctx = &probe;
+    defer rig.f.resident.before_wait_hook = null;
+    var other = peer;
+    other.designator = "other.test:1";
+    try std.testing.expectError(driver.Error.HandshakeTimedOut, runtime.connectLocator(other, .inherit));
+    try std.testing.expectEqual(@as(?HostRuntime.CloseOutcome, .timed_out), probe.outcome_after_grace);
 }

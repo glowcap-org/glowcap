@@ -8,6 +8,7 @@ const driver_core = @import("driver_core");
 
 const descriptor_wait = @import("descriptor_wait.zig");
 const pump = @import("pump.zig");
+const step = @import("step.zig");
 const resident_state = @import("resident.zig");
 const runtime = @import("../host_runtime.zig");
 
@@ -103,6 +104,8 @@ fn awaitResidentConnect(
     defer std.debug.assert(self.pending_resident_dials.remove(key));
     const deadline_ms = self.budgetDeadline(budget);
     while (true) {
+        // A sibling's close grace bounds this wait, so it expires here too.
+        try step.progressDueCloses(self);
         try Internal.applySettleMailbox(self);
         _ = try Internal.attempt(self, .operational, .turn);
         try Internal.advancePendingOpens(self);
