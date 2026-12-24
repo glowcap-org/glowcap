@@ -213,7 +213,7 @@ export function told(rows: readonly Row[]): Row[] {
 }
 
 /** What stopped the last run as a whole. The controller also lists a withdrawal
- * here, which is what the operator asked for and is no trouble. */
+ * here. The operator asked for that, so it is no trouble. */
 export function troubles({ conditions, receipts }: Report): string[] {
 	const asked = receipts?.filter((ack) => ack.withdrawn).map((ack) => ack.reason) ?? [];
 	return conditions.deployment?.messages.filter((said) => !asked.includes(said)) ?? [];
