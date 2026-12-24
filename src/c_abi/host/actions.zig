@@ -13,6 +13,7 @@ const Broken = @import("foundation").break_cause.Broken;
 const shared = @import("c_abi_shared");
 const driver_core = @import("driver_core");
 const model = @import("model");
+const engine = @import("engine");
 const c = @import("mod.zig");
 const host_error = @import("error.zig");
 const instance = @import("instance.zig");
@@ -253,30 +254,27 @@ pub fn provideGiftId(
     if (!instance.embedderOwnsDrive(inst, "provide_gift_id")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const bytes = shared.sliceFromC(gift_id, gift_id_len) catch |err|
         return shared.marshalErrorToCode(err);
-    const was_pending = inst.core.node.hasPendingGift(ticket);
-    inst.core.provideGiftId(ticket, bytes) catch |err| {
-        // A refusal that left the ticket, or never had one, is the caller's.
-        if (!was_pending or inst.core.node.hasPendingGift(ticket)) return host_error.errToCode(err);
-        return unobservedGiftFailure(inst, err);
-    };
-    return shared.GLOWCAP_OK;
+    const outcome = inst.core.provideGiftId(ticket, bytes) catch |err| return host_error.errToCode(err);
+    return giftOutcomeCode(inst, outcome);
 }
 
 pub fn giftIdFailed(host: ?*c.GlowcapHost, ticket: u64) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(inst, "gift_id_failed")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
-    const delivery = inst.core.giftIdFailed(ticket) catch |err| return host_error.errToCode(err);
-    return switch (delivery) {
-        .delivered, .stale => shared.GLOWCAP_OK,
-        .unobserved => unobservedGiftFailure(inst, error.EntropyUnavailable),
-    };
+    const outcome = inst.core.giftIdFailed(ticket) catch |err| return host_error.errToCode(err);
+    return giftOutcomeCode(inst, outcome);
 }
 
-/// Settle the action of a handoff that failed with no answer to break. The
-/// action is spent and the caller only runs the drain, so the cause belongs in
-/// the Context's journal (ADR-0031), as the driver's drain reports it. A Host
-/// made without a Context has no journal, and the return is all that is left.
-fn unobservedGiftFailure(inst: *instance.Instance, cause: anyerror) i32 {
+/// The return for a settled gift action. A handoff that failed with no answer
+/// to break has spent its action and the caller only runs the drain, so the
+/// cause belongs in the Context's journal (ADR-0031), as the driver's drain
+/// reports it. A Host made without a Context has no journal, and the return is
+/// all that is left.
+fn giftOutcomeCode(inst: *instance.Instance, outcome: engine.Node.GiftOutcome) i32 {
+    const cause = switch (outcome) {
+        .stale, .provided, .delivered => return shared.GLOWCAP_OK,
+        .unobserved => |cause| cause,
+    };
     const scope = inst.diagnostics orelse return host_error.errToCode(cause);
     scope.context.failures.record(.{
         .layer = .core,

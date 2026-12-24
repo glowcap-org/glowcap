@@ -146,6 +146,7 @@ export const hostS = lazySymbols(() => libPath("glowcap_host"), {
 	glowcap_host_turn_forward: { parameters: [P, B, B, U, B, U, P], result: I, outBuffers: [] },
 	glowcap_host_turn_send: { parameters: [P, B, B, U, B, U, B], result: I, outBuffers: [6] },
 	glowcap_host_turn_tell: { parameters: [P, B, B, U, B, U], result: I, outBuffers: [] },
+	glowcap_host_turn_has_answer: { parameters: [P, B], result: I, outBuffers: [1] },
 	glowcap_host_turn_defer_if_answer: { parameters: [P, B], result: I, outBuffers: [1] },
 	glowcap_host_turn_spawn: { parameters: [P, P, P, P, B], result: I, outBuffers: [4] },
 	glowcap_host_turn_break: { parameters: [P, B, U], result: I, outBuffers: [] },

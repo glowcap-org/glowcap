@@ -4,7 +4,7 @@
 ;; A keyed-relay peer holds an inbound socket at a relay under its key
 ;; designator; the dialer opens the relay's rendezvous leg and the keyed OCapN
 ;; handshake runs end to end over it. This module adapts one client WebSocket
-;; (net/rfc6455) to the `async-transport` record the pump drives: each binary
+;; (ws-client.rkt) to the `async-transport` record the pump drives: each binary
 ;; message is one inbound chunk, and the host's stream delimiter owns framing,
 ;; as over TCP.
 ;;
@@ -22,7 +22,8 @@
          net/url
          "atomic.rkt"
          "async.rkt"
-         "constants.rkt")
+         "constants.rkt"
+         "ws-client.rkt")
 
 (provide ws-transport)
 
@@ -34,7 +35,7 @@
 ;; seam so tests can force asynchronous failures without a timing-dependent
 ;; network peer.
 (define (ws-transport url-string
-                      #:connect [connect ws-connect]
+                      #:connect [connect open-websocket]
                       #:recv [recv ws-recv]
                       #:send [send ws-send!]
                       #:close [close ws-close!])
@@ -150,8 +151,11 @@
    abort!))
 
 (module+ test
-  (require rackunit
-           racket/list)
+  (require openssl
+           rackunit
+           racket/list
+           racket/runtime-path
+           racket/tcp)
 
   ;; Ordinary writes retain the caller's immutable byte string. Oversized
   ;; writes pay one explicit `subbytes` copy per bounded WebSocket message;
@@ -241,4 +245,56 @@
   (check-false (apply sync/timeout 0.05 parked))
   ((abortable-transport-abort! unread))
   (for ([operation (in-list parked)])
-    (check-not-false (sync/timeout 5 operation))))
+    (check-not-false (sync/timeout 5 operation)))
+
+  ;; A `wss` dial verifies the server's certificate and name before it sends a
+  ;; request, however the route spells its scheme. The fixture certificate names
+  ;; `localhost` and is signed by the fixture root.
+  (define-runtime-path tls-fixtures "../../../test/net/fixtures")
+  (define (fixture name) (build-path tls-fixtures name))
+  (define tls-listener (ssl-listen 0 5 #t "127.0.0.1"))
+  (ssl-load-certificate-chain! tls-listener (fixture "tls_server.pem"))
+  (ssl-load-private-key! tls-listener (fixture "tls_server.key"))
+  (define tcp-listener (tcp-listen 0 5 #t "127.0.0.1"))
+  (define (listener-port addresses listener)
+    (define-values (_host port _peer _peer-port) (addresses listener #t))
+    port)
+  (define tls-port (listener-port ssl-addresses tls-listener))
+  (define tcp-port (listener-port tcp-addresses tcp-listener))
+  (define upgrades 0)
+  ;; Answer each upgrade with one binary message, "hi".
+  (define (serve accept listener)
+    (thread
+     (lambda ()
+       (let loop ()
+         (with-handlers ([exn:fail? void])
+           (define-values (in out) (accept listener))
+           (define key (cadr (regexp-match #rx#"Sec-WebSocket-Key: ([^\r]*)\r\n.*?\r\n\r\n" in)))
+           (set! upgrades (add1 upgrades))
+           (write-bytes (bytes-append #"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                                      #"Connection: Upgrade\r\nSec-WebSocket-Accept: "
+                                      (websocket-accept-key key) #"\r\n\r\n\202\2hi")
+                        out)
+           (flush-output out))
+         (loop)))))
+  (define servers (list (serve ssl-accept tls-listener) (serve tcp-accept tcp-listener)))
+  (define (first-message url)
+    (define opened (ws-transport url))
+    (begin0 ((async-transport-read-some! opened) never-evt)
+      ((abortable-transport-abort! opened))))
+  (define (tls-url scheme host) (format "~a://~a:~a/relay" scheme host tls-port))
+  (for ([scheme (in-list '("wss" "WSS"))])
+    (check-exn #rx"certificate verify failed"
+               (lambda () (first-message (tls-url scheme "localhost")))
+               "an untrusted root is refused")
+    (parameterize ([ssl-default-verify-sources (list (fixture "tls_root.pem"))])
+      (check-exn #rx"certificate verify failed"
+                 (lambda () (first-message (tls-url scheme "127.0.0.1")))
+                 "a certificate for another name is refused")))
+  (check-equal? upgrades 0 "a refused server saw a request")
+  (parameterize ([ssl-default-verify-sources (list (fixture "tls_root.pem"))])
+    (check-equal? (first-message (tls-url "wss" "localhost")) #"hi"))
+  (check-equal? (first-message (format "ws://127.0.0.1:~a/relay" tcp-port)) #"hi")
+  (for-each kill-thread servers)
+  (ssl-close tls-listener)
+  (tcp-close tcp-listener))

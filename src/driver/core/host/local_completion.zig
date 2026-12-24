@@ -52,7 +52,7 @@ pub const Reply = struct {
 
     pub fn cancelPreparation(self: *Reply) void {
         if (self.result != .prepared) return;
-        lower.releaseValueCapabilitiesTerminalAt(self.producer.host, &.{self.result.prepared}, null);
+        lower.releaseValueCapabilitiesTerminal(self.producer.host, &.{self.result.prepared});
         var arena = self.storage.promote(self.producer.host.allocator);
         arena.deinit();
         self.storage = .init;

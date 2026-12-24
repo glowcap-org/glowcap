@@ -32,7 +32,8 @@ def _key_material_is_cleared() -> None:
         try:
             assert loop.wrapper_host().seed == identity
         finally:
-            await loop.close()
+            loop.close()
+            await loop.wait_closed()
 
     _host.glowcap_host_new_in = record
     try:

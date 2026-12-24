@@ -35,10 +35,13 @@ import { ab } from "../internal/seam.ts";
 import { traceDrainHost } from "../trace.ts";
 import { enterDeliver, exitDeliver, insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import { duplicateReadinessDescriptor, joinParker } from "./parker.ts";
+import { Parker, parkerLibc } from "./parker.ts";
 
 import { DriverLoopLifecycle } from "./lifecycle.ts";
 import { type ListenerWaiter, loopClosedError, utf8Encoder } from "./state.ts";
+
+/** The process's one parker, shared by every loop. */
+const parker = new Parker(parkerLibc);
 
 export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 	// ── Extension transports ──────────────────────────────────────────────────
@@ -98,8 +101,8 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		const out = new Uint8Array(4);
 		checkDriver(loopS.glowcap_driver_readiness_fd(this._h, ab(out)));
 		const fd = new DataView(out.buffer).getInt32(0, true);
-		const dup = duplicateReadinessDescriptor(fd);
-		this._parkExited = joinParker(this, dup, (error) => this._failBackground(error));
+		const dup = parker.duplicate(fd);
+		this._parkExited = parker.join(this, dup, (error) => this._failBackground(error));
 		// Drain anything already pending before the first signal.
 		try {
 			this.stepNow();

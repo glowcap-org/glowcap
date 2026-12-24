@@ -210,24 +210,23 @@ pub fn dialCancelled(self: *Host, ticket: engine.Node.PendingId, route_index: us
 
 /// Answer a `need_gift_id` action with 32 host-drawn bytes: the node
 /// originates the claimed handoff and this call flushes its legs,
-/// exporter first. A stale ticket is a no-op.
-pub fn provideGiftId(self: *Host, ticket: u64, gift_id: []const u8) !void {
+/// exporter first. A stale ticket is a no-op. An error leaves the ticket
+/// pending, and a handoff that failed for good is an outcome.
+pub fn provideGiftId(self: *Host, ticket: u64, gift_id: []const u8) !engine.Node.GiftOutcome {
     try self.refuseReentry();
-    self.node.provideGiftId(ticket, gift_id) catch |err| {
-        if (!self.node.hasPendingGift(ticket)) finishCommittedEffect(self);
-        return err;
-    };
+    const outcome = try self.node.provideGiftId(ticket, gift_id);
     finishCommittedEffect(self);
+    return outcome;
 }
 
 /// Report that the embedder could not answer a `need_gift_id` action. The
 /// pending handoff settles broken rather than retaining an action ticket no
 /// runtime can complete. A stale ticket is a no-op.
-pub fn giftIdFailed(self: *Host, ticket: u64) !engine.Node.GiftFailureDelivery {
+pub fn giftIdFailed(self: *Host, ticket: u64) !engine.Node.GiftOutcome {
     try self.refuseReentry();
-    const delivery = self.node.giftIdFailed(ticket);
+    const outcome = self.node.giftIdFailed(ticket);
     finishCommittedEffect(self);
-    return delivery;
+    return outcome;
 }
 
 /// Redeem a signed give that must settle the question this session asked at

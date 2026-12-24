@@ -173,7 +173,7 @@ pub const ExportTable = struct {
     }
 
     /// A minted row. The bootstrap row is constant and has no mutable form.
-    fn mintedRowPtr(self: *ExportTable, position: Id) ?*ExportRow {
+    pub fn mintedRowPtr(self: *ExportTable, position: Id) ?*ExportRow {
         const index = self.indexOf(position) orelse return null;
         return self.rows.getPtr(index);
     }
@@ -208,11 +208,6 @@ pub const ExportTable = struct {
         return row.purpose == .projected_actor or row.purpose == .local_promise_answer;
     }
 
-    fn projectedRow(self: *ExportTable, position: Id) ?*ExportRow {
-        const row = self.mintedRowPtr(position) orelse return null;
-        return if (row.purpose == .projected_actor) row else null;
-    }
-
     fn queueReleased(self: *ExportTable, position: Id, row: *ExportRow) void {
         const actor = &row.purpose.projected_actor;
         const index = self.indexOf(position).?;
@@ -226,11 +221,17 @@ pub const ExportTable = struct {
 
     pub const CustodyChange = enum { retain, release };
 
-    /// Apply one ownership change to a projected occurrence. Its count cannot overflow:
-    /// every occurrence is backed by a distinct retained tree slot and the
-    /// retained tree budgets are byte counts that fit in the address space.
-    pub fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: CustodyChange) bool {
-        const row = self.projectedRow(position) orelse return false;
+    fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: CustodyChange) bool {
+        const row = self.mintedRowPtr(position) orelse return false;
+        if (row.purpose != .projected_actor) return false;
+        return self.updateActorRow(position, row, through_stamp, change);
+    }
+
+    /// Apply one ownership change to a projected occurrence, whose `row` the
+    /// caller holds. Its count cannot overflow: every occurrence is backed by
+    /// a distinct retained tree slot and the retained tree budgets are byte
+    /// counts that fit in the address space.
+    pub fn updateActorRow(self: *ExportTable, position: Id, row: *ExportRow, through_stamp: u64, comptime change: CustodyChange) bool {
         const actor = &row.purpose.projected_actor;
         if (actor.stamp > through_stamp) return false;
         switch (change) {

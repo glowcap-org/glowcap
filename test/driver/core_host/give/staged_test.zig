@@ -150,7 +150,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     }
     if (success) {
         const gift_id = @as([32]u8, @splat(0x5a));
-        try gifter.provideGiftId(gift_ticket.?, &gift_id);
+        _ = try gifter.provideGiftId(gift_ticket.?, &gift_id);
     } else {
         _ = try gifter.giftIdFailed(gift_ticket.?);
     }
@@ -160,7 +160,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
         .ctx = &staged_reply,
         .func = NestedCallCapture.record,
     }));
-    if (owner == .observed) try std.testing.expect(std.mem.find(u8, staged_reply.reason(), "GiftIdUnavailable") != null);
+    if (owner == .observed) try std.testing.expect(std.mem.find(u8, staged_reply.reason(), "EntropyUnavailable") != null);
     try std.testing.expect(!g_to_r.a.isTerminating());
     try std.testing.expect(g_to_r.a.sessionOpen());
     var deliveries: usize = 0;

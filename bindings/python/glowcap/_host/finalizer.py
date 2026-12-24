@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable
 
 from .. import _constants as _abi
+from .._deferred_releases import _DeferredReleases
 from .._errors import _host_error
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
@@ -18,13 +19,8 @@ from .._trampoline import _unregister_behavior as _unregister_global_behavior
 # finalization uses the post-turn queue below; any other refusal transfers into
 # this process-level retry owner. Safe Host boundaries claim one finite batch,
 # and interpreter shutdown gets the final attempt. The queue keeps
-# the allocator context alive until FFI release really succeeds. The lock is
-# reentrant because the collector can run a Host finalizer on the thread that
-# already holds it. A finalizer only appends, so the drain takes the head it
-# copied and leaves the tail.
-_deferred_finalizer_states: deque[_HostFinalizerState] = deque()
-_deferred_finalizer_ids: set[int] = set()
-_deferred_finalizer_lock = threading.RLock()
+# the allocator context alive until FFI release really succeeds.
+_deferred_finalizer_states: _DeferredReleases[_HostFinalizerState] = _DeferredReleases()
 
 
 class _HostFinalizerState:
@@ -110,12 +106,8 @@ def _retire_finalizer_state(state: _HostFinalizerState) -> None:
 
 def _defer_finalizer_state(state: _HostFinalizerState) -> None:
     """Transfer one refused finalizer release to the process retry owner."""
-    state_id = id(state)
-    with _deferred_finalizer_lock:
-        if not state.raw or state_id in _deferred_finalizer_ids:
-            return
-        _deferred_finalizer_ids.add(state_id)
-        _deferred_finalizer_states.append(state)
+    if state.raw:
+        _deferred_finalizer_states.add(state)
 
 
 def _release_unpublished_host(raw, context) -> BaseException | None:
@@ -135,12 +127,7 @@ def _drain_deferred_finalizer_states() -> None:
     """Retry one claimed Host and driver batch outside every FFI callback."""
     if _inside_turn():
         return
-    with _deferred_finalizer_lock:
-        batch = list(_deferred_finalizer_states)
-        for state in batch:
-            _deferred_finalizer_states.popleft()
-            _deferred_finalizer_ids.discard(id(state))
-    for state in batch:
+    for state in _deferred_finalizer_states.take():
         _release_finalizer_state(state, checked=False)
     # Import only at the safe boundary: the driver leaf imports Host retirement
     # lazily after a consuming release, so module construction stays acyclic.
@@ -151,8 +138,7 @@ def _drain_deferred_finalizer_states() -> None:
 
 def _pending_finalizer_retry_count() -> int:
     """Internal test observability for the process finalizer retry owner."""
-    with _deferred_finalizer_lock:
-        return len(_deferred_finalizer_states)
+    return len(_deferred_finalizer_states)
 
 
 atexit.register(_drain_deferred_finalizer_states)

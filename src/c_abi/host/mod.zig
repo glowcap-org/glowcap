@@ -568,6 +568,7 @@ pub const glowcap_host_session_bind_verified_channel_key = session.glowcap_host_
 
 pub const glowcap_host_turn_forward = turn.glowcap_host_turn_forward;
 pub const glowcap_host_turn_session = turn.glowcap_host_turn_session;
+pub const glowcap_host_turn_has_answer = turn.glowcap_host_turn_has_answer;
 pub const glowcap_host_turn_defer = turn.glowcap_host_turn_defer;
 pub const glowcap_host_turn_defer_if_answer = turn.glowcap_host_turn_defer_if_answer;
 pub const glowcap_host_turn_send = turn.glowcap_host_turn_send;

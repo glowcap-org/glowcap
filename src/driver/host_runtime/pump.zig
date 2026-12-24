@@ -292,24 +292,19 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {
         sampled_ms = sampleWaitTime(self);
-        limit = limit.sooner(step.pendingDeadline(self, sampled_ms.?));
+        var bounded = step.boundWait(self, requested, sampled_ms.?);
         if (self.opts.busy_poll_ns != 0 and residents > 0) {
-            if (Internal.spinForRecords(self, start, limit.remaining(sampled_ms))) |index| return index;
+            if (Internal.spinForRecords(self, start, bounded.limit.remaining(sampled_ms))) |index| return index;
             _ = sampleWaitTime(self);
             Internal.flushResidents(self, .park);
             if (Internal.readyResident(self, start)) |index| return index;
-            // Resident submission can arm debt. Pending Host rows have not
-            // advanced, so their selected deadline still applies.
-            limit = limit.sooner(self.resident_retry_due_ms);
+            // The reaped completions and the submission can each arm or
+            // clear a resident's timer or its retry.
             sampled_ms = sampleWaitTime(self);
+            bounded = step.boundWait(self, requested, sampled_ms.?);
         }
-        for (self.residents.items, 0..) |registered, index| {
-            const remaining_ms = limit.remaining(sampled_ms);
-            const bound = registered.resident.waitBoundMs(remaining_ms);
-            if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
-            limit = .{ .deadline = sampled_ms.? +| bound };
-            timed_resident = index;
-        }
+        limit = bounded.limit;
+        timed_resident = bounded.timed_resident;
     }
     if (parking) park: {
         const timeout_ms = limit.remaining(sampled_ms);
@@ -328,6 +323,8 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         if (Internal.readyResident(self, start)) |index| return index;
         return if (ended == .woke) null else timed_resident;
     }
+    // A park at zero runs every resident's timers. Descriptors report none.
+    if (limit == .poll) timed_resident = step.dueResident(self);
     self.extra_fd_scratch.clearRetainingCapacity();
     for (0..residents) |k| {
         self.extra_fd_scratch.appendAssumeCapacity(self.residents.items[(start + k) % residents].readiness_fd);

@@ -108,6 +108,16 @@
 ;; parks. The archive's last-error slot is thread-local, so the call reports its
 ;; diagnostic through the optional caller buffer, #f when it left none.
 ;;
+;; Every call pays for one OS thread, one channel and one diagnostic buffer. The
+;; thread ends with its call, so nothing has to retire it. A worker kept for each
+;; connection would need its release to stop it, and no custodian owns an OS
+;; thread: killing the caller mid-call leaves the connection's gate held, and a
+;; place can exit without running finalizers. Either would strand the worker for
+;; the life of the process.
+;;
+;; A Racket built without OS threads makes the call on the place's own thread,
+;; so every green thread stops until it returns.
+;;
 ;; The C call still holds the handle and the buffers in `args`, so the caller's
 ;; breaks wait for it to return. Shutting the handle down is what ends it early.
 ;; The thunk names `args` after the call because a killed caller drops its own

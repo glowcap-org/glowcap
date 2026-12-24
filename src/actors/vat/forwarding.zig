@@ -112,9 +112,10 @@ pub const ForwardReservation = union(enum) {
     answer: struct { context: *ForwardContext, listener: vat_mod.ListenerReservation },
 };
 
-fn destination(turn: *const Turn) !?Answer {
+/// Where this turn's answer goes, null when nobody waits for one.
+pub fn destination(turn: *const Turn) error{NotLocal}!?Answer {
     return switch (turn.origin) {
-        .local => Error.NotLocal,
+        .local => error.NotLocal,
         .eventual => |eventual| if (eventual.answer) |id| .{ .local = id } else null,
         .served => |answer| if (answer) |target| .{ .wire = .{ .port = turn.source.port, .target = target } } else null,
     };

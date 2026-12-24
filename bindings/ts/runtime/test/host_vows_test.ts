@@ -388,6 +388,11 @@ class CountedHost extends Host {
 	set toldRunning(count: number) {
 		this._toldRunning = count;
 	}
+	readonly sentVerbs: (string | null)[] = [];
+	override send(...call: Parameters<Host["send"]>): ReturnType<Host["send"]> {
+		this.sentVerbs.push(call[1]);
+		return super.send(...call);
+	}
 }
 
 Deno.test("a tell past the running-behavior cap is refused before its behavior starts", async () => {
@@ -407,21 +412,32 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		const thrower = host.spawn(() => {
 			throw new Error("sync sentinel");
 		});
+		const sync = host.spawn((verb) => {
+			started.push(verb);
+			return null;
+		});
 		host.tell(actor, "wait");
 		host.tell(actor, "refused");
+		host.tell(sync, "refused sync");
 		await host.settleActions();
 		assertDeepEquals(started, ["wait"]);
 		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP);
 		const failures = host.takeFailures();
 		assert(
-			failures.length === 1 && failures[0].operation === "tell.behavior" &&
-				failures[0].primaryMessage.includes("async behaviors are already running"),
-			`the refused tell reported ${failures.map((f) => `${f.operation}: ${f.primaryMessage}`).join()}`,
+			failures.length === 2 &&
+				failures.every((f) =>
+					f.operation === "tell.behavior" &&
+					f.primaryMessage.includes("async behaviors are already running")
+				),
+			`the refused tells reported ${failures.map((f) => `${f.operation}: ${f.primaryMessage}`).join()}`,
 		);
 
 		// An answered call has a caller to bound it, so the cap never refuses one.
 		assertEquals(await host.send(actor, "answered"), 7n);
 		assertEquals(await host.send(proxy, "any"), 7n);
+		// The turn itself forwards, as it does below the cap. The Host sends nothing of its own.
+		assertEquals(started.at(-1), "forwarded");
+		assertDeepEquals(host.sentVerbs, ["answered", "any"]);
 		await assertRejects(() => host.send(actor, "fail"), "async sentinel");
 		await assertRejects(() => host.send(thrower, "any"), "sync sentinel");
 		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP);

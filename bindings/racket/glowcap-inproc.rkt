@@ -169,7 +169,8 @@
          (check/inproc release-code))))))
 
 ;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful
-;; end of stream. Other threads in the place keep running.
+;; end of stream. Other threads in the place keep running, unless Racket was built
+;; without OS threads.
 (define (inproc-connection-read-frame cn)
   (call-with-semaphore
    (inproc-connection-read-gate cn)
