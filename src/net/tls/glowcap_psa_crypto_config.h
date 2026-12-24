@@ -44,6 +44,11 @@
 #define MBEDTLS_PK_PARSE_C
 #define MBEDTLS_PSA_BUILTIN_GET_ENTROPY
 #define MBEDTLS_PSA_CRYPTO_C
+/* The PSA key slots, the random generator, and its entropy source are one
+ * per process, and each Host that dials a wss:// relay runs TLS on its own
+ * thread. Without this layer those threads share that state unlocked. */
+#define MBEDTLS_THREADING_C
+#define MBEDTLS_THREADING_PTHREAD
 /* Mbed TLS certificate verification uses the platform wall clock. Without both
  * features Mbed TLS omits notBefore/notAfter enforcement. */
 #define MBEDTLS_HAVE_TIME

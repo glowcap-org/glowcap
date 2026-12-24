@@ -426,7 +426,7 @@ pub fn main(init: std.process.Init) !void {
     const read_buffer_bytes: u32 = @intCast(@min(frame_cap, 16 * 1024));
     var resident = try WebrtcResident.init(
         allocator,
-        try webrtc.Backend.initBound(allocator, &server_resident, hub.authority(), 256, read_buffer_bytes),
+        try webrtc.Backend.initBound(allocator, &server_resident, hub.authority(), 256, read_buffer_bytes, .{}),
         .{},
     );
     defer {

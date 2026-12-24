@@ -12,6 +12,13 @@ const runtime_contract = @import("net").tls.runtime;
 
 const c = @import("mbedtls_c");
 
+comptime {
+    // Mbed TLS keeps its key slots and random generator per process, and
+    // Hosts on different threads step their own TLS clients at once. Only
+    // the vendor's threading layer locks that shared state.
+    if (!@hasDecl(c, "MBEDTLS_THREADING_C")) @compileError("Mbed TLS must be built with MBEDTLS_THREADING_C");
+}
+
 const CryptoProcess = struct {
     mutex: std.Io.Mutex = .init,
     leases: usize = 0,

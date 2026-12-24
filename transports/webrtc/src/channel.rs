@@ -123,11 +123,7 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 					return;
 				}
 				let (lock, cvar) = &*shared.inbound;
-				{
-					let mut inbound = lock.lock().unwrap();
-					inbound.queued_bytes += incoming_len;
-					inbound.packets.push_back(msg.data);
-				}
+				lock.lock().unwrap().push(msg.data);
 				cvar.notify_all();
 				shared.endpoint.signal(shared.id, EV_READABLE);
 			}
@@ -184,9 +180,10 @@ pub(crate) async fn drain_outbound(dc: Arc<dyn DataChannel>, shared: Arc<PeerSha
 }
 
 /// Park until the reader has taken enough out of `inbound` to leave room for the
-/// whole incoming message under `INBOUND_BUFFER_BOUND`. Returns false once the
-/// channel has closed, or when a single message is larger than the inbound
-/// budget and cannot be admitted without breaking the bound.
+/// whole incoming message and its packet charge under `INBOUND_BUFFER_BOUND`.
+/// Returns false once the channel has closed, or when a single message is
+/// larger than the inbound budget and cannot be admitted without breaking the
+/// bound.
 ///
 /// The `webrtc` 0.20 channel pump awaits this before appending the message it
 /// just polled and before polling another one. That serialization is the
@@ -198,7 +195,7 @@ pub(crate) async fn await_inbound_room(
 	drained: &Notify,
 	incoming_len: usize,
 ) -> bool {
-	if incoming_len > MAX_PACKET_BYTES || incoming_len > INBOUND_BUFFER_BOUND {
+	if incoming_len > MAX_PACKET_BYTES || Inbound::charge(incoming_len) > INBOUND_BUFFER_BOUND {
 		return false;
 	}
 	loop {
@@ -208,7 +205,7 @@ pub(crate) async fn await_inbound_room(
 			if guard.closed {
 				return false;
 			}
-			if guard.queued_bytes <= INBOUND_BUFFER_BOUND - incoming_len {
+			if guard.has_room(incoming_len) {
 				return true;
 			}
 		}
@@ -276,7 +273,7 @@ pub(crate) fn take_inbound_packet(state: &mut Inbound, dest: &mut [MaybeUninit<u
 	}
 	let packet = state.packets.pop_front().unwrap();
 	dest[..packet.len()].write_copy_of_slice(&packet);
-	state.queued_bytes = state.queued_bytes.saturating_sub(packet.len());
+	state.charged_bytes = state.charged_bytes.saturating_sub(Inbound::charge(packet.len()));
 	packet.len() as isize
 }
 

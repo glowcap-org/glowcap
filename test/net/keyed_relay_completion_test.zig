@@ -26,7 +26,7 @@ const openAdmissionRelay = admission.openAdmissionRelay;
 /// Stated under runtime safety, where each of the three `std.ArrayList(u8)`
 /// headers (`upgrade_buf`, `raw_in`, `ws_out`) carries std's one-word
 /// `pointer_stability` lock.
-const keyed_relay_connection_state_bytes: usize = 272;
+const keyed_relay_connection_state_bytes: usize = 288;
 const keyed_relay_pending_dial_state_bytes: usize = 3896;
 const keyed_relay_resolver_job_state_bytes: usize = 1136;
 

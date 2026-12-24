@@ -152,9 +152,16 @@ const MAX_ICE_CANDIDATE_BYTES: usize = constants_gen::MAX_ICE_CANDIDATE_BYTES;
 const MAX_PENDING_CANDIDATES: usize = constants_gen::MAX_PENDING_ICE_CANDIDATES;
 const CANDIDATE_QUEUE_BYTES: usize = constants_gen::PENDING_ICE_CANDIDATE_QUEUE_BYTES;
 
-/// How many unread inbound packet bytes may pile up in the C-facing staging
-/// buffer before the sidecar pauses its channel poller.
+/// How much unread inbound storage may pile up in the C-facing staging buffer
+/// before the sidecar pauses its channel poller. Each packet is charged its
+/// bytes plus `INBOUND_PACKET_OVERHEAD`.
 const INBOUND_BUFFER_BOUND: usize = constants_gen::DATA_CHANNEL_QUEUE_BYTES;
+
+/// What one staged inbound packet costs beyond its bytes: its queue entry and
+/// an allowance for its heap block. The far peer chooses the message size, so
+/// without this charge a stream of one-byte messages would hold many times
+/// `INBOUND_BUFFER_BOUND` in memory while counting as that many bytes.
+const INBOUND_PACKET_OVERHEAD: usize = std::mem::size_of::<BytesMut>() + 32;
 
 /// The SCTP receive window bound passed to `webrtc` 0.20. It is separate from
 /// the C-facing staging bound above: the crate may hold bytes it has received
@@ -178,9 +185,26 @@ const MAX_ICE_CREDENTIAL_BYTES: usize = constants_gen::MAX_ICE_CREDENTIAL_BYTES;
 /// whether an empty terminal read is EOF or `ERR`.
 struct Inbound {
 	packets: VecDeque<BytesMut>,
-	queued_bytes: usize,
+	/// The charge of every staged packet, at most `INBOUND_BUFFER_BOUND`.
+	charged_bytes: usize,
 	closed: bool,
 	failed: bool,
+}
+
+impl Inbound {
+	/// What a packet of `len` bytes holds against `INBOUND_BUFFER_BOUND`.
+	const fn charge(len: usize) -> usize {
+		len + INBOUND_PACKET_OVERHEAD
+	}
+
+	fn has_room(&self, len: usize) -> bool {
+		self.charged_bytes <= INBOUND_BUFFER_BOUND.saturating_sub(Self::charge(len))
+	}
+
+	fn push(&mut self, packet: BytesMut) {
+		self.charged_bytes += Self::charge(packet.len());
+		self.packets.push_back(packet);
+	}
 }
 
 /// Channel establishment state read by the non-blocking open check. `closed`

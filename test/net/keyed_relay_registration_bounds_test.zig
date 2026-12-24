@@ -2,7 +2,8 @@
 //! promoted legs for the Loop. At that count it starts no replacement leg,
 //! however many turns pass, and the first accept frees a seat and starts one.
 //! The fake platform connects every leg at once, so the proof is the backlog
-//! arithmetic alone.
+//! arithmetic alone. A leg the relay accepts and never answers is closed at
+//! its handshake deadline, and the listener schedules its replacement.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -107,4 +108,28 @@ test "keyed-relay listener pauses registration at the unaccepted bound and resum
     try backend.submitClose(2, listen_fd);
     try std.testing.expectEqual(@as(i32, 0), (try awaitCompletion(&backend, 2)).result);
     try std.testing.expect(backend.registration.leg == null);
+}
+
+test "keyed-relay listener replaces a registration leg the relay never answers" {
+    var backend = try AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
+        .url = "ws://127.0.0.1:1/relay",
+        .entropy_seed = @splat(0x93),
+        .send_staging_bytes = admission.frame_cap,
+        .registration = .{ .url = "ws://127.0.0.1:1/register", .handshake_ms = 0 },
+    });
+    defer deinitAdmissionBackend(&backend);
+    const identity = crypto.SecretKey.fromSeed(@splat(0x75)).publicKey();
+    const listen_fd = try backend.openListener(.{ .relay = identity });
+
+    // The platform connects the leg and the relay sends no upgrade response.
+    // With no time left to park, the listener closes the leg and owes a retry.
+    var turns: usize = 0;
+    while (backend.registration.retry_at_ms == 0) : (turns += 1) {
+        try std.testing.expect(turns < 8);
+        try std.testing.expectEqual(@as(usize, 0), try poll(&backend));
+    }
+    try std.testing.expect(backend.registration.leg == null);
+
+    try backend.submitClose(2, listen_fd);
+    try std.testing.expectEqual(@as(i32, 0), (try awaitCompletion(&backend, 2)).result);
 }
