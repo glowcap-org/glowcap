@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A peer that sends its hello followed by many tiny encrypted records in one read no longer makes a Host copy the rest of that read once for every record. The cost of draining held input now grows with its size, where before it grew with the square of it.
 - A message that nests sets many levels deep around a large value is now refused with `CompareBudgetExhausted` once checking it for duplicates would read that value more than a few megabytes over. Before, one 1 MiB Syrup message could cost about two gigabytes of scanning. `max_compare_visits` now counts one visit for each 64 bytes read again.
 - A promise that settles while one of the peers it was forwarded to can no longer store an answer now completes cleanly. Before, a callback that used the promise again as that peer's connection closed could stop the process in a safe build, or leave its own result unsettled in a fast one.
 - A peer that settles one of its promises to another of its promises no longer loses its connection when the two promises together were forwarded to more than 1,024 recipients. Each promise still admits at most 1,024.
