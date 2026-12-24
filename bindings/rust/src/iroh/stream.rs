@@ -112,6 +112,13 @@ impl Drop for Stream {
 	}
 }
 
+/// The library's refusal of a read or write, carried whole so the session
+/// reports its code and diagnostic. Call it before any other `glowcap_iroh_*`
+/// call on this thread, because each one clears the diagnostic.
+fn refused(code: i32) -> io::Error {
+	io::Error::other(Error::with_transport_detail(code, iroh_last_error()))
+}
+
 impl AsyncRead for Stream {
 	fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
 		let me = self.get_mut();
@@ -147,7 +154,7 @@ impl AsyncRead for Stream {
 				return Poll::Ready(Ok(())); // clean end of stream
 			}
 			if rc != sys::OK {
-				return Poll::Ready(Err(io::Error::other(format!("iroh try_read failed (code {rc})"))));
+				return Poll::Ready(Err(refused(rc)));
 			}
 			buf.advance(count);
 			return Poll::Ready(Ok(()));
@@ -194,7 +201,7 @@ impl AsyncWrite for Stream {
 				}
 			}
 			if rc != sys::OK {
-				return Poll::Ready(Err(io::Error::other(format!("iroh try_write failed (code {rc})"))));
+				return Poll::Ready(Err(refused(rc)));
 			}
 			return Poll::Ready(Ok(count));
 		}
@@ -208,5 +215,52 @@ impl AsyncWrite for Stream {
 
 	fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
 		Poll::Ready(Ok(()))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::session_shared::io_err;
+	use std::future::poll_fn;
+
+	#[test]
+	fn a_refusal_reaches_the_session_with_the_library_diagnostic() {
+		let mut netlayer = std::ptr::null_mut();
+		// SAFETY: the seed is empty and the null config is the refusal under test, so the callee reads neither and
+		// writes at most a null handle to the local out-parameter. The null and zero diagnostic arguments omit the
+		// error capture.
+		let code = unsafe {
+			ffi::glowcap_iroh_netlayer_new(
+				std::ptr::null(),
+				0,
+				std::ptr::null(),
+				&mut netlayer,
+				std::ptr::null_mut(),
+				0,
+				std::ptr::null_mut(),
+			)
+		};
+		let error = io_err(refused(code));
+		assert_eq!(error.code(), sys::ERR_NULL_POINTER);
+		assert_eq!(error.message(), Some("iroh netlayer_new: config is required"));
+	}
+
+	#[tokio::test]
+	async fn a_refused_read_or_write_keeps_the_library_code() {
+		let netlayer = Netlayer::new(Config::new(Reachability::Direct)).await.unwrap();
+		let iloop = IrohLoop::start(Arc::clone(&netlayer.raw)).unwrap();
+		// The library answers a null connection with its own code, which is not an I/O failure.
+		let mut stream = Stream::new(std::ptr::null_mut(), iloop, Some(netlayer), true);
+		let mut bytes = [0u8; 8];
+		let read = poll_fn(|cx| Pin::new(&mut stream).poll_read(cx, &mut ReadBuf::new(&mut bytes)))
+			.await
+			.unwrap_err();
+		assert_eq!(io_err(read).code(), sys::ERR_NULL_POINTER);
+		let write = poll_fn(|cx| Pin::new(&mut stream).poll_write(cx, b"late"))
+			.await
+			.unwrap_err();
+		assert_eq!(io_err(write).code(), sys::ERR_NULL_POINTER);
+		stream.close().await.unwrap();
 	}
 }
