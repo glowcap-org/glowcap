@@ -22,7 +22,6 @@ const failure_reason = "relayed promise could not be settled";
 const PreparedHome = struct {
     key: topology.HomeKey,
     listener_export: model.ExportPosition,
-    current_wire_pos: u64,
     /// The listen a fresh listener sends, with its queue seat. Null when the
     /// proxy adopted the promise's armed listener, which the partner holds.
     listen: ?HomeListen,
@@ -34,8 +33,8 @@ const PreparedHome = struct {
         if (node.peer(self.key.home)) |home| {
             if (self.listen) |listen| {
                 home.cancelPendingReservation(listen.reservation);
-                releaseHomeListener(home, self.listener_export, self.current_wire_pos);
-            } else releaseAdoptedListener(home, self.listener_export, self.current_wire_pos);
+                releaseHomeListener(home, self.listener_export, self.key.wire_pos);
+            } else releaseAdoptedListener(home, self.listener_export, self.key.wire_pos);
         }
         self.proxy.deinit(node.allocator);
         self.* = undefined;
@@ -58,10 +57,6 @@ const PreparedHome = struct {
         };
         node.proxy_by_listener.putAssumeCapacity(listener_key, self.key);
         topology.insert(node, self.key, self.proxy);
-        node.proxy_by_source.putAssumeCapacity(.{
-            .home = self.key.home,
-            .wire_pos = self.current_wire_pos,
-        }, self.key);
         if (self.listen != null) actions.pushReserved(node, .{ .flush = self.key.home });
         self.committed = true;
     }
@@ -218,7 +213,7 @@ fn withdraw(self: *Node, key: topology.RecipientKey, proxy: *topology.Proxy, nex
     if (self.peer(key.proxy.home)) |home| {
         const listener = model.ExportPosition.from(withdrawn.listener_export);
         home.withdrawQueuedListen(listener);
-        releaseHomeListener(home, listener, withdrawn.current_wire_pos);
+        releaseHomeListener(home, listener, key.proxy.wire_pos);
     }
     withdrawn.deinit(self.allocator);
     return following;
@@ -243,15 +238,14 @@ fn releaseAdoptedListener(home: *engine.Peer, listener: model.ExportPosition, cu
     std.debug.assert(home.session_state.detachPromiseSettlingNodeConsumer(source, listener));
 }
 
-/// The proxy a promise's home keys it under: its current wire position, or
-/// the source row an earlier admission already indexed.
+/// The key a promise's proxy row has: its home and its current wire position
+/// there, which a shortening of the promise has already advanced.
 fn homeKeyOf(self: *Node, promise: passable.PromiseProjection) !topology.HomeKey {
     const home = self.peer(promise.home) orelse return error.PeerGone;
-    const source_key: topology.HomeKey = .{
+    return .{
         .home = promise.home,
         .wire_pos = home.session_state.promiseWirePosition(promise.source.import_position).int(),
     };
-    return self.proxy_by_source.get(source_key) orelse source_key;
 }
 
 fn prepareHome(
@@ -273,7 +267,7 @@ fn prepareHome(
             if (!try home.session_state.claimPromiseSettlingListener(settling_target, listener, null))
                 return error.UnexpectedMessage;
         } else {
-            home.session_state.installNodeSettlingResolver(listener);
+            try home.session_state.installNodeSettlingResolver(listener, settling_target);
         }
     }
     errdefer releaseHomeListener(home, listener, settling_target.int());
@@ -287,16 +281,12 @@ fn prepareHome(
     try session_mod.validate.validateSend(&home.session_state, message, .none);
     const reservation = try home.reservePending(.{ .message = message });
     errdefer home.cancelPendingReservation(reservation);
-    var proxy: topology.Proxy = .{
-        .listener_export = listener.int(),
-        .current_wire_pos = settling_target.int(),
-    };
+    var proxy: topology.Proxy = .{ .listener_export = listener.int() };
     errdefer proxy.deinit(self.allocator);
     try proxy.recipients.ensureUnusedCapacity(self.allocator, recipient_count);
     return .{
         .key = key,
         .listener_export = listener,
-        .current_wire_pos = settling_target.int(),
         .listen = .{ .message = message, .reservation = reservation },
         .proxy = proxy,
     };
@@ -312,7 +302,7 @@ fn adoptHome(
     settling_target: model.ImportPosition,
     recipient_count: usize,
 ) !PreparedHome {
-    var proxy: topology.Proxy = .{ .listener_export = 0, .current_wire_pos = settling_target.int() };
+    var proxy: topology.Proxy = .{ .listener_export = 0 };
     errdefer proxy.deinit(self.allocator);
     try proxy.recipients.ensureUnusedCapacity(self.allocator, recipient_count);
     const listener = try home.session_state.adoptPromiseSettlingListener(settling_target, null);
@@ -320,7 +310,6 @@ fn adoptHome(
     return .{
         .key = key,
         .listener_export = listener,
-        .current_wire_pos = settling_target.int(),
         .listen = null,
         .proxy = proxy,
     };
@@ -380,7 +369,6 @@ pub fn prepare(
     }
     try self.proxy_by_listener.ensureUnusedCapacity(self.allocator, @intCast(new_homes));
     try self.promise_proxies.ensureUnusedCapacity(self.allocator, @intCast(new_homes));
-    try self.proxy_by_source.ensureUnusedCapacity(self.allocator, @intCast(new_homes));
 
     groups = prepared.groups.iterator();
     while (groups.next()) |entry| {
