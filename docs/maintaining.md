@@ -322,6 +322,14 @@ release itself is two commands and two workflows.
    downloads the release's C SDK. Each registry job waits for the
    maintainer's approval in its environment.
 
+   A job that holds a registry's publishing identity uploads and runs
+   nothing else from outside the repository. The wheel is built by a job
+   with read permission alone, with the build backend `uv.lock` names by
+   hash, and the upload job checks the files against the digest that job
+   reported. The crate's build scripts run in a job with read permission
+   alone, and the upload job sends the package without building it. Each
+   consumer install is its own job with read permission alone.
+
 A failed job is re-run from the run's page with **Re-run failed jobs**. The
 release job resumes its own draft, skips an image tag it already pushed, and
 refuses a published release or another run's draft. A registry outage is

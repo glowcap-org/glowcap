@@ -20,6 +20,8 @@ dependencies = []
 # message may span, which `max_size` alone does not.
 # dep websockets: The WebSocket server in the loopback reference relay, which development and tests use.
 dev = ["websockets>=17.4"]
+# dep setuptools: The build backend for the published wheel and source distribution. The publish workflow builds with the version and hash uv.lock holds.
+build = ["setuptools==84.2.1"]
 
 [tool.setuptools.packages.find]
 # The binding is the `glowcap` package: the core plus one submodule per transport

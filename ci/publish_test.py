@@ -4,7 +4,8 @@ Read the workflow's own jobs: every registry job runs in its environment after
 the contract job, with an OIDC token where the registry binds one and with the
 catalog account's secrets for the Racket catalog, and the registry steps skip a
 version the registry already holds, the crate's through ci/crate_publish.py.
-This does not reach a registry or GitHub runners.
+A job that holds a token uploads and runs nothing else from outside the
+repository. This does not reach a registry or GitHub runners.
 """
 
 import json
@@ -16,6 +17,30 @@ PUBLISH = ".github/workflows/publish.yml"
 RELEASE = ".github/workflows/release.yml"
 REGISTRY_JOBS = {"pypi": "pypi", "crates-io": "crates-io", "jsr": "jsr", "racket": "racket"}
 OIDC = {"contents": "read", "id-token": "write"}
+# What runs beside each registry identity, in order.
+UPLOADS = {
+    "pypi": [
+        "actions/checkout",
+        "actions/download-artifact",
+        "Require the distributions the build reported",
+        "Publish to PyPI",
+    ],
+    "crates-io": [
+        "actions/checkout",
+        "./.github/actions/rust",
+        "Authenticate as the crates.io trusted publisher",
+        "Publish the crate",
+    ],
+    "jsr": ["actions/checkout", "./.github/actions/pins", "denoland/setup-deno", "Publish the workspace packages"],
+}
+# The jobs that run code from outside the repository, and the upload each one serves.
+UNPRIVILEGED = {
+    "pypi-build": None,
+    "pypi-install": "pypi",
+    "crates-io-verify": None,
+    "crates-io-install": "crates-io",
+    "jsr-install": "jsr",
+}
 VALIDATE = ".github/workflows/validate-release.yml"
 
 
@@ -23,20 +48,19 @@ class PublishWorkflow(unittest.TestCase):
     def test_registry_jobs_follow_the_contract_in_their_environments(self):
         publish = workflow(PUBLISH)
         found = publish["jobs"]
-        self.assertEqual(set(found), {"contract", *REGISTRY_JOBS})
+        self.assertEqual(set(found), {"contract", *REGISTRY_JOBS, *UNPRIVILEGED})
         self.assertEqual(publish["permissions"], {"contents": "read"})
         self.assertIn("workflow_dispatch", publish["on"])
         for name, environment in REGISTRY_JOBS.items():
             job = found[name]
             with self.subTest(job=name):
-                self.assertEqual(job["needs"], "contract")
+                needed = [job["needs"]] if isinstance(job["needs"], str) else job["needs"]
+                self.assertEqual(needed[0], "contract")
                 self.assertEqual(job["environment"], environment)
                 self.assertEqual(job["permissions"], {"contents": "read"} if name == "racket" else OIDC)
                 checkouts = [item for item in job["steps"] if item.get("uses", "").startswith("actions/checkout@")]
                 refs = [item["with"]["ref"] for item in checkouts]
                 self.assertEqual(refs, ["${{ needs.contract.outputs.commit }}"])
-                scripts = [item.get("run", "") for item in job["steps"]]
-                self.assertTrue([script for script in scripts if 'binding_packages.py --registry "$VERSION"' in script])
         contract = found["contract"]
         self.assertNotIn("id-token", json.dumps(contract))
         verify = run(contract, "Verify the public release behind the tag")
@@ -46,6 +70,54 @@ class PublishWorkflow(unittest.TestCase):
         self.assertEqual(contract["if"], "github.ref_type == 'tag'")
         self.assertIsNone(publish["on"]["workflow_dispatch"])
         self.assertNotIn("inputs.", text(PUBLISH))
+
+    def test_a_job_that_holds_a_registry_identity_only_uploads(self):
+        found = jobs(PUBLISH)
+        holders = {name for name, job in found.items() if "id-token" in job.get("permissions", {})}
+        self.assertEqual(holders, set(UPLOADS))
+        for name, labels in UPLOADS.items():
+            with self.subTest(job=name):
+                steps = found[name]["steps"]
+                self.assertEqual([item.get("name") or item["uses"].split("@")[0] for item in steps], labels)
+        for name, upload in UNPRIVILEGED.items():
+            job = found[name]
+            with self.subTest(job=name):
+                self.assertEqual(job["permissions"], {"contents": "read"})
+                self.assertNotIn("environment", job)
+                self.assertNotIn("secrets.", json.dumps(job))
+                if upload is not None:
+                    self.assertEqual(job["needs"], ["contract", upload])
+                    language = {"pypi": "python", "crates-io": "rust", "jsr": "typescript"}[upload]
+                    self.assertEqual(
+                        run(job, "Install the published version in a fresh consumer"),
+                        f'python3 tools/check/binding_packages.py --registry "$VERSION" {language}',
+                    )
+
+    def test_pypi_uploads_the_distributions_the_locked_build_reported(self):
+        found = jobs(PUBLISH)
+        build = found["pypi-build"]
+        self.assertEqual(build["outputs"], {"archives": "${{ steps.built.outputs.archives }}"})
+        script = run(build, "Build the distributions with the locked backend")
+        self.assertIn("uv export --frozen --only-group build", script)
+        self.assertIn("--require-hashes", script)
+        self.assertEqual(step(build, "Report the distributions this job stores")["id"], "built")
+        self.assertEqual(
+            run(build, "Report the distributions this job stores"), "python3 ci/release_build.py report dist"
+        )
+        upload = found["pypi"]
+        self.assertEqual(upload["needs"], ["contract", "pypi-build"])
+        check = step(upload, "Require the distributions the build reported")
+        self.assertEqual(check["run"], "python3 ci/release_build.py stored dist pypi-build")
+        self.assertEqual(check["env"], {"STORED": "${{ toJSON(needs) }}"})
+        stored = [
+            item["with"] for item in build["steps"] if item.get("uses", "").startswith("actions/upload-artifact@")
+        ]
+        taken = [
+            item["with"] for item in upload["steps"] if item.get("uses", "").startswith("actions/download-artifact@")
+        ]
+        self.assertEqual([item["name"] for item in stored], ["pypi-distributions"])
+        self.assertEqual(taken, [{"name": "pypi-distributions", "path": "dist"}])
+        self.assertEqual(found["crates-io"]["needs"], ["contract", "crates-io-verify"])
 
     def test_registry_steps_skip_a_version_the_registry_holds(self):
         found = jobs(PUBLISH)
