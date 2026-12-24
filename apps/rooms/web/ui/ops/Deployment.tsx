@@ -22,11 +22,10 @@ import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
-import { branches, resource, type Row, told, troubles, work } from "./deployment/tree.ts";
+import { branches, resource, type Row, stops, told, work } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
 
 const READ_MS = 3000;
-const NAMES = new Intl.ListFormat("en");
 
 function checked(at: number): string {
 	const time = fmtTime(new Date(at));
@@ -149,7 +148,13 @@ export function Deployment({ selection }: { selection: string }) {
 				<Confirm
 					key={node}
 					label={label}
-					say={copy.confirm(NAMES.format(rows.map((row) => row.title)))}
+					say={copy.confirm(
+						rows.length > 1
+							? copy.theseChanges
+							: /^(seat|control|operation)\//.test(node)
+							? copy.thisChange
+							: title,
+					)}
 					keep={copy.cancel}
 					commit={copy.restore}
 					tone="primary"
@@ -194,7 +199,9 @@ export function Deployment({ selection }: { selection: string }) {
 					: <p className="entry-meta" role="status">{ended.said}</p>)}
 			</div>
 		);
-	const doing = approved ? told([...plan.working, ...plan.changes.flatMap((group) => group.changes)]) : [];
+	const doing = approved
+		? told([...plan.working, ...plan.changes.flatMap((group) => group.changes)], approved.node)
+		: [];
 	const own = doing.find((row) => row.key === approved?.node);
 	return (
 		<div className="ops-pane deployment">
@@ -210,7 +217,11 @@ export function Deployment({ selection }: { selection: string }) {
 			>
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
-				{report && troubles(report).map((said, at) => <Said key={at} kind="failure">{said}</Said>)}
+				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
+					asked
+						? <p key={said} className="entry-meta" role="status">{said}</p>
+						: <Said key={said} kind="failure">{said}</Said>
+				)}
 				{answer("")}
 			</OpsSubpageHead>
 			{report === undefined && !lost && <OpsLoading what={copy.report} />}
@@ -221,7 +232,11 @@ export function Deployment({ selection }: { selection: string }) {
 			)}
 			{approved && (
 				<Section id="deploymentApproved" title={copy.approved}>
-					<div className="entry">
+					<div
+						className="entry"
+						onFocus={() => was.current.focused = true}
+						onBlur={() => was.current.focused = false}
+					>
 						<div className="entry-head">
 							<span className="entry-name">
 								{resource(approved.node, report.target, report.conditions)}

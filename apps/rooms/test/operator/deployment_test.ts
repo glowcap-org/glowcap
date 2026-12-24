@@ -218,8 +218,9 @@ Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble",
 	const row = report.conditions["bot/desk"];
 	const change = { status: "pending" as const, messages: ["Install"] };
 	const pending = { ...row, ...change, needs: [] };
-	const keys = (conditions: Report["conditions"]) =>
-		told(work(branches(report.target, conditions)).changes.flatMap((group) => group.changes)).map(({ key }) => key);
+	const keys = (conditions: Report["conditions"], approved: string) =>
+		told(work(branches(report.target, conditions)).changes.flatMap((group) => group.changes), approved)
+			.map(({ key }) => key);
 	const settled = Object.fromEntries(
 		Object.entries(report.conditions).map((
 			[key, one],
@@ -230,8 +231,13 @@ Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble",
 		"session/desk": pending,
 		"seat/desk/desk": { ...settled["seat/desk/desk"], ...change },
 	};
-	assertEquals(keys({ ...parts, "bot/desk": pending }), ["bot/desk"]);
-	assertEquals(keys(parts).sort(), ["seat/desk/desk", "session/desk"]);
+	const all = { ...parts, "bot/desk": pending };
+	assertEquals(keys(all, "bot/desk"), ["bot/desk"]);
+	assertEquals(keys(all, "bots"), ["bot/desk"]);
+	// The bot's row repeats the seat's step, but the approval is for the seat.
+	const seat = { ...settled, "seat/desk/desk": parts["seat/desk/desk"], "bot/desk": pending };
+	assertEquals(keys(seat, "seat/desk/desk"), ["seat/desk/desk"]);
+	assertEquals(keys(seat, "memberships"), ["seat/desk/desk"]);
 	const reason = "Approval withdrawn";
 	const stopped = {
 		...report,

@@ -1,5 +1,5 @@
-// What the report asks of someone: problems to look into, work under way, and
-// the changes an operator can review.
+// What the report asks of someone: problems to look into, and the changes an
+// operator can review.
 import type { ReactNode } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { Entry, Fold, Reason, Section } from "./parts.tsx";
@@ -33,7 +33,7 @@ type Props = {
 
 export function Plan({ groups, conditions, repair, reviewing, approved, answer }: Props) {
 	const affected = dependencies(groups, conditions);
-	const { working, problems, changes, toReview } = work(groups);
+	const { problems, changes, toReview } = work(groups);
 	return (
 		<>
 			{problems.length > 0 && (
@@ -44,17 +44,6 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 								<Reason row={row} />
 								{row.manager && <p className="entry-meta">{copy.savedManager(row.manager)}</p>}
 								<Impact rows={affected(row)} />
-							</Entry>
-						))}
-					</ul>
-				</Section>
-			)}
-			{!approved && working.length > 0 && (
-				<Section id="deploymentWorking" title={copy.working} count={working.length}>
-					<ul className="entries">
-						{working.map((row) => (
-							<Entry key={row.key} row={row} tag={false}>
-								<Reason row={row} />
 							</Entry>
 						))}
 					</ul>

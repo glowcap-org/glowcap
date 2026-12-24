@@ -205,18 +205,22 @@ export function work(groups: readonly Branch[]) {
 	};
 }
 
-/** The rows less those another here already tells. A bot's row carries the
- * steps of its session and of every room it joins. */
-export function told(rows: readonly Row[]): Row[] {
+/** The rows of one approved repair, each step told once. A bot's row repeats
+ * the steps of its session and of every room it joins, so a repair of bots is
+ * told by the bots, and any other by the rows it is for. */
+export function told(rows: readonly Row[], approved: string): Row[] {
+	if (approved !== "bots" && !approved.startsWith("bot/")) return rows.filter(({ key }) => !key.startsWith("bot/"));
 	const bots = new Set(rows.map((row) => row.key).filter((key) => key.startsWith("bot/")));
 	return rows.filter(({ key }) => !/^(session|seat)\//.test(key) || !bots.has("bot/" + key.split("/")[1]));
 }
 
-/** What stopped the last run as a whole. The controller also lists a withdrawal
- * here. The operator asked for that, so it is no trouble. */
-export function troubles({ conditions, receipts }: Report): string[] {
-	const asked = receipts?.filter((ack) => ack.withdrawn).map((ack) => ack.reason) ?? [];
-	return conditions.deployment?.messages.filter((said) => !asked.includes(said)) ?? [];
+/** What stopped the last run as a whole. An operator asked for a withdrawal,
+ * so that is no trouble. */
+export function stops({ conditions, receipts }: Report): { said: string; asked: boolean }[] {
+	return (conditions.deployment?.messages ?? []).map((said) => ({
+		said,
+		asked: receipts?.some((ack) => ack.withdrawn && ack.reason === said) ?? false,
+	}));
 }
 
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {

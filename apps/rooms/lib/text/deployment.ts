@@ -32,7 +32,6 @@ export const deployment = {
 	approved: "Approved repair",
 	attention: "Needs attention",
 	changes: "Changes to review",
-	working: "In progress",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action}: ${name}`,
@@ -56,6 +55,8 @@ export const deployment = {
 	review: "Review",
 	saved: "Saved configuration",
 	edit: "The host sets the rooms, bots and access on this page with configure --register.",
+	thisChange: "this change",
+	theseChanges: "the changes below",
 	confirm: (name: string) =>
 		`Restore the saved settings for ${name}? Messages and unrelated memberships stay in place.`,
 	shared: "Shared session",

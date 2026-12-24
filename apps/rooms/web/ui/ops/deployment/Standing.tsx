@@ -1,7 +1,7 @@
 // How the deployment stands, in a tag. The door on the Operator page and the
 // page's own head say it the same way.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { branches, troubles, work } from "./tree.ts";
+import { branches, stops, work } from "./tree.ts";
 import { type ReportWatch, useDeploymentReport } from "./watch.ts";
 
 /** The door's reading only has to be recent, and it stands on a page opened
@@ -17,14 +17,13 @@ export function standing({ report, lost, stale }: ReportWatch): { said: string; 
 	if (stale) return { said: copy.notUpdating, tone: "warn" };
 	if (report.active) return { said: copy.repairing };
 	if (report.target === null) return null;
-	const { working, problems, removals, toReview } = work(branches(report.target, report.conditions));
-	const count = problems.length + (troubles(report).length > 0 ? 1 : 0);
+	const { problems, removals, toReview } = work(branches(report.target, report.conditions));
+	const count = problems.length + (stops(report).some((stop) => !stop.asked) ? 1 : 0);
 	if (count > 0) return { said: copy.problems(count), tone: "danger" };
 	if (toReview > 0) {
 		return { said: copy.toReview(toReview), tone: "accent" };
 	}
 	if (removals.length > 0) return { said: copy.states.removal, tone: "warn" };
-	if (working.length > 0) return { said: copy.states.reconciling };
 	// The host's own rule for a deployment with nothing left to do.
 	const settled = Object.values(report.conditions).every((row) => row.status === "current");
 	return settled ? { said: copy.states.reconciled } : { said: copy.states.unchecked, tone: "quiet" };
