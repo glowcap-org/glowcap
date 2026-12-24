@@ -3,7 +3,6 @@
 //! The REPL is one vertical column (transcript → completion → prompt). The
 //! CapTP rail matches that column's full height so the prompt never spans
 //! sideways under the instrument.
-const std = @import("std");
 
 pub const Mode = enum {
     /// Wide: REPL column + CapTP right rail (same height).

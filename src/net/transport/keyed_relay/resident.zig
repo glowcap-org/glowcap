@@ -61,11 +61,6 @@ const model = @import("model");
 const engine = @import("engine");
 const connection = @import("../../connection.zig");
 const netlayer = @import("../../netlayer.zig");
-const clock = @import("../../clock.zig");
-const operation_owner = @import("../../operation_owner.zig");
-const poll = @import("../../poll.zig");
-const sync = @import("../../sync.zig");
-const wake_channel = @import("../../wake_channel.zig");
 const tls_runtime = @import("../../tls/runtime.zig");
 
 const crypto = @import("crypto");

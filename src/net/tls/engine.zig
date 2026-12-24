@@ -6,8 +6,6 @@
 //! a completion backend still has in flight. A blocked plaintext write likewise
 //! pins the exact unconsumed tail across retries.
 
-const std = @import("std");
-
 const foundation = @import("foundation");
 const carrier_detail = @import("../carrier_detail.zig");
 

@@ -6,7 +6,6 @@
 
 const std = @import("std");
 
-const crypto = @import("crypto");
 const model = @import("model");
 const engine = @import("engine");
 

@@ -10,7 +10,6 @@ const arch_check = @import("../check/arch_check.zig");
 const source_check = @import("../check/source_check.zig");
 const archives = @import("archives.zig");
 const commands = @import("commands.zig");
-const modules = @import("modules.zig");
 const execution = @import("execution.zig");
 const agent_index_build = @import("agent_index.zig");
 const dependencies_build = @import("dependencies.zig");

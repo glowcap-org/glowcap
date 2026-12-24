@@ -4,7 +4,6 @@
 //! this value, opens one client per secure route, and releases it only after
 //! every channel lease is gone.
 
-const std = @import("std");
 const engine = @import("engine.zig");
 
 const foundation = @import("foundation");

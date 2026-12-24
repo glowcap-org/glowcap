@@ -11,7 +11,6 @@ const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;
 const codec = glowcap.ocapn.codec;
 const pairing = engine.pairing;
-const handshake = @import("../../support/handshake.zig");
 
 const crypto = glowcap.crypto;
 

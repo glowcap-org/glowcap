@@ -6,7 +6,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const carrier_failure = @import("../../carrier_failure.zig");
 const completion = @import("../../completion/loop.zig");

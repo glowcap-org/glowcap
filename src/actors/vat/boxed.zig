@@ -12,7 +12,6 @@
 //! the sibling vat modules.
 
 const std = @import("std");
-const model = @import("model");
 
 const frame = @import("frame.zig");
 const vat_mod = @import("mod.zig");

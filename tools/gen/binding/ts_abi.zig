@@ -15,7 +15,6 @@ const ct = @import("c_abi_net_transport_tcp");
 const cw = @import("c_abi_net_transport_webrtc");
 const cr = @import("c_abi_net_transport_relay");
 const model = @import("model");
-const binding_policy = @import("binding_policy");
 
 pub const step_name = "gen-ts-abi";
 

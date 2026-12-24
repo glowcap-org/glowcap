@@ -17,7 +17,6 @@ const carrier_runtime = @import("carrier/runtime.zig");
 const pollable_carrier = @import("carrier/pollable.zig");
 const relay_configuration = @import("configuration.zig");
 const relay_profile = @import("profile.zig");
-const raw_connection = @import("raw_connection.zig");
 const relay_stream = @import("stream.zig");
 const route = @import("route.zig");
 

@@ -4,8 +4,6 @@
 //! can reuse them, and are re-exported so the peer/endpoint families call them
 //! as `frame.*`.
 
-const std = @import("std");
-
 const c = @import("mod.zig");
 const abi = @import("c_abi_shared");
 

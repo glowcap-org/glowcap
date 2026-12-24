@@ -1,7 +1,6 @@
 //! Foreign callbacks borrow views. Copied effects remain in the retained call arena.
 const std = @import("std");
 const foreign_values = @import("foreign_values.zig");
-const owners = @import("owners.zig");
 const access = @import("loam_access");
 const c = @import("layouts.zig");
 const cd = @import("c_abi_host");

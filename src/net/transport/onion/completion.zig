@@ -19,7 +19,6 @@
 const std = @import("std");
 
 const completion = @import("../../completion/loop.zig");
-const contract = @import("../../completion/contract.zig");
 const inner_leg = @import("../../completion/inner_leg.zig");
 const submission_debt = @import("../../completion/submission_debt.zig");
 const carrier_failure = @import("../../carrier_failure.zig");

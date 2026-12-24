@@ -7,7 +7,6 @@
 const std = @import("std");
 const value_views = @import("../value_views.zig");
 
-const model = @import("model");
 const actors = @import("actors");
 
 const host_mod = @import("../host.zig");

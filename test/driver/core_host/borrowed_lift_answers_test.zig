@@ -5,7 +5,6 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const host_pair = @import("../../support/host_pair.zig");
-const capture = @import("../../support/capture.zig");
 const fixture = @import("borrowed_lift_fixture.zig");
 
 const model = glowcap.ocapn.model;

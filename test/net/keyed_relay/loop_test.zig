@@ -14,7 +14,6 @@ const keyed_relay = net.relay;
 const ws_relay = @import("../../support/ws_relay.zig");
 const fetch_pump = @import("../../support/fetch_pump.zig");
 const handshake = @import("../../support/handshake.zig");
-const wait = @import("../../support/wait.zig");
 
 const Io = std.Io;
 const ip = std.Io.net;

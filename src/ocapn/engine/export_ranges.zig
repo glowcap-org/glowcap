@@ -6,7 +6,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const crypto = @import("crypto");
 
 const engine = @import("mod.zig");

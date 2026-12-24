@@ -8,7 +8,6 @@ const std = @import("std");
 const c = @import("c_abi");
 const cdrv = @import("c_abi_driver");
 const glowcap = @import("glowcap");
-const ws_relay = @import("../../support/ws_relay.zig");
 
 const harness = @import("harness.zig");
 const residents = @import("residents.zig");

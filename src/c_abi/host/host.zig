@@ -10,7 +10,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const foundation = @import("foundation");
 const shared = @import("c_abi_shared");
 const c = @import("mod.zig");
 const host_error = @import("error.zig");

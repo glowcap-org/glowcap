@@ -3,15 +3,12 @@
 //! and a park past `park_kill_ms` reclaims with its own close reason.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const engine = glowcap.ocapn.engine;
 const tcp = glowcap.net.tcp;
 const Loop = glowcap.net.TcpLoop;
 const completion = glowcap.net.completion;
-const fetch_pump = @import("../support/fetch_pump.zig");
-const handshake = @import("../support/handshake.zig");
 const no_dial = @import("../support/no_dial_locator.zig");
 
 const frame_cap = fixtures.frame_cap;

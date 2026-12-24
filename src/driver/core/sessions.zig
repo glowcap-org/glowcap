@@ -24,7 +24,6 @@ const dial_plan = @import("dial_plan.zig");
 const capability_promise = @import("capability_promise.zig");
 const publication = @import("sessions/publication.zig");
 const served_mod = @import("served.zig");
-const vocab = @import("vocab.zig");
 const directory = @import("sessions/directory.zig");
 const secrets = @import("sessions/secrets.zig");
 const vow_release = @import("vows/release.zig");

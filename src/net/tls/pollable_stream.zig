@@ -9,7 +9,6 @@ const std = @import("std");
 const engine = @import("engine.zig");
 const transform = @import("transform.zig");
 
-const foundation = @import("foundation");
 const poll = @import("../poll.zig");
 const socket = @import("../socket.zig");
 const stream_shim = @import("../stream_shim.zig");

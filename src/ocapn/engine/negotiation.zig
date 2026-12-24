@@ -28,7 +28,6 @@
 //! are then built from that one result, so neither side ends up using something
 //! the other never offered.
 
-const std = @import("std");
 const model = @import("model");
 
 const v1_0_syrup_versions = [_]model.CaptpVersion{.v1_0};

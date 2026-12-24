@@ -1,6 +1,5 @@
 //! Pure demand queries preserve the distinct custody and projection owners.
 const std = @import("std");
-const owners = @import("owners.zig");
 const c = @import("layouts.zig");
 const driver = @import("driver_core");
 const hosting = @import("loam_hosting");

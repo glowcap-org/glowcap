@@ -1,6 +1,5 @@
 //! Read interface declarations copy into the shared recursive custody owner.
 const foreign_values = @import("foreign_values.zig");
-const owners = @import("owners.zig");
 const c = @import("layouts.zig");
 const hosting = @import("loam_hosting");
 const shared = @import("c_abi_shared");

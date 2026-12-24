@@ -1,5 +1,4 @@
 //! Stable dependent live fields project the shared declaration and comparison.
-const owners = @import("owners.zig");
 const c = @import("layouts.zig");
 const cd = @import("c_abi_host");
 const shared = @import("c_abi_shared");

@@ -2,8 +2,6 @@
 //! owns this semantic classification. Adapters only project the category into
 //! their public error vocabulary. It lives with the Host subject that owns it.
 
-const std = @import("std");
-
 const engine = @import("engine");
 
 pub const HostFailure = struct {

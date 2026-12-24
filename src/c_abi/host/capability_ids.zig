@@ -7,7 +7,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const foundation = @import("foundation");
 const driver_core = @import("driver_core");
 
 const crypto = @import("crypto");

@@ -5,7 +5,6 @@
 //! dirty-session encode work, host-global resume wakes, unique per-session
 //! FLUSH/CLOSE notifications, and the one reserved action append.
 
-const std = @import("std");
 const builtin = @import("builtin");
 
 const engine = @import("engine");

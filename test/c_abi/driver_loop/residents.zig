@@ -8,7 +8,6 @@ const c = @import("c_abi");
 const cshared = @import("c_abi_shared");
 const cdrv = @import("c_abi_driver");
 const glowcap = @import("glowcap");
-const ws_relay = @import("../../support/ws_relay.zig");
 const harness = @import("harness.zig");
 const providerFailure = harness.providerFailure;
 const drained = harness.drained;

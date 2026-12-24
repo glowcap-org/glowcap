@@ -14,16 +14,12 @@ const session = @import("session");
 const engine = @import("mod.zig");
 const Peer = engine.Peer;
 
-const abort_projection = @import("abort_projection.zig");
 const encoded = @import("outbound/encoded.zig");
 const listener_fire = @import("outbound/listener_fire.zig");
 const outbound_copying = @import("outbound/copying.zig");
 const lower = @import("lower.zig");
 const passable = @import("node/passable.zig");
 const outbound_budget = @import("peer/outbound/budget.zig");
-const pipeline = @import("pipeline.zig");
-const resolution_chain = @import("resolution_chain.zig");
-const v1_0 = @import("v1_0.zig");
 
 const freeMessage = model.freeMessage;
 

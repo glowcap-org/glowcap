@@ -7,7 +7,6 @@
 
 const std = @import("std");
 
-const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
 const driver_core = @import("driver_core");

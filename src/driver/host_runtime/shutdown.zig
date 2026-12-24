@@ -4,7 +4,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const model = @import("model");
-const net = @import("net");
 const driver_core = @import("driver_core");
 
 const lifecycle = @import("lifecycle.zig");

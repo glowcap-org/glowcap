@@ -2,8 +2,6 @@
 //! sidecar connect target and refuses a malformed node id before any network
 //! or sidecar admission is touched.
 
-const std = @import("std");
-
 const model = @import("model");
 const net = @import("net");
 const backend = @import("backend.zig");

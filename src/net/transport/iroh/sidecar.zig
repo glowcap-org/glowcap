@@ -2,8 +2,6 @@
 //! handles, the extern structs mirrored field for field from
 //! `transports/iroh/include/glowcap_iroh_sidecar.h`, and the imported verbs.
 
-const foundation = @import("foundation");
-
 const crypto = @import("crypto");
 
 // ── The sidecar C ABI (transports/iroh/include/glowcap_iroh_sidecar.h) ──────

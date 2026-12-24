@@ -3,7 +3,6 @@
 //! that direct send would have been: onto the local queue, or over the
 //! settled capability's home session (ADR-0068). A direct send returns a
 //! full actor queue to its caller. This one has no caller and waits for room.
-const std = @import("std");
 const actors = @import("actors");
 const engine = @import("engine");
 const capability = @import("../capability.zig");

@@ -13,7 +13,6 @@ const crelay = @import("c_abi_net_transport_relay");
 const ctcp = @import("c_abi_net_transport_tcp");
 const glowcap = @import("glowcap");
 
-const ws_relay = @import("../../support/ws_relay.zig");
 const host_harness = @import("../host/harness.zig");
 
 /// The byte-fed Host harness owns these. The loop harness only adds what a

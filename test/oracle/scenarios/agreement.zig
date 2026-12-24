@@ -19,7 +19,6 @@
 //! Every two-peer driver runs this where it reaches rest: the oracle
 //! scenarios, the engine fuzz programs, and the Host pair pump the driver
 //! tests share.
-const std = @import("std");
 const model = @import("model");
 const session = @import("session");
 const engine = @import("engine");

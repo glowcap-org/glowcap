@@ -2,7 +2,6 @@
 //! (ADR-0018). The table keeps the stream contract
 //! `stream_completion` checks. HostRuntime sees one multiplexed resident.
 
-const std = @import("std");
 const model = @import("model");
 const net = @import("net");
 const driver = @import("driver");

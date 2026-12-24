@@ -13,7 +13,6 @@ const glowcap = @import("glowcap");
 const residents = @import("residents.zig");
 const noMultiplexedConnectionFailure = residents.noMultiplexedConnectionFailure;
 const c_args = @import("../../support/c_abi_args.zig");
-const ws_relay = @import("../../support/ws_relay.zig");
 const harness = @import("harness.zig");
 const providerFailure = harness.providerFailure;
 const drained = harness.drained;

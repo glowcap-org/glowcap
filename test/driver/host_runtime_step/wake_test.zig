@@ -3,7 +3,6 @@
 //! server, and `wakeReadiness` raises the descriptor from another thread.
 
 const std = @import("std");
-const wait = @import("../../support/wait.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
