@@ -128,9 +128,9 @@ fn admit(
     const current_occurrences = rows.occurrences_by_recipient.get(recipient_peer) orelse 0;
     const next_occurrences = std.math.add(usize, current_occurrences, projection_count) catch
         return error.QueueCapExceeded;
-    if (next_occurrences > recipient.limits().queue_cap or
-        rows.rows.count() >= recipient.limits().queue_cap)
-        return error.QueueCapExceeded;
+    // Every batch holds at least one occurrence, so this also bounds the
+    // recipient's batch rows.
+    if (next_occurrences > recipient.limits().queue_cap) return error.QueueCapExceeded;
     // The last id is `passable.BatchId.none`, which no batch holds.
     if (rows.next_id == std.math.maxInt(u64)) return error.CapabilitySpaceExhausted;
     try rows.rows.ensureUnusedCapacity(self.allocator, 1);
