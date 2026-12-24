@@ -22,12 +22,9 @@ pub const ForwardContext = struct {
 
     /// False only when this answer goes to a partner that has released it.
     /// The engine drops such a reply, so its sender mints nothing that only
-    /// the reply would name. A local answer may gain a listener later.
+    /// the reply would name.
     pub fn isHeard(self: *const ForwardContext) bool {
-        return switch (self.answer) {
-            .local => true,
-            .wire => |wire| wire.port.peer.answerTargetIsHeld(wire.target),
-        };
+        return answerIsHeard(self.vat, self.answer);
     }
 
     /// Capture an eventual answer before an adapter publishes its effect.
@@ -121,6 +118,23 @@ pub const ForwardReservation = union(enum) {
     no_answer,
     answer: struct { context: *ForwardContext, listener: vat_mod.ListenerReservation },
 };
+
+/// Whether anybody receives a reply to `answer`. A local answer that a
+/// forward listens on is heard when the answer it forwards to is, so the
+/// question is read through the whole chain. A local answer with any other
+/// listener is heard, and one with none may gain a listener later.
+pub fn answerIsHeard(vat: *const Vat, answer: Answer) bool {
+    var next = answer;
+    while (true) switch (next) {
+        .wire => |wire| return wire.port.peer.answerTargetIsHeld(wire.target),
+        .local => |vow| {
+            const listener = vat.listeners.get(vow) orelse return true;
+            if (listener.func != vat.forward_listener) return true;
+            const context: *const ForwardContext = @ptrCast(@alignCast(listener.ctx.?));
+            next = context.answer;
+        },
+    };
+}
 
 /// Where this turn's answer goes, null when nobody waits for one.
 pub fn destination(turn: *const Turn) error{NotLocal}!?Answer {

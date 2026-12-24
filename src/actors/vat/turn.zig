@@ -141,8 +141,7 @@ pub const Turn = struct {
     pub fn answerIsHeard(self: *const Turn) bool {
         if (self.origin == .local) return true;
         const answer = (forwarding.destination(self) catch unreachable) orelse return false;
-        const context: forwarding.ForwardContext = .{ .vat = self.vat, .answer = answer };
-        return context.isHeard();
+        return forwarding.answerIsHeard(self.vat, answer);
     }
     /// Spawn a new actor in this vat (see `Vat.spawn`).
     pub fn spawn(self: *Turn, comptime Behavior: type, initial: Behavior) Error!Ref {

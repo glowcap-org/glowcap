@@ -247,21 +247,28 @@ pub const HostSession = struct {
 
     pub const StreamOutbound = TransportOutbound;
 
+    /// The next outbound frame. A drain that finds none resumes held input
+    /// once and looks again. A resume that still leaves nothing to take moved
+    /// nothing the transport can act on (the waterline is held by bytes that
+    /// are not frames yet, or memory was short), so it waits for the next
+    /// drain instead of trying again here.
     pub fn takeStreamOutbound(self: *HostSession) HostError!?StreamOutbound {
-        while (true) {
-            if (try self.takeOutbound()) |payload| {
-                var outbound = StreamOutbound{ .payload = payload };
-                if (self.sealed == null) {
-                    outbound.prefix_len = foundation.stream_framing.renderPrefix(
-                        &outbound.prefix,
-                        payload.bytes().len,
-                    ).len;
-                }
-                return outbound;
-            }
-            if (!self.flow.feed_resume_pending) return null;
-            try self.resumeAtDrain();
+        if (try self.takeFramedOutbound()) |outbound| return outbound;
+        if (!self.flow.feed_resume_pending) return null;
+        try self.resumeAtDrain();
+        return self.takeFramedOutbound();
+    }
+
+    fn takeFramedOutbound(self: *HostSession) HostError!?StreamOutbound {
+        const payload = try self.takeOutbound() orelse return null;
+        var outbound = StreamOutbound{ .payload = payload };
+        if (self.sealed == null) {
+            outbound.prefix_len = foundation.stream_framing.renderPrefix(
+                &outbound.prefix,
+                payload.bytes().len,
+            ).len;
         }
+        return outbound;
     }
 
     /// The drain's resume. A drain has no caller that can own an arbitrary
@@ -318,8 +325,14 @@ pub const HostSession = struct {
         if (self.sealed) |channel| {
             if (self.outboundPressured()) {
                 // The tail's last frame reached the waterline with a record
-                // still staged, which only the drain is left to move.
-                if (channel.canMoveInbound()) host_pump.scheduleFeedResume(self.host, self);
+                // still staged, which only the drain is left to move. A drain
+                // that relieves the pressure resumes it. A charge lowered
+                // with no frame to take brings that drain through the relief
+                // latch, as it does for refused input.
+                if (channel.canMoveInbound()) {
+                    try self.served.port.peer.latchOutboundRelief();
+                    self.flow.feed_resume_pending = true;
+                }
                 return;
             }
             if (channel.hasStagedInbound()) {

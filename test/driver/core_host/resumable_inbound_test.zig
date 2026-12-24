@@ -286,6 +286,17 @@ test "a sealed session whose tail resume reaches the waterline succeeds and hold
     // The drain that makes room is cued to move the staged record.
     try std.testing.expect(pair.b.flow.feed_resume_pending);
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
+
+    // A drain that leaves the session at its waterline resumes once, moves
+    // nothing, and ends with the cue kept for the drain that makes room.
+    pair.b.served.port.peer.outbound_budget = 0;
+    while (try pair.b.takeTransportOutbound()) |outbound| {
+        var payload = outbound.payload;
+        payload.deinit();
+    }
+    try std.testing.expect(pair.b.outboundPressured());
+    try std.testing.expect(channel.hasStagedInbound());
+    try std.testing.expect(pair.b.flow.feed_resume_pending);
 }
 
 test "a pressured sealed session holding only part of a staged record resumes as a no-op" {
