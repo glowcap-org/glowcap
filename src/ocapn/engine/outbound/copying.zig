@@ -34,6 +34,20 @@ pub fn answerTarget(
     );
 }
 
+/// `answerTarget` for the answer to a call this Peer served, which outbound
+/// pressure does not refuse (`outbound.settleServedAnswerOwned`).
+pub fn servedAnswerTarget(
+    self: *Peer,
+    target: session.AnswerTarget,
+    resolution: model.Resolution,
+) !void {
+    return outbound.settleServedAnswerOwned(
+        self,
+        target,
+        try cloneResolution(self, resolution),
+    );
+}
+
 /// Copy a borrowed resolution directly into the answer store's owner.
 /// The views may borrow handler state or the inbound frame. Admission can
 /// queue the answer past both lifetimes, so the retained tree owns its bytes.

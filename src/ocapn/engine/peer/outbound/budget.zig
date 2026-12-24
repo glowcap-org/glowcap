@@ -25,6 +25,12 @@
 //! staged byte was admitted under the waterline, a completion converts those
 //! bytes to encoded frames at no more than one message's encoding expansion,
 //! and new producers stay refused until the transport drains.
+//!
+//! The answer to a call this Peer served is a completion too (`Admission`).
+//! Its call was admitted when the frame carrying it was read, and input
+//! stops at the waterline, so the answers still owed are the ones the
+//! session's answer rows already count. A settlement whose sender parks and
+//! retries it stays a producer.
 
 const std = @import("std");
 const model = @import("model");
@@ -35,6 +41,21 @@ const Peer = engine.Peer;
 /// One pending queue seat and the charge reserved with it. Published or
 /// canceled on the same unwind path.
 pub const PendingReservation = struct { charge: usize };
+
+/// Which side of the waterline a carrier arrives on.
+pub const Admission = enum {
+    /// New work, refused at the waterline and when it alone exceeds the
+    /// budget, before it costs anything.
+    producer,
+    /// The end of work this Peer already accepted, whose sender keeps no
+    /// retry: the answer to a call it served, and the handshake a session
+    /// cannot open without. Pressure never refuses it, because the work
+    /// behind it already ran and nothing can run it again. Its bytes answer
+    /// to the owner that admitted the work: an answer's resolution to the
+    /// session's answer rows and retained-byte cap, where
+    /// `transferPendingToAnswerStore` moves it.
+    completion,
+};
 
 /// A complete carrier's charge admitted while Node projects its foreign
 /// Passable tree, before it has a queue seat.
@@ -81,19 +102,18 @@ pub fn pendingCharge(item: semantic.Outbound) !usize {
 /// Reserve shared outbound budget and one queue seat before protocol state
 /// commits. The result must be published or canceled on the same unwind path.
 pub fn reservePending(self: *Peer, item: semantic.Outbound) !PendingReservation {
-    const handshake = switch (item) {
-        .message => |message| message == .start_session,
-        else => false,
+    const admission: Admission = switch (item) {
+        .message => |message| if (message == .start_session) .completion else .producer,
+        else => .producer,
     };
-    return reservePendingCharged(self, try pendingCharge(item), handshake);
+    return reservePendingCharged(self, try pendingCharge(item), admission);
 }
 
 /// Reserve a pending seat for a carrier whose charge the caller already
 /// measured: the inventoried send path, whose inventory carries the tree's
-/// bytes. A handshake is exempt from backpressure, because the session cannot
-/// open without it.
-pub fn reservePendingCharged(self: *Peer, charge: usize, handshake: bool) !PendingReservation {
-    if (!handshake) try admitProducer(self, charge);
+/// bytes.
+pub fn reservePendingCharged(self: *Peer, charge: usize, admission: Admission) !PendingReservation {
+    if (admission == .producer) try admitProducer(self, charge);
     return reserveSeat(self, charge);
 }
 
@@ -115,8 +135,8 @@ pub fn admitProducer(self: *const Peer, charge: usize) !void {
 }
 
 /// Admit a complete carrier while Node projects its foreign Passable tree.
-pub fn reserveInline(self: *Peer, charge: usize) !InlinePassableStagingReservation {
-    try admitProducer(self, charge);
+pub fn reserveInline(self: *Peer, charge: usize, admission: Admission) !InlinePassableStagingReservation {
+    if (admission == .producer) try admitProducer(self, charge);
     self.pending_send_bytes = std.math.add(usize, self.pending_send_bytes, charge) catch
         return error.OutboundBackpressure;
     return .{ .charge = charge };
@@ -181,13 +201,15 @@ pub fn transferInline(
     self: *Peer,
     staged: InlinePassableStagingReservation,
     item: semantic.Outbound,
+    admission: Admission,
 ) !PendingReservation {
     const charge = try pendingCharge(item);
-    if (charge > self.outbound_budget) return error.OutboundBackpressure;
+    if (admission == .producer and charge > self.outbound_budget)
+        return error.OutboundBackpressure;
     // The staged producer finishes across the waterline (see the module doc):
     // this commit converts an admitted inline reservation into its pending
     // carrier, and refusing it here is how a saturated queue deadlocked
-    // against its own drain. Only the single-item ceiling above remains.
+    // against its own drain. Only a producer's single-item ceiling remains.
     try self.pending_send.reserve(self.allocator);
     errdefer self.pending_send.cancelReservation();
     if (charge > staged.charge) {

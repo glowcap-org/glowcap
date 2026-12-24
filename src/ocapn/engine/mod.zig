@@ -304,6 +304,7 @@ pub const Peer = struct {
     pub const provesDurableName = peer_identity.provesDurableName;
 
     pub const PendingReservation = peer_outbound.PendingReservation;
+    pub const OutboundAdmission = peer_outbound.OutboundAdmission;
     pub const InlinePassableStagingReservation = peer_outbound.InlinePassableStagingReservation;
     pub const PendingBatch = peer_outbound.PendingBatch;
     pub const reservePending = peer_outbound.reservePending;
@@ -350,6 +351,7 @@ pub const Peer = struct {
     pub const encodeOutboundBody = peer_send.encodeOutboundBody;
     pub const sendAnswerResolutionCopying = peer_send.sendAnswerResolutionCopying;
     pub const sendAnswerTargetResolutionCopying = peer_send.sendAnswerTargetResolutionCopying;
+    pub const sendServedAnswerResolutionCopying = peer_send.sendServedAnswerResolutionCopying;
     pub const sendAnswerTargetResolutionViewCopying = peer_send.sendAnswerTargetResolutionViewCopying;
 
     pub const sendWithdrawSettled = peer_handoffs.sendWithdrawSettled;
@@ -375,6 +377,7 @@ pub const Peer = struct {
     pub const sendDepositGift = peer_handoffs.sendDepositGift;
     pub const sendResolveHandoffGive = peer_handoffs.sendResolveHandoffGive;
     pub const settleAnswerOwned = outbound.enqueueAnswerTargetResolutionOwned;
+    pub const settleServedAnswerOwned = outbound.settleServedAnswerOwned;
     pub const inventoryMessage = outbound.inventoryMessage;
     pub const inventoryResolution = outbound.inventoryResolution;
     pub const certifyFreight = outbound.certifyFreight;

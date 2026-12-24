@@ -183,7 +183,13 @@ fn reserve(
         .export_stamp = recipient.session_state.store_stamp_counter,
         .recipient = recipient,
         .payload = payload,
-        .staging_reservation = try recipient.reserveInlinePassableStaging(admission.message_charge),
+        .staging_reservation = try recipient.reserveInlinePassableStaging(
+            admission.message_charge,
+            switch (payload.*) {
+                .answer_settlement => |settlement| settlement.admission,
+                .message => .producer,
+            },
+        ),
     };
     errdefer reserved.abandon(self);
     reserved.gifts = try recipient.allocator.alloc(passable.Gift, counts.objects);

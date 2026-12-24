@@ -114,6 +114,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A call's reply is sent even when the connection's outgoing queue is full. Before, a reply produced while the queue was at its limit was discarded without an error, so the caller's promise never settled. This happened when a handler sent enough to fill the queue and then returned, and when a reply was larger than the whole limit.
 - Loam's SQLite engine creates `loam.sqlite` readable and writable by its owner alone. Before, it took the process's default mode, so on most systems other local users could read the store. A store an earlier release created keeps its mode, and each new write-ahead log takes that mode too, so run `chmod 600 loam.sqlite` on an existing store.
 - A CapTP 1.0 peer can no longer crash a Host by passing the bootstrap position as a promise. The session that sent it now closes with an error. Before, forwarding that value to another session stopped the process.
 - The limit on copied answer data counts answers nested inside one another together. Before, each nested answer was checked before the ones around it were counted, so one call could hold more than the limit.

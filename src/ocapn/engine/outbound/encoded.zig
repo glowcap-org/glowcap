@@ -113,7 +113,7 @@ pub fn admit(self: *Peer, message: model.Message, inventory: session.Inventory, 
         .resolver = if (resolver) |near| near.export_position else null,
         .exports = exports,
     };
-    const reservation = try self.reservePendingCharged(row.charge(), false);
+    const reservation = try self.reservePendingCharged(row.charge(), .producer);
     errdefer self.cancelPendingReservation(reservation);
     try self.session_state.applyValidatedSend(message, inventory, row.resolver);
     self.pushPendingAssume(reservation, .{ .encoded = row });

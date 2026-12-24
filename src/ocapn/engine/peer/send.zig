@@ -54,6 +54,7 @@ pub const sendFreight = outbound.enqueueFreight;
 
 pub const sendAnswerResolutionCopying = outbound_copying.answer;
 pub const sendAnswerTargetResolutionCopying = outbound_copying.answerTarget;
+pub const sendServedAnswerResolutionCopying = outbound_copying.servedAnswerTarget;
 pub const sendAnswerTargetResolutionViewCopying = outbound_copying.answerTargetView;
 
 /// Encode `message` for the wire profile its kind uses, as one owned frame.

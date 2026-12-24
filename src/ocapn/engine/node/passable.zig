@@ -10,11 +10,15 @@ const model = @import("model");
 const session = @import("session");
 const PeerHandle = @import("../peer_handle.zig").PeerHandle;
 const row_chain = @import("peers/row_chain.zig");
+const OutboundAdmission = @import("../peer/outbound/budget.zig").Admission;
 
 pub const AnswerSettlement = struct {
     target: session.AnswerTarget,
     payload: *session.AnswerPayload,
     resolution: model.Resolution,
+    /// Whether outbound pressure may refuse this settlement. It rides the
+    /// carrier because a staged one is admitted now and queued by its batch.
+    admission: OutboundAdmission,
 };
 
 /// The one operation a delayed outbound projection must fail if it cannot be

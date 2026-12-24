@@ -240,7 +240,7 @@ pub fn enqueueInventoried(self: *Peer, message_in: model.Message, inventory: ses
     var owned_needs_free = true;
     errdefer if (owned_needs_free) freeMessage(self.allocator, message);
 
-    const reservation = try self.reservePendingCharged(charge, message == .start_session);
+    const reservation = try self.reservePendingCharged(charge, if (message == .start_session) .completion else .producer);
     self.pushPendingAssume(reservation, .{ .message = message });
     owned_needs_free = false;
     var appended = true;
@@ -271,7 +271,7 @@ fn enqueueRelease(self: *Peer, message: model.Message, inventory: session.Invent
             .none => unreachable,
         };
         const charge = try messageCharge(frame_message, inventory);
-        const reservation = try self.reservePendingCharged(charge, false);
+        const reservation = try self.reservePendingCharged(charge, .producer);
         self.pushPendingAssume(reservation, .{ .message = frame_message });
         wire_needs_free = false;
         if (wire == .all) owned_needs_free = false;
@@ -349,6 +349,7 @@ pub fn enqueueAnswerResolutionOwned(
         .target = settlement.target,
         .payload = settlement.payload,
         .resolution = resolution,
+        .admission = .producer,
     }, .fresh);
 }
 
@@ -357,7 +358,19 @@ pub fn enqueueAnswerTargetResolutionOwned(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
-    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh);
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .producer);
+}
+
+/// Settle the answer to a call this Peer served, for a caller that keeps no
+/// retry. The call already ran, so outbound pressure does not refuse its
+/// answer (`Peer.OutboundAdmission`). `enqueueAnswerTargetResolutionOwned`
+/// is for a caller that parks a refused settlement and sends it again.
+pub fn settleServedAnswerOwned(
+    self: *Peer,
+    target: session.AnswerTarget,
+    resolution: model.Resolution,
+) !void {
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .completion);
 }
 
 /// Settle a local promise projection the Node owns, keeping the settlement
@@ -372,7 +385,7 @@ pub fn settleAnswerTargetGuaranteed(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
-    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .guaranteed);
+    return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .guaranteed, .producer);
 }
 
 /// Break a local promise projection the Node owns with an owned `reason`,
@@ -398,6 +411,7 @@ fn enqueueAnswerTargetResolutionAdmitted(
     target: session.AnswerTarget,
     resolution: model.Resolution,
     admission: AnswerSettlementAdmission,
+    flow: Peer.OutboundAdmission,
 ) !void {
     const settlement = self.session_state.beginAnswerSettlement(target) catch |err| {
         model.freeResolution(self.allocator, resolution);
@@ -407,6 +421,7 @@ fn enqueueAnswerTargetResolutionAdmitted(
         .target = settlement.target,
         .payload = settlement.payload,
         .resolution = resolution,
+        .admission = flow,
     }, admission);
 }
 
@@ -502,15 +517,11 @@ fn enqueueAnswerSettlementOwned(
         .reservation_charge = charge.total,
     } };
     var reservation = switch (admission) {
-        .fresh => self.reservePending(item),
-        .guaranteed => self.reservePending(item) catch |err| switch (err) {
+        .fresh => self.reservePendingCharged(charge.total, settlement.admission),
+        .guaranteed => self.reservePendingCharged(charge.total, settlement.admission) catch |err| switch (err) {
             error.OutOfMemory, error.OutboundBackpressure => return deferAnswerSettlement(self, settlement, inventory),
-            else => {
-                semantic.deinit(&self.session_state);
-                return err;
-            },
         },
-        .staged => |staged| transferAnswerStaging(self, staged.owner, item),
+        .staged => |staged| transferAnswerStaging(self, staged.owner, item, settlement.admission),
     } catch |err| {
         semantic.deinit(&self.session_state);
         return err;
@@ -571,10 +582,11 @@ fn transferAnswerStaging(
     self: *Peer,
     staged_owner: *?Peer.InlinePassableStagingReservation,
     item: Outbound,
+    flow: Peer.OutboundAdmission,
 ) !Peer.PendingReservation {
     // `finish` passes the batch's staging reservation, which the batch holds
     // until this transfer consumes it.
-    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item);
+    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item, flow);
     staged_owner.* = null;
     return transferred;
 }

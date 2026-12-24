@@ -364,7 +364,7 @@ pub const Rig = struct {
         self.offerNext();
         _ = try self.step();
         try std.testing.expect(held.link.pending != null);
-        const reservation = try peer.reservePendingCharged(waterline - self.queued(), false);
+        const reservation = try peer.reservePendingCharged(waterline - self.queued(), .producer);
         try std.testing.expect(self.session.outboundPressured());
         self.offerNext();
         _ = try self.step();
