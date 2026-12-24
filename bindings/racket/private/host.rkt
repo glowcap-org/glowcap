@@ -17,6 +17,7 @@
          racket/random
          "constants.rkt"
          "ffi-ocapn.rkt"
+         (only-in "late.rkt" resolve-late-bindings!)
          "ffi-shared.rkt"
          "ffi-host.rkt"
          "errors.rkt"
@@ -25,7 +26,7 @@
          "trace.rkt"
          "abi-value.rkt"
          "trampoline.rkt"
-         (only-in "turn.rkt" inside-turn?)
+         (only-in "turn.rkt" inside-turn? park)
          "host/state.rkt"
          "drain-effects.rkt"
          "kept-thread.rkt"
@@ -96,6 +97,7 @@
   (unless (and (exact-nonnegative-integer? local-turn-budget) (<= local-turn-budget #xffffffff))
     (raise-glowcap 'make-host ERR-INVALID-ARGUMENT
                    "#:local-turn-budget must be an exact integer from 0 through 4294967295"))
+  (resolve-late-bindings!)
   (parameterize-break #f
     (make-host/unbroken durable-seed codec-code version-code features-mask local-turn-budget
                         selected-codec selected-captp-version features)))
@@ -398,7 +400,7 @@
        (raise (release-result-error result)))]
     [(wait)
      (define barrier (cadr disposition))
-     (sync (semaphore-peek-evt (release-barrier-done barrier)))
+     (park 'host-close! (semaphore-peek-evt (release-barrier-done barrier)))
      (define result (unbox (release-barrier-result barrier)))
      (when (release-result-error result) (raise (release-result-error result)))]))
 

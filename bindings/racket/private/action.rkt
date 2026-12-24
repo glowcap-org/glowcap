@@ -7,12 +7,12 @@
 ;; stays in the `private/session` module family; far-vow handles live in
 ;; `private/promise.rkt`; the dial executor lives in `private/dial.rkt`; the
 ;; host handle and vow table stay in `private/host/state.rkt`.
-;; Session and host require this module eagerly; this module lazy-requires
-;; dial for `run-dial!` and session for close / settle helpers so the
+;; Session and host require this module, and this module names dial for
+;; `run-dial!` and session for its close and settle helpers late, so the
 ;; session ↔ action and dial ↔ action cycles stay breakable (same pattern as
 ;; `pump.rkt`).
 
-(require racket/lazy-require
+(require "late.rkt"
          ffi/unsafe
          ffi/unsafe/atomic
          "constants.rkt"
@@ -29,12 +29,11 @@
          "session/outbound.rkt"
          "host-action-gen.rkt"
          "callback.rkt"
-         (only-in "turn.rkt" current-turn inside-turn? turn-context-host))
+         (only-in "turn.rkt" current-turn inside-turn? park turn-context-host))
 
 ;; Dial owns run-dial!; session/close owns session-close!. Promise owns settle-vow!.
-;; Lazy-require
-;; breaks the dial/session ↔ action and promise ↔ session cycles.
-(lazy-require
+;; `late-require` breaks the dial/session ↔ action and promise ↔ session cycles.
+(late-require
  ["promise.rkt"
   (settle-vow!)]
  ["dial.rkt"
@@ -77,7 +76,7 @@
           (lambda ()
             (parameterize-break
              #t
-             (sync start)
+             (park 'connect start)
              (body cancelled-now?)))
           (lambda () (on-exit cancelled-now?)))))))
    cancelled?))
@@ -160,7 +159,7 @@
       ;; closes the transport and releases the shell. A writer that already
       ;; exited leaves that commit to a post-lock fire.
       (define c (host-session-for-ptr m (cadr act)))
-      (when c (arm-session-close-deadline! c DRIVER-TRANSPORT-CLOSE-MS))
+      (when c (arm-session-close-deadline! c))
       (if (and c (outbound-close-after-flush! (session-outbound c) (caddr act)))
           (owe (lambda (_spend!) (finish-session-close! c (caddr act))))
           fires))
@@ -375,7 +374,6 @@
         effects))
     (cond
       [(lifecycle-closed? state) close-code]
-      [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]
-      [else (sync gen) (loop)])))
+      [else (park 'host-close! #:ms wait-ms gen) (loop)])))
 
 (set-box! host-close-barrier-hook drive-host-close!)

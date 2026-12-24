@@ -3,16 +3,19 @@
 ;; on another Host when that Host is free, every wait is refused with a typed
 ;; error, and a thread it starts is an ordinary breakable thread.
 
-(require "../../glowcap.rkt"
+(require (only-in ffi/unsafe/atomic call-as-atomic)
+         "../../glowcap.rkt"
          "../../glowcap-inproc.rkt"
+         "../../glowcap-onion.rkt"
          "../../glowcap-tcp.rkt"
          (only-in "../../private/async.rkt" async-connection-serve-hook)
          "../../private/constants.rkt"
          (only-in "../../private/host.rkt" make-fresh-host)
-         (only-in "../../private/host/state.rkt" host-vows)
+         (only-in "../../private/host/state.rkt" host-loop-of host-vows)
          (only-in "../../private/promise.rkt" session-vow-listen!)
          (only-in "../../private/pump.rkt" host-wait-until)
          (only-in "../../private/session/state.rkt" session-async)
+         (only-in "../../private/turn.rkt" park)
          (only-in "../../private/vat.rkt" vat-cells)
          "support.rkt")
 
@@ -95,6 +98,8 @@
             (cons 'session-send-redeeming (lambda () (session-send-redeeming dialed sink 'ask)))
             (cons 'session-resolve (lambda () (session-resolve dialed sink)))
             (cons 'session-fetch (lambda () (session-fetch dialed "sink")))
+            (cons 'session-enliven
+                  (lambda () (session-enliven dialed "ocapn://127.0.0.1%3A1.tcp/s/c3Zj")))
             (cons 'session-serve (lambda () (session-serve dialed)))
             (cons 'session-wait-closed (lambda () (session-wait-closed dialed)))
             (cons 'listen (lambda () (listen "127.0.0.1" 0)))
@@ -114,6 +119,14 @@
       (check-refused! dialed sink)
       (define later (within 5 "a later send" (lambda () (session-send dialed sink 'ask))))
       (expect (equal? later #t) (format "the session answered ~s afterward" later))
+      ;; The refusal comes before any look at the session, so a closed one is
+      ;; refused the same way.
+      (void (within 5 "the session close" (lambda () (session-close! dialed))))
+      (for ([call (in-list (list (lambda () (session-fetch dialed "sink"))
+                                 (lambda () (session-enliven dialed "not a locator"))))])
+        (define code (in-turn here (lambda () (code-of call))))
+        (expect (equal? code ERR-INVALID-ARGUMENT)
+                (format "a fetch on a closed session answered ~s inside a turn" code)))
       (void (within 5 "the Host close" (lambda () (host-close! dialer))))))
   (expect (zero? asked) "a refused send ran")
   ;; The refusals left the server and the runtime working.
@@ -185,6 +198,15 @@
   (define accepting (thread (lambda () (connection-release! (listener-accept lst)))))
   (define cn (netlayer-connect nl "127.0.0.1" (listener-port lst)))
   (await "an accept after a refused one" accepting)
+  (for ([call (in-list
+               (list (cons 'netlayer-connect
+                           (lambda () (netlayer-connect nl "127.0.0.1" (listener-port lst))))
+                     (cons 'connection-read-frame (lambda () (connection-read-frame cn)))
+                     (cons 'connection-write-frame!
+                           (lambda () (connection-write-frame! cn #"frame")))))])
+    (define code (in-turn m (lambda () (code-of (cdr call)))))
+    (expect (equal? code ERR-INVALID-ARGUMENT)
+            (format "~a inside a turn answered ~s" (car call) code)))
   (connection-release! cn)
   (void (within 5 "the netlayer release" (lambda () (netlayer-release! nl))))
   ;; The refused release has not shut the connection down.
@@ -285,3 +307,29 @@
   (await "the break of a thread a behavior started" broken)
   (void (within 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a thread a behavior starts can be broken\n")
+
+;; Section: `connect-onion` is refused before it opens a loop or installs its
+;; provider, whether or not the caller supplies the Host. No Tor is running, and
+;; the refusal needs none.
+(let ()
+  (define here (make-fresh-host))
+  (define shared (make-fresh-host))
+  (define partner (onion-locator "wy46gxdweyqn5m7ntzwlxinhdia2jjanlsh37gxklwhfec7yxqr4k3qd"))
+  (define (connect . host)
+    (code-of (lambda ()
+               (connect-onion partner #:socks "127.0.0.1:1"
+                              #:host (and (pair? host) (car host))))))
+  (for ([call (in-list (list connect (lambda () (connect shared))))])
+    (define code (in-turn here call))
+    (expect (equal? code ERR-INVALID-ARGUMENT)
+            (format "connect-onion inside a turn answered ~s" code)))
+  (expect (not (host-loop-of shared)) "a refused connect-onion opened a loop on its Host")
+  (for ([m (in-list (list here shared))])
+    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+(printf "racket test OK: a behavior is refused connect-onion with nothing installed\n")
+
+;; Section: a wait reached in atomic mode is refused even where no turn runs.
+(let ()
+  (define code (code-of (lambda () (call-as-atomic (lambda () (park 'here (make-semaphore 0)))))))
+  (expect (equal? code ERR-INVALID-ARGUMENT) (format "a wait in atomic mode answered ~s" code)))
+(printf "racket test OK: a wait in atomic mode is refused\n")

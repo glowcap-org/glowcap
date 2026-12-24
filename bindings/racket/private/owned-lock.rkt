@@ -14,7 +14,8 @@
 ;; A thread in atomic mode cannot wait, because no other thread runs until it
 ;; leaves that mode. Such a caller takes the lock at once or is refused.
 
-(require ffi/unsafe/atomic)
+(require ffi/unsafe/atomic
+         (only-in "turn.rkt" park))
 
 (provide make-owned-lock
          owned-lock-held?
@@ -84,9 +85,9 @@
 
 (define (await-grant l w breakable?)
   (define granted (waiter-granted w))
-  (define wait (if breakable? sync/enable-break sync))
   (let loop ()
-    (unless (eq? granted (apply wait granted (map thread-dead-evt (threads-ahead l w))))
+    (unless (eq? granted (apply park 'host-lock #:breakable? breakable? granted
+                                 (map thread-dead-evt (threads-ahead l w))))
       (start-atomic)
       (pass-on! l)
       (end-atomic)

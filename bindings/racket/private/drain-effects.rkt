@@ -10,7 +10,7 @@
          "host/owed-fires.rkt"
          "vat.rkt"
          "kept-thread.rkt"
-         (only-in "turn.rkt" inside-turn?))
+         (only-in "turn.rkt" call-waiting inside-turn? park))
 
 (provide (struct-out drain-effects)
          drain-effects-productive?
@@ -107,7 +107,9 @@
        ;; while progress does not depend on an elapsed-time sleep or immediate
        ;; re-entry into the FFI callback's scheduler turn. The nested thread
        ;; inherits this drain's claim, so the fires it records belong here.
-       (loop (call-in-nested-thread (drain-effects-resume current)) failure)]
+       (loop (call-waiting 'host-drain
+                           (lambda () (call-in-nested-thread (drain-effects-resume current))))
+             failure)]
       [failure (raise failure)])))
 
 ;; Two drain passes may each raise. The earlier failure is the one raised, and
@@ -295,7 +297,7 @@
     (run-orphaned-fires! m)
     (define orphaned (owed-fires-orphan-evt (host-owed m)))
     (when orphaned
-      (sync orphaned)
+      (park 'host-drain orphaned)
       (finish)))
   (when (owed-fires-orphan-evt (host-owed m))
     (void (kept-thread finish))))

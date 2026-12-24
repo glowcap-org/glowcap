@@ -4,7 +4,7 @@
 ;; queued, in bounded batches through the pending-writes FIFO, and writes them,
 ;; so no reader ever waits on a write.
 
-(require racket/lazy-require
+(require "../late.rkt"
          "../constants.rkt"
          "../ffi-ocapn.rkt"
          "../ffi-host.rkt"
@@ -15,9 +15,9 @@
          "../host/state.rkt"
          "state.rkt")
 
-;; Lazy-require breaks the session ↔ write cycle: session builds each writer
+;; `late-require` breaks the session ↔ write cycle: session builds each writer
 ;; with this pass.
-(lazy-require
+(late-require
  ["../session.rkt"
   (retire-session-wire-failure!)])
 
@@ -101,6 +101,10 @@
         (if (session-released? c)
             'empty
             (call-with-host (session-host c) (lambda () (drain-outbound! c)))))
+      ;; A taken frame can make room for calls the session held, and the next
+      ;; action drain runs them. The write below can park for as long as the
+      ;; partner does not read, so wake whoever drains this Host before it.
+      (unless (eq? status 'empty) (host-bump-progress! (session-host c)))
       (define wrote?
         (let write-loop ([wrote? #f])
           (define out (pending-writes-try-get! (session-pending-writes c)))

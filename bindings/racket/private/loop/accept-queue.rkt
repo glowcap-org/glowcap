@@ -9,7 +9,8 @@
 ;; that leaves the session here for the next one.
 
 (require ffi/unsafe/atomic
-         racket/list)
+         racket/list
+         (only-in "../turn.rkt" park))
 
 (provide make-accept-queue
          accept-queue-put!
@@ -32,9 +33,9 @@
 ;; Wait until the queue holds an item or `closing` is ready, and take nothing. With
 ;; `breakable?`, a break ends the wait.
 (define (accept-queue-wait q breakable? [closing never-evt])
-  (void ((if breakable? sync/enable-break sync)
-         (semaphore-peek-evt (accept-queue-ready q))
-         closing)))
+  (void (park 'accept #:breakable? breakable?
+              (semaphore-peek-evt (accept-queue-ready q))
+              closing)))
 
 ;; The oldest item, left in place, or #f when the queue is empty.
 (define (accept-queue-peek q)

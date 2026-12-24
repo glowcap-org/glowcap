@@ -8,7 +8,7 @@
 ;; listener honors is honored by every listener, and a knob that conflicts
 ;; with a supplied Host is refused by every listener.
 
-(require racket/lazy-require
+(require "late.rkt"
          racket/random
          "abi-value.rkt"
          "constants.rkt"
@@ -16,8 +16,8 @@
          "host/state.rkt"
          (only-in "turn.rkt" refuse-wait-in-turn))
 
-(lazy-require
- ["loop.rkt"
+(late-require
+ [#:when-loaded "loop.rkt"
   (open-driver-loop
    driver-loop-start!
    driver-loop-abort!

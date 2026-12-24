@@ -23,7 +23,7 @@
 
 (require ffi/unsafe
          ffi/unsafe/atomic
-         racket/lazy-require
+         "../late.rkt"
          "../constants.rkt"
          "../errors.rkt"
          "../ffi-webrtc.rkt"
@@ -31,7 +31,7 @@
          "../seam.rkt"
          "netlayer.rkt")
 
-(lazy-require ["../loop.rkt" (driver-loop-add-provider! driver-loop-host loop-ffi-live?)])
+(late-require [#:when-loaded "../loop.rkt" (driver-loop-add-provider! driver-loop-host loop-ffi-live?)])
 
 (provide webrtc-adopt-loop!
          make-exchange-callbacks

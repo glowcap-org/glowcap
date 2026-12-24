@@ -11,7 +11,7 @@
          "../locator.rkt"
          "../claim.rkt"
          "../kept-thread.rkt"
-         (only-in "../turn.rkt" inside-turn? refuse-wait-in-turn)
+         (only-in "../turn.rkt" inside-turn? park refuse-wait-in-turn)
          (only-in "../vat.rkt" converts-to-broken?)
          (combine-in "../host.rkt" "../host/state.rkt")
          "../pump.rkt"
@@ -44,7 +44,8 @@
 (define (loop-listener-ready! listener)
   (define deadline (current-pump-deadline))
   (define outcome
-    (or (sync listener
+    (or (park 'listen
+              listener
               (if deadline
                   (wrap-evt (alarm-evt deadline) (lambda (_) #f))
                   never-evt))
@@ -89,6 +90,7 @@
      ;; the initial listener is started by `driver-loop-start!` below its caller.
      (call-as-atomic
       (lambda ()
+        (refuse-failed-loop lp)
         (define-values (rc listener-id)
           (glowcap_driver_listen handle
                                  (pin-immobile tb) (bytes-length tb)
@@ -213,9 +215,7 @@
              (set! wait-ms (loop-step-wait-ms lp)))])))
     (when wait-ms
       (parameterize-break breaks?
-        (if (>= wait-ms 0)
-            (sync/timeout (/ wait-ms 1000.0) progress)
-            (sync progress)))
+        (park 'server-close! #:ms wait-ms progress))
       (join))))
 
 ;; One close of a listener: the claim of the thread running it, the state it found,
@@ -379,9 +379,7 @@
           (set! wait-ms (loop-step-wait-ms lp)))
         effects))
     (unless (lifecycle-closed? state)
-      (if (>= wait-ms 0)
-          (sync/timeout (/ wait-ms 1000.0) gen)
-          (sync gen))
+      (park 'server-close! #:ms wait-ms gen)
       (loop)))
   (host-release-after-ffi-close! m))
 

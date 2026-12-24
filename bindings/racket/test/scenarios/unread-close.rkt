@@ -50,16 +50,23 @@
 
 ;; A session close ends at the deadline and names the partner that did not
 ;; read, and the Host close after it completes. Nothing here arms the deadline,
-;; so the close itself must, and the wait is the binding's own.
-(with-socket-pair
-  (lambda (dialed dialer sink reader out)
-    (void (park-writer! dialed sink reader out))
-    (define closed
-      (within (+ 3 (/ DRIVER-TRANSPORT-CLOSE-MS 1000)) "the unread session close"
-              (lambda () (session-close! dialed))))
-    (expect (timeout-failure? closed) (format "an unread session close times out: ~s" closed))
-    (define host-closed (within 3 "the Host close" (lambda () (host-close! dialer))))
-    (expect (void? host-closed) (format "the Host close completes: ~s" host-closed))))
+;; so the close itself must. Only the bound it arms is set here, and the bound it
+;; takes otherwise is the library's.
+(expect (= (current-transport-close-ms) DRIVER-TRANSPORT-CLOSE-MS)
+        "a close takes the library's bound")
+(define close-ms 500)
+(parameterize ([current-transport-close-ms close-ms])
+  (with-socket-pair
+    (lambda (dialed dialer sink reader out)
+      (void (park-writer! dialed sink reader out))
+      (define start (current-inexact-monotonic-milliseconds))
+      (define closed
+        (within 3 "the unread session close" (lambda () (session-close! dialed))))
+      (define waited (- (current-inexact-monotonic-milliseconds) start))
+      (expect (timeout-failure? closed) (format "an unread session close times out: ~s" closed))
+      (expect (>= waited close-ms) (format "the close waits out its bound: ~a ms" waited))
+      (define host-closed (within 3 "the Host close" (lambda () (host-close! dialer))))
+      (expect (void? host-closed) (format "the Host close completes: ~s" host-closed)))))
 
 ;; A Host close with no session close before it waits for the writer it finds
 ;; parked, and raises the missed deadline that no session close is left to raise.

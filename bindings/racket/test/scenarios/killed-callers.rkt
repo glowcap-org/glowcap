@@ -24,7 +24,7 @@
          (only-in "../../private/pump.rkt" host-wait-until)
          "../../private/session.rkt"
          (only-in "../../private/session/state.rkt" close-session-transport! session-released?
-                  session-transport-lost?)
+                  session-read-ended?)
          (except-in "support.rkt" within))
 
 ;; Run `thunk` on its own thread and return its value, or fail once it outlasts
@@ -304,7 +304,7 @@
       (within "the end of the stream"
               (lambda ()
                 (let loop ()
-                  (unless (unbox (session-transport-lost? dialed)) (sleep 0) (loop)))))
+                  (unless (unbox (session-read-ended? dialed)) (sleep 0) (loop)))))
       ;; Every other thread is at rest, so the reader is waiting for the lock.
       (expect (sync/timeout 5 (system-idle-evt))
               (format "a ~a reader never waited for the Host lock" what))
@@ -317,7 +317,10 @@
                 (lambda ()
                   (with-handlers ([exn:fail? exn-message]) (session-await dialed v) 'returned))))
       (expect (string? outcome) (format "a vow on a ~a reader's session answered" what))
-      (expect (session-released? dialed) (format "a ~a reader left its session unreleased" what))
+      ;; The vow breaks just before the session is released.
+      (within (format "the release after a ~a reader" what)
+              (lambda ()
+                (let loop () (unless (session-released? dialed) (sleep 0) (loop)))))
       (expect (pair? (session-vow-state v)) (format "a ~a reader left its far vow pending" what))
       (within "the Host close after an ended reader" (lambda () (host-close! dialer))))))
 (printf "racket test OK: a reader ended at end of stream leaves its session to be released\n")

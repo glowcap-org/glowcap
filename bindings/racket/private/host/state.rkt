@@ -246,8 +246,7 @@
 ;; `loop/lifecycle.rkt` fills these at module load. A loop-adopted host exists only
 ;; after that module ran, so a set hook is guaranteed wherever `host-loop-of`
 ;; answers a loop. Hook boxes rather than requires, because the release path
-;; is reachable from the FFI finalizer thread, where a lazy-require stub
-;; cannot resolve a module.
+;; is reachable from the FFI finalizer thread, which must not load a module.
 ;;
 ;; The action drain's loop arm: one bracketed zero-timeout step plus the
 ;; event dispatch, in place of `glowcap_host_pump_drain`, which never runs

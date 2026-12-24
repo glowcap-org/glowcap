@@ -8,13 +8,13 @@
 ;; routes is refused. The setup path is `listen-loop.rkt`'s, the same one the
 ;; TCP listeners walk; this module owns only the relay provider install.
 
-(require racket/lazy-require
+(require "late.rkt"
          "constants.rkt"
          "listen-loop.rkt"
          "server-verbs.rkt")
 
-(lazy-require
- ["relay-provider.rkt" (driver-loop-add-relay!)])
+(late-require
+ [#:when-loaded "relay-provider.rkt" (driver-loop-add-relay!)])
 
 (provide (all-from-out "server-verbs.rkt")
          listen-keyed-relay

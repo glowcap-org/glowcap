@@ -56,7 +56,7 @@
 (require ffi/unsafe
          ffi/unsafe/atomic
          ffi/unsafe/port
-         racket/lazy-require
+         "private/late.rkt"
          "private/constants.rkt"
          (only-in "private/abi-value.rkt" DEFAULT-CODEC-SYMBOL)
          "private/ffi-onion.rkt"
@@ -65,15 +65,15 @@
          (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
-         (only-in "private/turn.rkt" refuse-wait-in-turn)
+         (only-in "private/turn.rkt" call-waiting refuse-wait-in-turn)
          "private/finalizer-diagnostics.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
 
-(lazy-require
+(late-require
  ["private/host/state.rkt" (host-loop-of)]
  ["private/listen-loop.rkt" (listen-loop-profile resolve-host-profile)]
- ["private/loop.rkt"
+ [#:when-loaded "private/loop.rkt"
   (open-driver-loop
    driver-loop-start!
    driver-loop-abort!
@@ -376,6 +376,7 @@
                        #:host [shared-host #f])
   (unless (locator? partner)
     (raise-argument-error 'connect-onion "locator?" partner))
+  (refuse-wait-in-turn 'connect-onion)
   ;; The same profile rule the listeners use: an explicit value that differs
   ;; from a supplied Host's is refused, and an omitted one is the Host's, else
   ;; the generated default.
@@ -414,31 +415,34 @@
   (define id-buf (out-immobile SERVICE-ID-LENGTH))
   (define key-buf (out-immobile SERVICE-KEY-CAP))
   (define lst
-    (ffi-parent-open-child
-     (onion-netlayer-owner nl) 'onion-netlayer-listen
-     (lambda (parent-handle)
-       (define-values (rc id-len key-len h)
-         (glowcap_onion_listen parent-handle id-buf SERVICE-ID-LENGTH
-                               key-buf SERVICE-KEY-CAP))
-       (check/onion rc)
-       (define-values (fd-rc fd) (glowcap_onion_listener_readiness_fd h))
-       (with-handlers
-           ([exn?
-             (lambda (e)
-               (define cleanup
-                 (with-handlers ([exn:fail? values])
-                   (check/onion (glowcap_onion_listener_release h))
-                   #f))
-               (raise (if cleanup (retain-cleanup-failure e cleanup) e)))])
-         (check/onion fd-rc))
-       (onion-listener h
-                       (bytes->string/utf-8 (bytes<-c id-buf id-len))
-                       (bytes<-c key-buf key-len)
-                       fd
-                       (box 0)
-                       (make-semaphore 0)
-                       nl))
-     onion-listener-release!))
+    (call-waiting
+     'onion-netlayer-listen
+     (lambda ()
+       (ffi-parent-open-child
+        (onion-netlayer-owner nl) 'onion-netlayer-listen
+        (lambda (parent-handle)
+          (define-values (rc id-len key-len h)
+            (glowcap_onion_listen parent-handle id-buf SERVICE-ID-LENGTH
+                                  key-buf SERVICE-KEY-CAP))
+          (check/onion rc)
+          (define-values (fd-rc fd) (glowcap_onion_listener_readiness_fd h))
+          (with-handlers
+              ([exn?
+                (lambda (e)
+                  (define cleanup
+                    (with-handlers ([exn:fail? values])
+                      (check/onion (glowcap_onion_listener_release h))
+                      #f))
+                  (raise (if cleanup (retain-cleanup-failure e cleanup) e)))])
+            (check/onion fd-rc))
+          (onion-listener h
+                          (bytes->string/utf-8 (bytes<-c id-buf id-len))
+                          (bytes<-c key-buf key-len)
+                          fd
+                          (box 0)
+                          (make-semaphore 0)
+                          nl))
+        onion-listener-release!))))
   (register-transport-finalizer! lst "onion-listener.finalize" onion-listener-release!)
   lst)
 
@@ -448,15 +452,18 @@
                                 [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP])
   (define bs (as-bytes service-id))
   (define cn
-    (ffi-parent-open-child
-     (onion-netlayer-owner nl) 'onion-netlayer-connect
-     (lambda (parent-handle)
-       (define-values (rc h)
-         (glowcap_onion_connect parent-handle (pin-immobile bs) (bytes-length bs)
-                                (codec-id codec) max-frame))
-       (check/onion rc)
-       (onion-connection h (make-lane) (make-lane) nl))
-     onion-connection-release!))
+    (call-waiting
+     'onion-netlayer-connect
+     (lambda ()
+       (ffi-parent-open-child
+        (onion-netlayer-owner nl) 'onion-netlayer-connect
+        (lambda (parent-handle)
+          (define-values (rc h)
+            (glowcap_onion_connect parent-handle (pin-immobile bs) (bytes-length bs)
+                                   (codec-id codec) max-frame))
+          (check/onion rc)
+          (onion-connection h (make-lane) (make-lane) nl))
+        onion-connection-release!))))
   (register-transport-finalizer! cn "onion-connection.finalize" onion-connection-release!)
   cn)
 
@@ -485,13 +492,16 @@
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of
 ;; parking, without closing the listener from another thread.
 (define (onion-listener-wait lst timeout-ms)
-  (call-as-atomic
+  (call-waiting
+   'onion-listener-wait
    (lambda ()
-     (define h (onion-listener-handle lst))
-     (unless h (error 'onion-listener-wait "listener is closed"))
-     (define-values (rc ready) (glowcap_onion_listener_wait h timeout-ms))
-     (check/onion rc)
-     (not (zero? ready)))))
+     (call-as-atomic
+      (lambda ()
+        (define h (onion-listener-handle lst))
+        (unless h (error 'onion-listener-wait "listener is closed"))
+        (define-values (rc ready) (glowcap_onion_listener_wait h timeout-ms))
+        (check/onion rc)
+        (not (zero? ready)))))))
 
 ;; The descriptor this listener's circuits arrive on. This is what keeps a caller
 ;; with its own loop off the blocking path: watch it, and accept only once it is

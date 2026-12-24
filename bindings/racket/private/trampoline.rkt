@@ -21,7 +21,7 @@
 ;; far target defers the answer onto the forwarded send's vow.
 
 (require ffi/unsafe
-         racket/lazy-require
+         "late.rkt"
          "constants.rkt"
          "ffi-shared.rkt"
          "ffi-host.rkt"
@@ -32,9 +32,9 @@
          "callback.rkt"
          "turn.rkt")
 
-;; Session + pump for the local-send await path (session eagerly requires this
-;; module; lazy-require breaks the cycle).
-(lazy-require
+;; Session + pump for the local-send await path (session requires this module;
+;; `late-require` breaks the cycle).
+(late-require
  ["session/state.rkt" (session? session-vat session-host session-ptr)]
  ["host/state.rkt" (host-record-callerless-failure!)]
  ["pump.rkt" (pump-until current-deliver-owner)]
@@ -133,13 +133,15 @@
     [else (write-reply! chased out-reply)]))
 
 ;; The shared trampoline body: decode the deliver, run the actor under the turn
-;; context, and settle the reply. Only the behavior calls are application policy:
-;; its raises (an attenuator's "Attenuated", a revoked caretaker's "Revoked",
-;; an unknown-method error) cross the boundary as a broken answer. Decode,
-;; routing, reply encoding, and FFI settlement failures remain binding/wire
-;; failures: the callback latches them and returns ERR-INTERNAL, and the feed
-;; that ran it raises the exact failure into the Session owner once C returns,
-;; instead of mislabeling it as a partner-visible behavior result.
+;; context, and settle the reply. Whatever `run-behaviors` raises breaks the
+;; answer: a behavior's own error (an attenuator's "Attenuated", a revoked
+;; caretaker's "Revoked", an unknown method) or a failure to route its `forward` to
+;; a local actor. A far forward that the library refuses, or whose target is not
+;; callable, breaks the answer too. A failure to decode the call, to encode the
+;; reply or a far forward's arguments, or to settle through the FFI stays a binding
+;; failure: the callback latches it and returns ERR-INTERNAL, and the feed that ran
+;; it raises the exact failure into the Session owner once C returns, instead of
+;; reporting it to the partner as the behavior's result.
 (define (serve-foreign-call v turn verb-ptr verb-len args-ptr args-len out-reply run)
   (run-c-callback "host.behavior" ERR-INTERNAL
                   (lambda ()

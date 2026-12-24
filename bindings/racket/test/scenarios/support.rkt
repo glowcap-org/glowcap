@@ -30,6 +30,7 @@
          within
          dial-socket
          with-socket-pair
+         establish-pair
          close-test-runtimes!
          start-sniffing-relay
          sync-idle!
@@ -121,6 +122,30 @@
   (define-values (in out)
     (parameterize ([current-custodian connection]) (tcp-connect "127.0.0.1" port)))
   (values (port-transport in out #:custodian connection) out))
+
+;; Open one session between two Hosts over the given transports and return its
+;; accepted and dialed ends.
+(define (establish-pair exporter dialer port accepted-transport dialed-transport)
+  (define accepted-ch (make-channel))
+  (void
+   (thread
+    (lambda ()
+      (channel-put
+       accepted-ch
+       (with-handlers ([exn? values])
+         (establish-accepted-session exporter "tcp" (format "127.0.0.1:~a" port)
+                                     accepted-transport
+                                     #:designator-scheme DESIGNATOR-SCHEME-ADDRESS
+                                     #:verified-channel-key #f
+                                     #:handshake-timeout-ms 5000))))))
+  (define dialed
+    (establish-dialed-locator-session dialer (tcp-locator "127.0.0.1" port)
+                                      dialed-transport
+                                      #:verified-channel-key #f
+                                      #:handshake-timeout-ms 5000))
+  (define accepted (channel-get accepted-ch))
+  (when (exn? accepted) (raise accepted))
+  (values accepted dialed))
 
 ;; Two Hosts with one byte-fed session between them over real sockets. `use`
 ;; receives the dialing session, its Host, a far capability, the thread that

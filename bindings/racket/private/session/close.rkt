@@ -61,9 +61,7 @@
              (set! wait-ms w)
              effects])))
       (unless (session-released? c)
-        (if (>= wait-ms 0)
-            (sync/timeout (/ wait-ms 1000.0) gen)
-            (sync gen))
+        (park 'session-close! #:ms wait-ms gen)
         (loop))))
   (raise-session-terminal-failure! c))
 
@@ -169,7 +167,7 @@
        (raise-session-terminal-failure! c))]
     [(wait)
      (define barrier (cadr disposition))
-     (sync (semaphore-peek-evt (session-close-barrier-done barrier)))
+     (park 'session-close! (semaphore-peek-evt (session-close-barrier-done barrier)))
      (define result (unbox (session-close-barrier-result barrier)))
      (when (session-close-result-value-error result)
        (raise (session-close-result-value-error result)))
@@ -201,5 +199,5 @@
        (run-orphaned-fires! m)
        (define gen (host-progress-evt m))
        (unless (or (session-released? c) (session-reader-died? c))
-         (sync gen (session-reader-died-evt c)))
+         (park 'session-wait-closed gen (session-reader-died-evt c)))
        (loop)])))

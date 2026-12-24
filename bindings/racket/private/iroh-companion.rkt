@@ -14,7 +14,8 @@
 ;; for it, and they all continue against the finished module. Concurrent first
 ;; dials are then as safe as sequential ones.
 (require racket/promise
-         racket/runtime-path)
+         racket/runtime-path
+         (only-in "turn.rkt" call-waiting))
 
 (provide iroh-ref)
 
@@ -59,7 +60,8 @@
            'iroh-loop-provider-parts (dynamic-require iroh-path 'iroh-loop-provider-parts)
            'iroh-adopt-loop! (dynamic-require iroh-path 'iroh-adopt-loop!))))
 
-;; Read a binding out of the iroh transport, loading it exactly once.
+;; Read a binding out of the iroh transport, loading it exactly once. The load may wait
+;; for another thread that is running it, or for a download of the iroh library.
 (define (iroh-ref name)
-  (hash-ref (force iroh-bindings) name
+  (hash-ref (call-waiting 'iroh (lambda () (force iroh-bindings))) name
             (lambda () (error 'iroh-ref "no such iroh binding: ~a" name))))

@@ -5,7 +5,7 @@
 ;; connector and how a driver-owned server is assembled. The sibling
 ;; `runtime.rkt` owns the resident, readiness loop, and raw byte endpoint.
 
-(require racket/lazy-require
+(require "../late.rkt"
          "../constants.rkt"
          "../host.rkt"
          "../host/state.rkt"
@@ -15,8 +15,8 @@
          "../transport.rkt"
          "runtime.rkt")
 
-(lazy-require
- ["../loop.rkt"
+(late-require
+ [#:when-loaded "../loop.rkt"
   (loop-listener-locator
    loop-server-locator
    loop-server-host

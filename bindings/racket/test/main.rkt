@@ -3,8 +3,12 @@
 ;; loadable and owns one scenario family; this root preserves their execution
 ;; order and the single teardown boundary used by `zig build racket-test`.
 
+;; `backpressure.rkt` comes first because it drives two Hosts from two threads
+;; before any other scenario has loaded what a drain needs.
 (require "scenarios/support.rkt"
+         "scenarios/backpressure.rkt"
          "scenarios/diagnostics.rkt"
+         "scenarios/waits.rkt"
          "scenarios/ffi-parent.rkt"
          "scenarios/host-options.rkt"
          "scenarios/actors-and-sessions.rkt"
@@ -25,9 +29,10 @@
          "scenarios/transports.rkt"
          "scenarios/killed-callers.rkt"
          "scenarios/ended-drains.rkt"
+         "scenarios/failed-loops.rkt"
          "scenarios/ended-sessions.rkt"
+         "scenarios/ended-streams.rkt"
          "scenarios/behavior-turns.rkt"
-         "scenarios/backpressure.rkt"
          "scenarios/unread-close.rkt")
 
 (close-test-runtimes!)

@@ -9,7 +9,7 @@
 
 (require ffi/unsafe
          ffi/unsafe/atomic
-         racket/lazy-require
+         "late.rkt"
          "constants.rkt"
          "ffi-shared.rkt"
          "ffi-host.rkt"
@@ -21,10 +21,10 @@
          (only-in "turn.rkt" refuse-wait-in-turn)
          "session/state.rkt")
 
-;; Session state owns `session-host` / guard; pump owns the read path. The lazy
+;; Session state owns `session-host` / guard; pump owns the read path. The late
 ;; imports break the session ↔ promise and promise ↔ pump cycles (session
-;; eagerly requires this module; pump lazy-requires session).
-(lazy-require
+;; requires this module, and pump names session late).
+(late-require
  ["session.rkt" (session-flush!)]
  ["pump.rkt" (pump-until)]
  ["gc.rkt" (session-gc-enabled? discard-host-argument! track-vow! park-vow-release! release-host-unit! adopt-host-reference track-host-argument!)])

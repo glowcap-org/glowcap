@@ -7,11 +7,13 @@
 ;; pass and the close; this leaf owns only the thread and its phases.
 
 (require ffi/unsafe/atomic
-         "../kept-thread.rkt")
+         "../kept-thread.rkt"
+         (only-in "../turn.rkt" park))
 
 (provide make-outbound
          outbound-request!
          outbound-written-state
+         outbound-settled?
          outbound-close-after-flush!
          outbound-close-delivered?
          outbound-stop!)
@@ -25,7 +27,7 @@
 (struct outbound (pass! finish! progress! parameterization
                   wake
                   [phase #:mutable] [stopped? #:mutable]
-                  [started #:mutable] [finished #:mutable]
+                  [requested #:mutable] [started #:mutable] [finished #:mutable]
                   [close-result #:mutable]))
 
 ;; `pass!` takes and writes every queued frame, returning #f when it failed:
@@ -35,7 +37,7 @@
 (define (make-outbound pass! finish! progress!)
   (outbound pass! finish! progress! (current-parameterization)
             (make-semaphore 0)
-            'idle #f 0 0 #f))
+            'idle #f 0 0 0 #f))
 
 ;; Wake the writer, starting it on first use. Returns before any byte is
 ;; written, with the number of the pass that takes every frame queued so far,
@@ -46,7 +48,8 @@
    (lambda ()
      (start! w)
      (semaphore-post (outbound-wake w))
-     (+ (outbound-started w) 1))))
+     (set-outbound-requested! w (+ (outbound-started w) 1))
+     (outbound-requested w))))
 
 ;; The caller is in atomic mode.
 (define (start! w)
@@ -68,6 +71,18 @@
        [(eq? (outbound-phase w) 'exited) 'exited]
        [else 'pending]))))
 
+;; Whether the writer has nothing left to do: it finished every pass requested so
+;; far, or it will never run another. A writer that owes a CLOSE is not settled
+;; before it exits.
+(define (outbound-settled? w)
+  (call-as-atomic
+   (lambda ()
+     (case (outbound-phase w)
+       [(exited) #t]
+       [(closing) (outbound-stopped? w)]
+       [else (or (outbound-stopped? w)
+                 (>= (outbound-finished w) (outbound-requested w)))]))))
+
 ;; Mark the CLOSE so the writer closes the transport once it has drained every
 ;; frame the core queued ahead of it, then commits it with `result`. Returns
 ;; #t when the writer already exited, and the caller commits it instead.
@@ -86,12 +101,14 @@
 (define (outbound-close-delivered? w)
   (and (outbound-close-result w) #t))
 
-;; The transport closed under the writer: exit after any pass in flight.
+;; The transport closed under the writer: exit after any pass in flight. Whoever
+;; waits for the writer to settle wakes.
 (define (outbound-stop! w)
   (call-as-atomic
    (lambda ()
      (set-outbound-stopped?! w #t)
-     (semaphore-post (outbound-wake w)))))
+     (semaphore-post (outbound-wake w))
+     ((outbound-progress! w)))))
 
 ;; Each wake drains everything queued, so requests coalesce. The phase is read
 ;; before the pass: a CLOSE that lands during it also wakes the writer, so the
@@ -101,7 +118,7 @@
    void
    (lambda ()
      (let loop ()
-       (semaphore-wait (outbound-wake w))
+       (park 'session-write (outbound-wake w))
        (let coalesce () (when (semaphore-try-wait? (outbound-wake w)) (coalesce)))
        ;; The pass to run, 'running or 'closing, or #f once stopped.
        (define mode
