@@ -416,8 +416,9 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 /// counts until `glowcap_host_session_take_outbound` takes it, so drain actions
 /// and finish the session's writer before this call when the partner ended its
 /// stream cleanly. A failed write of a taken frame is the embedder's to report.
-/// A session still in its handshake reports no output, and a session or Host the
-/// application already asked to close reports neither. The session is retired on
+/// A session still in its handshake reports no output. A session or Host the
+/// application asked to finish reports the output it queued and could not send,
+/// and never input. One it cancelled reports neither. The session is retired on
 /// every outcome the Host reports for the close, including these, so finish
 /// teardown. A repeated call returns the same result. Refused arguments, a call
 /// from inside a callback, and a call from the wrong thread retire nothing.

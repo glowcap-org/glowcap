@@ -24,7 +24,7 @@ pub fn progressCarrierCloseDeadlines(self: *HostRuntime) bool {
     while (wires.next()) |wire| {
         const deadline = wire.*.carrier_close_deadline_ms orelse continue;
         if (deadline <= now_ms) {
-            progressWireCarrierClose(self, wire.*);
+            if (wire.*.closed) progressWireCarrierClose(self, wire.*) else expireEndOfStream(self, wire.*);
         } else {
             next_nearest = @min(next_nearest orelse deadline, deadline);
         }
@@ -43,6 +43,30 @@ pub fn progressCarrierCloseDeadlines(self: *HostRuntime) bool {
     // Exact again after the walk: every deadline still held was just seen.
     self.nearest_carrier_close_ms = if (self.carrier_close_waiters == 0) null else next_nearest;
     return true;
+}
+
+/// Bound an open wire's wait at the end of its partner's stream
+/// (`pump.finishAtEndOfStream`) by `transport_close_ms` from its first visit
+/// here. The same deadline then bounds the carrier close that follows.
+pub fn armEndOfStreamDeadline(self: *HostRuntime, wire: *Wire) void {
+    std.debug.assert(!wire.closed);
+    if (wire.carrier_close_deadline_ms == null) armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
+}
+
+/// Close an open wire whose wait at the end of its partner's stream reached
+/// its deadline. The cause is `error.CloseTimedOut`, behind any failure the
+/// transport itself holds, and output that did not leave is its consequence.
+/// The wait spent the time a close has, so a carrier that does not close at
+/// once is ended.
+fn expireEndOfStream(self: *HostRuntime, wire: *Wire) void {
+    var failure: OperationFailure = .fromError(error.CloseTimedOut);
+    if (takeWireFailure(self, wire)) |held| {
+        failure = held;
+        failure.note(error.CloseTimedOut);
+    }
+    if (wire.session.discardsOutput(wire.link.pending != null)) failure.note(error.QueuedOutputDiscarded);
+    closeWireFailure(self, wire, failure);
+    if (!wire.carrierClosed()) endExpiredCarrier(self, wire);
 }
 
 /// Arm one wire's carrier-close deadline and fold it into the cached nearest.
@@ -189,12 +213,15 @@ fn closeWireFailure(self: *HostRuntime, wire: *Wire, failure: ?OperationFailure)
         wire.closed = true;
         // A closed wire holds nothing the sweep can move (`listable`).
         self.held_wires.remove(wire);
-        armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
+        // A wait at the end of the partner's stream already armed it.
+        if (wire.carrier_close_deadline_ms == null) armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
         const reason = if (wire.close_failure) |value| value.chain.primaryName() else "connection closed";
         wire.session.host.retireTransport(wire.session, reason) catch |err|
             closeTailFailed(self, err);
     }
-    progressWireCarrierClose(self, wire);
+    // The carrier is asked to close even when that wait spent the deadline,
+    // which then ends a close that stays pending.
+    if (!wire.carrierClosed()) requestCarrierClose(self, wire);
 }
 
 /// The core's close tail failed after the wire closed. The tail is host-wide
@@ -231,31 +258,41 @@ pub fn progressWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
         self.nowMs() >= deadline
     else
         false;
+    if (!expired) return requestCarrierClose(self, wire);
+    noteWireCloseFailure(wire, .fromError(error.CloseTimedOut));
+    endExpiredCarrier(self, wire);
+}
+
+/// Ask the resident to close the carrier, or to say how that close went.
+/// While it is pending the carrier stays open.
+fn requestCarrierClose(self: *HostRuntime, wire: *Wire) void {
     const rl = &wire.link;
-    const resident = self.residents.items[rl.index].resident;
-    // A detached wire has no caller left to receive a close result.
-    const mode: net.multiplexed_resident.CloseMode = if (wire.detached) .no_wait else .awaited;
-    const outcome = if (expired) blk: {
-        noteWireCloseFailure(wire, .fromError(error.CloseTimedOut));
-        clearCarrierCloseDeadline(self, wire);
-        // The partner had `transport_close_ms` to read the close. A resident
-        // that can abort drops the connection now, returning its socket and
-        // read buffer to the pool. One that cannot still owns the operation
-        // and joins it at release: a timeout cannot fabricate physical
-        // completion.
-        break :blk resident.connAbortOutcome(rl.conn, mode) orelse {
-            if (!wire.detached) if (Internal.pendingOpenFor(self, wire.session)) |row| {
-                updateOpenCloseVerdict(row, wire.close_failure);
-                Internal.nudgeIfWorkRemains(self);
-            };
-            return;
-        };
-    } else resident.connCloseOutcome(rl.conn, mode);
+    settleCarrierClose(self, wire, self.residents.items[rl.index].resident.connCloseOutcome(rl.conn, closeMode(wire)));
+}
+
+/// End a carrier whose requested close is pending past its deadline. A
+/// resident that can abort drops the connection now, returning its socket and
+/// read buffer to the pool. One that cannot still owns the operation and joins
+/// it at release, because a timeout cannot fabricate physical completion.
+fn endExpiredCarrier(self: *HostRuntime, wire: *Wire) void {
+    clearCarrierCloseDeadline(self, wire);
+    const rl = &wire.link;
+    if (self.residents.items[rl.index].resident.connAbortOutcome(rl.conn, closeMode(wire))) |outcome|
+        return settleCarrierClose(self, wire, outcome);
+    if (wire.detached) return;
+    const row = Internal.pendingOpenFor(self, wire.session) orelse return;
+    updateOpenCloseVerdict(row, wire.close_failure);
+    Internal.nudgeIfWorkRemains(self);
+}
+
+/// A detached wire has no caller left to receive a close result.
+fn closeMode(wire: *const Wire) net.multiplexed_resident.CloseMode {
+    return if (wire.detached) .no_wait else .awaited;
+}
+
+fn settleCarrierClose(self: *HostRuntime, wire: *Wire, outcome: net.multiplexed_resident.TeardownOutcome) void {
     switch (outcome) {
         .complete => finishWireCarrierClose(self, wire),
-        // An abort never reports pending, so this is the close waiting on
-        // the resident. The carrier stays open until the resident reports
-        // complete or failed.
         .pending => {},
         .failed => |reported| {
             noteWireCloseFailure(wire, .fromReport(reported));

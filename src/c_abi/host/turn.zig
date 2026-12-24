@@ -220,8 +220,8 @@ pub fn glowcap_host_turn_spawn(
 /// `message`, how a behavior refuses with a diagnostic, since a non-OK
 /// return settles the answer broken with only a generic reason. A wire answer
 /// breaks inside this call. A local eventual answer breaks when the turn
-/// unwinds. A no-answer tell breaks nothing. Leave
-/// `out_reply` untouched and return `GLOWCAP_OK` from the behavior, whose
+/// unwinds. A tell has no answer, so the Host's Context keeps the message for
+/// `glowcap_context_next_failure`. Leave `out_reply` untouched and return `GLOWCAP_OK` from the behavior, whose
 /// return value then resolves nothing. `message` is borrowed and copied.
 pub fn glowcap_host_turn_break(turn: ?*GlowcapHostTurn, message: ?[*]const u8, message_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();

@@ -56,7 +56,11 @@ extern "C" {
    THREADING AND REENTRANCY. One thread (or one green-thread scheduler)
    drives one host; nothing locks. The one callback (a behavior answering
    a deliver) fires on the thread executing the enclosing glowcap_host_*
-   call. Inside it the enqueueing verbs are legal (among them
+   call. Any verb that sends, opens, settles, feeds, drains, releases or
+   closes may run queued work before it returns, behaviors included, so
+   hold no lock across one that a behavior also takes. take_outbound and
+   the readers run none. Inside a behavior the enqueueing verbs are legal
+   (among them
    session_send/session_tell, session_listen, session_resolve,
    vow_send/vow_index/vow_untag/vow_get, the turn verbs (with the callback's own turn),
    ref_release, session_set_exporter_location, session_is_open, the error
@@ -95,6 +99,9 @@ typedef struct GlowcapHostTurn GlowcapHostTurn;
    valid and unchanged until whichever comes first (point them at
    your ctx or a buffer you own, not a callback stack local). Any
    non-OK return settles the answer broken with a generic reason. A
+   tell has no answer, so its failure becomes one "tell.behavior"
+   record in the Context the Host was made in, which
+   glowcap_context_next_failure reads. The partner is told nothing. A
    NULL verb means no leading selector. A non-NULL verb of length
    zero is the empty-symbol selector. */
 typedef int32_t (*GlowcapHostBehavior)(void *ctx, GlowcapHostTurn *turn,
@@ -1052,9 +1059,9 @@ int32_t glowcap_host_turn_spawn(GlowcapHostTurn *turn, GlowcapHostBehavior behav
 /* From inside a behavior callback, break this turn's own answer with message.
    This is how a behavior refuses with a diagnostic, since a non-OK return settles the
    answer broken with only a generic reason. A wire answer breaks inside this
-   call; a local eventual answer breaks when its turn unwinds. A no-answer tell
-   breaks nothing. Leave out_reply untouched and
-   return GLOWCAP_OK from the behavior, whose return value then resolves
+   call; a local eventual answer breaks when its turn unwinds. A tell has
+   no answer, so the Host's Context keeps the message for
+   glowcap_context_next_failure. Leave out_reply untouched and return GLOWCAP_OK from the behavior, whose return value then resolves
    nothing. message is borrowed and copied. */
 int32_t glowcap_host_turn_break(GlowcapHostTurn *turn, const uint8_t *message, size_t message_len);
 /* Own another application occurrence of a live capability on its owning Host.
@@ -1101,8 +1108,9 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
    glowcap_host_session_take_outbound takes it, so drain actions and finish the
    session's writer before this call when the partner ended its stream cleanly.
    A failed write of a taken frame is the embedder's to report. A session still
-   in its handshake reports no output, and a session or Host the application
-   already asked to close reports neither. The session is retired on every
+   in its handshake reports no output. A session or Host the application asked to
+   finish reports the output it queued and could not send, and never input. One
+   it cancelled reports neither. The session is retired on every
    outcome the Host reports for the close, including these, so finish teardown.
    A repeated call returns the same result. Refused arguments, a call
    from inside a callback, and a call from the wrong thread retire nothing. Memory

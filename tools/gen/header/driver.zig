@@ -60,7 +60,7 @@ const Spec = struct {
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS", .doc = "Default GlowcapDriverOptions.handshake_ms." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS", .doc = "Default GlowcapDriverOptions.listener_setup_ms." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS", .doc = "Default GlowcapDriverOptions.settle_ms." },
-        .{ .name = "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS", .doc = "Milliseconds a closed session's partner has to read its final frames before the loop ends the transport." },
+        .{ .name = "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS", .doc = "Milliseconds a session has to close once its partner ends its stream or the session itself ends. The work the Host still owes the partner and the partner's reading of the final frames share it, and then the loop ends the transport." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS", .doc = "Default GlowcapDriverOptions.busy_poll_ns." },
         .{ .name = "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS", .doc = "Longest GlowcapDriverOptions.busy_poll_ns the loop adopts; a longer window is refused." },
         .{ .name = "GLOWCAP_DRIVER_EVENT_OPENED", .doc = "GlowcapDriverEvent.kind: dial or external adoption reached an open session." },

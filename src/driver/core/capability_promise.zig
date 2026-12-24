@@ -215,10 +215,10 @@ fn settledPending(self: *Host, row: *const Row) void {
 /// the promise breaks. The retry set is `retriesLater`: allocation failure
 /// leaves the exact settlement retryable, and work that outbound pressure
 /// refuses stays on the row and waits on the session that refused it
-/// (`promise_pressure.wait`). A route or session that is gone, and every other refusal of the lift, such as a condemned
-/// exporter session, never clears, so the promise breaks with its name. An
-/// exporter that named the import under a conflicting kind is condemned too
-/// (`liftRoute`).
+/// (`promise_pressure.settleRefusal`). A route or session that is gone, and
+/// every other refusal of the lift, such as a condemned exporter session,
+/// never clears, so the promise breaks with its name. An exporter that named
+/// the import under a conflicting kind is condemned too (`liftRoute`).
 pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.CapabilityRouteId) !host_pump.ActionOutcome {
     const row = self.capability_promises.getPtr(id) orelse {
         discardRoute(self, route_id);
@@ -397,9 +397,10 @@ fn settleProjections(self: *Host, id: capability.PromiseId, resolved: capability
 }
 
 /// Handle the refusal of the projection at `next`, which was to carry
-/// `value`. Pressure leaves it owed and waiting. Any other refusal is told to
-/// the recipient as its break. The row is returned as the walk goes on with
-/// it, null once it is gone.
+/// `value`. Pressure leaves it owed and waiting. Any other refusal, one no
+/// session's room would clear included, is told to the recipient as its
+/// break. The row is returned as the walk goes on with it, null once it is
+/// gone.
 pub fn refuseProjection(
     self: *Host,
     id: capability.PromiseId,
@@ -409,18 +410,15 @@ pub fn refuseProjection(
     value: value_mod.Value,
     err: anyerror,
 ) host_pump.RetryError!?*Row {
-    if (err == error.OutboundBackpressure) {
-        try promise_pressure.wait(self, id, recipient.peer_handle, &.{value});
-        return row;
-    }
-    if (host_pump.retriesLater(err)) return @errorCast(err);
-    breakProjection(self, recipient, row.projections.items[next.*], engine.Broken.unnamed(@errorName(err))) catch |break_err| {
-        if (break_err == error.OutboundBackpressure) {
-            try promise_pressure.wait(self, id, recipient.peer_handle, &.{});
-            return row;
-        }
-        if (host_pump.retriesLater(break_err)) return @errorCast(break_err);
-        return endProjection(self, id, row, next, recipient, break_err);
+    const refusal = switch (try promise_pressure.settleRefusal(self, id, recipient.peer_handle, &.{value}, err)) {
+        .waits => return row,
+        .lasting => |cause| cause,
+    };
+    breakProjection(self, recipient, row.projections.items[next.*], engine.Broken.unnamed(@errorName(refusal))) catch |break_err| {
+        return switch (try promise_pressure.settleRefusal(self, id, recipient.peer_handle, &.{}, break_err)) {
+            .waits => row,
+            .lasting => |cause| endProjection(self, id, row, next, recipient, cause),
+        };
     };
     _ = promise_projection.removeAt(self, id, row, next.*);
     return row;
@@ -517,15 +515,12 @@ fn breakPromiseImpl(
             .{ .@"break" = .{ .message = reason.render(&buffer) } },
         ) catch |err| {
             // A terminal break has no later pump, so even pressure ends it.
-            if (!terminal) {
-                if (err == error.OutboundBackpressure) {
-                    try promise_pressure.wait(self, id, projection.peer_handle, &.{});
-                    continue;
-                }
-                if (host_pump.retriesLater(err)) return err;
-            }
+            const refusal = if (terminal) err else switch (try promise_pressure.settleRefusal(self, id, projection.peer_handle, &.{}, err)) {
+                .waits => continue,
+                .lasting => |cause| cause,
+            };
             // One recipient that can never hear keeps no other from hearing.
-            row = endProjection(self, id, row, &next, recipient, err) orelse return .done;
+            row = endProjection(self, id, row, &next, recipient, refusal) orelse return .done;
             continue;
         };
         host_pump.markDirty(self, projection.peer_handle);

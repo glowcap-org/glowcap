@@ -127,6 +127,7 @@ pub fn hostNewIn(
         .turn_scratch = std.heap.ArenaAllocator.init(alloc),
         .completion_scratch = std.heap.ArenaAllocator.init(alloc),
     };
+    if (diagnostics != null) inst.core.vat.told_failure_observer = &inst.told_failures;
     slot.* = @ptrCast(inst);
     return GLOWCAP_OK;
 }

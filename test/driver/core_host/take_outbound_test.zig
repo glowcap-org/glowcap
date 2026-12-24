@@ -82,7 +82,18 @@ test "a resume refused for memory ends its session with that cause and queues it
         failing.fail_index = std.math.maxInt(usize);
         if (pair.b.isTerminating()) {
             const cause = pair.b.served.port.peer.lastAbort().?.error_name;
-            if (std.mem.eql(u8, cause, "OutOfMemory")) ended += 1 else try std.testing.expectEqualStrings("EventServeOutOfMemory", cause);
+            if (std.mem.eql(u8, cause, "OutOfMemory")) {
+                ended += 1;
+                // The partner hears no abort, only the end of the stream.
+                while (try pair.b.takeStreamOutbound()) |taken| {
+                    var packet = taken;
+                    defer packet.payload.deinit();
+                    try client.feedBytes(pair.a, packet.prefixBytes());
+                    try client.feedBytes(pair.a, packet.payload.bytes());
+                }
+                try std.testing.expect(pair.a.sessionOpen() and pair.a.served.partnerAbort() == null);
+                try client.transportClosed(pair.a, "stream ended");
+            } else try std.testing.expectEqualStrings("EventServeOutOfMemory", cause);
             var closes: usize = 0;
             while (try server.nextAction()) |action| closes += @intFromBool(action == .close);
             try std.testing.expectEqual(@as(usize, 1), closes);

@@ -229,8 +229,9 @@ pub const HostRuntime = struct {
     /// The nearest carrier-close deadline any wire holds, and how many hold
     /// one. Both sibling tiers cache this rather than walk every slot before
     /// each wait (`completion/loop/connections/deadlines.zig`,
-    /// `driver/core/host/close.zig`). An open wire holds no deadline, so the
-    /// common wait pays one comparison. A cleared deadline may leave the
+    /// `driver/core/host/close.zig`). An open wire holds a deadline only while
+    /// it waits at the end of its partner's stream, so the common wait pays
+    /// one comparison. A cleared deadline may leave the
     /// cache early, and the one walk that finds nothing due re-derives it.
     nearest_carrier_close_ms: ?i64 = null,
     carrier_close_waiters: usize = 0,

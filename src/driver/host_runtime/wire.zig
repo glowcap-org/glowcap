@@ -31,6 +31,9 @@ pub const Wire = struct {
     /// Physical carrier retirement is a separate barrier from logical CapTP
     /// closure. Its progress arrives through the resident's readiness row.
     carrier_closed: bool = false,
+    /// When this wire's close ends whether or not it finished. Armed once: at
+    /// the end of the partner's stream when the Host still has work to run for
+    /// the session (`pump.finishAtEndOfStream`), or else when the wire closes.
     carrier_close_deadline_ms: ?i64 = null,
     /// The logical primary plus the first carrier-cleanup consequence. Static
     /// names keep this bounded and allocation-free on the close path.

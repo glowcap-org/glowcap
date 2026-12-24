@@ -78,13 +78,6 @@ fn dropEmpty(self: *Host, refuser: engine.PeerHandle) void {
     std.debug.assert(self.parked_node_actions.remove(refuser));
 }
 
-/// Whether an action bound for `recipient` itself waits on its room. A
-/// settlement in the same row can be owed to another partner.
-pub fn holdsAction(self: *const Host, recipient: engine.PeerHandle) bool {
-    const row = self.parked_node_actions.getPtr(recipient) orelse return false;
-    return row.actions.items.len != 0;
-}
-
 /// Return what waits on `refuser` to the Node's queue on the seats reserved
 /// for it, and say whether anything did. Called when the session's outbound
 /// comes under its waterline (`HostSession.pressureCleared`) and when the

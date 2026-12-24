@@ -37,13 +37,14 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     // refused, its last word, so no abort follows.
     const peer = session.served.port.peer;
     var first_error: ?CondemnError = null;
-    if (!peer.sessionIsClosed()) peer.commitAbortOutbound(.{
-        .kind = kind,
-        .message = message,
-    }) catch |err| {
-        peer.closeSession();
-        first_error = err;
-    };
+    if (!peer.sessionIsClosed()) {
+        if (peer.commitAbortOutbound(.{ .kind = kind, .message = message })) |_| {
+            session.flow.finished = kind == .graceful_shutdown;
+        } else |err| {
+            peer.closeSession();
+            first_error = err;
+        }
+    }
     retireAuthority(self, session, session.served.closeReason(message)) catch |err| if (first_error == null) {
         first_error = err;
     };

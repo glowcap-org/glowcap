@@ -195,6 +195,15 @@ pub const TurnParticipant = struct {
 
 pub const TurnBreak = struct { port: *Port, answer: engine.OutboundAnswerTarget };
 
+/// Hears why a told turn broke, since a tell has no answer to carry it. The
+/// Vat calls it once for each told turn that fails or breaks its call, and for
+/// a tell whose turn could not open. `broken` borrows the turn arena for the
+/// call, and `func` runs no behavior and does not enter the Vat. Its owner
+/// embeds this value and outlives the Vat that points at it.
+pub const ToldFailureObserver = struct {
+    func: *const fn (self: *const ToldFailureObserver, broken: engine.Broken) void,
+};
+
 /// One single-threaded container of local objects, the Goblins-shaped layer
 /// above the engine. Spawn objects, near-call them with `near` (`$`),
 /// eventual-send to local objects with `send` (`<-`), and `drive` queued turns
@@ -260,8 +269,9 @@ pub const Vat = struct {
     turn_resources: ?*@import("turn.zig").ResourceCleanup = null,
     /// Nesting depth of in-flight turns. The turn arena resets only at depth 0, so a
     /// near-call or send made inside a turn shares that turn's scratch rather than
-    /// pulling it out from under the call in flight.
-    turn_depth: u32 = 0,
+    /// pulling it out from under the call in flight. `openTurnFrame` holds it
+    /// to the cap, which sizes it.
+    turn_depth: std.math.IntFittingRange(0, frame.max_near_call_depth) = 0,
     /// Nesting depth of in-flight `drive` calls. A listener may open a nested
     /// drive. The runnable ring is Vat-owned so nested drives continue from the
     /// fair rotation point rather than re-running the active turn.
@@ -276,7 +286,9 @@ pub const Vat = struct {
     /// Answer slots reserved by far sends before their effect. Listeners stay
     /// at their Port until notification, so cancellation keeps its usual owner.
     turn_breaks: std.ArrayList(TurnBreak) = .empty,
-    turn_break_reservations: usize = 0,
+    turn_break_reservations: u32 = 0,
+    /// Null when nobody keeps told failures. The Vat owns no diagnostic store.
+    told_failure_observer: ?*const ToldFailureObserver = null,
     /// Scratch for local and far fulfilled-listener calls. Queue chunks may
     /// reclaim independently, so settlement has one depth-guarded arena that a
     /// listener-opened drive cannot reset under the borrowed value.

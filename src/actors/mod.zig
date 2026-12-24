@@ -33,6 +33,7 @@ pub const ResolveInterceptor = vat.ResolveInterceptor;
 pub const InterceptOutcome = vat.InterceptOutcome;
 pub const Listener = vat.Listener;
 pub const HostedActor = vat.HostedActor;
+pub const ToldFailureObserver = vat.ToldFailureObserver;
 pub const steady_turn_arena_bytes = vat.steady_turn_arena_bytes;
 pub const steady_spare_arena_bytes = vat.steady_spare_arena_bytes;
 pub const steady_settle_arena_bytes = vat.steady_settle_arena_bytes;

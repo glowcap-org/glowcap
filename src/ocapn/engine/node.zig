@@ -517,6 +517,7 @@ pub const Node = struct {
     pub const dialCancelled = redeem_dial_cancellation.cancelled;
 
     pub const hasAction = node_actions.hasAction;
+    pub const queuedActions = node_actions.queuedActions;
     pub const peekAction = node_actions.peekAction;
     pub const consumePeekedAction = node_actions.consumePeekedAction;
     pub const parkPeekedAction = node_actions.parkPeekedAction;

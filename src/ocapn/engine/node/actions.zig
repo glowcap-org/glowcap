@@ -284,6 +284,11 @@ pub fn hasAction(self: *const Node) bool {
     return self.actions.queue.unpopped().len != 0;
 }
 
+/// Borrow every queued action, oldest first, until the queue next changes.
+pub fn queuedActions(self: *const Node) []const Action {
+    return self.actions.queue.unpopped();
+}
+
 /// Borrow the next action without transferring or freeing it. Host uses this
 /// two-phase form so a fallible Vat consequence commits before destructive pop.
 pub fn peekAction(self: *const Node) ?Action {

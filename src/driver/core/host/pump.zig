@@ -22,7 +22,7 @@ const HostSession = host_mod.HostSession;
 pub const markDirty = pump_schedule.markDirty;
 pub const requeueParkedNodeActions = pump_parked.requeue;
 pub const deinitParkedNodeActions = pump_parked.deinit;
-pub const holdsParkedAction = pump_parked.holdsAction;
+pub const owed = @import("pump/owed.zig");
 pub const scheduleDeferredSessionWork = pump_schedule.scheduleDeferredSessionWork;
 pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
@@ -210,16 +210,13 @@ fn drainWork(self: *Host) !void {
                         !self.parked_node_actions.contains(peer_handle) and
                         !session.owesSettlement())
                     {
-                        // An action returned from this session's parked row
-                        // is owed until it runs. The finish waits for the
-                        // queue to empty and looks again.
-                        if (session.flow.parked_returned) {
-                            if (self.node.hasAction()) {
-                                if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
-                                scheduleDeferredSessionWork(self, peer_handle);
-                                continue :work;
-                            }
-                            session.flow.parked_returned = false;
+                        // A queued action bound for this partner is owed
+                        // until it runs. The finish waits for it and looks
+                        // again.
+                        if (owed.queued(self, peer_handle)) {
+                            if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
+                            scheduleDeferredSessionWork(self, peer_handle);
+                            continue :work;
                         }
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
