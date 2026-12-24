@@ -228,3 +228,19 @@ test "fragmented stream growth stays within the declared frame" {
         }
     }
 }
+
+test "a prefix completes behind a frame the spill already gave up" {
+    // The spill holds a whole frame and the first digit of the next in a
+    // buffer with no room after them. Consuming the frame leaves that digit
+    // at the end of the buffer, so the rest of its prefix needs room made.
+    const allocator = std.testing.allocator;
+    var spill: Spill = .{};
+    defer spill.deinit(allocator);
+    const first = "20:" ++ @as([20]u8, @splat('a'));
+    try spill.absorbBytesPrecise(allocator, first ++ "1");
+    spill.consume(allocator, first.len, 4096);
+    try std.testing.expectEqualStrings("1", spill.bytes());
+    const result = try stream_framing.completeFirstFrame(&spill, allocator, "0:0123456789tail", 64);
+    try std.testing.expectEqual(@as(usize, "0:0123456789".len), result.frame.used);
+    try std.testing.expectEqualStrings("0123456789", result.frame.body);
+}
