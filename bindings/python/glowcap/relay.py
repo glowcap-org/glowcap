@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import ipaddress
+import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Never
 from urllib.parse import urlsplit
@@ -279,6 +280,21 @@ def provider(config: RelayConfig | str, register_url: str = "") -> Provider:
     return Provider(install)
 
 
+def _trust_context(trust_pem: bytes | None) -> ssl.SSLContext | None:
+    """The trust a ``wss`` dial verifies the relay against, under the relay
+    archive's two policies: ``None`` is the system store, and PEM bytes are the
+    only roots trusted. Empty or unreadable PEM is refused, as the archive
+    refuses it."""
+    if trust_pem is None:
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        context.load_verify_locations(cadata=trust_pem.decode("ascii"))
+    except (ssl.SSLError, ValueError) as exc:
+        raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "relay trust_pem holds no readable PEM certificate") from exc
+    return context
+
+
 def connector(config: RelayConfig | str) -> Connector:
     """Build the byte-fed connector for either relay security profile.
 
@@ -289,6 +305,7 @@ def connector(config: RelayConfig | str) -> Connector:
         config = RelayConfig(config)
     if config.relay_alias_url:
         raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "relay aliases require the relay archive's provider")
+    trust = _trust_context(config.trust_pem)
 
     async def realize(host, locator, handshake_timeout_ms, _introducer, pending_dial):
         route = _route_from_locator(locator) or config.relay_url
@@ -299,7 +316,7 @@ def connector(config: RelayConfig | str) -> Connector:
         from ._session import Session
         from ._ws import connect_websocket
 
-        channel = await connect_websocket(_dial_url(route, locator.designator))
+        channel = await connect_websocket(_dial_url(route, locator.designator), trust)
         return await Session.establish_dialed_locator(
             host, locator, channel, handshake_timeout_ms, verified_channel_key=None, pending_dial=pending_dial
         )

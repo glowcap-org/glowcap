@@ -38,6 +38,7 @@ from .._abi_value import (
     _INTEROP_CODEC,
     _OWN_CAPTP_VERSION,
     _OWN_CODEC,
+    _c_uint,
     _captp_version_id,
     _codec_id,
     _feature_mask,
@@ -72,6 +73,19 @@ _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
 
 # Every connection's maximum admissible frame; mirrors GLOWCAP_DEFAULT_FRAME_CAP.
 _HOST_FRAME_CAP = _abi.DEFAULT_FRAME_CAP
+
+
+# Async behavior tasks one Host runs at once before it refuses another told
+# behavior. It matches the default answer cap of one session, which bounds the
+# tasks answered calls can hold.
+BEHAVIOR_TASK_CAP = 65_536
+
+
+def _discard_unstarted(pending: Awaitable[object]) -> None:
+    """Close a coroutine nothing will await, so it runs none of its body."""
+    close = getattr(pending, "close", None)
+    if close is not None:
+        close()
 
 
 class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
@@ -119,6 +133,9 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # running the Python drain, and close belongs to `DriverLoop.close`.
         if _adopt_raw is not None and _driver_loop is None:
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "loop adoption requires the DriverLoop")
+        if _adopt_raw is None:
+            _c_uint("frame_cap", frame_cap, ctypes.c_size_t)
+            _c_uint("local_turn_budget", local_turn_budget, ctypes.c_uint32)
         if profile not in (None, "interop", "glowcap"):
             raise GlowcapError(_ERR_INVALID_ARGUMENT, f"unknown Host profile {profile!r}")
         if profile is not None and (codec is not None or captp_version is not None):
@@ -447,19 +464,26 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            close = getattr(pending, "close", None)
-            if close is not None:
-                close()
+            _discard_unstarted(pending)
             return False
 
         resolver_out = ctypes.c_uint64(0)
         if _host.glowcap_host_turn_defer_if_answer(turn, ctypes.byref(resolver_out)) != _abi.OK:
-            close = getattr(pending, "close", None)
-            if close is not None:
-                close()
+            _discard_unstarted(pending)
             return False
         resolver = resolver_out.value
         if resolver == 0:
+            # An answered call holds a row the session's answer cap counts. A
+            # tell holds nothing, so only this bound keeps a partner that
+            # tells faster than the behavior finishes from growing the task
+            # set without limit.
+            if len(self._behavior_tasks) >= BEHAVIOR_TASK_CAP:
+                _discard_unstarted(pending)
+                self._record_callerless_failure(
+                    "tell.behavior",
+                    GlowcapError(_abi.WOULD_BLOCK, f"{BEHAVIOR_TASK_CAP} async behaviors are already running"),
+                )
+                return False
 
             async def run_told() -> None:
                 try:

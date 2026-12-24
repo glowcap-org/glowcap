@@ -18,10 +18,13 @@ from .._trampoline import _unregister_behavior as _unregister_global_behavior
 # finalization uses the post-turn queue below; any other refusal transfers into
 # this process-level retry owner. Safe Host boundaries claim one finite batch,
 # and interpreter shutdown gets the final attempt. The queue keeps
-# the allocator context alive until FFI release really succeeds.
+# the allocator context alive until FFI release really succeeds. The lock is
+# reentrant because the collector can run a Host finalizer on the thread that
+# already holds it. A finalizer only appends, so the drain takes the head it
+# copied and leaves the tail.
 _deferred_finalizer_states: deque[_HostFinalizerState] = deque()
 _deferred_finalizer_ids: set[int] = set()
-_deferred_finalizer_lock = threading.Lock()
+_deferred_finalizer_lock = threading.RLock()
 
 
 class _HostFinalizerState:
@@ -134,8 +137,9 @@ def _drain_deferred_finalizer_states() -> None:
         return
     with _deferred_finalizer_lock:
         batch = list(_deferred_finalizer_states)
-        _deferred_finalizer_states.clear()
-        _deferred_finalizer_ids.clear()
+        for state in batch:
+            _deferred_finalizer_states.popleft()
+            _deferred_finalizer_ids.discard(id(state))
     for state in batch:
         _release_finalizer_state(state, checked=False)
     # Import only at the safe boundary: the driver leaf imports Host retirement

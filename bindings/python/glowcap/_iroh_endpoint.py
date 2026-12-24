@@ -13,6 +13,7 @@ from dataclasses import dataclass
 # transport a `Session`'s serve loop reads. The raw iroh FFI loader behind
 # ``_iroh()`` lives in the internal :mod:`glowcap._ffi_iroh`.
 from . import _constants as _c
+from ._abi_value import _c_uint
 from ._constants import ERR_BUFFER_TOO_SMALL as _ERR_BUFFER_TOO_SMALL
 from ._constants import ERR_CLOSED as _ERR_CLOSED
 from ._constants import ERR_INVALID_ARGUMENT as _ERR_INVALID_ARGUMENT
@@ -89,7 +90,7 @@ class IrohConnection(_FfiHandleOwner):
 
     def __init__(self, raw: ctypes.c_void_p, netlayer: IrohNetlayer) -> None:
         self._netlayer = netlayer
-        self._ffi = FfiHandle(raw, _iroh().glowcap_iroh_conn_release, label="iroh connection", keepalive=netlayer)
+        self._ffi = FfiHandle(raw, _iroh().glowcap_iroh_conn_release, label="iroh connection", parent=netlayer._ffi)
         if not netlayer._adopt_conn(self):
             self._ffi.close()
             raise RuntimeError("iroh netlayer is closed")
@@ -213,13 +214,11 @@ class IrohNetlayer(_FfiHandleOwner):
         # default for every timeout: the header's zero-init contract.
         cfg = _IrohConfig(reachability=int(config.reachability))
         if config.connect_timeout_ms is not None:
-            cfg.connect_timeout_ms = config.connect_timeout_ms
+            cfg.connect_timeout_ms = _c_uint("iroh connect_timeout_ms", config.connect_timeout_ms, ctypes.c_uint64)
         if config.idle_timeout_ms is not None:
-            cfg.idle_timeout_ms = config.idle_timeout_ms
+            cfg.idle_timeout_ms = _c_uint("iroh idle_timeout_ms", config.idle_timeout_ms, ctypes.c_uint64)
         if config.worker_threads is not None:
-            if config.worker_threads <= 0 or config.worker_threads > 0xFFFFFFFF:
-                raise GlowcapError(_ERR_INVALID_ARGUMENT, "iroh worker_threads must be between 1 and 4294967295")
-            cfg.worker_threads = config.worker_threads
+            cfg.worker_threads = _c_uint("iroh worker_threads", config.worker_threads, ctypes.c_uint32, minimum=1)
         _check_iroh(
             _iroh().glowcap_iroh_netlayer_new(ptr, len(seed), ctypes.byref(cfg), ctypes.byref(out), None, 0, None)
         )

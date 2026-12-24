@@ -16,6 +16,7 @@ import asyncio
 import gc
 import threading
 
+import glowcap._host as host_module
 from glowcap import GlowcapError, Host, Locator, ObservationState, Observer, PartnerAbort, Ref, Symbol, VowBroken, tcp
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
 
@@ -209,6 +210,37 @@ async def told_async_behavior_runs_and_reports() -> None:
         await host.close()
 
 
+async def told_async_behaviors_are_bounded() -> None:
+    """Past the task cap a told async behavior is refused before it starts,
+    and the refusal is reported."""
+    host = Host()
+    release = asyncio.Event()
+    started = 0
+
+    async def slow(_verb, _args):
+        nonlocal started
+        started += 1
+        await release.wait()
+
+    cap = host_module.BEHAVIOR_TASK_CAP
+    host_module.BEHAVIOR_TASK_CAP = 4
+    try:
+        target = host.spawn(slow)
+        for _ in range(8):
+            host.tell(target, "go")
+        probe = host.spawn(lambda _verb, _args: None)
+        await asyncio.wait_for(host.send(probe, "after"), 5)
+        await asyncio.sleep(0)
+        assert started == 4, started
+        failures = host.take_failures()
+        assert len(failures) == 4, failures
+        assert all(failure.operation == "tell.behavior" for failure in failures), failures
+    finally:
+        host_module.BEHAVIOR_TASK_CAP = cap
+        release.set()
+        await host.close()
+
+
 class _MemoryChannel:
     """One half of an in-memory byte channel for a byte-fed session pair."""
 
@@ -336,6 +368,8 @@ def run() -> None:
     print("python test OK: a driver-owned session refused the far-promise break")
     asyncio.run(told_async_behavior_runs_and_reports())
     print("python test OK: a told async behavior ran and reported its failure as callerless")
+    asyncio.run(told_async_behaviors_are_bounded())
+    print("python test OK: a Host refused told async behaviors past its task cap")
     asyncio.run(break_far_promises_keeps_the_session())
     print(
         "python test OK: breaking far promises failed the waiting send and kept the session, and a close left its partner abort"

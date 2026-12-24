@@ -101,6 +101,11 @@ class HostGc:
 
     A projected reference may be homed on a sibling session and may outlive the
     session through which it arrived, so this state follows Host authority.
+
+    The lock is reentrant because the collector can run a ``Ref`` or vow
+    finalizer on the thread that already holds it, at any allocation inside
+    it. A finalizer only appends, so every holder takes the queue's head and
+    leaves the tail.
     """
 
     def __init__(self) -> None:
@@ -109,7 +114,7 @@ class HostGc:
         self._pending_vow_ids: set[int] = set()
         self._h: GcHandle | None = None
         self._background_failure: BaseException | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def bind(self, h: GcHandle) -> None:
         """Bind the live Host once so track/drain can schedule progress."""

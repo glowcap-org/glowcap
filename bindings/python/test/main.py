@@ -47,6 +47,7 @@ from scenarios import (
     conversation,
     driver_release,
     failures,
+    finalizer_reentry,
     host_actors,
     host_lifecycle,
     iroh_failures,
@@ -109,6 +110,8 @@ def main() -> int:
             pass
         else:
             raise AssertionError("unknown FFI discriminant was normalized")
+    asyncio.run(failures._integers_too_wide_for_their_c_field_are_refused())
+    print("python test OK: integers too wide for their C field are refused")
     failures._stale_archive_is_refused_before_use()
     failures._dial_reports_require_fresh_local_causes()
     failures._publication_miss_query_respects_provenance()
@@ -150,8 +153,11 @@ def main() -> int:
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()
+    finalizer_reentry.run()
     failures._ffi_finalizer_failure_is_nonfatal_and_observable()
     print("python test OK: FFI finalizer failures stay nonfatal and observable")
+    failures._parent_release_waits_for_a_collected_child()
+    print("python test OK: a parent handle is released after a collected child")
     allocator_failures._callback_exceptions_are_contained()
     print("python test OK: allocator callback exceptions stay nonfatal and observable")
     driver_release.run()

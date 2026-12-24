@@ -116,14 +116,23 @@ def _bounded_text(fields: tuple[str, ...]) -> tuple[tuple[str, ...], int]:
 
 
 class _RuntimeFailureQueue:
-    """Bounded surviving owner for failures observed after resource owners die."""
+    """Bounded surviving owner for failures observed after resource owners die.
+
+    A finalizer records here, and the collector can run one on the thread that
+    already holds the lock, at any allocation inside it. The lock is reentrant
+    so that finalizer does not wait on its own thread, and a record that
+    arrives while the journal is changing queues behind that change, so each
+    event takes its sequence number and its eviction count whole.
+    """
 
     def __init__(self, capacity: int = DEFAULT_FAILURE_CAPACITY) -> None:
         if capacity <= 0:
             raise ValueError("runtime failure capacity must be positive")
         self._events: deque[FailureEvent] = deque(maxlen=capacity)
+        self._arrivals: deque[tuple[FailureLayer, int, int, int, int, tuple[str, ...]]] = deque()
+        self._changing = False
         self._next_sequence = 1
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def record(self, layer: FailureLayer, operation: str, error: BaseException) -> None:
         result = getattr(error, "code", ERR_INTERNAL)
@@ -158,41 +167,68 @@ class _RuntimeFailureQueue:
                 str(secondary) if secondary is not None else "",
             )
         )
-        operation, primary_name, primary_message, secondary_name, secondary_message = bounded
+        arrival = (layer, result, secondary_result, secondary_count, truncated_fields, bounded)
         with self._lock:
-            dropped_before = 0
-            if len(self._events) == self._events.maxlen:
-                dropped = min(_U64_MAX, self._events.popleft().dropped_before + 1)
-                if self._events:
-                    self._events[0] = replace(
-                        self._events[0], dropped_before=min(_U64_MAX, self._events[0].dropped_before + dropped)
-                    )
-                else:
-                    dropped_before = dropped
-            event = FailureEvent(
-                sequence=self._next_sequence,
-                dropped_before=dropped_before,
-                layer=layer,
-                scope=FailureScope.PROCESS,
-                scope_id=0,
-                operation_id=0,
-                primary_result=result,
-                secondary_result=secondary_result,
-                secondary_count=secondary_count,
-                truncated_fields=truncated_fields,
-                operation=operation,
-                primary_name=primary_name,
-                primary_message=primary_message,
-                secondary_name=secondary_name,
-                secondary_message=secondary_message,
-            )
-            self._next_sequence = min(_U64_MAX, self._next_sequence + 1)
-            self._events.append(event)
+            self._arrivals.append(arrival)
+            if not self._changing:
+                self._admit_arrivals()
+
+    def _admit_arrivals(self) -> None:
+        self._changing = True
+        try:
+            while self._arrivals:
+                self._admit(*self._arrivals.popleft())
+        finally:
+            self._changing = False
+
+    def _admit(
+        self,
+        layer: FailureLayer,
+        result: int,
+        secondary_result: int,
+        secondary_count: int,
+        truncated_fields: int,
+        bounded: tuple[str, ...],
+    ) -> None:
+        operation, primary_name, primary_message, secondary_name, secondary_message = bounded
+        dropped_before = 0
+        if len(self._events) == self._events.maxlen:
+            dropped = min(_U64_MAX, self._events.popleft().dropped_before + 1)
+            if self._events:
+                self._events[0] = replace(
+                    self._events[0], dropped_before=min(_U64_MAX, self._events[0].dropped_before + dropped)
+                )
+            else:
+                dropped_before = dropped
+        event = FailureEvent(
+            sequence=self._next_sequence,
+            dropped_before=dropped_before,
+            layer=layer,
+            scope=FailureScope.PROCESS,
+            scope_id=0,
+            operation_id=0,
+            primary_result=result,
+            secondary_result=secondary_result,
+            secondary_count=secondary_count,
+            truncated_fields=truncated_fields,
+            operation=operation,
+            primary_name=primary_name,
+            primary_message=primary_message,
+            secondary_name=secondary_name,
+            secondary_message=secondary_message,
+        )
+        self._next_sequence = min(_U64_MAX, self._next_sequence + 1)
+        self._events.append(event)
 
     def claim(self) -> tuple[FailureEvent, ...]:
         with self._lock:
-            events = tuple(self._events)
-            self._events.clear()
+            self._changing = True
+            try:
+                events = tuple(self._events)
+                self._events.clear()
+            finally:
+                self._changing = False
+            self._admit_arrivals()
             return events
 
 

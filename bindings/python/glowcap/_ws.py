@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ssl
 
 from . import _constants as _abi
 from ._constants import ERR_INVALID_ARGUMENT
@@ -28,8 +29,10 @@ from ._errors import GlowcapError
 _WS_MESSAGE_HIGH_WATER = _abi.BINDING_WEBSOCKET_MESSAGE_CAP_BYTES
 
 
-async def connect_websocket(url: str) -> _WebSocketTransport:
+async def connect_websocket(url: str, trust: ssl.SSLContext | None = None) -> _WebSocketTransport:
     """Open a WebSocket to ``url`` and adapt it to the byte-transport record.
+    A ``wss`` URL verifies the server against ``trust``, or against the system
+    store when ``trust`` is ``None``. A ``ws`` URL has no TLS to verify.
     Refuses with a typed error when the optional ``websockets`` package is not
     installed (``pip install glowcap[rendezvous]``)."""
     try:
@@ -39,7 +42,10 @@ async def connect_websocket(url: str) -> _WebSocketTransport:
             ERR_INVALID_ARGUMENT,
             "keyed-relay dial needs the optional websockets package: pip install glowcap[rendezvous]",
         ) from exc
-    ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER)
+    if trust is not None and url.startswith("wss:"):
+        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER, ssl=trust)
+    else:
+        ws = await websockets.connect(url, max_size=_WS_MESSAGE_HIGH_WATER)
     return _WebSocketTransport(ws)
 
 
@@ -95,6 +101,11 @@ class _WebSocketTransport:
             # joins this exact task and propagates its result. Retaining it here
             # also keeps an implicit close alive until the adapter is released.
             self._close_task = loop.create_task(self._ws.close())
+
+    def abort(self) -> None:
+        """Drop the socket with whatever it still buffers. The close handshake
+        waits for the partner to read those bytes, and this ends that wait."""
+        self._ws.transport.abort()
 
     async def wait_closed(self) -> None:
         self.close()

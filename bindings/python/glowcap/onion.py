@@ -47,7 +47,7 @@ import threading
 from dataclasses import dataclass
 
 from . import _constants as _c
-from ._abi_value import _DEFAULT_CODEC, _codec_id
+from ._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
 from ._constants import OK as _OK
 from ._constants import release_result_code
 from ._errors import GlowcapError
@@ -149,7 +149,7 @@ class OnionConnection(_TransportChild["OnionNetlayer"]):
     constructor named. Closed on release / context exit."""
 
     def __init__(self, raw, netlayer: OnionNetlayer):
-        self._ffi = FfiHandle(raw, _release_conn, _shutdown_conn, label="onion connection", keepalive=netlayer)
+        self._ffi = FfiHandle(raw, _release_conn, _shutdown_conn, label="onion connection", parent=netlayer._ffi)
         self._reads = threading.Lock()
         self._writes = threading.Lock()
         self._attach(netlayer)
@@ -194,7 +194,7 @@ class OnionListener(_TransportChild["OnionNetlayer"]):
             _release_listener,
             _onion_lib.glowcap_onion_listener_shutdown,
             label="onion listener",
-            keepalive=netlayer,
+            parent=netlayer._ffi,
         )
         self._accepts = threading.Lock()
         #: The version 3 service id Tor minted or restored, without its ``.onion``
@@ -234,6 +234,7 @@ class OnionListener(_TransportChild["OnionNetlayer"]):
 
         The partner's claimed location is unverified here: Tor tells a hidden service
         nothing about who dialed it."""
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         with self._accepts, self._ffi.lease() as raw:
             out = ctypes.c_void_p()
             _check_onion(
@@ -342,6 +343,7 @@ class OnionNetlayer(_ChildRetiringNetlayer):
         ``service_id`` is the bare 56-character designator. One that is not a
         well-formed version 3 address is refused before any socket opens. Blocking: a
         circuit takes seconds."""
+        _c_uint("max_frame_bytes", max_frame_bytes, ctypes.c_size_t)
         d = _bytes_of(service_id)
         buf = ctypes.create_string_buffer(d, len(d))
         out = ctypes.c_void_p()
