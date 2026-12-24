@@ -15,6 +15,8 @@ test {
     _ = @import("core_host/resumable_inbound_test.zig");
     _ = @import("core_host/give_test.zig");
     _ = @import("core_host/give/staged_test.zig");
+    _ = @import("core_host/give/pipelined_test.zig");
+    _ = @import("core_host/named_send_test.zig");
     _ = @import("core_host/give/tell_retirement_test.zig");
     _ = @import("core_host/give/projection_callback_test.zig");
     _ = @import("core_host/give/cancel_pump_test.zig");

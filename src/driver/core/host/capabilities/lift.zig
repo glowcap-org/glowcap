@@ -233,16 +233,17 @@ fn failValuesProjection(
     // Inline gives have rollback receipts too, but counting them here would
     // skip a later reference and strand invisible wire authority.
     var skip = lifts.reference_count;
-    discardUnprojectedSequence(self, session, args, &skip, 0) catch {
+    discardUnprojectedSequence(self, session, args, &skip, 0) catch |err| {
         // An overdeep or unprojectable source cannot be enumerated safely
         // under the same bounds. Completed observations above are already
         // retired; condemn the source so terminal session teardown remains
         // the last owner of any unvisited wire retains.
-        host_pump.condemnAndClose(
+        host_pump.condemnDeferred(
             self,
             session,
             .resource_exhausted,
             "failed capability projection cleanup",
+            err,
         );
         return;
     };

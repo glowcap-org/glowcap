@@ -341,3 +341,60 @@ test "a Host with byte-fed session state cannot transfer runtimes" {
     );
     try std.testing.expect(owned.raw == null);
 }
+
+fn echoBehavior(_: ?*anyopaque, _: ?*cd.GlowcapHostTurn, _: ?[*]const u8, _: usize, args: ?[*]const c.GlowcapArgument, _: usize, reply: ?*c.GlowcapArgument) callconv(.c) i32 {
+    reply.?.* = args.?[0];
+    return c.GLOWCAP_OK;
+}
+
+test "a completion the loop cannot hand out under memory pressure stays queued and ends a drain already under way" {
+    const c_args = @import("../../support/c_abi_args.zig");
+    var counting = @import("../../support/c_abi_counting_alloc.zig").CountingHost{};
+    const spec = counting.spec();
+    var owned = try harness.newByteFedHost(0x6c, &spec);
+    defer owned.deinit();
+    try expectOk(cd.glowcap_host_publish(owned.host, "echo", 4, echoBehavior, null, null));
+    const target: c.GlowcapReference = held: {
+        var borrow = try cd.embedding.borrowForAttachment(owned.host);
+        defer borrow.release();
+        const host = borrow.core();
+        break :held .{ .id = (try host.retainLocalCapability(host.publications.get(host.publication_secret, "echo").?.actor)).raw() };
+    };
+    try expectOk(cdrv.glowcap_driver_take_host(owned.host, &driver_options_1s, &owned.raw));
+    const loop = owned.raw;
+
+    // A scalar needs no scratch memory. The list behind it needs its items.
+    const scalar = c_args.argInt(7);
+    const fields = [_]c.GlowcapArgument{ c_args.argInt(1), c_args.argInt(2) };
+    var list = c_args.argBase();
+    list.kind = c.GLOWCAP_ARG_LIST;
+    list.items = &fields;
+    list.items_len = fields.len;
+    var first: u64 = 0;
+    var second: u64 = 0;
+    try expectOk(cd.glowcap_host_send(owned.host, &target, "echo", 4, @ptrCast(&scalar), 1, &first));
+    try expectOk(cd.glowcap_host_send(owned.host, &target, "echo", 4, @ptrCast(&list), 1, &second));
+    try expectStep(cdrv.glowcap_driver_step(loop, 0));
+
+    var event: cdrv.GlowcapDriverEvent = undefined;
+    try expectOk(cdrv.glowcap_driver_next_event(loop, &event));
+    try std.testing.expectEqual(first, event.action.ticket);
+
+    // The drain has handed one event, so it ends here with nothing dropped.
+    counting.fail_allocations = true;
+    const ended = cdrv.glowcap_driver_next_event(loop, &event);
+    // A drain that starts on the refused completion reports the pressure.
+    const refused = cdrv.glowcap_driver_next_event(loop, &event);
+    counting.fail_allocations = false;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, ended);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, refused);
+
+    try expectOk(cdrv.glowcap_driver_next_event(loop, &event));
+    try std.testing.expectEqual(cd.GLOWCAP_HOST_ACTION_SETTLE, event.action.kind);
+    try std.testing.expectEqual(second, event.action.ticket);
+    try std.testing.expectEqual(@as(usize, 2), event.action.value.items_len);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cdrv.glowcap_driver_next_event(loop, &event));
+    try expectOk(cd.glowcap_host_vow_release(owned.host, first));
+    try expectOk(cd.glowcap_host_vow_release(owned.host, second));
+    try expectOk(cd.glowcap_host_ref_release(owned.host, &target, 1));
+}

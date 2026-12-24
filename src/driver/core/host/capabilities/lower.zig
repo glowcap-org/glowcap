@@ -132,12 +132,11 @@ pub const PreparedValues = struct {
     fn releaseUnclaimedLeases(self: *PreparedValues) void {
         for (self.leases.items) |lease| {
             if (lease.claimed) continue;
-            // The lowering walk retained this unit after resolving a live
-            // target, and the application still holds its own, so releasing
-            // the unit cannot retire the row.
+            // The lowering walk retained this unit, so the row is live. A
+            // handler the send reached may have released every other
+            // retain, and then this release retires the capability.
             const ref = self.host.capabilities.refForRaw(lease.capability) orelse unreachable;
-            const retired = self.host.capabilities.release(self.host.allocator, ref, 1) catch unreachable;
-            std.debug.assert(retired == null);
+            identity.releaseCapabilityTerminalNested(self.host, ref);
         }
         self.leases = .empty;
     }

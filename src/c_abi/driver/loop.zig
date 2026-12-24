@@ -74,6 +74,10 @@ const Instance = struct {
     /// `glowcap_driver_next_event`, freed by the next one. This is the byte-fed
     /// queue's borrow contract, one tier up. Error names are static.
     handed_completion: ?driver_core.HostAction = null,
+    /// Whether `glowcap_driver_next_event` has handed out an event since it
+    /// last reported the queue dry or refused. A refusal after that point
+    /// ends the drain instead, so a caller collecting a batch loses none.
+    drain_handed: bool = false,
     stepping: bool = false,
     /// Set for the whole of `glowcap_driver_release`: no projection survives
     /// it, so the completion sink refuses and the close observer only gives

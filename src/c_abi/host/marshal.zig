@@ -11,6 +11,7 @@ const shared = @import("c_abi_shared");
 
 const c = @import("mod.zig");
 const instance = @import("instance.zig");
+const host_error = @import("error.zig");
 
 pub const zero_action = c.GlowcapHostAction{
     .kind = 0,
@@ -25,13 +26,15 @@ pub const zero_action = c.GlowcapHostAction{
 };
 
 /// Project one settled/failed completion onto the shared C action shape.
-/// The caller resets `completion_scratch` once before this operation.
+/// The caller resets `completion_scratch` once before this operation. Under
+/// memory pressure it returns the code for `OutOfMemory` with the action and
+/// `slot` untouched, and the caller keeps the action to project again.
 pub fn projectCompletionInto(inst: *instance.Instance, action: driver_core.HostAction, slot: *c.GlowcapHostAction) i32 {
     const projection = inst.core.projectCompletion(
         action,
         inst.completion_scratch.allocator(),
         valueToC,
-    );
+    ) catch |err| return host_error.errToCode(err);
     slot.* = zero_action;
     switch (projection) {
         .settled => |settled| {

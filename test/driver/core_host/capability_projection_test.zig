@@ -239,6 +239,94 @@ test "a routed reference's staging retain returns when no batch claims it" {
     try std.testing.expectEqual(local_retains_before, host.capabilities.retainCount(local).?);
 }
 
+/// Releases the application's handle on the capability it is handed.
+const Consumer = struct {
+    host: *core.Host,
+    handle_ref: core.Capability,
+    ran: *bool,
+
+    pub fn handle(self: *Consumer, _: *actors.Turn, _: actors.Delivery) !model.Argument {
+        self.host.releaseCapabilityNested(self.handle_ref, 1) catch unreachable;
+        self.ran.* = true;
+        return .{ .void = {} };
+    }
+};
+
+test "a send's handler may release the last handle on a capability the send carries" {
+    var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x66)), .{
+        .thread_policy = .unchecked,
+    });
+    defer host.deinit();
+    var home_partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x76)), .{
+        .thread_policy = .unchecked,
+    });
+    defer home_partner.deinit();
+    var destination_partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x77)), .{
+        .thread_policy = .unchecked,
+    });
+    defer destination_partner.deinit();
+    const home = (try host_pair.openPair(&host, &home_partner, "127.0.0.1:9766")).a;
+    const destination = (try host_pair.openPair(&host, &destination_partner, "127.0.0.1:9767")).a;
+    try home.served.port.peer.importObject(7);
+    const remote = try host.liftCapability(home, .{ .far = model.FarRef.object(7) });
+    var ran = false;
+    const local = try host.spawn(destination, Consumer, .{ .host = &host, .handle_ref = remote, .ran = &ran });
+    defer host.releaseCapability(local, 1) catch unreachable;
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vow = try host.sendValues(destination, local, "take", &.{.{ .capability = remote }}, arena.allocator());
+    try std.testing.expect(ran);
+    try std.testing.expect(host.capabilities.retainCount(remote) == null);
+    try host.vowRelease(vow);
+}
+
+/// Records when a vow settles.
+const Settled = struct {
+    ran: bool = false,
+
+    fn record(ctx: ?*anyopaque, _: actors.Resolution) void {
+        const self: *Settled = @ptrCast(@alignCast(ctx.?));
+        self.ran = true;
+    }
+};
+
+test "a release the Host cannot publish ends its home at the pump, not under the caller" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var host = test_host.init(failing.allocator(), @as([32]u8, @splat(0x68)), .{
+        .thread_policy = .unchecked,
+    });
+    defer host.deinit();
+    var partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x78)), .{
+        .thread_policy = .unchecked,
+    });
+    defer partner.deinit();
+    const home = (try host_pair.openPair(&host, &partner, "127.0.0.1:9768")).a;
+    try home.served.port.peer.importObject(7);
+    const remote = try host.liftCapability(home, .{ .far = model.FarRef.object(7) });
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vow = try host.queueSendValues(home, remote, "poke", &.{}, arena.allocator());
+    var settled = Settled{};
+    try host.vowOn(vow, .{ .ctx = &settled, .func = Settled.record });
+
+    // The release cannot allocate its GC frame, so the home is condemned. A
+    // caller inside the Host may hold a promise row across this call, and a
+    // listener may grow the table that row lives in, so none runs here.
+    failing.fail_index = failing.alloc_index;
+    host.releaseCapabilityTerminalNested(remote);
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(failing.has_induced_failure);
+    try std.testing.expect(!settled.ran);
+    try std.testing.expectEqual(core.HostSession.LifecyclePhase.cancel_pending, home.lifecyclePhase());
+    try std.testing.expectError(error.SessionCondemned, host.queueSendValues(home, remote, "poke", &.{}, arena.allocator()));
+
+    core.testing.finishCommittedWork(&host, home);
+    try std.testing.expect(settled.ran);
+    try std.testing.expect(home.isTerminating());
+    try std.testing.expectEqualStrings("OutOfMemory", home.served.port.peer.lastAbort().?.error_name);
+}
+
 fn rejectedValues(_: void, _: []const core.Value) error{Rejected}!void {
     return error.Rejected;
 }
@@ -377,7 +465,7 @@ test "completion projection preserves owned data after source closure and report
     });
     defer host.deinit();
     const action: core.HostAction = .{ .settled = .{ .peer_handle = engine.PeerHandle.from(999), .vow_id = 41, .value = .{ .void = {} } } };
-    const completed = host.projectCompletion(action, {}, identityValue);
+    const completed = try host.projectCompletion(action, {}, identityValue);
     try std.testing.expect(completed == .settled);
     try std.testing.expectEqual(@as(u64, 41), completed.settled.vow_id);
     const Refuse = struct {
@@ -385,11 +473,19 @@ test "completion projection preserves owned data after source closure and report
             return error.Refused;
         }
     };
-    const refused = host.projectCompletion(action, {}, Refuse.project);
+    const refused = try host.projectCompletion(action, {}, Refuse.project);
     try std.testing.expect(refused == .failed);
     try std.testing.expectEqual(@as(u64, 41), refused.failed.vow_id);
     try std.testing.expectEqual(core.VowFailure.broken, refused.failed.failure);
     try std.testing.expectEqualStrings("resolution value could not be projected", refused.failed.message);
+    // Memory pressure is not a verdict on the value: the action projects again.
+    const Pressured = struct {
+        fn project(_: void, _: core.Value) !core.Value {
+            return error.OutOfMemory;
+        }
+    };
+    try std.testing.expectError(error.OutOfMemory, host.projectCompletion(action, {}, Pressured.project));
+    try std.testing.expect((try host.projectCompletion(action, {}, identityValue)) == .settled);
 }
 
 test "unresolved-promise clone rejects overdepth without retain or queue mutation" {

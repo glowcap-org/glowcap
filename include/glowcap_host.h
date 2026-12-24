@@ -706,8 +706,8 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    install their Host delivery context around every drain. A DIAL carries ticket
    and route_index (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
-   glowcap_host_next_action call, which frees them. Deferred work may return
-   GLOWCAP_ERR_INTERNAL under allocator pressure before an action is popped; no
+   glowcap_host_next_action call, which frees them. The call may return
+   GLOWCAP_ERR_INTERNAL under allocator pressure before an action is handed out; no
    action or authority is lost, and the embedder retries this same drain call when
    pressure subsides. See the one loop rule in the header preamble. Refused inside
    a callback. */

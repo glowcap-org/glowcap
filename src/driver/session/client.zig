@@ -276,20 +276,19 @@ pub const Session = struct {
     }
 
     /// Chain fetch-then-send without blocking (see `Served.beginSendNamed`).
-    /// Args are owning-tier `Value`s. The pending machinery owns its own clone
-    /// of the lowered message, so the caller's slices are borrowed for this
-    /// call only.
+    /// Args are owning-tier `Value`s, borrowed for this call only. The chain
+    /// keeps its own copy and holds each capability until the chain ends.
     pub fn beginSendNamed(self: *Session, pending: *driver.PendingSend, name: []const u8, verb: ?[]const u8, args: []const Value, terminal: actors.Listener) !void {
         self.enterCall();
         defer self.leaveCall();
-        try self.runtime.core.beginSendNamedValues(self.hs, pending, name, verb, args, self.scratch(), terminal);
+        try self.runtime.core.beginSendNamedValues(self.hs, pending, name, verb, args, terminal);
     }
 
     /// Chain fetch-then-tell without blocking (see `Served.beginTellNamed`).
     pub fn beginTellNamed(self: *Session, pending: *driver.PendingSend, name: []const u8, verb: ?[]const u8, args: []const Value, terminal: actors.Listener) !void {
         self.enterCall();
         defer self.leaveCall();
-        try self.runtime.core.beginTellNamedValues(self.hs, pending, name, verb, args, self.scratch(), terminal);
+        try self.runtime.core.beginTellNamedValues(self.hs, pending, name, verb, args, terminal);
     }
 
     /// Break every far vow still awaiting a partner answer (cancel / timeout /

@@ -188,7 +188,12 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
                 slot.ticket = request.ticket;
                 return shared.GLOWCAP_OK;
             },
-            .settled, .failed => return marshal.projectCompletionInto(inst, action, slot),
+            .settled, .failed => {
+                const code = marshal.projectCompletionInto(inst, action, slot);
+                // The borrowed pop stays first, so the next call projects it again.
+                if (code != shared.GLOWCAP_OK) std.debug.assert(inst.core.retryBorrowedAction());
+                return code;
+            },
         }
     }
     return shared.GLOWCAP_ERR_WOULD_BLOCK;

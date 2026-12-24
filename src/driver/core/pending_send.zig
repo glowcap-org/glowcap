@@ -10,6 +10,7 @@ const Broken = @import("foundation").break_cause.Broken;
 const model = @import("model");
 const actors = @import("actors");
 const served_mod = @import("served.zig");
+const value_mod = @import("value.zig");
 
 /// A cooperative fetch-then-deliver in flight, the caller-owned context
 /// `beginSendNamed` / `beginTellNamed` chain through. The caller keeps it
@@ -21,12 +22,14 @@ const served_mod = @import("served.zig");
 pub const PendingSend = struct {
     served: *served_mod.Served,
     vat: *actors.Vat,
-    /// Owns the verb and args clone from begin until `deinit`: the send
+    /// Owns the verb and message clone from begin until `deinit`: the send
     /// happens later, inside the fetch vow's listener, after the caller's
     /// borrowed message may already be gone.
     msg_arena: std.heap.ArenaAllocator,
     verb: ?[]const u8 = null,
     args: []const model.Argument = &.{},
+    /// The Host's message as owning-tier values, in place of `args`.
+    held: ?Held = null,
     mode: Mode = .send,
     stage: Stage = .fetching,
     terminal: actors.Listener,
@@ -36,7 +39,18 @@ pub const PendingSend = struct {
     pub const Stage = enum { fetching, delivering };
     pub const Completion = struct {
         ctx: ?*anyopaque,
-        func: *const fn (?*anyopaque) void,
+        func: *const fn (?*anyopaque, *PendingSend) void,
+    };
+
+    /// A message the Host keeps as values with one retain per capability. It
+    /// lowers when the fetch answers, so each capability stays held until
+    /// the chain ends.
+    pub const Held = struct {
+        ctx: ?*anyopaque,
+        values: []const value_mod.Value,
+        /// Send or tell `values` to `target` as `mode` asks. The vow is the
+        /// send's answer.
+        deliver: *const fn (pending: *PendingSend, target: actors.Ref) anyerror!?actors.Vow,
     };
 
     pub fn deinit(self: *PendingSend) void {
@@ -63,7 +77,6 @@ pub const PendingSend = struct {
             .broken, .give => return self.fire(resolution),
         };
         self.stage = .delivering;
-        const msg: actors.Message = .{ .verb = self.verb, .args = self.args };
         switch (self.mode) {
             .send => {
                 // Registering the terminal on the new vow inside this
@@ -72,12 +85,24 @@ pub const PendingSend = struct {
                 // `breakFarVows` re-checks for registrations made during
                 // the break, so the chained vow can never strand.
                 const listener = self.served.port.reserveListener(self.vat, .far) catch |err| return self.fireBroken(@errorName(err));
-                const vow = self.served.send(self.vat, target, msg) catch |err| return self.fireBroken(@errorName(err));
-                self.served.port.onReserved(self.vat, listener, vow, .{ .ctx = self, .func = onTerminal });
+                const vow = self.deliver(target) catch |err| return self.fireBroken(@errorName(err));
+                self.served.port.onReserved(self.vat, listener, vow.?, .{ .ctx = self, .func = onTerminal });
             },
             .tell => {
-                self.served.tell(self.vat, target, msg) catch |err| return self.fireBroken(@errorName(err));
+                _ = self.deliver(target) catch |err| return self.fireBroken(@errorName(err));
                 self.fire(.{ .fulfilled = .{ .void = {} } });
+            },
+        }
+    }
+
+    fn deliver(self: *PendingSend, target: actors.Ref) !?actors.Vow {
+        if (self.held) |held| return held.deliver(self, target);
+        const msg: actors.Message = .{ .verb = self.verb, .args = self.args };
+        switch (self.mode) {
+            .send => return try self.served.send(self.vat, target, msg),
+            .tell => {
+                try self.served.tell(self.vat, target, msg);
+                return null;
             },
         }
     }
@@ -95,7 +120,7 @@ pub const PendingSend = struct {
         const terminal = self.terminal;
         if (self.completion) |completion| {
             self.completion = null;
-            completion.func(completion.ctx);
+            completion.func(completion.ctx, self);
         }
         terminal.func(terminal.ctx, resolution);
     }

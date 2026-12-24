@@ -94,16 +94,19 @@ fn keepValue(_: void, value: value_mod.Value) !value_mod.Value {
 
 /// The callback projects representation only. Its successful result owns one
 /// retain per capability occurrence. Its bytes borrow the action unless the
-/// callback copies them. A refusal leaves the action available for retry.
+/// callback copies them. `OutOfMemory` from the callback leaves the action as
+/// it was, to project again. Any other refusal is final and reports the vow
+/// broken.
 pub fn projectCompletion(
     self: *Host,
     action: action_mod.HostAction,
     context: anytype,
     comptime project: anytype,
-) ProjectedCompletion(projectedValueType(project)) {
+) error{OutOfMemory}!ProjectedCompletion(projectedValueType(project)) {
     return switch (action) {
         .settled => |settled| blk: {
             const projected = projectOwnedValue(self, settled.value, context, project) catch |err| {
+                if (@as(anyerror, err) == error.OutOfMemory) return error.OutOfMemory;
                 break :blk .{ .failed = .{
                     .vow_id = settled.vow_id,
                     .cause = .{},
