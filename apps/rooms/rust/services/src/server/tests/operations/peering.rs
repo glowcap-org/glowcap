@@ -200,7 +200,7 @@ async fn peering() {
 	assert_eq!(said.from, "visitor");
 	// A refusal the source answers through this directory keeps its code:
 	// the name the visitor already holds there is taken.
-	let inbox = client.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = client.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	let refused = within(
 		"the source refusing a second seat under the same name",
 		client.session().send(

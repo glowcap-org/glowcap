@@ -120,7 +120,7 @@ impl<P: Platform> Work<P> {
 				result.map_err(Error::into_refusal)
 			};
 			Ok(match session {
-				Some(s) => s.spawn_owned(actor)?,
+				Some(s) => s.spawn(actor)?,
 				None => host.spawn(actor)?,
 			})
 		};

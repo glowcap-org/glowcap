@@ -64,7 +64,8 @@ impl Host {
 				)
 			}
 		}))?;
-		self.shared.schedule_kick()
+		self.shared.schedule_kick_or_record();
+		Ok(())
 	}
 	/// Admit an eventual send using the target's actual local or foreign home.
 	/// The Host queue copies borrowed arguments. Completion uses its usual action

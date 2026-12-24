@@ -41,7 +41,7 @@ async fn scenario() {
 		..
 	} = keyed_loopback([87; 32]).await.unwrap();
 	let room = accepted
-		.spawn_owned(|verb, _| {
+		.spawn(|verb, _| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "called");
 			Ok("garden".into())
@@ -58,7 +58,7 @@ async fn scenario() {
 	let (tx, mut resolvers) = tokio::sync::mpsc::channel(1);
 	let (answer, recorded, delay, actor_host) = (authority_reply.clone(), calls.clone(), delayed.clone(), host.clone());
 	let bootstrap = accepted
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "roomAuthorities");
 			assert!(args.is_empty());

@@ -211,7 +211,7 @@ fn file(
 		let state = state.clone();
 		let id = id.clone();
 		session
-			.spawn_owned(move |verb, args| {
+			.spawn(move |verb, args| {
 				let verb = verb.ok_or("unknown name capability method")?;
 				{
 					use rooms_application::{admission::Class, protocol_data, signaling};

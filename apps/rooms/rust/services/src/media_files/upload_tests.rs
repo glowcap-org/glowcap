@@ -131,7 +131,7 @@ async fn pressure(session: &Session) {
 	let mut views = Vec::new();
 	let mut identities = Vec::new();
 	for _ in 0..rooms_application::files::sources::MAX_SOURCES {
-		let blob = session.spawn_owned(|_, _| panic!("empty file needs no read")).unwrap();
+		let blob = session.spawn(|_, _| panic!("empty file needs no read")).unwrap();
 		let file = owner
 			.receive(
 				session,
@@ -145,9 +145,7 @@ async fn pressure(session: &Session) {
 		views.push(file);
 		identities.push(blob);
 	}
-	let blob = session
-		.spawn_owned(|_, _| panic!("retained upload must not read"))
-		.unwrap();
+	let blob = session.spawn(|_, _| panic!("retained upload must not read")).unwrap();
 	let source = captured(description("new", 1), vec![9]).await;
 	// Local history still names [A, B], while a delegated [B] revision is
 	// queued ahead of our keep[0] + C. Peer indices already name B.
@@ -205,7 +203,7 @@ async fn pressure(session: &Session) {
 	let fresh = (0..2)
 		.map(|_| {
 			(
-				session.spawn_owned(|_, _| panic!("refused batch cannot read")).unwrap(),
+				session.spawn(|_, _| panic!("refused batch cannot read")).unwrap(),
 				source.clone(),
 			)
 		})

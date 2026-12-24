@@ -3,7 +3,8 @@ use glowcap::{Context, ContextAllocator, HintValue, Locator, SturdyRef};
 use std::alloc::{Layout, alloc, dealloc};
 
 struct RustHeap;
-impl ContextAllocator for RustHeap {
+// SAFETY: `alloc` returns null or a fresh block of the requested layout, valid until `free`.
+unsafe impl ContextAllocator for RustHeap {
 	fn alloc(&self, size: usize, alignment: usize) -> *mut u8 {
 		// A zero-size request still gets a real block, as the binding's own `RustAllocator` does, because the global
 		// allocator contract forbids a zero-size layout.

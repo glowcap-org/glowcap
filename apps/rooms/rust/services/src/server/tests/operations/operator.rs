@@ -29,7 +29,7 @@ async fn operator() {
 	let heard = Rc::new(RefCell::new(Vec::<i64>::new()));
 	let sink = heard.clone();
 	let observer = session
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			match (verb, args.first()) {
 				("changed", Some(Argument::Integer(revision))) => sink.borrow_mut().push(*revision),

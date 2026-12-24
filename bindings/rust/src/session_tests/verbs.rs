@@ -598,7 +598,7 @@ async fn send_to_a_self_spawned_actor_resolves_in_process() {
 			// delegation preserves the Host's exact refusal and the source.
 			let target = me.clone();
 			let factory = session
-				.spawn_owned(move |_, _| Ok(Argument::List(vec![target.clone().into()])))
+				.spawn(move |_, _| Ok(Argument::List(vec![target.clone().into()])))
 				.unwrap();
 			let made = session.send(&factory, "create", &[]);
 			assert!(made.index(0).await.unwrap_err().to_string().contains("NotPipelineable"));
@@ -617,7 +617,7 @@ async fn send_to_a_self_spawned_actor_resolves_in_process() {
 			let worker_host = session.host();
 			let (tx, mut rx) = tokio::sync::mpsc::channel(1);
 			let worker = session
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					tx.try_send(worker_host.defer_turn().map_err(|e| e.to_string())?)
 						.map_err(|e| e.to_string())?;
 					Ok(Argument::Void)

@@ -8,7 +8,7 @@ pub(super) async fn run(runtime: Rc<Runtime>, client: &Client<HostPlatform>, lin
 		let host = client.session().host();
 		let root = client
 			.session()
-			.spawn_owned(move |_, _| {
+			.spawn(move |_, _| {
 				*pending.borrow_mut() = Some(host.defer_turn().map_err(|e| e.to_string())?);
 				Ok(Argument::Void)
 			})

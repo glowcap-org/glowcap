@@ -30,6 +30,29 @@ import { runTraceRoundtrip } from "./trace_roundtrip.ts";
 
 export async function run(managed: Runtime): Promise<void> {
 	{
+		// The library writes through whatever block the allocator returns, so a
+		// block shorter than the request must end as a refused allocation.
+		let asked = 0;
+		const short: ContextAllocator = {
+			alloc(size, _alignment) {
+				asked++;
+				return new Uint8Array(size - 1);
+			},
+			free(_block, _size, _alignment) {},
+		};
+		let built = false;
+		try {
+			using ctx = Context.withAllocator(short);
+			const refused = new Host(undefined, { context: ctx });
+			built = true;
+			await refused.close();
+		} catch {
+			// Expected: the first allocation is refused as out of memory.
+		}
+		assert(asked > 0 && !built, "an allocator that returns a short block cannot back a Host");
+		ok("a short block from a Context allocator is refused");
+	}
+	{
 		let allocs = 0;
 		let frees = 0;
 		const allocator: ContextAllocator = {

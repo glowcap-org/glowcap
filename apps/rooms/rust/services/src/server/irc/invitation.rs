@@ -32,7 +32,7 @@ pub(super) fn mint(
 	let admission = Rc::new(RefCell::new(Admission::default()));
 	let (shared, held, claim) = (shared.clone(), publication.clone(), admission.clone());
 	let capability = session
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			if !held.active.get() || shared.borrow().irc.stopping {
 				return Err(retired());
 			}
@@ -53,7 +53,7 @@ pub(super) fn mint(
 			}
 			claim.borrow_mut().claim(receipt)?;
 			session
-				.spawn_owned(rooms::gated_entrance(
+				.spawn(rooms::gated_entrance(
 					shared.clone(),
 					held.clone(),
 					kind,

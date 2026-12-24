@@ -79,8 +79,8 @@ async fn waiting() {
 	let serving = serve(peer.clone());
 	let platform = Platform::default();
 	let client = Client::new(client.unwrap(), platform.clone());
-	let name = peer.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
-	let dm = peer.spawn_owned(|_, _| Ok("bob".into())).unwrap();
+	let name = peer.spawn(|_, _| Ok(Argument::Void)).unwrap();
+	let dm = peer.spawn(|_, _| Ok("bob".into())).unwrap();
 	let answer = Rc::new(RefCell::new(Argument::Reference(dm.clone())));
 	let callback = Rc::new(RefCell::new(None::<glowcap::Ref>));
 	let hold = Rc::new(Cell::new(false));
@@ -360,7 +360,7 @@ async fn handoff() {
 			received_replies.borrow_mut().push(text.to_owned());
 			// The delegated line survives the direct conversation's local close.
 			let line = session
-				.spawn_owned(|verb, args| {
+				.spawn(|verb, args| {
 					let verb = verb.ok_or("fixture requires a method")?;
 					assert_eq!(verb, "edit");
 					assert_eq!(args[0].as_str(), Some("after direct close"));

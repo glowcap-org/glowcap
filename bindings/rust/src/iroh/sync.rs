@@ -1,6 +1,6 @@
 use std::sync::{LockResult, Mutex, MutexGuard};
 
-use crate::{Error, sys};
+use crate::{Error, Result, sys};
 
 /// No iroh mutex protects an application invariant: critical sections only
 /// move owned task handles, readiness flags, wakers, and channel endpoints.
@@ -31,10 +31,26 @@ fn recover_iroh_lock<'a, T>(
 	}
 }
 
+/// Join one task this binding spawned. A task that panicked or was cancelled
+/// by its runtime reports that reason, so its owner can tell the two apart.
+pub(super) async fn join_iroh_task(task: tokio::task::JoinHandle<()>, name: &'static str) -> Result<()> {
+	task.await
+		.map_err(|failure| Error::with_detail(sys::ERR_INTERNAL, format!("{name} did not finish: {failure}")))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use std::sync::Mutex;
+
+	#[tokio::test]
+	async fn a_task_that_panicked_reports_its_message() {
+		let task = tokio::spawn(async { panic!("readiness fd vanished") });
+		let failure = join_iroh_task(task, "iroh readiness task").await.unwrap_err();
+		let message = failure.message().unwrap_or_default();
+		assert!(message.starts_with("iroh readiness task did not finish"), "{message}");
+		assert!(message.contains("readiness fd vanished"), "{message}");
+	}
 
 	#[test]
 	fn poisoned_internal_mutex_is_recovered_and_diagnosed() {

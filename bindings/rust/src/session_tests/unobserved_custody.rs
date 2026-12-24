@@ -26,7 +26,7 @@ async fn unexposed_raw_outcomes_retire_without_changing_manual_observations() {
 						tokio::join!(connect_with_host(&locator, client_host.clone()), server.accept());
 					let client = client.unwrap();
 					let accepted = accepted.unwrap();
-					let child = accepted.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+					let child = accepted.spawn(|_, _| Ok(Argument::Void)).unwrap();
 					accepted
 						.publish("raw-custody", move |verb, _| {
 							Ok(match verb {

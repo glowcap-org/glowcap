@@ -44,7 +44,7 @@ fn record(directory: &str, conversation: &str, text: &str, at: u64) -> Record {
 fn facet(session: &Rc<Session>, index: Rc<RefCell<Index>>, scope: Facet) -> Ref {
 	let session_weak = Rc::downgrade(session);
 	session
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			let fail = |e: rooms_application::archive::Error| e.to_string();
 			match (verb, args) {

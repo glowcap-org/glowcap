@@ -55,6 +55,8 @@ Releases before 0.1.10 are in the
 ### Changed
 
 - Scripts reading `rooms deployment inventory --removed` should check `state` instead of `active`. An `active` bot still has its directory, a `staged` bot is partway through deletion, and `blocked` means Rooms couldn’t verify what belongs to the bot. A missing bot still returns `null`.
+- Rust: `ContextAllocator` is an `unsafe` trait, because the library writes through every block an implementation returns. Write `unsafe impl ContextAllocator` and check that `alloc` returns null or a block of the requested size and alignment.
+- TypeScript: a `Context.withAllocator` allocator that returns a block that is too short, misaligned, or at an address still in use is refused, and the library sees an out-of-memory failure. Before, the library wrote past the block.
 
 - A binding uses a checkout's `zig-out/lib` only when it runs from [its own path in that checkout](bindings/PACKAGING.md#download-behavior). A copy placed elsewhere under a checkout now resolves like an installed package. Set `GLOWCAP_LIB_DIR` for such a copy.
 - `rooms deployment configure` groups changes by bot and room. For scripts that read the last controller report, change `--status` to `--status --json`.
@@ -132,6 +134,10 @@ Releases before 0.1.10 are in the
 - A Rooms bot's ACP adapter answers `session/prompt` with the prompt's message ID before it echoes the prompt as a user message of that ID. Rooms reads an echo whose ID no answer named as the agent's own message, which joins no turn. An adapter that echoed first must answer first. [Requests and updates in a shared workspace](docs/rooms/acp-conformance.md#requests-and-updates-in-a-shared-workspace)
 - A setting a member changes in a Rooms bot's session while the agent exits answers `The agent did not confirm whether the setting changed.`, because the agent may have taken the change. Before, the bot answered `The agent refused the change.`
 
+### Removed
+
+- The Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
+
 ### Fixed
 
 - In Rooms, a message of files alone shows its pictures at the top of the agent's turn, and the turn goes by the file names. Before, both were blank. Update the bot for the names. A turn from an older bot says **Files only**.
@@ -145,6 +151,13 @@ Releases before 0.1.10 are in the
 - The onion C library wipes its copy of the control credential and the service key before it frees that memory.
 - `glowcap_uri_format_sturdyref` formats a sturdyref whose swissnum is empty when the caller passes a null pointer with length 0. Before, it returned `GLOWCAP_ERR_NULL_POINTER`, so a URI that parsed with an empty swissnum could not be written back from a binding that has no pointer for empty bytes.
 - The Python, TypeScript and Racket bindings no longer fall back to a library named without a path on macOS, where the loader also searches the working directory and a file placed there would load. Set `GLOWCAP_LIB_DIR` if you relied on a system-wide install there. The Racket binding also stops opening such a name from the working directory on Linux, and it treats a set `GLOWCAP_LIB_DIR` as the only place to look, as the other bindings do.
+- A Rust iroh `Stream` read asks the library once more before it honors a close. A final frame that arrived together with the close was dropped and the read reported a clean end of stream. A close that leaves the library with no bytes and no end of stream now fails the read with `ConnectionAborted`, as the Python and TypeScript bindings report it.
+- Rust `enable_trace` and `set_trace_label` read each Host handle from the registry just before installing its tap. Installing replays a Host's sessions into the sink, and a sink that released another Host left the loop calling into a freed handle. A replaced or uninstalled sink now drops after the registry borrow ends, so a sink whose captures touch tracing when they drop no longer panics.
+- A Rust Host reports the cause of a handoff send that failed with no answer as a Host failure under `handoff.gift` and keeps draining. The refusal used to fail the whole action drain, which broke every pending vow on the Host.
+- Rust `tell` and `break_far_promises` return `Ok` once the Host has taken the work. They used to return the error of a drain that could not be scheduled, such as a call outside a `LocalSet`, and a caller who retried sent the message twice. The Host keeps that error for its next verb.
+- A Rust iroh dial made after the endpoint's readiness task has ended fails with `CLOSED`. It used to wait forever, because nothing was left to deliver its result.
+- Rust `GlowcapTransportProvider` declares `retain` and `release` with the failure slot and status the C header gives them. The old types took one argument, so calling either from Rust passed the provider a garbage pointer to write through. Code that names these field types must update them.
+- A Rust WebRTC exchange that ends while its signaling authority is still inside `on_candidate` leaves no table row and disposes its subscription. An authority that panics there no longer leaves a dial's offer task running. A dial refused for having no `LocalSet` now subscribes to nothing.
 - A follow-up you send a Rooms bot while its agent starts is answered even when the agent cannot resume its session and the bot tries again with a new one. Before, the reply could leave the follow-up out, and the bot never came back to it.
 - A file that a bot, a command, or a page attached to a shared session sends in a direct conversation stays readable after the sender exits. The session it was sent through now copies the file into memory before sending the message, and drops the oldest copies past 64 MiB or 128 files. The copy may take 20 seconds plus one second for each 128 KiB, and a sender that takes longer has the message refused. Before, the file failed to open with `UnknownCapability`.
 - A Rooms bot command the session refused prints the session's `reason` beside `unsent`, where it printed only `unsent` before. [After a timeout](docs/rooms/bot-tools.md#after-a-timeout) lists the results.

@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::future::Future;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::Pin;
 use std::rc::{Rc, Weak};
 use std::task::{Context, Poll};
@@ -166,18 +166,8 @@ impl State {
 		if self.exchanges.borrow().contains_key(&exchange) {
 			return REFUSED;
 		}
-		let candidates = Rc::downgrade(self);
-		let sink: Box<dyn Fn(String)> = Box::new(move |ice| {
-			if let Some(state) = Weak::upgrade(&candidates) {
-				state.settle("webrtc-provide-candidate", state.provide_candidate(exchange, &ice));
-			}
-		});
-		let target = Target {
-			designator: &designator,
-			introducer: introducer.as_deref(),
-		};
-		let dispose = self.signaling.on_candidate(exchange, target, sink);
 		let state = Rc::clone(self);
+		let far = (designator.clone(), introducer.clone());
 		let task = crate::host::try_spawn_local_handle(async move {
 			let target = Target {
 				designator: &designator,
@@ -200,7 +190,6 @@ impl State {
 			}
 		});
 		let Some(task) = task else {
-			dispose();
 			record(
 				"webrtc-signaling-offer",
 				Error::with_detail(
@@ -210,16 +199,57 @@ impl State {
 			);
 			return REFUSED;
 		};
-		self.exchanges.borrow_mut().insert(
+		let target = Target {
+			designator: &far.0,
+			introducer: far.1.as_deref(),
+		};
+		self.subscribe(
 			exchange,
-			Exchange {
-				dispose: Some(dispose),
-				role: Role::Dial {
-					answer: task.abort_handle(),
-				},
+			target,
+			Role::Dial {
+				answer: task.abort_handle(),
 			},
 		);
 		0
+	}
+
+	// Enter `exchange` in the table, then subscribe to the far peer's
+	// candidates. The row comes first because the authority may deliver a
+	// candidate it already holds from inside `on_candidate`, and the library
+	// can end the exchange on that candidate. A row added afterwards would
+	// outlive its exchange and keep the subscription open. An authority
+	// that panics takes the row with it, so a dial's offer task stops too.
+	fn subscribe(self: &Rc<Self>, exchange: u64, target: Target<'_>, role: Role) {
+		struct Unwound<'a>(&'a State, u64);
+		impl Drop for Unwound<'_> {
+			fn drop(&mut self) {
+				if std::thread::panicking() {
+					self.0.done(self.1);
+				}
+			}
+		}
+		self.exchanges
+			.borrow_mut()
+			.insert(exchange, Exchange { dispose: None, role });
+		let candidates = Rc::downgrade(self);
+		let sink: Box<dyn Fn(String)> = Box::new(move |ice| {
+			if let Some(state) = Weak::upgrade(&candidates) {
+				state.settle("webrtc-provide-candidate", state.provide_candidate(exchange, &ice));
+			}
+		});
+		let unwound = Unwound(self, exchange);
+		let dispose = self.signaling.on_candidate(exchange, target, sink);
+		drop(unwound);
+		let ended = match self.exchanges.borrow_mut().get_mut(&exchange) {
+			Some(row) => {
+				row.dispose = Some(dispose);
+				None
+			}
+			None => Some(dispose),
+		};
+		if let Some(dispose) = ended {
+			dispose();
+		}
 	}
 
 	// The library produced the answer for an accept and hands it out through
@@ -244,7 +274,10 @@ impl State {
 	/// builds the answerer, carries the answer out through the authority's
 	/// `answer` during this call, and names the accept exchange it returns.
 	/// The offerer's candidates are then subscribed under that exchange, and
-	/// the driver's listener reports the connection once the channel opens.
+	/// the driver's listener reports the connection once the channel opens. An
+	/// authority that panics while it subscribes gives the accept up before the
+	/// panic continues to the caller, so the library does not finish an accept
+	/// nobody can signal for.
 	pub(super) fn provide_offer(self: &Rc<Self>, designator: &str, sdp: &str) -> Result<u64> {
 		let mut exchange = 0u64;
 		// SAFETY: `call` hands the handle over only while it is live.
@@ -253,20 +286,10 @@ impl State {
 			designator,
 			introducer: None,
 		};
-		let candidates = Rc::downgrade(self);
-		let sink: Box<dyn Fn(String)> = Box::new(move |ice| {
-			if let Some(state) = Weak::upgrade(&candidates) {
-				state.settle("webrtc-provide-candidate", state.provide_candidate(exchange, &ice));
-			}
-		});
-		let dispose = self.signaling.on_candidate(exchange, target, sink);
-		self.exchanges.borrow_mut().insert(
-			exchange,
-			Exchange {
-				dispose: Some(dispose),
-				role: Role::Accept,
-			},
-		);
+		if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.subscribe(exchange, target, Role::Accept))) {
+			self.settle("webrtc-fail-exchange", self.fail_exchange(exchange));
+			resume_unwind(payload);
+		}
 		Ok(exchange)
 	}
 
@@ -473,17 +496,20 @@ pub(super) unsafe extern "C" fn done_trampoline(ctx: *mut c_void, exchange: u64)
 }
 
 /// One WebRTC netlayer: the C handle and the signaling state its callbacks
-/// read. Dropping it releases the handle, so it must outlive the driver loop
-/// that holds its provider package. [`provider`](super::provider) and
-/// [`listen`](super::listen) arrange that.
-pub struct Netlayer {
+/// read. The driver loop's provider lease keeps the C library calling those
+/// callbacks after this handle is released, so the netlayer must outlive the
+/// loop that holds its package. The type is private to this module because
+/// the borrow checker cannot hold a caller to that: [`provider`](super::provider)
+/// and [`listen`](super::listen) are its only constructors, and both hand it
+/// to the loop to keep until teardown.
+pub(super) struct Netlayer {
 	raw: *mut ffi::GlowcapWebrtcNetlayer,
 	state: Rc<State>,
 }
 
 impl Netlayer {
 	/// Create a netlayer that dials and answers through `signaling`.
-	pub fn new(signaling: Rc<dyn SignalingAuthority>, config: &Config) -> Result<Netlayer> {
+	pub(super) fn new(signaling: Rc<dyn SignalingAuthority>, config: &Config) -> Result<Netlayer> {
 		crate::require_archive_fingerprint(
 			"webrtc",
 			// SAFETY: `glowcap_webrtc_archive_fingerprint` takes no arguments and returns a scalar.
@@ -546,7 +572,7 @@ impl Netlayer {
 	}
 
 	/// Return this netlayer's archive-owned provider package.
-	pub fn transport_provider(&self) -> Result<crate::driver_loop::ProviderPackage<'_>> {
+	pub(super) fn transport_provider(&self) -> Result<crate::driver_loop::ProviderPackage<'_>> {
 		// SAFETY: `GlowcapTransportProvider` is a plain C struct of integers and null pointers, so all-zero is a valid
 		// value, and the callee fills it before it is read.
 		let mut package: crate::sys::GlowcapTransportProvider = unsafe { core::mem::zeroed() };

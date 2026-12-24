@@ -114,7 +114,7 @@ impl<'a> Post<'a> {
 			key.set(Some(line));
 			let actor = self
 				.session
-				.spawn_owned(lines::line(self.shared.clone(), key))
+				.spawn(lines::line(self.shared.clone(), key))
 				.map_err(|e| e.to_string())?;
 			state.apply_rooms(effects);
 			return lines::posted_reply(state, line, actor);
@@ -126,7 +126,7 @@ impl<'a> Post<'a> {
 		state.admit_message(self.connection, text.len() + carried.links.bytes() + act_bytes)?;
 		let actor = self
 			.session
-			.spawn_owned(lines::line(self.shared.clone(), key.clone()))
+			.spawn(lines::line(self.shared.clone(), key.clone()))
 			.map_err(|e| e.to_string())?;
 		let line = history::mutate(state, |rooms| {
 			let (line, mut mutation) = say(rooms, text, carried, delivery)?;

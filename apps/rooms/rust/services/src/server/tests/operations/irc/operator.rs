@@ -113,7 +113,7 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 			.send(&directory, "enter", &[format!("net/#{channel}").into()])
 			.await
 			.unwrap());
-		let inbox = session.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 		seats.push(super::member(
 			session
 				.send(&room, "subscribe", &["reader".into(), Argument::Reference(inbox)])

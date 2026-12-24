@@ -90,7 +90,7 @@ async fn scenario(profile: HostProfile, outcome: Outcome, handle: Handle) {
 	let sink = Rc::new(RefCell::new(Sink::default()));
 	let received = sink.clone();
 	let callback = client
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			assert_eq!(args.len(), 1);
 			match verb {
 				Some("push") => received.borrow_mut().reference = Some(Ref::try_from(&args[0]).unwrap()),
