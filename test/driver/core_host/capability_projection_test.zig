@@ -239,6 +239,48 @@ test "a routed reference's staging retain returns when no batch claims it" {
     try std.testing.expectEqual(local_retains_before, host.capabilities.retainCount(local).?);
 }
 
+/// Releases the application's handle on the capability it is handed.
+const Consumer = struct {
+    host: *core.Host,
+    handle_ref: core.Capability,
+    ran: *bool,
+
+    pub fn handle(self: *Consumer, _: *actors.Turn, _: actors.Delivery) !model.Argument {
+        self.host.releaseCapabilityNested(self.handle_ref, 1) catch unreachable;
+        self.ran.* = true;
+        return .{ .void = {} };
+    }
+};
+
+test "a send's handler may release the last handle on a capability the send carries" {
+    var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x66)), .{
+        .thread_policy = .unchecked,
+    });
+    defer host.deinit();
+    var home_partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x76)), .{
+        .thread_policy = .unchecked,
+    });
+    defer home_partner.deinit();
+    var destination_partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x77)), .{
+        .thread_policy = .unchecked,
+    });
+    defer destination_partner.deinit();
+    const home = (try host_pair.openPair(&host, &home_partner, "127.0.0.1:9766")).a;
+    const destination = (try host_pair.openPair(&host, &destination_partner, "127.0.0.1:9767")).a;
+    try home.served.port.peer.importObject(7);
+    const remote = try host.liftCapability(home, .{ .far = model.FarRef.object(7) });
+    var ran = false;
+    const local = try host.spawn(destination, Consumer, .{ .host = &host, .handle_ref = remote, .ran = &ran });
+    defer host.releaseCapability(local, 1) catch unreachable;
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vow = try host.sendValues(destination, local, "take", &.{.{ .capability = remote }}, arena.allocator());
+    try std.testing.expect(ran);
+    try std.testing.expect(host.capabilities.retainCount(remote) == null);
+    try host.vowRelease(vow);
+}
+
 fn rejectedValues(_: void, _: []const core.Value) error{Rejected}!void {
     return error.Rejected;
 }

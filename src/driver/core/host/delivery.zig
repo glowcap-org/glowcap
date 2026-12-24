@@ -14,6 +14,7 @@ const host_mod = @import("../host.zig");
 const pending_send = @import("../pending_send.zig");
 const capability = @import("../capability.zig");
 const capability_promise = @import("../capability_promise.zig");
+const promise_values = @import("../capability_promise/values.zig");
 const vow_settlement = @import("../vows/settlement.zig");
 const vows = @import("../vows.zig");
 const value_mod = @import("../value.zig");
@@ -50,6 +51,9 @@ pub fn beginTellNamed(
     return beginDeliverNamed(self, session, pending, name, msg, terminal, true);
 }
 
+/// `beginSendNamed` for owning-tier values. `values` are borrowed for this
+/// call, and the chain keeps its own copy with a retain on each capability
+/// until the message leaves or the fetch breaks.
 pub fn beginSendNamedValues(
     self: *Host,
     session: *HostSession,
@@ -57,14 +61,9 @@ pub fn beginSendNamedValues(
     name: []const u8,
     verb: ?[]const u8,
     values: []const value_mod.Value,
-    arena: std.mem.Allocator,
     terminal: actors.Listener,
 ) !void {
-    var prepared = try lower.prepareValues(self, session, arena, values);
-    defer prepared.deinit();
-    try lower.holdForTurn(self, &prepared);
-    try beginSendNamed(self, session, pending, name, .{ .verb = verb, .args = prepared.values }, terminal);
-    _ = prepared.commit();
+    return beginDeliverNamedValues(self, session, pending, name, verb, values, terminal, .send);
 }
 
 pub fn beginTellNamedValues(
@@ -74,14 +73,9 @@ pub fn beginTellNamedValues(
     name: []const u8,
     verb: ?[]const u8,
     values: []const value_mod.Value,
-    arena: std.mem.Allocator,
     terminal: actors.Listener,
 ) !void {
-    var prepared = try lower.prepareValues(self, session, arena, values);
-    defer prepared.deinit();
-    try lower.holdForTurn(self, &prepared);
-    try beginTellNamed(self, session, pending, name, .{ .verb = verb, .args = prepared.values }, terminal);
-    _ = prepared.commit();
+    return beginDeliverNamedValues(self, session, pending, name, verb, values, terminal, .tell);
 }
 
 fn beginDeliverNamed(
@@ -93,25 +87,94 @@ fn beginDeliverNamed(
     terminal: actors.Listener,
     tell_only: bool,
 ) !void {
-    try self.admitApplicationOperation();
-    try self.admitSessionOperation(session);
-    try self.checkSession(session);
-    try self.checkOutboundAdmission(session);
-    const completion: pending_send.PendingSend.Completion = .{
-        .ctx = session,
-        .func = finishPendingSend,
-    };
+    try admitNamed(self, session);
+    const completion = namedCompletion(session);
     if (tell_only)
         try session.served.beginTellNamedCompleting(&self.vat, pending, name, msg, terminal, completion)
     else
         try session.served.beginSendNamedCompleting(&self.vat, pending, name, msg, terminal, completion);
+    namedBegun(self, session);
+}
+
+fn beginDeliverNamedValues(
+    self: *Host,
+    session: *HostSession,
+    pending: *pending_send.PendingSend,
+    name: []const u8,
+    verb: ?[]const u8,
+    values: []const value_mod.Value,
+    terminal: actors.Listener,
+    mode: pending_send.PendingSend.Mode,
+) !void {
+    try admitNamed(self, session);
+    pending.* = .{
+        .served = &session.served,
+        .vat = &self.vat,
+        .msg_arena = std.heap.ArenaAllocator.init(self.vat.allocator),
+        .mode = mode,
+        .terminal = terminal,
+        .completion = namedCompletion(session),
+    };
+    errdefer pending.msg_arena.deinit();
+    const arena = pending.msg_arena.allocator();
+    pending.verb = if (verb) |method| try arena.dupe(u8, method) else null;
+    var retained: std.ArrayList(capability.Ref) = .empty;
+    errdefer promise_values.rollbackRetains(self, retained.items);
+    const held = try promise_values.cloneForSend(self, arena, values, &retained);
+    pending.held = .{ .ctx = session, .values = held, .deliver = deliverHeldValues };
+    try session.served.armNamedFetch(&self.vat, pending, name);
+    namedBegun(self, session);
+}
+
+fn admitNamed(self: *Host, session: *HostSession) !void {
+    try self.admitApplicationOperation();
+    try self.admitSessionOperation(session);
+    try self.checkSession(session);
+    try self.checkOutboundAdmission(session);
+}
+
+fn namedBegun(self: *Host, session: *HostSession) void {
     self.beginSessionOperation(session);
     self.node.exporterApplicationOwned(session.peer_handle);
     host_pump.markDirty(self, session.peer_handle);
 }
 
-fn finishPendingSend(ctx: ?*anyopaque) void {
+fn namedCompletion(session: *HostSession) pending_send.PendingSend.Completion {
+    return .{ .ctx = session, .func = finishPendingSend };
+}
+
+/// Lower the held values now that the fetch named the target, and send them
+/// through the staged path every send of values takes.
+fn deliverHeldValues(pending: *pending_send.PendingSend, target: actors.Ref) anyerror!?actors.Vow {
+    const session: *HostSession = @ptrCast(@alignCast(pending.held.?.ctx.?));
+    const self = session.host;
+    defer releaseHeldValues(self, pending);
+    var prepared = try lower.prepareValues(self, session, pending.msg_arena.allocator(), pending.held.?.values);
+    defer prepared.deinit();
+    try lower.holdForTurn(self, &prepared);
+    const msg: actors.Message = .{ .verb = pending.verb, .args = prepared.values };
+    const vow: ?actors.Vow = switch (pending.mode) {
+        .send => try lower.servedSendWithStaging(self, session, target, msg, &prepared),
+        .tell => none: {
+            try lower.servedTellWithStaging(self, session, target, msg, &prepared);
+            break :none null;
+        },
+    };
+    _ = prepared.commit();
+    return vow;
+}
+
+/// Return the retains a held message took. The values stay in the chain's
+/// arena, and an empty slice marks them released.
+fn releaseHeldValues(self: *Host, pending: *pending_send.PendingSend) void {
+    const held = &(pending.held orelse return);
+    lower.releaseValueCapabilitiesTerminal(self, held.values);
+    held.values = &.{};
+}
+
+fn finishPendingSend(ctx: ?*anyopaque, pending: *pending_send.PendingSend) void {
     const session: *HostSession = @ptrCast(@alignCast(ctx.?));
+    releaseHeldValues(session.host, pending);
     session.host.finishSessionOperation(session);
 }
 
@@ -237,16 +300,20 @@ fn sendValuesWithProgress(
     }
     const routed = try routing.routeCapability(self, session, target, .any_target);
     try self.checkOutboundAdmission(routed.session);
-    if (freightOf(routed, verb, values)) |freight|
-        return commitRoutedSend(self, routed, freight, drive_now, null, observer);
-    var prepared = try lower.prepareValues(self, routed.session, arena, values);
-    defer prepared.deinit();
-    try lower.holdForTurn(self, &prepared);
-    const id = try commitRoutedSend(self, routed, .{
-        .verb = verb,
-        .args = .fromOwnedSlice(prepared.values),
-    }, drive_now, &prepared, observer);
-    _ = prepared.commit();
+    const id = if (freightOf(routed, verb, values)) |freight|
+        try commitRoutedSend(self, routed, freight, null, observer)
+    else lowered: {
+        var prepared = try lower.prepareValues(self, routed.session, arena, values);
+        defer prepared.deinit();
+        try lower.holdForTurn(self, &prepared);
+        const committed = try commitRoutedSend(self, routed, .{
+            .verb = verb,
+            .args = .fromOwnedSlice(prepared.values),
+        }, &prepared, observer);
+        _ = prepared.commit();
+        break :lowered committed;
+    };
+    host_pump.finishSend(self, routed.session, drive_now);
     return id;
 }
 
@@ -270,7 +337,9 @@ fn sendWithProgress(
     try self.admitApplicationOperation();
     const routed = try routing.routeSend(self, session, target, msg.args);
     try self.checkOutboundAdmission(routed.session);
-    return commitRoutedSend(self, routed, msg.delivery(), drive_now, null, null);
+    const id = try commitRoutedSend(self, routed, msg.delivery(), null, null);
+    host_pump.finishSend(self, routed.session, drive_now);
+    return id;
 }
 
 fn sendCapabilityWithProgress(
@@ -284,16 +353,19 @@ fn sendCapabilityWithProgress(
     const routed = try routing.routeCapability(self, session, target, .any_target);
     try self.checkOutboundAdmission(routed.session);
     try routing.validateRoutedArguments(self, routed.session, msg.args);
-    return commitRoutedSend(self, routed, msg.delivery(), drive_now, null, null);
+    const id = try commitRoutedSend(self, routed, msg.delivery(), null, null);
+    host_pump.finishSend(self, routed.session, drive_now);
+    return id;
 }
 
 /// Commit a routed send. `staging` is the lease window of lowered values,
-/// and the Port decides how any other delivery leaves.
+/// and the Port decides how any other delivery leaves. Nothing runs here:
+/// the caller commits its lowering and then calls `host_pump.finishSend`, so a
+/// handler the send reaches never runs while a lease is still unclaimed.
 fn commitRoutedSend(
     self: *Host,
     routed: routing.RoutedSend,
     delivery: actors.Delivery,
-    drive_now: bool,
     staging: ?*lower.PreparedValues,
     observer: ?Observation,
 ) !u64 {
@@ -318,10 +390,6 @@ fn commitRoutedSend(
         try routed.session.served.sendDelivery(&self.vat, routed.target, delivery);
     const id = reservation.commit(vow);
     self.node.exporterApplicationOwned(routed.session.peer_handle);
-    if (drive_now)
-        host_pump.finishCommittedSend(self, routed.session)
-    else
-        host_pump.markDirty(self, routed.session.peer_handle);
     return id;
 }
 

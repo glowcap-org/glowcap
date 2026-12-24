@@ -44,10 +44,7 @@ fn fetchWithProgress(self: *Host, session: *HostSession, name: []const u8, drive
     const vow = try session.served.sendBootstrapFetch(&self.vat, name);
     const id = reservation.commit(vow);
     self.node.exporterApplicationOwned(session.peer_handle);
-    if (drive_now)
-        host_pump.finishCommittedSend(self, session)
-    else
-        host_pump.markDirty(self, session.peer_handle);
+    host_pump.finishSend(self, session, drive_now);
     return id;
 }
 
@@ -178,9 +175,6 @@ fn commitRoutedListen(
     const vow = try home.served.listenTo(wire);
     const id = reservation.commit(vow);
     self.node.exporterApplicationOwned(home.peer_handle);
-    if (drive_now)
-        host_pump.finishCommittedSend(self, home)
-    else
-        host_pump.markDirty(self, home.peer_handle);
+    host_pump.finishSend(self, home, drive_now);
     return id;
 }

@@ -598,6 +598,15 @@ pub fn finishCommittedSend(self: *Host, session: *HostSession) void {
     finishCommittedWork(self, session);
 }
 
+/// The tail of a committed send, fetch, or listen: drive it now, or leave
+/// its session dirty for the caller's own drain.
+pub fn finishSend(self: *Host, session: *HostSession, drive_now: bool) void {
+    if (drive_now)
+        finishCommittedSend(self, session)
+    else
+        markDirty(self, session.peer_handle);
+}
+
 /// Finish already-committed Host work that did not itself dirty a session
 /// (for example a sturdyref cache hit whose completion is already queued).
 pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
