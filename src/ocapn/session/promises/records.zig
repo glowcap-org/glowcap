@@ -62,7 +62,7 @@ pub const LocalPromiseAnswer = struct {
     /// `abandon` reads instead of searching the list.
     registry_index: u32,
     /// Occurrences in trees held outside the Session's stores
-    /// (`local_promise.Custody`).
+    /// (`custody.zig`).
     outside_owners: u32 = 0,
     gc_mark: bool = false,
     /// The settlement is stored and its carrier still owed: outbound pressure

@@ -400,7 +400,9 @@ custody costs.
     nested inside the copy is held to what is left of
     `SessionLimits.max_lifted_answer_bytes`. `answer.discardData` returns the
     charge through `Session.returnHostData`. A vow's settled copy is one per
-    vow and takes no charge.
+    vow and takes no charge. Every row lifted from an answer that had settled,
+    to data or to a break, also takes a fixed charge for the row itself
+    (`answer.settledRow`), which `answer.returnSeat` returns as the row leaves.
   - A projection a promise still owes marks its virtual answer's payload
     (`AnswerPayload.HostLink.owed`) with the promise's id and holds no retain,
     no lifted-answer seat, and no Node action seat. The mark is set and

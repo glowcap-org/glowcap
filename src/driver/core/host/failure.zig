@@ -56,7 +56,6 @@ pub const HostFailure = struct {
     pub const named_rows = [_]Row{
         .{ .kind = .internal, .causes = &.{
             error.OutOfMemory,
-            error.GiftIdUnavailable,
             error.NoSpaceLeft,
             error.CapabilitySpaceExhausted,
             error.ResourceExhausted,

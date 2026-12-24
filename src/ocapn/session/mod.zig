@@ -56,7 +56,6 @@ pub const parsePreferenceHints = validate.parsePreferenceHints;
 /// cap that bounds partner-driven imports is a property of `ImportTable`, not a
 /// rule each call site must restate.
 const ExportTable = export_table.ExportTable;
-pub const CustodyChange = ExportTable.CustodyChange;
 const ImportTable = import_table.ImportTable;
 
 /// Error set for the borrowed-view recv walkers: session authority errors plus
@@ -234,7 +233,7 @@ pub const Session = struct {
     store_stamp_counter: u64 = 0,
     /// The link holders outside the stores keep to this Session
     /// (`LocalCustody.Link`). Null until a row takes custody.
-    custody_link: ?*local_promise.Custody.Link = null,
+    custody_link: ?*LocalCustody.Link = null,
     /// Whether this side has sent its `op:start-session` half (ADR-0002).
     handshake_local_sent: bool,
     /// Whether the partner's `op:start-session` half has been observed.
@@ -500,7 +499,7 @@ pub const Session = struct {
     pub const LocalPromiseProjection = local_promise.Projection;
     pub const allocateLocalPromiseProjection = local_promise.allocate;
     pub const answerForLocalPromiseExport = local_promise.answerForExport;
-    pub const LocalCustody = local_promise.Custody;
+    pub const LocalCustody = @import("custody.zig").Custody;
     pub const abandonLocalPromiseProjection = local_promise.abandon;
     pub const oweHostPromise = local_promise.oweHostPromise;
     pub const releaseOwedHostPromise = local_promise.releaseOwedHostPromise;

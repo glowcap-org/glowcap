@@ -2,6 +2,7 @@
 //! settles, and gift-id failure breaks only that operation.
 
 const std = @import("std");
+const handoff_fixtures = @import("../../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 const test_host = @import("../../../support/core_host.zig");
 const pressure = @import("../../../support/pressure.zig");
@@ -150,7 +151,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     }
     if (success) {
         const gift_id = @as([32]u8, @splat(0x5a));
-        _ = try gifter.provideGiftId(gift_ticket.?, &gift_id);
+        try handoff_fixtures.heard(try gifter.provideGiftId(gift_ticket.?, &gift_id));
     } else {
         _ = try gifter.giftIdFailed(gift_ticket.?);
     }
