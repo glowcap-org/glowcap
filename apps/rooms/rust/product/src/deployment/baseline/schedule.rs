@@ -40,7 +40,7 @@ pub struct Schedule {
 	pub steps: Vec<Step>,
 	pub dependencies: Dependencies,
 }
-/// Derive both previews from the seat steps the controller will actually inspect.
+/// Group planned seats by room for the offline preview.
 pub(in crate::deployment) fn seats(dependencies: &Dependencies) -> BTreeMap<&str, Vec<&str>> {
 	let mut rooms = BTreeMap::<&str, Vec<&str>>::new();
 	for step in dependencies.keys() {

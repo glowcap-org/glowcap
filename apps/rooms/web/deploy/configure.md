@@ -438,7 +438,7 @@ Check the `format` before using a report. A fresh host plan and the review on th
 | `configure --json` | `rooms.plan.v1` | The host’s observations for the selected work. Keep this report private. It can contain paths to admission sockets. |
 | `configure --status --json` | `rooms.review.v2` | The last review published by the controller, including any changes an operator can approve. |
 
-Update the controller, directory and web app together. In `rooms.review.v2` each room condition carries the membership rules and the session keys selected by the controller. Older clients cannot review this format.
+Update the controller, directory and web app together. In `rooms.review.v2` the target can contain membership rules. Each `seat/SESSION/ROOM` condition identifies a session selected by the controller. Older clients cannot review this format.
 
 During recovery you may get only a reset notice. If the format is missing or unfamiliar, display the summary and stop. A review with `target: null` has no work to approve. You can still withdraw an active repair.
 
@@ -475,6 +475,6 @@ glowcap apps rooms deployment configure --dir /run/workshop --admit scout
 
 If the command reports that the controller is busy, it hasn’t sent the invitation. Try again after the current check or repair finishes. If the reply was interrupted, check the host plan first. Scout may already be on the list.
 
-The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
+If a rule already includes Scout, the controller checks the live seat without changing the rule. Otherwise it saves Scout’s key in the membership list first. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
 Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the manager or the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.

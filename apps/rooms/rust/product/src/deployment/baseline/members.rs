@@ -20,7 +20,10 @@ pub(in crate::deployment) enum Members {
 impl<'de> Deserialize<'de> for Members {
 	fn deserialize<D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Self, D::Error> {
 		#[derive(Deserialize)]
-		#[serde(untagged)]
+		#[serde(
+			untagged,
+			expecting = "expected a list of session keys or membership rules. Use kind session or kind bot with optional project and harness strings"
+		)]
 		enum Input {
 			Name(String),
 			List(#[serde(deserialize_with = "ordered")] Vec<Selector>),
@@ -117,6 +120,19 @@ impl Members {
 			entries.insert(index, key);
 		}
 		Ok(())
+	}
+	pub(in crate::deployment) fn named_with_rules(&self) -> Vec<&str> {
+		let Self::List(entries) = self else { return vec![] };
+		if !matches!(entries.last(), Some(Selector::Match(_))) {
+			return vec![];
+		}
+		entries
+			.iter()
+			.filter_map(|entry| match entry {
+				Selector::Key(key) => Some(key.as_str()),
+				Selector::Match(_) => None,
+			})
+			.collect()
 	}
 	pub(in crate::deployment) fn rules(&self) -> Vec<String> {
 		let Self::List(entries) = self else {

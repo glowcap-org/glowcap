@@ -33,14 +33,31 @@ Deno.test("the operator accepts only the public review contract", () => {
 Deno.test("a room review accounts for every seat selected by the controller", () => {
 	const report = structuredClone(fixture());
 	const room = report.target.rooms[0];
-	const row = report.conditions["room/desk"];
+	room.members = "all";
+	assertEquals(parseReport(report), report);
+	const unmanaged = structuredClone(report);
+	unmanaged.target.rooms[0].manager = "ghost";
+	assertEquals(parseReport(unmanaged), undefined);
 	const incomplete = structuredClone(report);
 	delete incomplete.conditions["seat/desk/desk"];
-	incomplete.conditions["room/desk"].membership = { rules: ["All bots marked running"], sessions: [] };
 	assertEquals(parseReport(incomplete), undefined);
 	room.members = [{ kind: "bot", project: "desk" }];
-	row.membership = { rules: ["Bots marked running in project desk"], sessions: ["desk"] };
 	assertEquals(parseReport(report), report);
+	room.members.unshift("desk");
+	assertEquals(branches(report.target, report.conditions)[1].rows[0].facts?.[copy.namedMembers], "desk");
+	room.members.shift();
+	const missing = structuredClone(report);
+	delete missing.conditions["seat/desk/desk"];
+	assertEquals(parseReport(missing), undefined);
+	missing.target.rooms[0].members = ["ghost"];
+	assertEquals(parseReport(missing), undefined);
+	missing.conditions["seat/ghost/desk"] = report.conditions["seat/desk/desk"];
+	assertEquals(parseReport(missing), undefined);
+	for (const filter of [{ project: "other" }, { project: "desk", harness: "claude" }]) {
+		room.members = [{ kind: "bot", ...filter }];
+		assertEquals(parseReport(report), undefined);
+	}
+	room.members = [{ kind: "bot", project: "desk" }];
 	for (
 		const rule of [{ kind: "session", project: "desk" }, { kind: "bot", project: null }, {
 			kind: "bot",
@@ -52,15 +69,11 @@ Deno.test("a room review accounts for every seat selected by the controller", ()
 			undefined,
 		);
 	}
-	row.membership.rules = [];
-	assertEquals(parseReport(report), undefined);
-	row.membership.rules = ["Bots marked running in project desk"];
-	for (const sessions of [[], ["desk", "desk"], ["@shared"], ["off"]]) {
-		row.membership.sessions = sessions;
-		assertEquals(parseReport(report), undefined);
+	for (const key of ["@shared", "off"]) {
+		const extra = structuredClone(report);
+		extra.conditions[`seat/${key}/desk`] = report.conditions["seat/desk/desk"];
+		assertEquals(parseReport(extra), undefined);
 	}
-	delete row.membership;
-	assertEquals(parseReport(report), undefined);
 });
 
 Deno.test("an Operations address names a pane, a page under it, or neither", () => {
@@ -153,7 +166,8 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
 	assertEquals(room.facts?.Manager, "pat");
-	assertEquals(room.facts?.[copy.membershipRule], "All bots marked running");
+	assertEquals(room.facts?.[copy.membershipRule], "Bots marked running in project desk using pi");
+	assertEquals(room.detail, copy.membershipScope);
 	assertEquals(room.facts?.[copy.members], "scout");
 	assertEquals(bot.facts?.Operators, "pat");
 	assertEquals(bot.facts?.["Bot key"], "desk");
