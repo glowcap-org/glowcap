@@ -114,6 +114,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- In Zig, a blocking `HostRuntime` step with no connection, listener, or pending settle now waits for its timeout. Before, it returned at once, so a loop around `stepAny` or a close waiting on unfinished work used a full processor core.
 - A call's reply is sent even when the connection's outgoing queue is full. Before, a reply produced while the queue was at its limit was discarded without an error, so the caller's promise never settled. This happened when a handler sent enough to fill the queue and then returned, and when a reply was larger than the whole limit.
 - On the `glowcap-next` profile, a promise received from the other side that resolves to one of your own promises no longer closes the connection. A listen already waiting on it is fulfilled with your promise. A listen started afterwards, or passing the promise on to a third party afterwards, is refused with `InvalidReference`, because the other side answers no further listen for it.
 - A call that waited on an earlier answer no longer closes the connection when its handler replies after the caller released the call's own answer. The reply is dropped, because nobody holds the answer.
