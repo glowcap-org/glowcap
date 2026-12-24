@@ -10,6 +10,15 @@ pub(crate) struct Kicks {
 	loam: Cell<bool>,
 }
 
+/// What a kick did. A kick is a task on the caller's `LocalSet`, and outside
+/// one there is nowhere to put it.
+pub(crate) enum Kick {
+	Scheduled,
+	/// No `LocalSet` is running. Nothing queued was lost: the next kick that
+	/// finds one takes all of it. The text says which progress was refused.
+	Unscheduled(&'static str),
+}
+
 /// One scheduled drain, from its spawn until it starts. Dropping it lets
 /// the next kick schedule its own, so a task that never ran holds none back.
 struct Waiting {
@@ -47,10 +56,32 @@ impl HostShared {
 
 	// ── The action drain (the one loop rule) ──────────────────────────────────
 
-	/// Kick the action drain from a synchronous verb: schedule it as its own
-	/// task on the `LocalSet`. A drain takes everything queued when it starts,
-	/// so a kick while one waits to start schedules nothing.
+	/// Admit a verb that is about to queue work: schedule the drain that will
+	/// carry it, before the verb commits. A refusal therefore means the verb
+	/// queued nothing, and its caller may retry it. The drain is a task on
+	/// this thread, so it starts only after the verb returns and takes what
+	/// the verb queued, which is why the verb kicks once and never again.
 	pub(crate) fn schedule_kick(self: &Rc<HostShared>) -> Result<()> {
+		match self.kick()? {
+			Kick::Scheduled => Ok(()),
+			Kick::Unscheduled(refused) => Err(Error::with_detail(sys::ERR_INTERNAL, refused.to_string())),
+		}
+	}
+
+	/// Schedule progress for work that is committed and has no caller to
+	/// refuse: a destructor or finalizer effect, or a detached task's result.
+	/// A kick that finds no `LocalSet` is no failure of that work, which stays
+	/// queued for the next kick. An error from the Host itself is kept.
+	pub(crate) fn kick_committed(self: &Rc<HostShared>) {
+		if let Err(error) = self.kick() {
+			self.record_background_failure(error);
+		}
+	}
+
+	/// Kick the action drain: schedule it as its own task on the `LocalSet`.
+	/// A drain takes everything queued when it starts, so a kick while one
+	/// waits to start schedules nothing.
+	fn kick(self: &Rc<HostShared>) -> Result<Kick> {
 		// On a loop-adopted Host the driver loop is the one drain, so the kick
 		// becomes a scheduled loop step: deferred, so a kick from inside a
 		// turn steps only after the enclosing step unwinds.
@@ -60,18 +91,18 @@ impl HostShared {
 			if self.loam.pending()? {
 				return self.schedule_loam_kick();
 			}
-			lp.schedule_step()?;
-			return lp.guard_handle();
+			lp.guard_handle()?;
+			return Ok(lp.try_schedule_step());
 		}
 		if inside_turn() || self.raw.get().is_null() {
-			return Ok(());
+			return Ok(Kick::Scheduled);
 		}
 		if self.closing() {
 			// The close driver owns the drain while the barrier runs, so a
 			// kick cannot spawn one; wake the driver instead, and the work
 			// this verb queued drains in its next pass.
 			self.note_close_activity();
-			return Ok(());
+			return Ok(Kick::Scheduled);
 		}
 		self.spawn_drain(
 			|kicks| &kicks.actions,
@@ -90,10 +121,10 @@ impl HostShared {
 		self: &Rc<Self>,
 		waiting: fn(&Kicks) -> &Cell<bool>,
 		failed: fn(&HostShared, Error),
-		refused: &str,
-	) -> Result<()> {
+		refused: &'static str,
+	) -> Result<Kick> {
 		if waiting(&self.kicks).get() {
-			return Ok(());
+			return Ok(Kick::Scheduled);
 		}
 		let registration = self.start_owned_task()?;
 		waiting(&self.kicks).set(true);
@@ -109,16 +140,16 @@ impl HostShared {
 				failed(&host, error);
 			}
 		}) {
-			return Err(Error::with_detail(sys::ERR_INTERNAL, refused.to_string()));
+			return Ok(Kick::Unscheduled(refused));
 		}
-		Ok(())
+		Ok(Kick::Scheduled)
 	}
 
 	#[cfg(all(feature = "loam", not(target_arch = "wasm32")))]
-	fn schedule_loam_kick(self: &Rc<Self>) -> Result<()> {
+	fn schedule_loam_kick(self: &Rc<Self>) -> Result<Kick> {
 		if self.closing() {
 			self.note_close_activity();
-			return Ok(());
+			return Ok(Kick::Scheduled);
 		}
 		self.spawn_drain(
 			|kicks| &kicks.loam,
@@ -132,31 +163,19 @@ impl HostShared {
 	/// next step, and the step reports neither as work. A Host with a Loam
 	/// attachment therefore runs the task that steps and then advances
 	/// storage, whatever is pending at this call, so storage work a held
-	/// frame asks for starts. Any other Host takes the ordinary kick. A
-	/// kick that cannot be scheduled is recorded for the next verb head.
+	/// frame asks for starts. Any other Host takes the ordinary kick. The
+	/// served session's work is committed, so `kick_committed` owns what a
+	/// kick that schedules nothing means.
 	#[cfg(not(target_arch = "wasm32"))]
 	pub(crate) fn schedule_served_kick(self: &Rc<HostShared>) {
 		#[cfg(feature = "loam")]
-		let scheduled = if self.loam.attached() {
-			self.schedule_loam_kick()
-		} else {
-			self.schedule_kick()
-		};
-		#[cfg(not(feature = "loam"))]
-		let scheduled = self.schedule_kick();
-		if let Err(error) = scheduled {
-			self.record_background_failure(error);
+		if self.loam.attached() {
+			if let Err(error) = self.schedule_loam_kick() {
+				self.record_background_failure(error);
+			}
+			return;
 		}
-	}
-
-	/// Schedule progress for work that is already committed: a destructor or
-	/// finalizer effect, or a send the Host has queued. The work stays queued,
-	/// and refused admission is retained for the next verb head. Returning it
-	/// from the committing verb would invite a retry that sends twice.
-	pub(crate) fn schedule_kick_or_record(self: &Rc<HostShared>) {
-		if let Err(error) = self.schedule_kick() {
-			self.record_background_failure(error);
-		}
+		self.kick_committed();
 	}
 
 	fn progress_persistence(&self) -> Result<bool> {

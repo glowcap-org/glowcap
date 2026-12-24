@@ -359,11 +359,11 @@ impl SessionShared {
 		}
 		if self.finish_ffi_release().is_err() && !self.release_pending.replace(true) {
 			crate::finalizer::park_session(Rc::clone(self));
-			self.host.schedule_kick_or_record();
+			self.host.kick_committed();
 		}
 		// The release queued FAIL completions (and sibling withdraws may have
 		// failed closed): route them now.
-		self.host.schedule_kick_or_record();
+		self.host.kick_committed();
 	}
 
 	pub(crate) fn finish_ffi_release(self: &Rc<SessionShared>) -> Result<()> {
@@ -523,6 +523,7 @@ impl SessionShared {
 	pub(crate) fn tell(self: &Rc<SessionShared>, target: &Ref, verb: Option<&str>, args: &[Argument]) -> Result<()> {
 		self.guard_open()?;
 		self.drain_gc()?;
+		self.host.schedule_kick()?;
 		let _arrival = DeliverGuard::enter(self);
 		self.attend_inbound()?;
 		let wire = target.to_sys()?;
@@ -542,7 +543,6 @@ impl SessionShared {
 				args_len,
 			)
 		}))?;
-		self.host.schedule_kick_or_record();
 		Ok(())
 	}
 

@@ -100,7 +100,7 @@ impl LoopShared {
 		} else {
 			self.closing_listeners.borrow_mut().insert(listener);
 			self.note_step_activity();
-			self.schedule_step_or_record();
+			self.step_committed();
 		}
 		Ok(())
 	}

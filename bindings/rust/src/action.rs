@@ -236,7 +236,7 @@ impl HostActionHandlers for Handlers<'_> {
 			if let Err(error) = host.cancel_dial_task(ticket, route_index).await {
 				host.record_background_failure(error);
 			}
-			host.schedule_kick_or_record();
+			host.kick_committed();
 		}) {
 			return Ok(());
 		}

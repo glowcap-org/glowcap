@@ -70,7 +70,7 @@ impl Attachment {
 				)
 			},
 		)?;
-		owner.host.schedule_kick_or_record();
+		owner.host.kick_committed();
 		Ok(())
 	}
 

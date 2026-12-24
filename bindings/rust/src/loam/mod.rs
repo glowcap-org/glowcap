@@ -345,7 +345,7 @@ impl Drop for Attachment {
 		if let Some(owner) = self.inner.take()
 			&& !owner.close_from_drop()
 		{
-			owner.host.schedule_kick_or_record();
+			owner.host.kick_committed();
 			crate::finalizer::park_loam(owner);
 		}
 	}

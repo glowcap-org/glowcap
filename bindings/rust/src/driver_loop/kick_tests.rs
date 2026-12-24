@@ -1,9 +1,9 @@
-//! A step refused for want of a `LocalSet` keeps the Host and its queued work.
+//! A verb refused for want of a `LocalSet` queues nothing and leaves the loop open.
 
 use super::*;
 
 #[test]
-fn a_committed_tell_survives_a_refused_step_and_is_delivered_once() {
+fn a_tell_refused_for_want_of_a_local_set_is_delivered_once_on_retry() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
@@ -22,13 +22,11 @@ fn a_committed_tell_survives_a_refused_step_and_is_delivered_once() {
 		})
 		.unwrap();
 
-	// Outside a LocalSet no step can be scheduled, yet the driver holds the send.
-	host.tell(&actor, "notify", &[]).expect("the driver queued the send");
-	let refused = shared
-		.take_background_failure()
-		.expect("the Host keeps the refused step");
+	// Outside a LocalSet no step can carry the send, so the driver is never asked to queue it.
+	let refused = host.tell(&actor, "notify", &[]).unwrap_err();
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
+	assert!(shared.take_background_failure().is_none(), "a refusal is the caller's alone");
 	lp.guard_handle().expect("the refusal leaves the loop open");
 
 	// A step its LocalSet never ran holds no later kick back.
@@ -38,7 +36,7 @@ fn a_committed_tell_survives_a_refused_step_and_is_delivered_once() {
 	assert!(!lp.step_scheduled.get());
 
 	tokio::task::LocalSet::new().block_on(&runtime, async {
-		shared.schedule_kick().unwrap();
+		host.tell(&actor, "notify", &[]).expect("the retry is the only send");
 		tokio::time::timeout(std::time::Duration::from_secs(2), async {
 			while calls.get() == 0 {
 				tokio::task::yield_now().await;
