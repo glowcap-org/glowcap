@@ -211,6 +211,9 @@ test "tcp listener close wakes and joins a blocked accept" {
     var listener = try tcp.Listener.bind(io, .{ .ip4 = ip.Ip4Address.loopback(0) });
     var accept = try io.concurrent(acceptUntilListenerClose, .{ &listener, allocator });
     try wait.untilLeaseHeld(io, &listener.profile.socket.gate);
+    // The waiting accept on the other thread is the one an arrival wakes, so
+    // an accept that must not wait takes nothing and returns.
+    try std.testing.expectEqual(null, try listener.profile.socket.acceptReadyStream(.{}));
     listener.deinit();
     try accept.await(io);
 }

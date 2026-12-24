@@ -188,7 +188,7 @@ pub const Listener = struct {
         options: StreamOptions,
         mode: accept_gate.AcceptMode,
     ) union(enum) { connection: Connection, would_block, arrival_failed: AcceptError, listener_failed: AcceptError } {
-        self.gate.lock(self.io);
+        if (!(self.gate.lockFor(self.io, mode) catch |err| return .{ .listener_failed = err })) return .would_block;
         defer self.gate.unlock(self.io);
         const accepted = self.gate.acceptStream(self.io, &self.server, mode) catch |err| return .{ .listener_failed = err };
         const stream = switch (accepted) {
@@ -212,7 +212,7 @@ pub const Listener = struct {
 
     /// Take one queued stream without waiting, or null when none is queued.
     pub fn acceptReadyStream(self: *Listener, options: StreamOptions) AcceptError!?Stream {
-        self.gate.lock(self.io);
+        if (!try self.gate.lockFor(self.io, .ready)) return null;
         defer self.gate.unlock(self.io);
         return switch (try self.gate.acceptStream(self.io, &self.server, .ready)) {
             .stream => |stream| try self.configured(stream, options),

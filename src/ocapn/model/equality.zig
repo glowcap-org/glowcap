@@ -485,11 +485,12 @@ fn viewGiveEqual(a: model.view.HandoffGive, b: model.view.HandoffGive, ctx: Comp
     return try bytesEqual(budget, a.recipient_key, b.recipient_key) and
         try bytesEqual(budget, a.exporter.transport, b.exporter.transport) and
         try bytesEqual(budget, a.exporter.designator, b.exporter.designator) and
-        try viewHintsEqual(a.exporter.hints, b.exporter.hints, ctx) and
         try bytesEqual(budget, a.gifter_exporter_session, b.gifter_exporter_session) and
         try bytesEqual(budget, a.gifter_side, b.gifter_side) and
         try bytesEqual(budget, a.gift_id, b.gift_id) and
-        a.signature.eql(b.signature);
+        a.signature.eql(b.signature) and
+        // Last, since only the hints are copied to be compared.
+        try viewHintsEqual(a.exporter.hints, b.exporter.hints, ctx);
 }
 
 fn materializeBorrowedHints(
@@ -503,8 +504,9 @@ fn materializeBorrowedHints(
     };
 }
 
-/// Materializing a lazy hint list reads every entry, so each list charges its
-/// entries before the comparison reads them again.
+/// Each list charges its entries and their bytes as soon as it is in hand,
+/// the first before the second is read. A lazy list is copied to be read, so
+/// the copy a partner has not paid for is never more than one list.
 fn viewHintsEqual(
     a: model.view.BorrowedHints,
     b: model.view.BorrowedHints,
@@ -516,10 +518,20 @@ fn viewHintsEqual(
     // Only a lazy projection allocates. Release it here, including when the
     // second materialization refuses, without freeing borrowed owned hints.
     defer if (a == .lazy) model.freeHints(scratch, ah);
+    try ctx.budget.spend(hintVisits(ah));
     const bh = try materializeBorrowedHints(b, scratch);
     defer if (b == .lazy) model.freeHints(scratch, bh);
-    try ctx.budget.spend(ah.entries.len + bh.entries.len);
+    try ctx.budget.spend(hintVisits(bh));
     return hintsEqual(ah, bh);
+}
+
+fn hintVisits(hints: model.Hints) usize {
+    var bytes: usize = 0;
+    for (hints.entries) |entry| bytes += entry.name.len + switch (entry.value) {
+        .string, .bytes => |value| value.len,
+        .boolean, .integer => 0,
+    };
+    return hints.entries.len + bytes / bytes_per_visit;
 }
 
 /// Pass-Invariant `Float64` equality (Model.md § Pass Invariant Equality): the

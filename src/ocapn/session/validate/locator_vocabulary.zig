@@ -26,7 +26,7 @@ pub fn validateLocatorShape(locator: anytype) Error!void {
     try validateHintShape(locator.hints);
 }
 
-pub fn carriesRouteVocabulary(locator: anytype) Error!bool {
+pub fn carriesRouteVocabulary(locator: anytype) bool {
     return std.mem.eql(u8, locator.transport, model.transport.id);
 }
 
@@ -39,7 +39,7 @@ pub fn validateStartSession(
     remote: model.Preference,
     acceptable_location: anytype,
 ) !void {
-    if (try carriesRouteVocabulary(acceptable_location) and
+    if (carriesRouteVocabulary(acceptable_location) and
         (!acceptsRouteVocabulary(local) or !acceptsRouteVocabulary(remote)))
         return error.MalformedMessage;
     try validateShapedIdLocator(acceptable_location);
@@ -52,7 +52,7 @@ pub fn requireNegotiated(self: *const Session, locator: anytype) Error!void {
 
 fn requireNegotiatedVocabulary(self: *const Session, locator: anytype) Error!void {
     try validateLocatorShape(locator);
-    if (try carriesRouteVocabulary(locator) and
+    if (carriesRouteVocabulary(locator) and
         (self.captp_version != .next or !self.features.multi_location))
         return error.FeatureNotNegotiated;
 }

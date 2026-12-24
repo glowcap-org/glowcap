@@ -86,6 +86,23 @@ pub const Gate = struct {
         self.operation_gate.lockUncancelable(io);
     }
 
+    /// Take the lease for one accept in `mode`, or answer false when a `.ready`
+    /// accept finds another operation holding it. A waiting accept or a
+    /// readiness wait on another thread can hold the lease without bound, and
+    /// that thread is the one a queued connection wakes, so a `.ready` caller
+    /// has nothing to take. `.wait` always takes the lease.
+    pub fn lockFor(self: *Gate, io: std.Io, mode: AcceptMode) error{ConnectionLost}!bool {
+        switch (mode) {
+            .wait => self.lock(io),
+            .ready => if (!self.operation_gate.tryLock()) {
+                // The holder may be the close waiting out its lease.
+                if (self.stopping.load(.acquire)) return error.ConnectionLost;
+                return false;
+            },
+        }
+        return true;
+    }
+
     pub fn unlock(self: *Gate, io: std.Io) void {
         self.operation_gate.unlock(io);
     }

@@ -509,6 +509,8 @@ fn projectBackedGive(ctx: model.view.LazyHandoff.Ctx) model.view.ProjectError!mo
 test "handoff equality releases lazy hints on success mismatch and allocator refusal" {
     // Model ownership is the authority: comparison borrows both arguments and
     // releases its temporary materializations even without a receive arena.
+    const hint_bytes = 4096;
+    const long_hint: [hint_bytes]u8 = @splat('h');
     var give: model.Handoff = .{ .give = .{
         .recipient_key = "recipient",
         .exporter = .{
@@ -517,6 +519,7 @@ test "handoff equality releases lazy hints on success mismatch and allocator ref
             .hints = .{ .entries = &.{
                 .{ .name = "address", .value = .{ .string = "127.0.0.1:9" } },
                 .{ .name = "enabled", .value = .{ .boolean = true } },
+                .{ .name = "payload", .value = .{ .bytes = &long_hint } },
             } },
         },
         .gifter_exporter_session = "session",
@@ -539,10 +542,19 @@ test "handoff equality releases lazy hints on success mismatch and allocator ref
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, lazy, true });
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, projected, true });
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ projected, lazy, true });
-        // This field compares after hints, so a mismatch must release both.
+        // A field that differs answers before either hint list is read.
         give.give.gifter_side = "other-side";
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, projected, false });
         give.give.gifter_side = "side";
+        // A long hint costs its bytes, whichever shape carries it.
+        for ([_][2]model.view.Argument{ .{ lazy, lazy }, .{ lazy, projected }, .{ projected, projected } }) |pair| {
+            var small = model.equality.CompareBudget.init(hint_bytes / 64);
+            try std.testing.expectError(error.CompareBudgetExhausted, model.equality.viewArgumentsEqualBounded(
+                pair[0],
+                pair[1],
+                .{ .scratch = std.testing.allocator, .budget = &small },
+            ));
+        }
     }
 }
 

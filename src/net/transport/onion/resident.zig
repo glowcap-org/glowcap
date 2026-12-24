@@ -426,7 +426,7 @@ pub const Listener = struct {
         read_buf: []u8,
         write_buf: []u8,
     ) netlayer.AcceptError!?frame_stream.FrameStream {
-        self.gate.lock(self.io);
+        if (!(self.gate.lockFor(self.io, mode) catch |err| return accept_gate.classify(err))) return null;
         defer self.gate.unlock(self.io);
         const accepted = self.gate.acceptStream(self.io, &self.server, mode) catch |err| return accept_gate.classify(err);
         const stream = switch (accepted) {
@@ -455,7 +455,7 @@ pub const Listener = struct {
 
     /// Claim one ready unframed stream for the event-driven provider.
     pub fn acceptReadyStream(self: *Listener) accept_gate.AcceptError!socket.ReadyAccept {
-        self.gate.lock(self.io);
+        if (!try self.gate.lockFor(self.io, .ready)) return .would_block;
         defer self.gate.unlock(self.io);
         return self.gate.acceptStream(self.io, &self.server, .ready);
     }
