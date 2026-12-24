@@ -35,7 +35,6 @@ fn acceptsRouteVocabulary(preference: model.Preference) bool {
 }
 
 pub fn validateStartSession(
-    self: *const Session,
     local: model.Preference,
     remote: model.Preference,
     acceptable_location: anytype,
@@ -43,12 +42,12 @@ pub fn validateStartSession(
     if (try carriesRouteVocabulary(acceptable_location) and
         (!acceptsRouteVocabulary(local) or !acceptsRouteVocabulary(remote)))
         return error.MalformedMessage;
-    try validateIdLocator(self, acceptable_location);
+    try validateShapedIdLocator(acceptable_location);
 }
 
 pub fn requireNegotiated(self: *const Session, locator: anytype) Error!void {
     try requireNegotiatedVocabulary(self, locator);
-    try validateIdLocator(self, locator);
+    try validateShapedIdLocator(locator);
 }
 
 fn requireNegotiatedVocabulary(self: *const Session, locator: anytype) Error!void {
@@ -70,8 +69,8 @@ pub fn parseNegotiatedIdLocator(
     };
 }
 
-fn validateIdLocator(self: *const Session, locator: anytype) Error!void {
-    _ = self;
+/// Both callers have validated the locator's shape.
+fn validateShapedIdLocator(locator: anytype) Error!void {
     if (!std.mem.eql(u8, locator.transport, model.transport.id)) return;
-    _ = session.id_route.validateLocator(locator) catch return error.MalformedMessage;
+    _ = session.id_route.validateShapedLocator(locator) catch return error.MalformedMessage;
 }

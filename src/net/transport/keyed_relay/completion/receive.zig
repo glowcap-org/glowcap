@@ -177,9 +177,10 @@ pub fn Machine(
                         if (frame.header.len == 0) continue;
                     },
                     .ping, .close => {
-                        // A send borrows ws_out. Preserve this frame until that
-                        // borrow retires; its completion resumes this seat.
-                        if (c.pending.get(.send)) {
+                        // A staged send borrows ws_out. Preserve this frame
+                        // until that borrow retires; its completion resumes
+                        // this seat.
+                        if (c.sendSeatTaken()) {
                             try input.retainRemainder(backend, c);
                             return .recycle;
                         }
@@ -215,7 +216,7 @@ pub fn Machine(
         };
 
         fn drainControls(backend: *Backend, c: *RelayConn) !Drained {
-            if (c.pending.get(.send) or c.data_remaining != 0) return .blocked;
+            if (c.sendSeatTaken() or c.data_remaining != 0) return .blocked;
             while (Access.rawBytes(c).len != 0) {
                 var fragmented = c.fragmented;
                 const frame = (protocol.parseFrameBytes(&fragmented, Access.rawBytes(c)) catch {

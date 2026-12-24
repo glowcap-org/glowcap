@@ -39,7 +39,7 @@ pub fn Machine(
                 c.external_send_len = send_len;
                 c.external_send_remainder = bytes;
                 errdefer clearExternal(c);
-                if (seatTaken(c)) {
+                if (c.sendSeatTaken()) {
                     // A control reply owns this seat, or bytes the TLS client
                     // wrote for itself, such as an alert. Another application
                     // send would already hold external_send_ud. The owner's
@@ -54,16 +54,9 @@ pub fn Machine(
             try backend.platform.submitSend(user_data, fd, bytes);
         }
 
-        /// A staged frame holds the send seat until its last byte is written.
-        /// A secure write the platform refused has no send armed while it
-        /// waits to be tried again, and its frame still holds the seat.
-        fn seatTaken(c: *const RelayConn) bool {
-            return c.pending.get(.send) or c.ws_send_kind != .none;
-        }
-
         pub fn stageExternalChunk(backend: *Backend, c: *RelayConn) !void {
             if (c.external_send_ud == null or
-                seatTaken(c) or
+                c.sendSeatTaken() or
                 c.state != .open or
                 c.close.wire != .open) return;
             std.debug.assert(c.external_send_remainder.len != 0);
