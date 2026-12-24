@@ -68,7 +68,7 @@ pub const Gate = struct {
     /// in flight and a wait never runs against half-released storage.
     operation_gate: std.Io.Mutex = .init,
     stopping: std.atomic.Value(bool) = .init(false),
-    /// Set under the operation lease on the first event-driven accept.
+    /// Set under the operation lease on the first accept.
     nonblocking: bool = false,
 
     pub fn open() error{WakeChannelFailed}!Gate {
@@ -121,21 +121,24 @@ pub const Gate = struct {
         return ready != 0 and fds[0].revents & readable_mask != 0;
     }
 
-    /// Under the listener lease, take one ready socket. A peer can disappear
-    /// between readiness and accept. The caller then has no stream to claim.
+    /// Under the listener lease, take one socket. A peer can disappear between
+    /// readiness and accept. `.ready` then answers `would_block`, and `.wait`
+    /// waits for the next arrival. The listener is nonblocking in both modes,
+    /// so a wait is always the poll that `shutdown` wakes and never the
+    /// kernel's accept.
     pub fn acceptStream(self: *Gate, io: std.Io, server: *std.Io.net.Server, mode: AcceptMode) AcceptError!socket.ReadyAccept {
         const fd = server.socket.handle;
-        if (mode == .wait) {
-            if (!try self.waitReadable(fd, -1)) return .would_block;
-        } else {
-            try self.wake_failure.check();
-            if (self.stopping.load(.acquire)) return error.ConnectionLost;
-            if (!self.nonblocking) {
-                if (!socket.setNonblocking(fd)) return error.ConnectionLost;
-                self.nonblocking = true;
-            }
+        try self.wake_failure.check();
+        if (self.stopping.load(.acquire)) return error.ConnectionLost;
+        if (!self.nonblocking) {
+            if (!socket.setNonblocking(fd)) return error.ConnectionLost;
+            self.nonblocking = true;
         }
-        return socket.acceptQueued(io, fd);
+        while (true) {
+            if (mode == .wait and !try self.waitReadable(fd, -1)) continue;
+            const accepted = try socket.acceptQueued(io, fd);
+            if (mode == .ready or accepted != .would_block) return accepted;
+        }
     }
 
     /// Wake a parked wait without releasing anything. Idempotent, so a foreign

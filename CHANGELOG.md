@@ -276,6 +276,7 @@ Releases before 0.1.10 are in the
 - Dropping a Rust `Caretaker` or the proxy `Session::attenuate` returns releases the proxy's actor, as dropping a spawned actor's `Ref` does. Before, each proxy stayed in the Host until the Host closed.
 - A panic in a Rust WebRTC signaling callback is recorded with its message. Before, the dial or accept was refused and the message was lost.
 - A Rust iroh dial that is waiting when its endpoint's readiness task fails is canceled in the library. Before, the caller got the failure while the dial went on connecting.
+- A listener's waiting accept no longer treats a connection that vanished before it was taken as the listener closing. It waits for the next one, and a close always wakes it.
 - Racket: when a behavior's reply cannot be sent, the settled promises and closed sessions from the same pass still reach their listeners before the failure is raised. Before, the failure dropped them.
 - A Racket session dialed over the onion or in-process transport ends its handshake at the deadline when the other side stops sending, and a break reaches a thread waiting on it. Before, the dial waited for a whole message with no limit.
 - Racket: `inproc-connector` takes the in-process netlayer whose listeners it dials. Before, it made a netlayer of its own for each dial, which no listener could be on, so every dial was refused. Pass your netlayer and release it yourself.

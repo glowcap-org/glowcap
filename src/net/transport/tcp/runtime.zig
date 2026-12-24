@@ -174,7 +174,8 @@ pub const Listener = struct {
         options: StreamOptions,
     ) AcceptError!Connection {
         return switch (self.acceptOutcome(read_buf, write_buf, options, .wait)) {
-            .would_block => error.ConnectionLost,
+            // A waiting accept ends with a connection, a failure, or the close.
+            .would_block => unreachable,
             .connection => |connection| connection,
             .arrival_failed, .listener_failed => |err| err,
         };
