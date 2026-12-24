@@ -11,7 +11,7 @@
 //! the resident readiness fd, so no Zig driver parks on an open wait.
 
 const std = @import("std");
-const handoff_fixtures = @import("../handoff_fixtures.zig");
+const handoff_fixtures = @import("handoff_fixtures");
 const glowcap = @import("glowcap");
 const webrtc = @import("webrtc");
 

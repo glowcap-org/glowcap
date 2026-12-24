@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
 """Build, exercise, and publish the versioned Rooms image.
 
-Callers: release.yml, from the checkout root, one verb per step.
+Callers: release-host.yml and release.yml, from the checkout root, one verb per step.
 
-  context              images job: finds this platform's Linux product archive
-                       under archive-artifact/, checks it against its
-                       SHA256SUMS, and extracts it into image-context/.
-                       Reads VERSION and ARCHIVE_ARCH.
-  build                images job: builds the exact single-platform image from
+  context              image job: extracts this platform's Linux product
+                       archive from the artifact the job has checked into
+                       image-context/. Reads VERSION and ARCHIVE_ARCH.
+  build                image job: builds the exact single-platform image from
                        image-context/ with the commit time as
                        SOURCE_DATE_EPOCH, saves it under image-artifact/, and
-                       writes its SHA256SUMS. Reads VERSION, IMAGE, IMAGE_ARCH,
+                       appends `image=<sha256>`, the saved file's digest,
+                       to GITHUB_OUTPUT. Reads VERSION, IMAGE, IMAGE_ARCH,
                        GITHUB_REPOSITORY, and GITHUB_SHA.
-  exercise             images job: loads the saved image and runs
+  exercise             image job: loads the saved image and runs
                        tools/check/glowcap_release_image.py against it. Reads
                        VERSION, IMAGE, and IMAGE_ARCH.
+  scan ARTIFACTS       scan job: checks the scanned platform's image artifact
+                       against the digest its build job reported and loads
+                       it for the scanner. Reads VERSION and
+                       IMAGE_SHA256_AMD64.
+  report-sbom          scan job: appends `sbom=<sha256>`, the digest of the
+                       bill of materials under image-sbom/, to
+                       GITHUB_OUTPUT. Reads VERSION.
+  sbom ARTIFACTS       release job: checks the stored bill of materials
+                       against the digest the scan job reported and copies
+                       it into release-assets/. Reads VERSION and
+                       SBOM_SHA256.
   publish ARTIFACTS    release job, after the run's artifacts are downloaded.
                        Reads GH_TOKEN, GITHUB_ACTOR, IMAGE, VERSION,
-                       GITHUB_REPOSITORY, and GITHUB_SHA, and appends
+                       GITHUB_REPOSITORY, GITHUB_SHA, and each platform's
+                       IMAGE_SHA256_<ARCH>, and appends
                        `digest=sha256:...`, the attestation subject, to
                        GITHUB_OUTPUT.
 
-Publication checks each platform's exact image artifact against its
-SHA256SUMS, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
+Publication checks each platform's image artifact against the digest its
+build job reported, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
 index IMAGE:vVERSION over the two pushed digests. A re-run finds the tags it
 pushed before and requires the same images, so a conflicting tag fails and
 nothing is replaced. A refused sign-in, registry read, platform push, or index
@@ -36,6 +48,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +56,8 @@ from pathlib import Path
 import registry
 
 PLATFORMS = ("amd64", "arm64")
+# The platform whose image the bill of materials describes.
+SCANNED = "amd64"
 ABSENT = ("manifest unknown", ": not found")
 
 
@@ -74,15 +89,24 @@ def remote(reference):
     return None
 
 
-def verified_archive(artifacts, version, arch):
+def digest_of(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def verified_archive(artifacts, version, arch, expected):
+    """The stored image whose bytes are the ones its build job reported.
+
+    Any job of the run can replace a stored artifact. The digest arrives as
+    the build job's output, which no other job can write.
+    """
     name = f"glowcap-rooms-v{version}-{arch}.docker.tar"
     found = sorted((artifacts / f"rooms-image-{arch}").rglob(name))
     if not found:
         fail(f"missing Rooms image artifact for {arch}")
     archive = found[0]
-    sums = dict(line.split()[::-1] for line in (archive.parent / "SHA256SUMS").read_text().splitlines() if line.strip())
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != sums.get(name):
-        fail(f"{archive} does not match its SHA256SUMS")
+    if digest_of(archive) != expected:
+        fail(f"{archive} is not the image its build job saved")
     return archive
 
 
@@ -103,6 +127,10 @@ def publish(artifacts, env):
     image, version = env["IMAGE"], env["VERSION"]
     if not image.startswith(f"{registry.HOST}/"):
         fail(f"IMAGE {image} is not on {registry.HOST}, where publication signs in")
+    # Every platform is checked before the first sign-in or push.
+    archives = {
+        arch: verified_archive(artifacts, version, arch, env[f"IMAGE_SHA256_{arch.upper()}"]) for arch in PLATFORMS
+    }
     registry.retried(
         "Registry sign-in",
         lambda: docker(
@@ -118,7 +146,7 @@ def publish(artifacts, env):
     media_types = []
     for arch in PLATFORMS:
         tag = f"{image}:v{version}-{arch}"
-        docker("image", "load", "--input", str(verified_archive(artifacts, version, arch)))
+        docker("image", "load", "--input", str(archives[arch]))
         expected = docker("image", "inspect", "--format", "{{.Id}}", tag).decode().strip()
         manifest = registry.retried("Push", lambda: served(tag, lambda: docker("image", "push", tag)))
         if json.loads(manifest)["config"]["digest"] != expected:
@@ -155,14 +183,48 @@ def publish(artifacts, env):
         output.write(f"digest=sha256:{hashlib.sha256(index).hexdigest()}\n")
 
 
+def sbom_name(version):
+    return f"glowcap-rooms-v{version}.spdx.json"
+
+
+def scan(artifacts, env):
+    """Load the image the scanner reads, held to what its build job reported."""
+    archive = verified_archive(artifacts, env["VERSION"], SCANNED, env[f"IMAGE_SHA256_{SCANNED.upper()}"])
+    shown("docker", "image", "load", "--input", str(archive), timeout=300)
+
+
+def report_sbom(env):
+    """The digest of the bill of materials this job stores, as this step's output.
+
+    The scanner is outside code, so its file is data the release job attests
+    as the scan's result. The digest keeps another job from replacing it.
+    """
+    written = Path("image-sbom") / sbom_name(env["VERSION"])
+    if not written.is_file():
+        fail(f"the scanner wrote no {written}")
+    with open(env["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"sbom={digest_of(written)}\n")
+
+
+def sbom(artifacts, env):
+    """The stored bill of materials whose bytes the scan job reported, as a release asset."""
+    name = sbom_name(env["VERSION"])
+    stored = artifacts / "rooms-image-sbom" / name
+    if not stored.is_file():
+        fail("missing the image's bill of materials")
+    if digest_of(stored) != env["SBOM_SHA256"]:
+        fail(f"{stored} is not the bill of materials its scan job stored")
+    shutil.copyfile(stored, Path("release-assets") / name)
+
+
 def context(env):
-    """This platform's verified Linux product, extracted as the image's build context."""
-    name = f"glowcap-v{env['VERSION']}-{env['ARCHIVE_ARCH']}-linux.tar.gz"
-    found = sorted(path for path in Path("archive-artifact").rglob(name) if path.is_file())
-    if not found:
+    """This platform's Linux product, extracted as the image's build context.
+
+    The step before this one held the whole artifact to what its host reported.
+    """
+    archive = Path("archive-artifact/glowcap-release") / f"glowcap-v{env['VERSION']}-{env['ARCHIVE_ARCH']}-linux.tar.gz"
+    if not archive.is_file():
         fail(f"missing Linux product archive for {env['ARCHIVE_ARCH']}")
-    archive = found[0]
-    shown("sha256sum", "--check", "SHA256SUMS", cwd=archive.parent, timeout=120)
     Path("image-context").mkdir()
     shown(
         "tar",
@@ -178,7 +240,7 @@ def context(env):
 
 
 def build(env):
-    """The exact single-platform image, saved with its checksum for the release job."""
+    """The exact single-platform image, saved for the release job with its digest as this step's output."""
     version, arch, tag = env["VERSION"], env["IMAGE_ARCH"], f"{env['IMAGE']}:v{env['VERSION']}-{env['IMAGE_ARCH']}"
     Path("image-artifact").mkdir()
     epoch = subprocess.run(
@@ -218,9 +280,9 @@ def build(env):
         tag,
         timeout=300,
     )
-    saved = sorted(path.name for path in Path("image-artifact").glob("*.docker.tar"))
-    with open("image-artifact/SHA256SUMS", "w") as sums:
-        shown("sha256sum", *saved, cwd="image-artifact", stdout=sums, timeout=120)
+    saved = digest_of(Path(f"image-artifact/glowcap-rooms-v{version}-{arch}.docker.tar"))
+    with open(env["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"image={saved}\n")
 
 
 def exercise(env):
@@ -236,11 +298,25 @@ def exercise(env):
 
 ENVIRONMENT = {
     "context": ("VERSION", "ARCHIVE_ARCH"),
-    "build": ("VERSION", "IMAGE", "IMAGE_ARCH", "GITHUB_REPOSITORY", "GITHUB_SHA"),
+    "build": ("VERSION", "IMAGE", "IMAGE_ARCH", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_OUTPUT"),
     "exercise": ("VERSION", "IMAGE", "IMAGE_ARCH"),
-    "publish": ("GH_TOKEN", "GITHUB_ACTOR", "IMAGE", "VERSION", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_OUTPUT"),
+    "scan": ("VERSION", f"IMAGE_SHA256_{SCANNED.upper()}"),
+    "report-sbom": ("VERSION", "GITHUB_OUTPUT"),
+    "sbom": ("VERSION", "SBOM_SHA256"),
+    "publish": (
+        "GH_TOKEN",
+        "GITHUB_ACTOR",
+        "IMAGE",
+        "VERSION",
+        "GITHUB_REPOSITORY",
+        "GITHUB_SHA",
+        "GITHUB_OUTPUT",
+        *(f"IMAGE_SHA256_{arch.upper()}" for arch in PLATFORMS),
+    ),
 }
-STEPS = {"context": context, "build": build, "exercise": exercise}
+STEPS = {"context": context, "build": build, "exercise": exercise, "report-sbom": report_sbom}
+# The verbs that read the run's downloaded artifacts.
+READERS = ("scan", "sbom", "publish")
 
 
 def main(argv=None):
@@ -248,7 +324,7 @@ def main(argv=None):
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ENVIRONMENT:
         parsed = verbs.add_parser(verb)
-        if verb == "publish":
+        if verb in READERS:
             parsed.add_argument("artifacts", type=Path)
     args = parser.parse_args(argv)
     env = {name: os.environ.get(name, "") for name in ENVIRONMENT[args.verb]}
@@ -256,8 +332,8 @@ def main(argv=None):
     if missing:
         fail(f"missing environment: {', '.join(missing)}")
     try:
-        if args.verb == "publish":
-            publish(args.artifacts, env)
+        if args.verb in READERS:
+            {"scan": scan, "sbom": sbom, "publish": publish}[args.verb](args.artifacts, env)
         else:
             STEPS[args.verb](env)
     except registry.Refused as error:

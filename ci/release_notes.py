@@ -74,6 +74,8 @@ def render(facts, image_digest, changelog=CHANGELOG):
     if set(archives) != expected:
         raise ValueError("release facts do not name a product and an SDK for every platform")
     slug = repository.removeprefix("https://github.com/")
+    # The one workflow and ref whose signature a reader accepts. Other workflows here can sign too.
+    signer = f"--cert-identity {repository}/.github/workflows/release.yml@refs/tags/{tag}"
     tree = f"{repository}/blob/{tag}"
     base = f"{repository}/releases/download/{tag}"
     image = f"{registry.HOST}/{slug}-rooms"
@@ -145,13 +147,15 @@ Every archive and `SHA256SUMS` carries a signed build provenance attestation
 from this repository's release workflow. With the GitHub CLI 2.49 or newer:
 
 ```sh
-gh attestation verify "$archive" --repo {slug}
+gh attestation verify "$archive" --repo {slug} \\
+  {signer}
 ```
 
 The same check works offline with the bundle published beside each file:
 
 ```sh
-gh attestation verify "$archive" --repo {slug} --bundle "$archive.sigstore.json"
+gh attestation verify "$archive" --repo {slug} --bundle "$archive.sigstore.json" \\
+  {signer}
 ```
 
 Then extract into a new directory and install the complete product:
@@ -209,7 +213,8 @@ bill of materials ([SPDX]({base}/glowcap-rooms-{tag}.spdx.json)) are attested
 in the registry:
 
 ```sh
-gh attestation verify oci://{image}@{image_digest} --repo {slug}
+gh attestation verify oci://{image}@{image_digest} --repo {slug} \\
+  {signer}
 ```
 
 # Install a language package

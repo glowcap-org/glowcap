@@ -41,7 +41,11 @@ class PublishWorkflow(unittest.TestCase):
         self.assertNotIn("id-token", json.dumps(contract))
         verify = run(contract, "Verify the public release behind the tag")
         self.assertEqual(verify, 'python3 ci/github_release.py published "$RELEASE_TAG"')
-        self.assertEqual(contract["steps"][0]["with"]["ref"], "refs/tags/${{ inputs.tag }}")
+        # The tag is the ref the run was dispatched at, so no input can name another tree to judge the release.
+        self.assertEqual(contract["steps"][0]["with"]["ref"], "${{ github.ref }}")
+        self.assertEqual(contract["if"], "github.ref_type == 'tag'")
+        self.assertIsNone(publish["on"]["workflow_dispatch"])
+        self.assertNotIn("inputs.", text(PUBLISH))
 
     def test_registry_steps_skip_a_version_the_registry_holds(self):
         found = jobs(PUBLISH)
@@ -66,7 +70,7 @@ class PublishWorkflow(unittest.TestCase):
         self.assertEqual(
             publish["env"],
             {
-                "RELEASE_TAG": "${{ inputs.tag }}",
+                "RELEASE_TAG": "${{ github.ref_name }}",
                 "RACKET_CATALOG_EMAIL": "${{ secrets.RACKET_CATALOG_EMAIL }}",
                 "RACKET_CATALOG_PASSWORD": "${{ secrets.RACKET_CATALOG_PASSWORD }}",
             },
@@ -104,11 +108,11 @@ class PublishWorkflow(unittest.TestCase):
         self.assertEqual(holders, ["contract"])
         # github_release_test holds the rule itself; the step hands it the tag.
         self.assertEqual(run(found["contract"], named), 'python3 ci/github_release.py version "$RELEASE_TAG"')
-        self.assertEqual(step(found["contract"], named)["env"]["RELEASE_TAG"], "${{ inputs.tag }}")
+        self.assertEqual(step(found["contract"], named)["env"]["RELEASE_TAG"], "${{ github.ref_name }}")
 
     def test_dispatches_at_one_tag_wait_for_each_other(self):
         self.assertEqual(
-            workflow(PUBLISH)["concurrency"], {"group": "publish-${{ inputs.tag }}", "cancel-in-progress": False}
+            workflow(PUBLISH)["concurrency"], {"group": "publish-${{ github.ref_name }}", "cancel-in-progress": False}
         )
 
     def test_release_dispatches_publication_after_the_release_is_public(self):
@@ -123,7 +127,7 @@ class PublishWorkflow(unittest.TestCase):
         script = run(release, "Publish the language packages at the tag")
         self.assertEqual(script, scripts[dispatch[0]])
         self.assertTrue(script.startswith("gh workflow run publish.yml"))
-        self.assertIn('--ref "refs/tags/$RELEASE_TAG" -f tag="$RELEASE_TAG"', script)
+        self.assertTrue(script.endswith('--ref "refs/tags/$RELEASE_TAG"'))
 
 
 if __name__ == "__main__":

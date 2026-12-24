@@ -26,6 +26,7 @@ TAG = "v0.1.0"
 COMMIT = "a" * 40
 IMAGE_DIGEST = "sha256:" + "b" * 64
 REPOSITORY = "https://github.com/owner/project"
+SIGNER = f"--cert-identity {REPOSITORY}/.github/workflows/release.yml@refs/tags/{TAG}"
 CHANGELOG = """# Changelog
 
 ## [Unreleased]
@@ -99,14 +100,14 @@ class ReleaseNotes(unittest.TestCase):
             "The SDK does not contain the CLI or Rooms.",
             "curl -fsSL https://glowcap.org/install.sh | GLOWCAP_VERSION=0.1.0 sh",
             "archive=glowcap-v0.1.0-aarch64-macos.tar.gz",
-            'gh attestation verify "$archive" --repo owner/project\n',
-            'gh attestation verify "$archive" --repo owner/project --bundle "$archive.sigstore.json"',
+            f'gh attestation verify "$archive" --repo owner/project \\\n  {SIGNER}\n```',
+            f'gh attestation verify "$archive" --repo owner/project --bundle "$archive.sigstore.json" \\\n  {SIGNER}',
             "./glowcap-unpacked/bin/glowcap install",
             "delete its directory under `~/.local/lib/glowcap/` and the\n`~/.local/bin/glowcap` link.",
             "ghcr.io/owner/project-rooms:v0.1.0 --http-bind=0.0.0.0",
             "127.0.0.1:8080:8080",
             f"The image's digest is `{IMAGE_DIGEST}`.",
-            f"gh attestation verify oci://ghcr.io/owner/project-rooms@{IMAGE_DIGEST} --repo owner/project",
+            f"gh attestation verify oci://ghcr.io/owner/project-rooms@{IMAGE_DIGEST} --repo owner/project \\\n  {SIGNER}",
             f"[SPDX]({base}/glowcap-rooms-{TAG}.spdx.json)",
             "cargo add glowcap@=0.1.0",
             "pip install glowcap==0.1.0",
@@ -124,7 +125,8 @@ class ReleaseNotes(unittest.TestCase):
                 self.assertIn(text, notes)
         self.assertLess(notes.index("# What changed in 0.1.0"), notes.index("# Choose a download"))
         self.assertNotIn("--predicate-type", notes)
-        self.assertNotIn("--signer-workflow", notes)
+        # Every verify command names the release workflow at this tag as the one signer it accepts.
+        self.assertEqual(notes.count("gh attestation verify"), notes.count(SIGNER))
 
     def test_the_page_reads_without_the_release_machinery(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -162,7 +164,7 @@ class ReleaseNotes(unittest.TestCase):
                 NOTES.changelog_section("0.1.0", changelog)
         self.assertTrue((ROOT / "CHANGELOG.md").is_file())
         workflow = jobs(".github/workflows/release.yml")
-        self.assertLess(list(workflow).index("contract"), list(workflow).index("archives"))
+        self.assertLess(list(workflow).index("contract"), list(workflow).index("ubuntu_24_04"))
         command = run(workflow["contract"], "Require the version's changelog entry")
         self.assertIn('release_notes.py --changelog "$VERSION"', command)
 
@@ -171,7 +173,7 @@ class ReleaseNotes(unittest.TestCase):
         names = [found.get("name") for found in release["steps"]]
         publish = "Publish the versioned multi-platform Rooms image"
         attest = "Attest the image's build provenance"
-        sbom = "Write the image's software bill of materials"
+        sbom = "Take the bill of materials the scan job reported"
         sbom_attest = "Attest the image's software bill of materials"
         render = "Render the release page and download every provenance bundle"
         self.assertLess(names.index(publish), names.index(attest))

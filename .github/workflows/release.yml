@@ -2,14 +2,18 @@
 # the two-platform Rooms image, one GitHub release, and the registry packages.
 #
 # The tag names a main commit that passed full validation (contract). Each host
-# builds its archives with `zig build c-sdk-pack glowcap-pack`, attests
-# their build provenance, and stores them (archives). A job with no
-# signing permission proves the stored browser archives (browser-proof). Each
-# Linux host builds and exercises the Rooms image from its exact product
-# archive (images). One job then assembles
+# builds its archives with `zig build c-sdk-pack glowcap-pack`, stores them,
+# and reports their digest, and each Linux host builds and exercises the Rooms
+# image from its exact product archive (one release-host.yml call per host). A
+# job that builds nothing attests the stored archives' build provenance
+# (attest-archives). A job with no signing permission proves the stored
+# browser archives (browser-proof). One job then assembles
 # the assets, publishes the image by digest, attests the image and its SBOM,
-# renders the release page, downloads every provenance bundle, fills a draft
-# release, and makes it public only when the draft holds every asset (release).
+# renders the release page, downloads every provenance bundle, seals and
+# signs that generation, fills a draft release, and makes it public only
+# when the draft holds every asset (release). Any job can store an artifact, so
+# a job trusts stored bytes only by a signature or by a digest that the host
+# which made them reported as its output.
 # The public release dispatches publish.yml at the tag for the registries.
 #
 # A job that fails is re-run from the Actions page with "Re-run failed jobs":
@@ -79,9 +83,60 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 ci/release_notes.py --changelog "$VERSION"
 
-  archives:
+  # Each host is its own call of release-host.yml, so the digests it reports
+  # are outputs no other host's job can write. Every job that reads a host's
+  # stored archives or image checks them against those digests first.
+  ubuntu_24_04:
     needs: contract
-    timeout-minutes: 90
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: ubuntu-24.04 # x86_64-linux; glibc floor shared with ARM64
+      target: x86_64-linux-gnu.2.39
+      version: ${{ needs.contract.outputs.version }}
+      image_arch: amd64
+      archive_arch: x86_64
+
+  ubuntu_24_04_arm:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: ubuntu-24.04-arm # aarch64-linux
+      target: aarch64-linux-gnu.2.39
+      version: ${{ needs.contract.outputs.version }}
+      image_arch: arm64
+      archive_arch: aarch64
+
+  macos_15:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: macos-15 # aarch64-macos
+      target: aarch64-macos.15.0
+      version: ${{ needs.contract.outputs.version }}
+
+  macos_15_intel:
+    needs: contract
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-host.yml
+    with:
+      runner: macos-15-intel # x86_64-macos
+      target: x86_64-macos.15.0
+      version: ${{ needs.contract.outputs.version }}
+
+  # This job builds nothing and runs no dependency code, so the signing
+  # permission never shares a runner with a compiler or a build script. It
+  # signs a host's stored archives only after they match what the host
+  # reported. A rehearsal runs the check and signs nothing.
+  attest-archives:
+    needs: [ubuntu_24_04, ubuntu_24_04_arm, macos_15, macos_15_intel]
+    timeout-minutes: 10
     permissions:
       attestations: write
       contents: read
@@ -90,104 +145,43 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04 # x86_64-linux; glibc floor shared with ARM64
-            target: x86_64-linux-gnu.2.39
-          - runner: ubuntu-24.04-arm # aarch64-linux
-            target: aarch64-linux-gnu.2.39
-          - runner: macos-15 # aarch64-macos
-            target: aarch64-macos.15.0
-          - runner: macos-15-intel # x86_64-macos
-            target: x86_64-macos.15.0
-    runs-on: ${{ matrix.runner }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "15.0"
-      RELEASE_TARGET: ${{ matrix.target }}
+          - runner: ubuntu-24.04
+            host: ubuntu_24_04
+          - runner: ubuntu-24.04-arm
+            host: ubuntu_24_04_arm
+          - runner: macos-15
+            host: macos_15
+          - runner: macos-15-intel
+            host: macos_15_intel
+    runs-on: ubuntu-24.04
     steps:
-      # c-sdk-pack needs no conformance submodule, so this job skips the
-      # submodules action. Nothing is restored from a cache: a
-      # release builds from the pinned downloads alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/zig
-
-      - uses: ./.github/actions/pins
-        id: pins
-
-      # The sidecar inspection reads exports with the producing toolchain's llvm-nm.
-      - uses: ./.github/actions/rust
+      - name: Download the stored archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
         with:
-          components: llvm-tools
+          name: archives-${{ matrix.runner }}
+          path: archives
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ steps.pins.outputs.python }}
+      - name: Require the archives this host reported
+        env:
+          STORED: ${{ toJSON(needs) }}
+          HOST: ${{ matrix.host }}
+        run: python3 ci/release_build.py stored archives "$HOST"
 
-      - name: Fetch pinned Zig dependencies
-        run: python3 ci/gates.py fetch
-
-      - name: Check release packaging contracts
-        run: zig build glowcap-package-test --summary all
-
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: ${{ steps.pins.outputs.deno }}
-
-      - name: Install the matching browser compiler
-        run: python3 ci/release_build.py browser-compiler
-
-      - name: Build the release archives
-        run: python3 ci/release_build.py archives "$RELEASE_TARGET"
-
-      - name: Build the browser bundle and WebAssembly libraries
-        if: matrix.runner == 'ubuntu-24.04'
-        run: python3 ci/release_build.py browser-archives
-
-      # Attest and upload before any proof runs, so a proof cannot touch an
-      # archive before its digest is signed and stored. The browser proof
-      # installs code the build does not need, so it runs in its own job.
       - name: Attest the archives' build provenance
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            zig-out/release/*.tar.gz
-            zig-out/glowcap-release/*.tar.gz
-            zig-out/portable-release/*.tar.gz
-
-      # A product whose proof then fails stays stored, so a corrected harness
-      # can exercise that exact archive without another build.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        timeout-minutes: 5
-        with:
-          name: archives-${{ matrix.runner }}
-          path: |
-            zig-out/release/*.tar.gz
-            zig-out/release/SHA256SUMS
-            zig-out/glowcap-release/*.tar.gz
-            zig-out/portable-release/*.tar.gz
-            zig-out/glowcap-release/SHA256SUMS
-            zig-out/portable-release/SHA256SUMS
-          if-no-files-found: error
-
-      - name: Run the Rooms bot unit tests on macOS
-        if: runner.os == 'macOS'
-        timeout-minutes: 10
-        env:
-          GLOWCAP_LIB_DIR: ${{ github.workspace }}/zig-out/lib
-          DYLD_LIBRARY_PATH: ${{ github.workspace }}/zig-out/lib
-        run: >-
-          cargo test --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product
-          --features test-support --bin rooms-bot
-
-      - name: Verify the Zig source package
-        run: zig build consumer-check --summary all
+          subject-path: archives/**/*.tar.gz
 
   # The browser proof installs a browser and its system packages. It holds no
-  # signing permission and reads the archives the archives job stored.
+  # signing permission and proves the archives the Linux host reported.
   browser-proof:
-    needs: [contract, archives]
+    needs: [contract, ubuntu_24_04]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -224,67 +218,77 @@ jobs:
           name: archives-ubuntu-24.04
           path: zig-out
 
+      - name: Require the archives the Linux host reported
+        env:
+          STORED: ${{ toJSON(needs) }}
+        run: python3 ci/release_build.py stored zig-out ubuntu_24_04
+
       - name: Prove the stored browser bundle and WebAssembly libraries
         run: python3 ci/release_build.py browser-proof
 
-  images:
-    needs: [contract, archives]
-    timeout-minutes: 30
+  # The scanner that writes the image's bill of materials is outside code that
+  # fetches its tool when it runs. It holds no signing permission and reads the
+  # image the Linux host reported.
+  image-sbom:
+    needs: [contract, ubuntu_24_04]
+    timeout-minutes: 15
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            archive_arch: x86_64
-            image_arch: amd64
-          - runner: ubuntu-24.04-arm
-            archive_arch: aarch64
-            image_arch: arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    outputs:
+      sbom: ${{ steps.stored.outputs.sbom }}
     env:
       VERSION: ${{ needs.contract.outputs.version }}
-      ARCHIVE_ARCH: ${{ matrix.archive_arch }}
-      IMAGE_ARCH: ${{ matrix.image_arch }}
       IMAGE: ghcr.io/glowcap-org/glowcap-rooms
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/pins
-        id: pins
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ steps.pins.outputs.python }}
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
-          name: archives-${{ matrix.runner }}
-          path: archive-artifact
+          name: rooms-image-amd64
+          path: artifacts/rooms-image-amd64
 
-      - name: Extract the verified Linux product
-        run: python3 ci/release_image.py context
+      - name: Load the image the Linux host reported
+        env:
+          IMAGE_SHA256_AMD64: ${{ needs.ubuntu_24_04.outputs.image }}
+        run: python3 ci/release_image.py scan artifacts
 
-      - name: Build the exact Docker image artifact
-        run: python3 ci/release_image.py build
+      - name: Write the image's software bill of materials
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}:v${{ env.VERSION }}-amd64
+          format: spdx-json
+          output-file: image-sbom/glowcap-rooms-v${{ env.VERSION }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
 
-      - name: Load and exercise the exact image artifact
-        run: python3 ci/release_image.py exercise
+      - name: Report the bill of materials this job stores
+        id: stored
+        run: python3 ci/release_image.py report-sbom
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 5
         with:
-          name: rooms-image-${{ matrix.image_arch }}
-          path: image-artifact
+          name: rooms-image-sbom
+          path: image-sbom
           if-no-files-found: error
+          overwrite: false
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [contract, archives, browser-proof, images]
+    needs:
+      - contract
+      - ubuntu_24_04
+      - ubuntu_24_04_arm
+      - macos_15
+      - macos_15_intel
+      - attest-archives
+      - browser-proof
+      - image-sbom
     timeout-minutes: 25
     concurrency:
       group: release-${{ github.ref_name }}
@@ -325,14 +329,36 @@ jobs:
         with:
           artifact-ids: ${{ steps.prepared.outputs.artifact_id }}
           merge-multiple: true
-          path: .
+          path: restored
+
+      - name: Take the restored release's own files
+        if: steps.prepared.outputs.artifact_id != ''
+        run: python3 ci/github_release.py restore-prepared restored
+
+      # Each download names the artifacts it takes. An artifact's name becomes a
+      # directory under the path, so a download of the whole run would let any
+      # job of the run choose where its files land.
+      - name: Download the image artifacts for preparation
+        if: steps.prepared.outputs.artifact_id == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 10
+        with:
+          pattern: rooms-image-*
+          path: artifacts
 
       - name: Download the build artifacts for preparation
         if: steps.prepared.outputs.artifact_id == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 10
         with:
+          pattern: archives-*
           path: artifacts
+
+      - name: Require the archives every host reported
+        if: steps.prepared.outputs.artifact_id == ''
+        env:
+          STORED: ${{ toJSON(needs) }}
+        run: python3 ci/release_build.py stored-hosts artifacts
 
       - name: Package the Racket binding
         if: steps.prepared.outputs.artifact_id == ''
@@ -354,6 +380,9 @@ jobs:
       - name: Publish the versioned multi-platform Rooms image
         if: steps.prepared.outputs.artifact_id == ''
         id: image
+        env:
+          IMAGE_SHA256_AMD64: ${{ needs.ubuntu_24_04.outputs.image }}
+          IMAGE_SHA256_ARM64: ${{ needs.ubuntu_24_04_arm.outputs.image }}
         run: python3 ci/release_image.py publish artifacts
 
       - name: Attest the image's build provenance
@@ -364,16 +393,11 @@ jobs:
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
-      - name: Write the image's software bill of materials
+      - name: Take the bill of materials the scan job reported
         if: steps.prepared.outputs.artifact_id == ''
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ghcr.io/glowcap-org/glowcap-rooms@${{ steps.image.outputs.digest }}
-          format: spdx-json
-          output-file: release-assets/glowcap-rooms-${{ github.ref_name }}.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-          dependency-snapshot: false
+        env:
+          SBOM_SHA256: ${{ needs.image-sbom.outputs.sbom }}
+        run: python3 ci/release_image.py sbom artifacts
 
       - name: Attest the image's software bill of materials
         if: steps.prepared.outputs.artifact_id == ''
@@ -398,6 +422,17 @@ jobs:
         if: steps.prepared.outputs.artifact_id == ''
         run: python3 ci/github_release.py seal-prepared "$RELEASE_TAG"
 
+      # The seal is signed under its own type. The archive attestation signs
+      # build provenance only, so a file an archive job stored cannot pass as
+      # a seal.
+      - name: Attest the sealed release generation
+        if: steps.prepared.outputs.artifact_id == ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifacts/prepared-release.json
+          predicate-type: https://glowcap.org/attestations/prepared-release/v1
+          predicate-path: artifacts/prepared-release.json
+
       - name: Save this run's prepared release
         if: steps.prepared.outputs.artifact_id == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -420,4 +455,4 @@ jobs:
         run: python3 ci/github_release.py publish-draft "$RELEASE_TAG"
 
       - name: Publish the language packages at the tag
-        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "refs/tags/$RELEASE_TAG" -f tag="$RELEASE_TAG"
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "refs/tags/$RELEASE_TAG"

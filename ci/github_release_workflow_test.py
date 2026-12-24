@@ -131,7 +131,7 @@ class PublishDraft(unittest.TestCase):
         )
         self.assertEqual(
             run(self.RELEASE_JOB, "Publish the language packages at the tag"),
-            'gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "refs/tags/$RELEASE_TAG" -f tag="$RELEASE_TAG"',
+            'gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "refs/tags/$RELEASE_TAG"',
         )
 
 
