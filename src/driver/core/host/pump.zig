@@ -382,7 +382,10 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
         .settle => |s| {
             switch (s.dest) {
                 .answer => |answer| {
-                    const session = self.sessions.get(answer.recipient_peer) orelse return .done;
+                    const session = self.sessions.get(answer.recipient_peer) orelse {
+                        capability_promise.discardRoute(self, s.route_id);
+                        return .done;
+                    };
                     try session.served.port.settleFar(
                         &self.vat,
                         answer.answer,
