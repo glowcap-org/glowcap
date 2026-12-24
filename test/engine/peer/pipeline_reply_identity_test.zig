@@ -179,3 +179,59 @@ test "releasing an unsubscribed baseline queued reply does not abort its later d
         }
     }
 }
+
+test "a served reply to a released queued call's answer is dropped and keeps the session" {
+    const allocator = std.testing.allocator;
+    for ([_]bool{ false, true }) |reuse| {
+        for ([_]bool{ false, true }) |broken| {
+            var peer = peer_fixture.openPeerWith(allocator, .{ .captp_version = .v1_0 });
+            defer peer.deinit();
+            try peer.session_state.registerExport(.from(7));
+            try peer.session_state.installInboundAnswer(.from(42));
+            try receive(&peer, .{ .deliver = .{
+                .target = .{ .promise = .{ .answer_position = .from(42) } },
+                .args = &.{.{ .bytes = "old call" }},
+                .answer = .from(43),
+            } });
+            try receive(&peer, .{ .gc_answer = .{ .positions = &.{43} } });
+            discardEvents(&peer);
+            if (reuse) {
+                try receive(&peer, .{ .deliver = .{
+                    .target = .{ .far = model.FarRef.object(7) },
+                    .args = &.{.{ .bytes = "replacement call" }},
+                    .answer = .from(43),
+                } });
+                discardEvents(&peer);
+            }
+
+            // The source settles to a local object, so the queued call is
+            // served here and its handler replies.
+            try peer.sendAnswerResolutionCopying(.fromWire(.from(42)), .{
+                .fulfill = .{ .reference = .{ .near = model.NearRef.object(7) } },
+            });
+            try peer_fixture.pump(&peer);
+            var served = peer.pollEvent().?;
+            defer served.deinit();
+            try std.testing.expectEqualStrings("old call", (try served.view().deliver.args.at(0)).bytes);
+            const target = served.deliverAnswerTarget().?;
+            if (broken) {
+                try peer.sendServedAnswerResolutionCopying(target, .{ .@"break" = .{ .message = "refused" } });
+            } else {
+                try peer.settleServedAnswerOwned(target, .{ .fulfill = .{ .bytes = try allocator.dupe(u8, "old result") } });
+            }
+            try peer_fixture.pump(&peer);
+
+            // Nobody holds the released answer, and the replacement on its
+            // position is still owed its own reply.
+            while (peer.takeOutbound()) |value| {
+                var frame = value;
+                defer frame.deinit();
+                const body = try codec.dispatch.decodeBodyForProfile(.syrup, .v1_0, frame.view());
+                try std.testing.expect(body != .deliver);
+            }
+            if (reuse)
+                try std.testing.expectEqual(session.AnswerStatus.pending, peer.session_state.inboundAnswer(.from(43)).?.status);
+            try std.testing.expect(peer.sessionIsOpen());
+        }
+    }
+}
