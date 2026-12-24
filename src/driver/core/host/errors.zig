@@ -118,6 +118,10 @@ pub const HostError = error{
     /// session. Drain `takeOutbound`, write those bytes, then retry the
     /// host-driving verb.
     OutboundBackpressure,
+    /// One send retains more than the session's whole
+    /// `outbound_high_water_bytes`, so no drain admits it. Send less, or
+    /// configure a higher waterline.
+    OutboundTooLarge,
     /// Lift was called again for an import whose wire retains have all already
     /// been surfaced as Host handles.
     NoUnliftedImportRetain,

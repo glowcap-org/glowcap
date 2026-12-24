@@ -528,7 +528,10 @@ fn enqueueAnswerSettlementOwned(
     var reservation = switch (admission) {
         .fresh => self.reservePendingCharged(charge.total, settlement.admission),
         .guaranteed => self.reservePendingCharged(charge.total, settlement.admission) catch |err| switch (err) {
-            error.OutOfMemory, error.OutboundBackpressure => return deferAnswerSettlement(self, settlement, inventory),
+            // The store holds a deferred resolution under its own cap, and the
+            // carrier that retries it is a fixed small charge, so a resolution
+            // the budget can never hold defers as pressure does.
+            error.OutOfMemory, error.OutboundBackpressure, error.OutboundTooLarge => return deferAnswerSettlement(self, settlement, inventory),
         },
         .staged => |staged| transferAnswerStaging(self, staged.owner, item, settlement.admission),
     } catch |err| {

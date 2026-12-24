@@ -399,7 +399,7 @@ test "settlement admission refusal leaves named answer and projection authority 
     recipient.outbound_budget = staging_carrier_charge + charge - 1;
 
     try std.testing.expectError(
-        error.OutboundBackpressure,
+        error.OutboundTooLarge,
         recipient.sendAnswerResolutionCopying(answer, resolution),
     );
     try std.testing.expect(!recipient.session_state.answerResolvedNamed(answer));
@@ -429,7 +429,7 @@ test "settlement admission refusal leaves named answer and projection authority 
         recipient.session_state.answerTargetNamed(answer).?,
         terminal.dest.served_answer.answer,
     );
-    try std.testing.expectEqualStrings("OutboundBackpressure", terminal.reason.text);
+    try std.testing.expectEqualStrings("OutboundTooLarge", terminal.reason.text);
     try std.testing.expect(!recipient.session_state.answerResolvedNamed(answer));
     try std.testing.expectEqual(@as(usize, 0), recipient.queuedOutboundBytes());
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
@@ -488,7 +488,7 @@ test "settled answer admission charges its full fixed carrier plus resolution" {
 
     peer.outbound_budget = total_charge - 1;
     try std.testing.expectError(
-        error.OutboundBackpressure,
+        error.OutboundTooLarge,
         peer.sendAnswerResolutionCopying(answer, resolution),
     );
     try std.testing.expect(!peer.session_state.answerResolvedNamed(answer));

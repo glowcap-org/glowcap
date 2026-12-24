@@ -10,6 +10,7 @@ const Host = driver.core.Host;
 const test_host = @import("../../support/core_host.zig");
 const host_pair = @import("../../support/host_pair.zig");
 const capture = @import("../../support/capture.zig");
+const pressure = @import("../../support/pressure.zig");
 
 /// Reads its first argument as a capability, sends to it, listens on it, and
 /// releases it unless the test asked it to keep the capability. The promise
@@ -217,17 +218,19 @@ pub const Fixture = struct {
         try self.pump();
     }
 
-    /// Carry the acceptor's frames to the client with a line no settlement
-    /// fits, so a parked settlement the take returns to the queue parks again.
-    /// The emptied queue sits under that line, so the session still takes the
+    /// Carry the acceptor's frames to the client while a reservation holds
+    /// the line closed, so a parked settlement the take returns to the queue
+    /// parks again. The line is open afterward, and the session takes the
     /// client's input.
     pub fn deliverToClient(self: *Fixture) !void {
-        self.pair.b.served.port.peer.outbound_budget = 1;
+        const held = try pressure.hold(self.pair.b.served.port.peer);
         while (try self.pair.b.takeOutbound()) |taken| {
             var frame = taken;
             defer frame.deinit();
             try self.dialer.feed(self.pair.a, frame.view());
         }
+        while (try self.acceptor.nextAction()) |_| {}
+        held.release();
     }
 
     /// The client passes the acceptor's projection at `position` back to the

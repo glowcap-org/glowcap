@@ -140,10 +140,11 @@ pub fn reserveSeat(self: *Peer, charge: usize) !PendingReservation {
     return .{ .charge = charge };
 }
 
-/// Refuse a producer of `charge` bytes that the budget cannot hold or that
-/// arrives at the waterline, before it costs anything.
+/// Refuse a producer of `charge` bytes before it costs anything: for good
+/// when the whole budget cannot hold it, and until a drain when it arrives
+/// at the waterline.
 pub fn admitProducer(self: *const Peer, charge: usize) !void {
-    if (charge > self.outbound_budget) return error.OutboundBackpressure;
+    if (charge > self.outbound_budget) return error.OutboundTooLarge;
     try checkWaterline(self);
 }
 
@@ -218,7 +219,7 @@ pub fn transferInline(
 ) !PendingReservation {
     const charge = try pendingCharge(item);
     if (admission == .producer and charge > self.outbound_budget)
-        return error.OutboundBackpressure;
+        return error.OutboundTooLarge;
     // The staged producer finishes across the waterline (see the module doc):
     // this commit converts an admitted inline reservation into its pending
     // carrier, and refusing it here is how a saturated queue deadlocked

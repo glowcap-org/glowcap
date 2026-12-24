@@ -5,18 +5,19 @@
 //! close it, and a send to every promise of the chain returns.
 //!
 //! `a` lifts a projection that already resolved as what it resolved to, so
-//! the tests hold `a`'s outbound budget at one byte while `b` answers: `a`
-//! still takes `b`'s frames, and no carrier of its own fits. Each
-//! settle then parks on the projection it owes `b`, the next answer lifts
-//! the promise itself, and the parked settles finish in order once the
-//! budget returns.
+//! each promise is also passed to `c`, and the tests hold `a`'s session with
+//! `c` at its waterline while `b` answers. Each settle then parks on the
+//! projection it owes `c`, the next answer from `b` lifts the promise itself,
+//! and the parked settles finish in order once the hold is released.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const driver = glowcap.driver;
 const resolution_chain = glowcap.ocapn.engine.resolution_chain;
+const pressure = @import("../support/pressure.zig");
 const trio = @import("vow_capability/trio.zig");
 const Trio = trio.Trio;
 const ReaderB = trio.ReaderB;
+const ReaderC = trio.ReaderC;
 const GreeterB = trio.GreeterB;
 
 /// One question `a` asked `b`, held as a promise on `a`, whose projection
@@ -26,6 +27,8 @@ const Link = struct {
     resolver: u64,
     cap: driver.Capability,
     kept: driver.Capability,
+    /// The projection the reader on `c` kept, which a settle also owes.
+    watched: driver.Capability,
 };
 
 fn link(t: *Trio) !Link {
@@ -37,7 +40,11 @@ fn link(t: *Trio) !Link {
     ReaderB.kept = null;
     try t.passToB(cap);
     const kept = ReaderB.kept orelse return error.NothingKept;
-    return .{ .vow = vow, .resolver = resolver, .cap = cap, .kept = kept };
+    ReaderC.keep = true;
+    ReaderC.kept = null;
+    try t.passToC(cap);
+    const watched = ReaderC.kept orelse return error.NothingKept;
+    return .{ .vow = vow, .resolver = resolver, .cap = cap, .kept = kept, .watched = watched };
 }
 
 /// `b` answers `from`'s question with `to`'s promise. Nothing pumps.
@@ -70,6 +77,7 @@ fn release(t: *Trio, links: []const Link, vows: []const ?u64) !void {
         try t.a.releaseCapability(l.cap, 1);
         try t.a.vowRelease(l.vow);
         try t.b.releaseCapability(l.kept, 1);
+        try t.c.releaseCapability(l.watched, 1);
     }
     try t.pump();
     try t.expectClean();
@@ -78,14 +86,12 @@ fn release(t: *Trio, links: []const Link, vows: []const ?u64) !void {
 /// Answer every pair `froms[i]` with `tos[i]` while `a` cannot write to `b`,
 /// then let the parked settles finish in the order they were answered.
 fn settleParked(t: *Trio, froms: []const Link, tos: []const Link) !void {
-    const peer = t.ab.a.served.port.peer;
-    const budget = peer.outbound_budget;
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(t.ac.a.served.port.peer);
     for (froms, tos) |from, to| {
         try settleTo(t, from, to);
         try t.pump();
     }
-    peer.outbound_budget = budget;
+    held.release();
     try t.pump();
 }
 
@@ -154,9 +160,7 @@ test "data that names one settled promise many times is searched for a cycle onc
     var links: [22]Link = undefined;
     for (&links) |*l| l.* = try link(&t);
 
-    const peer = t.ab.a.served.port.peer;
-    const budget = peer.outbound_budget;
-    peer.outbound_budget = 1;
+    const held = try pressure.hold(t.ac.a.served.port.peer);
     var index = links.len - 1;
     try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{} }, t.arena.allocator());
     try t.pump();
@@ -166,14 +170,14 @@ test "data that names one settled promise many times is searched for a cycle onc
         try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{ next, next } }, t.arena.allocator());
         try t.pump();
     }
-    peer.outbound_budget = budget;
+    held.release();
     try t.pump();
 
-    // No promise was refused its data. One that owes `b` more than `a` may
-    // queue is still settling.
+    // Every promise holds its data. A partner owed more than `a` may queue
+    // for it hears a break instead, and the promise settles all the same.
     for (links) |l| {
         const id = t.a.capabilities.resolve(l.cap).?.deferred;
-        try std.testing.expect(t.a.capability_promises.get(id).?.state != .broken);
+        try std.testing.expectEqual(.fulfilled_data, std.meta.activeTag(t.a.capability_promises.get(id).?.state));
     }
 }
 
@@ -190,6 +194,7 @@ test "releasing a long chain of promises settled to data leaves nothing held" {
         try t.b.resolverFulfillValue(last.resolver, .{ .list = &.{.{ .capability = next.kept }} }, t.arena.allocator());
         try t.pump();
         try t.b.releaseCapability(next.kept, 1);
+        try t.c.releaseCapability(next.watched, 1);
         try t.a.releaseCapability(next.cap, 1);
         try t.a.vowRelease(next.vow);
         try t.pump();
@@ -200,6 +205,7 @@ test "releasing a long chain of promises settled to data leaves nothing held" {
     try std.testing.expect(t.a.capability_promises.count() > chain_length);
 
     try t.b.releaseCapability(head.kept, 1);
+    try t.c.releaseCapability(head.watched, 1);
     try t.a.vowRelease(head.vow);
     try t.a.releaseCapability(head.cap, 1);
     try t.pump();

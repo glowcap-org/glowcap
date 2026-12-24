@@ -262,10 +262,9 @@ pub fn continueParkedEnliven(
         failParkedEnliven(self, parked, session.peer_handle, .broken, engine.Broken.unnamed(@errorName(err)), null);
         return true;
     };
-    if (session.outboundPressured() and session.served.queuedOutboundBytes() != 0) return false;
+    if (session.outboundPressured()) return false;
     const progress = admitSturdyrefFetch(self, session, parked.sturdyref, parked.vow_id, parked.recipient, provenance) catch |err| {
-        if (err == error.OutboundBackpressure and session.served.queuedOutboundBytes() != 0)
-            return false;
+        if (err == error.OutboundBackpressure) return false;
         failParkedEnliven(self, parked, session.peer_handle, .broken, engine.Broken.unnamed(@errorName(err)), null);
         return true;
     };
