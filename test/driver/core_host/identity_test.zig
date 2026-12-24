@@ -329,19 +329,21 @@ test "core host: a claimed designator cannot condemn our own dial to it" {
 
 test "core host: a key-shaped address remains an address for crossed hellos" {
     const allocator = std.testing.allocator;
-    var us = test_host.init(allocator, @as([32]u8, @splat(0x01)), Host.Options.init(.unchecked, frame_cap));
+    var us = test_host.initWithRoot(allocator, @splat(0x01), @splat(0x01), Host.Options.init(.unchecked, frame_cap));
     defer us.deinit();
     var partner = test_host.init(allocator, @as([32]u8, @splat(0xff)), Host.Options.init(.unchecked, frame_cap));
     defer partner.deinit();
-
-    const our_pid = crypto.derivePublicIdentifier(us.node.secretKey().publicKey());
-    const partner_pid = crypto.derivePublicIdentifier(partner.node.secretKey().publicKey());
-    try std.testing.expect(std.mem.order(u8, &our_pid.bytes, &partner_pid.bytes) == .lt);
 
     const address = partner.node.secretKey().publicKey().toDesignator();
     try us.setAdvertisedLocator(tcpLocator("127.0.0.1:9120"));
     const dialed = try us.openDialedLocator(tcpLocator(&address));
     const accepted = try us.openAcceptedAdvertised("tcp");
+
+    // The two initiators' session keys decide the survivor, and this root
+    // puts our dial's key below the key the partner's hello is signed with.
+    const our_pid = crypto.derivePublicIdentifier(dialed.sessionPublicKey());
+    const partner_pid = crypto.derivePublicIdentifier(partner.node.secretKey().publicKey());
+    try std.testing.expect(std.mem.order(u8, &our_pid.bytes, &partner_pid.bytes) == .lt);
 
     // Byte shape cannot change an address transport into a key transport. The
     // signed claim matches the address we dialed, so ordinary crossed-hello

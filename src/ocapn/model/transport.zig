@@ -124,8 +124,9 @@ pub const SymbolError = error{InvalidTransportSymbol};
 /// Validate the OCapN peer-locator transport symbol. The locator grammar uses
 /// the final `.` as its designator/transport separator and the Syrup form
 /// explicitly forbids `.` inside the transport symbol.
+/// A symbol is text on the wire, so bytes that are not UTF-8 are refused too.
 pub fn validateSymbol(symbol: []const u8) SymbolError!void {
-    if (symbol.len == 0 or std.mem.findScalar(u8, symbol, '.') != null)
+    if (symbol.len == 0 or std.mem.findScalar(u8, symbol, '.') != null or !std.unicode.utf8ValidateSlice(symbol))
         return error.InvalidTransportSymbol;
 }
 

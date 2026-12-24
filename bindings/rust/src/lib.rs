@@ -230,6 +230,8 @@ pub use abi_constants::{
 };
 
 mod carrier_failure;
+#[cfg(feature = "async")]
+mod secret;
 mod sys;
 pub use carrier_failure::{CarrierFailure, CarrierPhase};
 mod runtime_failure;

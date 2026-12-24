@@ -15,6 +15,7 @@ const host_runtime = @import("../host_runtime.zig");
 
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
+const actions = @import("actions.zig");
 const Error = driver_core.Error;
 const Wire = HostRuntime.Wire;
 
@@ -310,13 +311,14 @@ pub fn sweepWorkRemains(self: *const HostRuntime, skip: ?*const driver_core.Host
 }
 
 /// The longest a wait may park: zero while the sweep has work for a wire
-/// other than `skip`'s, because no source reports that work, else `timeout_ms`.
+/// other than `skip`'s or a stepped drain yielded core work, because no
+/// source reports either, else `timeout_ms`.
 /// A zero timeout is already a poll. Debug builds walk every wire to check
 /// that each wire the sweep can move is listed (`expectHeldListed`).
 pub fn parkBoundMs(self: *const HostRuntime, timeout_ms: i32, skip: ?*const driver_core.HostSession) i32 {
     if (timeout_ms == 0) return 0;
     if (comptime builtin.optimize == .debug) expectHeldListed(self);
-    return if (sweepWorkRemains(self, skip)) 0 else timeout_ms;
+    return if (sweepWorkRemains(self, skip) or actions.yieldedWorkRemains(self)) 0 else timeout_ms;
 }
 
 /// The list's invariant (`placeHeld`), checked in Debug builds only: a wire

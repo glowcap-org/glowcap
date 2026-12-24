@@ -41,6 +41,7 @@ pub fn checkDeclared(state: *const session.Session) !void {
     try std.testing.expect(session.inspect.inboundAnswerCount(state) <= caps.max_inbound_answers);
     try std.testing.expect(state.queued_call_bytes <= caps.max_queued_call_bytes);
     try std.testing.expect(state.retained_sent_answer_bytes <= caps.max_retained_sent_answer_bytes);
+    try std.testing.expect(state.inbound_answers.host_data_bytes <= caps.max_lifted_answer_bytes);
 
     // Not the outbound answer count. Those positions are ones we allocate for
     // our own sends, and `installOutboundAnswer` holds them to no cap; only

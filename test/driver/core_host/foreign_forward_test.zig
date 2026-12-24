@@ -5,6 +5,7 @@ const support = @import("../../support/core_host.zig");
 const pairs = @import("../../support/host_pair.zig");
 const capture = @import("../../support/capture.zig");
 const metrics = @import("../../support/alloc_metrics.zig");
+const importOf = @import("../promise_argument/fixture.zig").importOf;
 const a = std.testing.allocator;
 
 const Echo = struct {
@@ -425,4 +426,39 @@ fn driveReturnedCapabilities(client: *driver.Host, hosts: []const *driver.Host, 
         try wire.pumpToQuiescence(a, hosts, network.items, dials);
         _ = try dial.host.exporterDialed(dial.ticket, dial.route_index, dialed);
     }
+}
+
+test "core host foreign forwarding never sees the bootstrap position named as a promise" {
+    var partner = support.init(a, @splat(0xa1), driver.Host.Options.init(.unchecked, 4096));
+    defer partner.deinit();
+    var host = support.init(a, @splat(0xa2), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var exporter = support.init(a, @splat(0xa3), driver.Host.Options.init(.unchecked, 4096));
+    defer exporter.deinit();
+
+    var calls: usize = 0;
+    const target = try spawn(&exporter, Echo, .{ .calls = &calls });
+    defer exporter.releaseCapabilityTerminal(target, null);
+    const swiss = try exporter.publishDurableCapability(@splat(0x5a), target);
+    const onward = try pairs.openPair(&host, &exporter, "127.0.0.1:7951");
+    var fetched: capture.CapturedRef = .{};
+    try host.vowOn(try host.fetch(onward.a, swiss.slice()), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
+    try pairs.pumpToQuiescence(&.{onward});
+    const imported = try host.liftCapability(onward.a, try fetched.require());
+    defer host.releaseCapabilityTerminal(imported, null);
+
+    const inbound = try pairs.openPair(&partner, &host, "127.0.0.1:7952");
+    _ = try inbound.b.served.publish(&host.vat, "hop", driver.Hosting(Hop), .{ .inner = .{ .target = imported } });
+    const hop = try importOf(&partner, inbound.a, "hop", inbound);
+
+    const wire = try a.print("<10'op:deliver<11'desc:export{d}+>[4'echo<19'desc:import-promise0+>]ff>", .{hop});
+    defer a.free(wire);
+    try std.testing.expectError(error.InvalidReference, host.feed(inbound.b, .{ .bytes = wire, .shape = .byte }));
+    while (try host.nextAction()) |_| {}
+    try pairs.pumpToQuiescence(&.{onward});
+
+    // The refusal retires the session that sent the frame and no other.
+    try std.testing.expect(!inbound.b.sessionOpen());
+    try std.testing.expect(onward.a.sessionOpen());
+    try std.testing.expectEqual(@as(usize, 0), calls);
 }

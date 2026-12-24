@@ -25,7 +25,7 @@ pub const PeerLocator = struct {
     }
 };
 
-pub const TransportDesignatorError = transport.SymbolError || error{EmptyDesignator};
+pub const TransportDesignatorError = transport.SymbolError || error{ EmptyDesignator, LocatorTextNotUtf8 };
 pub const ValidationError = TransportDesignatorError || hints.ValidationError;
 
 /// Validate adding one named hint to an already-valid locator. Storage owners
@@ -46,6 +46,7 @@ pub fn validateTransportDesignator(
 ) TransportDesignatorError!void {
     try transport.validateSymbol(transport_name);
     if (designator.len == 0) return error.EmptyDesignator;
+    try hints.validateText(designator);
 }
 
 /// Validate the representation-independent OCapN peer-locator invariants.
