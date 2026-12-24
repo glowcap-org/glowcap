@@ -176,6 +176,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                         // suffix before reporting or retrying upper-layer
                         // pressure.
                         try s.parkSuffix(consumed);
+                        host_pump.scheduleFeedResume(s.host, s.c);
                         return;
                     };
                     s.channel.releasePlaintext();
@@ -188,10 +189,11 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                     }
                     // A record's frames may have brought the session to its
                     // waterline, where the unsealed arm stops between frames.
-                    // Stop between records too, and own the ciphertext a
-                    // later resume opens.
+                    // Stop between records too, and own the ciphertext the
+                    // outbound drain resumes.
                     if (s.c.outboundAtWaterline()) {
                         try s.parkSuffix(consumed);
+                        host_pump.scheduleFeedResume(s.host, s.c);
                         break;
                     }
                     continue;
@@ -208,6 +210,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                     }
                     if (consumed == 0) return err;
                     try s.parkSuffix(consumed);
+                    host_pump.scheduleFeedResume(s.host, s.c);
                     return;
                 };
                 consumed += step.consumed;

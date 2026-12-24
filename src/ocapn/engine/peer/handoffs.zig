@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const model = @import("model");
+const session = @import("session");
 
 const bootstrap = @import("../bootstrap.zig");
 const engine = @import("../mod.zig");

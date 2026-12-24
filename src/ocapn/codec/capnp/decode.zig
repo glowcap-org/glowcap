@@ -199,10 +199,13 @@ fn projectDeliverBody(reader: Reader, body: StructLoc, slab: *model.view.ValueSl
         try values.neutralReferenceView(reader, ref_loc, &values.chargeHintList)
     else
         null;
+    // A deliver that asks for no answer leaves the answer word zero.
+    const answer_word = try reader.dataWord(body, 1);
+    if (!flags.has_answer and answer_word != 0) return Error.MalformedFrame;
     return .{ .deliver = .{
         .target = try values.neutralReferenceView(reader, (try reader.followStruct(body, 0)) orelse return Error.MalformedFrame, &values.chargeHintList),
         .args = try values.neutralArgs(reader, body, 1, &values.chargeHintList, slab, 0),
-        .answer = if (flags.has_answer) model.AnswerPosition.from(try reader.dataWord(body, 1)) else null,
+        .answer = if (flags.has_answer) model.AnswerPosition.from(answer_word) else null,
         .resolve_me_desc = resolve_me,
     } };
 }

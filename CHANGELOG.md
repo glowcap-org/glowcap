@@ -159,6 +159,18 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Zig Host that held encrypted input because its outbound queue was full reads it again when `takeStreamOutbound` drains the queue, as it already did for input that is not encrypted. Before, that input waited for the next feed or the runtime's next sweep.
+- A reply a peer forwards to someone else's question now settles when it arrives at a full outbound queue. Before, it was refused with `OutboundBackpressure` and the question stayed open.
+- A session whose connection fails while it is finishing a close gives up its close deadline at once. Before, the deadline could come due on a session already being taken down, which stopped a checked build.
+- A served turn that defers its answer and then fails now breaks that answer only after the whole turn has been undone. Before, the break could run a callback while part of the failed turn was still in place. A Host verb called from a callback during that undoing is refused with `ReenteredHost`, as it is from any other callback.
+- Checking a message for duplicate set members now counts the length of each long value it compares toward `max_compare_visits`. Before, comparing two strings, byte arrays or handoffs cost one visit whatever their length.
+- The field and tag names of `op:get` and `op:untag` requests waiting on an answer that has not settled now count toward `max_queued_call_bytes`, with the pipelined calls waiting there. The request that would pass the limit is refused with `QueuedCallBytesExceeded`. Before, a peer could leave names as long as a frame waiting on each answer at no charge.
+- A relay connection answers a WebSocket ping or close that arrived while a message was being sent as soon as that send finishes. Before, over `wss` the reply waited for the next bytes from the relay when the message fit one frame. Over `ws` it waited only when no read was in progress.
+- A message waiting in a session, queued on a promise or not yet handed to the application, keeps every object and promise of yours that it names. Before, the peer could release one while the message waited, and the message then named whatever the session shared next under that number.
+- A message that passes a resolver back as a value is refused with `InvalidReference`. A resolver is the object a peer calls to settle a promise. It is only ever called, and nothing keeps one alive for a waiting message to name.
+- Making a promise for a peer when the session is at `max_inbound_answers` no longer reads memory the cleanup at that limit had freed. The cleanup now runs before the promise is made.
+- A blocking `HostRuntime` wait with no transport, no mailbox and no deadline can be cancelled. Before, it slept with cancellation held off.
+- A Cap'n Proto frame is refused as malformed when a deliver that asks for no answer still names one, when a value sets a flag bit it has no use for, or when a text or byte field, empty or not, points at a list of another element type.
 - In Rooms, a message of files alone shows its pictures at the top of the agent's turn, and the turn goes by the file names. Before, both were blank. Update the bot for the names. A turn from an older bot says **Files only**.
 - The `HostRuntime` step that completes a close now answers progress wherever in the step the close completes. A close completed after the step's wait, as one ended by its transport close deadline is, answered no progress, so a caller waiting on step activity never saw it.
 - `Vat.restore` keeps the state it replaces until the next turn begins, as releasing an actor does. It used to free that state at once, so a reply a `near` call had lent from it pointed at freed memory. Destructors of the replaced state now run when that next turn begins.

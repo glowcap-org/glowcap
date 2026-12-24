@@ -105,6 +105,33 @@ test "completion WSS delivers a whole record the engine consumed at once" {
     }
 }
 
+test "completion WSS answers a retained ping after a send that fits one frame" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    const conn = backend.conns.get(1).?;
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    const payload = "one frame";
+    try backend.submitSend(73, fd, payload);
+    try conn.raw_in.appendSlice(backend.allocator, &.{ 0x89, 0x00 });
+
+    // The record's retirement completes the write and frees the send seat,
+    // and the ping that waited behind it is answered with no further input.
+    try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(u64, 73), completions[0].user_data);
+    try std.testing.expectEqual(@as(i32, payload.len), completions[0].result);
+    try std.testing.expectEqual(@as(usize, 0), conn.raw_in.items.len);
+    try std.testing.expect(conn.ws_out.items.len != 0);
+    try std.testing.expectEqual(@as(u8, 0x8a), conn.ws_out.items[0]);
+}
+
 test "completion WSS drops a read that completes after the transform retired" {
     var fake = fake_tls.FakeRuntime{};
     var runtime = fake.erased();

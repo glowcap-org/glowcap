@@ -147,7 +147,6 @@ pub const SessionTimers = struct {
             const session = host.sessions.get(peer).?;
             std.debug.assert(session.lifecyclePhase() == .finishing);
             session.flow.close_timed_out = true;
-            self.retire(host.allocator, self.positions.getEntry(peer).?);
             startSessionCancellation(host, session);
         }
     }
@@ -277,7 +276,10 @@ pub fn beginSessionClose(
 /// Commit a terminal owner verdict while a behavior callback may still be
 /// running. The deferred work row makes `finishVerb` the only place that
 /// condemns the session, breaks vows, cancels ingress, and queues effects.
+/// A finishing session's deadline ends here, because only a finishing session
+/// can time out.
 pub fn startSessionCancellation(self: *Host, session: *HostSession) void {
+    self.session_close_timing.release(self.allocator, session.peer_handle);
     session.control.phase = .cancel_pending;
     self.finishSessionOpen(session);
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);

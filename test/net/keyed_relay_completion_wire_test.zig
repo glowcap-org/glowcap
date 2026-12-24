@@ -227,6 +227,27 @@ test "keyed-relay completion answers a retained ping between send chunks" {
     try std.testing.expectEqual(@as(i32, payload.len), completions[0].result);
 }
 
+test "keyed-relay completion answers a retained ping after a send that fits one frame" {
+    var backend = try admissionBackend(std.testing.allocator);
+    defer deinitAdmissionBackend(&backend);
+    const fd = try openAdmissionRelay(&backend);
+    const conn = backend.conns.get(1).?;
+    const payload = "one frame";
+
+    try backend.submitSend(54, fd, payload);
+    try conn.raw_in.appendSlice(backend.allocator, &.{ 0x89, 0x00 });
+    var completions: [1]net.completion.Completion = undefined;
+
+    // The frame's retirement completes the write and frees the send seat,
+    // and the ping that waited behind it is answered with no further input.
+    try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(u64, 54), completions[0].user_data);
+    try std.testing.expectEqual(@as(i32, payload.len), completions[0].result);
+    try std.testing.expectEqual(@as(usize, 0), conn.raw_in.items.len);
+    try std.testing.expect(conn.ws_out.items.len != 0);
+    try std.testing.expectEqual(@as(u8, 0x8a), conn.ws_out.items[0]);
+}
+
 test "keyed-relay completion honors a retained close between send chunks" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);

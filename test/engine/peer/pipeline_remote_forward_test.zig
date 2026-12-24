@@ -441,6 +441,34 @@ test "a collected baseline reply still forwards the original call without borrow
     }
 }
 
+test "a forwarded reply arriving at the waterline still settles the original answer" {
+    var peer = try openForwardingPeer();
+    defer peer.deinit();
+    try receive(&peer, .{ .deliver = .{
+        .target = .{ .promise = .{ .answer_position = .from(42) } },
+        .args = &.{.{ .string = "ping" }},
+        .answer = .from(43),
+        .resolve_me_desc = .{ .near = model.NearRef.object(99) },
+    } });
+    try peer.sendBorrowed(.{ .resolve = .{
+        .answer = .from(42),
+        .resolution = .{ .fulfill = .{ .reference = .{ .far = model.FarRef.object(9) } } },
+    } });
+    const forwarded = try drainUntilCall(&peer, 9);
+    defer model.freeMessage(peer.allocator, forwarded);
+    const resolver = forwarded.deliver.resolve_me_desc.?.far.import_position.int();
+    // The forwarded call already ran at the partner, so its reply is the end
+    // of admitted work and no producer waits to send it again.
+    const held = try pressure.hold(&peer);
+    defer held.release();
+    try receive(&peer, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(resolver) },
+        .args = &.{ .{ .symbol = "fulfill" }, .{ .string = "pong" } },
+    } });
+    try std.testing.expect(!peer.sessionIsClosed());
+    try std.testing.expectEqualStrings("pong", peer.session_state.peekResolution(.from(43)).?.fulfill.string);
+}
+
 test "ready import releases respect pressure after already admitted work drains" {
     var peer = fixture.openPeer(std.testing.allocator);
     defer peer.deinit();

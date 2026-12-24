@@ -337,3 +337,24 @@ test "a queued local delivery retains only the actor arguments it names" {
     port.collectReleased(&vat);
     try std.testing.expect(port.refForExport(held.export_position.int()) == null);
 }
+
+test "a queued local delivery holds the local promise it names" {
+    const allocator = std.testing.allocator;
+    var pair = try glowcap.ocapn.engine.pairing.paired(allocator);
+    defer pair.deinit();
+    var vat = actors.Vat.init(allocator);
+    defer vat.deinit();
+    var port = actors.Port.init(allocator, &pair.p1);
+    defer port.deinit(&vat);
+    const actor = try vat.spawn(Counter, .{ .n = 1 });
+    defer vat.releaseActor(actor.local);
+    const state = &pair.p1.session_state;
+    const projection = try state.allocateLocalPromiseProjection();
+    defer state.abandonLocalPromiseProjection(projection.export_position);
+    const position = projection.export_position;
+    const promise = model.NearRef.promise(position.int());
+    try port.tell(&vat, actor, .{ .verb = "get", .args = &.{.{ .reference = .{ .near = promise } }} });
+    try std.testing.expectEqual(1, state.exports.purpose(position).?.local_promise_answer.outside_owners);
+    _ = try vat.driveIngressBudgeted(port.ingress, 1);
+    try std.testing.expectEqual(0, state.exports.purpose(position).?.local_promise_answer.outside_owners);
+}

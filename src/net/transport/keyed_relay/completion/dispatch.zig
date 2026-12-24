@@ -177,8 +177,6 @@ pub fn Machine(
                 try finishWebSocketSend(backend, c);
             }
             if (c.state != .closing) try Access.driveSend(backend, c);
-            if (c.state == .open and c.ws_out.items.len == 0)
-                try Access.receiveBuffered(backend, c);
             return false;
         }
 
@@ -202,15 +200,12 @@ pub fn Machine(
                     c.state = .reading_upgrade;
                     try Access.armPlatformRecv(backend, c);
                 },
-                .application => {
-                    if (c.external_send_remainder.len == 0) {
+                .application, .control => {
+                    if (completed_kind == .application and c.external_send_remainder.len == 0)
                         Access.completeSend(backend, c);
-                    } else {
-                        try Access.serviceBuffered(backend, c);
-                        try Access.stageSend(backend, c);
-                    }
-                },
-                .control => {
+                    // The frame held the send seat. A ping or close that
+                    // arrived behind it waited for this completion, on a
+                    // plain carrier and a secure one alike.
                     try Access.serviceBuffered(backend, c);
                     try Access.stageSend(backend, c);
                 },

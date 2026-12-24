@@ -14,6 +14,7 @@ const Message = actors.Message;
 const Delivery = actors.Delivery;
 const capture = @import("../../support/capture.zig");
 const cross_peer = @import("../../support/cross_peer.zig");
+const poison = @import("../../support/poison.zig");
 
 const harness = @import("harness.zig");
 const Counter = harness.Counter;
