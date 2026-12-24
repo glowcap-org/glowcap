@@ -381,6 +381,9 @@ if a[:2] == ['volume', 'ls'] and os.environ.get('EXISTING_VOLUME'):
     print('glowcap-rooms-session-state\\nglowcap-rooms-directory-state\\noperator-extra-volume')
     if os.environ.get('CUSTOM_VOLUMES'): print('custom-session\\ncustom-directory')
 if a[:1] == ['compose'] and a[-3:] == ['config', '--format', 'json']:
+    if '--project-name' in a and 'MEMBER_MODEL' in os.environ:
+        print(os.environ['MEMBER_MODEL'])
+        sys.exit(0)
     prefix = 'custom-' if os.environ.get('CUSTOM_VOLUMES') else 'glowcap-rooms-'
     names = ['session', 'directory'] if os.environ.get('CUSTOM_VOLUMES') else ['session-state', 'directory-state']
     model = {'services': {}, 'volumes': {}}

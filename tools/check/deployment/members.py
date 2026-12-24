@@ -52,6 +52,7 @@ def named_members(deploy):
     assert started[builds[0] - 1][:2] == ["image", "tag"] and started[builds[0] - 1][-1] == "glowcap-rooms:selected"
     assert all(args[0] != "compose" for args in started[: builds[0]]), "a member started before its image was built"
     assert dockerfile.read_text().endswith("# the operator's edit\n")
+    nested_binds(call, root / "scout")
     failing = len(deploy.log.read_text())
     refused = call("bots", "up", "scout", env={"FAIL_AGENT_BUILD": "1"}, ok=False)
     assert "bot-image/Dockerfile" in refused.stderr and "No member was started" in refused.stderr, refused.stderr
@@ -200,3 +201,40 @@ def multiple_rooms(deploy):
     assert all("--locator=http://custom/locator" in parts and "--exact-nick" in parts for parts in joins)
     assert "confirmed room 5 of 5" in finished.stdout and "issue" in calls[-1]
     assert (deploy.workspace / "bots/planner/bot-link").is_file()
+
+
+def nested_binds(call, member):
+    # Docker would create the directories for these binds as root.
+    home = member / "agent-home"
+    override = member / "compose.override.yml"
+    mounts = [
+        {"type": "bind", "source": str(home), "target": "/home/node"},
+        {"type": "bind", "source": str(member / "bot.env"), "target": "/home/node/.pi/agent/models.json"},
+        {"type": "bind", "source": str(member / "instructions"), "target": "/home/node/.agents"},
+    ]
+
+    def start(ok=True):
+        model = json.dumps({"services": {"bot": {"volumes": mounts}}})
+        override.write_text(model)
+        call("bots", "up", member.name, env={"MEMBER_MODEL": model}, ok=ok)
+
+    start()
+    assert (home / ".pi/agent").is_dir()
+    assert not (home / ".agents").exists()
+    assert not (home / ".pi/agent/models.json").exists()
+    mounts[1]["target"] = "/home/node/.agents/other/models.json"
+    start()
+    assert not (home / ".agents").exists() and not (member / "instructions/other").exists()
+    (home / ".pi/link").symlink_to(member / "instructions")
+    mounts[1]["target"] = "/home/node/.pi/link/escape/models.json"
+    start(ok=False)
+    assert not (member / "instructions/escape").exists()
+    mounts[1]["target"] = "/home/node/../escaped/models.json"
+    start(ok=False)
+    assert not (member / "escaped").exists()
+    mounts[0]["source"] = str(member / "instructions")
+    mounts[1]["target"] = "/home/node/other/models.json"
+    start()
+    assert not (home / "other").exists() and not (member / "instructions/other").exists()
+    (home / ".pi/link").unlink()
+    override.unlink()

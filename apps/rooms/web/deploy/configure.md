@@ -4,6 +4,8 @@ description: Set the rooms, memberships and grants a deployment should keep.
 audience: human
 sources:
   - resource: /cli/app/rooms/deployment.zig
+  - resource: /cli/app/rooms/deployment/agent_home.zig
+  - resource: /cli/app/rooms/deployment/private_tree.zig
   - resource: /cli/app/rooms/deployment/retire.zig
   - resource: /cli/app/rooms/deployment/retained.zig
   - resource: /apps/rooms/rust/product/src/deployment/
@@ -238,6 +240,10 @@ Rooms verifies the other changes first. Then it stops Scout’s agent, leaves th
 Someone could still get a new link just as Scout shuts down. Before deleting anything, Rooms checks the stopped session’s own volume in a container with no network access. If the check fails, Scout stays offline and keeps its data.
 
 #### If removal stops
+
+Docker can leave folders owned by root under `bots/scout/agent-home`. Rooms can remove an empty mount target from a writable parent. A folder with even one file inside needs write and search permission so Rooms can empty it.
+
+On a Linux host, run `find bots/scout -xdev -type d ! -uid "$(id -u)" -ls` from the deployment directory. If removal already moved Scout to `bots/.deleting-scout`, inspect that directory instead. Verify each path belongs to Scout before asking the host administrator to restore access. Leave mounted accounts and shared files alone.
 
 Run `configure` again to see what remains. Completed changes stand. If Scout’s session still has a room or an active grant, restart just the session and [review its access](#leave-rooms-and-end-access).
 
