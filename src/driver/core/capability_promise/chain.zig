@@ -59,16 +59,27 @@ pub fn pendingEnd(self: *const Host, ref: capability.Ref) ?capability.PromiseId 
 /// a loop nothing outside it settles, or one more hop would carry it past
 /// `max_resolution_chain`. A chain that ends at data comes back when the data
 /// holds `id` (`settled_data.refusal`). Every settle to a capability passes
-/// here first, so no fulfilled row joins a cycle or an over-long chain from
-/// its tail.
+/// here or `endRefusal` first, so no fulfilled row joins a cycle or an
+/// over-long chain from its tail.
 pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
     const end = chainEnd(self, ref) orelse return engine.resolution_chain.chain_limit_message;
-    if (self.capabilities.resolve(end.ref)) |target| if (target == .deferred) {
-        if (target.deferred == id) return engine.resolution_chain.cycle_message;
-        if (self.capability_promises.getPtr(target.deferred)) |row| if (settled_data.heldData(row)) |data|
+    const target = self.capabilities.resolve(end.ref);
+    return endRefusal(self, id, if (target) |found| switch (found) {
+        .deferred => |promise| promise,
+        else => null,
+    } else null, end.hops);
+}
+
+/// `chainRefusal` for a chain already followed `hops` rows to its end, `end`
+/// when that is a promise. A settle to a promise it names by its row, with no
+/// capability for it yet, asks here directly.
+pub fn endRefusal(self: *const Host, id: capability.PromiseId, end: ?capability.PromiseId, hops: usize) ?[]const u8 {
+    if (end) |promise| {
+        if (promise == id) return engine.resolution_chain.cycle_message;
+        if (self.capability_promises.getPtr(promise)) |row| if (settled_data.heldData(row)) |data|
             if (settled_data.refusal(self, id, data)) |message| return message;
-    };
-    if (end.hops >= self.opts.limits.max_resolution_chain) return engine.resolution_chain.chain_limit_message;
+    }
+    if (hops >= self.opts.limits.max_resolution_chain) return engine.resolution_chain.chain_limit_message;
     return null;
 }
 

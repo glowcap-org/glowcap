@@ -4,6 +4,11 @@
 //! (`Custody.updateIn`), and neither walks a recipient session where no row
 //! takes custody. The staging admission already certified the depth.
 //!
+//! The acquire could loop over the admission's inventory, but the release runs
+//! after that inventory is freed. One walk shared by both makes them visit the
+//! same occurrences by construction, and a batch waiting for its gift ids
+//! keeps no slot list for its release.
+//!
 //! The rows a session holds may change between the two. A row that took
 //! custody keeps the walk active until its hold is returned, and a row minted
 //! after `stamp` is passed over, so a release never returns a hold the acquire

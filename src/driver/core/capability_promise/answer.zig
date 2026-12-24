@@ -22,6 +22,7 @@ const capability_lower = @import("../host/capabilities/lower.zig");
 const identity = @import("../host/capabilities/identity.zig");
 const capability_promise = @import("../capability_promise.zig");
 const operations = @import("operations.zig");
+const promise_chain = @import("chain.zig");
 const promise_values = @import("values.zig");
 const promise_projection = @import("projection.zig");
 const promise_row = @import("row.zig");
@@ -140,7 +141,7 @@ fn liftSettled(
                             return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
                         },
                     };
-                    errdefer if (nest != null) discardData(self, &data) else releaseData(self, &data, null);
+                    errdefer if (nest != null) discardData(self, &data, origin.peer()) else releaseData(self, &data, origin.peer());
                     // The claims above may have used the room the outer lift
                     // reserved for this row's own receipt.
                     if (nest) |receipts| try receipts.ensureOne();
@@ -251,8 +252,6 @@ fn moveSubscription(
     const peer = session.served.port.peer;
     if (peer.session_state.answerPayloadForTarget(next)) |shared| if (shared.hostPromise()) |promise| {
         const linked: capability.PromiseId = @fromBackingInt(promise);
-        if (linked == id)
-            return capability_promise.breakPromise(self, id, engine.Broken.unnamed(engine.resolution_chain.cycle_message));
         const linked_row = self.capability_promises.getPtr(linked) orelse unreachable;
         switch (linked_row.state) {
             .pending, .settling, .settling_data => return fulfillWithPromise(self, id, linked),
@@ -277,8 +276,12 @@ fn moveSubscription(
 
 /// Settle `id` to the promise `target`, which stands for the same eventual
 /// answer: queued operations and owed projections move to the target row and
-/// `id` fulfills with a retain on it, so routing follows the chain.
+/// `id` fulfills with a retain on it, so routing follows the chain. A target
+/// that leads back to `id`, itself or through the data it is settling to,
+/// breaks `id` before anything moves.
 fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.PromiseId) !host_pump.ActionOutcome {
+    if (promise_chain.endRefusal(self, id, target, 0)) |message|
+        return capability_promise.breakPromise(self, id, engine.Broken.unnamed(message));
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     const target_row = self.capability_promises.getPtr(target) orelse unreachable;
     std.debug.assert(target_row.state.isPending());
@@ -306,7 +309,7 @@ fn fulfillData(
     stored: *const engine.AnswerPayload,
     argument: model.Argument,
 ) !host_pump.ActionOutcome {
-    var room = settled_data.Room.init(self);
+    var room = settled_data.Room.forLift(self);
     const data = ownAnswerData(self, session, stored, argument, .partner, .{ .room = &room }) catch |err| {
         if (host_pump.retriesLater(err)) return err;
         return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
@@ -337,7 +340,7 @@ fn ownAnswerData(
     const bytes = try state.chargeHostData(stored.resolution_charge);
     errdefer state.returnHostData(bytes);
     var data = try ownData(self, session, argument, custody, at);
-    data.charge = .{ .session = session.peer_handle, .bytes = bytes };
+    data.charge = bytes;
     return data;
 }
 
@@ -350,15 +353,17 @@ fn ownAnswerData(
 pub fn dataState(self: *Host, id: capability.PromiseId, data: Row.SettledData) Row.State {
     var owned = data;
     const message = settled_data.refusal(self, id, &owned.value) orelse return .{ .settling_data = owned };
-    releaseData(self, &owned, null);
+    const row = self.capability_promises.getPtr(id) orelse unreachable;
+    releaseData(self, &owned, row.origin.peer());
     return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(message)) };
 }
 
 /// Own `argument` under `session`: one arena holds the value, and every
 /// capability inside it holds a Host retain. The vow origin stages its data
 /// settlement through this, and its copy is one per vow, so it takes no
-/// charge. The data is read at `at`, and the read is charged to the room
-/// there once it is owned.
+/// charge. The data is read at `at`, and the room there is charged for the
+/// stored value before the copy, so a copy that fails costs the lift as much as
+/// one it keeps.
 pub fn ownData(
     self: *Host,
     session: *HostSession,
@@ -366,14 +371,13 @@ pub fn ownData(
     custody: capability_lift.Custody,
     at: capability_lift.Nest,
 ) !Row.SettledData {
-    try at.room.open();
+    try at.room.read(&argument);
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
     const value = switch (custody) {
         .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts, at),
         .partner, .queued => try capability_lift.ownValueAt(self, session, arena.allocator(), argument, custody.input(), at),
     };
-    at.room.spend(&value);
     return .{ .arena = arena, .value = value };
 }
 
@@ -392,17 +396,19 @@ pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
 
 /// Give back what settled data owns: a Host retain per capability inside it
 /// and the arena. Terminal, as every release of a settled row's holdings is.
-pub fn releaseData(self: *Host, data: *Row.SettledData, closing_peer: ?engine.PeerHandle) void {
-    capability_lower.releaseValueCapabilitiesTerminalAt(self, &.{data.value}, closing_peer);
-    discardData(self, data);
+/// `origin_peer` is the peer of the row's origin, which the caller reads
+/// before the row leaves.
+pub fn releaseData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
+    capability_lower.releaseValueCapabilitiesTerminalAt(self, &.{data.value}, null);
+    discardData(self, data, origin_peer);
 }
 
 /// Free settled data whose capabilities another owner releases, and return
-/// its charge to the session that took it. A row can outlive that session,
-/// whose count went with it.
-pub fn discardData(self: *Host, data: *Row.SettledData) void {
-    if (data.charge) |charge| if (self.sessions.get(charge.session)) |session| {
-        session.served.port.peer.session_state.returnHostData(charge.bytes);
+/// its charge to the origin session that took it. A row can outlive that
+/// session, whose count went with it.
+pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
+    if (data.charge != 0) if (self.sessions.get(origin_peer.?)) |session| {
+        session.served.port.peer.session_state.returnHostData(data.charge);
     };
     data.arena.deinit();
 }
@@ -472,10 +478,11 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
     }
     capability_promise.finishOrigin(self, id, row);
     var data = row.state.settling_data;
+    const origin_peer = row.origin.peer();
     if (capability_promise.prepareFulfillment(self, id, row)) {
         row.state = .{ .fulfilled_data = data };
     } else {
-        releaseData(self, &data, null);
+        releaseData(self, &data, origin_peer);
     }
     return .done;
 }

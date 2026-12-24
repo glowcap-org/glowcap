@@ -27,19 +27,23 @@ const Value = value_mod.Value;
 
 /// How much settled data one lift, lowering, or check may still read through.
 pub const Room = struct {
+    /// An element takes at least one byte of a frame, so a value past the
+    /// frame cap in elements could arrive in no frame this Host accepts.
     elements: usize,
-    /// The leaf bytes a send may still read through. A lowering borrows a
-    /// leaf's bytes however often it reads them, and the engine then copies or
-    /// encodes every mention, so a short value could cost a send one settled
-    /// byte string many times over.
+    /// The leaf bytes the walk may still read through. A leaf is copied or
+    /// encoded once for every mention of the promise that holds it, so a short
+    /// value could cost one settled byte string many times over.
     bytes: usize,
 
-    /// The room of a lift or a search. An element takes at least one byte of
-    /// a frame, so a value past the frame cap in elements could arrive in no
-    /// frame this Host accepts. The bytes are not this room's to bound: a lift
-    /// charges each copy to its session (`max_lifted_answer_bytes`), and a
-    /// search copies nothing.
-    pub fn init(host: *const Host) Room {
+    /// The room of a lift. The session bounds what the copies hold
+    /// (`max_lifted_answer_bytes`) and gets back the charge of a copy that
+    /// fails, so the same bound here holds what one lift copies, kept or not.
+    pub fn forLift(host: *const Host) Room {
+        return .{ .elements = host.opts.limits.max_frame_bytes, .bytes = host.opts.limits.max_lifted_answer_bytes };
+    }
+
+    /// The room of a search, which copies nothing.
+    fn forSearch(host: *const Host) Room {
         return .{ .elements = host.opts.limits.max_frame_bytes, .bytes = std.math.maxInt(usize) };
     }
 
@@ -50,48 +54,43 @@ pub const Room = struct {
         return .{ .elements = host.opts.limits.max_frame_bytes, .bytes = host.opts.outboundHighWaterBytes() };
     }
 
-    /// Read through one more promise to `data`, which its row already holds: the
-    /// check and the charge as one step. A caller that builds the data between
-    /// the two takes them apart.
-    pub fn read(self: *Room, data: *const Value) error{ValueTooLarge}!void {
-        try self.open();
-        self.spend(data);
-    }
-
-    /// Whether the walk may read through one more promise. A walk with any
-    /// room left reads the next data whole, so one settled value of any size
-    /// is read and nothing follows the read that spent the room.
-    pub fn open(self: *const Room) error{ValueTooLarge}!void {
+    /// Read through one more promise to `data`: the `Value` its row holds, or
+    /// the `model.Argument` its answer stored. Every read through a promise
+    /// passes here before it walks the data, so a walk that then fails has
+    /// paid for what it read. A walk with any room left reads the next data
+    /// whole, so one settled value of any size is read and nothing follows the
+    /// read that spent the room.
+    pub fn read(self: *Room, data: anytype) error{ValueTooLarge}!void {
         if (self.elements == 0 or self.bytes == 0) return error.ValueTooLarge;
-    }
-
-    /// Charge the data just read. Each read costs at least one element, so a
-    /// walk through empty data ends too.
-    pub fn spend(self: *Room, data: *const Value) void {
-        self.spendTree(data);
+        self.spendTree(std.meta.Child(@TypeOf(data)), data);
     }
 
     /// Charge one value's own tree: the value and every item below it as an
     /// element each, and the bytes its leaves, tags, and keys hold. A promise
-    /// inside counts as one element, whatever it settled to. The recursion is
-    /// bounded because every owner of a `Value` holds it to `Value.max_depth`.
-    fn spendTree(self: *Room, value: *const Value) void {
+    /// inside counts as one element, whatever it settled to, so a read costs
+    /// at least one element and a walk through empty data ends too. The
+    /// recursion is bounded because every owner of a `Value` or a stored
+    /// `Argument` holds it to `model.max_value_depth`.
+    fn spendTree(self: *Room, comptime Tree: type, value: *const Tree) void {
         self.elements -|= 1;
         switch (value.*) {
-            .bytes, .symbol, .string, .keyword => |leaf| self.bytes -|= leaf.len,
-            .@"error" => |reason| self.bytes -|= reason.message.len,
-            .big_integer => |big| self.bytes -|= big.digits.len,
-            .integers => |words| self.elements -|= words.len,
-            .list, .set => |items| for (items) |*item| self.spendTree(item),
-            .tagged => |tagged| {
-                self.bytes -|= tagged.tag.len;
-                for (tagged.value) |*item| self.spendTree(item);
+            inline else => |payload| switch (@TypeOf(payload)) {
+                []const u8 => self.bytes -|= payload.len,
+                model.BreakReason => self.bytes -|= payload.message.len,
+                model.BigInteger => self.bytes -|= payload.digits.len,
+                []const i64 => self.elements -|= payload.len,
+                []const Tree => for (payload) |*item| self.spendTree(Tree, item),
+                @FieldType(Tree, "tagged") => {
+                    self.bytes -|= payload.tag.len;
+                    for (payload.value) |*item| self.spendTree(Tree, item);
+                },
+                @FieldType(Tree, "struct") => for (payload) |*entry| {
+                    self.bytes -|= entry.key.len;
+                    self.spendTree(Tree, &entry.value);
+                },
+                capability.Ref, model.Reference, *const model.Handoff, i64, bool, void, f64 => {},
+                else => |Payload| @compileError("a settled value's room does not count " ++ @typeName(Payload)),
             },
-            .@"struct" => |entries| for (entries) |*entry| {
-                self.bytes -|= entry.key.len;
-                self.spendTree(&entry.value);
-            },
-            .capability, .integer, .boolean, .void, .float64 => {},
         }
     }
 };
@@ -199,7 +198,7 @@ const Search = struct {
 /// so no row holds itself through its own data. Depth is no part of this:
 /// data too deep for the place a value holds it is refused where it is read.
 pub fn refusal(self: *const Host, id: capability.PromiseId, data: *const Value) ?[]const u8 {
-    var search: Search = .{ .host = self, .room = .init(self), .closing = id };
+    var search: Search = .{ .host = self, .room = .forSearch(self), .closing = id };
     search.walk(data, 0) catch |err| return switch (err) {
         error.ResolutionCycle => engine.resolution_chain.cycle_message,
         error.ChainTooLong => engine.resolution_chain.chain_limit_message,
