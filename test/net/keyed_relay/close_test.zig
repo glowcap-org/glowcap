@@ -511,6 +511,43 @@ test "keyed-relay shuts the socket down under a close its relay will not read" {
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
+test "keyed-relay shuts the socket down under a close whose answer to the relay's close is never read" {
+    var backend = try admissionBackend(std.testing.allocator);
+    defer deinitAdmissionBackend(&backend);
+    const fd = try openAdmissionRelay(&backend);
+
+    // The relay sends its close and reads nothing, so the answer stays in
+    // flight, and the receive is withheld until that answer leaves.
+    try backend.submitRecv(12, fd);
+    var relay_close = partner_close;
+    try backend.platform.completeRecv(&relay_close);
+    var completions: [2]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    const write = backend.platform.pending_send.?;
+    backend.platform.pending_send = null;
+
+    try backend.submitClose(13, fd);
+    try std.testing.expectEqual(@as(usize, 0), backend.platform.shutdown_calls);
+    const wait = backend.waitBoundMs(-1);
+    try std.testing.expect(wait >= 0 and wait <= keyed_relay.white_box.close_grace_ms);
+
+    var conns = backend.conns.valueIterator();
+    conns.next().?.*.close.grace_due_ms = 0;
+    _ = try backend.poll(&completions, 0);
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
+
+    // The shutdown fails the write, and the failure closes the socket.
+    backend.platform.pending_send = .{ .user_data = write.user_data, .result = -1, .failure = error.BrokenPipe };
+    var settled = false;
+    for (0..4) |_| {
+        for (completions[0..try backend.poll(&completions, 0)]) |completion| {
+            if (completion.user_data == 13) settled = true;
+        }
+    }
+    try std.testing.expect(settled);
+    try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
+}
+
 test "keyed-relay reports a wrapped fd close failure after retiring it" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);

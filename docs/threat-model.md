@@ -416,8 +416,9 @@ law states them.
   registration at its relay, and learns a dialer arrived from that dialer's
   first frame. The relay tells it nothing when it pairs the two, so a dialer
   that is paired and sends nothing holds the registration until the relay
-  ends the pair. The listener replaces a registration the relay drops, and
-  how soon the relay drops a silent pair is the relay's to bound.
+  ends the pair. The listener replaces a registration the relay drops, or
+  one whose TCP keepalive probes go unanswered, and how soon the relay drops
+  a silent pair is the relay's to bound.
 - **How much a peer with a grant may store.** Loam derives from a grant until
   the store reaches the capacity its controller opened it with, and it keeps
   no quota per peer. The controller sizes the store (`Lmdb.grow`,

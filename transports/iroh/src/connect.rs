@@ -301,7 +301,10 @@ async fn dial_raw(
 	connect_timeout: std::time::Duration,
 ) -> Result<AcceptedRaw, DialFailure> {
 	let ms = connect_timeout.as_millis();
-	let conn = match tokio::time::timeout(connect_timeout, ep.connect(addr, ALPN)).await {
+	// One deadline covers the connection and its stream, as an accepted
+	// connection's does.
+	let deadline = tokio::time::Instant::now() + connect_timeout;
+	let conn = match tokio::time::timeout_at(deadline, ep.connect(addr, ALPN)).await {
 		Ok(Ok(conn)) => conn,
 		// `{:#}` is iroh's one-line report: the error and its source chain
 		// joined by ": ", which is where the relay, the address, or the QUIC
@@ -319,7 +322,7 @@ async fn dial_raw(
 			));
 		}
 	};
-	let (send, recv) = match tokio::time::timeout(connect_timeout, conn.open_bi()).await {
+	let (send, recv) = match tokio::time::timeout_at(deadline, conn.open_bi()).await {
 		Ok(Ok(streams)) => streams,
 		Ok(Err(error)) => {
 			return Err(DialFailure::described(

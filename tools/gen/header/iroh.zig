@@ -292,7 +292,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
 
     try emitFn(&b, gpa, "glowcap_iroh_transport_provider", &.{ "netlayer", "out_provider" }, "Fill out_provider with this runtime's one-entry iroh package. Install it with\nglowcap_driver_add_provider. The driver acquires the provider lease through\nretain and releases it after all transport use retires; release the iroh runtime\nafter the driver is released.");
 
-    try emitFn(&b, gpa, "glowcap_iroh_last_error", &.{ "out_buf", "cap" }, "Copy the calling thread's last iroh-transport error into out_buf, the iroh\nsibling of glowcap_last_error, reading libglowcap_net_transport_iroh's own per-thread slot. A\nglowcap_iroh_* call that returns GLOWCAP_ERR_IO records its concrete cause here.\nCopies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0\nqueries the length. Returns the full message length, or 0 when none is set." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_iroh_last_error", &.{ "out_buf", "cap" }, "Read the calling thread's last iroh-transport error, the iroh sibling of\nglowcap_last_error, from libglowcap_net_transport_iroh's own per-thread slot. A\nglowcap_iroh_* call that returns GLOWCAP_ERR_IO records its concrete cause here." ++ header_emit.last_error_copy_doc ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_iroh_clear_last_error", &.{}, "Clear the calling thread's iroh-transport last-error slot.");
 
     try b.appendSlice(gpa,

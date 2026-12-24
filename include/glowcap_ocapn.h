@@ -371,9 +371,7 @@ typedef struct GlowcapLastAbort {
 } GlowcapLastAbort;
 
 /* ── Per-thread last error ── */
-/* Read this archive's calling-thread error message. NULL or cap 0 queries its
-   length. Otherwise at most cap-1 bytes and a NUL are written. The return is the
-   full length, so a complete read needs cap of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read this archive's calling-thread error message. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_last_error(uint8_t *out_buf, size_t cap);
 /* Clear this archive's calling-thread error message. */
 void glowcap_clear_last_error(void);

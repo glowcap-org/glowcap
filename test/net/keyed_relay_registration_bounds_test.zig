@@ -33,11 +33,10 @@ fn awaitCompletion(backend: *AdmissionBackend, user_data: u64) !net.completion.C
     }
 }
 
-/// Drive the current registration leg from its start to its promotion: the
-/// platform connects it, the relay's upgrade response parks it, and one
-/// application frame promotes it. The turn that promotes a leg starts the
-/// replacement when a seat is free, so the next call finds it under way.
-fn promoteLeg(backend: *AdmissionBackend) !void {
+/// Drive the current registration leg from its start to the relay's upgrade
+/// response, and return its id. The response parks the leg or ends it, so the
+/// caller looks the row up to read which.
+fn answerLeg(backend: *AdmissionBackend) !u32 {
     var turns: usize = 0;
     const conn = while (true) : (turns += 1) {
         try std.testing.expect(turns < 8);
@@ -56,6 +55,15 @@ fn promoteLeg(backend: *AdmissionBackend) !void {
     );
     try backend.platform.completeRecv(response);
     try std.testing.expectEqual(@as(usize, 0), try poll(backend));
+    return conn.id;
+}
+
+/// Park the current registration leg and promote it with one application
+/// frame. The turn that promotes a leg starts the replacement when a seat is
+/// free, so the next call finds it under way.
+fn promoteLeg(backend: *AdmissionBackend) !void {
+    const id = try answerLeg(backend);
+    const conn = backend.conns.get(id).?;
     try std.testing.expectEqual(.parked, conn.state);
 
     var frame = [_]u8{ 0x82, 0x02, 'h', 'i' };
@@ -108,6 +116,40 @@ test "keyed-relay listener pauses registration at the unaccepted bound and resum
     try backend.submitClose(2, listen_fd);
     try std.testing.expectEqual(@as(i32, 0), (try awaitCompletion(&backend, 2)).result);
     try std.testing.expect(backend.registration.leg == null);
+}
+
+test "keyed-relay registration leg waits at the relay under TCP keepalive" {
+    var backend = try AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
+        .url = "ws://127.0.0.1:1/relay",
+        .entropy_seed = @splat(0x94),
+        .send_staging_bytes = admission.frame_cap,
+        .registration = .{ .url = "ws://127.0.0.1:1/register" },
+    });
+    defer deinitAdmissionBackend(&backend);
+    const identity = crypto.SecretKey.fromSeed(@splat(0x76)).publicKey();
+    const listen_fd = try backend.openListener(.{ .relay = identity });
+
+    // A socket that refuses keepalive would wait with nothing to end the
+    // wait, so the leg is closed there and the listener owes a replacement.
+    backend.platform.fail_keepalive = true;
+    const refused = try answerLeg(&backend);
+    try std.testing.expect(backend.platform.keepalive == null);
+    const dials = backend.platform.dial_submits;
+    var turns: usize = 0;
+    while (backend.platform.dial_submits == dials) : (turns += 1) {
+        try std.testing.expect(turns < 8);
+        backend.registration.retry_at_ms = 0;
+        try std.testing.expectEqual(@as(usize, 0), try poll(&backend));
+    }
+    try std.testing.expect(backend.registration.leg.?.id != refused);
+
+    backend.platform.fail_keepalive = false;
+    const kept = try answerLeg(&backend);
+    try std.testing.expectEqual(.parked, backend.conns.get(kept).?.state);
+    try std.testing.expectEqual(net.relay.white_box.registration_keepalive, backend.platform.keepalive.?);
+
+    try backend.submitClose(2, listen_fd);
+    try std.testing.expectEqual(@as(i32, 0), (try awaitCompletion(&backend, 2)).result);
 }
 
 test "keyed-relay listener replaces a registration leg the relay never answers" {

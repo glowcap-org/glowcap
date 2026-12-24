@@ -626,9 +626,11 @@
 (define (open-bare-archive name notes fail)
   (cond
     [(bare-name-refused? (last (string-split (host-target-triple) "-")))
-     (error 'glowcap
-            "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
-            name)]
+     (if fail
+         (fail)
+         (error 'glowcap
+                "could not resolve an absolute path for ~a; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on this system, where the loader also searches the working directory)"
+                name))]
     [else
      (note! (format "loading bare ~a via the OS search path" name))
      ;; After the OS search, `ffi-lib` opens a relative name against

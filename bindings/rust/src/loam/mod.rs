@@ -103,14 +103,8 @@ pub(super) fn check(code: i32) -> Result<()> {
 	if code == crate::sys::OK {
 		return Ok(());
 	}
-	let mut bytes = [0u8; 512];
-	// SAFETY: `bytes` is a local `[u8; 512]` live for the call; the reader needs no handle, reads the calling thread's
-	// last-error slot, and copies at most `bytes.len()` bytes into it, returning the count.
-	let len = unsafe { ffi::glowcap_loam_last_error(bytes.as_mut_ptr(), bytes.len()) };
-	Err(Error::with_detail(
-		code,
-		String::from_utf8_lossy(&bytes[..len]).into_owned(),
-	))
+	let detail = crate::error_slot::read_slot(ffi::glowcap_loam_last_error).unwrap_or_default();
+	Err(Error::with_detail(code, detail))
 }
 #[derive(Clone, Copy)]
 pub struct Schema {

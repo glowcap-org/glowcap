@@ -81,8 +81,7 @@ fn terminalCode(failure: @import("driver").OperationFailure) i32 {
 /// quiescent boundary: call it after setup (`glowcap_host_publish` and the
 /// like claim the host for the thread that ran them), before another thread
 /// begins stepping. The next verb from any thread re-claims. This is a
-/// sequential handover, never permission for concurrent access. In an
-/// unsafe build the claim tracking compiles out and this is a no-op.
+/// sequential handover, never permission for concurrent access.
 pub export fn glowcap_driver_detach_thread(raw: ?*c.GlowcapDriverLoop) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

@@ -264,11 +264,9 @@ void glowcap_onion_listener_shutdown(GlowcapOnionListener *listener);
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_onion_listener_release(GlowcapOnionListener *listener, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
-/* Copy the calling thread's last onion-transport error into out_buf, the onion
-   sibling of glowcap_last_error, reading this archive's own per-thread slot. A
-   glowcap_onion_* call that returns a cause-bearing code records it here. Copies
-   at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0 queries
-   the length. Returns the full message length, or 0 when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last onion-transport error, the onion sibling of
+   glowcap_last_error, from this archive's own per-thread slot. A glowcap_onion_*
+   call that returns a cause-bearing code records it here. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_onion_last_error(uint8_t *out_buf, size_t cap);
 /* Clear the calling thread's onion-transport last-error slot. */
 void glowcap_onion_clear_last_error(void);

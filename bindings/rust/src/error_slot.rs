@@ -21,7 +21,7 @@ pub(crate) fn read_slot(reader: SlotReader) -> Option<String> {
 	}
 	let mut buf = vec![0u8; len + 1];
 	// SAFETY: as the probe above; `buf` is a local `Vec<u8>` of `len + 1` bytes, live for the call, and the callee
-	// writes at most `buf.len() - 1` bytes plus a NUL terminator and returns the count written.
+	// writes at most `buf.len() - 1` bytes plus a NUL terminator and returns the slot's full length.
 	let written = unsafe { reader(buf.as_mut_ptr(), buf.len()) };
 	buf.truncate(written.min(buf.len()));
 	Some(String::from_utf8_lossy(&buf).into_owned())

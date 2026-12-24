@@ -154,7 +154,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_inproc_listener_shutdown", &.{"listener"}, "Seal accept admission and wake a blocked accept without freeing the\nlistener. May race operations; join the embedding's leases before release. Idempotent.");
     try emitFn(&b, gpa, "glowcap_inproc_listener_release", &.{ "listener", "out_error", "error_cap", "out_error_len" }, "After stopping new calls, invoking shutdown, and joining the embedding's\noperation leases, close and free the listener. Release must not race call\ninitiation.\n\n" ++ optional_diagnostic_doc);
 
-    try emitFn(&b, gpa, "glowcap_inproc_last_error", &.{ "out_buf", "cap" }, "Copy the calling thread's last in-process-transport error into out_buf, the\ninproc sibling of glowcap_last_error, reading this archive's own per-thread\nslot. A glowcap_inproc_* call that returns a cause-bearing code records it\nhere. Copies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or\ncap 0 queries the length. Returns the full message length, or 0 when none is\nset." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_inproc_last_error", &.{ "out_buf", "cap" }, "Read the calling thread's last in-process-transport error, the inproc sibling\nof glowcap_last_error, from this archive's own per-thread slot. A\nglowcap_inproc_* call that returns a cause-bearing code records it here." ++ header_emit.last_error_copy_doc ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_inproc_clear_last_error", &.{}, "Clear the calling thread's in-process-transport last-error slot.");
 
     try b.appendSlice(gpa,

@@ -169,11 +169,9 @@ void glowcap_tcp_listener_shutdown(GlowcapTcpListener *listener);
 /* After stopping new calls, invoking shutdown, and joining the embedding's
    operation leases, close and free the listener. Release must not race call initiation. */
 void glowcap_tcp_listener_release(GlowcapTcpListener *listener);
-/* Copy the calling thread's last TCP-transport error into out_buf, the tcp
-   sibling of glowcap_last_error, reading this archive's own per-thread slot. A
-   glowcap_tcp_* call that returns GLOWCAP_ERR_IO records its concrete cause here.
-   Copies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0
-   queries the length. Returns the full message length, or 0 when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last TCP-transport error, the tcp sibling of
+   glowcap_last_error, from this archive's own per-thread slot. A glowcap_tcp_*
+   call that returns GLOWCAP_ERR_IO records its concrete cause here. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_tcp_last_error(uint8_t *out_buf, size_t cap);
 /* Clear the calling thread's TCP-transport last-error slot. */
 void glowcap_tcp_clear_last_error(void);

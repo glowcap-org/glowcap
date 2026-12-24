@@ -20,7 +20,9 @@
 //! `registration_retry_ms` for as long as the listener is open. A relay that
 //! accepts a leg and then says nothing would hold the listener unreachable
 //! with no retry, so a leg that has not parked within the configured
-//! `handshake_ms` is closed and replaced the same way.
+//! `handshake_ms` is closed and replaced the same way. A parked leg waits
+//! under the configured TCP keepalive, so a relay host that vanishes ends
+//! the wait with a read error and the leg is replaced.
 
 const std = @import("std");
 
@@ -64,6 +66,7 @@ pub const State = struct {
         /// opens.
         id: [crypto.PeerKey.designator_len]u8 = undefined,
         handshake_ms: i64,
+        keepalive: @FieldType(options.Registration, "keepalive"),
     };
 
     pub fn init(
@@ -77,6 +80,7 @@ pub const State = struct {
             .url_bytes = url_bytes,
             .url = try route.RelayUrl.parse(url_bytes),
             .handshake_ms = configured.handshake_ms,
+            .keepalive = configured.keepalive,
         } };
     }
 

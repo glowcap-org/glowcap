@@ -96,8 +96,6 @@ pub const Options = struct {
     /// Time an adopted answerer has to open its channel. An exchange still
     /// short of open at that point is closed and its accept fails with
     /// `TimedOut`, so a peer that offers and goes quiet cannot keep a seat.
-    /// The default is the deadline the iroh sidecar gives a connection to
-    /// establish (`CONNECT_TIMEOUT` in `transports/iroh/src/lib.rs`).
     establish_ms: u32 = 30_000,
 };
 
@@ -403,6 +401,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// when none is waiting. The walk covers at most
         /// `max_inbound_exchanges` rows.
         pub fn nextAdoptDueMs(self: *const Self) ?i64 {
+            if (self.adopting.count() == 0) return null;
             var due: ?i64 = null;
             var rows = self.adopting.valueIterator();
             while (rows.next()) |row| due = @min(due orelse row.due_ms, row.due_ms);

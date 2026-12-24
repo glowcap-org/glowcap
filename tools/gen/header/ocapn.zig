@@ -297,7 +297,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     });
 
     try section(&b, gpa, "Per-thread last error");
-    try emitFn(&b, gpa, "glowcap_last_error", &.{ "out_buf", "cap" }, "Read this archive's calling-thread error message. NULL or cap 0 queries its\nlength. Otherwise at most cap-1 bytes and a NUL are written. The return is the\nfull length, so a complete read needs cap of at least that length plus one." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_last_error", &.{ "out_buf", "cap" }, "Read this archive's calling-thread error message." ++ header_emit.last_error_copy_doc ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_clear_last_error", &.{}, "Clear this archive's calling-thread error message.");
 
     try section(&b, gpa, "OCapN locators");

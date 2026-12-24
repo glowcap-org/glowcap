@@ -327,6 +327,9 @@ pub fn Machine(
             c.upgrade_buf.deinit(backend.allocator);
             c.upgrade_buf = .empty;
             if (Access.isRegistrationLeg(backend, c.id)) {
+                if (backend.registration.config.?.keepalive) |keepalive|
+                    backend.platform.applyKeepalive(c.inner_fd, keepalive) catch |err|
+                        return Access.failWith(backend, c, .registration, err);
                 c.state = .parked;
                 return Access.serviceParked(backend, c);
             }

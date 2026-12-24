@@ -47,6 +47,8 @@ pub trait Executor: Send + Sync {
 	fn recover(&self) -> i32;
 	/// Return the C release result, with ownership separate from the error code.
 	fn release(&self) -> i32;
+	/// Copy the engine's last detail into `buf`, at most `buf.len() - 1` bytes and a NUL, and return its full
+	/// length, which a short buffer leaves larger than what was copied.
 	fn last_error(&self, buf: &mut [u8]) -> usize;
 	/// Turn a status code into an error carrying the engine's last detail.
 	fn check(&self, code: i32) -> Result<()> {
@@ -54,7 +56,7 @@ pub trait Executor: Send + Sync {
 			return Ok(());
 		}
 		let mut bytes = [0u8; 512];
-		let len = self.last_error(&mut bytes);
+		let len = self.last_error(&mut bytes).min(bytes.len() - 1);
 		Err(crate::Error::with_detail(
 			code,
 			String::from_utf8_lossy(&bytes[..len]).into_owned(),

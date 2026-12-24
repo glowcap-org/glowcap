@@ -190,7 +190,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_tcp_listener_shutdown", &.{"listener"}, "Seal accept admission and interrupt a blocked accept without freeing the\nlistener. May race operations; join the embedding's leases before release.\nIdempotent; the listener's pre-opened wake channel makes this operation infallible.");
     try emitFn(&b, gpa, "glowcap_tcp_listener_release", &.{"listener"}, "After stopping new calls, invoking shutdown, and joining the embedding's\noperation leases, close and free the listener. Release must not race call initiation.");
 
-    try emitFn(&b, gpa, "glowcap_tcp_last_error", &.{ "out_buf", "cap" }, "Copy the calling thread's last TCP-transport error into out_buf, the tcp\nsibling of glowcap_last_error, reading this archive's own per-thread slot. A\nglowcap_tcp_* call that returns GLOWCAP_ERR_IO records its concrete cause here.\nCopies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0\nqueries the length. Returns the full message length, or 0 when none is set." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_tcp_last_error", &.{ "out_buf", "cap" }, "Read the calling thread's last TCP-transport error, the tcp sibling of\nglowcap_last_error, from this archive's own per-thread slot. A glowcap_tcp_*\ncall that returns GLOWCAP_ERR_IO records its concrete cause here." ++ header_emit.last_error_copy_doc ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_tcp_clear_last_error", &.{}, "Clear the calling thread's TCP-transport last-error slot.");
 
     try b.appendSlice(gpa,

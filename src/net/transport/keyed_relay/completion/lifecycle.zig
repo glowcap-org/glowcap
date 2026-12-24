@@ -32,13 +32,17 @@ pub fn Machine(
 
             /// A requested close is graceful only while the wire is still open
             /// and no close frame has gone out. Every other entry into
-            /// `closing` retires the socket without the handshake.
+            /// `closing` retires the socket without the handshake. A requested
+            /// close waits on the relay in two cases, a graceful one for its
+            /// handshake and any other for a send still in flight, so both
+            /// take the grace deadline that ends the wait.
             pub fn onClosing(backend: *Backend, _: *Platform, c: *RelayConn, how: inner_leg.Closing) void {
                 c.close.graceful = switch (how) {
                     .requested => c.state == .open and !c.close.wire.hasSent(),
                     .ended, .abandoned => false,
                 };
-                if (!c.close.graceful) return;
+                const waits = c.close.graceful or (how == .requested and c.pending.get(.send));
+                if (!waits) return;
                 c.close.grace_due_ms = clock.nowMonotonicMs() + options.close_grace_ms;
                 backend.close_graces.push(&backend.conns, c);
             }
