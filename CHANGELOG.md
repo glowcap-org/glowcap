@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 ### Fixed
 
 - A call's reply is sent even when the connection's outgoing queue is full. Before, a reply produced while the queue was at its limit was discarded without an error, so the caller's promise never settled. This happened when a handler sent enough to fill the queue and then returned, and when a reply was larger than the whole limit.
+- An encrypted connection stops reading at a full outgoing queue between records, as an unencrypted one does between frames. Before, every record already received in the same read was still processed.
 - Releasing a capability no longer fails with `OutboundBackpressure` when the connection's outgoing queue is full. The release is queued, so the other side can free what it holds.
 - A `tell` that was queued no longer returns `OutboundBackpressure` or `OutOfMemory` because another connection on the same Host was waiting on its partner. Retrying on that error delivered the message twice.
 - Accepting or dialing a connection no longer fails with `OutboundBackpressure` while another connection on the same Host has a full outgoing queue.

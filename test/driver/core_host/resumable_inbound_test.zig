@@ -359,6 +359,45 @@ test "a sealed session whose staged feed reaches the waterline leaves the whole 
     try std.testing.expectEqual(tail, pair.b.feed_tail.len);
 }
 
+test "a sealed feed whose first record reaches the waterline keeps the next record staged" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0x61);
+    const seed_b: [32]u8 = @splat(0x62);
+    var a = sealed_pair.sealedHost(allocator, seed_a, 0x63, Host.Options.init(.unchecked, frame_cap));
+    defer a.deinit();
+    var b = sealed_pair.sealedHost(allocator, seed_b, 0x64, Host.Options.init(.unchecked, frame_cap));
+    defer b.deinit();
+    const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+
+    // Two whole fetch frames from a plain pair, which have the same bytes
+    // once open, each ride their own sealed record in one chunk.
+    var plain: PressuredPair = .{ .client = undefined, .server = undefined };
+    try plain.open(allocator);
+    defer plain.deinit(allocator);
+    var wire: std.ArrayList(u8) = .empty;
+    defer wire.deinit(allocator);
+    try pair.a.sealed.?.sealBytes(allocator, &wire, plain.pair.b.feed_tail.bytes());
+    _ = try plain.client.fetch(plain.pair.a, "nothing");
+    var frame = (try plain.pair.a.takeOutbound()) orelse return error.NoFrame;
+    defer frame.deinit();
+    var second: std.ArrayList(u8) = .empty;
+    defer second.deinit(allocator);
+    var prefix: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+    try second.appendSlice(allocator, stream_framing.renderPrefix(&prefix, frame.bytes().len));
+    try second.appendSlice(allocator, frame.bytes());
+    try pair.a.sealed.?.sealBytes(allocator, &wire, second.items);
+    try setWaterlineOverQueue(&b, pair.b);
+    try std.testing.expect(!pair.b.outboundPressured());
+
+    // The first record's fetch answers into the waterline, so the second
+    // record waits as ciphertext for a later resume.
+    try b.feedBytes(pair.b, wire.items);
+    try std.testing.expect(pair.b.outboundPressured());
+    try std.testing.expect(pair.b.sealed.?.hasStagedInbound());
+    try std.testing.expectEqual(@as(usize, 0), pair.b.feed_tail.len);
+    try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
+}
+
 test "a held malformed tail ends its session once, with the decode abort and the decode cause alone" {
     const allocator = std.testing.allocator;
     var retained: metrics.LiveBytesAllocator = .{ .backing = allocator };
