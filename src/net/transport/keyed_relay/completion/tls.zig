@@ -218,6 +218,17 @@ pub fn Machine(
                     continue;
                 }
 
+                // The TLS client can write bytes of its own, such as an
+                // alert, and they hold the send seat with no frame staged.
+                // A close or an application send that waited on them has no
+                // other completion to resume it.
+                if (c.state == .closing) return Access.advanceClose(backend, c);
+                if (c.external_send_ud != null) {
+                    try Access.stageSend(backend, c);
+                    if (!has(backend, c)) return;
+                    if (c.ws_send_kind != .none) continue;
+                }
+
                 if (secure.receiveReady()) {
                     // A full spill is backpressure, not a fault. The receive
                     // machine asks again through `resumeReceive` once its

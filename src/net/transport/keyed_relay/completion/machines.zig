@@ -339,6 +339,10 @@ pub fn Machines(
                 Lifecycle.advance(backend, c);
             }
 
+            pub fn stageSend(backend: *Self, c: *RelayConn) !void {
+                try Send.stageExternalChunk(backend, c);
+            }
+
             pub fn end(backend: *Self, c: *RelayConn, result: i32) void {
                 Lifecycle.end(backend, c, result);
             }

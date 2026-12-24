@@ -39,6 +39,8 @@ const route_regression_seeds = [_][]const u8{
     // empty hint map, and the borrowed view check once split it into one
     // segment with no `=` and hit `unreachable`.
     @embedFile("fuzz_regressions/route_regression_seeds-empty-query-route.bin"),
+    @embedFile("fuzz_regressions/route_regression_seeds-escaped-non-utf8-hint.bin"),
+    @embedFile("fuzz_regressions/route_regression_seeds-raw-non-utf8-query.bin"),
 };
 
 const max_input = 1024;

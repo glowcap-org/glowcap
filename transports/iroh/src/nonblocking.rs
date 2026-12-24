@@ -303,7 +303,7 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 /// with `endpoint_try_accept` instead of parking a thread in a blocking accept.
 async fn nb_acceptor(ep: Endpoint, connect_timeout: std::time::Duration, acc: Arc<AcceptState>) {
 	let mut establishing = admission::Establishing::new();
-	let admit = || acc.queue.lock().unwrap().admission();
+	let admit = |establishing| acc.queue.lock().unwrap().admission(establishing);
 	while let Some((generation, raw)) = establishing.next(&ep, connect_timeout, admit).await {
 		acc.queue.lock().unwrap().push(generation, raw);
 	}

@@ -450,7 +450,7 @@ test "managed iroh: one readiness turn drains at most 32 records" {
     try std.testing.expectEqual(@as(usize, 32), stub.ready_records);
 }
 
-test "iroh completion backend drops accepts past the stash bound and keeps serving" {
+test "iroh completion backend leaves accepts past the stash bound with the sidecar" {
     resetSidecar();
     var transport = resident(undefined);
     const Backend = iroh.CompletionBackend(ScriptPlatform);
@@ -461,19 +461,24 @@ test "iroh completion backend drops accepts past the stash bound and keeps servi
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
 
     // One readiness record announces more accepted connections than the
-    // stash seats. The one past the bound is released, the rest wait.
+    // stash seats. The one past the bound stays with the sidecar, which
+    // counts it against the arrivals it admits.
     stub.accept_burst = Backend.max_accept_stash + 1;
     stub.emit_sidecar_accept = true;
     script.emit_platform_readiness = true;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
-    try std.testing.expectEqual(@as(usize, 0), stub.accept_burst);
-    try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
+    try std.testing.expectEqual(@as(usize, 1), stub.accept_burst);
+    try std.testing.expectEqual(@as(usize, 0), stub.conn_free_count);
 
-    // The backend still serves: a claim takes the oldest stashed connection.
+    // A claim takes the oldest stashed connection, and the next claim's pass
+    // moves the waiting one into the seat that opened.
     try backend.submitAccept(77, Backend.listen_fd);
     try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
     try std.testing.expectEqual(@as(u64, 77), completions[0].user_data);
     try std.testing.expect(completions[0].accepted_fd != null);
+    try backend.submitAccept(78, Backend.listen_fd);
+    try std.testing.expectEqual(@as(usize, 0), stub.accept_burst);
+    try std.testing.expectEqual(@as(usize, 0), stub.conn_free_count);
 }
 
 // Projection proof: the scripted platform injects exactly the completion the

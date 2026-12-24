@@ -126,8 +126,14 @@ fn inspectRouteUri(uri_text: []const u8) ViewError!RouteUriView {
     const designator = host[0..dot];
     const transport_name = host[dot + 1 ..];
     if (designator.len == 0 or transport_name.len == 0) return error.UnparseableLocator;
+    // A path's designator, hint names, and hint values are text once decoded
+    // (`hints.validateText`), and an escape can spell any byte.
+    if (!uri_shape.decodedIsUtf8(host)) return error.UnparseableLocator;
     const query = uri.query;
-    if (query) |value| try validateQuery(value);
+    if (query) |value| {
+        if (!uri_shape.decodedIsUtf8(value)) return error.UnparseableLocator;
+        try validateQuery(value);
+    }
     return .{
         .uri = uri_text,
         .transport_encoded = transport_name,

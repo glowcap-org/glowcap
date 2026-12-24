@@ -563,7 +563,11 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_cancel_connect(
 /// them.
 async fn accept_one(ep: &GlowcapIrohEndpoint) -> Option<AcceptedRaw> {
 	let mut establishing = ep.blocking_accepts.lock().await;
-	let ((), raw) = establishing.next(&ep.ep, ep.connect_timeout, || Some(())).await?;
+	let ((), raw) = establishing
+		.next(&ep.ep, ep.connect_timeout, |establishing| {
+			(establishing < ACCEPT_QUEUE_BOUND).then_some(())
+		})
+		.await?;
 	Some(raw)
 }
 
