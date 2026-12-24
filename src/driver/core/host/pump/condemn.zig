@@ -127,6 +127,36 @@ fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
     return std.mem.eql(u8, cause.error_name, @errorName(err));
 }
 
+/// Condemn from inside a Host operation that may hold a row or an operation
+/// across the call. The verdict commits here: the session refuses every later
+/// verb, and its Peer sends the abort and closes. Retiring its authority fires
+/// listeners that can grow or rehash the Host tables, so that part waits for
+/// the pump (`finishCancellation`), as a cancel requested inside a callback
+/// does. `cause` is recorded for the embedder's close and names what the
+/// session's vows break with. An abort that cannot be encoded is recorded
+/// beside it.
+pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8, cause: anyerror) void {
+    if (session.lifecyclePhase().condemned()) return;
+    const peer = session.served.port.peer;
+    peer.recordFailure(cause);
+    if (!peer.sessionIsClosed()) peer.commitAbortOutbound(.{
+        .kind = kind,
+        .message = message,
+    }) catch |err| {
+        peer.closeSession();
+        peer.recordSecondaryFailure(err);
+    };
+    host_close.startSessionCancellation(self, session);
+}
+
+/// The pump's half of a cancelled session. One a deferred condemn closed
+/// breaks its vows with the cause recorded there, and its abort already left.
+pub fn finishCancellation(self: *Host, session: *HostSession) void {
+    const peer = session.served.port.peer;
+    const cause = if (peer.sessionIsClosed()) peer.lastAbort() else null;
+    condemnAndClose(self, session, .normal_shutdown, if (cause) |held| held.error_name else "session closing");
+}
+
 /// Condemn where no caller can take a cleanup failure. `condemn` retires the
 /// session before it reports, so the failure is a consequence: it is recorded
 /// beside the session's first cause, or becomes the cause when none exists.

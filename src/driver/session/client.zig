@@ -277,7 +277,7 @@ pub const Session = struct {
 
     /// Chain fetch-then-send without blocking (see `Served.beginSendNamed`).
     /// Args are owning-tier `Value`s, borrowed for this call only. The chain
-    /// keeps its own copy and holds each capability until the message leaves.
+    /// keeps its own copy and holds each capability until the chain ends.
     pub fn beginSendNamed(self: *Session, pending: *driver.PendingSend, name: []const u8, verb: ?[]const u8, args: []const Value, terminal: actors.Listener) !void {
         self.enterCall();
         defer self.leaveCall();

@@ -232,7 +232,7 @@ pub fn rollbackCapabilityLift(self: *Host, lifted: CapabilityLift) void {
     self.assertOwner();
     std.debug.assert(!lifted.provisional_data);
     const target = self.capabilities.resolve(lifted.ref) orelse unreachable;
-    var cleanup_failed = false;
+    var cleanup_failure: ?anyerror = null;
     if (lifted.claimed_wire_retain) switch (target) {
         .local, .deferred => unreachable,
         .remote => |remote| {
@@ -242,19 +242,19 @@ pub fn rollbackCapabilityLift(self: *Host, lifted: CapabilityLift) void {
             if (session.served.port.peer.sendBorrowed(.{ .gc_export = .{ .positions = &positions, .deltas = &deltas } })) |_| {
                 session.served.port.peer.session_state.releaseHostCapabilityRetains(remote.far.import_position, lifted.ref.raw(), 1);
                 host_pump.markDirty(self, remote.peer_handle);
-                host_pump.pumpCommitted(self) catch {
-                    cleanup_failed = true;
+                host_pump.pumpCommitted(self) catch |err| {
+                    cleanup_failure = err;
                 };
-            } else |_| {
-                cleanup_failed = true;
+            } else |err| {
+                cleanup_failure = err;
             }
         },
     };
     retireLiftClaim(self, lifted, target);
-    if (cleanup_failed and target == .remote) {
+    if (cleanup_failure) |err| if (target == .remote) {
         const session = self.sessions.get(target.remote.peer_handle) orelse return;
-        host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup");
-    }
+        host_pump.condemnDeferred(self, session, .resource_exhausted, "failed capability projection cleanup", err);
+    };
 }
 
 /// The registry half of retiring one lift's claim, shared by the consuming
@@ -343,8 +343,8 @@ pub fn refuseCapabilityObservation(self: *Host, session: *HostSession, err: anye
         error.UncallableTarget, error.NoSuchActor => {},
         // The partner named a held position under the other kind: its
         // violation, not this side's pressure.
-        error.ImportKindConflict => host_pump.condemnAndClose(self, session, .protocol_error, "import named under a conflicting kind"),
-        else => host_pump.condemnAndClose(self, session, .resource_exhausted, "failed capability projection cleanup"),
+        error.ImportKindConflict => host_pump.condemnDeferred(self, session, .protocol_error, "import named under a conflicting kind", err),
+        else => host_pump.condemnDeferred(self, session, .resource_exhausted, "failed capability projection cleanup", err),
     }
 }
 
@@ -565,8 +565,11 @@ pub fn releaseCapabilityTerminal(self: *Host, ref: capability.Ref) void {
     // With the owner asserted here, `releaseCapability` cannot refuse
     // `WrongThread`, so the catch judges pressure alone.
     self.assertOwner();
-    releaseCapability(self, ref, 1) catch if (retireFailedRelease(self, ref)) |id|
-        capability_promise.abandon(self, id);
+    releaseCapability(self, ref, 1) catch |err| {
+        if (retireFailedRelease(self, ref, err)) |id| capability_promise.abandon(self, id);
+        // The home's verdict waits for a pump, and no other verb owes one.
+        host_pump.finishCommittedVerb(self, "capability release cleanup failed");
+    };
 }
 
 /// `releaseCapabilityTerminal` for cleanup inside the Host, which may hold a
@@ -581,7 +584,7 @@ pub fn releaseCapabilityTerminalNested(self: *Host, ref: capability.Ref) void {
 /// `capability_promise.abandon` that releases a chain one row at a time.
 pub fn releaseLink(self: *Host, ref: capability.Ref) ?capability.PromiseId {
     self.assertOwner();
-    const owed = releaseRetains(self, ref, 1) catch return retireFailedRelease(self, ref);
+    const owed = releaseRetains(self, ref, 1) catch |err| return retireFailedRelease(self, ref, err);
     switch (owed) {
         .none => {},
         .flush => |peer_handle| host_pump.markDirty(self, peer_handle),
@@ -592,12 +595,12 @@ pub fn releaseLink(self: *Host, ref: capability.Ref) ?capability.PromiseId {
 
 /// The registry half of a terminal release whose GC publication failed. A
 /// promise it retires is returned for the caller to retire.
-fn retireFailedRelease(self: *Host, ref: capability.Ref) ?capability.PromiseId {
+fn retireFailedRelease(self: *Host, ref: capability.Ref, err: anyerror) ?capability.PromiseId {
     const target = self.capabilities.resolve(ref) orelse return null;
-    // A home that is already closing stays as it is: `condemn` returns on a
-    // terminating session.
+    // A home that is already closing stays as it is. The caller may hold a
+    // promise row or a queued operation, so the home's listeners run later.
     if (target == .remote) if (self.sessions.get(target.remote.peer_handle)) |home|
-        host_pump.condemnAndClose(self, home, .resource_exhausted, "failed terminal capability cleanup");
+        host_pump.condemnDeferred(self, home, .resource_exhausted, "failed terminal capability cleanup", err);
     const retired = self.capabilities.release(self.allocator, ref, 1) catch unreachable;
     if (retired == null) return null;
     switch (target) {

@@ -53,7 +53,7 @@ pub fn beginTellNamed(
 
 /// `beginSendNamed` for owning-tier values. `values` are borrowed for this
 /// call, and the chain keeps its own copy with a retain on each capability
-/// until the message leaves or the fetch breaks.
+/// until the chain ends.
 pub fn beginSendNamedValues(
     self: *Host,
     session: *HostSession,
@@ -144,11 +144,11 @@ fn namedCompletion(session: *HostSession) pending_send.PendingSend.Completion {
 }
 
 /// Lower the held values now that the fetch named the target, and send them
-/// through the staged path every send of values takes.
+/// through the staged path every send of values takes. The chain's completion
+/// returns the retains, after the send's terminal is registered.
 fn deliverHeldValues(pending: *pending_send.PendingSend, target: actors.Ref) anyerror!?actors.Vow {
     const session: *HostSession = @ptrCast(@alignCast(pending.held.?.ctx.?));
     const self = session.host;
-    defer releaseHeldValues(self, pending);
     var prepared = try lower.prepareValues(self, session, pending.msg_arena.allocator(), pending.held.?.values);
     defer prepared.deinit();
     try lower.holdForTurn(self, &prepared);

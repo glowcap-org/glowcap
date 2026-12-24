@@ -32,6 +32,7 @@ pub const queueHostAction = pump_schedule.queueHostAction;
 pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
+pub const condemnDeferred = pump_condemn.condemnDeferred;
 pub const endSession = pump_condemn.endSession;
 pub const peerFailed = pump_condemn.peerFailed;
 const retireQuietly = pump_condemn.retireQuietly;
@@ -141,7 +142,7 @@ fn drainWork(self: *Host) !void {
                     remaining -= 1;
                     const session = self.sessions.get(peer_handle) orelse continue :work;
                     if (session.lifecyclePhase() == .cancel_pending) {
-                        condemnAndClose(self, session, .normal_shutdown, "session closing");
+                        pump_condemn.finishCancellation(self, session);
                         continue :work;
                     }
                     // An ending session already queued its terminal actions.

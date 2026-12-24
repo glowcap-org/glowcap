@@ -44,7 +44,7 @@ pub const PendingSend = struct {
 
     /// A message the Host keeps as values with one retain per capability. It
     /// lowers when the fetch answers, so each capability stays held until
-    /// the message that names it has left.
+    /// the chain ends.
     pub const Held = struct {
         ctx: ?*anyopaque,
         values: []const value_mod.Value,

@@ -281,6 +281,52 @@ test "a send's handler may release the last handle on a capability the send carr
     try host.vowRelease(vow);
 }
 
+/// Records when a vow settles.
+const Settled = struct {
+    ran: bool = false,
+
+    fn record(ctx: ?*anyopaque, _: actors.Resolution) void {
+        const self: *Settled = @ptrCast(@alignCast(ctx.?));
+        self.ran = true;
+    }
+};
+
+test "a release the Host cannot publish ends its home at the pump, not under the caller" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var host = test_host.init(failing.allocator(), @as([32]u8, @splat(0x68)), .{
+        .thread_policy = .unchecked,
+    });
+    defer host.deinit();
+    var partner = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x78)), .{
+        .thread_policy = .unchecked,
+    });
+    defer partner.deinit();
+    const home = (try host_pair.openPair(&host, &partner, "127.0.0.1:9768")).a;
+    try home.served.port.peer.importObject(7);
+    const remote = try host.liftCapability(home, .{ .far = model.FarRef.object(7) });
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vow = try host.queueSendValues(home, remote, "poke", &.{}, arena.allocator());
+    var settled = Settled{};
+    try host.vowOn(vow, .{ .ctx = &settled, .func = Settled.record });
+
+    // The release cannot allocate its GC frame, so the home is condemned. A
+    // caller inside the Host may hold a promise row across this call, and a
+    // listener may grow the table that row lives in, so none runs here.
+    failing.fail_index = failing.alloc_index;
+    host.releaseCapabilityTerminalNested(remote);
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(failing.has_induced_failure);
+    try std.testing.expect(!settled.ran);
+    try std.testing.expectEqual(core.HostSession.LifecyclePhase.cancel_pending, home.lifecyclePhase());
+    try std.testing.expectError(error.SessionCondemned, host.queueSendValues(home, remote, "poke", &.{}, arena.allocator()));
+
+    core.testing.finishCommittedWork(&host, home);
+    try std.testing.expect(settled.ran);
+    try std.testing.expect(home.isTerminating());
+    try std.testing.expectEqualStrings("OutOfMemory", home.served.port.peer.lastAbort().?.error_name);
+}
+
 fn rejectedValues(_: void, _: []const core.Value) error{Rejected}!void {
     return error.Rejected;
 }
