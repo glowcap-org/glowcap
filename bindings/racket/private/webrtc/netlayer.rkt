@@ -26,8 +26,11 @@
 (define (check/webrtc code) (check-with code webrtc-last-error))
 
 ;; One STUN or TURN server: URL strings, plus a username and credential that
-;; are both empty or both set.
-(struct ice-server (urls username credential) #:transparent)
+;; are both empty or both set. It prints without the credential.
+(struct ice-server (urls username credential) #:transparent
+  #:property prop:custom-write
+  (lambda (server port mode)
+    (fprintf port "#<ice-server ~s username=~s>" (ice-server-urls server) (ice-server-username server))))
 
 ;; Nulling `handle` before release makes explicit close idempotent. `raw` is
 ;; the same pointer, kept for the exchange verbs: the caller runs them only

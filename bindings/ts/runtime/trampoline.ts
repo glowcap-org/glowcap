@@ -289,6 +289,10 @@ export interface TurnHostOwner {
 	turnSession(ptr: Ptr): object | null;
 	trackTurnArguments(session: object | null, args: Argument[]): void;
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean;
+	deferAtTellCap(turn: Ptr): bigint | null;
+	refuseTell(args: Argument[]): Error;
+	settleDeferred(resolver: bigint, pending: PromiseLike<Argument | void>): void;
+	send(target: Ref, verb: string | null, args: Argument[]): Promise<Argument>;
 }
 
 let activeDeliver: TurnHostOwner | null = null;
@@ -363,11 +367,7 @@ function settleReply(
 		}
 		// The behavior's own reply is a void placeholder; the real answer
 		// rides the resolver vow.
-		const keep: Uint8Array[] = [];
-		const buf = encodeArgs([null], keep);
-		ffi.writeMemory(outReply, buf);
-		lastReplyKeep = { buf, keep };
-		return OK;
+		return writeReply(null, outReply);
 	}
 	if (result instanceof Forward) {
 		// The host forwards: the real answer rides the forwarded send's vow and
@@ -387,13 +387,43 @@ function settleReply(
 		if (rc !== OK) return turnBreak(turn, hostLastError() ?? "forward refused");
 		return OK;
 	}
-	// A plain value (void normalizes to a bare null ack). The keep slot pins
-	// the encoded struct and every child buffer it points at across the return.
+	// A plain value (void normalizes to a bare null ack).
+	return writeReply(result === undefined ? null : result, outReply);
+}
+
+// Encode one reply into the reply slot. The keep slot pins the encoded struct
+// and every child buffer it points at across the return.
+function writeReply(value: Argument, outReply: Ptr): number {
 	const keep: Uint8Array[] = [];
-	const buf = encodeArgs([result === undefined ? null : result], keep);
+	const buf = encodeArgs([value], keep);
 	ffi.writeMemory(outReply, buf);
 	lastReplyKeep = { buf, keep };
 	return OK;
+}
+
+// Serve a turn whose answer `resolver` already holds, because its Host is at
+// the told-behavior cap. Every outcome settles through the resolver: the turn
+// itself can no longer answer, break, or forward.
+function serveDeferred(
+	owner: TurnHostOwner,
+	resolver: bigint,
+	ctx: bigint,
+	turn: Ptr,
+	verb: string | null,
+	args: Argument[],
+	outReply: Ptr,
+): number {
+	const pending = new Promise<Argument | void>((resolve) => {
+		const hosted = runHosted(ctx, verb, args, turn);
+		if (hosted === undefined) throw new Error("no such hosted object");
+		const result = hosted.result;
+		if (result instanceof Forward) {
+			// The send is a top-level verb, so it waits for this turn to unwind.
+			resolve(Promise.resolve().then(() => owner.send(result.target, result.verb, result.args)));
+		} else resolve(result);
+	});
+	owner.settleDeferred(resolver, pending);
+	return writeReply(null, outReply);
 }
 
 // The shared trampoline body: decode the deliver, run the entry under the turn
@@ -412,6 +442,12 @@ function trampoline(
 	try {
 		const verb = readSelector(verbPtr, verbLen);
 		const args = readArgArray(argsPtr, BigInt(argsLen));
+		const owner = activeDeliver;
+		const resolver = owner?.deferAtTellCap(turn) ?? null;
+		if (owner !== null && resolver !== null) {
+			if (resolver === 0n) return turnBreak(turn, owner.refuseTell(args).message);
+			return serveDeferred(owner, resolver, BigInt(ctx), turn, verb, args, outReply);
+		}
 		const hosted = runHosted(BigInt(ctx), verb, args, turn);
 		if (hosted === undefined) return turnBreak(turn, "no such hosted object");
 		return settleReply(turn, hosted.result, outReply);
@@ -498,56 +534,54 @@ export interface HostingHandle {
 	guardOpen(): void;
 	readonly ptr: Ptr;
 	readonly hosted: Map<bigint, bigint>;
-	registerBehavior(entry: BehaviorEntry): bigint;
+	/** `ffiOwned` hands the entry to the library's free callback. */
+	registerBehavior(entry: BehaviorEntry, ffiOwned?: boolean): bigint;
 	unregisterBehavior(id: bigint): void;
+	/** Own the retain a fresh capability carries. */
+	adoptOwnedRef(id: bigint): Ref;
 	/** Host identity used to select turn-time spawn on whichever Port arrived. */
 	readonly hostOwner: object;
 }
 
-/** Register `behavior` in the trampoline registry as an actor of this
- * connection, so a Forward whose target this side hosts composes in
- * process and a turn it runs can spawn turn-time. */
-function registerActor(h: HostingHandle, behavior: Behavior): bigint {
+/** The entry for `behavior` as an actor of this connection, so a Forward
+ * whose target this side hosts composes in process and a turn it runs can
+ * spawn turn-time. */
+function actorEntry(h: HostingHandle, behavior: Behavior): BehaviorEntry {
 	const hosted = h.hosted;
-	const entry: BehaviorEntry = {
+	return {
 		run: behavior,
 		resolveLocal: (refId: bigint): BehaviorEntry | undefined => {
 			const id = hosted.get(refId);
 			return id === undefined ? undefined : entryFor(id);
 		},
 	};
-	return h.registerBehavior(entry);
 }
 
 /** Register + mint a top-level or turn-time spawn; records the Host identity in
- * `hosted` so local Forward composition finds it. */
+ * `hosted` so local Forward composition finds it. The reference is owned: the
+ * library frees the entry once it and every exported copy are gone. */
 export function spawnHosted(h: HostingHandle, behavior: Behavior): Ref {
 	const turn = currentTurnFor(h.hostOwner);
 	if (turn === null) h.guardOpen();
-	const ctx = registerActor(h, behavior);
-	// free = NULL: the host never owns the row, so a refused mint must
-	// unregister it here or it pins the behavior for the process's life.
-	let refId: bigint;
+	const entry = actorEntry(h, behavior);
+	const ctx = h.registerBehavior(entry, true);
+	const out = new Uint8Array(8);
+	// The library frees an admitted registration on failure and leaves a null
+	// or reentry refusal here. Unregistering is idempotent with that free.
 	try {
-		if (turn !== null) {
-			refId = turnSpawn(turn, ctx);
-		} else {
-			const out = new Uint8Array(8);
-			checkHost(hostS.glowcap_host_session_spawn(
-				h.ptr,
-				trampolinePointer(),
-				ctx,
-				NULL,
-				ab(out),
-			));
-			refId = outU64(out);
-		}
+		checkHost(
+			turn === null
+				? hostS.glowcap_host_session_spawn(h.ptr, trampolinePointer(), ctx, hostedFreePointer(), ab(out))
+				: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), ab(out)),
+		);
 	} catch (err) {
 		h.unregisterBehavior(ctx);
 		throw err;
 	}
+	const refId = outU64(out);
+	entry.hostedId = refId;
 	h.hosted.set(refId, ctx);
-	return refFromId(refId);
+	return h.adoptOwnedRef(refId);
 }
 
 /** Register + publish by swiss name; records the Host identity in `hosted`. */
@@ -558,7 +592,7 @@ export function publishHosted(
 ): Ref {
 	h.guardOpen();
 	const swiss = encodeWireText(name);
-	const ctx = registerActor(h, behavior);
+	const ctx = h.registerBehavior(actorEntry(h, behavior));
 	const out = new Uint8Array(8);
 	// free = NULL: the host never owns the row, so a refused publish must
 	// unregister it here or it pins the behavior for the process's life.
@@ -579,12 +613,4 @@ export function publishHosted(
 	const refId = outU64(out);
 	h.hosted.set(refId, ctx);
 	return refFromId(refId);
-}
-
-/** Spawn a hosted object from INSIDE a turn. This is the turn-time form the host
- * allows where the top-level spawn is refused. Returns its opaque Host id. */
-function turnSpawn(turn: Ptr, ctxId: bigint): bigint {
-	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctxId, NULL, ab(out)));
-	return outU64(out);
 }

@@ -24,10 +24,17 @@
   (async vat host ffi pending-writes outbound outbound-frame outbound-prefix
          release-pending? close-result
          closing-state wire-failure transport-lost? transport-close-started?
+         ;; #f until a close is armed, then the semaphore posted once the
+         ;; transport has closed.
+         close-deadline
          retained-partner-abort))
 
 (define (session-closed? c) (unbox (async-connection-closed? (session-async c))))
 (define (session-released? c) (unbox (async-connection-released? (session-async c))))
+
+;; How long a closing byte-fed session waits for its partner to read. A
+;; parameter so a test can shorten it.
+(define session-close-timeout-ms (make-parameter DRIVER-TRANSPORT-CLOSE-MS))
 
 ;; The FFI handle for a session verb. Release frees it under the Host lock and
 ;; marks the shell released in that same region, so a caller reading the
@@ -57,17 +64,54 @@
   (define failure (unbox (session-wire-failure c)))
   (when failure (raise failure)))
 
+;; Bound how long a closing session waits for its partner to read. The
+;; writer's last pass and the transport's own close both wait on that partner,
+;; so the wait ends at the deadline. The first call arms it, and the transport
+;; closing disarms it. A loop-backed session's driver keeps the same deadline.
+(define (arm-session-close-deadline! c)
+  (define closed (make-semaphore 0))
+  (when (and (not (host-loop-of (session-host c)))
+             (box-cas-strong! (session-close-deadline c) #f closed))
+    (define seconds (/ (session-close-timeout-ms) 1000.0))
+    (void
+     (thread
+      (lambda ()
+        (unless (sync/timeout seconds (semaphore-peek-evt closed)) (abort-unread-close! c)))))))
+
+;; End the transport under a write or close the partner never read. A released
+;; Host has no session close left to raise the failure, so its journal takes it.
+(define (abort-unread-close! c)
+  (define failure
+    (make-glowcap-error
+     ERR-TIMEOUT "the partner did not read the session's close before its deadline"))
+  (record-session-wire-failure! c failure)
+  (when (unbox (host-released? (session-host c)))
+    (host-record-callerless-failure! (session-host c) "session.close" failure #:layer 'binding))
+  (define transport (async-connection-transport (session-async c)))
+  (when (abortable-transport? transport)
+    (with-handlers ([raised-failure?
+                     ;; The timeout above stays the reported cause, so this
+                     ;; loses only a second failure of the same close.
+                     (lambda (error)
+                       (record-session-wire-failure! c error)
+                       (void))])
+      ((abortable-transport-abort! transport))))
+  (close-session-transport! c))
+
 ;; Close the physical byte channel exactly once. A close refusal is terminal
 ;; evidence, but never skips FFI retirement or replaces an earlier cause.
 (define (close-session-transport! c)
   (set-box! (session-closing-state c) #t)
   (outbound-stop! (session-outbound c))
   (when (box-cas-strong! (session-transport-close-started? c) #f #t)
+    (arm-session-close-deadline! c)
     (with-handlers ([raised-failure?
                      (lambda (error)
                        (record-session-wire-failure! c error)
                        (void))])
-      ((async-transport-close! (async-connection-transport (session-async c)))))))
+      ((async-transport-close! (async-connection-transport (session-async c)))))
+    (define closed (unbox (session-close-deadline c)))
+    (when closed (semaphore-post closed))))
 
 ;; Retire a loop-backed shell after its loop can no longer project events.
 ;; Driver release owns the C allocation; this only completes Racket waiters.

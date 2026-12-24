@@ -29,6 +29,7 @@
 //! thread-local last-error (`glowcap_onion_last_error`), never the ocapn family's
 //! [`last_error`](crate::last_error).
 
+use core::fmt;
 use core::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
@@ -36,6 +37,7 @@ use std::sync::{Arc, Mutex};
 use std::rc::Rc;
 
 use crate::error_slot::error_slot;
+use crate::redact::Redacted;
 use crate::sys::onion as ffi;
 use crate::{Codec, Error, HintWireForm, Locator, Result};
 
@@ -78,7 +80,8 @@ fn require_archive() -> Result<()> {
 /// These are the three forms a real `torrc` produces. [`Auth::None`] is what an
 /// unauthenticated Unix control socket gives, and what upstream Goblins assumes.
 /// [`Auth::Cookie`] is the common default on a distribution's Tor package.
-#[derive(Debug, Clone, Copy, Default)]
+/// `Debug` output names the form and leaves the cookie or password out.
+#[derive(Clone, Copy, Default)]
 pub enum Auth<'a> {
 	#[default]
 	None,
@@ -90,13 +93,26 @@ pub enum Auth<'a> {
 	Password(&'a str),
 }
 
+impl fmt::Debug for Auth<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Auth::None => f.write_str("None"),
+			Auth::Cookie(cookie) => f.debug_tuple("Cookie").field(&Redacted::of(cookie)).finish(),
+			Auth::Password(password) => f
+				.debug_tuple("Password")
+				.field(&Redacted::of(password.as_bytes()))
+				.finish(),
+		}
+	}
+}
+
 /// Where Tor listens and what to ask it for.
 ///
 /// `socks` is required. Everything else is optional, and the defaults are the
 /// dial-only posture: no control endpoint, so no hosting. No stored key, so a
 /// fresh service. No forward endpoint, so a loopback port glowcap binds and
-/// reports to Tor.
-#[derive(Debug, Clone)]
+/// reports to Tor. `Debug` output leaves the service key out.
+#[derive(Clone)]
 pub struct Config<'a> {
 	/// Tor's SOCKS endpoint: an absolute Unix socket path, or a `host:port`.
 	pub socks: &'a str,
@@ -109,6 +125,18 @@ pub struct Config<'a> {
 	/// The local endpoint Tor forwards the service's virtual port to. Empty binds
 	/// a loopback port and reports the one the OS chose.
 	pub forward: &'a str,
+}
+
+impl fmt::Debug for Config<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("Config")
+			.field("socks", &self.socks)
+			.field("control", &self.control)
+			.field("auth", &self.auth)
+			.field("service_key", &Redacted::of(self.service_key))
+			.field("forward", &self.forward)
+			.finish()
+	}
 }
 
 /// Listener construction options. See [`ListenerIdentity`] for the difference

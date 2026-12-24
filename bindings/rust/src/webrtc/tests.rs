@@ -141,7 +141,12 @@ impl SignalingAuthority for Recorder {
 		match self.while_subscribing.get() {
 			Subscribing::Nothing => {}
 			Subscribing::Ends => {
-				let state = self.loopback.borrow().as_ref().and_then(std::rc::Weak::upgrade).unwrap();
+				let state = self
+					.loopback
+					.borrow()
+					.as_ref()
+					.and_then(std::rc::Weak::upgrade)
+					.unwrap();
 				done(state.ctx(), exchange);
 			}
 			Subscribing::Panics => panic!("the authority panicked while subscribing"),
@@ -357,7 +362,11 @@ fn a_dial_outside_a_local_set_is_refused_before_it_subscribes() {
 	let _record = failure_record();
 	let (recorder, _verbs, state) = state(Offer::Pending);
 	assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 1);
-	assert_eq!(recorder.subscribed.get(), 0, "a dial with no task subscribes to nothing");
+	assert_eq!(
+		recorder.subscribed.get(),
+		0,
+		"a dial with no task subscribes to nothing"
+	);
 	assert_eq!(state.open_exchanges(), 0);
 }
 
@@ -524,14 +533,30 @@ fn an_exchange_that_ends_while_subscribing_leaves_no_row_and_no_subscription() {
 
 #[test]
 fn an_authority_that_panics_while_subscribing_refuses_the_dial_and_sends_no_offer() {
-	let (recorder, _verbs, state) = state(Offer::Pending);
+	let (recorder, verbs, state) = state(Offer::Pending);
 	recorder.while_subscribing.set(Subscribing::Panics);
 	on_local_set(async {
 		assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 1);
 		assert_eq!(state.open_exchanges(), 0);
 		tokio::task::yield_now().await;
 		assert!(recorder.offers.borrow().is_empty());
+		assert!(
+			verbs.calls.borrow().is_empty(),
+			"the refused callback ends the dial, and the driver's step never sees the give-up verb"
+		);
 	});
+}
+
+#[test]
+fn an_authority_that_panics_while_subscribing_gives_the_accept_up() {
+	let (recorder, verbs, state) = state(Offer::Pending);
+	recorder.while_subscribing.set(Subscribing::Panics);
+	let offered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+		state.provide_offer("offerer", "offer-sdp")
+	}));
+	assert!(offered.is_err(), "the panic reaches the caller");
+	assert_eq!(state.open_exchanges(), 0);
+	assert_eq!(*verbs.calls.borrow(), [("offer", ACCEPT), ("fail", ACCEPT)]);
 }
 
 #[test]
@@ -581,4 +606,19 @@ fn an_authority_may_hand_in_an_offer_from_inside_candidate() {
 		2,
 		"the offer handed in from the callback started its own accept"
 	);
+}
+
+#[test]
+fn an_ice_server_prints_without_its_credential() {
+	let server = super::IceServer {
+		urls: vec!["turn:turn.example:3478".to_string()],
+		username: "relay-user".to_string(),
+		credential: "relay-pass".to_string(),
+	};
+	let printed = format!("{server:?}");
+	assert!(
+		printed.contains("relay-user") && printed.contains("credential: <redacted>"),
+		"{printed}"
+	);
+	assert!(!printed.contains("relay-pass"), "{printed}");
 }

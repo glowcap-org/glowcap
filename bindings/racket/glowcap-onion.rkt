@@ -126,7 +126,7 @@
 ;; The high-level server is a view over the generic loop server. It owns no
 ;; second listener queue or session table; the loop server remains the sole
 ;; authority for admission, accepted handles, and loop retirement.
-(struct onion-server (inner restoration-key) #:transparent)
+(struct onion-server (inner restoration-key))
 
 (define (onion-netlayer-forget! nl child)
   (ffi-parent-forget! (onion-netlayer-owner nl) child))

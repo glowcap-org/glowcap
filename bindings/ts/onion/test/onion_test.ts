@@ -208,6 +208,8 @@ Deno.test("onion: hosting reports the service Tor named", async () => {
 		assertDeepEquals(listener.serviceId, SERVICE_ID);
 		assertDeepEquals(listener.serviceId.length, SERVICE_ID_LENGTH);
 		assertDeepEquals(new TextDecoder().decode(listener.serviceKey), SERVICE_KEY);
+		assert(Deno.inspect(listener).includes(SERVICE_ID), "an inspected listener names its service");
+		assert(!Deno.inspect(listener).includes("serviceKey"), "an inspected listener does not print its key");
 		// Nothing has dialed, so the wait expires rather than parking.
 		assert(!(await listener.wait(1)));
 		// Releasing the owner retires borrowed children before its std.Io backend.

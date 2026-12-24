@@ -87,7 +87,9 @@ class _VerbsMixin:
 
         The returned identity is opaque. Wire export positions remain inside
         glowcap. It is valid inside a served turn, including a factory minting
-        the object it replies with.
+        the object it replies with. The reference is owned: when it and every
+        exported copy are gone, the actor is collected and its behavior entry
+        is released.
         """
         return _spawn_hosted(self, behavior)
 
@@ -122,7 +124,7 @@ class _VerbsMixin:
         as :class:`VowBroken`. A fulfillment that is not a live capability is
         :class:`FetchFailed`.
         """
-        return await _fetch_like(self, name.encode(), name, _host.glowcap_host_session_fetch, track=True)
+        return await _fetch_like(self, name.encode(), "fetch", _host.glowcap_host_session_fetch, track=True)
 
     async def enliven(self, sturdyref: str) -> Ref:
         """Enliven a sturdyref against this already-open session.
@@ -130,7 +132,7 @@ class _VerbsMixin:
         The complete locator is verified before the Host's dedup cache is
         consulted. This Session-level verb never dials.
         """
-        return await _fetch_like(self, sturdyref.encode(), sturdyref, _host.glowcap_host_session_enliven, track=True)
+        return await _fetch_like(self, sturdyref.encode(), "enliven", _host.glowcap_host_session_enliven, track=True)
 
     def send(self, target: Ref | RemotePromise, verb: str | None, args: list | None = None) -> RemotePromise:
         """Eventual-send ``verb(args)`` and return a pipelineable promise.

@@ -12,7 +12,14 @@ import { DESIGNATOR_SCHEME_ADDRESS, INVALID_ARGUMENT, TIMEOUT } from "@glowcap/a
 import { connectTcp, listenLoopback, type NetConn } from "../tcp.ts";
 import { bareLocator, GlowcapError, HANDSHAKE_TIMEOUT_MS, Host, Runtime, Session, Sym } from "../../runtime/mod.ts";
 
-import { _connectIroh, IrohNetlayer, Reachability } from "../../iroh/impl.ts";
+import {
+	_connectIroh,
+	connector as irohConnector,
+	type IrohConfig,
+	IrohNetlayer,
+	locator as irohLocator,
+	Reachability,
+} from "../../iroh/impl.ts";
 import { NULL } from "../../runtime/internal/ffi/runtime.ts";
 import { entryFor } from "../../runtime/trampoline.ts";
 
@@ -172,7 +179,7 @@ export async function run(managed: Runtime): Promise<void> {
 			const dialing = _connectIroh(
 				"00".repeat(32),
 				"",
-				Reachability.Direct,
+				{ reachability: Reachability.Direct },
 				host,
 				null,
 				abort.signal,
@@ -191,6 +198,48 @@ export async function run(managed: Runtime): Promise<void> {
 			await host.close();
 		}
 		ok("an iroh abort during endpoint creation releases before dialing");
+	}
+
+	// The byte connector's endpoint opens with every setting the caller gave it.
+	{
+		const netlayerType = IrohNetlayer as unknown as {
+			open: (config: IrohConfig) => Promise<IrohNetlayer>;
+		};
+		const originalOpen = netlayerType.open;
+		const refused = new Error("endpoint open refused");
+		let opened: IrohConfig | null = null;
+		netlayerType.open = (config) => {
+			opened = config;
+			return Promise.reject(refused);
+		};
+		const host = new Host();
+		const configured: IrohConfig = {
+			reachability: Reachability.Direct,
+			connectTimeoutMs: 1234,
+			idleTimeoutMs: 5678,
+			workerThreads: 2,
+		};
+		try {
+			let failure: unknown = null;
+			try {
+				await irohConnector(configured).connect(host, irohLocator("00".repeat(32)), {
+					introducer: null,
+					redeem: false,
+					handshakeTimeoutMs: null,
+				});
+			} catch (error) {
+				failure = error;
+			}
+			assert(failure === refused, "the iroh connector did not open an endpoint");
+			assert(
+				JSON.stringify(opened) === JSON.stringify(configured),
+				`the iroh connector opened its endpoint with ${JSON.stringify(opened)}`,
+			);
+		} finally {
+			netlayerType.open = originalOpen;
+			await host.close();
+		}
+		ok("the iroh byte connector opens its endpoint with the caller's whole configuration");
 	}
 
 	// A popped FLUSH may await byte-channel I/O. Host close waits for that

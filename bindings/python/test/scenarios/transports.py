@@ -441,6 +441,11 @@ def _onion_against_a_fake_daemon() -> None:
     # constructor reference is dropped by the transport-owned installer.
     from glowcap._loop import DriverLoop
 
+    printed = repr(
+        OnionConfig("127.0.0.1:9050", auth_kind=AUTH_PASSWORD, auth_secret="hunter2", service_key=b"restoring")
+    )
+    assert "9050" in printed and "hunter2" not in printed and "restoring" not in printed, printed
+
     control = _loopback()
     seen: list[str] = []
     thread = threading.Thread(target=_fake_control, args=(control, seen), daemon=True)

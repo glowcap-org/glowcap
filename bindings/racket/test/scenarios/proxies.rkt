@@ -275,3 +275,36 @@
 (server-close! rt-server)
 
 (printf "racket test OK: a behavior's mid-turn driving verb is refused and breaks its own answer\n")
+
+;; ── A proxy keeps its target ─────────────────────────────────────────────────
+;; Each proxy below holds the only reference to the tool it forwards to. The
+;; unheld actor is the control: once a collection drops its export row, the
+;; same collection has had its chance at the tools, and both still answer.
+(define kt-server (listen "127.0.0.1" 0))
+(define kt-serving (thread (lambda () (session-serve (accept kt-server)))))
+(define kt-session (open-test-session (tcp-locator "127.0.0.1" (server-port kt-server))))
+(define kt-host (session-host kt-session))
+(define kt-care (session-caretaker kt-session (session-spawn kt-session ^tool)))
+(define kt-limited (session-attenuate kt-session (session-spawn kt-session ^tool) '("get")))
+(define kt-tick (host-spawn kt-host (lambda (method . args) (void))))
+(define (kt-exports) (hash-count (vat-exports (session-vat kt-session))))
+(define kt-held (kt-exports))
+(void (session-spawn kt-session ^tool))
+(expect (= (add1 kt-held) (kt-exports)) "proxy target: the control actor was not exported")
+(let settle ([rounds 60])
+  (collect-garbage)
+  (sleep 0)
+  (drain-host-gc! kt-host)
+  (host-send kt-host kt-tick 'tick)
+  (when (and (> (kt-exports) kt-held) (> rounds 1)) (settle (sub1 rounds))))
+(expect (= kt-held (kt-exports))
+        (format "proxy target: ~a exports survived collection instead of ~a" (kt-exports) kt-held))
+(expect (= 42 (session-send kt-session kt-care 'add 41))
+        "proxy target: a caretaker lost its target to a collection")
+(expect (= 7 (session-send kt-session kt-limited 'get))
+        "proxy target: an attenuator lost its target to a collection")
+(session-close! kt-session)
+(thread-wait kt-serving)
+(server-close! kt-server)
+
+(printf "racket test OK: a forwarding proxy keeps its target through a collection\n")

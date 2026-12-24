@@ -38,7 +38,14 @@
                       #:recv [recv ws-recv]
                       #:send [send ws-send!]
                       #:close [close ws-close!])
-  (define c (connect (string->url url-string)))
+  ;; The custodian owns the socket and its reader, so shutting it down ends a
+  ;; send or close parked on a partner that reads nothing.
+  (define connection (make-custodian))
+  (define (abort!) (custodian-shutdown-all connection))
+  (define c
+    (with-handlers ([(lambda (_) #t) (lambda (error) (abort!) (raise error))])
+      (parameterize ([current-custodian connection])
+        (connect (string->url url-string)))))
   (define ch (make-channel))
   (define closed? (box #f))
   (define terminal (box #f))
@@ -114,7 +121,7 @@
                      (bytes-length msg) WS-MESSAGE-HIGH-WATER)]
              [else (when (post! msg) (loop))]))))))
 
-  (async-transport
+  (abortable-transport
    send-bytes!
    void
    (lambda (wake-evt)
@@ -137,8 +144,10 @@
      (stop!)
      (sync (semaphore-peek-evt close-done))
      (unless (eq? reader (current-thread)) (thread-wait reader))
+     (abort!)
      (define error (unbox failure))
-     (when error (raise error)))))
+     (when error (raise error)))
+   abort!))
 
 (module+ test
   (require rackunit
@@ -203,4 +212,33 @@
    (with-handlers ([exn:fail? values])
      ((async-transport-close! failed))
      #f)
-   read-failure))
+   read-failure)
+
+  ;; A send and a close parked on an unread socket both end at the abort.
+  (define unread-socket #f)
+  (define (wait-for-socket _connection)
+    (sync unread-socket)
+    (error 'test "the socket closed"))
+  (define unread
+    (ws-transport
+     "ws://unread.test/"
+     #:connect (lambda (_url)
+                 (set! unread-socket (thread (lambda () (sync never-evt))))
+                 'fake-websocket)
+     #:recv (lambda (_connection #:payload-type _payload-type)
+              (sync unread-socket)
+              eof)
+     #:send (lambda (connection _bytes #:payload-type _payload-type)
+              (wait-for-socket connection))
+     #:close wait-for-socket))
+  (define (parked-on operation)
+    (thread
+     (lambda ()
+       (check-exn #rx"the socket closed" operation))))
+  (define parked
+    (list (parked-on (lambda () ((async-transport-write-frame! unread) #"frame")))
+          (parked-on (async-transport-close! unread))))
+  (check-false (apply sync/timeout 0.05 parked))
+  ((abortable-transport-abort! unread))
+  (for ([operation (in-list parked)])
+    (check-not-false (sync/timeout 5 operation))))

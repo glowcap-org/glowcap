@@ -8,5 +8,11 @@
 (provide open-tcp-byte-transport)
 
 (define (open-tcp-byte-transport host port)
-  (define-values (in out) (tcp-connect host port))
-  (port-transport in out))
+  (define connection (make-custodian))
+  (with-handlers ([(lambda (_) #t)
+                   (lambda (error)
+                     (custodian-shutdown-all connection)
+                     (raise error))])
+    (define-values (in out)
+      (parameterize ([current-custodian connection]) (tcp-connect host port)))
+    (port-transport in out #:custodian connection)))

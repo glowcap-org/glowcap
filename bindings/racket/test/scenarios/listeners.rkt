@@ -541,7 +541,7 @@
       (with-handlers ([exn:fail:glowcap? values])
         (dial-byte-transport (make-string 64 #\a)
                              (format "127.0.0.1:~a" silent-port)
-                             IROH-REACH-DIRECT)
+                             (make-iroh-config IROH-REACH-DIRECT))
         'connected)))
   (define elapsed (- (current-inexact-milliseconds) started))
   (expect (and (exn:fail:glowcap? failure)
