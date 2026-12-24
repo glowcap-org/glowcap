@@ -39,7 +39,11 @@ test "core host: a staged inline gift keeps release custody after call cancellat
     }
 }
 
-const Owner = enum { observed, released, cancelled, host_cancelled };
+test "core host: a staged inline gift permits release between its failure and the notice of it" {
+    for ([_]model.CaptpVersion{ .v1_0, .next }) |profile| try stagedGiftOutcome(profile, .released_after_failure, false);
+}
+
+const Owner = enum { observed, released, released_after_failure, cancelled, host_cancelled };
 
 fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !void {
     const allocator = std.testing.allocator;
@@ -84,6 +88,12 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
         call = try gifter.callCapability(allocator, g_to_r.a, sink, "poke", &nested, 1024);
         break :blk id;
     } else try gifter.queueSendValues(g_to_r.a, sink, "poke", &nested, arena.allocator());
+    // A second staged send, so one unit of Host work cannot tell both vows
+    // of their failure.
+    const second_vow: ?u64 = if (owner == .released_after_failure)
+        try gifter.queueSendValues(g_to_r.a, sink, "poke", &nested, arena.allocator())
+    else
+        null;
     var staged_reply = NestedCallCapture{};
     if (owner == .observed) try gifter.vowOn(staged_vow, .{ .ctx = &staged_reply, .func = NestedCallCapture.record });
 
@@ -104,9 +114,13 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     try gifter.releaseCapability(widget, 1);
     try std.testing.expect((try gifter.capabilitySession(widget)) == g_to_e.a);
 
+    var first_ticket: ?u64 = null;
     var gift_ticket: ?u64 = null;
     while (try harness.popAction(&gifter)) |action| switch (action) {
-        .need_gift_id => |needed| gift_ticket = needed.ticket,
+        .need_gift_id => |needed| {
+            if (first_ticket == null) first_ticket = needed.ticket;
+            gift_ticket = needed.ticket;
+        },
         .flush => |peer_handle| {
             const session = if (peer_handle == g_to_e.a.peer_handle)
                 g_to_e.a
@@ -134,7 +148,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
         return;
     }
 
-    if (owner != .observed) {
+    if (owner != .observed and owner != .released_after_failure) {
         if (call) |held| {
             held.deinit();
             call = null;
@@ -152,6 +166,23 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     if (success) {
         const gift_id = @as([32]u8, @splat(0x5a));
         try handoff_fixtures.heard(try gifter.provideGiftId(gift_ticket.?, &gift_id));
+    } else if (owner == .released_after_failure) {
+        // One unit of Host work per verb leaves a failure notice queued, so
+        // a release meets a send that already failed and a vow not yet told.
+        const quantum = gifter.opts.host_work_quantum;
+        gifter.opts.host_work_quantum = 1;
+        try std.testing.expect(first_ticket.? != gift_ticket.?);
+        _ = try gifter.giftIdFailed(first_ticket.?);
+        _ = try gifter.giftIdFailed(gift_ticket.?);
+        const first_untold = !gifter.vows.get(staged_vow).?.settled;
+        const second_untold = !gifter.vows.get(second_vow.?).?.settled;
+        try std.testing.expect(first_untold or second_untold);
+        const untold = if (first_untold) staged_vow else second_vow.?;
+        const answer = gifter.vows.get(untold).?.vow.far;
+        try std.testing.expect(!port.peer.canObserveAnswer(answer));
+        try gifter.vowRelease(untold);
+        gifter.opts.host_work_quantum = quantum;
+        try gifter.vowRelease(if (first_untold) second_vow.? else staged_vow);
     } else {
         _ = try gifter.giftIdFailed(gift_ticket.?);
     }
@@ -192,6 +223,9 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
                 }
             }
         },
+        // The vow told before its release still reports its break, and a
+        // one-unit drain yields with work remaining.
+        .failed, .resume_work => if (owner != .released_after_failure) return error.UnexpectedAction,
         else => return error.UnexpectedAction,
     };
     try std.testing.expectEqual(@as(usize, @intFromBool(success)), deliveries);
