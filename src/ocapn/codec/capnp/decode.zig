@@ -191,10 +191,14 @@ fn projectBody(reader: Reader, kind: Kind, body: StructLoc, slab: *model.view.Va
 
 fn projectDeliverBody(reader: Reader, body: StructLoc, slab: *model.view.ValueSlab) Error!model.view.Body {
     const flags: layout.DeliverFlags = @bitCast(try reader.dataWord(body, 0));
-    var resolve_me: ?model.view.Reference = null;
-    if (flags.has_resolve_me) {
-        if (try reader.followStruct(body, 2)) |ref_loc| resolve_me = try values.neutralReferenceView(reader, ref_loc, &values.chargeHintList);
-    }
+    // The flag and the pointer both say whether a resolver is present, so a
+    // frame where they disagree has no single reading.
+    const resolver_loc = try reader.followStruct(body, 2);
+    if (flags.has_resolve_me != (resolver_loc != null)) return Error.MalformedFrame;
+    const resolve_me: ?model.view.Reference = if (resolver_loc) |ref_loc|
+        try values.neutralReferenceView(reader, ref_loc, &values.chargeHintList)
+    else
+        null;
     return .{ .deliver = .{
         .target = try values.neutralReferenceView(reader, (try reader.followStruct(body, 0)) orelse return Error.MalformedFrame, &values.chargeHintList),
         .args = try values.neutralArgs(reader, body, 1, &values.chargeHintList, slab, 0),

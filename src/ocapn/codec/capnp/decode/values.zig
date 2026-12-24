@@ -387,8 +387,11 @@ pub fn hintEntry(reader: Reader, loc: StructLoc) Error!model.HintEntry {
 }
 
 fn neutralPeerLocator(reader: Reader, loc: StructLoc, comptime observe_hints: ?HintListObserver) Error!model.view.PeerLocator {
-    const empty_false = (try reader.dataWord(loc, 0)) & 1 != 0;
-    const wire_form: model.Hints.WireForm = if (empty_false) .boolean_false else .map;
+    const wire_form: model.Hints.WireForm = switch (try reader.dataWord(loc, 0)) {
+        0 => .map,
+        1 => .boolean_false,
+        else => return Error.MalformedFrame,
+    };
     // `compositeList` is null for an empty list, so a list it returns has
     // at least one entry.
     const clist = (try compositeList(reader, loc, 2)) orelse return .{

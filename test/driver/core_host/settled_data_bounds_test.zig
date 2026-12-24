@@ -111,6 +111,22 @@ test "an answer whose data holds its own promise breaks the promise instead of h
     try std.testing.expectEqual(0, f.host.capability_promises.count());
 }
 
+test "a chain limit of the largest count still bounds the search for a cycle" {
+    var f: Fixture = undefined;
+    try f.init(0xC5, "127.0.0.1:9939");
+    defer f.deinit();
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    f.host.opts.limits.max_resolution_chain = std.math.maxInt(usize);
+    const questions = try Questions.ask(&f, arena, 1);
+    try questions.answer(0, .{ .list = questions.promises });
+    try std.testing.expectEqualStrings(engine.resolution_chain.cycle_message, rowOf(&f, questions.promises[0]).state.broken.message());
+    try questions.release(0);
+    try std.testing.expectEqual(0, f.host.capability_promises.count());
+}
+
 test "two answers that hold each other's promises leave no row behind" {
     var f: Fixture = undefined;
     try f.init(0xC6, "127.0.0.1:9932");
