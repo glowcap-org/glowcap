@@ -286,7 +286,7 @@ test "tcp connect and accept reject the unknown codec selector" {
     try std.testing.expect(conn == null);
 }
 
-test "tcp listener readiness fd is level-readable until accept" {
+test "tcp listener readiness fd is level-readable until a ready accept takes the connection" {
     var netlayer: ?*ct.GlowcapTcpNetlayer = null;
     try std.testing.expectEqual(c.GLOWCAP_OK, ct.glowcap_tcp_netlayer_new(&tcp_config, &netlayer));
     const netlayer_ptr = netlayer.?;
@@ -306,6 +306,12 @@ test "tcp listener readiness fd is level-readable until accept" {
     try std.testing.expect(fd >= 0);
     var pollfd = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
     try std.testing.expectEqual(@as(usize, 0), try std.posix.poll(&pollfd, 0));
+    var accepted: ?*ct.GlowcapTcpConn = null;
+    try std.testing.expectEqual(
+        c.GLOWCAP_ERR_WOULD_BLOCK,
+        ct.glowcap_tcp_accept_ready(listener_ptr, null, c.GLOWCAP_CODEC_SYRUP, frame_cap, &accepted, null, 0, null),
+    );
+    try std.testing.expect(accepted == null);
 
     var port: u16 = 0;
     try std.testing.expectEqual(c.GLOWCAP_OK, ct.glowcap_tcp_listener_port(listener_ptr, &port));
@@ -319,12 +325,18 @@ test "tcp listener readiness fd is level-readable until accept" {
     try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&pollfd, 1000));
     try std.testing.expect(pollfd[0].revents & std.posix.POLL.IN != 0);
 
-    var accepted: ?*ct.GlowcapTcpConn = null;
     try std.testing.expectEqual(
         c.GLOWCAP_OK,
-        ct.glowcap_tcp_accept(listener_ptr, null, c.GLOWCAP_CODEC_SYRUP, frame_cap, &accepted, null, 0, null),
+        ct.glowcap_tcp_accept_ready(listener_ptr, null, c.GLOWCAP_CODEC_SYRUP, frame_cap, &accepted, null, 0, null),
     );
     defer _ = ct.glowcap_tcp_conn_release(accepted.?, null, 0, null);
+    // The queue is empty again, so a second take waits for nothing.
+    var none: ?*ct.GlowcapTcpConn = null;
+    try std.testing.expectEqual(
+        c.GLOWCAP_ERR_WOULD_BLOCK,
+        ct.glowcap_tcp_accept_ready(listener_ptr, null, c.GLOWCAP_CODEC_SYRUP, frame_cap, &none, null, 0, null),
+    );
+    try std.testing.expect(none == null);
 }
 
 test "tcp release resolves a racing Zig accept" {

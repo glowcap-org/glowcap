@@ -469,11 +469,11 @@ export const HOST_ARCHIVE_FINGERPRINT = 16451437631324969201n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 2370009923873715598n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const TCP_ARCHIVE_FINGERPRINT = 12235054440520285484n;
+export const TCP_ARCHIVE_FINGERPRINT = 15655610105469568239n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const INPROC_ARCHIVE_FINGERPRINT = 5626579497172608548n;
 /** The C contract fingerprint of `libglowcap_net_transport_onion`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const ONION_ARCHIVE_FINGERPRINT = 8120781236923367614n;
+export const ONION_ARCHIVE_FINGERPRINT = 3888741822211710394n;
 /** The C contract fingerprint of `libglowcap_net_transport_iroh`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const IROH_ARCHIVE_FINGERPRINT = 11819558371760912167n;
 /** The C contract fingerprint of `libglowcap_net_transport_relay`. The loader compares it with the library's own before the first call and refuses a stale companion. */

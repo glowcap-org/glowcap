@@ -23,11 +23,12 @@
 (provide (except-out (all-from-out "ffi-tcp-gen.rkt")
                      glowcap_tcp_connect*
                      glowcap_tcp_accept*
+                     glowcap_tcp_accept_ready*
                      glowcap_tcp_conn_read_frame*
                      glowcap_tcp_conn_write_frame*
                      glowcap_tcp_conn_release*)
          glowcap_tcp_connect
-         glowcap_tcp_accept
+         glowcap_tcp_accept_ready
          glowcap_tcp_conn_read_frame
          glowcap_tcp_conn_write_frame
          glowcap_tcp_conn_release)
@@ -39,10 +40,12 @@
                                        netlayer host host-len port options codec
                                        max-frame out))))
 
-(define (glowcap_tcp_accept listener options codec max-frame)
+;; The place's own thread makes this call, so it takes only a queued connection
+;; and answers WOULD-BLOCK otherwise.
+(define (glowcap_tcp_accept_ready listener options codec max-frame)
   (call/out _pointer #f
             (lambda (out)
-              (call/without-diagnostic glowcap_tcp_accept*
+              (call/without-diagnostic glowcap_tcp_accept_ready*
                                        listener options codec max-frame out))))
 
 (define (glowcap_tcp_conn_read_frame conn frame)

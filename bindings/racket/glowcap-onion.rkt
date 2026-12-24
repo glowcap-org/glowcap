@@ -434,9 +434,10 @@
    #:accept
    (lambda ()
      (define-values (rc h)
-       (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
-     (check/onion rc)
-     (onion-connection h (make-lane) (make-lane) nl))
+       (glowcap_onion_accept_ready (onion-listener-handle lst) (codec-id codec) max-frame))
+     (and (not (= rc WOULD-BLOCK))
+          (begin (check/onion rc)
+                 (onion-connection h (make-lane) (make-lane) nl))))
    #:release onion-connection-release!
    #:finalizer "onion-connection.finalize"))
 

@@ -277,6 +277,7 @@ Releases before 0.1.10 are in the
 - A panic in a Rust WebRTC signaling callback is recorded with its message. Before, the dial or accept was refused and the message was lost.
 - A Rust iroh dial that is waiting when its endpoint's readiness task fails is canceled in the library. Before, the caller got the failure while the dial went on connecting.
 - A listener's waiting accept no longer treats a connection that vanished before it was taken as the listener closing. It waits for the next one, and a close always wakes it.
+- Racket: a `tcp` or `onion` listener no longer stalls every thread in its place when a connection vanishes between becoming ready and being taken. Its accept now takes only a queued connection, through the new C calls `glowcap_tcp_accept_ready` and `glowcap_onion_accept_ready`. They return `GLOWCAP_ERR_WOULD_BLOCK` when nothing is queued, and they are the calls to pair with a listener's readiness descriptor.
 - Racket: a session or Host close keeps its deadline when the caller that started it is ended with its custodian. Before, a later Host close could wait without end.
 - Racket: when a behavior's reply cannot be sent, the settled promises and closed sessions from the same pass still reach their listeners before the failure is raised. Before, the failure dropped them.
 - A Racket session dialed over the onion or in-process transport ends its handshake at the deadline when the other side stops sending, and a break reaches a thread waiting on it. Before, the dial waited for a whole message with no limit.

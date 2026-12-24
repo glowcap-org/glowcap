@@ -68,6 +68,10 @@ pub const Listener = struct {
         return self.socket.acceptStream(options);
     }
 
+    pub fn acceptReadyStream(self: *Listener, options: runtime.StreamOptions) runtime.AcceptError!?std.Io.net.Stream {
+        return self.socket.acceptReadyStream(options);
+    }
+
     pub fn localLocator(self: *const Listener, allocator: std.mem.Allocator) netlayer.ListenError!model.PeerLocator {
         return advertisement.locator(allocator, self.profile, self.localAddress(), self.identity);
     }

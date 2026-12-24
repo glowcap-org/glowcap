@@ -280,8 +280,9 @@ fn copyOut(bytes: []const u8, out: ?[*]u8, cap: usize, out_len: ?*usize) bool {
     return true;
 }
 
-/// Block until Tor forwards a circuit to this service, returning an owned
-/// connection handle framing on `codec`.
+/// Return an owned connection handle framing on `codec`. `.wait` blocks until
+/// Tor forwards a circuit to this service, and `.ready` answers
+/// `GLOWCAP_ERR_WOULD_BLOCK` when none is queued.
 ///
 /// The partner's claimed location is unverified on this side: Tor tells a hidden
 /// service nothing about who dialed it. ADR-0042 records that, and the pinned
@@ -291,6 +292,7 @@ fn onionAccept(
     codec: u32,
     max_frame_bytes: usize,
     out_conn: ?*?*GlowcapOnionConn,
+    mode: net.AcceptMode,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
@@ -301,15 +303,13 @@ fn onionAccept(
 
     const payload = beginConn(lpayload.allocator, max_frame_bytes) catch |err|
         return c.failInternal("onion accept", err);
-    payload.stream = lpayload.listener.acceptFrameStream(
-        lpayload.allocator,
-        codec_id,
-        max_frame_bytes,
-        payload.read_buf,
-        payload.write_buf,
-    ) catch |err| {
+    const accepted = lpayload.listener.acceptFrameStream(mode, lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf);
+    payload.stream = (accepted catch |err| {
         abortConn(payload);
         return failure_projection.accept(err);
+    }) orelse {
+        abortConn(payload);
+        return c.GLOWCAP_ERR_WOULD_BLOCK;
     };
     slot.* = @ptrCast(payload);
     return GLOWCAP_OK;
@@ -323,12 +323,13 @@ pub fn accept(
     out_error: ?[*]u8,
     error_cap: usize,
     out_error_len: ?*usize,
+    mode: net.AcceptMode,
 ) i32 {
     if (!c.optionalCallErrorOutputIsValid(out_error, error_cap, out_error_len)) {
         return GLOWCAP_ERR_NULL_POINTER;
     }
     return c.captureCallError(
-        onionAccept(listener, codec, max_frame_bytes, out_conn),
+        onionAccept(listener, codec, max_frame_bytes, out_conn, mode),
         out_error,
         error_cap,
         out_error_len,

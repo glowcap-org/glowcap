@@ -150,11 +150,12 @@
    #:accept
    (lambda ()
      (define-values (rc h)
-       (glowcap_tcp_accept (listener-handle lst)
-                           (optional-tcp-stream-options->c options)
-                           (codec-id codec) max-frame))
-     (check/tcp rc)
-     (connection h nl))
+       (glowcap_tcp_accept_ready (listener-handle lst)
+                                 (optional-tcp-stream-options->c options)
+                                 (codec-id codec) max-frame))
+     (and (not (= rc WOULD-BLOCK))
+          (begin (check/tcp rc)
+                 (connection h nl))))
    #:release connection-release!
    #:finalizer "tcp-connection.finalize"))
 

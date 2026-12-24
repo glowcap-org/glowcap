@@ -54,8 +54,9 @@ pub const symbols = [_]Symbol{
         .nonblocking = true,
     },
     // The readiness half: both return at once, so neither is blocking in either
-    // sense. An embedder that polls these never reaches the blocking rows for the
-    // arrival case, so the transport stays usable from an event loop.
+    // sense. An embedder that polls these and takes arrivals with
+    // `glowcap_onion_accept_ready` never waits in a call, so the transport stays
+    // usable from an event loop.
     .{ .name = "glowcap_onion_listener_readiness_fd", .out_params = &.{1} },
     .{ .name = "glowcap_onion_conn_readiness_fd", .out_params = &.{1} },
     .{
@@ -64,6 +65,7 @@ pub const symbols = [_]Symbol{
         .blocking = true,
         .nonblocking = true,
     },
+    .{ .name = "glowcap_onion_accept_ready", .out_params = &.{ 3, 4, 6 } },
     .{
         .name = "glowcap_onion_conn_read_frame",
         .out_params = &.{ 1, 2, 4 },

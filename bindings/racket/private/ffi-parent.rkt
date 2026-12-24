@@ -93,13 +93,15 @@
 ;; `parent`, with its finalizer registered. `accepts` and `closing` are the
 ;; listener's: a box counting the connections it has accepted, and the semaphore
 ;; its release posts. `readiness-fd` returns the listener's descriptor or raises
-;; once the listener is closed, and `accept` makes the foreign call and wraps its
-;; connection.
+;; once the listener is closed. `accept` makes the foreign call and wraps its
+;; connection, or returns #f when none was queued.
 ;;
-;; The foreign accept blocks the place until a connection arrives, so it runs only
-;; once the descriptor is readable. An accepter parks holding nothing, and one
-;; atomic section holds the checks and the call, so a kill leaves the listener as
-;; it was and a release waits for no thread.
+;; The foreign accept runs on the place's own thread, so it must never wait: a
+;; readable descriptor is a hint, and a connection can vanish before it is taken.
+;; A transport whose arrivals can vanish passes an accept that only takes a queued
+;; one. An accepter parks holding nothing, and one atomic section holds the checks
+;; and the call, so a kill leaves the listener as it was and a release waits for
+;; no thread.
 ;;
 ;; One readable descriptor wakes every parked accepter, and one connection is all
 ;; it promises. The first to accept moves the count, and the rest see it moved and

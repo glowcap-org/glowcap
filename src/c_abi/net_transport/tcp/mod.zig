@@ -93,8 +93,6 @@ const codecFromC = c.codecFromC;
 const GLOWCAP_OK = c.GLOWCAP_OK;
 const GLOWCAP_ERR_NULL_POINTER = c.GLOWCAP_ERR_NULL_POINTER;
 const GLOWCAP_ERR_INVALID_ARGUMENT = c.GLOWCAP_ERR_INVALID_ARGUMENT;
-const GLOWCAP_ERR_SESSION = c.GLOWCAP_ERR_SESSION;
-const GLOWCAP_ERR_INTERNAL = c.GLOWCAP_ERR_INTERNAL;
 const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 const GLOWCAP_ERR_IO = c.GLOWCAP_ERR_IO;
 
@@ -405,9 +403,9 @@ pub export fn glowcap_tcp_listener_port(listener: ?*GlowcapTcpListener, out_port
 }
 
 /// Return the listener's borrowed readiness descriptor. An embedder parks its
-/// reactor on this fd and calls `glowcap_tcp_accept` after it is readable.
-/// Readiness is advisory: another accept consumer or a close can spend it first,
-/// so serialize consumers when the reactor must not park. The listener owns the
+/// reactor on this fd and calls `glowcap_tcp_accept_ready` after it is readable.
+/// Readiness is advisory: a connection can vanish before it is taken, and
+/// `glowcap_tcp_accept` would then wait for the next one. The listener owns the
 /// fd. Do not close it or use it after `glowcap_tcp_listener_release`.
 pub export fn glowcap_tcp_listener_readiness_fd(listener: ?*GlowcapTcpListener, out_fd: ?*i32) i32 {
     c.lastErrorClear();
@@ -419,14 +417,16 @@ pub export fn glowcap_tcp_listener_readiness_fd(listener: ?*GlowcapTcpListener, 
     return GLOWCAP_OK;
 }
 
-/// Block until a client connects, returning an owned connection handle framing
-/// on `codec`.
+/// Return an owned connection handle framing on `codec`. `.wait` blocks until a
+/// client connects, and `.ready` answers `GLOWCAP_ERR_WOULD_BLOCK` when none is
+/// queued.
 fn tcpAccept(
     listener: ?*GlowcapTcpListener,
     options: ?*const GlowcapTcpStreamOptions,
     codec: u32,
     max_frame_bytes: usize,
     out_conn: ?*?*GlowcapTcpConn,
+    mode: net.AcceptMode,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
@@ -441,10 +441,14 @@ fn tcpAccept(
 
     const payload = beginConn(lpayload.allocator, max_frame_bytes) catch |err|
         return c.failInternal("tcp accept", err);
-    payload.stream = lpayload.listener.acceptFrameStream(lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf, stream_options) catch |err| {
+    const accepted = lpayload.listener.acceptFrameStream(mode, lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf, stream_options);
+    payload.stream = (accepted catch |err| {
         abortConn(payload);
         setLastError("accept: {s}", .{@errorName(err)});
         return c.netlayerFailureCode(err);
+    }) orelse {
+        abortConn(payload);
+        return c.GLOWCAP_ERR_WOULD_BLOCK;
     };
     slot.* = @ptrCast(payload);
     return GLOWCAP_OK;
@@ -467,7 +471,32 @@ pub export fn glowcap_tcp_accept(
         return GLOWCAP_ERR_NULL_POINTER;
     }
     return c.captureCallError(
-        tcpAccept(listener, options, codec, max_frame_bytes, out_conn),
+        tcpAccept(listener, options, codec, max_frame_bytes, out_conn, .wait),
+        out_error,
+        error_cap,
+        out_error_len,
+    );
+}
+
+/// As `glowcap_tcp_accept` without the wait. Returns `GLOWCAP_ERR_WOULD_BLOCK`
+/// when no connection is queued, so a reactor parked on
+/// `glowcap_tcp_listener_readiness_fd` never waits inside the call.
+pub export fn glowcap_tcp_accept_ready(
+    listener: ?*GlowcapTcpListener,
+    options: ?*const GlowcapTcpStreamOptions,
+    codec: u32,
+    max_frame_bytes: usize,
+    out_conn: ?*?*GlowcapTcpConn,
+    out_error: ?[*]u8,
+    error_cap: usize,
+    out_error_len: ?*usize,
+) i32 {
+    c.lastErrorClear();
+    if (!c.optionalCallErrorOutputIsValid(out_error, error_cap, out_error_len)) {
+        return GLOWCAP_ERR_NULL_POINTER;
+    }
+    return c.captureCallError(
+        tcpAccept(listener, options, codec, max_frame_bytes, out_conn, .ready),
         out_error,
         error_cap,
         out_error_len,

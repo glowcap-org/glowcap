@@ -207,6 +207,21 @@ pub const Listener = struct {
         self.gate.lock(self.io);
         defer self.gate.unlock(self.io);
         const stream = try (try self.gate.acceptStream(self.io, &self.server, .wait)).unwrap();
+        return self.configured(stream, options);
+    }
+
+    /// Take one queued stream without waiting, or null when none is queued.
+    pub fn acceptReadyStream(self: *Listener, options: StreamOptions) AcceptError!?Stream {
+        self.gate.lock(self.io);
+        defer self.gate.unlock(self.io);
+        return switch (try self.gate.acceptStream(self.io, &self.server, .ready)) {
+            .stream => |stream| try self.configured(stream, options),
+            .would_block => null,
+            .arrival_failed => |err| err,
+        };
+    }
+
+    fn configured(self: *Listener, stream: Stream, options: StreamOptions) AcceptError!Stream {
         configureStream(stream, options) catch |err| {
             stream.close(self.io);
             return err;

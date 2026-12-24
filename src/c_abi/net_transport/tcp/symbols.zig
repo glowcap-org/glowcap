@@ -32,6 +32,7 @@ pub const symbols = [_]Symbol{
         .blocking = true,
         .nonblocking = true,
     },
+    .{ .name = "glowcap_tcp_accept_ready", .out_params = &.{ 4, 5, 7 } },
     .{
         .name = "glowcap_tcp_conn_read_frame",
         .out_params = &.{ 1, 2, 4 },
