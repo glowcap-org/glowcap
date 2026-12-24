@@ -217,7 +217,7 @@ A plan can succeed with changes pending. An apply checks the plan again, makes t
 
 If Scout manages the workshop, you can prepare its session before the room exists. Preview `--node session/scout` and add `--apply` to proceed. Updating files can stop Scout. Session preparation never starts the agent.
 
-On the **Deployment** page under **Operator**, prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
+On the **Deployment** page under **Operator**, look at **Changes to review**. Prepare Scout under **Bot sessions needing attention**, restore the workshop under **Rooms**, then start Scout under **Bots**. On the host, `--node bot/scout --apply` can handle all three steps together when the room is new. If Scout’s session reveals an existing room, Rooms stops before joining it or recovering management. Preview the same node again and review the room it found.
 
 Use `--node rooms` to check room managers and policies or `--node bots` to check the fleet and its memberships. Only a full host apply stops bots marked `stopped`. To work on one item, use `--node bot/scout`, `--node room/workshop` or `--node owner`.
 
@@ -235,7 +235,7 @@ To stop Scout, replace its settings with `"scout": {"state": "stopped"}`. A full
 
 Suppose you remove Scout from the target. Should Rooms delete Scout’s working copy, or does someone else look after it now?
 
-Look at **If omitted** on the bot’s row in **Operator → Deployment**. On the host, run `glowcap apps rooms deployment configure --dir "$PWD"`. The plan labels each running bot as managed or unmanaged. In JSON, read `conditions["bot/scout"].managed` or, for a stopped bot, `conditions["stop/scout"].managed`.
+In **Operator → Deployment**, open the bot’s row under **Bots** and look at **If omitted**. On the host, run `glowcap apps rooms deployment configure --dir "$PWD"`. The plan labels each running bot as managed or unmanaged. In JSON, read `conditions["bot/scout"].managed` or, for a stopped bot, `conditions["stop/scout"].managed`.
 
 Rooms manages the projects it creates while applying the target. If you leave one out of a later target, the next full plan asks you to approve permanent removal. A bot you created independently or before this feature stays unmanaged until you adopt it. Either way, while Scout is in the file, Rooms applies its settings. Omitting a room, membership or permission does not delete the room, expel a member or revoke a link.
 
@@ -342,7 +342,7 @@ Check the project, volumes and local files. If another service mounts anything i
 glowcap apps rooms deployment configure --dir "$PWD" --remove scout --confirm "$digest"
 ```
 
-If the command stops partway through, repeat the preview and review what remains before confirming again. If deletion finished but the host still has a management record, the full plan shows `forget`. Run a full apply to clear that record. Once the CLI lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
+If the command stops partway through, repeat the preview and review what remains before confirming again. If deletion finished but the host still has a management record, the full plan shows `forget`. Run a full apply to clear that record. Once the CLI lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look for the bot under **Bots**, where its row says **Permanent removal**. Only the host can confirm deletion.
 
 Source repositories, files in `baseline/scout/` and other sessions’ histories stay where they are. Disconnect the old [invitation mount](#let-someone-invite-scout-to-one-room) from the coordinator. Reusing Scout’s key won’t reactivate it.
 
@@ -405,9 +405,9 @@ Run `deployment up` again to attach the directories. The container reads the rep
 glowcap apps rooms deployment configure --dir "$PWD" --watch
 ```
 
-Under **Operations**, open **Operator** and choose **Deployment**. If the workshop is blocked, expand the list under **#workshop** to see which bots and memberships depend on it. Open **Saved configuration** sections to check the manager, bot settings and intended recipients of each link.
+Under **Operations**, open **Operator** and choose **Deployment**. If the workshop is blocked, expand the list under **#workshop** to see which bots and memberships depend on it. Open a row under **Rooms** or **Bots** to check its manager or settings, who is meant to join or operate it, and any membership or link that isn’t ready.
 
-Under **Changes to review**, choose **Review changes** for one item or **Review all** for a group. Check the names and saved settings, then choose **Restore settings**. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
+Under **Changes to review**, choose **Review** for one item or **Review all** for a group. Check the names and saved settings, then choose **Restore settings**. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
 
 Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 

@@ -1,5 +1,5 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { type Conditions, membership, sessions, states, type Target } from "./report.ts";
+import { type Conditions, membership, type Report, sessions, states, type Target } from "./report.ts";
 
 function sessionName(cfg: Target, key: string) {
 	if (key === "@shared") return cfg.owner;
@@ -7,7 +7,17 @@ function sessionName(cfg: Target, key: string) {
 	return bot?.state === "running" ? bot.nickname ?? key : key;
 }
 
-type Item = { key: string; title: string; detail?: string; manager?: string; facts?: Record<string, string> };
+type Item = {
+	key: string;
+	title: string;
+	/** The one line that tells this resource from its neighbors. */
+	line?: string;
+	/** A word that sorts it, such as a room's policy. */
+	kind?: string;
+	detail?: string;
+	manager?: string;
+	facts?: Record<string, string>;
+};
 
 function profile(name: string, bot: Extract<Target["bots"][string], { state: "running" }>) {
 	const facts: Record<string, string> = {
@@ -32,6 +42,8 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 		const managed = conditions[key]?.managed;
 		return managed === undefined ? {} : { [copy.omission]: managed ? copy.managed : copy.unmanaged };
 	}
+	const receives = (session: string) =>
+		cfg.operations.filter((op) => op.session === session).map((op) => op.capability).join(", ");
 	return [
 		{
 			key: "shared",
@@ -39,7 +51,8 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			rows: [{
 				key: "owner",
 				title: cfg.owner,
-				detail: copy.session,
+				line: copy.session,
+				...(receives("@shared") && { facts: { [copy.receives]: receives("@shared") } }),
 			}],
 		},
 		{
@@ -75,6 +88,8 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				return {
 					key: "room/" + room.name,
 					title: "#" + room.name,
+					line: copy.roomLine(manager, selected.length),
+					kind: room.policy,
 					manager,
 					facts,
 					detail: copy.membershipScope,
@@ -89,8 +104,9 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				const key = "bot/" + name;
 				const facts = { ...profile(name, bot), ...ownership(key) };
 				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
+				if (receives(name)) facts[copy.receives] = receives(name);
 				facts[copy.rooms] = conditions[key].rooms.map((room) => "#" + room).join(", ") || copy.dm;
-				return { key, title: label(name), facts };
+				return { key, title: label(name), line: copy.botLine(bot.harness, bot.permission, bot.project), facts };
 			}),
 		},
 		{
@@ -119,6 +135,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "stopped").map((name) => ({
 				key: "stop/" + name,
 				title: name,
+				line: copy.stopped,
 				detail: copy.stop,
 				facts: ownership("stop/" + name),
 			})),
@@ -131,6 +148,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				return {
 					key,
 					title: name,
+					line: copy.removed,
 					detail: conditions[key]?.status === "current"
 						? conditions[key].managed ? copy.forget : copy.removalDone
 						: cfg.bots[name]
@@ -141,7 +159,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 		},
 	].filter((group) => group.rows.length);
 }
-function stateLabel(group: string, state: typeof states[keyof typeof states]) {
+function stateLabel(group: string, state: keyof typeof copy.states) {
 	if (state === "reconciled") {
 		if (group === "removed") return copy.absent;
 		if (group === "stopped") return copy.offline;
@@ -149,17 +167,15 @@ function stateLabel(group: string, state: typeof states[keyof typeof states]) {
 	return copy.states[state];
 }
 
-function summary(group: string, rows: { label: string }[], current: number) {
-	if (group === "stopped") return copy.stoppedCount(rows.length);
-	if (group === "removed") return copy.absentCount(current, rows.length);
-	return rows.length === 1 ? rows[0].label : copy.ready(current, rows.length);
-}
-
 export function branches(cfg: Target, conditions: Conditions) {
 	return groups(cfg, conditions).map((group) => {
 		const rows = group.rows.map((row) => {
 			const check = conditions[row.key];
-			const state = states[check?.status ?? "unchecked"];
+			const status = check?.status ?? "unchecked";
+			// The host clears the record of a bot that is gone, so that is still work.
+			const removal = group.key === "removed" &&
+				(status === "pending" || (status === "current" && check?.managed));
+			const state = removal ? "removal" : states[status];
 			return {
 				...row,
 				state,
@@ -168,15 +184,14 @@ export function branches(cfg: Target, conditions: Conditions) {
 				needs: check?.needs.map((key) => resource(key, cfg, conditions)) ?? [],
 			};
 		});
-		const changes = group.key === "removed" ? [] : rows.filter((row) => row.state === "modified");
-		const current = rows.filter((row) => row.state === "reconciled").length;
-		return { ...group, rows, changes, current, summary: summary(group.key, rows, current) };
+		return { ...group, rows, changes: rows.filter((row) => row.state === "modified") };
 	});
 }
 
 /** What the plan asks of someone: work under way, problems somebody has to look
- * into, and the groups with changes an operator can review. A row that only
- * waits on another is told through the one it waits on. */
+ * into, removals only the host can apply, and the groups with changes an
+ * operator can review. A row that only waits on another is told through the one
+ * it waits on. */
 export function work(groups: readonly Branch[]) {
 	const rows = groups.flatMap((group) => group.rows);
 	const changes = groups.filter((group) => group.changes.length > 0);
@@ -185,9 +200,28 @@ export function work(groups: readonly Branch[]) {
 		problems: rows.filter((row) =>
 			row.state === "unknown" || (row.state === "blocked" && (!row.needs.length || row.messages.length > 0))
 		),
+		removals: rows.filter((row) => row.state === "removal"),
 		changes,
 		toReview: changes.reduce((sum, group) => sum + group.changes.length, 0),
 	};
+}
+
+/** The rows of one approved repair, each step told once. A bot's row repeats
+ * the steps of its session and of every room it joins, so a repair of bots is
+ * told by the bots, and any other by the rows it is for. */
+export function told(rows: readonly Row[], approved: string): Row[] {
+	if (approved !== "bots" && !approved.startsWith("bot/")) return rows.filter(({ key }) => !key.startsWith("bot/"));
+	const bots = new Set(rows.map((row) => row.key).filter((key) => key.startsWith("bot/")));
+	return rows.filter(({ key }) => !/^(session|seat)\//.test(key) || !bots.has("bot/" + key.split("/")[1]));
+}
+
+/** What stopped the last run as a whole. An operator asked for a withdrawal,
+ * so that is no trouble. */
+export function stops({ conditions, receipts }: Report): { said: string; asked: boolean }[] {
+	return (conditions.deployment?.messages ?? []).map((said) => ({
+		said,
+		asked: receipts?.some((ack) => ack.withdrawn && ack.reason === said) ?? false,
+	}));
 }
 
 export function resource(key: string, cfg: Target | null, conditions: Conditions) {
@@ -204,7 +238,7 @@ export function resource(key: string, cfg: Target | null, conditions: Conditions
 	return key.startsWith("bot/") ? label(key.slice(4)) : key;
 }
 
-type Branch = ReturnType<typeof branches>[number];
+export type Branch = ReturnType<typeof branches>[number];
 export type Row = Branch["rows"][number];
 
 // Use the controller's exact keys. A room and a bot can have the same name.
