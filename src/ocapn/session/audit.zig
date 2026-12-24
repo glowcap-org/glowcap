@@ -118,6 +118,13 @@ fn auditImports(self: *const Session) Violation!void {
         if (promise.listenerConsumed() and !promise.listenerArmed()) return error.SettlingConsumerWithoutListener;
         if (promise.listenerArmed() and !listenerServesConsumers(self, promise)) return error.SettlingListenerExportMismatch;
     }
+    var exports = self.exports.iterator();
+    while (exports.next()) |entry| switch (entry.row.purpose) {
+        .node_settling => |node| if (node.hold) |hold| {
+            if (self.imports.holds(.from(hold.positions[0])) == 0) return error.SettlingHoldNotOnRow;
+        },
+        else => {},
+    };
     var queued = if (self.import_release_outbox) |outbox| outbox.head else null;
     while (queued) |batch| : (queued = batch.next) {
         if (batch.listener and !batch.settled) return error.ListenerHoldQueuedUnsettled;
