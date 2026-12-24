@@ -1,12 +1,11 @@
 """Per-binding keyed-relay rendezvous proof: the Python binding cold-dials a
 non-listening peer by its key designator through the reference relay's
 rendezvous bridge (ADR-0034). The core classifies the locator as the
-``rendezvous`` dial shape. The binding opens the WebSocket leg the locator's
-``rendezvous-relay`` hint names, the one rendezvous routing authority.
+``rendezvous`` dial shape. The relay provider opens the WebSocket leg the
+locator's ``rendezvous-relay`` hint names.
 
 Run via ``zig build python-keyed-relay-rendezvous`` (the harness passes
-``<locator>``). Needs the optional ``websockets`` extra, which
-the build step supplies from ``bindings/python/uv.lock``.
+``<locator>``).
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from client_gate import fail, insert_bindings_path
 insert_bindings_path()
 
 from glowcap import CarrierPhase, GlowcapError, Host, Runtime, parse_locator  # noqa: E402
-from glowcap.relay import RelayConfig, connector, keyed, provider  # noqa: E402
+from glowcap.relay import RelayConfig, keyed, provider  # noqa: E402
 
 
 async def expect_wss_refusal(partner, route: str, trust_pem: bytes | None, cause: str) -> None:
@@ -55,7 +54,9 @@ async def main() -> None:
 
     host = Host()
     if wss_relay_url is None:
-        transport = {"connectors": [connector("ws://127.0.0.1:1/relay")]}
+        # Nothing answers at the configured route, so only the locator's own
+        # rendezvous-relay hint can carry the dial.
+        relay = provider("ws://127.0.0.1:1/relay")
     else:
         if wss_ca_file is None:
             fail("keyed-relay-rendezvous", "WSS proof needs GLOWCAP_PROOF_WSS_RELAY_CA_FILE")
@@ -63,8 +64,8 @@ async def main() -> None:
         wrong_host = wss_relay_url.replace("//localhost:", "//127.0.0.1:", 1)
         await expect_wss_refusal(partner, wrong_host, pem, "CertificateNameMismatch")
         await expect_wss_refusal(partner, wss_relay_url, None, "CertificateUntrusted")
-        transport = {"providers": [provider(RelayConfig(wss_relay_url, trust_pem=pem))]}
-    async with Runtime.open(**transport, adopt_host=host) as runtime:
+        relay = provider(RelayConfig(wss_relay_url, trust_pem=pem))
+    async with Runtime.open(providers=[relay], adopt_host=host) as runtime:
         session = await runtime.connect(partner)
         try:
             greeter = await session.fetch("greeter")

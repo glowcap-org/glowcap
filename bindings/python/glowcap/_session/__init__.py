@@ -72,6 +72,9 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._transport_lost = False
         self._transport_close_started = False
         self._close_deadline: asyncio.TimerHandle | None = None
+        # Whether that deadline passed, and the terminal join it ends if so.
+        self._close_expired = False
+        self._close_join: asyncio.Timeout | None = None
         # FFI byte-fed progress is a child effect of the terminal
         # coordinator and must outlive cancellation of any one close waiter.
         self._close_task: asyncio.Task[None] | None = None

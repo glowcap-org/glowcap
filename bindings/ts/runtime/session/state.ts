@@ -28,7 +28,6 @@ import {
 	runHandshake,
 	serveLoop,
 } from "../pump.ts";
-export type { HandshakeBudget };
 import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";

@@ -80,6 +80,7 @@ export interface WebInitOptions extends WebRuntimeOptions {
 }
 
 type RuntimeModule = typeof import("@glowcap/runtime");
+type TransportModule = typeof import("@glowcap/runtime/transport");
 
 /** The runtime vocabulary plus the browser's managed default Runtime. */
 export type WebRuntime = RuntimeModule & {
@@ -191,10 +192,11 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 	registry[injected_adapter_key] = web.adapter;
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
+		const { dialWebSocketSession } = await import("@glowcap/runtime/transport");
 		const openRuntime = async (runtimeOptions: WebRuntimeOptions = {}): Promise<Runtime> => {
 			return await runtimeApi.Runtime.open({
 				connectors: [
-					...browserConnectors(runtimeApi, options),
+					...browserConnectors(runtimeApi, dialWebSocketSession, options),
 					...(runtimeOptions.connectors ?? []),
 				],
 				profile: runtimeOptions.profile,
@@ -237,6 +239,7 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 
 function browserConnectors(
 	runtimeApi: RuntimeModule,
+	dialWebSocketSession: TransportModule["dialWebSocketSession"],
 	options: WebInitOptions,
 ): Connector[] {
 	const wsUrl = options.wsUrl ?? ((host: string, port: number) => `ws://${host}:${port}/`);
@@ -253,7 +256,7 @@ function browserConnectors(
 				);
 			}
 			const { hostname, port } = runtimeApi.designatorHostPort(address);
-			return await runtimeApi.dialWebSocketSession(host, locator, request, wsUrl(hostname, port), null);
+			return await dialWebSocketSession(host, locator, request, wsUrl(hostname, port), null);
 		},
 	);
 	const connectors = [tcp];
@@ -261,7 +264,7 @@ function browserConnectors(
 		const viaRelay =
 			(verifiedChannelKey: (locator: Locator) => string | null, handshakeAllowanceMs = 0) =>
 			async (host: Host, locator: Locator, request: ConnectorRequest) =>
-				await runtimeApi.dialWebSocketSession(
+				await dialWebSocketSession(
 					host,
 					locator,
 					request,

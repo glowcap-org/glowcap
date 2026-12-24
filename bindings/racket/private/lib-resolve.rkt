@@ -57,13 +57,17 @@
   (check-equal? (path->directory-path (find-dev-root)) checkout)
   (define shared-cases
     (call-with-input-file (build-path checkout "tools" "c-abi" "c-abi-resolve-cases.json") read-json))
+  (define siblings
+    (for/list ([(binding copy) (in-hash (hash-ref (load-contract) 'package_copies))]
+               #:unless (eq? binding 'racket))
+      (path->string (path-only copy))))
   (for ([case (in-list (hash-ref shared-cases 'checkout_cases))])
-    (define package
-      (build-path checkout (string-replace (hash-ref case 'package) "{position}" "bindings/racket/private")))
-    (define found (find-dev-root package))
-    (check-equal? (and found (path->directory-path found))
-                  (and (hash-ref case 'checkout) checkout)
-                  (hash-ref case 'id)))
+    (define location (string-replace (hash-ref case 'package) "{position}" "bindings/racket/private"))
+    (for ([sibling (in-list (if (string-contains? location "{sibling}") siblings '("")))])
+      (define found (find-dev-root (build-path checkout (string-replace location "{sibling}" sibling))))
+      (check-equal? (and found (path->directory-path found))
+                    (and (hash-ref case 'checkout) checkout)
+                    (format "~a ~a" (hash-ref case 'id) sibling))))
   (for ([case (in-list (hash-ref shared-cases 'bare_name_cases))])
     (check-equal? (bare-name-refused? (hash-ref case 'os)) (hash-ref case 'refused) (hash-ref case 'os)))
   (define temporary (make-temporary-file "glowcap-cache~a" 'directory))
@@ -177,7 +181,7 @@
     "{target}" target #:all? #t)
    "{cache_base}" cache-base #:all? #t))
 
-;; The checkout this package runs from. Only the position of a package in a
+;; The checkout this package runs from. Only this binding's own position in a
 ;; checkout counts, the directory that holds its copy of the contract. A search
 ;; through every directory above would let whoever can write to one of them, such
 ;; as a shared temporary directory holding an installed package, supply the
@@ -185,15 +189,15 @@
 (define (find-dev-root [private-dir package-private-dir])
   (define contract (load-contract))
   (define parts (explode-path (simplify-path private-dir #f)))
-  (for/or ([copy (in-list (hash-ref contract 'package_copies))])
-    (define position (drop-right (explode-path copy) 1))
-    (define depth (length position))
-    (and (> (length parts) depth)
-         (equal? (take-right parts depth) position)
-         (let ([root (apply build-path (drop-right parts depth))])
-           (and (file-exists? (build-path root (hash-ref contract 'checkout_marker)))
-                (file-exists? (build-path root (hash-ref contract 'version_header)))
-                root)))))
+  (define position
+    (drop-right (explode-path (hash-ref (hash-ref contract 'package_copies) 'racket)) 1))
+  (define depth (length position))
+  (and (> (length parts) depth)
+       (equal? (take-right parts depth) position)
+       (let ([root (apply build-path (drop-right parts depth))])
+         (and (file-exists? (build-path root (hash-ref contract 'checkout_marker)))
+              (file-exists? (build-path root (hash-ref contract 'version_header)))
+              root))))
 
 ;; Whether a library named without a path is refused on `host-os`, the system
 ;; half of a release target. The loaders there search the working directory for

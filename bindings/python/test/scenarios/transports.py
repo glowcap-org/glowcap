@@ -365,14 +365,6 @@ def _loop_archive_stepping_parity() -> None:
     and a missing-name break (``VowBroken``) all cross the loop tier.
     """
     from glowcap._loop import DriverLoop
-    from glowcap.relay import RelayConfig
-    from glowcap.relay import connector as relay_connector
-
-    # A managed WebSocket is only the carrier.  The byte-fed Host owns the
-    # keyed/noise profile, so one connector truthfully advertises both.
-    relay = relay_connector(RelayConfig.dial_only("ws://127.0.0.1:1"))
-    assert relay.handles("keyed-relay")
-    assert relay.handles("noise-relay")
 
     ready = threading.Event()
     stop = threading.Event()

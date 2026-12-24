@@ -70,6 +70,7 @@
 	],
 	"checkout_cases": [
 		{ "id": "its-own-position", "package": "{position}", "checkout": true },
+		{ "id": "another-binding's-position", "package": "{sibling}", "checkout": false },
 		{ "id": "installed-below-a-checkout", "package": "registry/src/glowcap-0.1.0", "checkout": false },
 		{ "id": "its-position-below-an-unmarked-root", "package": "vendor/{position}", "checkout": false },
 		{ "id": "below-its-own-position", "package": "{position}/vendor", "checkout": false },

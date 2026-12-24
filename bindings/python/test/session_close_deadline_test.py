@@ -41,7 +41,54 @@ class _UnreadChannel:
         await self.aborted.wait()
 
 
+class _NoAbortChannel(_UnreadChannel):
+    """An unread channel that offers no way to drop its bytes. Its ``close``
+    ends the read alone, so only the Session can end the other two waits."""
+
+    abort = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = asyncio.Event()
+
+    async def read(self) -> bytes | None:
+        await self.closed.wait()
+        return None
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+async def _settle() -> None:
+    """Run every callback that is ready, so a wait still pending has parked."""
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
 class SessionCloseDeadlineTest(unittest.TestCase):
+    def test_a_channel_without_an_abort_cannot_hold_a_close(self) -> None:
+        async def run(close_session: bool) -> None:
+            host = Host()
+            channel = _NoAbortChannel()
+            session = Session._open_dialed_locator(
+                host, Locator(_abi.TRANSPORT_TCP, tcp.address_designator("127.0.0.1", 1), {}, "boolean-false"), channel
+            )
+            await host.kick_actions()
+            session.request_flush()
+            await asyncio.wait_for(channel.write_started.wait(), 3)
+            with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
+                with self.assertRaises(GlowcapError) as closed:
+                    await asyncio.wait_for((session if close_session else host).close(), 3)
+            self.assertEqual(closed.exception.code, _abi.ERR_TIMEOUT)
+            self.assertEqual([failure.code for failure in session.terminal_failures], [_abi.ERR_TIMEOUT])
+            await asyncio.wait_for(session.writer_exited(), 3)
+            if close_session:
+                await asyncio.wait_for(host.close(), 3)
+
+        for close_session in (True, False):
+            with self.subTest(close_session=close_session):
+                asyncio.run(run(close_session))
+
     def test_host_close_ends_a_session_whose_partner_never_reads(self) -> None:
         async def run() -> None:
             host = Host()
@@ -77,7 +124,9 @@ class SessionCloseDeadlineTest(unittest.TestCase):
             with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
                 session.close_transport()
                 await asyncio.wait_for(session._await_terminal(), 3)
-                await asyncio.sleep(0.05)
+            deadline = session._close_deadline
+            assert deadline is not None
+            self.assertTrue(deadline.cancelled())
             self.assertEqual(session.terminal_failures, ())
             await host.close()
 
@@ -88,18 +137,23 @@ class SessionCloseDeadlineTest(unittest.TestCase):
             accepted: list[asyncio.StreamWriter] = []
 
             async def hold(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                writer.transport.pause_reading()
                 accepted.append(writer)
 
             server = await asyncio.start_server(hold, "127.0.0.1", 0)
             port = server.sockets[0].getsockname()[1]
             channel = await tcp._open_byte_channel("127.0.0.1", port)
             try:
+                # The socket buffers hold far less than this, so bytes remain
+                # in the stream for as long as the partner reads nothing.
                 writing = asyncio.ensure_future(channel.write(bytes(64 << 20)))
-                await asyncio.sleep(0.05)
+                await _settle()
+                self.assertGreater(channel._writer.transport.get_write_buffer_size(), 0)
                 self.assertFalse(writing.done(), "the write did not park on the unread stream")
                 channel.close()
                 closing = asyncio.ensure_future(channel.wait_closed())
-                await asyncio.sleep(0.05)
+                await _settle()
+                self.assertGreater(channel._writer.transport.get_write_buffer_size(), 0)
                 self.assertFalse(closing.done(), "a close finished with bytes the partner never read")
                 channel.abort()
                 # The parked write ends. asyncio wakes it without an error, and

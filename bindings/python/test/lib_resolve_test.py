@@ -76,13 +76,18 @@ class SharedCasesTest(unittest.TestCase):
 
     ROOT = Path(__file__).resolve().parents[3]
     CASES = json.loads((ROOT / "tools/c-abi/c-abi-resolve-cases.json").read_text())
+    SIBLINGS = [
+        os.path.dirname(copy) for name, copy in RESOLVE._contract()["package_copies"].items() if name != "python"
+    ]
 
     def test_a_package_is_in_a_checkout_only_at_its_own_position(self):
         self.assertEqual(RESOLVE._find_dev_root(), self.ROOT)
         for case in self.CASES["checkout_cases"]:
-            with self.subTest(case["id"]):
-                package = self.ROOT / case["package"].replace("{position}", "bindings/python/glowcap")
-                self.assertEqual(RESOLVE._find_dev_root(package), self.ROOT if case["checkout"] else None)
+            for sibling in self.SIBLINGS if "{sibling}" in case["package"] else [""]:
+                with self.subTest(case["id"], sibling=sibling):
+                    location = case["package"].replace("{position}", "bindings/python/glowcap")
+                    package = self.ROOT / location.replace("{sibling}", sibling)
+                    self.assertEqual(RESOLVE._find_dev_root(package), self.ROOT if case["checkout"] else None)
 
     def test_a_bare_name_is_refused_where_the_loader_searches_the_working_directory(self):
         for case in self.CASES["bare_name_cases"]:

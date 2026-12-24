@@ -88,27 +88,37 @@ Deno.test("Host.enliven refuses with would-block while the peer's handshake is i
 
 Deno.test("a parked accept counts its handshake budget from the partner's first bytes", async () => {
 	const host = new Host();
-	const parkedMs = 120;
-	const budgetMs = 40;
+	const budgetMs = 4321;
+	const parked = Promise.withResolvers<void>();
+	const arrival = Promise.withResolvers<Uint8Array>();
+	const stalled = Promise.withResolvers<void>();
+	const ended = Promise.withResolvers<null>();
 	let reads = 0;
-	let endRead: (chunk: Uint8Array | null) => void = () => {};
 	const channel: Channel = {
+		// The partner arrives after the park, sends nothing useful, and stalls.
 		read() {
-			reads++;
-			// The partner arrives after the park, sends nothing useful, and stalls.
-			if (reads === 1) {
-				return new Promise((resolve) => setTimeout(() => resolve(new Uint8Array(0)), parkedMs));
+			if (++reads === 1) {
+				parked.resolve();
+				return arrival.promise;
 			}
-			return new Promise((resolve) => {
-				endRead = resolve;
-			});
+			stalled.resolve();
+			return ended.promise;
 		},
 		write: () => Promise.resolve(),
-		close: () => endRead(null),
+		close: () => ended.resolve(null),
 	};
-	const started = performance.now();
+	// The budget's own timers, held instead of run, so the test is the clock.
+	const budgets: (() => void)[] = [];
+	const realSetTimeout = globalThis.setTimeout;
+	const install = (value: unknown) =>
+		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
+	install((handler: () => void, delay = 0) => {
+		if (delay !== budgetMs) return realSetTimeout(handler, delay);
+		budgets.push(handler);
+		return 0;
+	});
 	try {
-		const observed = await assertRejects(() =>
+		const accepting = assertRejects(() =>
 			Session.establishAccepted(host, {
 				transport: "tcp",
 				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
@@ -117,10 +127,16 @@ Deno.test("a parked accept counts its handshake budget from the partner's first 
 				verifiedChannelKey: null,
 			}, { afterFirstInboundMs: budgetMs })
 		);
+		await parked.promise;
+		assertEquals(budgets.length, 0);
+		arrival.resolve(new Uint8Array(0));
+		await stalled.promise;
+		assertEquals(budgets.length, 1);
+		budgets[0]();
+		const observed = await accepting;
 		assert(observed instanceof GlowcapError && observed.code === TIMEOUT, `stalled partner: ${observed}`);
-		const elapsed = performance.now() - started;
-		assert(elapsed >= parkedMs, `the budget ran during the park: ${elapsed}ms`);
 	} finally {
+		install(realSetTimeout);
 		await host.close();
 	}
 });

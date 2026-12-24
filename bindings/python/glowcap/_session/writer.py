@@ -117,6 +117,11 @@ class Outbound:
         self._stopped = True
         self._wake.set()
 
+    def cancel(self) -> None:
+        """End a pass whose write outlasted the session's close deadline."""
+        if self._task is not None:
+            self._task.cancel()
+
     async def _run(self) -> None:
         # Each wake drains everything queued, so FLUSH actions coalesce. Taken
         # frames lower the queue the core's backpressure measures, so a pass

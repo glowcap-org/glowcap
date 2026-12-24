@@ -120,14 +120,14 @@
 ;;
 ;; The C call still holds the handle and the buffers in `args`, so the caller's
 ;; breaks wait for it to return. Shutting the handle down is what ends it early.
-;; The thunk names `args` after the call because a killed caller drops its own
-;; references while C still reads them.
+;; The thunk names every buffer after the call because a killed caller drops its
+;; own references while C still reads the arguments and writes the diagnostic.
 (define (call/off-place raw . args)
   (define text (out-immobile OFF-PLACE-DIAGNOSTIC-CAP))
   (define text-len (out-cell _size 0))
   (define (run)
     (define rc (apply raw (append args (list text OFF-PLACE-DIAGNOSTIC-CAP text-len))))
-    (void/reference-sink args)
+    (void/reference-sink args text text-len)
     rc)
   (define rc
     (cond
