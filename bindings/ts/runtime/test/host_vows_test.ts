@@ -363,3 +363,15 @@ Deno.test("an invalid Host close preserves background failure delivery", async (
 	}
 	assert(observed === failure, "refused close suppressed the active Host's background failure");
 });
+
+Deno.test("an inspected Host prints neither its seed nor a durable name", async () => {
+	const host = new Host(new Uint8Array(32).fill(167));
+	try {
+		const swiss = host.publishDurable(() => null);
+		const printed = Deno.inspect(host, { depth: 8, iterableLimit: 1_000 });
+		assert(!printed.includes("167, 167"), "an inspected Host prints its identity seed");
+		assert(!printed.includes(swiss), "an inspected Host prints a durable publication's name");
+	} finally {
+		await host.close();
+	}
+});
