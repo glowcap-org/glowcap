@@ -95,7 +95,10 @@ pub const PreparedStage = struct {
             .existing => |pending_id| commit_existing: {
                 const row = node.redeems.dials.pending.getPtr(pending_id) orelse return error.ConflictingDialPlan;
                 if (row.* != .dialing or row.dialing.cancel_requested) return error.ConflictingDialPlan;
+                const rejoined = dials.rejoinRoutes(&row.dialing);
+                try actions.reserve(node, rejoined.len);
                 row.dialing.application_owned = true;
+                dials.publishRoutes(node, pending_id, &row.dialing, rejoined);
                 break :commit_existing .{ .pending = pending_id };
             },
             .conflict => return error.ConflictingDialPlan,

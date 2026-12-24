@@ -53,6 +53,26 @@ pub const State = struct {
         return batch;
     }
 
+    /// The identity routes a dial takes up when a waiter joins it after its
+    /// last one left: those not scheduled, in source order, as many as the
+    /// race window holds beside the routes still outstanding. Leaving
+    /// withdrew every route not yet begun (`withdrawUnbegun`), and a failure
+    /// replenishes the window only while someone waits. A plan with one
+    /// identity route and the serial weak fallbacks race nothing.
+    pub fn refill(self: State, plan: model.RouteBundle) Batch {
+        var batch: Batch = .{};
+        if (plan.identity_path_count < 2) return batch;
+        var outstanding: usize = @popCount(self.scheduled & ~self.failed);
+        for (0..plan.identity_path_count) |index| {
+            if (outstanding >= parallel_identity_limit) break;
+            if (self.scheduled & bit(index) != 0) continue;
+            batch.indices[batch.len] = index;
+            batch.len += 1;
+            outstanding += 1;
+        }
+        return batch;
+    }
+
     /// At most `parallel_identity_limit` routes are outstanding (scheduled
     /// and not failed) at once, which sizes `openings.Openings`.
     pub fn markScheduled(self: *State, index: usize) void {
