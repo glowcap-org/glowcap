@@ -196,7 +196,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	// With nothing else to do, the summary names what only the host can do.
 	report.pending_removal(name.clone(), vec!["Host approval required".into()]);
 	let view = report.view("preview", Publication::Review);
-	assert_eq!(view["summary"], "Approve the pending bot removals on the host.");
+	assert_eq!(view["summary"], "Review the pending bot removals on the host.");
 	report.removal(name, Ok(()));
 	assert!(report.converged());
 	let view = report.view("verified", Publication::Review);

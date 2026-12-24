@@ -172,7 +172,7 @@ impl Report {
 			"Verified. No remaining changes."
 		} else if self.only_removals() {
 			if self.pending_removals() {
-				"Approve the pending bot removals on the host."
+				"Review the pending bot removals on the host."
 			} else {
 				"Apply the plan on the host to clear the records of removed bots."
 			}

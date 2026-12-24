@@ -148,7 +148,7 @@ export function Deployment({ selection }: { selection: string }) {
 					say={copy.confirm(
 						rows.length > 1
 							? copy.theseChanges(rows.length)
-							: /^(seat|control|operation)\//.test(node)
+							: /^(seat|control|operation|session)\//.test(node)
 							? copy.thisChange
 							: copy.changesTo(title),
 					)}
