@@ -115,6 +115,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- `Vat.restore` keeps the state it replaces until the next turn begins, as releasing an actor does. It used to free that state at once, so a reply a `near` call had lent from it pointed at freed memory. Destructors of the replaced state now run when that next turn begins.
 - Setting `max_inbound_answers` or `max_resolution_chain` to the largest count no longer overflows the bounds derived from them, which stopped a checked build.
 - A Zig Host refuses a frame cap or queue cap of zero with `InvalidSessionLimit`, at construction and from `setSessionLimits`. It used to accept them and then refuse every frame or every queued call. A refused `setSessionLimits` call now changes no limit.
 - A Cap'n Proto frame whose flag word disagrees with the rest of the frame is refused as malformed. A deliver could flag a resolver it did not carry, or carry one it did not flag, and a locator's flag word could hold stray bits.
