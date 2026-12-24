@@ -122,6 +122,12 @@ The same pass flags private functions and file-level bindings whose names
 appear only at their declaration. A name shared by two methods can hide an
 unused one. Use `zig build check` for type checking and tests.
 
+If you remove the last import of a file, `zig-lint` reports it and any files
+only it could reach. The check starts at the build scripts and registered
+module roots, then follows literal `@import` paths, including those in tests
+and conditional branches. If you add an entry point in a separate build,
+register it in [source_roots.zig](tools/build/source_roots.zig).
+
 Use the [CI plan](ci/README.md#how-a-run-is-built) to see which checks the pull
 request will run. These are the corresponding local commands when you need
 coverage outside CI.
