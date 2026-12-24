@@ -288,6 +288,26 @@ fn validateNearReference(self: *Session, near: model.NearRef, comptime perspecti
     }
 }
 
+/// A resolver export is a target only. Its row leaves when the partner
+/// returns its last mention, with no local owner to keep it, and the next
+/// mint takes the position (`ExportTable`). A value outlives its frame in a
+/// queued call or a waiting event, so one naming a resolver could name the
+/// export minted there afterward. Every other export a value can name is kept
+/// by a local owner for as long as a retained message names it.
+fn refuseResolverValue(self: *const Session, near: model.NearRef) Error!void {
+    const purpose = self.exports.purpose(near.export_position) orelse return;
+    if (purpose.isCallback()) return error.InvalidReference;
+}
+
+/// The bootstrap is an object, and its import is held without a table row
+/// (ADR-0002). A value naming it as a promise claims a promise that no row
+/// tracks, so a later listen or forward would have nothing to settle. The
+/// draft gives `desc:import-promise` a positive position. A resolver or a
+/// listener at this position stays valid, because it is only delivered to.
+fn refuseBootstrapPromise(far: model.FarRef) Error!void {
+    if (far.kind == .promise and far.import_position.int() == bootstrap_position) return error.InvalidReference;
+}
+
 fn validateFarReference(self: *Session, far: model.FarRef, comptime far_policy: FarPolicy) Error!void {
     switch (far_policy) {
         .held_import => if (!self.holdsImport(far.import_position)) return error.InvalidReference,
@@ -362,7 +382,14 @@ pub inline fn validateInboundArgument(
     switch (arg.*) {
         .reference => |reference| {
             try validateReference(self, reference, .received, .introduction, carrier);
-            if (reference == .far) try introduced.noteFar(self, reference.far);
+            switch (reference) {
+                .far => |far| {
+                    try refuseBootstrapPromise(far);
+                    try introduced.noteFar(self, far);
+                },
+                .near => |near| try refuseResolverValue(self, near),
+                else => {},
+            }
             introduced.reference_slots += 1;
         },
         .list => |items| try validateInboundArguments(self, items, try itemsDepth(depth), introduced, carrier),

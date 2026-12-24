@@ -427,7 +427,7 @@ fn surface(
         };
     }
     if (!was_closed and self.session_state.state == .closed) self.retireClosedSessionAuthority();
-    self.events.pending()[event_index].holdProjectedActors(self.actor_event_custody);
+    self.events.pending()[event_index].holdLocalExports(&self.session_state);
     appended = false;
 
     prepared.commitShortening(self);

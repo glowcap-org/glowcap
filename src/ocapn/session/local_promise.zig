@@ -45,6 +45,10 @@ pub const Projection = struct {
 };
 
 pub fn allocate(self: *Session) !Projection {
+    // The answer cap's collection frees a registry it empties, so it runs
+    // before this function holds one. The install below then finds room and
+    // collects nothing.
+    if (self.inboundAnswersAtCap()) return error.InboundAnswerCapExceeded;
     const created = self.local_promises == null;
     if (created) {
         const registry = try self.allocator.create(Registry);
@@ -54,6 +58,7 @@ pub fn allocate(self: *Session) !Projection {
     errdefer if (created) destroyRegistry(self);
     const registry = self.local_promises.?;
     try registry.projections.ensureUnusedCapacity(self.allocator, 1);
+    _ = try Custody.link(self);
     try registry.deferred.ensureTotalCapacity(self.allocator, registry.projections.items.len + 1);
     const export_position = try self.allocatePromiseExport();
     errdefer self.releaseUnsharedExport(export_position);
@@ -239,11 +244,106 @@ pub const collectNow = @import("local_promise_gc.zig").collectNow;
 pub const min_trace_interval = @import("local_promise_gc.zig").min_trace_interval;
 pub const collectAtAnswerCap = @import("local_promise_gc.zig").collectAtAnswerCap;
 
-/// Temporary custody of local references before a Node-staged payload records
-/// its Session mentions. This retain is local ownership, never a wire grant.
-/// The Node acquires through its existing inventory and returns each retain
-/// before publication or when the adopted payload rolls back or is torn down.
+/// Custody of our exports named by a tree held outside the Session's stores:
+/// a Node-staged payload before it records its mentions, a waiting event, a
+/// message queued for a local actor. The partner's release alone frees a
+/// projected actor's row and leaves a settled projection unrooted, and the
+/// next mint takes the position, so each occurrence in such a tree holds its
+/// row. The hold is local ownership, never a wire grant. A tree inside the
+/// stores holds actors through `ExportTable` and projections through the
+/// collector's trace (`local_promise_gc.zig`), which a count would defeat.
 pub const Custody = struct {
+    pub const Change = session.ActorCustodyChange;
+
+    /// The way back to the Session for a holder that can outlive it. The
+    /// Session owns one reference and severs the link at teardown, and each
+    /// holder owns another. The last owner frees it.
+    pub const Link = struct {
+        owners: usize = 1,
+        state: ?*Session,
+        allocator: std.mem.Allocator,
+
+        pub fn drop(self: *Link) void {
+            self.owners -= 1;
+            if (self.owners == 0) self.allocator.destroy(self);
+        }
+    };
+
+    /// The Session's link, created before its first row that takes custody.
+    pub fn link(owner: *Session) !*Link {
+        if (owner.custody_link) |existing| return existing;
+        const created = try owner.allocator.create(Link);
+        created.* = .{ .state = owner, .allocator = owner.allocator };
+        owner.custody_link = created;
+        return created;
+    }
+
+    pub fn sever(owner: *Session) void {
+        const held = owner.custody_link orelse return;
+        owner.custody_link = null;
+        held.state = null;
+        held.drop();
+    }
+
+    /// Whether any row takes custody, so a holder of none skips its walk.
+    pub fn active(owner: *const Session) bool {
+        return owner.exports.projected_count != 0 or owner.local_promises != null;
+    }
+
+    /// Whether an owned tree names a row that takes custody.
+    pub fn names(owner: *const Session, args: []const model.Argument) bool {
+        if (!active(owner)) return false;
+        return model.anyReference(args, owner, struct {
+            fn visit(state: *const Session, reference: model.Reference) bool {
+                const position = reference.exportPosition() orelse return false;
+                return state.exports.takesCustody(position);
+            }
+        }.visit);
+    }
+
+    /// Apply one occurrence's change to the row at `position`, and report
+    /// whether that row takes custody. `stamp` is the holder's admission
+    /// stamp: a row minted after it took the position from one the tree
+    /// named, and is no part of this tree. A failed turn may revoke its
+    /// fresh, unshared Host projection before withdrawing the provisional Node
+    /// payload. Turn abort is synchronous, so that payload cannot publish, and
+    /// its release finds no row to change.
+    pub fn update(owner: *Session, position: model.ExportPosition, stamp: u64, comptime change: Change) bool {
+        if (owner.exports.updateActorCustody(position, stamp, change)) return true;
+        const purpose = owner.exports.purposePtr(position) orelse return false;
+        if (purpose.* != .local_promise_answer) return false;
+        const projection = &purpose.local_promise_answer;
+        // `allocate` mints the answer row with the projection.
+        const row = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
+        if (row.row_id > stamp) return false;
+        // A count that reaches its ceiling stays there: the row is held for
+        // the Session's life, which costs one row and can free none early.
+        const pinned = std.math.maxInt(@TypeOf(projection.outside_owners));
+        if (projection.outside_owners == pinned) return true;
+        switch (change) {
+            .retain => projection.outside_owners += 1,
+            .release => {
+                std.debug.assert(projection.outside_owners != 0);
+                projection.outside_owners -= 1;
+            },
+        }
+        return true;
+    }
+
+    pub fn updateIn(owner: *Session, args: []const model.Argument, stamp: u64, comptime change: Change) void {
+        if (!active(owner)) return;
+        const Visit = struct {
+            owner: *Session,
+            stamp: u64,
+
+            fn apply(ctx: @This(), reference: model.Reference) bool {
+                if (reference.exportPosition()) |position| _ = update(ctx.owner, position, ctx.stamp, change);
+                return false;
+            }
+        };
+        _ = model.anyReference(args, Visit{ .owner = owner, .stamp = stamp }, Visit.apply);
+    }
+
     /// A synchronous owner temporarily holds trees outside Session stores.
     /// Only the outermost pause resumes collection after those trees transfer
     /// or retire. Sessions without local projections keep their inactive path.
@@ -265,25 +365,5 @@ pub const Custody = struct {
         const resumes = registry.state == .active;
         if (resumes) registry.state = .deferred;
         return .{ .resumes = resumes };
-    }
-
-    pub fn retain(owner: *Session, reference: model.Reference, stamp: u64) error{QueueCapExceeded}!void {
-        if (reference != .near or owner.exports.updateActorCustody(reference.near.export_position, stamp, .retain)) return;
-        const purpose = owner.exports.purposePtr(reference.near.export_position) orelse return;
-        if (purpose.* != .local_promise_answer) return;
-        const count = &purpose.local_promise_answer.staging_owners;
-        count.* = std.math.add(u32, count.*, 1) catch return error.QueueCapExceeded;
-    }
-
-    pub fn release(owner: *Session, reference: model.Reference, stamp: u64) void {
-        if (reference != .near or owner.exports.updateActorCustody(reference.near.export_position, stamp, .release)) return;
-        // A failed turn may revoke its fresh, unshared Host projection before
-        // withdrawing the provisional Node payload. Turn abort is synchronous:
-        // that payload cannot publish, and its later custody release is spent.
-        const purpose = owner.exports.purposePtr(reference.near.export_position) orelse return;
-        if (purpose.* != .local_promise_answer) return;
-        const count = &purpose.local_promise_answer.staging_owners;
-        std.debug.assert(count.* != 0);
-        count.* -= 1;
     }
 };

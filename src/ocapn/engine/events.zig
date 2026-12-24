@@ -220,9 +220,9 @@ pub const Parse = struct {
 /// event's life.
 pub const Event = struct {
     payload: Payload,
-    /// A transferred event can still use this Port's projected actor. The
-    /// borrow lasts through a retained, unserved or out-of-order event.
-    actor_custody: ?*ActorCustody = null,
+    /// The hold this event keeps on each export of ours its frame names
+    /// (`Custody`), through a retained, unserved or out-of-order event.
+    custody: ?*Custody.Link = null,
     export_stamp: u64 = 0,
 
     /// The codec that carried `frame`, the session's negotiated `model.CodecId`.
@@ -264,36 +264,24 @@ pub const Event = struct {
     /// the same borrowed resolution once per answer.
     resolve_aliases: std.ArrayList(session.OutboundAnswerTarget) = .empty,
 
-    /// One cold counter per Peer that projects actors. The Peer owns a
-    /// reference and each actor-bearing event or local message owns another.
-    /// A detached event can outlive its Peer and free the counter itself.
-    pub const ActorCustody = struct {
-        owners: usize = 1,
-        state: ?*session.Session,
-        allocator: std.mem.Allocator,
-
-        pub fn drop(self: *ActorCustody) void {
-            self.owners -= 1;
-            if (self.owners == 0) self.allocator.destroy(self);
-        }
-    };
+    pub const Custody = session.Session.LocalCustody;
 
     /// Admission validated every view in this frame. Revisit the same
     /// immutable descriptors on disposal, using the admission stamp to skip
-    /// projections minted since then at positions the frame never held.
-    /// Inline the guard so a peer without projections makes no custody call.
-    pub inline fn holdProjectedActors(self: *Event, custody: ?*ActorCustody) void {
-        const link = custody orelse return;
-        const state = link.state.?;
-        if (state.exports.projected_count == 0) return;
+    /// rows minted since then at positions the frame never held. Inline the
+    /// guard so a session no row of which takes custody makes no call.
+    pub inline fn holdLocalExports(self: *Event, state: *session.Session) void {
+        if (!Custody.active(state)) return;
         self.export_stamp = state.store_stamp_counter;
-        if (self.visitProjectedActors(state, .retain)) {
+        if (self.visitLocalExports(state, .retain)) {
+            // The row's mint created the link (`Custody.link`).
+            const link = state.custody_link.?;
             link.owners += 1;
-            self.actor_custody = link;
+            self.custody = link;
         }
     }
 
-    fn visitProjectedActors(self: *const Event, state: *session.Session, comptime change: session.ActorCustodyChange) bool {
+    fn visitLocalExports(self: *const Event, state: *session.Session, comptime change: Custody.Change) bool {
         const Walk = struct {
             state: *session.Session,
             stamp: u64,
@@ -301,7 +289,7 @@ pub const Event = struct {
 
             fn reference(walk: *@This(), ref: model.view.Reference) void {
                 if (ref.exportPosition()) |position| {
-                    if (walk.state.exports.updateActorCustody(position, walk.stamp, change)) walk.found = true;
+                    if (Custody.update(walk.state, position, walk.stamp, change)) walk.found = true;
                 }
             }
 
@@ -449,9 +437,9 @@ pub const Event = struct {
     /// Inline, because a drain loop frees the row it just popped and the
     /// call site knows which optional members that row holds.
     pub inline fn deinit(self: *Event) void {
-        if (self.actor_custody) |custody| {
-            if (custody.state) |state| _ = self.visitProjectedActors(state, .release);
-            custody.drop();
+        if (self.custody) |link| {
+            if (link.state) |state| _ = self.visitLocalExports(state, .release);
+            link.drop();
         }
         self.resolve_aliases.deinit(self.allocator);
         if (self.introduced_far_imports) |imports| self.allocator.free(imports);

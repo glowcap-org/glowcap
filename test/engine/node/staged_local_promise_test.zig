@@ -47,14 +47,14 @@ fn exercise(codec_id: model.CodecId, profile: model.CaptpVersion, abandon: bool)
     const ticket = node.nextAction().?.need_gift_id.ticket;
     try recipient.stepToIdle();
     try std.testing.expect(recipient.session_state.hasExport(local.export_position));
-    try std.testing.expectEqual(@as(u32, 2), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.staging_owners);
+    try std.testing.expectEqual(@as(u32, 2), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.outside_owners);
     // Private staging custody cannot be spent by a peer's wire release.
     try std.testing.expectEqual(@as(u64, 0), recipient.session_state.exports.wireHeld(local.export_position));
     try std.testing.expectError(error.GcUnderflow, recipient.session_state.recordRecv(.{ .gc_export = .{
         .positions = &.{local.export_position.int()},
         .deltas = &.{1},
     } }));
-    try std.testing.expectEqual(@as(u32, 2), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.staging_owners);
+    try std.testing.expectEqual(@as(u32, 2), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.outside_owners);
     if (abandon) {
         _ = node.giftIdFailed(ticket);
         recipient.session_state.collectLocalPromiseProjectionsNow();
@@ -71,7 +71,7 @@ fn exercise(codec_id: model.CodecId, profile: model.CaptpVersion, abandon: bool)
     const returned = (try deliver.args.at(1)).reference;
     try std.testing.expect(returned == .far);
     try std.testing.expectEqual(local.export_position.int(), returned.far.import_position.int());
-    try std.testing.expectEqual(@as(u32, 0), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.staging_owners);
+    try std.testing.expectEqual(@as(u32, 0), recipient.session_state.exports.purpose(local.export_position).?.local_promise_answer.outside_owners);
     try recipient.session_state.recordRecv(.{ .gc_export = .{
         .positions = &.{local.export_position.int()},
         .deltas = &.{2},
