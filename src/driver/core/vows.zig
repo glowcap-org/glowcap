@@ -206,7 +206,7 @@ pub fn vowTellValues(
     );
     _ = prepared.commit();
     self.node.exporterApplicationOwned(resolved.session.peer_handle);
-    try host_pump.dirtyThenPump(self, resolved.session.peer_handle);
+    host_pump.finishCommittedSend(self, resolved.session);
 }
 
 fn vowSendValuesWithProgress(
@@ -242,7 +242,7 @@ fn commitVowSend(
     const vow = try resolved.session.served.sendToAnswer(&self.vat, .{ .far = source }, msg);
     const id = reservation.commit(vow);
     if (drive_now)
-        host_pump.finishCommittedVow(self, resolved.session)
+        host_pump.finishCommittedSend(self, resolved.session)
     else
         host_pump.markDirty(self, resolved.session.peer_handle);
     return id;
@@ -403,7 +403,7 @@ fn vowProjection(self: *Host, vow_id: u64, projection: Projection) !u64 {
         .get => |field| try peer.sendBorrowed(.{ .get = .{ .receiver = receiver, .field = field, .answer = answer.position } }),
     }
     const id = reservation.commit(.{ .far = answer });
-    host_pump.finishCommittedVow(self, resolved.session);
+    host_pump.finishCommittedSend(self, resolved.session);
     return id;
 }
 
