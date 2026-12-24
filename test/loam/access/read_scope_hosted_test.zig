@@ -70,7 +70,7 @@ test "loam read scope settlement retry rechecks volatile source admission withou
     var waiting: Waiting.State = .{};
     const actor = try host.host.vat.spawn(h.driver.Hosting(Waiting), .{ .inner = .{ .state = &waiting } });
     const target = try host.host.liftLocalActor(actor);
-    defer host.host.releaseCapabilityTerminal(target, null);
+    defer host.host.releaseCapabilityTerminal(target);
     var app: App = .{ .target = target };
     const registration = [_]h.access.ContentBehavior{app.behavior()};
     host.service.contents = &registration;
@@ -87,7 +87,7 @@ test "loam read scope settlement retry rechecks volatile source admission withou
     try peer.vowOn(try peer.fetch(pair.b, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try peers.pumpToQuiescence(&.{pair});
     const reader = try peer.liftCapability(pair.b, try fetched.require());
-    defer peer.releaseCapabilityTerminal(reader, null);
+    defer peer.releaseCapabilityTerminal(reader);
     const pending = try peer.callCapability(h.a, pair.b, reader, "target", &.{}, 4096);
     defer pending.deinit();
     // The call still awaits the Host action drain below. Moving available
@@ -196,7 +196,7 @@ test "loam read scope refuses recursive disclosure after actual source pause or 
         var waiting: Waiting.State = .{};
         const actor = try host.host.vat.spawn(h.driver.Hosting(Waiting), .{ .inner = .{ .state = &waiting } });
         const target = try host.host.liftLocalActor(actor);
-        defer host.host.releaseCapabilityTerminal(target, null);
+        defer host.host.releaseCapabilityTerminal(target);
         var app: App = .{ .target = target, .results = &.{0} };
         const registration = [_]h.access.ContentBehavior{app.behavior()};
         host.service.contents = &registration;

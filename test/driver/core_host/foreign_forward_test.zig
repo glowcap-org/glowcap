@@ -53,16 +53,16 @@ fn allocationRefusal(failure_index: usize) !bool {
     defer exporter.deinit();
     var calls: usize = 0;
     const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-    defer exporter.releaseCapabilityTerminal(target, null);
+    defer exporter.releaseCapabilityTerminal(target);
     const swiss = try exporter.publishDurableCapability(@splat(0x54), target);
     const pair = try pairs.openPair(&host, &exporter, "127.0.0.1:7934");
     var fetched: capture.CapturedRef = .{};
     try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const imported = try host.liftCapability(pair.a, try fetched.require());
-    defer host.releaseCapabilityTerminal(imported, null);
+    defer host.releaseCapabilityTerminal(imported);
     const ref = try spawn(&host, Hop, .{ .target = imported });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "echo", &.{.{ .list = &.{ .{ .capability = imported }, .{ .capability = imported } } }}, 4096);
     defer call.deinit();
     failing.fail_index = failing.alloc_index + failure_index;
@@ -99,18 +99,18 @@ test "core host local foreign forwarding shares exact bounded result through que
         defer exporter.deinit();
         var calls: usize = 0;
         const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-        defer exporter.releaseCapabilityTerminal(target, null);
+        defer exporter.releaseCapabilityTerminal(target);
         const swiss = try exporter.publishDurableCapability(@splat(0x51), target);
         const pair = try pairs.openPair(&host, &exporter, "127.0.0.1:7931");
         var fetched: capture.CapturedRef = .{};
         try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const imported = try host.liftCapability(pair.a, try fetched.require());
-        defer host.releaseCapabilityTerminal(imported, null);
+        defer host.releaseCapabilityTerminal(imported);
         const first = try spawn(&host, Hop, .{ .target = imported, .fail = boundary == .fail });
-        defer host.releaseCapabilityTerminal(first, null);
+        defer host.releaseCapabilityTerminal(first);
         const second = try spawn(&host, Hop, .{ .target = first });
-        defer host.releaseCapabilityTerminal(second, null);
+        defer host.releaseCapabilityTerminal(second);
         var live: metrics.LiveBytesAllocator = .{ .backing = a };
         var counted: metrics.CountingAllocator = .{ .backing = live.allocator() };
         const reply_bytes: usize = if (boundary == .capacity) 1 else 4096;
@@ -173,12 +173,12 @@ test "core host local foreign forwarding retracts third-party introductions on f
     const network = [_]wire.Pair{ first, second };
     var calls: usize = 0;
     const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-    defer exporter.releaseCapabilityTerminal(target, null);
+    defer exporter.releaseCapabilityTerminal(target);
     const target_name = try exporter.publishDurableCapability(@splat(0x52), target);
     const gift = try spawn(&third, Echo, .{ .calls = &calls });
-    defer third.releaseCapabilityTerminal(gift, null);
+    defer third.releaseCapabilityTerminal(gift);
     const vendor = try spawn(&third, Gift, .{ .target = gift });
-    defer third.releaseCapabilityTerminal(vendor, null);
+    defer third.releaseCapabilityTerminal(vendor);
     const vendor_name = try third.publishDurableCapability(@splat(0x53), vendor);
     var fetched_target: capture.CapturedRef = .{};
     var fetched_vendor: capture.CapturedRef = .{};
@@ -186,9 +186,9 @@ test "core host local foreign forwarding retracts third-party introductions on f
     try host.vowOn(try host.fetch(second.a, vendor_name.slice()), .{ .ctx = &fetched_vendor, .func = capture.CapturedRef.record });
     try wire.pumpToQuiescence(a, &hosts, &network, &dials);
     const imported_target = try host.liftCapability(first.a, try fetched_target.require());
-    defer host.releaseCapabilityTerminal(imported_target, null);
+    defer host.releaseCapabilityTerminal(imported_target);
     const imported_vendor = try host.liftCapability(second.a, try fetched_vendor.require());
-    defer host.releaseCapabilityTerminal(imported_vendor, null);
+    defer host.releaseCapabilityTerminal(imported_vendor);
     // A plain call result has not enrolled this third-party import as a route.
     const gift_call = try host.callCapability(a, second.a, imported_vendor, "gift", &.{}, 4096);
     var gift_observed = true;
@@ -199,7 +199,7 @@ test "core host local foreign forwarding retracts third-party introductions on f
     try std.testing.expect(second.a.served.port.peer.session_state.foreignRouteIdFor(home.far.import_position) == null);
     const retains = host.capabilities.retainCount(held);
     const ref = try spawn(&host, Hop, .{ .target = imported_target, .fail = true });
-    defer host.releaseCapabilityTerminal(ref, null);
+    defer host.releaseCapabilityTerminal(ref);
     const call = try host.callLocalCapability(a, ref, "take", &.{.{ .list = &.{ .{ .capability = held }, .{ .capability = held } } }}, 4096);
     defer call.deinit();
     try host.vat.drive();
@@ -254,17 +254,17 @@ test "core host wire foreign forwarding owns both session lifetimes" {
         defer exporter.deinit();
         var calls: usize = 0;
         const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-        defer exporter.releaseCapabilityTerminal(target, null);
+        defer exporter.releaseCapabilityTerminal(target);
         const destination = try pairs.openPair(&middle, &exporter, "127.0.0.1:7941");
         const target_swiss = try exporter.publishDurableCapability(@splat(0x61), target);
         const imported = try fetch(&middle, destination, target_swiss.slice());
-        defer middle.releaseCapabilityTerminal(imported, null);
+        defer middle.releaseCapabilityTerminal(imported);
         const hop = try spawn(&middle, Hop, .{ .target = imported, .fail = boundary == .fail, .finish = boundary == .finish });
-        defer middle.releaseCapabilityTerminal(hop, null);
+        defer middle.releaseCapabilityTerminal(hop);
         const source = try pairs.openPair(&client, &middle, "127.0.0.1:7942");
         const hop_swiss = try middle.publishDurableCapability(@splat(0x62), hop);
         const remote = try fetch(&client, source, hop_swiss.slice());
-        defer client.releaseCapabilityTerminal(remote, null);
+        defer client.releaseCapabilityTerminal(remote);
         if (boundary == .destination_finish)
             try middle.beginSessionClose(destination.a, .{ .finish = .unbounded }, 0);
         var result: WireResult = .{};
@@ -342,18 +342,18 @@ fn capabilityRoundtrip(observe_reply: bool) !void {
     const hosts = [_]*driver.Host{ &client, &middle, &exporter };
     var calls: usize = 0;
     const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-    defer exporter.releaseCapabilityTerminal(target, null);
+    defer exporter.releaseCapabilityTerminal(target);
     const target_name = try exporter.publishDurableCapability(@splat(0x71), target);
     const imported = try fetch(&middle, destination, target_name.slice());
-    defer middle.releaseCapabilityTerminal(imported, null);
+    defer middle.releaseCapabilityTerminal(imported);
     const hop = try spawn(&middle, Hop, .{ .target = imported });
-    defer middle.releaseCapabilityTerminal(hop, null);
+    defer middle.releaseCapabilityTerminal(hop);
     const hop_name = try middle.publishDurableCapability(@splat(0x72), hop);
     const remote = try fetch(&client, source, hop_name.slice());
-    defer client.releaseCapabilityTerminal(remote, null);
+    defer client.releaseCapabilityTerminal(remote);
     var local_calls: usize = 0;
     const original = try spawn(&client, Echo, .{ .calls = &local_calls });
-    defer client.releaseCapabilityTerminal(original, null);
+    defer client.releaseCapabilityTerminal(original);
     const call = try client.callCapability(a, source.a, remote, "echo", &.{.{ .list = &.{
         .{ .capability = original }, .{ .capability = original },
     } }}, 4096);
@@ -438,14 +438,14 @@ test "core host foreign forwarding never sees the bootstrap position named as a 
 
     var calls: usize = 0;
     const target = try spawn(&exporter, Echo, .{ .calls = &calls });
-    defer exporter.releaseCapabilityTerminal(target, null);
+    defer exporter.releaseCapabilityTerminal(target);
     const swiss = try exporter.publishDurableCapability(@splat(0x5a), target);
     const onward = try pairs.openPair(&host, &exporter, "127.0.0.1:7951");
     var fetched: capture.CapturedRef = .{};
     try host.vowOn(try host.fetch(onward.a, swiss.slice()), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
     try pairs.pumpToQuiescence(&.{onward});
     const imported = try host.liftCapability(onward.a, try fetched.require());
-    defer host.releaseCapabilityTerminal(imported, null);
+    defer host.releaseCapabilityTerminal(imported);
 
     const inbound = try pairs.openPair(&partner, &host, "127.0.0.1:7952");
     _ = try inbound.b.served.publish(&host.vat, "hop", driver.Hosting(Hop), .{ .inner = .{ .target = imported } });

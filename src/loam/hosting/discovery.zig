@@ -209,7 +209,7 @@ pub const Discovery = struct {
                 group.failure = error.RecoveryRequired;
             } else if (self.owner.store.phase != .idle) continue;
             var target: ?driver.Capability = null;
-            defer if (target) |ref| self.owner.host.releaseCapabilityTerminal(ref, null);
+            defer if (target) |ref| self.owner.host.releaseCapabilityTerminal(ref);
             if (group.phase == .record) {
                 target = self.restore(group) catch |err| blk: {
                     if (err == error.PendingRead) continue;

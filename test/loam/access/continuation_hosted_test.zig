@@ -136,14 +136,14 @@ test "loam continuation refuses protected wire completion after source loss with
     var target_state: WaitingTarget.State = .{};
     const actor = try exporter.vat.spawn(h.driver.Hosting(WaitingWireTarget), .{ .inner = .{ .state = &target_state } });
     const local = try exporter.liftLocalActor(actor);
-    defer exporter.releaseCapabilityTerminal(local, null);
+    defer exporter.releaseCapabilityTerminal(local);
     const swiss = try exporter.publishDurableCapability(@splat(0x37), local);
     const pair = try pairs.openPair(&host.host, &exporter, "127.0.0.1:9744");
     var fetched: CapturedRef = .{};
     try host.host.vowOn(try host.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const held = try host.host.liftCapability(pair.a, try fetched.require());
-    defer host.host.releaseCapabilityTerminal(held, null);
+    defer host.host.releaseCapabilityTerminal(held);
     var app: App = .{ .expected_source = host.use, .target_override = held };
     const registration = [_]h.access.ContentBehavior{app.behavior()};
     host.service.contents = &registration;
@@ -154,7 +154,7 @@ test "loam continuation refuses protected wire completion after source loss with
     defer active.release();
     const front = try active.project(0);
     defer {
-        host.host.releaseCapabilityTerminal(front, null);
+        host.host.releaseCapabilityTerminal(front);
         host.attached.advance() catch unreachable;
     }
     const protected = try host.host.callCapability(h.a, pair.a, front, "target", &.{}, 4096);
@@ -237,14 +237,14 @@ fn privateFailure(mode: FailureCase) !void {
     var target_state: WaitingTarget.State = .{};
     const actor = try exporter.vat.spawn(h.driver.Hosting(WaitingWireTarget), .{ .inner = .{ .state = &target_state } });
     const local = try exporter.liftLocalActor(actor);
-    defer exporter.releaseCapabilityTerminal(local, null);
+    defer exporter.releaseCapabilityTerminal(local);
     const swiss = try exporter.publishDurableCapability(@splat(0x38), local);
     const pair = try pairs.openPair(&host.host, &exporter, "127.0.0.1:9745");
     var fetched: CapturedRef = .{};
     try host.host.vowOn(try host.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const held = try host.host.liftCapability(pair.a, try fetched.require());
-    defer host.host.releaseCapabilityTerminal(held, null);
+    defer host.host.releaseCapabilityTerminal(held);
     var app: App = .{ .expected_source = host.use, .target_override = held };
     const registration = [_]h.access.ContentBehavior{app.behavior()};
     host.service.contents = &registration;
@@ -380,7 +380,7 @@ fn localCompletion(comptime receipt: bool, comptime mode: LocalCase) !void {
     var target_state: WaitingTarget.State = .{};
     const actor = try host.host.vat.spawn(h.driver.Hosting(WaitingTarget), .{ .inner = .{ .state = &target_state } });
     const held = try host.host.liftLocalActor(actor);
-    defer host.host.releaseCapabilityTerminal(held, null);
+    defer host.host.releaseCapabilityTerminal(held);
     var app: App = .{ .expected_source = host.use, .target_override = held };
     const registration = [_]h.access.ContentBehavior{app.behavior()};
     host.service.contents = &registration;
@@ -391,7 +391,7 @@ fn localCompletion(comptime receipt: bool, comptime mode: LocalCase) !void {
     defer active.release();
     const front: ?h.driver.Capability = if (receipt) null else try active.project(0);
     defer {
-        if (front) |ref| host.host.releaseCapabilityTerminal(ref, null);
+        if (front) |ref| host.host.releaseCapabilityTerminal(ref);
         host.attached.advance() catch unreachable;
     }
     const result = if (receipt)
@@ -514,7 +514,7 @@ test "loam continuation activates after confirmed recovery and separates source 
     try std.testing.expectEqualStrings("ContinuationCapacity", full.reason());
     const front = try active.project(0);
     defer {
-        host.host.releaseCapabilityTerminal(front, null);
+        host.host.releaseCapabilityTerminal(front);
         host.attached.advance() catch unreachable;
     }
     var delivered: h.Answer = .{};

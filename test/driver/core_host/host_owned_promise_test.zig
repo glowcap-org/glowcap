@@ -15,7 +15,7 @@ const Fixture = fixture.Fixture;
 /// A vow for a local answer nobody has given yet. `resolver` settles it.
 fn localVow(f: *Fixture, resolver: *u64) !u64 {
     const holder = try fixture.spawn(&f.host, fixture.Holder, .{ .resolver = resolver });
-    defer f.host.releaseCapabilityTerminal(holder, null);
+    defer f.host.releaseCapabilityTerminal(holder);
     const vow = try f.host.sendApplicationValues(holder, "hold", &.{}, f.arena.allocator());
     try f.pump();
     try std.testing.expect(resolver.* != 0);
@@ -29,11 +29,11 @@ test "core host owned promise: a local send's vow is a promise a session call wa
     var resolver: u64 = 0;
     const vow = try localVow(&f, &resolver);
     const promise = try f.host.vowCapability(vow);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     // The same vow asked twice is one promise.
     const again = try f.host.vowCapability(vow);
     try std.testing.expectEqual(promise, again);
-    f.host.releaseCapabilityTerminal(again, null);
+    f.host.releaseCapabilityTerminal(again);
 
     const call = try f.host.callCapability(a, f.pair.a, promise, "session call", &.{}, 512);
     defer call.deinit();
@@ -105,8 +105,8 @@ const Waiting = struct {
     fn end(self: *Waiting, f: *Fixture) void {
         self.call.deinit();
         self.forwarded.deinit();
-        f.host.releaseCapabilityTerminal(self.forwarder, null);
-        f.host.releaseCapabilityTerminal(self.relay, null);
+        f.host.releaseCapabilityTerminal(self.forwarder);
+        f.host.releaseCapabilityTerminal(self.relay);
     }
 
     fn expectAnswered(self: *Waiting, f: *Fixture) !void {
@@ -138,7 +138,7 @@ const Promise = struct {
     }
 
     fn deinit(self: *Promise, f: *Fixture) void {
-        f.host.releaseCapabilityTerminal(self.capability, null);
+        f.host.releaseCapabilityTerminal(self.capability);
     }
 };
 
@@ -169,9 +169,9 @@ test "core host owned promise: what waited with no session reaches a capability 
         far_log.deinit(a);
     }
     const home = try fixture.spawn(&f.partner, fixture.Target, .{ .log = &far_log });
-    defer f.partner.releaseCapabilityTerminal(home, null);
+    defer f.partner.releaseCapabilityTerminal(home);
     const far = try carry(&f, home, 0x47);
-    defer f.host.releaseCapabilityTerminal(far, null);
+    defer f.host.releaseCapabilityTerminal(far);
 
     var promise: Promise = undefined;
     try promise.init(&f);
@@ -250,7 +250,7 @@ test "core host owned promise: releasing a waiting send's vow withdraws it, unle
     const withdrawn = try f.host.sendApplicationValues(promise.capability, "withdrawn", &.{}, arena);
     const watched = try f.host.sendApplicationValues(promise.capability, "watched", &.{}, arena);
     const onward = try f.host.vowCapability(watched);
-    defer f.host.releaseCapabilityTerminal(onward, null);
+    defer f.host.releaseCapabilityTerminal(onward);
     const kept = try f.host.sendApplicationValues(promise.capability, "kept", &.{}, arena);
 
     try f.host.vowRelease(withdrawn);
@@ -270,13 +270,13 @@ test "core host owned promise: a released send that already left over a session 
     defer f.deinit();
     var far_resolver: u64 = 0;
     const home = try fixture.spawn(&f.partner, fixture.Holder, .{ .resolver = &far_resolver });
-    defer f.partner.releaseCapabilityTerminal(home, null);
+    defer f.partner.releaseCapabilityTerminal(home);
     const swiss = try f.partner.publishDurableCapability(@splat(0x48), home);
     var fetched: h.CapturedRef = .{};
     try f.host.vowOn(try f.host.fetch(f.pair.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try f.pump();
     const far = try f.host.liftCapability(f.pair.a, try fetched.require());
-    defer f.host.releaseCapabilityTerminal(far, null);
+    defer f.host.releaseCapabilityTerminal(far);
 
     var promise: Promise = undefined;
     try promise.init(&f);
@@ -387,7 +387,7 @@ test "core host owned promise: a failed turn withdraws what it queued with no se
     defer promise.deinit(&f);
     var sent: u64 = 0;
     const relay = try fixture.spawn(&f.host, FailingRelay, .{ .target = promise.capability, .sent = &sent });
-    defer f.host.releaseCapabilityTerminal(relay, null);
+    defer f.host.releaseCapabilityTerminal(relay);
 
     const asked = try f.host.sendApplicationValues(relay, "send", &.{}, f.arena.allocator());
     const forwarded = try f.host.callLocalCapability(a, relay, "forward", &.{}, 512);
@@ -428,7 +428,7 @@ test "core host owned promise: Host teardown frees what was delivered and never 
     defer f.deinit();
     var held: u64 = 0;
     const holder = try fixture.spawn(&f.host, fixture.Holder, .{ .resolver = &held });
-    defer f.host.releaseCapabilityTerminal(holder, null);
+    defer f.host.releaseCapabilityTerminal(holder);
     var promise: Promise = undefined;
     try promise.init(&f);
     defer promise.deinit(&f);
@@ -447,13 +447,13 @@ test "core host owned promise: the session ending fails what it carried for a se
     defer f.deinit();
     var far_resolver: u64 = 0;
     const home = try fixture.spawn(&f.partner, fixture.Holder, .{ .resolver = &far_resolver });
-    defer f.partner.releaseCapabilityTerminal(home, null);
+    defer f.partner.releaseCapabilityTerminal(home);
     const swiss = try f.partner.publishDurableCapability(@splat(0x49), home);
     var fetched: h.CapturedRef = .{};
     try f.host.vowOn(try f.host.fetch(f.pair.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try f.pump();
     const far = try f.host.liftCapability(f.pair.a, try fetched.require());
-    defer f.host.releaseCapabilityTerminal(far, null);
+    defer f.host.releaseCapabilityTerminal(far);
 
     var promise: Promise = undefined;
     try promise.init(&f);
@@ -487,16 +487,16 @@ fn refusedAt(offset: usize, far: bool, recover: bool) !bool {
         far_log.deinit(a);
     }
     const home = try fixture.spawn(&f.partner, fixture.Target, .{ .log = &far_log });
-    defer f.partner.releaseCapabilityTerminal(home, null);
+    defer f.partner.releaseCapabilityTerminal(home);
     const carried = try carry(&f, home, 0x4a);
-    defer f.host.releaseCapabilityTerminal(carried, null);
+    defer f.host.releaseCapabilityTerminal(carried);
 
     var promise: Promise = undefined;
     try promise.init(&f);
     defer promise.deinit(&f);
     var refused: ?anyerror = null;
     const forwarder = try fixture.spawn(&f.host, fixture.Forwarder, .{ .target = promise.capability, .refused = &refused });
-    defer f.host.releaseCapabilityTerminal(forwarder, null);
+    defer f.host.releaseCapabilityTerminal(forwarder);
     var lease = try f.host.admitPendingWork();
     defer lease.complete();
     const arena = f.arena.allocator();
@@ -579,14 +579,14 @@ fn closeOverWaiting(pending: core.PendingWork) !void {
         log.deinit(a);
     }
     const target = try fixture.spawn(&host, fixture.Target, .{ .log = &log });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     var resolver: u64 = 0;
     const holder = try fixture.spawn(&host, fixture.Holder, .{ .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(holder, null);
+    defer host.releaseCapabilityTerminal(holder);
     const vow = try host.sendApplicationValues(holder, "hold", &.{}, arena.allocator());
     try h.pumpToQuiescence(a, &.{&host}, &.{}, &dials);
     const promise = try host.vowCapability(vow);
-    defer host.releaseCapabilityTerminal(promise, null);
+    defer host.releaseCapabilityTerminal(promise);
     const sent = try host.sendApplicationValues(promise, "send", &.{}, arena.allocator());
     var lease = try host.admitPendingWork();
     const call = try lease.call(a, promise, "call", &.{}, 512, null);

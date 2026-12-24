@@ -462,9 +462,9 @@ fn settle(owner: *h.Attachment, op: *calls.Operation) !void {
         if (slept) owner.stats.sleeps += 1;
     }
     owner.host.vat.releaseActor(op.entry.actor.?.local);
-    if (op.dependent_target) |target| owner.host.releaseCapabilityTerminal(target, null);
-    for (op.argument_retains) |retained| owner.host.releaseCapabilityTerminal(retained, null);
-    for (op.dispatch_retains) |retained| owner.host.releaseCapabilityTerminal(retained, null);
+    if (op.dependent_target) |target| owner.host.releaseCapabilityTerminal(target);
+    for (op.argument_retains) |retained| owner.host.releaseCapabilityTerminal(retained);
+    for (op.dispatch_retains) |retained| owner.host.releaseCapabilityTerminal(retained);
     op.lifetime.complete();
     owner.pending_bytes -= owner.options.call_bytes;
     op.memory.deinit();

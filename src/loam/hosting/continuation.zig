@@ -149,7 +149,7 @@ pub const Continuation = opaque {
         const dispatch = try execution.Dispatch.create(value.owner.host);
         errdefer dispatch.release();
         const front = try self.endpoint(index, .{ .receipt = dispatch });
-        defer value.owner.host.releaseCapabilityTerminal(front, null);
+        defer value.owner.host.releaseCapabilityTerminal(front);
         dispatch.call = try value.owner.host.callLocalCapability(allocator, front, verb, args, reply_bytes);
         return dispatch.handle();
     }
@@ -215,9 +215,9 @@ fn releaseState(value: *State, read_scope: bool) void {
     }
     if (value.references != 0) return;
     const owner = value.owner;
-    owner.host.releaseCapabilityTerminal(value.source, null);
-    for (value.arguments) |item| owner.host.releaseCapabilityTerminal(item, null);
-    for (value.targets) |item| owner.host.releaseCapabilityTerminal(item, null);
+    owner.host.releaseCapabilityTerminal(value.source);
+    for (value.arguments) |item| owner.host.releaseCapabilityTerminal(item);
+    for (value.targets) |item| owner.host.releaseCapabilityTerminal(item);
     value.memory.deinit();
     owner.allocator.destroy(value);
     std.debug.assert(owner.continuations != 0);

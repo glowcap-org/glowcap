@@ -38,7 +38,7 @@ pub fn restore(attachment: *h.Attachment, lease: core.Lease) !driver.Host.Durabl
     const view = try attachment.store.currentView(lease);
     const target = try activeTarget(view);
     const ref = try h.restoreEdge(attachment, target);
-    defer attachment.host.releaseCapabilityTerminal(ref, null);
+    defer attachment.host.releaseCapabilityTerminal(ref);
     return attachment.host.publishDurableCapability(entropyOf(view), ref);
 }
 
