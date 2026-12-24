@@ -114,6 +114,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A graceful close of a Host or of one session now waits for a settlement that is held back because that partner is not reading. Before, the close went ahead and the partner got the close in place of the settlement it was owed.
 - A handler that defers its answer to a resolver and then fails now breaks that answer with `TurnAborted`, and the resolver it was given is spent. Before, the caller on the other side waited until the connection closed, and a graceful close of that connection never finished.
 - A call that passes a capability from a third connection and then fails before it is sent now gives back its answer number. Before, each such failure kept one answer slot until the connection closed. This happened when the capability's own connection closed first, when the call's turn failed, and when no random bytes were available.
 - In Zig, a blocking `connectLocator` now ends another session's close grace when it runs out. Before, the close stayed pending until the connect finished, and the connect used a full processor core while it waited.

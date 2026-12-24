@@ -83,5 +83,6 @@ test {
     _ = @import("core_host/identity/provenance_test.zig");
     _ = @import("core_host/defer_test.zig");
     _ = @import("core_host/defer_abort_test.zig");
+    _ = @import("core_host/finish_pressure_test.zig");
     _ = @import("core_host/trace_test.zig");
 }
