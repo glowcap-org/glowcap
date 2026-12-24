@@ -203,13 +203,13 @@ pub const Fixture = struct {
         served.port.peer.outbound_budget = served.queuedOutboundBytes() + 1;
     }
 
-    /// Let producers through again. A settlement already parked stays parked
-    /// until the partner's bytes are taken.
+    /// Let producers through again. A settlement already parked returns to
+    /// the queue at the acceptor's next pump.
     pub fn openLine(self: *Fixture) void {
         self.pair.b.served.port.peer.outbound_budget = std.math.maxInt(usize);
     }
 
-    /// Open the line and run what parked on it to the end: the take returns
+    /// Open the line and run what parked on it to the end: the pump returns
     /// a parked settlement to the queue, and the acceptor's next action runs it.
     pub fn releaseLine(self: *Fixture) !void {
         self.openLine();
@@ -219,9 +219,8 @@ pub const Fixture = struct {
     }
 
     /// Carry the acceptor's frames to the client while a reservation holds
-    /// the line closed, so a parked settlement the take returns to the queue
-    /// parks again. The line is open afterward, and the session takes the
-    /// client's input.
+    /// the line closed, so a parked settlement stays parked. The line is open
+    /// afterward, and the session takes the client's input.
     pub fn deliverToClient(self: *Fixture) !void {
         const held = try pressure.hold(self.pair.b.served.port.peer);
         while (try self.pair.b.takeOutbound()) |taken| {

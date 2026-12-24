@@ -172,8 +172,9 @@ test "a projection coming back while its owner is settling and still owes it lif
     try std.testing.expect(o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.state == .settling_data);
     o.f.openLine();
 
+    // The feed dispatches the client's message before it pumps, so the lift
+    // meets the owner while its settle is parked.
     try std.testing.expectEqual(o.id, try o.passBack(position));
-    try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
 
     try o.f.releaseLine();
     try std.testing.expect(o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.state == .fulfilled_data);
@@ -198,7 +199,6 @@ test "a projection coming back while its owner is broken and still owes it lifts
     try o.f.deliverToClient();
 
     try std.testing.expectEqual(o.id, try o.passBack(position));
-    try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
 
     try o.f.releaseLine();
     try o.expectNothingOwed();
@@ -236,7 +236,6 @@ test "an answer that resolves to a settling promise still owing its projection s
     try o.f.holdNextSettlement(10);
     try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
     try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
-    o.f.openLine();
     const lifted = o.f.liftedAnswers();
 
     // The first answer resolves to the projection the owner already owes, and
@@ -267,7 +266,6 @@ test "an answer that resolves to a settling promise whose data holds it breaks i
     try o.f.acceptor.resolverFulfillValue(o.owner_answer, .{ .list = &.{.{ .capability = first.cap }} }, o.arena.allocator());
     try std.testing.expectEqual(1, o.f.acceptor.parked_node_actions.count());
     try std.testing.expect(o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)).?.state == .settling_data);
-    o.f.openLine();
 
     try o.f.acceptor.resolverFulfillValue(first.resolver, .{ .capability = o.cap }, o.arena.allocator());
     try o.f.releaseLine();

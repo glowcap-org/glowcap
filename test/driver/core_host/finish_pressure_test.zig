@@ -1,5 +1,6 @@
-//! A finishing Host waits for a settlement parked on a partner's outbound
-//! pressure, so the close never drops work the Host already owes.
+//! A settlement parked on a partner's outbound pressure is work the Host
+//! owes. A finishing Host waits for it, and it returns when the pressure
+//! clears, whether or not a frame was taken.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -46,47 +47,98 @@ test "a finishing session stays open while a settlement is parked on its partner
     try finishOverParkedSettlement(.session);
 }
 
+test "a parked settlement returns when the pressure clears with no frame to take" {
+    var scene: Scene = undefined;
+    try scene.init();
+    defer scene.deinit();
+    const server = &scene.server;
+
+    // The charge falls without the embedder taking a byte, so the relief
+    // alone must bring the parked row back.
+    scene.held.release();
+    try drainUnderPressure(scene.allocator, server, &scene.dials);
+    try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
+    try scene.pump();
+    try std.testing.expect(scene.reply.broken);
+}
+
+/// A server whose break for one deferred answer is parked on its partner's
+/// full outbound.
+const Scene = struct {
+    allocator: std.mem.Allocator,
+    client: Host,
+    server: Host,
+    dials: std.ArrayList(ParkedDial),
+    pair: harness.Pair,
+    resolver: u64,
+    answer: ?engine.AnswerTarget,
+    worker: CapturedRef,
+    reply: CapturedString,
+    held: pressure_support.Hold,
+
+    fn init(self: *Scene) !void {
+        const allocator = std.testing.allocator;
+        self.allocator = allocator;
+        self.client = test_host.init(allocator, @as([32]u8, @splat(0x4c)), Host.Options.init(.unchecked, frame_cap));
+        errdefer self.client.deinit();
+        self.server = test_host.init(allocator, @as([32]u8, @splat(0x4d)), Host.Options.init(.unchecked, frame_cap));
+        errdefer self.server.deinit();
+        self.dials = .empty;
+        errdefer harness.deinitParked(allocator, &self.dials);
+        self.pair = try openPair(allocator, &self.client, &self.server, "127.0.0.1:7842", &self.dials);
+        const client = &self.client;
+        const server = &self.server;
+        const pair = self.pair;
+
+        self.resolver = 0;
+        self.answer = null;
+        _ = try pair.b.served.publish(&server.vat, "worker", Deferring, .{ .host = server, .session = pair.b, .out_resolver = &self.resolver, .out_answer = &self.answer });
+        self.worker = .{};
+        try client.vowOn(try client.fetch(pair.a, "worker"), .{ .ctx = &self.worker, .func = CapturedRef.record });
+        try self.pump();
+        self.reply = .{};
+        try client.vowOn(
+            try client.send(pair.a, try self.worker.require(), .{ .verb = "work", .args = &.{} }),
+            .{ .ctx = &self.reply, .func = CapturedString.record },
+        );
+        try self.pump();
+        try std.testing.expect(self.resolver != 0);
+
+        self.held = try pressure_support.hold(pair.b.served.port.peer);
+        try server.node.actions.queue.reserve(allocator, 1);
+        server.node.actions.queue.pushReserved(.{ .fail = .{
+            .dest = .{ .served_answer = .{ .recipient_peer = pair.b.peer_handle, .answer = self.answer.? } },
+            .reason = engine.Node.FailureReason.borrowed(.{}, "exporter gone"),
+        } });
+        try drainUnderPressure(allocator, server, &self.dials);
+        try std.testing.expectEqual(@as(usize, 1), server.parked_node_actions.count());
+    }
+
+    fn deinit(self: *Scene) void {
+        harness.deinitParked(self.allocator, &self.dials);
+        self.server.deinit();
+        self.client.deinit();
+    }
+
+    fn pump(self: *Scene) !void {
+        try pumpToQuiescence(self.allocator, &.{ &self.client, &self.server }, &.{self.pair}, &self.dials);
+    }
+};
+
 fn finishOverParkedSettlement(scope: enum { host, session }) !void {
-    const allocator = std.testing.allocator;
-    var client = test_host.init(allocator, @as([32]u8, @splat(0x4c)), Host.Options.init(.unchecked, frame_cap));
-    defer client.deinit();
-    var server = test_host.init(allocator, @as([32]u8, @splat(0x4d)), Host.Options.init(.unchecked, frame_cap));
-    defer server.deinit();
-    var dials: std.ArrayList(ParkedDial) = .empty;
-    defer harness.deinitParked(allocator, &dials);
-    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7842", &dials);
+    var scene: Scene = undefined;
+    try scene.init();
+    defer scene.deinit();
+    const server = &scene.server;
+    const pair = scene.pair;
 
-    var resolver: u64 = 0;
-    var answer: ?engine.AnswerTarget = null;
-    _ = try pair.b.served.publish(&server.vat, "worker", Deferring, .{ .host = &server, .session = pair.b, .out_resolver = &resolver, .out_answer = &answer });
-    var worker = CapturedRef{};
-    try client.vowOn(try client.fetch(pair.a, "worker"), .{ .ctx = &worker, .func = CapturedRef.record });
-    try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
-    var reply = CapturedString{};
-    try client.vowOn(
-        try client.send(pair.a, try worker.require(), .{ .verb = "work", .args = &.{} }),
-        .{ .ctx = &reply, .func = CapturedString.record },
-    );
-    try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
-    try std.testing.expect(resolver != 0);
-
-    // A break the router owes this partner parks on its full outbound. The
-    // worker then settles, so only the parked row is left to hold the close.
-    const held = try pressure_support.hold(pair.b.served.port.peer);
-    try server.node.actions.queue.reserve(allocator, 1);
-    server.node.actions.queue.pushReserved(.{ .fail = .{
-        .dest = .{ .served_answer = .{ .recipient_peer = pair.b.peer_handle, .answer = answer.? } },
-        .reason = engine.Node.FailureReason.borrowed(.{}, "exporter gone"),
-    } });
-    try drainUnderPressure(allocator, &server, &dials);
-    try std.testing.expectEqual(@as(usize, 1), server.parked_node_actions.count());
-    try server.resolverFulfill(resolver, .{ .string = "computed" });
-
+    // The worker settles, so only the parked row is left to hold the close.
+    try server.resolverFulfill(scene.resolver, .{ .string = "computed" });
     switch (scope) {
         .host => server.beginClose(.{ .finish = .unbounded }, 0),
         .session => try server.beginSessionClose(pair.b, .{ .finish = .unbounded }, 0),
     }
-    try drainUnderPressure(allocator, &server, &dials);
+    try drainUnderPressure(scene.allocator, server, &scene.dials);
     switch (scope) {
         .host => try std.testing.expectEqual(Host.LifecyclePhase.finishing, server.lifecyclePhase()),
         .session => try std.testing.expectEqual(.finishing, pair.b.lifecyclePhase()),
@@ -94,14 +146,14 @@ fn finishOverParkedSettlement(scope: enum { host, session }) !void {
 
     // Once the partner reads, the parked row returns to the queue and the
     // close completes behind it.
-    held.release();
-    try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+    scene.held.release();
+    try scene.pump();
     try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
     switch (scope) {
         .host => try std.testing.expect(server.lifecyclePhase() != .finishing),
         .session => try std.testing.expect(pair.b.lifecyclePhase() != .finishing),
     }
-    try std.testing.expectEqualStrings("computed", reply.buf[0..reply.len]);
+    try std.testing.expectEqualStrings("computed", scene.reply.buf[0..scene.reply.len]);
 }
 
 fn drainUnderPressure(allocator: std.mem.Allocator, host: *Host, dials: *std.ArrayList(ParkedDial)) !void {
