@@ -85,14 +85,17 @@
   (ffi-parent-forget! (netlayer-owner nl) child))
 
 (define (make-netlayer [config (make-tcp-config)])
-  (define-values (rc h) (glowcap_tcp_netlayer_new (tcp-config->c config)))
-  (check/tcp rc)
-  (define nl
-    (netlayer
-     (make-ffi-parent h glowcap_tcp_netlayer_release
-                         glowcap_tcp_netlayer_shutdown)))
-  (register-transport-finalizer! nl "tcp-netlayer.finalize" netlayer-release!)
-  nl)
+  (define c-config (tcp-config->c config))
+  (call-as-atomic ; the handle has its owner before a break or kill can land
+   (lambda ()
+     (define-values (rc h) (glowcap_tcp_netlayer_new c-config))
+     (check/tcp rc)
+     (define nl
+       (netlayer
+        (make-ffi-parent h glowcap_tcp_netlayer_release
+                            glowcap_tcp_netlayer_shutdown)))
+     (register-transport-finalizer! nl "tcp-netlayer.finalize" netlayer-release!)
+     nl)))
 
 (define (netlayer-release! nl)
   (ffi-parent-release! (netlayer-owner nl)))

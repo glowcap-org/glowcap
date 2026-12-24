@@ -177,14 +177,16 @@
                              #:auth-secret [auth-secret #f]
                              #:service-key [service-key #f]
                              #:forward [forward #f])
-  (define h
-    (new-onion-handle socks control auth-kind auth-secret service-key forward))
-  (define nl
-    (onion-netlayer
-     (make-ffi-parent h (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
-                         glowcap_onion_netlayer_shutdown)))
-  (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
-  nl)
+  (call-as-atomic ; the handle has its owner before a break or kill can land
+   (lambda ()
+     (define h
+       (new-onion-handle socks control auth-kind auth-secret service-key forward))
+     (define nl
+       (onion-netlayer
+        (make-ffi-parent h (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
+                            glowcap_onion_netlayer_shutdown)))
+     (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
+     nl)))
 
 ;; Install one configured onion package into an FFI driver. Registration
 ;; retains the package before the constructor reference is released; shutdown
@@ -196,15 +198,17 @@
                                  #:auth-secret [auth-secret #f]
                                  #:service-key [service-key #f]
                                  #:forward [forward #f])
-  (define h
-    (new-onion-handle socks control auth-kind auth-secret service-key forward))
-  (dynamic-wind
-   void
-   (lambda ()
-     (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-     (check/onion (glowcap_onion_transport_provider h package))
-     (driver-loop-add-provider! lp package))
-   (lambda () (check/onion (glowcap_onion_netlayer_release h)))))
+  ;; Breaks wait until the constructor's reference is released.
+  (parameterize-break #f
+    (define h
+      (new-onion-handle socks control auth-kind auth-secret service-key forward))
+    (dynamic-wind
+     void
+     (lambda ()
+       (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+       (check/onion (glowcap_onion_transport_provider h package))
+       (driver-loop-add-provider! lp package))
+     (lambda () (check/onion (glowcap_onion_netlayer_release h))))))
 
 (define (onion-provider #:socks socks
                         #:control [control #f]

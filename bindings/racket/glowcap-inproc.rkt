@@ -66,11 +66,13 @@
   (if (bytes? designator) designator (string->bytes/utf-8 designator)))
 
 (define (make-inproc-netlayer)
-  (define-values (rc h) (glowcap_inproc_netlayer_new))
-  (check/inproc rc)
-  (define nl (inproc-netlayer (make-ffi-parent h glowcap_inproc_netlayer_release)))
-  (register-transport-finalizer! nl "inproc-netlayer.finalize" inproc-netlayer-release!)
-  nl)
+  (call-as-atomic ; the handle has its owner before a break or kill can land
+   (lambda ()
+     (define-values (rc h) (glowcap_inproc_netlayer_new))
+     (check/inproc rc)
+     (define nl (inproc-netlayer (make-ffi-parent h glowcap_inproc_netlayer_release)))
+     (register-transport-finalizer! nl "inproc-netlayer.finalize" inproc-netlayer-release!)
+     nl)))
 
 ;; A Host connector that dials designators `nl` listens on. The caller keeps
 ;; `nl` and releases it after the sessions it carried.

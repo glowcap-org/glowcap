@@ -125,29 +125,32 @@
 ;; first caller claims the teardown and starts it on a thread the binding keeps,
 ;; in one atomic section, so killing that caller stops no phase and strands no
 ;; later one. Every caller then waits for it. The claiming caller is the one
-;; teardown answers to: it waits whatever its breaks, and raises the first
-;; failure. When it is gone by then, the failure goes to the journal under
-;; "netlayer.release".
+;; teardown answers to: its breaks are off from before the claim, so it waits
+;; whatever they are and raises the first failure. When it is gone by then, the
+;; failure goes to the journal under "netlayer.release".
 (define (ffi-parent-release! parent)
-  (define claimed?
-    (call-as-atomic
-     (lambda ()
-       (and (not (ffi-parent-closing? parent))
-            (let ([children (ffi-parent-children parent)]
-                  [handle (ffi-parent-handle parent)]
-                  [claimant (current-thread)])
-              (set-ffi-parent-closing?! parent #t)
-              (set-ffi-parent-children! parent #f)
-              (set-ffi-parent-handle! parent #f)
-              (kept-thread (lambda () (run-teardown! parent handle children claimant)))
-              #t)))))
-  (cond
-    [claimed?
-     (parameterize-break #f
+  (define breakable? (break-enabled))
+  (parameterize-break #f
+    (define claimed?
+      (call-as-atomic
+       (lambda ()
+         (and (not (ffi-parent-closing? parent))
+              (let ([children (ffi-parent-children parent)]
+                    [handle (ffi-parent-handle parent)]
+                    [claimant (current-thread)])
+                (set-ffi-parent-closing?! parent #t)
+                (set-ffi-parent-children! parent #f)
+                (set-ffi-parent-handle! parent #f)
+                (kept-thread (lambda () (run-teardown! parent handle children claimant)))
+                #t)))))
+    (cond
+      [claimed?
        (sync (semaphore-peek-evt (ffi-parent-closed parent)))
        (define failure (ffi-parent-failure parent))
-       (when failure (raise (unbox failure))))]
-    [else (sync (semaphore-peek-evt (ffi-parent-closed parent)))]))
+       (when failure (raise (unbox failure)))]
+      [else
+       (parameterize-break breakable?
+         (sync (semaphore-peek-evt (ffi-parent-closed parent))))])))
 
 ;; Cancellation comes first, so a child's release finds its foreign calls ended.
 ;; Teardown remembers the first failure while still completing every phase, so a
