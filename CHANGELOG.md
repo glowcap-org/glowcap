@@ -294,6 +294,7 @@ Releases before 0.1.10 are in the
 - Inspecting or logging a TypeScript `Host` no longer prints its identity seed or the names of its durable publications. `host.seed` still returns the seed to a caller that asks for it.
 - The C relay archive accepts a relay URL's scheme in any letter case, as the bindings do. Before, a binding admitted a `WSS://` route and the archive then refused it.
 - Python and Racket clear the buffers that carried a Host's session-key root once the Host is created. Before, the root stayed in memory after the library had replaced its own copy.
+- Python: an interrupt while refused releases are retried no longer drops the ones not yet retried. They stay held for the next retry.
 - The TypeScript relay connector counts opening the WebSocket toward the handshake timeout. Before, the limit began after the socket had opened, so a relay that accepted the connection and said nothing held the dial open for as long as it liked.
 - Closing a Racket server whose listener had failed raised a contract violation and left the server's driver loop and Host running. The close now passes over the queued failure and retires the loop. A listener close that fails and leaves the listener open also leaves the server open, so the close can be called again.
 - A Racket dial its caller left on a break kept waiting inside the driver loop. When that dial later opened, its session stayed connected with no owner until the Host closed. The dial now gives up its place, and a session it opens afterward is released at once.

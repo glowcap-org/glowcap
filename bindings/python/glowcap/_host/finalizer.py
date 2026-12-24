@@ -127,8 +127,7 @@ def _drain_deferred_finalizer_states() -> None:
     """Retry one claimed Host and driver batch outside every FFI callback."""
     if _inside_turn():
         return
-    for state in _deferred_finalizer_states.take():
-        _release_finalizer_state(state, checked=False)
+    _deferred_finalizer_states.drain(lambda state: _release_finalizer_state(state, checked=False))
     # Import only at the safe boundary: the driver leaf imports Host retirement
     # lazily after a consuming release, so module construction stays acyclic.
     from .._driver.finalizer import _drain_driver_finalizers

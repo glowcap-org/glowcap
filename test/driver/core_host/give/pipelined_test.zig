@@ -4,6 +4,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../../support/core_host.zig");
+const handoff_fixtures = @import("../../../support/handoff_fixtures.zig");
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
@@ -88,7 +89,7 @@ fn pipelinedGift(profile: model.CaptpVersion, tell: bool) !void {
     try gifter.releaseCapability(widget, 1);
     try std.testing.expectEqual(@as(usize, 0), try drain(&gifter, g_to_r.a, &ticket));
     const gift_id = @as([32]u8, @splat(0x5a));
-    _ = try gifter.provideGiftId(ticket.?, &gift_id);
+    try handoff_fixtures.heard(try gifter.provideGiftId(ticket.?, &gift_id));
     try std.testing.expectEqual(@as(usize, 1), try drain(&gifter, g_to_r.a, &ticket));
     try std.testing.expect(g_to_r.a.sessionOpen());
 

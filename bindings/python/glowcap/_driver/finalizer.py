@@ -86,8 +86,7 @@ def _defer_live_driver_release(
 
 
 def _drain_driver_finalizers() -> None:
-    for state in _deferred_driver_finalizers.take():
-        _release_driver_finalizer_state(state)
+    _deferred_driver_finalizers.drain(_release_driver_finalizer_state)
 
 
 def _pending_driver_finalizer_retry_count() -> int:

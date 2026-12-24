@@ -8,6 +8,7 @@ from collections import deque
 import glowcap._driver.finalizer as _driver_finalizer
 import glowcap._host.finalizer as _host_finalizer
 from glowcap import FailureLayer
+from glowcap._deferred_releases import _DeferredReleases
 from glowcap._failure import _RuntimeFailureQueue
 from glowcap._gc import HostGc
 
@@ -94,3 +95,28 @@ def run() -> None:
     one_slot.record(FailureLayer.BINDING, "outer", RuntimeError("outer"))
     (last,) = one_slot.claim()
     assert (last.operation, last.sequence, last.dropped_before) == ("nested", 3, 2), last
+
+    # An interrupt between two retried releases leaves the rest held, and a
+    # state refused again waits for the next drain.
+    held: _DeferredReleases[str] = _DeferredReleases()
+    for name in ("first", "second", "third"):
+        held.add(name)
+
+    def interrupted(name: str) -> None:
+        if name == "second":
+            raise KeyboardInterrupt
+
+    try:
+        held.drain(interrupted)
+    except KeyboardInterrupt:
+        pass
+    assert len(held) == 1
+
+    retried = []
+
+    def refused_again(name: str) -> None:
+        retried.append(name)
+        held.add(name)
+
+    held.drain(refused_again)
+    assert (retried, len(held)) == (["third"], 1), retried
