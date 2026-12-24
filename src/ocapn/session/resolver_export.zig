@@ -159,7 +159,7 @@ pub fn removeOutboundResolver(self: *Session, resolver_export: model.ExportPosit
     const purpose = self.exports.clearPurpose(resolver_export) orelse return false;
     switch (purpose) {
         .application_answer => |answer| if (self.outbound_answers.getPtr(answer)) |row| row.clearResolverExport(),
-        .node_settling => |node| if (node.hold) |hold| hold.giveBackListener(self),
+        .node_settling => |node| if (node == .hold) node.hold.giveBackListener(self),
         else => {},
     }
     return true;
@@ -232,21 +232,23 @@ pub fn completeNodeSettlingResolverCallback(
         .node_settling => |node| node,
         else => unreachable,
     };
-    if (node.settling_source.some()) |source| {
-        // `claimSettlingListener` minted this entry beside the purpose the
-        // classifier asserted above, so the promise row is present.
-        const entry = self.findImportedPromise(source.position) orelse unreachable;
-        std.debug.assert(entry.row_id == source.row_id);
-        std.debug.assert(entry.settling_listener_export == resolver_export);
-        std.debug.assert(entry.settling_answer == null);
-        std.debug.assert(entry.settling_followers.items.len == 0);
-        std.debug.assert(entry.settling_node_claimed);
-        self.giveBackPromiseSettlingHold(entry);
-        entry.settling_listener_export = .from(0);
-        listen_claims.concludeSettling(&entry.sent_listen_modes);
-        entry.settling_node_claimed = false;
+    switch (node) {
+        .settling_source => |source| {
+            // `claimSettlingListener` minted this entry beside the purpose the
+            // classifier asserted above, so the promise row is present.
+            const entry = self.findImportedPromise(source.position) orelse unreachable;
+            std.debug.assert(entry.row_id == source.row_id);
+            std.debug.assert(entry.settling_listener_export == resolver_export);
+            std.debug.assert(entry.settling_answer == null);
+            std.debug.assert(entry.settling_followers.items.len == 0);
+            std.debug.assert(entry.settling_node_claimed);
+            self.giveBackPromiseSettlingHold(entry);
+            entry.settling_listener_export = .from(0);
+            listen_claims.concludeSettling(&entry.sent_listen_modes);
+            entry.settling_node_claimed = false;
+        },
+        .hold => |hold| hold.giveBackListener(self),
     }
-    if (node.hold) |hold| hold.giveBackListener(self);
     const retired: session.RetiredResolver = .{ .state = .complete };
     _ = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
     releaseRetiredIfUnmentioned(self, resolver_export, retired);
@@ -262,14 +264,15 @@ pub fn retireNodeSettlingResolver(
     const purpose = self.exports.purpose(resolver_export) orelse return;
     switch (purpose) {
         .node_settling => |node| {
-            // A claimed promise's listener follows that promise's consumers.
-            if (node.settling_source.some()) |source|
-                if (self.detachPromiseSettlingNodeConsumer(source, resolver_export)) return;
-            if (node.hold) |hold| hold.giveBackListener(self);
-            const retired: session.RetiredResolver = .{
-                .settling_source = node.settling_source,
-                .state = .pending,
-            };
+            var retired: session.RetiredResolver = .{ .state = .pending };
+            switch (node) {
+                .settling_source => |source| {
+                    // A claimed promise's listener follows that promise's consumers.
+                    if (self.detachPromiseSettlingNodeConsumer(source, resolver_export)) return;
+                    retired.settling_source = source;
+                },
+                .hold => |hold| hold.giveBackListener(self),
+            }
             _ = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
             releaseRetiredIfUnmentioned(self, resolver_export, retired);
         },

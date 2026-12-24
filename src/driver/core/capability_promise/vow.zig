@@ -64,7 +64,7 @@ pub fn vowCapability(self: *Host, vow_id: u64) !capability.Ref {
 /// seat the promise reserved. The lift or the copy may add a promise row,
 /// so the row is fetched after them.
 pub fn stage(self: *Host, id: capability.PromiseId, session: *HostSession, resolution: actors.Resolution) void {
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     const state: Row.State = switch (resolution) {
         .fulfilled => |argument| switch (argument) {
             .reference => |*reference| liftedState(self, session, reference),
@@ -143,7 +143,7 @@ fn retainedState(self: *Host, ref: capability.Ref) Row.State {
 /// projection, breaks at the settle as a resolution cycle, with the lift
 /// undone (`capability_promise.fulfillLifted`).
 fn liftedState(self: *Host, session: *HostSession, reference: *const model.Reference) Row.State {
-    var room = capability_promise.SettledRoom.init(self);
+    var room = capability_promise.SettledRoom.forLift(self);
     const lifted = capability_lift.liftReference(self, session, .fromOwned(reference), .partner, .{ .room = &room }) catch |err|
         return .{ .breaking = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) };
     self.commitCapabilityLift(lifted);

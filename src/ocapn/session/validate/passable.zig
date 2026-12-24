@@ -288,15 +288,18 @@ fn validateNearReference(self: *Session, near: model.NearRef, comptime perspecti
     }
 }
 
+/// Check a received value that names one of our exports. A value may name
+/// what a target may, except a resolver.
+///
 /// A resolver export is a target only. Its row leaves when the partner
 /// returns its last mention, with no local owner to keep it, and the next
 /// mint takes the position (`ExportTable`). A value outlives its frame in a
 /// queued call or a waiting event, so one naming a resolver could name the
 /// export minted there afterward. Every other export a value can name is kept
 /// by a local owner for as long as a retained message names it.
-fn refuseResolverValue(self: *const Session, near: model.NearRef) Error!void {
-    const purpose = self.exports.purpose(near.export_position) orelse return;
-    if (purpose.isCallback()) return error.InvalidReference;
+fn validateNearValue(self: *const Session, near: model.NearRef) Error!void {
+    if (near.export_position.int() != bootstrap_position and !self.exports.valueHeld(near.export_position))
+        return error.InvalidReference;
 }
 
 /// The bootstrap is an object, and its import is held without a table row
@@ -381,14 +384,14 @@ pub inline fn validateInboundArgument(
 ) RecvViewError!void {
     switch (arg.*) {
         .reference => |reference| {
-            try validateReference(self, reference, .received, .introduction, carrier);
             switch (reference) {
+                .near => |near| try validateNearValue(self, near),
                 .far => |far| {
+                    try validateReference(self, reference, .received, .introduction, carrier);
                     try refuseBootstrapPromise(far);
                     try introduced.noteFar(self, far);
                 },
-                .near => |near| try refuseResolverValue(self, near),
-                else => {},
+                else => try validateReference(self, reference, .received, .introduction, carrier),
             }
             introduced.reference_slots += 1;
         },

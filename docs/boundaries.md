@@ -231,9 +231,10 @@ when the sender's session ends, even when the message remains.
 - **A promise that settled to data stands for that data, within one value's
   bounds.** A send or a lift reads through each such promise at the depth it
   sits, so data nested through promises is held to the depth above. One send
-  or lift also reads through at most the frame cap in elements, and a send
-  through at most the outbound high-water mark in bytes. The read that spends
-  the last of either completes. Past that a send is refused with
+  or lift also reads through at most the frame cap in elements. A send reads
+  through at most the outbound high-water mark in bytes, and a lift at most
+  `max_lifted_answer_bytes`. A read counts whether or not it succeeds, and the
+  one that spends the last of either completes. Past that a send is refused with
   `ValueTooLarge` (`GLOWCAP_ERR_INVALID_ARGUMENT` over C) and a lift breaks the
   promise it was reading. A promise whose data would hold the promise itself
   breaks as a resolution cycle.
