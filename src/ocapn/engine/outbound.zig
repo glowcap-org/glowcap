@@ -204,8 +204,9 @@ pub fn enqueueInventoried(
     self: *Peer,
     message_in: model.Message,
     inventory: session.Inventory,
-    admission: Peer.OutboundAdmission,
+    asked: Peer.OutboundAdmission,
 ) !void {
+    const admission = outbound_budget.admissionOf(message_in, asked);
     // Lower any node-local foreign-import token this message carries to its
     // wire reference, in place, before it is recorded or encoded (ADR-0026).
     // This is the single chokepoint every flat outbound message funnels
@@ -247,7 +248,7 @@ pub fn enqueueInventoried(
     var owned_needs_free = true;
     errdefer if (owned_needs_free) freeMessage(self.allocator, message);
 
-    const reservation = try self.reservePendingCharged(charge, if (message == .start_session) .completion else admission);
+    const reservation = try self.reservePendingCharged(charge, admission);
     self.pushPendingAssume(reservation, .{ .message = message });
     owned_needs_free = false;
     var appended = true;

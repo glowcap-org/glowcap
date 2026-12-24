@@ -57,6 +57,19 @@ pub const Admission = enum {
     completion,
 };
 
+/// The class `message` is admitted under when its sender asked for `asked`.
+/// Two kinds are completions whoever sends them. A hello is the handshake a
+/// session cannot open without. A release (`op:gc-export`, `op:gc-answer`)
+/// frees what the partner holds for this side, so refusing it would keep
+/// that state alive for as long as the queue stays full. It returns retains
+/// the partner sent, so the partner's own sends bound how many there are.
+pub fn admissionOf(message: std.meta.Tag(model.Message), asked: Admission) Admission {
+    return switch (message) {
+        .start_session, .gc_export, .gc_answer => .completion,
+        else => asked,
+    };
+}
+
 /// A complete carrier's charge admitted while Node projects its foreign
 /// Passable tree, before it has a queue seat.
 pub const InlinePassableStagingReservation = struct { charge: usize };
@@ -103,7 +116,7 @@ pub fn pendingCharge(item: semantic.Outbound) !usize {
 /// commits. The result must be published or canceled on the same unwind path.
 pub fn reservePending(self: *Peer, item: semantic.Outbound) !PendingReservation {
     const admission: Admission = switch (item) {
-        .message => |message| if (message == .start_session) .completion else .producer,
+        .message => |message| admissionOf(message, .producer),
         else => .producer,
     };
     return reservePendingCharged(self, try pendingCharge(item), admission);

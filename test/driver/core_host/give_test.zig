@@ -412,7 +412,8 @@ fn runNestedGivePipelining(case: PipeliningCase) !void {
     defer exporter.deinit();
     var gifter = test_host.init(allocator, @as([32]u8, @splat(0x56)), options);
     defer gifter.deinit();
-    var recipient = test_host.init(allocator, @as([32]u8, @splat(0x5c)), options);
+    var recipient_memory = std.testing.FailingAllocator.init(allocator, .{});
+    var recipient = test_host.init(recipient_memory.allocator(), @as([32]u8, @splat(0x5c)), options);
     defer recipient.deinit();
     var anchor = test_host.init(allocator, @as([32]u8, @splat(0x54)), options);
     defer anchor.deinit();
@@ -608,7 +609,7 @@ fn runNestedGivePipelining(case: PipeliningCase) !void {
     }
     try std.testing.expect(recipient.localActorFor(argument_cap) == null);
     if (case.callback_release) {
-        try @import("give/abandon_callback.zig").exercise(&recipient, dialed, r_to_g.a, &handoff, promise);
+        try @import("give/abandon_callback.zig").exercise(&recipient, &recipient_memory, dialed, r_to_g.a, &handoff, promise);
     } else try recipient.releaseCapability(promise, 1);
 }
 
