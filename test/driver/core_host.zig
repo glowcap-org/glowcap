@@ -64,6 +64,7 @@ test {
     _ = @import("core_host/actors/scope_test.zig");
     _ = @import("core_host/publication_reservation_test.zig");
     _ = @import("core_host/turn_lowering_test.zig");
+    _ = @import("core_host/own_promise_shortening_test.zig");
     _ = @import("core_host/turn_staging_test.zig");
     _ = @import("core_host/gift_order_test.zig");
     _ = @import("core_host/pairing_test.zig");

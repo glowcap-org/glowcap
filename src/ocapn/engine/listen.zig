@@ -24,7 +24,9 @@ const Peer = engine.Peer;
 /// `target` must be a `far` this session already holds. Any other reference
 /// shape is refused `InvalidReference`: a `near` names an export of ours, whose
 /// settlement is ours to decide, and a `promise`, `sturdy`, or `broken` names
-/// nothing a partner could notify us about. A far *object* target is legal.
+/// nothing a partner could notify us about. A far promise that shortened onto
+/// a promise of ours is ours to decide in the same way. A far *object* target
+/// is legal.
 /// CapTP answers a listen on a settled capability immediately, as glowcap's
 /// own inbound handler does
 /// (`pipeline.fireLiveObjectExportListener`).
@@ -61,6 +63,8 @@ pub fn listenOnFar(peer: *Peer, target: model.Reference) !session.OutboundAnswer
     try peer.session_state.admitOpen();
 
     const settling_target = peer.session_state.promiseWirePosition(far.import_position);
+    // The promise is this side's own now, whose settlement is ours to decide.
+    if (peer.session_state.promiseShortenedToOwnPromise(settling_target)) return error.InvalidReference;
     if (is_next_promise and peer.session_state.promiseSettlingListenerUnconsumed(settling_target)) {
         // The partner still holds the listener an earlier consumer left
         // armed, so the answer adopts it and nothing reaches the wire.

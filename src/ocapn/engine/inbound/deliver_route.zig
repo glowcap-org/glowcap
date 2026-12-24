@@ -31,6 +31,10 @@ pub const Route = union(enum) {
     /// A resolver callback that raced with local answer release. Its arguments
     /// are admitted and immediately released, with no application event.
     retired_resolver_callback: model.ExportPosition,
+    /// A next-profile shortening callback naming a promise of this side,
+    /// whose source has no settling consumer. It records the promise and
+    /// surfaces nothing.
+    own_shortening_callback: model.ExportPosition,
     /// A Node-only settling callback. It remains a deliver event for the Host's
     /// Node composition hook, while session authority retires it as one-shot.
     node_resolver_callback: model.ExportPosition,
@@ -52,6 +56,10 @@ pub const Route = union(enum) {
 pub const Classification = struct {
     route: Route,
     resolver: ?session.PreparedDeliveryResolver = null,
+    /// Set when the deliver is a shortening callback naming a promise of
+    /// this side. The route is then the one the source's settling consumer
+    /// takes, and commit records the promise on the source.
+    own_shortening: ?OwnShortening = null,
 
     /// Ordinary routes reserve their answer/import apply before retaining a
     /// destination. Callback routes validate through specialized semantic
@@ -60,6 +68,7 @@ pub const Classification = struct {
         return switch (self.route) {
             .resolver_callback_resolve,
             .shortening_callback,
+            .own_shortening_callback,
             .forwarding_callback,
             .retired_resolver_callback,
             .node_resolver_callback,
@@ -71,6 +80,73 @@ pub const Classification = struct {
     pub fn abandon(self: *Classification, peer: *Peer) void {
         if (self.resolver) |*prepared| prepared.abandon(&peer.session_state);
         if (self.route == .pipelined) self.route.pipelined.abandon(peer);
+    }
+};
+
+/// A shortening callback that names a promise of this side instead of the
+/// partner's. The draft has a shortening listener fire for a promise on any
+/// other peer, the listening one included, and the partner then discards
+/// the source's settling listener. So this callback is the only settlement
+/// the source's consumers get: a fulfillment with the named promise, which
+/// each follows on this side.
+pub const OwnShortening = struct {
+    resolver: model.ExportPosition,
+    source: session.PromiseIncarnation,
+    /// The Node relays the source, so its proxy answers to `resolver`, the
+    /// export this callback names, from here on.
+    node: ?engine.NodeServices = null,
+
+    /// Whether the callback's fulfillment names a promise of this side
+    /// instead of the partner's. Any other export of this side is no
+    /// shortening.
+    fn named(peer: *Peer, deliver: *const model.view.Deliver) !bool {
+        const near = switch (try events.resolutionFromResolverCallback(deliver.args)) {
+            .fulfill => |value| switch (value) {
+                .reference => |reference| switch (reference) {
+                    .near => |near| near,
+                    else => return false,
+                },
+                else => return false,
+            },
+            .@"break" => return false,
+        };
+        if (peer.session_state.answerForLocalPromiseExport(near.export_position) == null)
+            return error.UnexpectedMessage;
+        return true;
+    }
+
+    /// Route the callback to the source's settling consumer: its answer,
+    /// else the Node alone, else nobody.
+    fn classify(
+        peer: *Peer,
+        body: *const model.view.Body,
+        introduced: *session.validate.IntroducedImports,
+        resolver: model.ExportPosition,
+        source: session.PromiseIncarnation,
+        out: *Classification,
+    ) !void {
+        var shortening: OwnShortening = .{ .resolver = resolver, .source = source };
+        if (peer.session_state.promiseSettlingNodeClaimed(source))
+            shortening.node = peer.node_services.get() orelse return error.UnexpectedMessage;
+        if (peer.session_state.promiseSettlingAnswer(source)) |answer| {
+            out.* = .{ .route = .{ .resolver_callback_resolve = answer }, .own_shortening = shortening };
+            return;
+        }
+        try admitSettlingCallback(peer, body, introduced);
+        out.* = .{
+            .route = if (shortening.node != null)
+                .{ .node_resolver_callback = peer.session_state.promiseSettlingListenerExport(source) orelse return error.UnexpectedMessage }
+            else
+                .{ .own_shortening_callback = resolver },
+            .own_shortening = shortening,
+        };
+    }
+
+    /// Record the promise on the source and move the Node's proxy onto this
+    /// callback's resolver. The source still names its unshortened position.
+    pub fn commit(self: OwnShortening, peer: *Peer) void {
+        if (self.node) |node| node.retargetPromiseListener(self.source.position.int(), self.resolver.int());
+        peer.session_state.completeShorteningToOwnPromise(self.resolver);
     }
 };
 
@@ -123,7 +199,11 @@ pub fn classify(
                     try admitSettlingCallback(peer, body, introduced);
                     out.* = .{ .route = .{ .forwarding_callback = position } };
                 },
-                .shortening_pending => out.* = .{ .route = .{ .shortening_callback = position } },
+                .shortening_pending => |source| if (try OwnShortening.named(peer, deliver))
+                    try OwnShortening.classify(peer, body, introduced, position, source, out)
+                else {
+                    out.* = .{ .route = .{ .shortening_callback = position } };
+                },
                 .shortening_complete => return session.Error.UnexpectedMessage,
                 .node_settling => {
                     try admitSettlingCallback(peer, body, introduced);

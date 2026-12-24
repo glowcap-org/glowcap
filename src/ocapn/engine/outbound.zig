@@ -368,13 +368,17 @@ pub fn enqueueAnswerTargetResolutionOwned(
 
 /// Settle the answer to a call this Peer served, for a caller that keeps no
 /// retry. The call already ran, so outbound pressure does not refuse its
-/// answer (`Peer.OutboundAdmission`). `enqueueAnswerTargetResolutionOwned`
-/// is for a caller that parks a refused settlement and sends it again.
+/// answer (`Peer.OutboundAdmission`), and neither does the partner having
+/// released the answer since: a reply nobody holds is dropped, as the drain
+/// drops one for a forwarded call. `enqueueAnswerTargetResolutionOwned` is
+/// for a caller that parks a refused settlement and sends it again.
 pub fn settleServedAnswerOwned(
     self: *Peer,
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
+    if (!session.ForwardedReply.targetIsLive(&self.session_state, target))
+        return model.freeResolution(self.allocator, resolution);
     return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .completion);
 }
 

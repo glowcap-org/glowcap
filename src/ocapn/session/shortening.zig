@@ -170,6 +170,30 @@ pub fn complete(self: *Session, resolver: model.ExportPosition, target: model.Fa
     _ = self.exports.replacePurpose(resolver, .{ .shortening_complete = source });
 }
 
+/// Commit a callback that names a promise of this side. No edge forms, since
+/// an edge names an import, and the source records that it settles here.
+/// Allocation-free.
+pub fn completeOwn(self: *Session, resolver: model.ExportPosition) void {
+    const purpose = self.exports.purpose(resolver) orelse unreachable;
+    const source = switch (purpose) {
+        .shortening_pending => |incarnation| incarnation,
+        // The deliver route classifier read the pending purpose in the same
+        // dispatch.
+        else => unreachable,
+    };
+    if (currentEntry(self, source)) |entry| entry.shortened_to_own = true;
+    _ = self.exports.replacePurpose(resolver, .{ .shortening_complete = source });
+}
+
+/// Whether the imported promise at `position` shortened onto a promise of
+/// this side. The partner discarded its settling listener then and fires no
+/// other, and the draft allows no second shortening listener, so no listen
+/// sent for it now would ever be answered.
+pub fn shortenedToOwnPromise(self: *const Session, position: model.ImportPosition) bool {
+    const entry = self.imported_promises.get(position) orelse return false;
+    return entry.shortened_to_own;
+}
+
 /// Release source-owned state after its final import retain disappears. The
 /// entry goes with its row, the one place an entry with a listener armed
 /// leaves, so an entry that is current always names a live row. A consumer's
