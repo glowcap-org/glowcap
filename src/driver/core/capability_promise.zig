@@ -265,11 +265,17 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
     }
     // Operations first: a listen settled in place runs an in-process
     // listener, which may pass the promise on and owe one more projection.
-    if (try dispatchQueuedOperations(self, id, resolved)) |waits| return waits;
-    if (try settleProjections(self, id, resolved)) |parked| return parked;
-    const row = self.capability_promises.getPtr(id) orelse return .done;
-    finishOrigin(self, id, row);
-    return completeFulfilled(self, id, resolved);
+    // A projection that ends its recipient's session runs listeners too, and
+    // the row still takes their operations, so the pair runs until both are
+    // drained.
+    while (true) {
+        if (try dispatchQueuedOperations(self, id, resolved)) |waits| return waits;
+        if (try settleProjections(self, id, resolved)) |parked| return parked;
+        const row = self.capability_promises.getPtr(id) orelse return .done;
+        if (row.hasOperations()) continue;
+        finishOrigin(self, id, row);
+        return completeFulfilled(self, id, resolved);
+    }
 }
 
 /// The data a promise settled to, through promises that settled to other

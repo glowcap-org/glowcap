@@ -114,6 +114,7 @@ Releases before 0.1.7 are in the
 
 ### Fixed
 
+- A promise that settles while one of the peers it was forwarded to can no longer store an answer now completes cleanly. Before, a callback that used the promise again as that peer's connection closed could stop the process in a safe build, or leave its own result unsettled in a fast one.
 - A peer that settles one of its promises to another of its promises no longer loses its connection when the two promises together were forwarded to more than 1,024 recipients. Each promise still admits at most 1,024.
 - A graceful close of a Host or of one session now waits for a settlement that is held back because that partner is not reading. Before, the close went ahead and the partner got the close in place of the settlement it was owed.
 - A handler that defers its answer to a resolver and then fails now breaks that answer with `TurnAborted`, and the resolver it was given is spent. Before, the caller on the other side waited until the connection closed, and a graceful close of that connection never finished.

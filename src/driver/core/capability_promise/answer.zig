@@ -443,59 +443,65 @@ pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.Pee
 pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     var row = self.capability_promises.getPtr(id) orelse return .done;
     const value = row.state.settling_data.value;
-    // Firing a vow may run an in-process listener that releases this promise
-    // or rehashes the Host tables, so each operation is detached first and
-    // the row refetched after.
+    // A projection that ends its recipient's session runs listeners, and the
+    // row still takes their operations, so both drains run until neither has
+    // work left.
     while (true) {
-        row = self.capability_promises.getPtr(id) orelse return .done;
-        if (!row.hasOperations()) break;
-        const pending = &row.operations().unpoppedMut()[0];
-        switch (pending.action) {
-            .send, .tell => {
-                try operations.releaseRetainedForSettle(self, pending);
-                row = self.capability_promises.getPtr(id) orelse return .done;
-                var owned = row.removeOperation(self, id, 0);
-                operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
-                operations.finishTell(self, &owned);
-                owned.deinit();
-            },
-            .listen => {
-                const vow_id = pending.resultVow().?;
-                // A listener whose session left went with that session's vows.
-                const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
+        // Firing a vow may run an in-process listener that releases this promise
+        // or rehashes the Host tables, so each operation is detached first and
+        // the row refetched after.
+        while (true) {
+            row = self.capability_promises.getPtr(id) orelse return .done;
+            if (!row.hasOperations()) break;
+            const pending = &row.operations().unpoppedMut()[0];
+            switch (pending.action) {
+                .send, .tell => {
+                    try operations.releaseRetainedForSettle(self, pending);
+                    row = self.capability_promises.getPtr(id) orelse return .done;
+                    var owned = row.removeOperation(self, id, 0);
+                    operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
+                    operations.finishTell(self, &owned);
+                    owned.deinit();
+                },
+                .listen => {
+                    const vow_id = pending.resultVow().?;
+                    // A listener whose session left went with that session's vows.
+                    const source = self.sessions.get(pending.source.peer() orelse unreachable) orelse {
+                        row.advanceOperation(self, id);
+                        continue;
+                    };
+                    var scratch = std.heap.ArenaAllocator.init(self.allocator);
+                    defer scratch.deinit();
+                    // An in-process listener takes its own retains during the
+                    // fire, so the lowering is a local borrow, as a resolver's
+                    // local settlement is.
+                    var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
+                        if (host_pump.retriesLater(err)) return err;
+                        row.advanceOperation(self, id);
+                        if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
+                        continue;
+                    };
+                    defer prepared.deinit();
                     row.advanceOperation(self, id);
-                    continue;
-                };
-                var scratch = std.heap.ArenaAllocator.init(self.allocator);
-                defer scratch.deinit();
-                // An in-process listener takes its own retains during the
-                // fire, so the lowering is a local borrow, as a resolver's
-                // local settlement is.
-                var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
-                    if (host_pump.retriesLater(err)) return err;
-                    row.advanceOperation(self, id);
-                    if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
-                    continue;
-                };
-                defer prepared.deinit();
-                row.advanceOperation(self, id);
-                self.fireVow(vow_id, .{ .fulfilled = prepared.values[0] });
-                prepared.finishLocalBorrow();
-            },
+                    self.fireVow(vow_id, .{ .fulfilled = prepared.values[0] });
+                    prepared.finishLocalBorrow();
+                },
+            }
         }
-    }
-    while (capability_promise.nextOwedProjection(self, id, row)) |owed| {
-        projectData(self, owed.recipient, owed.projection, value) catch |err| {
-            if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-            if (host_pump.retriesLater(err)) return err;
-            capability_promise.breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
-                if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-                if (host_pump.retriesLater(break_err)) return break_err;
-                row = capability_promise.endProjection(self, id, row, owed.recipient, break_err) orelse return .done;
-                continue;
+        while (capability_promise.nextOwedProjection(self, id, row)) |owed| {
+            projectData(self, owed.recipient, owed.projection, value) catch |err| {
+                if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
+                if (host_pump.retriesLater(err)) return err;
+                capability_promise.breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
+                    if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
+                    if (host_pump.retriesLater(break_err)) return break_err;
+                    row = capability_promise.endProjection(self, id, row, owed.recipient, break_err) orelse return .done;
+                    continue;
+                };
             };
-        };
-        _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
+            _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
+        }
+        if (!row.hasOperations()) break;
     }
     capability_promise.finishOrigin(self, id, row);
     var data = row.state.settling_data;
