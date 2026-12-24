@@ -20,7 +20,6 @@ import {
 } from "@glowcap/runtime/transport";
 import type { Codec, DriverLoop } from "@glowcap/runtime/transport";
 import { installProvider, type TlsTrust } from "./transport.ts";
-import { relayRoute } from "./route.ts";
 
 /** Options for opening a relay listener. `relayUrl` and `registerUrl` are required, and the remaining fields choose
  * trust, codec, cancellation, and which Host or identity the listener uses. */
@@ -42,9 +41,8 @@ export interface RelayListenOptions {
 }
 
 async function ensureRelayProvider(loop: DriverLoop, options: RelayListenOptions): Promise<void> {
-	const relayUrl = relayRoute(options.relayUrl);
 	await installProvider(loop, {
-		relayUrl,
+		relayUrl: options.relayUrl,
 		registerUrl: options.registerUrl,
 		trust: options.trust,
 	});

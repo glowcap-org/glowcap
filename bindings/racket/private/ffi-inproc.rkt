@@ -15,6 +15,7 @@
 (require "constants.rkt"
          ffi/unsafe
          "ffi-shared.rkt"
+         "off-place.rkt"
          "ffi-inproc-gen.rkt")
 (provide (except-out (all-from-out "ffi-inproc-gen.rkt")
                      glowcap_inproc_connect*
@@ -41,10 +42,11 @@
               (call/without-diagnostic glowcap_inproc_accept*
                                        listener codec max-frame out))))
 
-;; A read waits on the partner, so it runs off the place and returns
-;; `(values rc diagnostic)`. A write appends to an unbounded pipe and never waits.
-(define (glowcap_inproc_conn_read_frame conn frame)
-  (call/off-place glowcap_inproc_conn_read_frame* conn frame))
+;; A read waits on the partner, so it runs off the place on the connection's read
+;; lane and returns `(values rc diagnostic bytes)`. A write appends to an unbounded
+;; pipe and never waits.
+(define (glowcap_inproc_conn_read_frame lane live-conn release-frame)
+  (read-frame/off-place lane live-conn glowcap_inproc_conn_read_frame* release-frame))
 
 (define (glowcap_inproc_conn_write_frame conn frame)
   (call/without-diagnostic glowcap_inproc_conn_write_frame* conn frame))

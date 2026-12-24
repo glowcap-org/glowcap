@@ -22,11 +22,13 @@
 ;; the pipe as with TCP. In-process only.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
          "private/constants.rkt"
          "private/ffi-inproc.rkt"
          "private/locator.rkt"
          "private/ffi-parent.rkt"
+         "private/off-place.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
 
@@ -52,8 +54,8 @@
 (define (check/inproc code) (check-with code inproc-last-error))
 
 (struct inproc-netlayer (owner))
-(struct inproc-listener (handle fd accept-gate closing netlayer) #:mutable)
-(struct inproc-connection (handle read-gate write-gate netlayer) #:mutable)
+(struct inproc-listener (handle fd accepts closing netlayer) #:mutable)
+(struct inproc-connection (handle read-lane netlayer) #:mutable)
 
 (define (inproc-netlayer-forget! nl child)
   (ffi-parent-forget! (inproc-netlayer-owner nl) child))
@@ -114,7 +116,7 @@
                    #f))
                (raise (if cleanup (retain-cleanup-failure e cleanup) e)))])
          (check/inproc fd-rc))
-       (inproc-listener h fd (make-semaphore 1) (make-semaphore 0) nl))
+       (inproc-listener h fd (box 0) (make-semaphore 0) nl))
      inproc-listener-release!))
   (register-transport-finalizer! lst "inproc-listener.finalize" inproc-listener-release!)
   lst)
@@ -129,7 +131,7 @@
          (glowcap_inproc_connect parent-handle (pin-immobile bs) (bytes-length bs)
                                  (codec-id codec) max-frame))
        (check/inproc rc)
-       (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl))
+       (inproc-connection h (make-lane) nl))
      inproc-connection-release!))
   (register-transport-finalizer! cn "inproc-connection.finalize" inproc-connection-release!)
   cn)
@@ -138,7 +140,7 @@
   (define nl (inproc-listener-netlayer lst))
   (ffi-parent-accept-child
    (inproc-netlayer-owner nl) 'inproc-listener-accept
-   #:accept-gate (inproc-listener-accept-gate lst)
+   #:accepts (inproc-listener-accepts lst)
    #:closing (inproc-listener-closing lst)
    #:readiness-fd (lambda () (inproc-listener-readiness-fd lst))
    #:accept
@@ -146,73 +148,75 @@
      (define-values (rc h)
        (glowcap_inproc_accept (inproc-listener-handle lst) (codec-id codec) max-frame))
      (check/inproc rc)
-     (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl))
+     (inproc-connection h (make-lane) nl))
    #:release inproc-connection-release!
    #:finalizer "inproc-connection.finalize"))
 
 (define (inproc-listener-readiness-fd lst)
   (or (inproc-listener-fd lst) (error 'inproc-listener-readiness-fd "listener is closed")))
 
+;; Closing wakes every parked accepter. An accept is one atomic section, so none
+;; is under way when the release runs in another.
 (define (inproc-listener-release! lst)
   (when (inproc-listener-handle lst)
     (semaphore-post (inproc-listener-closing lst))
-    (glowcap_inproc_listener_shutdown (inproc-listener-handle lst))
-    (call-with-semaphore
-     (inproc-listener-accept-gate lst)
-     (lambda ()
-       (when (inproc-listener-handle lst)
-         (unsafe-file-descriptor->semaphore (inproc-listener-readiness-fd lst) 'remove)
-         (define release-code (glowcap_inproc_listener_release (inproc-listener-handle lst)))
-         (set-inproc-listener-handle! lst #f)
-         (set-inproc-listener-fd! lst #f)
-         (inproc-netlayer-forget! (inproc-listener-netlayer lst) lst)
-         (check/inproc release-code))))))
+    (define release-code
+      (call-as-atomic
+       (lambda ()
+         (define h (inproc-listener-handle lst))
+         (cond
+           [h
+            (glowcap_inproc_listener_shutdown h)
+            (unsafe-file-descriptor->semaphore (inproc-listener-readiness-fd lst) 'remove)
+            (set-inproc-listener-handle! lst #f)
+            (set-inproc-listener-fd! lst #f)
+            (glowcap_inproc_listener_release h)]
+           [else OK]))))
+    (inproc-netlayer-forget! (inproc-listener-netlayer lst) lst)
+    (check/inproc release-code)))
 
 ;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful
 ;; end of stream. Other threads in the place keep running, unless Racket was built
 ;; without OS threads.
 (define (inproc-connection-read-frame cn)
-  (call-with-semaphore
-   (inproc-connection-read-gate cn)
-   (lambda ()
-     (define h (inproc-connection-handle cn))
-     (unless h (error 'inproc-connection-read-frame "connection is closed"))
-     (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-     (define-values (code diagnostic) (glowcap_inproc_conn_read_frame h mf))
-     (cond
-       [(= code ERR-CLOSED) eof]
-       [else
-        (check-with code (lambda () diagnostic))
-        (dynamic-wind
-         void
-         (lambda ()
-           (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf)))
-         (lambda () (glowcap_managed_frame_release mf)))]))))
+  (define-values (code diagnostic frame)
+    (glowcap_inproc_conn_read_frame (inproc-connection-read-lane cn)
+                                    (live-handle 'inproc-connection-read-frame cn)
+                                    glowcap_managed_frame_release))
+  (cond
+    [(= code ERR-CLOSED) eof]
+    [else
+     (check-with code (lambda () diagnostic))
+     frame]))
 
+;; Answers the FFI handle, or raises once it is released.
+(define ((live-handle who cn))
+  (or (inproc-connection-handle cn) (error who "connection is closed")))
+
+;; The write never waits, so one atomic section holds the handle check and the
+;; call, and no release lands between them.
 (define (inproc-connection-write-frame! cn frame)
-  (call-with-semaphore
-   (inproc-connection-write-gate cn)
-   (lambda ()
-     (define h (inproc-connection-handle cn))
-     (unless h (error 'inproc-connection-write-frame! "connection is closed"))
-     (define buf (pin-immobile frame))
-     (define rc (glowcap_inproc_conn_write_frame h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))
-     ;; The frame cstruct is retained as the call's argument, but it carries
-     ;; only `buf`'s raw address; the sink keeps the pinned payload live for
-     ;; the blocking write.
-     (void/reference-sink buf)
-     (check/inproc rc))))
+  (define buf (pin-immobile frame))
+  (define live (live-handle 'inproc-connection-write-frame! cn))
+  (define rc
+    (call-as-atomic
+     (lambda ()
+       (glowcap_inproc_conn_write_frame
+        (live) (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))))
+  ;; The frame cstruct is retained as the call's argument, but it carries only
+  ;; `buf`'s raw address. The sink keeps the pinned payload live for the write.
+  (void/reference-sink buf)
+  (check/inproc rc))
 
+;; Shutdown ends a read in progress. The handle is freed once the read lane is
+;; idle, so no C call still uses it.
 (define (inproc-connection-release! cn)
   (when (inproc-connection-handle cn)
     (glowcap_inproc_conn_shutdown (inproc-connection-handle cn))
-    (call-with-semaphore
-     (inproc-connection-read-gate cn)
+    (call-when-idle
+     (list (inproc-connection-read-lane cn))
      (lambda ()
-       (call-with-semaphore
-        (inproc-connection-write-gate cn)
-        (lambda ()
-          (when (inproc-connection-handle cn)
-            (glowcap_inproc_conn_release (inproc-connection-handle cn))
-            (set-inproc-connection-handle! cn #f)
-            (inproc-netlayer-forget! (inproc-connection-netlayer cn) cn))))))))
+       (when (inproc-connection-handle cn)
+         (glowcap_inproc_conn_release (inproc-connection-handle cn))
+         (set-inproc-connection-handle! cn #f))))
+    (inproc-netlayer-forget! (inproc-connection-netlayer cn) cn)))

@@ -305,11 +305,12 @@
 
 ;; Claim the next accepted connection and serve it from the endpoint's loop, the
 ;; one every other connection rides. Parks on the accept gate when none is
-;; pending, and raises once the endpoint is closed. `who` names the caller in
-;; that raise, so a closed keyed server and a closed byte endpoint each report
-;; themselves. This is the transport under both accept surfaces. Answers the
-;; transport and the partner id QUIC verified for it, because the connection is
-;; the only thing that holds that proof and it is gone once the raw handle is.
+;; pending, and raises the loop's failure once the loop fails, or ERR-CLOSED once
+;; the endpoint is closed. `who` names the caller in that closed raise, so a closed
+;; keyed server and a closed byte endpoint each report themselves. This is the
+;; transport under both accept surfaces. Answers the transport and the partner id
+;; QUIC verified for it, because the connection is the only thing that holds that
+;; proof and it is gone once the raw handle is.
 (define (accept-loop-transport who e)
   (define nl (iroh-endpoint-netlayer e))
   (define lp (iroh-endpoint-loop e))
@@ -337,6 +338,7 @@
          (when (iroh-loop-accept-closed? lp)
            ;; Re-arm the gate so every sibling accept ends too.
            (semaphore-post gate)
+           (raise-iroh-loop-failure lp)
            (raise-glowcap who ERR-CLOSED "server closed"))
          ;; An accept waits for a peer by design; `wake-all!` posts it on stop.
          (if caller-breaks? (semaphore-wait/enable-break gate) (semaphore-wait gate))
@@ -344,7 +346,7 @@
         [else (check/iroh rc)]))))
 
 ;; Park until a partner arrives, then answer its byte channel. Raises once the
-;; endpoint is closed.
+;; endpoint is closed or its readiness loop fails.
 (define (iroh-endpoint-accept e)
   (define-values (transport verified-remote)
     (accept-loop-transport 'iroh-endpoint-accept e))

@@ -54,6 +54,7 @@
 ;; descriptor is available here.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
          racket/lazy-require
          "private/constants.rkt"
@@ -62,6 +63,7 @@
          "private/ffi-shared.rkt"
          "private/locator.rkt"
          "private/ffi-parent.rkt"
+         "private/off-place.rkt"
          "private/finalizer-diagnostics.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
@@ -124,8 +126,8 @@
 (define (check/onion code) (check-with code onion-last-error))
 
 (struct onion-netlayer (owner))
-(struct onion-listener (handle service-id service-key fd accept-gate closing netlayer) #:mutable)
-(struct onion-connection (handle read-gate write-gate netlayer) #:mutable)
+(struct onion-listener (handle service-id service-key fd accepts closing netlayer) #:mutable)
+(struct onion-connection (handle read-lane write-lane netlayer) #:mutable)
 
 ;; The high-level server is a view over the generic loop server. It owns no
 ;; second listener queue or session table; the loop server remains the sole
@@ -399,7 +401,7 @@
                        (bytes->string/utf-8 (bytes<-c id-buf id-len))
                        (bytes<-c key-buf key-len)
                        fd
-                       (make-semaphore 1)
+                       (box 0)
                        (make-semaphore 0)
                        nl))
      onion-listener-release!))
@@ -419,7 +421,7 @@
          (glowcap_onion_connect parent-handle (pin-immobile bs) (bytes-length bs)
                                 (codec-id codec) max-frame))
        (check/onion rc)
-       (onion-connection h (make-semaphore 1) (make-semaphore 1) nl))
+       (onion-connection h (make-lane) (make-lane) nl))
      onion-connection-release!))
   (register-transport-finalizer! cn "onion-connection.finalize" onion-connection-release!)
   cn)
@@ -432,15 +434,15 @@
   (define nl (onion-listener-netlayer lst))
   (ffi-parent-accept-child
    (onion-netlayer-owner nl) 'onion-listener-accept
-   #:accept-gate (onion-listener-accept-gate lst)
+   #:accepts (onion-listener-accepts lst)
    #:closing (onion-listener-closing lst)
-   #:readiness-fd (lambda () (onion-listener-readiness-fd/locked lst))
+   #:readiness-fd (lambda () (onion-listener-readiness-fd lst))
    #:accept
    (lambda ()
      (define-values (rc h)
        (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
      (check/onion rc)
-     (onion-connection h (make-semaphore 1) (make-semaphore 1) nl))
+     (onion-connection h (make-lane) (make-lane) nl))
    #:release onion-connection-release!
    #:finalizer "onion-connection.finalize"))
 
@@ -448,8 +450,7 @@
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of
 ;; parking, without closing the listener from another thread.
 (define (onion-listener-wait lst timeout-ms)
-  (call-with-semaphore
-   (onion-listener-accept-gate lst)
+  (call-as-atomic
    (lambda ()
      (define h (onion-listener-handle lst))
      (unless h (error 'onion-listener-wait "listener is closed"))
@@ -461,102 +462,80 @@
 ;; with its own loop off the blocking path: watch it, and accept only once it is
 ;; readable. Owned by the listener; do not close it.
 (define (onion-listener-readiness-fd lst)
-  (call-with-semaphore
-   (onion-listener-accept-gate lst)
-   (lambda () (onion-listener-readiness-fd/locked lst))))
-
-;; The listener's fd and FFI handle are retired under the accept gate. Keep
-;; the unchecked read private so accept/release can use it while already holding
-;; that non-recursive gate without re-entering it.
-(define (onion-listener-readiness-fd/locked lst)
   (or (onion-listener-fd lst)
       (error 'onion-listener-readiness-fd "listener is closed")))
 
 ;; The descriptor this connection's bytes flow over. Same contract as the
 ;; listener's.
 (define (onion-connection-readiness-fd cn)
-  (call-with-semaphore
-   (onion-connection-read-gate cn)
+  (define live (live-handle 'onion-connection-readiness-fd cn))
+  (call-when-idle
+   (list (onion-connection-read-lane cn))
    (lambda ()
-     (define h (onion-connection-handle cn))
-     (unless h (error 'onion-connection-readiness-fd "connection is closed"))
-     (define-values (rc fd) (glowcap_onion_conn_readiness_fd h))
+     (define-values (rc fd) (glowcap_onion_conn_readiness_fd (live)))
      (check/onion rc)
      fd)))
 
+;; Closing wakes every parked accepter. An accept is one atomic section, so none
+;; is under way when the release runs in another.
 (define (onion-listener-release! lst)
   (when (onion-listener-handle lst)
     (semaphore-post (onion-listener-closing lst))
-    ;; A readiness edge is advisory. If an accept entered C after observing it,
-    ;; shutdown is what makes release able to join that lease before freeing the
-    ;; listener. The call is idempotent, so racing releases remain harmless.
-    (glowcap_onion_listener_shutdown (onion-listener-handle lst))
-    (call-with-semaphore
-     (onion-listener-accept-gate lst)
-     (lambda ()
-       (when (onion-listener-handle lst)
-         (unsafe-file-descriptor->semaphore (onion-listener-readiness-fd/locked lst) 'remove)
-         (define release-code (glowcap_onion_listener_release (onion-listener-handle lst)))
-         (set-onion-listener-handle! lst #f)
-         (set-onion-listener-fd! lst #f)
-         (onion-netlayer-forget! (onion-listener-netlayer lst) lst)
-         (check/onion release-code))))))
+    (define release-code
+      (call-as-atomic
+       (lambda ()
+         (define h (onion-listener-handle lst))
+         (cond
+           [h
+            (glowcap_onion_listener_shutdown h)
+            (unsafe-file-descriptor->semaphore (onion-listener-readiness-fd lst) 'remove)
+            (set-onion-listener-handle! lst #f)
+            (set-onion-listener-fd! lst #f)
+            (glowcap_onion_listener_release h)]
+           [else OK]))))
+    (onion-netlayer-forget! (onion-listener-netlayer lst) lst)
+    (check/onion release-code)))
 
 ;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful end
 ;; of stream. Other threads in the place keep running.
 (define (onion-connection-read-frame cn)
-  (call-with-semaphore
-   (onion-connection-read-gate cn)
-   (lambda ()
-     (define h (onion-connection-handle cn))
-     (unless h (error 'onion-connection-read-frame "connection is closed"))
-     (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-     (define-values (code diagnostic) (glowcap_onion_conn_read_frame h mf))
-     (cond
-       [(= code ERR-CLOSED) eof]
-       [else
-        (check-with code (lambda () diagnostic))
-        (dynamic-wind
-         void
-         (lambda ()
-           (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf)))
-         (lambda () (glowcap_managed_frame_release mf)))]))))
+  (define-values (code diagnostic frame)
+    (glowcap_onion_conn_read_frame (onion-connection-read-lane cn)
+                                   (live-handle 'onion-connection-read-frame cn)
+                                   glowcap_managed_frame_release))
+  (cond
+    [(= code ERR-CLOSED) eof]
+    [else
+     (check-with code (lambda () diagnostic))
+     frame]))
 
 (define (onion-connection-write-frame! cn frame)
-  (call-with-semaphore
-   (onion-connection-write-gate cn)
-   (lambda ()
-     (define h (onion-connection-handle cn))
-     (unless h (error 'onion-connection-write-frame! "connection is closed"))
-     (define buf (pin-immobile frame))
-     (define-values (rc diagnostic)
-       (glowcap_onion_conn_write_frame
-        h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))
-     ;; The frame cstruct is retained as the call's argument, but it carries
-     ;; only `buf`'s raw address; the sink keeps the pinned payload live for
-     ;; the blocking write.
-     (void/reference-sink buf)
-     (check-with rc (lambda () diagnostic)))))
+  (define-values (code diagnostic)
+    (glowcap_onion_conn_write_frame (onion-connection-write-lane cn)
+                                    (live-handle 'onion-connection-write-frame! cn)
+                                    frame))
+  (check-with code (lambda () diagnostic)))
 
+;; Answers the FFI handle, or raises once it is released.
+(define ((live-handle who cn))
+  (or (onion-connection-handle cn) (error who "connection is closed")))
+
+;; Shutdown ends a read or write in progress. The handle is freed once both lanes
+;; are idle, so no C call still uses it.
 (define (onion-connection-release! cn)
   (when (onion-connection-handle cn)
-    ;; Shutdown interrupts either full-duplex half. Release then takes both gates,
-    ;; proving no FFI call can still touch the payload it is about to free.
     (define shutdown-failure #f)
     (define release-failure #f)
     (with-handlers ([(lambda (_) #t)
                      (lambda (raised) (set! shutdown-failure raised))])
       (check/onion (glowcap_onion_conn_shutdown (onion-connection-handle cn))))
-    (call-with-semaphore
-     (onion-connection-read-gate cn)
-     (lambda ()
-       (call-with-semaphore
-        (onion-connection-write-gate cn)
-        (lambda ()
-          (when (onion-connection-handle cn)
-            (with-handlers ([(lambda (_) #t)
-                             (lambda (raised) (set! release-failure raised))])
-              (check/onion (glowcap_onion_conn_release (onion-connection-handle cn))))
-            (set-onion-connection-handle! cn #f)
-            (onion-netlayer-forget! (onion-connection-netlayer cn) cn))))))
+    (with-handlers ([exn:fail? (lambda (raised) (set! release-failure raised))])
+      (call-when-idle
+       (list (onion-connection-read-lane cn) (onion-connection-write-lane cn))
+       (lambda ()
+         (define h (onion-connection-handle cn))
+         (when h
+           (set-onion-connection-handle! cn #f)
+           (check/onion (glowcap_onion_conn_release h))))))
+    (onion-netlayer-forget! (onion-connection-netlayer cn) cn)
     (raise-retained-failures shutdown-failure release-failure)))

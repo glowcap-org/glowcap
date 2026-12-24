@@ -19,6 +19,7 @@
 (require "constants.rkt"
          ffi/unsafe
          "ffi-shared.rkt"
+         "off-place.rkt"
          "ffi-onion-gen.rkt")
 (provide (except-out (all-from-out "ffi-onion-gen.rkt")
                      glowcap_onion_netlayer_release*
@@ -71,13 +72,21 @@
               (call/without-diagnostic glowcap_onion_accept*
                                        listener codec max-frame out))))
 
-;; Both frame calls wait on the partner, so they run off the place and return
-;; `(values rc diagnostic)`.
-(define (glowcap_onion_conn_read_frame conn frame)
-  (call/off-place glowcap_onion_conn_read_frame* conn frame))
+;; Both frame calls wait on the partner, so each runs off the place on its own
+;; lane. A read returns `(values rc diagnostic bytes)`.
+(define (glowcap_onion_conn_read_frame lane live-conn release-frame)
+  (read-frame/off-place lane live-conn glowcap_onion_conn_read_frame* release-frame))
 
-(define (glowcap_onion_conn_write_frame conn frame)
-  (call/off-place glowcap_onion_conn_write_frame* conn frame))
+;; Write the bytes of `frame` and return `(values rc diagnostic)`. The frame
+;; cstruct carries only the payload's raw address, so the call borrows the payload
+;; by name.
+(define (glowcap_onion_conn_write_frame lane live-conn frame)
+  (define payload (pin-immobile frame))
+  (define-values (rc diagnostic _result)
+    (call/off-place lane live-conn glowcap_onion_conn_write_frame*
+                    (make-GlowcapFrame payload (bytes-length frame) FRAME-SHAPE-BYTE)
+                    #:borrowed payload))
+  (values rc diagnostic))
 
 (define (glowcap_onion_conn_release conn)
   (release-result-code (call/without-diagnostic glowcap_onion_conn_release* conn)))
