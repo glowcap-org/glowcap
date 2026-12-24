@@ -47,7 +47,7 @@ comptime {
 
 pub const websocket_drain_poll_ms: Policy = .{ .value = 4, .doc = "Poll interval in milliseconds while a WebSocket send buffer drains." };
 
-pub const browser_channel_close_timeout_ms: Policy = .{ .value = relay_tcp_dial_timeout_ms.value, .doc = "Deadline in milliseconds for observing retirement of an embedder-owned browser channel." };
+pub const browser_channel_close_timeout_ms: Policy = .{ .value = 5 * 1000, .doc = "Deadline in milliseconds for observing retirement of an embedder-owned browser channel." };
 
 pub const websocket_close_timeout_ms: Policy = .{ .value = browser_channel_close_timeout_ms.value, .doc = "WebSocket close deadline in milliseconds, the same policy as browser channel retirement." };
 
