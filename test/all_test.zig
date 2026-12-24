@@ -331,6 +331,7 @@ comptime {
         _ = @import("driver/host_runtime_step/relief_seat_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_close_failure_test.zig");
+        _ = @import("driver/host_runtime_multiplexed/close_progress_test.zig");
         _ = @import("driver/host_runtime_multiplexed/detached_abort_test.zig");
         _ = @import("driver/host_runtime_multiplexed/inproc_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/relay_resident_test.zig");
