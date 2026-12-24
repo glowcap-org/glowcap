@@ -27,9 +27,8 @@
          (only-in "abi-value.rkt" DEFAULT-FEATURES-SYMBOL)
          "action.rkt"
          "session/state.rkt"
-         ;; The handshake bound lives with the deadline machinery it feeds, so
-         ;; the dial and the accept rule spell their default with one constant.
-         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS handshake-budget-ms no-drain-effects with-host-drain))
+         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain)
+         (only-in "session/establish.rkt" handshake-budget-ms))
 
 (lazy-require
  ["loop.rkt"

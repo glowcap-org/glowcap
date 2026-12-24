@@ -3,7 +3,7 @@
 ;; (libglowcap_host, ADR-0011).
 ;;
 ;; Owns the connection byte path the embedder contract leaves to the binding:
-;; the keyed handshake, read raw bytes off the transport, hand them to the
+;; read raw bytes off the transport, hand them to the
 ;; core's stream delimiter (`glowcap_host_session_feed_bytes`, which owns framing),
 ;; the writer pass that writes what `take_outbound` drains, the feed-refusal
 ;; path (`last_abort` / abort), and the EOF teardown that `transport_closed`
@@ -65,7 +65,6 @@
          run-drain-effects+bump!
          current-deliver-owner
          HANDSHAKE-TIMEOUT-MS
-         handshake-budget-ms
          pending-writes-clear!
          await-session-written!
          feed-bytes!
@@ -76,7 +75,6 @@
          pump-until
          host-wait-until
          current-pump-deadline
-         run-handshake!
          session-last-abort
          break-far-vows-bytes!
          transport-closed-bytes!)
@@ -566,20 +564,34 @@
     (raise-glowcap who ERR-CLOSED "~a" (or closed-message "connection closed")))
   (define (raise-timed-out)
     (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out")))
-  (define (run-reader wake)
+  (define reader (async-connection-reader ac))
+  ;; Read once if this thread wins the single-reader gate, and answer whether
+  ;; it did. The CAS is the claim. Breaks are off from the claim to the exit
+  ;; that clears it and on for the read between, so no break leaves the gate
+  ;; held. A kill does, so a gate whose holder is dead is taken over.
+  (define (read-as-reader? wake)
+    (define breakable? (break-enabled))
     (define deferred (box no-drain-effects))
-    (dynamic-wind
-     void
-     (lambda ()
-       (parameterize ([current-defer-drain-effects deferred])
-         (pump-read-once! c wake)))
-     (lambda ()
-       (set-box! (async-connection-reader ac) #f)
-       ;; The bump also advertises the reader gate cleared above.
-       (run-drain-effects+bump! m (unbox deferred)))))
-  ;; True when this thread wins the single-reader gate; the CAS is the claim.
-  (define (claim-reader?)
-    (box-cas-strong! (async-connection-reader ac) #f (current-thread)))
+    (parameterize-break #f
+      (define holder (unbox reader))
+      (and (or (box-cas-strong! reader #f (current-thread))
+               (and (thread? holder) (thread-dead? holder)
+                    (box-cas-strong! reader holder (current-thread))))
+           (dynamic-wind
+            void
+            (lambda ()
+              (parameterize-break breakable?
+                (parameterize ([current-defer-drain-effects deferred])
+                  (pump-read-once! c wake)))
+              #t)
+            (lambda ()
+              (set-box! reader #f)
+              ;; The bump also advertises the reader gate cleared above.
+              (run-drain-effects+bump! m (unbox deferred)))))))
+  ;; Park until the Host makes progress or the reading thread is ended.
+  (define (park wake)
+    (define holder (unbox reader))
+    (sync wake (if (thread? holder) (thread-dead-evt holder) never-evt)))
   ;; Each round snapshots the wake event before any check, so a settle or a
   ;; released reader gate after the checks still wakes the read or the park.
   (let loop ()
@@ -589,8 +601,8 @@
       [(done) => values]
       [(unbox (async-connection-closed? ac)) (raise-closed)]
       [(pump-deadline-passed?) (raise-timed-out)]
-      [(claim-reader?) (run-reader wake) (loop)]
-      [else (sync wake) (loop)])))
+      [(read-as-reader? wake) (loop)]
+      [else (park wake) (loop)])))
 
 ;; Wait for `done` with no session to read, returning its value: a Host actor's
 ;; answer settles in a drain this thread or another runs, so each round drains
@@ -607,33 +619,3 @@
       [(pump-deadline-passed?)
        (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out"))]
       [else (sync gen) (loop)])))
-
-;; A handshake timeout as its bound in milliseconds, or #f for none. Both #f
-;; and 0 ask for none: 0 is how the C ABI and the sibling bindings say it, so a
-;; caller passing it through must not land on a deadline of right now. Any
-;; other value is whole milliseconds the driver can wait, or it is refused.
-(define (handshake-budget-ms who timeout-ms)
-  (cond
-    [(or (not timeout-ms) (eqv? timeout-ms 0)) #f]
-    [(and (exact-positive-integer? timeout-ms) (<= timeout-ms DRIVER-MAX-WAIT-MS)) timeout-ms]
-    [else
-     (raise-glowcap who ERR-INVALID-ARGUMENT
-                    "a handshake timeout is whole milliseconds from 1 through ~a, or #f or 0 for no limit"
-                    DRIVER-MAX-WAIT-MS)]))
-
-;; Drive a freshly opened connection's keyed handshake to an open session.
-;; The signed op:start-session leaves on the first drain-host!; pump-until
-;; feeds until session-open?. `timeout-ms` bounds the wait and raises
-;; ERR-TIMEOUT when the partner overruns it.
-;; The establishment guard owns abandonment on failure.
-(define (run-handshake! c [timeout-ms #f])
-  (define bound (handshake-budget-ms 'connect timeout-ms))
-  (drain-host! (session-host c))
-  (parameterize ([current-pump-deadline
-                  (and bound (+ (current-inexact-milliseconds) bound))])
-    (pump-until c (lambda () (session-open? c)) 'connect
-                #:closed-message "connection closed during the OCapN handshake"
-                #:timeout-message
-                (and bound
-                     (format "the partner did not finish the OCapN handshake within ~ams"
-                             bound)))))

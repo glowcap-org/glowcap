@@ -22,6 +22,7 @@
          "host.rkt"
          "host/state.rkt"
          "pump.rkt"
+         "kept-thread.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
          "host-action-gen.rkt"
@@ -53,12 +54,14 @@
 ;; guard, strand the opened session, and could end the thread while it holds
 ;; the Host lock. A break waits while C runs, so the canceller never waits for
 ;; the worker, and `on-exit` reports what the cancellation finished. The worker
-;; absorbs only the break its own cancellation sent.
+;; absorbs only the break its own cancellation sent. It is a kept thread: the
+;; Host waits for every dial to report, so a worker ended with the custodian
+;; of whichever thread happened to drain the DIAL would hold the Host's close.
 (define (spawn-dial-worker start body #:on-exit [on-exit void])
   (define cancelled? (box #f))
   (define (cancelled-now?) (unbox cancelled?))
   (dial-worker
-   (thread
+   (kept-thread
     (lambda ()
       (with-handlers ([(lambda (e) (and (exn:break? e) (unbox cancelled?))) void])
         ;; Breaks are off outside the body, so none can land between the body

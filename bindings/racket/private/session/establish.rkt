@@ -18,10 +18,39 @@
 
 (provide (all-defined-out))
 
+;; A handshake timeout as its bound in milliseconds, or #f for none. Both #f
+;; and 0 ask for none: 0 is how the C ABI and the sibling bindings say it, so a
+;; caller passing it through must not land on a deadline of right now. Any
+;; other value is whole milliseconds the driver can wait, or it is refused.
+(define (handshake-budget-ms who timeout-ms)
+  (cond
+    [(or (not timeout-ms) (eqv? timeout-ms 0)) #f]
+    [(and (exact-positive-integer? timeout-ms) (<= timeout-ms DRIVER-MAX-WAIT-MS)) timeout-ms]
+    [else
+     (raise-glowcap who ERR-INVALID-ARGUMENT
+                    "a handshake timeout is whole milliseconds from 1 through ~a, or #f or 0 for no limit"
+                    DRIVER-MAX-WAIT-MS)]))
+
+;; Drive a freshly opened connection's keyed handshake to an open session.
+;; The signed op:start-session leaves on the first drain-host!; pump-until
+;; feeds until session-open?. `timeout-ms` bounds the wait and raises
+;; ERR-TIMEOUT when the partner overruns it.
+;; The establishment guard owns abandonment on failure.
+(define (run-handshake! c [timeout-ms #f])
+  (define bound (handshake-budget-ms 'connect timeout-ms))
+  (drain-host! (session-host c))
+  (parameterize ([current-pump-deadline
+                  (and bound (+ (current-inexact-milliseconds) bound))])
+    (pump-until c (lambda () (session-open? c)) 'connect
+                #:closed-message "connection closed during the OCapN handshake"
+                #:timeout-message
+                (and bound
+                     (format "the partner did not finish the OCapN handshake within ~ams"
+                             bound)))))
+
 ;; Drive a freshly opened connection's keyed handshake to an open session,
 ;; abandoning the connection on any failure so a rude partner costs one
-;; accept, never the listener. `timeout-ms` bounds the wait; #f and 0 leave it
-;; unbounded. The read/feed loop lives in `run-handshake!`.
+;; accept, never the listener.
 (define (retain-establishment-cleanup! m primary cleanup)
   (define retained (retain-cleanup-failure primary cleanup))
   (when (eq? retained primary)
@@ -115,16 +144,13 @@
 ;; `accept-next-session`, which every listening surface goes through.
 (define (establish-accepted-session m transport-name server-designator transport
                                        #:accepted-local-addr [accepted-local-addr ""]
-                                       #:designator-scheme [designator-scheme #f]
+                                       #:designator-scheme designator-scheme
                                        #:time-travel? [time-travel? #f]
                                        #:verified-channel-key verified-channel-key
                                        #:handshake-timeout-ms
                                        [handshake-timeout-ms HANDSHAKE-TIMEOUT-MS])
   (establish-session! m transport
     (lambda ()
-      (unless designator-scheme
-        (raise-glowcap 'establish-accepted-session ERR-INVALID-ARGUMENT
-                       "accepted byte-channel provider must declare its designator scheme"))
       (define tb (string->bytes/utf-8 transport-name))
       (define sb (string->bytes/utf-8 server-designator))
       (define lb (string->bytes/utf-8 accepted-local-addr))
@@ -158,10 +184,13 @@
 ;; being absorbed into a retry. What `next-partner` itself raises (a closed
 ;; listener) propagates: that ends the loop, as it should.
 (define (accept-next-session m transport-name server-designator next-partner
-                                #:designator-scheme [designator-scheme #f]
+                                #:designator-scheme designator-scheme
                                 #:time-travel? [time-travel? #f]
                                 #:handshake-timeout-ms
                                 [handshake-timeout-ms HANDSHAKE-TIMEOUT-MS])
+  ;; The loop below reads every failure as one partner's, so the caller's own
+  ;; arguments are checked before it starts.
+  (handshake-budget-ms 'accept-next-session handshake-timeout-ms)
   (let loop ()
     ;; Three facts come out of an accept: the byte channel, where it came from,
     ;; and what the code that accepted it proved about the far end (`#f` on a

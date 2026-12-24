@@ -27,6 +27,7 @@
          "private/constants.rkt"
          "private/ffi-inproc.rkt"
          "private/locator.rkt"
+         (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
          "private/seam.rkt"
@@ -80,7 +81,7 @@
      (define cn #f)
      (define (close!)
        (when cn (inproc-connection-release! cn) (set! cn #f)))
-     (with-handlers ([(lambda (_) #t) (lambda (e) (close!) (raise e))])
+     (with-handlers ([(lambda (_) #t) (lambda (e) (raise-after-cleanups e (list close!)))])
        (set! cn (inproc-netlayer-connect nl (locator-designator loc)))
        (define transport
          (async-transport

@@ -62,6 +62,7 @@
          "private/ffi-onion.rkt"
          "private/ffi-shared.rkt"
          "private/locator.rkt"
+         (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
          "private/finalizer-diagnostics.rkt"
@@ -236,10 +237,20 @@
    (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define nl #f)
      (define cn #f)
+     ;; Each release runs even when the one before it raises.
+     (define (release-connection!)
+       (define held cn)
+       (set! cn #f)
+       (when held (onion-connection-release! held)))
+     (define (release-netlayer!)
+       (define held nl)
+       (set! nl #f)
+       (when held (onion-netlayer-release! held)))
      (define (close!)
-       (when cn (onion-connection-release! cn) (set! cn #f))
-       (when nl (onion-netlayer-release! nl) (set! nl #f)))
-     (with-handlers ([(lambda (_) #t) (lambda (e) (close!) (raise e))])
+       (dynamic-wind void release-connection! release-netlayer!))
+     (with-handlers ([(lambda (_) #t)
+                      (lambda (e)
+                        (raise-after-cleanups e (list release-connection! release-netlayer!)))])
        (set! nl (make-onion-netlayer #:socks socks #:control control
                                      #:auth-kind auth-kind #:auth-secret auth-secret
                                      #:service-key service-key #:forward forward))
