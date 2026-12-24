@@ -20,7 +20,7 @@ import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
 import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
-import { advance, failed, fresh, reviewClosed } from "./deployment/interaction.ts";
+import { advance, failed, fresh, placeOf, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
 import { branches, resource, type Row, stops, told, work } from "./deployment/tree.ts";
 import { useDeploymentReport } from "./deployment/watch.ts";
@@ -45,22 +45,13 @@ export function Deployment({ selection }: { selection: string }) {
 	const groups = target ? branches(target, report.conditions) : [];
 	const approved = report?.active;
 	const plan = work(groups);
-	// An answer is said beside the change it is about. One whose change has left
-	// the page is said in the head, as a success is: its change is done, and one
-	// listed there since is another.
-	const about = pending?.node ?? (ended?.kind === "success" ? undefined : ended?.node);
-	const beside = about !== undefined &&
-		(approved
-			? approved.node === about
-			: plan.changes.some(({ key, changes }) =>
-				key === about ? changes.length > 1 : changes.some((row) => row.key === about)
-			));
-	const place = beside ? about : "";
+	const place = placeOf(interaction, approved, plan.changes);
 	const answers = useRef<HTMLDivElement>(null);
 	const placed = `${approved ? "approved" : "changes"} ${place}`;
 	// The focus goes to an answer only from what it replaced: the question, the
 	// Withdraw press, or the answer's own last place. A reader who has gone on to
-	// something else keeps their place.
+	// something else keeps their place, and the page never scrolls for an answer
+	// that was already given.
 	const was = useRef({ interaction, placed, focused: false, seen: false });
 	useEffect(() => {
 		const { interaction: before, placed: from, focused, seen } = was.current;
@@ -70,8 +61,10 @@ export function Deployment({ selection }: { selection: string }) {
 		const closed = before != null && "review" in before && interaction != null && !review;
 		const withdrew = before !== interaction && pending?.withdrawing && !pending.notice;
 		if ((closed && lost) || withdrew) answers.current?.focus();
-		else if (from !== placed && focused && lost) answers.current?.focus({ preventScroll: !seen });
-	}, [interaction, pending, review, placed]);
+		else if (from !== placed && focused && lost) {
+			answers.current?.focus({ preventScroll: !seen || (ended != null && before === interaction) });
+		}
+	}, [interaction, pending, review, ended, placed]);
 	useEffect(() => {
 		if (!answers.current) return;
 		const watch = new IntersectionObserver(([entry]) => {

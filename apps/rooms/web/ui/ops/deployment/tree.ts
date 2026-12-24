@@ -189,8 +189,9 @@ export function branches(cfg: Target, conditions: Conditions) {
 }
 
 /** What the plan asks of someone: work under way, problems somebody has to look
- * into, removals only the host can apply, and the groups with changes an operator can review. A row that only
- * waits on another is told through the one it waits on. */
+ * into, removals only the host can apply, and the groups with changes an
+ * operator can review. A row that only waits on another is told through the one
+ * it waits on. */
 export function work(groups: readonly Branch[]) {
 	const rows = groups.flatMap((group) => group.rows);
 	const changes = groups.filter((group) => group.changes.length > 0);

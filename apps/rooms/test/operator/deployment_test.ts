@@ -1,5 +1,13 @@
 // Operator reports keep names scoped and incomplete work visible.
-import { advance, failed, fresh, nextRead, receipt, reviewClosed } from "../../web/ui/ops/deployment/interaction.ts";
+import {
+	advance,
+	failed,
+	fresh,
+	nextRead,
+	placeOf,
+	receipt,
+	reviewClosed,
+} from "../../web/ui/ops/deployment/interaction.ts";
 import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
 import { branches, dependencies, resource, told, work } from "../../web/ui/ops/deployment/tree.ts";
 import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
@@ -327,6 +335,29 @@ Deno.test("only an exact verified receipt confirms a request", () => {
 		true,
 	);
 	assertEquals(parseReport({ ...report, conditions: { owner: { status: "invalid", messages: [] } } }), undefined);
+});
+
+Deno.test("an answer is said beside the change it is about, and in the head once that is another's", () => {
+	const node = "bot/desk";
+	const groups = [
+		{ key: "bots", changes: [{ key: node }, { key: "bot/two" }] },
+		{ key: "rooms", changes: [{ key: "room/desk" }] },
+	];
+	const sent = { request: "a", node };
+	const refused = { node, said: "Not now", kind: "failure" as const };
+	assertEquals(placeOf(sent, null, groups), node);
+	assertEquals(placeOf(refused, null, groups), node);
+	assertEquals(placeOf({ ...sent, node: "bots" }, null, groups), "bots");
+	// A group of one has no review of its own, and a change can leave the list.
+	assertEquals(placeOf({ ...sent, node: "rooms" }, null, groups), "");
+	assertEquals(placeOf({ ...refused, node: "bot/gone" }, null, groups), "");
+	assertEquals(placeOf({ node, said: "Verified", kind: "success" }, null, groups), "");
+	// A refused withdrawal still waits on the repair. An older refusal does not.
+	assertEquals(placeOf({ ...sent, notice: "Too late" }, sent, []), node);
+	assertEquals(placeOf(refused, { request: "b", node }, []), "");
+	assertEquals(placeOf(reviewClosed(node, false), { request: "b", node }, []), "");
+	assertEquals(placeOf(sent, { request: "b", node: "bot/two" }, []), "");
+	assertEquals([placeOf(null, null, groups), placeOf({ review: sent }, null, groups)], ["", ""]);
 });
 
 Deno.test("a broken review cannot silently resume but a submitted repair can still be confirmed", () => {

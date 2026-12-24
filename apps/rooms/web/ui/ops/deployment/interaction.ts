@@ -87,3 +87,22 @@ export function receipt(pending: Pending, report: Report): Ended | undefined {
 	if (report.revision === pending.request || (report.active && matches(report.active))) return;
 	return unconfirmed(node);
 }
+
+/** Where an answer is said: the key of the change or group it is about, or ""
+ * for the page's head. The head says a success, because its change is done and
+ * one listed there since is another. It also says how an earlier request ended
+ * while a repair runs, because that repair can be someone else's. */
+export function placeOf(
+	at: Interaction,
+	active: Approval | null | undefined,
+	groups: readonly { key: string; changes: readonly { key: string }[] }[],
+): string {
+	if (at == null || "review" in at || ("said" in at && (at.kind === "success" || active))) return "";
+	const { node } = at;
+	const shown = active
+		? active.node === node
+		: groups.some(({ key, changes }) =>
+			key === node ? changes.length > 1 : changes.some((one) => one.key === node)
+		);
+	return shown ? node : "";
+}
