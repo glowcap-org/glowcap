@@ -168,11 +168,12 @@ pub const Served = struct {
         return self.port.peer.pollEvent();
     }
 
-    /// Whether events wait behind the waterline. Latches the Peer's relief
-    /// edge for them, so a charge that falls under the budget without a frame
-    /// leaving still wakes the session. Fails with `OutOfMemory`, having
-    /// latched nothing, when the edge's seat cannot be reserved.
-    fn holdsEvents(self: *Served) error{OutOfMemory}!bool {
+    /// Latch the Peer's relief edge for events waiting behind the waterline,
+    /// and answer whether any wait. A charge that falls under the budget
+    /// without a frame leaving then still wakes the session. Fails with
+    /// `OutOfMemory`, having latched nothing, when the edge's seat cannot be
+    /// reserved.
+    fn latchHeldEvents(self: *Served) error{OutOfMemory}!bool {
         if (!self.port.peer.hasEvent() or !self.port.peer.outboundSaturated()) return false;
         try self.port.peer.latchOutboundRelief();
         return true;
@@ -238,7 +239,7 @@ pub const Served = struct {
         // Encoding a deferred resolution can synthesize local pipeline
         // deliveries. Observe after stepToIdle so the Host schedules them.
         if (turn_progress == .more_pending) return .more_pending;
-        if (try self.holdsEvents()) return .held;
+        if (try self.latchHeldEvents()) return .held;
         return if (self.port.peer.hasEvent()) .more_pending else .drained;
     }
 
@@ -338,7 +339,7 @@ pub const Served = struct {
             try self.port.peer.stepToIdle();
             served = true;
         }
-        _ = try self.holdsEvents();
+        _ = try self.latchHeldEvents();
         // Run any queued local turns so a local-target `send` settles through the
         // same drive that settles far sends. Nothing else calls `drive`, so a
         // queued local deliver would otherwise never fire its listener.
@@ -553,16 +554,8 @@ pub const Served = struct {
         mode: pending_send.PendingSend.Mode,
         terminal: actors.Listener,
     ) !void {
-        pending.* = .{
-            .served = self,
-            .vat = vat,
-            .msg_arena = std.heap.ArenaAllocator.init(vat.allocator),
-            .mode = mode,
-            .terminal = terminal,
-        };
+        const arena = try pending.begin(self, vat, mode, msg.verb, terminal);
         errdefer pending.msg_arena.deinit();
-        const arena = pending.msg_arena.allocator();
-        pending.verb = if (msg.verb) |method| try arena.dupe(u8, method) else null;
         pending.args = try model.cloneArgumentSlice(arena, msg.args);
         try self.armNamedFetch(vat, pending, name);
     }

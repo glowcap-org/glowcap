@@ -215,7 +215,7 @@ pub fn enqueueInventoried(
     if (self.node_services.get()) |services| {
         if (services.loweringActive()) {
             var semantic: passable.Outbound = .{ .message = message };
-            const staged = services.stageOutbound(&semantic, inventory) catch |err| {
+            const staged = services.stageOutbound(&semantic, inventory, admission) catch |err| {
                 semantic.deinit(&self.session_state);
                 return err;
             };
@@ -425,8 +425,8 @@ fn enqueueAnswerTargetResolutionAdmitted(
     self: *Peer,
     target: session.AnswerTarget,
     resolution: model.Resolution,
-    admission: AnswerSettlementAdmission,
-    flow: Peer.OutboundAdmission,
+    source: SettlementSource,
+    admission: Peer.OutboundAdmission,
 ) !void {
     const settlement = self.session_state.beginAnswerSettlement(target) catch |err| {
         model.freeResolution(self.allocator, resolution);
@@ -436,8 +436,8 @@ fn enqueueAnswerTargetResolutionAdmitted(
         .target = settlement.target,
         .payload = settlement.payload,
         .resolution = resolution,
-        .admission = flow,
-    }, admission);
+        .admission = admission,
+    }, source);
 }
 
 /// Queue the carrier of one deferred projection settlement. True when a
@@ -482,12 +482,12 @@ pub fn enqueueStagedAnswerSettlementOwned(
 fn enqueueAnswerSettlementOwned(
     self: *Peer,
     settlement_in: passable.AnswerSettlement,
-    admission: AnswerSettlementAdmission,
+    source: SettlementSource,
 ) !void {
     var semantic: passable.Outbound = .{ .answer_settlement = settlement_in };
     // A fresh settlement is inventoried here, once; a staged one arrives with
     // the inventory its batch took to validate it.
-    const fresh_inventory: ?session.Inventory = switch (admission) {
+    const fresh_inventory: ?session.Inventory = switch (source) {
         .fresh, .guaranteed => self.inventoryResolution(settlement_in.resolution) catch |err| {
             semantic.deinit(&self.session_state);
             return err;
@@ -495,11 +495,11 @@ fn enqueueAnswerSettlementOwned(
         .staged => null,
     };
     defer if (fresh_inventory) |inventory| inventory.deinit(self.allocator);
-    const inventory = fresh_inventory orelse admission.staged.inventory;
-    if (admission != .staged) {
+    const inventory = fresh_inventory orelse source.staged.inventory;
+    if (source != .staged) {
         if (self.node_services.get()) |services| if (services.loweringActive()) {
-            if (admission == .fresh) {
-                const staged = services.stageOutbound(&semantic, inventory) catch |err| {
+            if (source == .fresh) {
+                const staged = services.stageOutbound(&semantic, inventory, settlement_in.admission) catch |err| {
                     semantic.deinit(&self.session_state);
                     return err;
                 };
@@ -516,7 +516,7 @@ fn enqueueAnswerSettlementOwned(
         };
     }
     // Shorten in place after lowering, so a lowered far promise still takes
-    // its shortened edge. Every settlement admission shares this one rewrite.
+    // its shortened edge. Every settlement source shares this one rewrite.
     self.session_state.rewriteShortenedResolution(&semantic.answer_settlement.resolution, inventory);
     const settlement = semantic.answer_settlement;
     const charge = outbound_budget.answerSettlementCharge(
@@ -531,7 +531,7 @@ fn enqueueAnswerSettlementOwned(
         .payload = settlement.payload,
         .reservation_charge = charge.total,
     } };
-    var reservation = switch (admission) {
+    var reservation = switch (source) {
         .fresh => self.reservePendingCharged(charge.total, settlement.admission),
         .guaranteed => self.reservePendingCharged(charge.total, settlement.admission) catch |err| switch (err) {
             // The store holds a deferred resolution under its own cap, and the
@@ -582,7 +582,7 @@ fn deferAnswerSettlement(
     self.session_state.deferLocalPromiseSettlement(settlement.target);
 }
 
-const AnswerSettlementAdmission = union(enum) {
+const SettlementSource = union(enum) {
     /// An application settlement: inventoried here and, while routes are
     /// lowering, offered to the Node's staging before it is lowered.
     fresh,
@@ -600,11 +600,11 @@ fn transferAnswerStaging(
     self: *Peer,
     staged_owner: *?Peer.InlinePassableStagingReservation,
     item: Outbound,
-    flow: Peer.OutboundAdmission,
+    admission: Peer.OutboundAdmission,
 ) !Peer.PendingReservation {
     // `finish` passes the batch's staging reservation, which the batch holds
     // until this transfer consumes it.
-    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item, flow);
+    const transferred = try self.transferInlinePassableStaging(staged_owner.* orelse unreachable, item, admission);
     staged_owner.* = null;
     return transferred;
 }

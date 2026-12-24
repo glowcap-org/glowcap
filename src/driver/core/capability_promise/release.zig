@@ -24,7 +24,7 @@ const Seat = Row.SettledData.Seat;
 /// Settled data whose rows are retired and whose capabilities are still
 /// held. Each waits in the seat its arena allocated with it
 /// (`Row.SettledData.seat`), so parking allocates nothing.
-pub const Unreleased = struct {
+const Unreleased = struct {
     first: ?*Seat = null,
 
     fn park(self: *Unreleased, data: Row.SettledData, origin_peer: ?engine.PeerHandle) void {

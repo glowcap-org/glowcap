@@ -34,6 +34,15 @@ pub const Outbound = union(enum) {
     message: model.Message,
     answer_settlement: AnswerSettlement,
 
+    /// The class the payload is admitted under. A settlement carries its own,
+    /// and a message takes the one its sender `asked` for.
+    pub fn admission(self: Outbound, asked: OutboundAdmission) OutboundAdmission {
+        return switch (self) {
+            .message => asked,
+            .answer_settlement => |settlement| settlement.admission,
+        };
+    }
+
     pub fn answerProduced(self: Outbound) ?model.AnswerPosition {
         return switch (self) {
             .message => |message| answerProducedBy(message),

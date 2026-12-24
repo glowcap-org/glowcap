@@ -23,7 +23,8 @@ const session_root_step_domain = "glowcap session-key root step v1";
 /// recreate a prior session's handoff names. Once a session closes and wipes
 /// its seed, nothing the Host holds derives that seed again.
 pub fn nextSessionSeed(self: *Host) [crypto.seed_bytes]u8 {
-    const seed = derived(crypto.seed_bytes, session_seed_domain, self.session_seed_root);
+    var seed = derived(crypto.seed_bytes, session_seed_domain, self.session_seed_root);
+    defer std.crypto.secureZero(u8, &seed);
     self.session_seed_root = derived(crypto.seed_bytes, session_root_step_domain, self.session_seed_root);
     return seed;
 }

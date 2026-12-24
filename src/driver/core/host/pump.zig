@@ -199,7 +199,7 @@ fn drainWork(self: *Host) !void {
                     }
                     // `.held` schedules nothing: the session is marked again
                     // when a taken frame makes room (`HostSession.takeOutbound`)
-                    // or its charge falls under the budget (`Served.holdsEvents`).
+                    // or its charge falls under the budget (`Served.latchHeldEvents`).
                     if (progress == .drained and session.flow.enliven == .ready)
                         try enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and

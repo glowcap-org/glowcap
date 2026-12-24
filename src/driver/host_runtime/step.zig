@@ -508,7 +508,7 @@ pub fn dueResident(self: *const HostRuntime) ?usize {
 }
 
 /// The next deadline the runtime itself owns.
-pub fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
+fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
     const core_wait = self.core.closeWaitMs(now_ms);
     var nearest: ?i64 = if (core_wait >= 0) now_ms +| core_wait else null;
     // Terminal cleanup advances neither pending opens nor ready reports.

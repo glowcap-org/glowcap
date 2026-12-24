@@ -114,8 +114,9 @@ pub const Options = struct {
         return options;
     }
 
-    /// Refuse a bound of zero, which would admit nothing. Construction and
-    /// the limit setter both ask here, so a Host never holds one.
+    /// Refuse zero for the bounds that would then admit no session, frame, or
+    /// work at all. Construction and the limit setter both ask here, so a
+    /// Host never holds one of them at zero.
     pub fn validate(self: Options) InitError!void {
         if (self.host_work_quantum == 0) return error.InvalidHostWorkQuantum;
         if (self.max_sessions == 0 or self.limits.max_frame_bytes == 0 or self.limits.queue_cap == 0 or

@@ -53,12 +53,37 @@ pub const PendingSend = struct {
         deliver: *const fn (pending: *PendingSend, target: actors.Ref) anyerror!?actors.Vow,
     };
 
+    /// Start a chain: fill the record and copy the verb into its arena. The
+    /// caller copies its message into the returned arena, and frees the
+    /// record's arena if a later step refuses. A refusal here leaves nothing
+    /// to free.
+    pub fn begin(
+        self: *PendingSend,
+        served: *served_mod.Served,
+        vat: *actors.Vat,
+        mode: Mode,
+        verb: ?[]const u8,
+        terminal: actors.Listener,
+    ) error{OutOfMemory}!std.mem.Allocator {
+        self.* = .{
+            .served = served,
+            .vat = vat,
+            .msg_arena = std.heap.ArenaAllocator.init(vat.allocator),
+            .mode = mode,
+            .terminal = terminal,
+        };
+        errdefer self.msg_arena.deinit();
+        const arena = self.msg_arena.allocator();
+        self.verb = if (verb) |method| try arena.dupe(u8, method) else null;
+        return arena;
+    }
+
     pub fn deinit(self: *PendingSend) void {
         self.msg_arena.deinit();
     }
 
     /// The fetch leg's listener: the serve core registers it on the bootstrap
-    /// fetch vow it arms in `beginDeliverNamed`.
+    /// fetch vow it arms in `Served.armNamedFetch`.
     pub fn onFetch(ctx: ?*anyopaque, resolution: actors.Resolution) void {
         const self: *PendingSend = @ptrCast(@alignCast(ctx.?));
         const target: actors.Ref = switch (resolution) {
