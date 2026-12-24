@@ -36,9 +36,10 @@ pub fn select(self: *host.Host, ticket: Ticket, peer: engine.PeerHandle) void {
 
 /// Continue the session's parked enlivens in adoption order until its outbound
 /// waterline refuses one or none remain. A refused row waits for the next
-/// outbound drain, or for the charge to fall with no frame to take, which the
-/// relief latch reports. Fails with `OutOfMemory` when that latch cannot be
-/// reserved, leaving the session ready and marked for the next pump.
+/// outbound drain, or for the charge to fall with no frame to take, which a
+/// saturated session's relief latch reports. Fails with `OutOfMemory` when
+/// that latch cannot be reserved, leaving the session ready and marked for
+/// the next pump.
 pub fn advance(self: *host.Host, session: *host.HostSession) error{OutOfMemory}!void {
     const peer = session.peer_handle;
     std.debug.assert(session.flow.enliven == .ready);

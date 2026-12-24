@@ -62,6 +62,36 @@ test "a parked settlement returns when the pressure clears with no frame to take
     try std.testing.expect(scene.reply.broken);
 }
 
+test "a parked settlement returns after its partner fills again before the pump runs" {
+    var scene: Scene = undefined;
+    try scene.init();
+    defer scene.deinit();
+    const server = &scene.server;
+
+    // The first relief is spent on a pump that finds the session full again.
+    scene.held.release();
+    scene.held = try pressure_support.hold(scene.pair.b.served.port.peer);
+    try drainUnderPressure(scene.allocator, server, &scene.dials);
+    try std.testing.expectEqual(@as(usize, 1), server.parked_node_actions.count());
+
+    scene.held.release();
+    try drainUnderPressure(scene.allocator, server, &scene.dials);
+    try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
+}
+
+test "a parked settlement returns to the queue when its session is canceled" {
+    var scene: Scene = undefined;
+    try scene.init();
+    defer scene.deinit();
+    const server = &scene.server;
+
+    try server.beginSessionClose(scene.pair.b, .cancel, 0);
+    try drainUnderPressure(scene.allocator, server, &scene.dials);
+    try std.testing.expect(server.sessions.get(scene.pair.b.peer_handle) != null);
+    try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
+    scene.held.release();
+}
+
 /// A server whose break for one deferred answer is parked on its partner's
 /// full outbound.
 const Scene = struct {

@@ -149,7 +149,7 @@ fn drainWork(self: *Host) !void {
                     // An ending session already queued its terminal actions.
                     // Never advance an ingress or encode turn on its Peer again.
                     if (session.isTerminating()) continue :work;
-                    if (!session.outboundPressured()) session.pressureCleared();
+                    if (session.outboundPressured()) try session.awaitPressureCleared() else session.pressureCleared();
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
                             // The event was already removed from Peer.events before
@@ -205,6 +205,13 @@ fn drainWork(self: *Host) !void {
                         session.pendingOperations() == 0 and
                         !self.parked_node_actions.contains(peer_handle))
                     {
+                        // A queued Node action may be one this session owes,
+                        // returned from its parked row. The finish waits for
+                        // the queue to empty and looks again.
+                        if (self.node.hasAction()) {
+                            scheduleDeferredSessionWork(self, peer_handle);
+                            continue :work;
+                        }
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
                     }
@@ -288,7 +295,7 @@ fn drainNodeAction(self: *Host) !bool {
 /// a refusal here leaves the action at the queue head and this pass ends on
 /// the pressure as before, while the return never allocates.
 fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
-    // A charge that falls with no frame to take still returns the action.
+    // A saturated recipient reports the charge that falls with no frame.
     if (self.sessions.get(recipient)) |session| try session.served.port.peer.latchOutboundRelief();
     const gop = try self.parked_node_actions.getOrPut(self.allocator, recipient);
     if (!gop.found_existing) gop.value_ptr.* = .empty;
@@ -302,8 +309,8 @@ fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
 
 /// Return `recipient`'s parked Node actions to the queue, in the order they
 /// parked, on the seats their parking reserved. Called when the pump finds
-/// the recipient under its waterline and when the recipient's session is
-/// released: a parked deferred settle also owes projections to other
+/// the recipient under its waterline and when the recipient's session ends or
+/// is released: a parked deferred settle also owes projections to other
 /// sessions, and an action bound only for the released recipient finds no
 /// session and is consumed.
 pub fn requeueParkedNodeActions(self: *Host, recipient: engine.PeerHandle) void {
@@ -423,6 +430,9 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
                     const reason: engine.Broken = .{ .detail = f.reason.text, .cause = f.reason.cause };
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
+                    // An ending session hears nothing more, and the pump no
+                    // longer visits it to return a parked row.
+                    if (!session.wireLive()) return .done;
                     session.served.port.peer.sendAnswerTargetResolutionCopying(
                         answer.answer,
                         .{ .@"break" = .{ .message = reason.render(&buffer) } },

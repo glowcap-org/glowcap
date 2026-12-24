@@ -20,7 +20,7 @@ A slow reader can make one connection retain committed replies indefinitely. A p
 
 The connection resumes arming reads on drain and releases capacity beyond its explicit steady retention bound. This applies backpressure before admitting more work that would produce replies.
 
-A Node action refused by one recipient's outbound pressure parks on that recipient. It becomes runnable when that recipient's output is taken. Ordering is per recipient rather than one global FIFO across independent peers.
+A Node action refused by one recipient's outbound pressure parks on that recipient. It becomes runnable when that recipient's outbound falls under its waterline, or when that recipient's session ends. Ordering is per recipient rather than one global FIFO across independent peers.
 
 ## Alternatives and consequences
 

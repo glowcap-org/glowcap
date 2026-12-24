@@ -182,6 +182,31 @@ test "a projection coming back while its owner is settling and still owes it lif
     try o.f.expectServing();
 }
 
+test "a finishing session sends the settlement parked on it before it closes" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    _ = try o.project();
+
+    try o.f.holdNextSettlement(10);
+    try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "owed greeting" });
+    try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
+    o.f.openLine();
+
+    // The close has nothing else to wait for, so the pump that returns the
+    // parked settle to the queue is the one that could end the session.
+    try o.f.acceptor.beginSessionClose(o.f.pair.b, .{ .finish = .unbounded }, 0);
+    while (try o.f.acceptor.nextAction()) |_| {}
+    var sent = false;
+    while (try o.f.pair.b.takeOutbound()) |taken| {
+        var frame = taken;
+        defer frame.deinit();
+        if (std.mem.find(u8, frame.bytes(), "owed greeting") != null) sent = true;
+        while (try o.f.acceptor.nextAction()) |_| {}
+    }
+    try std.testing.expect(sent);
+}
+
 test "a projection coming back while its owner is broken and still owes it lifts as the owner" {
     var o: Owner = undefined;
     try o.init();
