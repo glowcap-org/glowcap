@@ -14,7 +14,9 @@ class _DeferredReleases(Generic[_State]):
 
     The lock is reentrant because the collector can run a finalizer on the
     thread that already holds it. ``drain`` takes one state at a time, so an
-    interrupt between releases leaves the rest held for the next drain.
+    interrupt between releases leaves the rest held for the next drain. The
+    state in hand at an interrupt is not put back: its release may already have
+    consumed the handle, and a second release would free it twice.
     """
 
     def __init__(self) -> None:

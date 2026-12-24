@@ -31,7 +31,8 @@
          "vat.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
-         "callback.rkt")
+         "callback.rkt"
+         "kept-thread.rkt")
 
 ;; `session/state.rkt` owns the `session` type; this module owns the shared
 ;; lock-drain choreography (`with-host-drain` / `drain-host!` / …), and action
@@ -64,6 +65,7 @@
          run-drain-effects+bump!
          current-deliver-owner
          HANDSHAKE-TIMEOUT-MS
+         handshake-budget-ms
          pending-writes-clear!
          await-session-written!
          feed-bytes!
@@ -130,6 +132,8 @@
 ;; Racket threads inherit parameter values. Workers whose lifetime escapes the
 ;; reader transaction must start with no inherited effects sink, or a later
 ;; host drain can append writes to a reader box that has already been consumed.
+;; A kept thread always escapes it.
+(kept-thread-starts-with! current-defer-drain-effects #f)
 (define (without-deferred-drain-effects thunk)
   (parameterize ([current-defer-drain-effects #f])
     (thunk)))
@@ -604,15 +608,26 @@
        (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out"))]
       [else (sync gen) (loop)])))
 
+;; A handshake timeout as its bound in milliseconds, or #f for none. Both #f
+;; and 0 ask for none: 0 is how the C ABI and the sibling bindings say it, so a
+;; caller passing it through must not land on a deadline of right now. Any
+;; other value is whole milliseconds the driver can wait, or it is refused.
+(define (handshake-budget-ms who timeout-ms)
+  (cond
+    [(or (not timeout-ms) (eqv? timeout-ms 0)) #f]
+    [(and (exact-positive-integer? timeout-ms) (<= timeout-ms DRIVER-MAX-WAIT-MS)) timeout-ms]
+    [else
+     (raise-glowcap who ERR-INVALID-ARGUMENT
+                    "a handshake timeout is whole milliseconds from 1 through ~a, or #f or 0 for no limit"
+                    DRIVER-MAX-WAIT-MS)]))
+
 ;; Drive a freshly opened connection's keyed handshake to an open session.
 ;; The signed op:start-session leaves on the first drain-host!; pump-until
 ;; feeds until session-open?. `timeout-ms` bounds the wait and raises
-;; ERR-TIMEOUT when the partner overruns it. Both #f and 0 leave it unbounded:
-;; 0 is how the C ABI and the sibling bindings spell "no bound", so a caller
-;; passing it through must not land on a deadline of right now.
+;; ERR-TIMEOUT when the partner overruns it.
 ;; The establishment guard owns abandonment on failure.
 (define (run-handshake! c [timeout-ms #f])
-  (define bound (and timeout-ms (> timeout-ms 0) timeout-ms))
+  (define bound (handshake-budget-ms 'connect timeout-ms))
   (drain-host! (session-host c))
   (parameterize ([current-pump-deadline
                   (and bound (+ (current-inexact-milliseconds) bound))])

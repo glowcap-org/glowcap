@@ -148,7 +148,9 @@ pub const Gate = struct {
         try self.wake_failure.check();
         if (self.stopping.load(.acquire)) return error.ConnectionLost;
         if (!self.nonblocking) {
-            if (!socket.setNonblocking(fd)) return error.ConnectionLost;
+            // The flag cannot be refused on a live socket, and the listener
+            // is not shutting down, so this is not `ConnectionLost`.
+            if (!socket.setNonblocking(fd)) return error.Unexpected;
             self.nonblocking = true;
         }
         while (true) {

@@ -128,9 +128,17 @@
   (and (exn:fail:glowcap? failure)
        (break-cause-exporter-unreachable? (exn:fail:glowcap-cause failure))))
 
+;; Where a later failure goes when the first cannot carry it. The runtime
+;; failure journal installs itself here.
+(define unretained-failure-sink void)
+(define (install-unretained-failure-sink! sink)
+  (set! unretained-failure-sink sink))
+
 ;; Preserve the first glowcap failure while attaching the first later cleanup
 ;; failure and its total count. Racket exceptions are immutable values, so the
 ;; projection returns the equivalent enriched value rather than mutating it.
+;; Only a glowcap failure has room for a second one, so any other pair sends
+;; the later failure to the runtime failure journal.
 (define (retain-cleanup-failure primary cleanup)
   (cond
     [(and (exn:fail:glowcap? primary) (exn:fail:glowcap? cleanup))
@@ -149,7 +157,9 @@
                       [secondary-code code]
                       [secondary-name name]
                       [secondary-count count]))]
-    [else primary]))
+    [else
+     (unretained-failure-sink cleanup)
+     primary]))
 
 ;; Raise the first lifecycle failure after cleanup has completed, attaching a
 ;; later failure when both are glowcap errors. This is the common close-barrier

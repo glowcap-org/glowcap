@@ -165,15 +165,22 @@
 ;; answers `(values done take)`. A wake answers `'woke` and leaves the read
 ;; running, and the next call waits for that same read, so its frame is kept.
 ;; A frame already here beats a wake. One thread reads a session at a time.
+;;
+;; A started read consumes a frame whether or not anyone takes it, so the
+;; caller's breaks reach only the wait, where a break and a taken frame exclude
+;; each other. No read is running when one starts here, so its lane is idle and
+;; the start does not wait.
 (define (resumable-read begin)
   (define pending #f)
   (lambda (wake-evt)
-    (unless pending
-      (set! pending (call-with-values begin cons)))
-    (define done (wrap-evt (car pending) (lambda (_) 'done)))
-    (cond
-      [(or (sync/timeout 0 done) (eq? (sync done wake-evt) 'done))
-       (define take (cdr pending))
-       (set! pending #f)
-       (take)]
-      [else 'woke])))
+    (define wait (if (break-enabled) sync/enable-break sync))
+    (parameterize-break #f
+      (unless pending
+        (set! pending (call-with-values begin cons)))
+      (define done (wrap-evt (car pending) (lambda (_) 'done)))
+      (cond
+        [(or (sync/timeout 0 done) (eq? (wait done wake-evt) 'done))
+         (define take (cdr pending))
+         (set! pending #f)
+         (take)]
+        [else 'woke]))))

@@ -31,12 +31,10 @@
 (define (make-ffi-parent handle release [shutdown (lambda (_) (void))])
   (ffi-parent handle (make-hasheq) #f (make-semaphore 0) #f shutdown release))
 
-;; Record a made child, or answer #f once close has sealed admission. Call in
-;; atomic mode.
+;; Record a made child. Call in the atomic section that found the parent open
+;; and made the child.
 (define (adopt-child! parent child release-child)
-  (and (not (ffi-parent-closing? parent))
-       (hash-set! (ffi-parent-children parent) child release-child)
-       #t))
+  (hash-set! (ffi-parent-children parent) child release-child))
 
 ;; Make one child from the parent's handle and return it adopted. `make-child`
 ;; only calls foreign code and releases what it made if it raises. The foreign
@@ -64,7 +62,8 @@
 ;; A transport whose arrivals can vanish passes an accept that only takes a queued
 ;; one. An accepter parks holding nothing, and one atomic section holds the checks,
 ;; the call, the adoption and the finalizer, so a kill leaves the listener as it
-;; was or the connection owned, and a release waits for no thread.
+;; was or the connection owned, a close finds every connection in the parent's
+;; list, and a release waits for no thread.
 ;;
 ;; One readable descriptor wakes every parked accepter, and one connection is all
 ;; it promises. The first to accept moves the count, and the rest see it moved and
@@ -92,6 +91,11 @@
     (define accepted
       (call-as-atomic
        (lambda ()
+         ;; A closing parent takes no connection: its teardown releases the
+         ;; children it holds and then the netlayer under them, and a
+         ;; connection accepted after that list was taken would outlive both.
+         (when (ffi-parent-closing? parent)
+           (error who "netlayer is closed"))
          (readiness-fd)
          (and (= seen (unbox accepts))
               (let ([child (begin (set-box! accepts (add1 seen))
@@ -99,14 +103,9 @@
                 (and child
                      (begin
                        (register-transport-finalizer! child finalizer-name release-child)
-                       (cons child (adopt-child! parent child release-child)))))))))
-    (cond
-      [(not accepted) (loop)]
-      [(cdr accepted) (car accepted)]
-      [else
-       ;; Parent close won, so it will not release this connection.
-       (release-child (car accepted))
-       (error who "netlayer closed while accepting")])))
+                       (adopt-child! parent child release-child)
+                       child)))))))
+    (or accepted (loop))))
 
 ;; Release `child` when the collector finds it unreachable. A finalizer has no
 ;; caller, so a failed release goes to the runtime failure journal under `name`.

@@ -8,13 +8,28 @@
 ;; one root custodian instead, so ending a caller ends none of them. Whatever
 ;; the thread creates belongs to that custodian too, so it must close what it
 ;; opens.
+;;
+;; A Racket thread also inherits its creator's parameter values. A parameter
+;; that lends the caller's own storage for the length of a call must not reach
+;; a thread that outlives the call, so its module names here the value every
+;; kept thread starts from.
 
 (require ffi/unsafe/custodian)
 
-(provide kept-thread)
+(provide kept-thread kept-thread-starts-with!)
 
 (define kept (make-custodian-at-root))
+(define starting-values '())
+
+(define (kept-thread-starts-with! parameter value)
+  (set! starting-values (cons (cons parameter value) starting-values)))
 
 (define (kept-thread thunk)
   (parameterize ([current-custodian kept])
-    (thread thunk)))
+    (thread
+     (lambda ()
+       (let start ([rest starting-values])
+         (if (null? rest)
+             (thunk)
+             (parameterize ([(caar rest) (cdar rest)])
+               (start (cdr rest)))))))))

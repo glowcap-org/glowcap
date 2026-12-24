@@ -75,6 +75,19 @@
             (make-host (make-bytes 32 7) #:local-turn-budget budget)
             #f)
           "make-host: a #:local-turn-budget outside the C range is refused by name"))
+;; A handshake timeout is checked before open-runtime makes anything.
+(for ([timeout (list -1 1.5 (expt 2 31) "8")])
+  (expect (with-handlers ([exn:fail:glowcap?
+                           (lambda (e) (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code e)))])
+            (open-runtime #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))
+                          #:handshake-timeout-ms timeout)
+            #f)
+          "open-runtime: a #:handshake-timeout-ms outside the driver's range is refused by name"))
+(for ([timeout (list #f 0)])
+  (define unlimited
+    (open-runtime #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))
+                  #:handshake-timeout-ms timeout))
+  (runtime-close! unlimited))
 (printf "racket test OK: Host construction and open-runtime refuse what they must\n")
 
 (let* ([obs (make-observer)] [ticket (observer-begin! obs 7)])
