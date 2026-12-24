@@ -233,7 +233,7 @@ test "redeemed route id exhaustion returns before cloning or consuming the withd
     node.next_route_id = .from(std.math.maxInt(u64));
     try std.testing.expectError(
         error.CapabilitySpaceExhausted,
-        node.claimResolve(exporter, answer, .{ .far = 9 }),
+        node.claimResolve(exporter, answer, .{ .far = .object(9) }),
     );
     try std.testing.expectEqual(baseline, live.liveBytes());
     try std.testing.expectEqual(@as(usize, 0), node.redeemed.count());
@@ -243,7 +243,7 @@ test "redeemed route id exhaustion returns before cloning or consuming the withd
     // The refusal consumed no authority: restoring mint space lets the exact
     // pending withdraw commit once.
     node.next_route_id = .from(1);
-    try std.testing.expect(try node.claimResolve(exporter, answer, .{ .far = 9 }));
+    try std.testing.expect(try node.claimResolve(exporter, answer, .{ .far = .object(9) }));
     try std.testing.expect(node.nextAction() != null);
 }
 

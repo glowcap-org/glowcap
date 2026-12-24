@@ -263,7 +263,7 @@ test "verified id completion keeps one discovered route under explicit policy" {
     try std.testing.expect(try node.exporterCompleted(ticket, 1, exporter, .dialed));
     try std.testing.expect(node.gifts.recipe.by_exporter.get(exporter) == null);
     const withdraw_answer = pendingWithdrawAnswer(&node, exporter);
-    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = 9 }));
+    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = .object(9) }));
     const discovered = node.gifts.recipe.by_exporter.get(exporter).?.discovered.?;
     try std.testing.expectEqualSlices(u8, canonical, discovered);
 
@@ -335,7 +335,7 @@ test "weak id completion retains route advice only after withdrawal without cach
     try std.testing.expectEqual(@as(usize, 0), node.gifts.recipe.by_exporter.count());
 
     const withdraw_answer = pendingWithdrawAnswer(&node, exporter);
-    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = 9 }));
+    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = .object(9) }));
     try std.testing.expectEqual(@as(usize, 0), node.redeems.dials.exporters.count());
     const discovered = node.gifts.recipe.by_exporter.get(exporter).?.discovered.?;
     try std.testing.expectEqualSlices(u8, canonical, discovered);

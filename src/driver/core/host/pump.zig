@@ -389,7 +389,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     try session.served.port.settleFar(
                         &self.vat,
                         answer.answer,
-                        .{ .fulfilled = .{ .reference = .{ .routed = .{ .id = s.route_id } } } },
+                        .{ .fulfilled = .{ .reference = .{ .routed = .{ .id = s.route_id, .kind = s.kind } } } },
                     );
                     markDirty(self, answer.recipient_peer);
                 },

@@ -145,17 +145,17 @@ test "a live exporter withdraws immediately and the claimed resolve settles a ro
     try std.testing.expect(!try node.claimResolve(exporter, .{
         .position = .from(withdraw_answer.position.int() + 100),
         .row_id = withdraw_answer.row_id,
-    }, .{ .far = 5 }));
+    }, .{ .far = .object(5) }));
     // A resolve naming the position of a question that has since been
     // re-asked is as foreign as an unknown position.
     try std.testing.expect(!try node.claimResolve(exporter, .{
         .position = withdraw_answer.position,
         .row_id = withdraw_answer.row_id + 1,
-    }, .{ .far = 5 }));
+    }, .{ .far = .object(5) }));
 
     // The pending withdraw's resolve is claimed, the capability enrolled, and
     // the application answer settles with a routable route.
-    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = 6 }));
+    try std.testing.expect(try node.claimResolve(exporter, withdraw_answer, .{ .far = .object(6) }));
     const settle = node.nextAction().?;
     try std.testing.expectEqual(recipient, settle.settle.dest.answer.recipient_peer);
     try std.testing.expectEqual(@as(u64, 31), settle.settle.dest.answer.answer.position.int());
@@ -397,4 +397,27 @@ test "a withdraw the exporter session refuses returns its reserved answer row" {
     try std.testing.expectEqualStrings("NoExporterKey", refused.fail.reason.text);
     try std.testing.expectEqual(@as(usize, 0), glowcap.ocapn.session.inspect.outboundAnswerCount(&node.peer(exporter).?.session_state));
     try std.testing.expectEqual(@as(usize, 0), node.redeems.withdrawals.rows.count());
+}
+
+test "a withdraw answered with a promise enrolls its route as a promise" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x0a)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    const exporter = try node.registerPeer(.{});
+    var counterpart = try openKeyedSessionWithCounterpart(allocator, &node, node.peer(exporter).?, @as([crypto.seed_bytes]u8, @splat(0x0b)));
+    defer counterpart.deinit();
+
+    const give = try testGiveBytes(allocator);
+    defer allocator.free(give);
+    try node.acceptGive(recipient, try harness.holdAnswer(&node, recipient, 41), give, "ocapn://127.0.0.1%3A9053.tcp");
+    _ = try node.exporterDialed(node.nextAction().?.dial.pending, 0, exporter);
+    _ = node.nextAction().?; // the withdraw flush
+
+    // A gift is any reference the exporter holds, so its answer may name a
+    // promise. The route keeps that kind for whoever lifts it.
+    try std.testing.expect(try node.claimResolve(exporter, pendingWithdrawAnswer(&node, exporter), .{ .far = .promise(6) }));
+    const routed = node.routeReference(recipient, .{ .routed = .{ .id = node.nextAction().?.settle.route_id } }).?;
+    try std.testing.expectEqual(model.FarRef.promise(6), routed.target.far);
 }
