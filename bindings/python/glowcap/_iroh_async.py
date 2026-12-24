@@ -55,7 +55,7 @@ class _ConnWaiters:
     ``*_pending`` flag holds an edge that arrived before its waiter so no wakeup
     is lost."""
 
-    __slots__ = ("conn", "readable", "writable", "readable_pending", "writable_pending", "closed")
+    __slots__ = ("conn", "readable", "writable", "readable_pending", "writable_pending")
 
     def __init__(self, conn: IrohConnection) -> None:
         self.conn = conn
@@ -63,7 +63,6 @@ class _ConnWaiters:
         self.writable: asyncio.Future | None = None
         self.readable_pending = False
         self.writable_pending = False
-        self.closed = False
 
 
 class _IrohLoop:
@@ -132,7 +131,7 @@ class _IrohLoop:
         w = self._conns.get(conn.key())
         if self._failure is not None:
             fut.set_exception(self._failure)
-        elif w is None or w.closed:
+        elif w is None or self._closed:
             fut.set_result(False)
         elif w.readable_pending:
             w.readable_pending = False
@@ -148,7 +147,7 @@ class _IrohLoop:
         w = self._conns.get(conn.key())
         if self._failure is not None:
             fut.set_exception(self._failure)
-        elif w is None or w.closed:
+        elif w is None or self._closed:
             fut.set_result(False)
         elif w.writable_pending:
             w.writable_pending = False
@@ -213,7 +212,6 @@ class _IrohLoop:
         self._aio_loop.remove_reader(fd)
 
     def _wake_closed(self, w: _ConnWaiters, failure: BaseException | None = None) -> None:
-        w.closed = True
         for attr in ("readable", "writable"):
             fut = getattr(w, attr)
             if fut is not None:
@@ -315,6 +313,10 @@ class _IrohTransport:
 
     async def read(self) -> bytes | None:
         while True:
+            # A failed loop released this connection, so its cause is the
+            # answer, here and after a wake that local teardown raced.
+            if self._loop.failure is not None:
+                raise self._loop.failure
             # Probe before parking on every read. Buffered bytes need no new
             # readiness signal, and a busy peer cannot grow this result.
             n = self._conn.try_read_into(self._read_buf)
@@ -325,14 +327,14 @@ class _IrohTransport:
             if not await self._loop.wait_readable(self._conn):
                 return None
             # Local teardown can run between a wake and this task resuming.
-            if self._loop.failure is not None:
-                raise self._loop.failure
             if self._closed or self._loop._closed:
                 return None
 
     async def write(self, data: bytes) -> None:
         offset = 0
         while offset < len(data):
+            if self._loop.failure is not None:
+                raise self._loop.failure
             n = self._conn.try_write(data, offset)
             if n != _WOULD_BLOCK:
                 offset += n

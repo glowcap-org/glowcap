@@ -14,7 +14,7 @@
          "netlayer.rkt")
 
 (provide make-iroh-loop
-         iroh-loop-pending-dials iroh-loop-accept-sema iroh-loop-accept-closed? iroh-loop-stop?
+         iroh-loop-pending-dials iroh-loop-accept-sema iroh-loop-accept-closed iroh-loop-stop?
          record-iroh-loop-failure! raise-iroh-loop-failure
          loop-dial! loop-register! loop-drop! loop-stop!
          conn-call
@@ -48,17 +48,18 @@
 (struct dial-waiter (sema result))
 
 ;; One readiness loop per netlayer: the netlayer it watches, the address→waiters
-;; table, the accept gate (posted on each accept record), a stop event the loop
+;; table, the accept gate (posted on each accept record), a closed event every
+;; accepter only peeks so one that is killed takes no sibling's wake, a stop event the loop
 ;; thread syncs alongside the fd so a close wakes it at once, and the dedicated
 ;; readiness thread. `buf` is the reused record array the loop drains into.
-(struct iroh-loop (netlayer conns dials [next-request #:mutable] accept-sema stop-sema [accept-closed? #:mutable] [stop? #:mutable] [thread #:mutable] buf failure))
+(struct iroh-loop (netlayer conns dials [next-request #:mutable] accept-sema stop-sema accept-closed [stop? #:mutable] [thread #:mutable] buf failure))
 
 ;; Spawn the netlayer's readiness thread. The loop is already armed (the netlayer
 ;; arms it at construction), so this only stands up the fd-parking thread.
 (define (make-iroh-loop netlayer)
   ;; Both tables are keyed by fixnum ids and touched inside atomic sections,
   ;; where an `equal?`-based table's lock could not be waited for.
-  (define lp (iroh-loop netlayer (make-hasheqv) (make-hasheqv) 1 (make-semaphore 0) (make-semaphore 0) #f #f #f
+  (define lp (iroh-loop netlayer (make-hasheqv) (make-hasheqv) 1 (make-semaphore 0) (make-semaphore 0) (make-semaphore 0) #f #f
                         (malloc _GlowcapIrohReadyEvent DRAIN-READY-CAP 'atomic-interior)
                         (box #f)))
   (set-iroh-loop-thread!
@@ -223,8 +224,7 @@
 ;; fill, write, or accept parked on the loop unwinds. Shared by the close path
 ;; and the endpoint-fault path.
 (define (wake-all! lp)
-  (set-iroh-loop-accept-closed?! lp #t)
-  (semaphore-post (iroh-loop-accept-sema lp))
+  (semaphore-post (iroh-loop-accept-closed lp))
   (for ([w (in-list (hash-values (iroh-loop-conns lp)))]) (wake-closed! w)))
 
 ;; Stop the loop and join its readiness thread, waking every waiter so parked
@@ -346,7 +346,7 @@
   ;; finished only its own stream, and the archive's answer says which it was.
   (define remote (conn-waiters 2 'handle (make-semaphore 0) (make-semaphore 0) (box #f) #f))
   (define lp (iroh-loop #f (make-hasheqv (list (cons 2 remote))) (make-hasheqv) 1
-                        (make-semaphore 0) (make-semaphore 0) #f #f #f #f (box #f)))
+                        (make-semaphore 0) (make-semaphore 0) (make-semaphore 0) #f #f #f (box #f)))
   (dispatch! lp 2 IROH-EV-CLOSED)
   (check-true (semaphore-try-wait? (conn-waiters-readable remote)))
   (check-true (semaphore-try-wait? (conn-waiters-writable remote)))

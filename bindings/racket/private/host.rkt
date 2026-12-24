@@ -85,20 +85,27 @@
   ;; key and a restart cannot recreate a prior session's handoff names; the
   ;; durable half stays exactly `seed`, since a keyed locator's designator
   ;; derives from it.
-  (define-values (context-rc context) (glowcap_context_new))
-  (check context-rc)
+  ;; Every argument that can refuse is resolved before the root is drawn or the
+  ;; Context made, so a refusal leaves neither behind.
+  (define codec-code (codec-id selected-codec))
+  (define version-code (captp-version-id selected-captp-version))
+  (define features-mask (feature-mask features))
   (define root (crypto-random-bytes 32))
   (define seed+root (bytes-append durable-seed root))
   (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
-  (define-values (rc ptr)
-    (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 (codec-id selected-codec)
-                        (captp-version-id selected-captp-version) (feature-mask features)
-                        local-turn-budget 0))
-  ;; The Host copied both halves and moves its root forward at each session,
+  ;; The Host copies both halves and moves its root forward at each session,
   ;; so every copy of the root made here is cleared.
-  (memset sbuf 0 64)
-  (bytes-fill! seed+root 0)
-  (bytes-fill! root 0)
+  (define (clear-root!)
+    (memset sbuf 0 64)
+    (bytes-fill! seed+root 0)
+    (bytes-fill! root 0))
+  (define-values (context-rc context) (glowcap_context_new))
+  (unless (= context-rc OK) (clear-root!))
+  (check context-rc)
+  (define-values (rc ptr)
+    (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 codec-code version-code features-mask
+                        local-turn-budget 0))
+  (clear-root!)
   (with-handlers ([(lambda (_) #t)
                    (lambda (error)
                      (glowcap_context_release context)

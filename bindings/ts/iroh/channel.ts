@@ -44,10 +44,9 @@ function dupFd(fd: number): number {
 interface ConnWaiters {
 	conn: IrohConnection;
 	readable: ((retry: boolean) => void) | null;
-	writable: (() => void) | null;
+	writable: ((retry: boolean) => void) | null;
 	readablePending: boolean;
 	writablePending: boolean;
-	closed: boolean;
 }
 
 interface DialWaiter {
@@ -103,7 +102,6 @@ export class IrohLoop {
 			writable: null,
 			readablePending: false,
 			writablePending: false,
-			closed: false,
 		});
 	}
 
@@ -141,7 +139,7 @@ export class IrohLoop {
 	/** Resolve true to probe the sidecar again, false to stop reading. */
 	waitReadable(conn: IrohConnection): Promise<boolean> {
 		const w = this.#conns.get(conn.key());
-		if (w == null || w.closed) return Promise.resolve(false);
+		if (w == null || this.#closed) return Promise.resolve(false);
 		if (w.readablePending) {
 			w.readablePending = false;
 			return Promise.resolve(true);
@@ -154,13 +152,13 @@ export class IrohLoop {
 	/** Resolve true to try the write again, false once this side closed. */
 	waitWritable(conn: IrohConnection): Promise<boolean> {
 		const w = this.#conns.get(conn.key());
-		if (w == null || w.closed) return Promise.resolve(false);
+		if (w == null || this.#closed) return Promise.resolve(false);
 		if (w.writablePending) {
 			w.writablePending = false;
 			return Promise.resolve(true);
 		}
 		return new Promise<boolean>((res) => {
-			w.writable = () => res(!w.closed);
+			w.writable = res;
 		});
 	}
 
@@ -210,7 +208,6 @@ export class IrohLoop {
 	}
 
 	#wakeClosed(w: ConnWaiters): void {
-		w.closed = true;
 		if (w.readable !== null) {
 			const r = w.readable;
 			w.readable = null;
@@ -219,7 +216,7 @@ export class IrohLoop {
 		if (w.writable !== null) {
 			const r = w.writable;
 			w.writable = null;
-			r();
+			r(false);
 		}
 	}
 
@@ -280,7 +277,7 @@ export class IrohLoop {
 			if (w.writable !== null) {
 				const r = w.writable;
 				w.writable = null;
-				r();
+				r(true);
 			} else {
 				w.writablePending = true;
 			}

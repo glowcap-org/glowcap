@@ -94,7 +94,8 @@
 ;; The archive's last-error slot is thread-local, so the call reports its
 ;; diagnostic through the optional caller buffer, #f when it left none.
 ;; Shutting the handle down is what ends the call early.
-(define (begin-call/off-place lane live-handle raw arg #:borrowed [borrowed #f] #:finish [finish void])
+(define (begin-call/off-place lane live-handle raw arg #:borrowed [borrowed #f] #:finish [finish void]
+                              #:breaks? [breaks? (break-enabled)])
   (define text (out-immobile DIAGNOSTIC-CAP))
   (define text-len (out-cell _size 0))
   ;; Takes the raw handle, never its wrapper, so a running call does not keep an
@@ -104,7 +105,6 @@
     (define result (finish rc))
     (void/reference-sink arg borrowed text text-len)
     (cons rc result))
-  (define breaks? (break-enabled))
   (define started
     (parameterize-break #f
       (call-when-idle (list lane)
@@ -126,11 +126,16 @@
   (parameterize-break #f (sync done))
   (take))
 
-;; `begin-call/off-place`, waited for.
+;; `begin-call/off-place`, waited for. The caller's breaks reach the wait for
+;; the lane and nothing after it, so a call that started is always answered.
 (define (call/off-place lane live-handle raw arg #:borrowed [borrowed #f] #:finish [finish void])
-  (call-with-values
-   (lambda () (begin-call/off-place lane live-handle raw arg #:borrowed borrowed #:finish finish))
-   await-call))
+  (define breaks? (break-enabled))
+  (parameterize-break #f
+    (call-with-values
+     (lambda ()
+       (begin-call/off-place lane live-handle raw arg
+                             #:borrowed borrowed #:finish finish #:breaks? breaks?))
+     await-call)))
 
 ;; Start reading one managed frame through `raw` and return `(values done take)`.
 ;; `take` answers the frame's bytes, or `eof` at a graceful end of stream, and

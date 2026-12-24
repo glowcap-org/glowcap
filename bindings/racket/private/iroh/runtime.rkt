@@ -335,13 +335,12 @@
          (values (iroh-loop-transport lp w #f #f) (conn-verified-remote w))]
         [(= rc WOULD-BLOCK)
          (define gate (iroh-loop-accept-sema lp))
-         (when (iroh-loop-accept-closed? lp)
-           ;; Re-arm the gate so every sibling accept ends too.
-           (semaphore-post gate)
+         (define closed (semaphore-peek-evt (iroh-loop-accept-closed lp)))
+         (when (sync/timeout 0 closed)
            (raise-iroh-loop-failure lp)
            (raise-glowcap who ERR-CLOSED "server closed"))
-         ;; An accept waits for a peer by design; `wake-all!` posts it on stop.
-         (if caller-breaks? (semaphore-wait/enable-break gate) (semaphore-wait gate))
+         ;; An accept waits for a peer by design; `wake-all!` posts `closed` on stop.
+         (if caller-breaks? (sync/enable-break gate closed) (sync gate closed))
          (loop)]
         [else (check/iroh rc)]))))
 

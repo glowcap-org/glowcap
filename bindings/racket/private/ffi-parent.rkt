@@ -1,93 +1,56 @@
 #lang racket/base
 ;; One linear lifetime for an FFI parent handle whose children borrow it.
-;; Parent operations take leases without holding the gate across foreign code.
-;; Close seals admission, requests FFI cancellation, retires children, joins
-;; every lease, and only then releases the parent.
+;; Close seals admission, requests FFI cancellation, retires children, and only
+;; then releases the parent.
+;;
+;; Every change to a parent's state is one atomic section, and a foreign call
+;; that makes a child shares the section that records it. A thread killed at
+;; any point therefore leaves the parent consistent: a child is either unmade or
+;; in the registry that close releases.
 
 (require ffi/unsafe
          ffi/unsafe/atomic
          ffi/unsafe/port
          "errors.rkt"
-         "finalizer-diagnostics.rkt")
+         "finalizer-diagnostics.rkt"
+         "kept-thread.rkt")
 
 (provide make-ffi-parent
          ffi-parent-open-child
          ffi-parent-accept-child
-         ffi-parent-adopt-or-release!
          ffi-parent-forget!
          ffi-parent-release!
          register-transport-finalizer!)
 
+;; `children` maps each child to its release and is #f once close has taken it.
+;; `closed` is posted when teardown ends, and `failure` then boxes what it raised.
 (struct ffi-parent
-  (handle children gate active closing? drained closed shutdown release)
+  (handle children closing? closed failure shutdown release)
   #:mutable)
 
 (define (make-ffi-parent handle release [shutdown (lambda (_) (void))])
-  (ffi-parent handle (make-hasheq) (make-semaphore 1) 0 #f
-                 (make-semaphore 0) (make-semaphore 0) shutdown release))
+  (ffi-parent handle (make-hasheq) #f (make-semaphore 0) #f shutdown release))
 
-;; Finish one operation lease. The caller has already released every FFI
-;; child the parent did not adopt, so reaching zero means parent release may
-;; safely destroy the backend.
-(define (finish-operation! parent)
-  (call-with-semaphore
-   (ffi-parent-gate parent)
-   (lambda ()
-     (set-ffi-parent-active! parent (sub1 (ffi-parent-active parent)))
-     (when (and (ffi-parent-closing? parent)
-                (zero? (ffi-parent-active parent)))
-       (semaphore-post (ffi-parent-drained parent))))))
+;; Record a made child, or answer #f once close has sealed admission. Call in
+;; atomic mode.
+(define (adopt-child! parent child release-child)
+  (and (not (ffi-parent-closing? parent))
+       (hash-set! (ffi-parent-children parent) child release-child)
+       #t))
 
-;; Adopt a completed child and retire its operation lease as one transition.
-;; When close won, leave the lease active: the caller must release the late
-;; child first because it still borrows the parent backend.
-(define (adopt-child! parent child release-child #:finish? [finish? #f])
-  (call-with-semaphore
-   (ffi-parent-gate parent)
-   (lambda ()
-     (cond
-       [(and (not (ffi-parent-closing? parent))
-             (ffi-parent-handle parent))
-        (hash-set! (ffi-parent-children parent) child release-child)
-        (when finish?
-          (set-ffi-parent-active! parent (sub1 (ffi-parent-active parent))))
-        #t]
-       [else #f]))))
-
-;; Run one parent-handle operation without holding the parent gate across FFI
-;; code. `make-child` owns cleanup if it raises before returning a child wrapper;
-;; `release-child` owns the completed-child race where close sealed admission
-;; while the operation was in flight. Breaks stay off from the lease to the
-;; adoption: `make-child` only calls foreign code, which no break interrupts,
-;; and a break between its return and the adoption would strand both the child
-;; and the lease that parent release joins.
+;; Make one child from the parent's handle and return it adopted. `make-child`
+;; only calls foreign code and releases what it made if it raises. The foreign
+;; call stops every thread of the place while it runs, so sharing its atomic
+;; section with the adoption costs nothing and leaves no point where a kill or a
+;; close finds a child the parent does not hold.
 (define (ffi-parent-open-child parent who make-child release-child)
-  (parameterize-break #f
-    (define handle
-      (call-with-semaphore
-       (ffi-parent-gate parent)
-       (lambda ()
-         (when (or (ffi-parent-closing? parent)
-                   (not (ffi-parent-handle parent)))
-           (error who "netlayer is closed"))
-         (set-ffi-parent-active! parent (add1 (ffi-parent-active parent)))
-         (ffi-parent-handle parent))))
-    (define child
-      (with-handlers ([(lambda (_) #t)
-                       (lambda (raised)
-                         (finish-operation! parent)
-                         (raise raised))])
-        (make-child handle)))
-    (cond
-      [(adopt-child! parent child release-child #:finish? #t) child]
-      [else
-       ;; Cleanup stays outside the gate, but the lease remains active through it.
-       ;; `dynamic-wind` retires the lease even when a finalizer itself raises.
-       (dynamic-wind
-        void
-        (lambda () (release-child child))
-        (lambda () (finish-operation! parent)))
-       (error who "netlayer closed while operation was in flight")])))
+  (call-as-atomic
+   (lambda ()
+     (when (ffi-parent-closing? parent)
+       (error who "netlayer is closed"))
+     (define child (make-child (ffi-parent-handle parent)))
+     (adopt-child! parent child release-child)
+     child)))
 
 ;; Accept one connection from a listener child and return it adopted by
 ;; `parent`, with its finalizer registered. `accepts` and `closing` are the
@@ -99,9 +62,9 @@
 ;; The foreign accept runs on the place's own thread, so it must never wait: a
 ;; readable descriptor is a hint, and a connection can vanish before it is taken.
 ;; A transport whose arrivals can vanish passes an accept that only takes a queued
-;; one. An accepter parks holding nothing, and one atomic section holds the checks
-;; and the call, so a kill leaves the listener as it was and a release waits for
-;; no thread.
+;; one. An accepter parks holding nothing, and one atomic section holds the checks,
+;; the call, the adoption and the finalizer, so a kill leaves the listener as it
+;; was or the connection owned, and a release waits for no thread.
 ;;
 ;; One readable descriptor wakes every parked accepter, and one connection is all
 ;; it promises. The first to accept moves the count, and the rest see it moved and
@@ -126,22 +89,24 @@
             (handle-evt (semaphore-peek-evt closing) (lambda (_) 'closing))))
     (when (eq? outcome 'closing)
       (error who "listener is closed"))
-    ;; No break may fall between the accept and the adoption that owns its
-    ;; connection.
-    (define child
-      (parameterize-break #f
-        (define accepted
-          (call-as-atomic
-           (lambda ()
-             (readiness-fd)
-             (and (= seen (unbox accepts))
-                  (begin (set-box! accepts (add1 seen))
-                         (accept))))))
-        (when accepted
-          (ffi-parent-adopt-or-release! parent accepted release-child who)
-          (register-transport-finalizer! accepted finalizer-name release-child))
-        accepted))
-    (or child (loop))))
+    (define accepted
+      (call-as-atomic
+       (lambda ()
+         (readiness-fd)
+         (and (= seen (unbox accepts))
+              (let ([child (begin (set-box! accepts (add1 seen))
+                                  (accept))])
+                (and child
+                     (begin
+                       (register-transport-finalizer! child finalizer-name release-child)
+                       (cons child (adopt-child! parent child release-child)))))))))
+    (cond
+      [(not accepted) (loop)]
+      [(cdr accepted) (car accepted)]
+      [else
+       ;; Parent close won, so it will not release this connection.
+       (release-child (car accepted))
+       (error who "netlayer closed while accepting")])))
 
 ;; Release `child` when the collector finds it unreachable. A finalizer has no
 ;; caller, so a failed release goes to the runtime failure journal under `name`.
@@ -151,80 +116,57 @@
    (lambda (unreachable)
      (run-ffi-finalizer! name (lambda () (release-child unreachable)) #:layer 'transport))))
 
-;; Accept cannot be a parent operation lease: its listener child owns the FFI
-;; cancellation edge. Adopt its completed connection afterward, or free it when
-;; parent close won the race.
-(define (ffi-parent-adopt-or-release! parent child release-child who)
-  (unless (adopt-child! parent child release-child)
-    (release-child child)
-    (error who "netlayer closed while accepting"))
-  child)
-
 (define (ffi-parent-forget! parent child)
-  (call-with-semaphore
-   (ffi-parent-gate parent)
+  (call-as-atomic
    (lambda ()
      (when (ffi-parent-children parent)
        (hash-remove! (ffi-parent-children parent) child)))))
 
-;; `release-child` and the FFI shutdown/release callbacks are idempotent.
-;; Teardown remembers the first failure while still completing every phase, so a
-;; bad finalizer cannot strand the parent or another close caller.
+;; `release-child` and the FFI shutdown/release callbacks are idempotent. The
+;; first caller claims the teardown and starts it on a thread the binding keeps,
+;; in one atomic section, so killing that caller stops no phase and strands no
+;; later one. Every caller then waits for it. The claiming caller is the one
+;; teardown answers to: it waits whatever its breaks, and raises the first
+;; failure. When it is gone by then, the failure goes to the journal under
+;; "netlayer.release".
 (define (ffi-parent-release! parent)
-  ;; The first caller's claim owes every phase below, so no break may stop it
-  ;; between them. A later caller only waits, and it waits as it was called.
-  (define caller-breaks? (break-enabled))
-  (parameterize-break #f
-    (define children #f)
-    (define handle #f)
-    (define first?
-      (call-with-semaphore
-       (ffi-parent-gate parent)
-       (lambda ()
-         (cond
-           [(ffi-parent-closing? parent) #f]
-           [else
-            (set-ffi-parent-closing?! parent #t)
-            (set! handle (ffi-parent-handle parent))
-            ;; Transfer the registry under the gate. Each child already named
-            ;; its release operation when it was admitted.
-            (set! children (ffi-parent-children parent))
-            (set-ffi-parent-children! parent #f)
-            #t]))))
-    (cond
-      [first?
-       (define failure #f)
-       (define (attempt thunk)
-         (with-handlers ([(lambda (_) #t)
-                          (lambda (raised)
-                            (set! failure
-                                  (box (if failure (retain-cleanup-failure (unbox failure) raised) raised))))])
-           (thunk)))
-       ;; Cancellation precedes every join. This is the only ordering that lets a
-       ;; stalled FFI open operation make progress toward releasing its lease.
-       (when handle
-         (attempt (lambda () ((ffi-parent-shutdown parent) handle))))
-       (for ([(child release-child) (in-hash children)])
-         (attempt (lambda () (release-child child))))
-       (define wait-for-operations?
-         (call-with-semaphore
-          (ffi-parent-gate parent)
-          (lambda () (not (zero? (ffi-parent-active parent))))))
-       (when wait-for-operations?
-         (sync (semaphore-peek-evt (ffi-parent-drained parent))))
-       ;; Claim the terminal handle under the gate, then run foreign release
-       ;; outside it. Release may join FFI cancellation work; holding the gate
-       ;; there would park every operation trying to retire its lease.
-       (define current
-         (call-with-semaphore
-          (ffi-parent-gate parent)
-          (lambda ()
-            (begin0 (ffi-parent-handle parent)
-              (set-ffi-parent-handle! parent #f)))))
-       (when current
-         (attempt (lambda () ((ffi-parent-release parent) current))))
-       (semaphore-post (ffi-parent-closed parent))
-       (when failure (raise (unbox failure)))]
-      [else
-       (parameterize-break caller-breaks?
-         (sync (semaphore-peek-evt (ffi-parent-closed parent))))])))
+  (define claimed?
+    (call-as-atomic
+     (lambda ()
+       (and (not (ffi-parent-closing? parent))
+            (let ([children (ffi-parent-children parent)]
+                  [handle (ffi-parent-handle parent)]
+                  [claimant (current-thread)])
+              (set-ffi-parent-closing?! parent #t)
+              (set-ffi-parent-children! parent #f)
+              (set-ffi-parent-handle! parent #f)
+              (kept-thread (lambda () (run-teardown! parent handle children claimant)))
+              #t)))))
+  (cond
+    [claimed?
+     (parameterize-break #f
+       (sync (semaphore-peek-evt (ffi-parent-closed parent)))
+       (define failure (ffi-parent-failure parent))
+       (when failure (raise (unbox failure))))]
+    [else (sync (semaphore-peek-evt (ffi-parent-closed parent)))]))
+
+;; Cancellation comes first, so a child's release finds its foreign calls ended.
+;; Teardown remembers the first failure while still completing every phase, so a
+;; bad release cannot strand the parent or a waiting caller.
+(define (run-teardown! parent handle children claimant)
+  (define failure #f)
+  (define (attempt thunk)
+    (with-handlers ([(lambda (_) #t)
+                     (lambda (raised)
+                       (set! failure
+                             (box (if failure (retain-cleanup-failure (unbox failure) raised) raised))))])
+      (thunk)))
+  (attempt (lambda () ((ffi-parent-shutdown parent) handle)))
+  (for ([(child release-child) (in-hash children)])
+    (attempt (lambda () (release-child child))))
+  (attempt (lambda () ((ffi-parent-release parent) handle)))
+  (cond
+    [(and failure (thread-dead? claimant))
+     (run-ffi-finalizer! "netlayer.release" (lambda () (raise (unbox failure))) #:layer 'transport)]
+    [else (set-ffi-parent-failure! parent failure)])
+  (semaphore-post (ffi-parent-closed parent)))

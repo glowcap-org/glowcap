@@ -93,12 +93,15 @@
          (sync (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
-;; End the transport under a write or close the partner never read, and return
-;; the failure.
+;; End the transport under a write the partner never read or a close of its own
+;; that never finished, and return the failure, which names the one it was.
 (define (abort-unread-close! c)
   (define failure
     (make-glowcap-error
-     ERR-TIMEOUT "the partner did not read the session's close before its deadline"))
+     ERR-TIMEOUT
+     (if (unbox (session-transport-close-started? c))
+         "the channel did not finish closing before its deadline"
+         "the partner did not read the session's close before its deadline")))
   (record-session-wire-failure! c failure)
   (define transport (async-connection-transport (session-async c)))
   (when (abortable-transport? transport)

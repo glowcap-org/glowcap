@@ -1,56 +1,47 @@
 #lang racket/base
 ;; The FFI parent owns its children's lifetime: it releases them before its
-;; own backend, waits for an operation still in flight, and reports every
+;; own backend, finishes a teardown whose caller was killed, and reports every
 ;; teardown step that failed.
 
 (require "prelude.rkt")
 
-;; A child completed after close sealed admission still borrows the parent's
-;; FFI backend until its own release returns. Keep that cleanup parked and
-;; prove parent destruction cannot pass the outstanding operation lease.
-(define child-created (make-semaphore 0))
-(define allow-child-return (make-semaphore 0))
+;; The caller that starts a teardown can be killed inside it. Park a child's
+;; release, kill that caller, and prove the teardown still releases the child
+;; and then the backend, and that a later caller returns.
 (define child-release-started (make-semaphore 0))
 (define allow-child-release (make-semaphore 0))
-(define parent-closing (make-semaphore 0))
 (define parent-released? (box #f))
 (define child-released? (box #f))
 (define test-parent
   (make-ffi-parent
    'parent
    (lambda (_)
-     (expect (unbox child-released?)
-             "FFI parent waits through rejected-child cleanup")
-     (set-box! parent-released? #t))
-   (lambda (_) (semaphore-post parent-closing))))
-(define opener
-  (thread
-   (lambda ()
-     (with-handlers ([exn:fail? void])
-       (ffi-parent-open-child
-        test-parent
-        'late-child
-        (lambda (_)
-          (semaphore-post child-created)
-          (semaphore-wait allow-child-return)
-          'child)
-        (lambda (_)
-          (semaphore-post child-release-started)
-          (semaphore-wait allow-child-release)
-          (set-box! child-released? #t)))))))
-(semaphore-wait child-created)
-(define parent-closer
+     (expect (unbox child-released?) "FFI parent releases a child before its backend")
+     (set-box! parent-released? #t))))
+(void
+ (ffi-parent-open-child
+  test-parent 'child
+  (lambda (_) 'child)
+  (lambda (_)
+    (semaphore-post child-release-started)
+    (semaphore-wait allow-child-release)
+    (set-box! child-released? #t))))
+(define killed-closer
   (thread (lambda () (ffi-parent-release! test-parent))))
-(semaphore-wait parent-closing)
-(semaphore-post allow-child-return)
 (semaphore-wait child-release-started)
-(sleep 0.01)
-(expect (not (unbox parent-released?))
-        "FFI parent keeps the lease until late-child release finishes")
+(kill-thread killed-closer)
+(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+          (ffi-parent-open-child test-parent 'late-child (lambda (_) 'late) void)
+          #f)
+        "a closing FFI parent admits no child")
+(define later-closer
+  (thread (lambda () (ffi-parent-release! test-parent))))
+(expect (not (sync/timeout 0.01 later-closer))
+        "a later release waits for the teardown in flight")
 (semaphore-post allow-child-release)
-(thread-wait opener)
-(thread-wait parent-closer)
-(expect (unbox parent-released?) "FFI parent releases after late-child cleanup")
+(expect (sync/timeout 10 later-closer)
+        "a teardown whose caller was killed still finishes")
+(expect (unbox parent-released?) "FFI parent releases its backend after a killed caller")
 
 ;; The parent is the FFI lifetime authority, so its registry must keep an
 ;; otherwise unreachable child alive until ordered teardown releases the child
@@ -76,11 +67,11 @@
         "FFI parent releases each retained child exactly once")
 
 (define failed-parent (make-ffi-parent 'parent void))
-(void (ffi-parent-adopt-or-release! failed-parent 'accepted (lambda (_) (raise #f)) 'accept))
+(void (ffi-parent-open-child failed-parent 'accept (lambda (_) 'accepted) (lambda (_) (raise #f))))
 (expect (with-handlers ([(lambda (raised) (eq? raised #f)) (lambda (_) #t)])
           (ffi-parent-release! failed-parent)
           #f)
-        "an accepted child can report any Racket failure value")
+        "a child's release can report any Racket failure value")
 
 ;; Every teardown step runs, and the failure raised afterward counts the later ones.
 (define twice-failed-parent

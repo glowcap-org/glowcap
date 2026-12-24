@@ -413,13 +413,17 @@ class _LifecycleMixin:
             deadline.cancel()
 
     def _abort_unread_close(self) -> None:
-        """The partner did not read this session's close within its deadline."""
+        """The close passed its deadline, in the writer's last pass or in the
+        channel's own close."""
         terminal = self._terminal_task
         if terminal is not None and terminal.done():
             return
-        self.record_wire_failure(
-            GlowcapError(_abi.ERR_TIMEOUT, "the partner did not read the session's close before its deadline")
+        stalled = (
+            "the channel did not finish closing before its deadline"
+            if self._transport_close_started
+            else "the partner did not read the session's close before its deadline"
         )
+        self.record_wire_failure(GlowcapError(_abi.ERR_TIMEOUT, stalled))
         abort = getattr(self._transport, "abort", None)
         if abort is not None:
             try:
