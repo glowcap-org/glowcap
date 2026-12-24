@@ -161,9 +161,8 @@
 		display: grid;
 		gap: var(--gap-hair);
 	}
-	/* The last fact is the list, of a room's members or a bot's rooms, and a
-	   list needs the line. */
-	:is(.deployment-values, .entry) > .deployment-facts > div:last-child {
+	/* A room's members or a bot's rooms can run long, so a list takes the line. */
+	.deployment-facts > [data-list] {
 		grid-column: 1 / -1;
 	}
 	/* A question's own rule and inset are 14px, taken from the name's column so

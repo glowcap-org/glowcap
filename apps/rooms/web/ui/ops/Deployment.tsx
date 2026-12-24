@@ -125,6 +125,8 @@ export function Deployment({ selection }: { selection: string }) {
 		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
 		const label = copy.reviewFor(action, title);
 		const asking = review?.request === report.revision && review.node === node;
+		// A note every row shares is said once, under them all.
+		const note = rows.every((row) => row.detail === rows[0].detail) ? rows[0].detail : undefined;
 		return {
 			asker: (
 				<Button
@@ -161,12 +163,13 @@ export function Deployment({ selection }: { selection: string }) {
 								{rows.map((row) => (
 									<Entry key={row.key} row={row} tag={false}>
 										<Reason row={row} />
-										<Settings row={row} />
+										<Settings row={note ? { ...row, detail: undefined } : row} />
 									</Entry>
 								))}
 							</ul>
 						)
 						: rows.map((row) => <Settings key={row.key} row={row} />)}
+					{rows.length > 1 && note && <p>{note}</p>}
 					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope(rows.length)}</p>}
 				</Confirm>
 			),

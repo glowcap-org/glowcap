@@ -70,15 +70,22 @@ export function Reason({ row }: { row: Row }) {
 	);
 }
 
+/** Facts that name every member or room, which can run long. */
+const LISTS: readonly string[] = [copy.members, copy.rooms];
+
 /** What the host saved for one resource. */
 export function Settings({ row }: { row: Pick<Row, "cells" | "facts" | "detail"> }) {
-	const facts = Object.entries({ ...row.cells, ...row.facts });
+	const saved = row.facts ?? {};
+	// A room's row counts its members and its facts name them. The names stand
+	// in for the count, in their own place at the end.
+	const cells = Object.entries(row.cells ?? {}).filter(([key]) => !(key in saved));
+	const facts = [...cells, ...Object.entries(saved)];
 	return (
 		<>
 			{facts.length > 0 && (
 				<dl className="dirfacts deployment-facts">
 					{facts.map(([key, value]) => (
-						<div key={key}>
+						<div key={key} data-list={LISTS.includes(key) || undefined}>
 							<dt>{key}</dt>
 							<dd>{value}</dd>
 						</div>
