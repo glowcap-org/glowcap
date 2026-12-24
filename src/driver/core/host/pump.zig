@@ -194,7 +194,8 @@ fn drainWork(self: *Host) !void {
                         queueUniqueSessionAction(self, .flush, peer_handle);
                     }
                     // `.held` schedules nothing: the session is marked again
-                    // when a taken frame makes room (`HostSession.takeOutbound`).
+                    // when a taken frame makes room (`HostSession.takeOutbound`)
+                    // or its charge falls under the budget (`Served.holdsEvents`).
                     if (progress == .drained and session.flow.enliven == .ready)
                         enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
@@ -295,10 +296,10 @@ fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
 
 /// Return `recipient`'s parked Node actions to the queue, in the order they
 /// parked, on the seats their parking reserved. Called when the embedder
-/// takes that recipient's outbound bytes, the one event that can have moved
-/// its pressure, and when the recipient's session is released: a parked
-/// deferred settle also owes projections to other sessions, and an action
-/// bound only for the released recipient finds no session and is consumed.
+/// takes that recipient's outbound bytes and when the recipient's session is
+/// released: a parked deferred settle also owes projections to other
+/// sessions, and an action bound only for the released recipient finds no
+/// session and is consumed.
 pub fn requeueParkedNodeActions(self: *Host, recipient: engine.PeerHandle) void {
     var row = (self.parked_node_actions.fetchRemove(recipient) orelse return).value;
     for (row.items) |action| self.node.pushParked(action);

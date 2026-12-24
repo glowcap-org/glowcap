@@ -323,7 +323,9 @@ Releases before 0.1.10 are in the
 - Racket: a cleanup failure that the failure raised before it cannot carry is reported through `take-runtime-failures!`. Before, it was dropped unless both were glowcap errors.
 - Racket: a session or Host close started while a thread was reading runs its listeners and dials on its own. Before, it could add them to a list that thread had already finished with, and they never ran.
 - Racket: a session's writer and a dial in progress no longer end with the custodian of the thread that started them. Before, a session close or a Host close after that custodian shut down could wait without end.
-- Racket: when the thread reading a session is killed, another thread waiting on that session takes over the read. Before, every waiter stayed parked.
+- Racket: when the thread reading a session is killed, the session ends with that cause for every thread waiting on it. Before, they stayed parked.
+- Racket: a dial or a session started while another session's handshake was waiting no longer inherits that handshake's deadline.
+- Python: a handshake timeout above 2,147,483,647 milliseconds is refused with `INVALID_ARGUMENT` where it is given, and a session established over a custom byte channel checks its timeout too. Before, a negative one there timed out at once.
 - Racket: an onion or in-process dial that fails raises the dial's own failure and still releases its netlayer when releasing the connection fails.
 - Racket: a break or kill that lands as a `tcp`, `onion` or in-process netlayer is made no longer leaks it, and a break as a netlayer release begins no longer drops that release's failure.
 - **Breaking (Racket):** `establish-accepted-session` and `accept-next-session` require `#:designator-scheme`. `accept-next-session` checks its handshake timeout before it accepts. Before, a bad one made it drop every partner without an error.

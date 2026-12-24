@@ -24,17 +24,23 @@ from ._value import Argument, ErrorValue, Keyword, Ref, Set, Struct, Symbol, Tag
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
 
 
-def _c_uint(name: str, value: int, ctype: type, *, minimum: int = 0) -> int:
+def _c_uint(name: str, value: int, ctype: type, *, minimum: int = 0, maximum: int | None = None) -> int:
     """Return a caller's integer if the unsigned C type ``ctype`` holds it.
 
     ``ctypes`` keeps only the low bits of an integer that does not fit, so a
     negative limit would reach the library as a huge one. Call this where the
     caller's value enters, before it is stored or passed on.
     """
-    maximum = ctype(-1).value
+    maximum = ctype(-1).value if maximum is None else maximum
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise GlowcapError(_ERR_INVALID_ARGUMENT, f"{name} must be an integer between {minimum} and {maximum}")
     return value
+
+
+def _validate_handshake_timeout(handshake_timeout_ms: int | None) -> None:
+    """Refuse a handshake timeout the driver cannot wait. ``None`` and 0 mean no limit."""
+    if handshake_timeout_ms is not None:
+        _c_uint("handshake_timeout_ms", handshake_timeout_ms, ctypes.c_uint32, maximum=_abi.DRIVER_MAX_WAIT_MS)
 
 
 _ERR_INTERNAL = _abi.ERR_INTERNAL

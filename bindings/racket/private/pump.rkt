@@ -281,6 +281,8 @@
 ;; already waits on beside its own bytes, so a silent stream still wakes;
 ;; `pump-until` then raises. Same parameter-lives-in-pump rule as above.
 (define current-pump-deadline (make-parameter #f))
+;; A deadline bounds its caller's wait, never a thread that outlives the call.
+(kept-thread-starts-with! current-pump-deadline #f)
 
 ;; `alarm-evt` stays ready once it fires, so a passed deadline costs at most
 ;; one extra loop before the raise rather than spinning.
@@ -568,21 +570,31 @@
   ;; Read once if this thread wins the single-reader gate, and answer whether
   ;; it did. The CAS is the claim. Breaks are off from the claim to the exit
   ;; that clears it and on for the read between, so no break leaves the gate
-  ;; held. A kill does, so a gate whose holder is dead is taken over.
+  ;; held. A kill does. That reader may have taken input it never fed, so the
+  ;; thread that finds its gate ends the session instead of reading on from
+  ;; an unknown place in the stream.
   (define (read-as-reader? wake)
     (define breakable? (break-enabled))
     (define deferred (box no-drain-effects))
     (parameterize-break #f
       (define holder (unbox reader))
-      (and (or (box-cas-strong! reader #f (current-thread))
-               (and (thread? holder) (thread-dead? holder)
-                    (box-cas-strong! reader holder (current-thread))))
+      (define orphaned?
+        (and (thread? holder) (thread-dead? holder)
+             (box-cas-strong! reader holder (current-thread))))
+      (and (or orphaned? (box-cas-strong! reader #f (current-thread)))
            (dynamic-wind
             void
             (lambda ()
               (parameterize-break breakable?
                 (parameterize ([current-defer-drain-effects deferred])
-                  (pump-read-once! c wake)))
+                  (cond
+                    [orphaned?
+                     (record-session-wire-failure!
+                      c (make-glowcap-error
+                         ERR-CLOSED
+                         (format "~a: the thread reading this session was ended during a read" who)))
+                     (handle-session-eof! c)]
+                    [else (pump-read-once! c wake)])))
               #t)
             (lambda ()
               (set-box! reader #f)

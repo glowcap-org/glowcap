@@ -13,6 +13,7 @@ import ctypes
 
 from .. import _constants as _abi
 from .. import _pump
+from .._abi_value import _validate_handshake_timeout
 from .._errors import GlowcapError, PartnerAbort, TerminalFailures, _check_host, _retain_cleanup_failure
 from .._ffi_host import _host
 from .._ffi_ocapn import _byte_buf, _ManagedFrame
@@ -229,6 +230,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
     async def _establish(self, handshake_timeout_ms: int | None = _HANDSHAKE_TIMEOUT_MS) -> Session:
         """Drive the bounded signed handshake and abandon on every failure."""
         try:
+            _validate_handshake_timeout(handshake_timeout_ms)
             if handshake_timeout_ms:
                 await asyncio.wait_for(_pump._run_handshake(self), handshake_timeout_ms / 1000)
             else:
