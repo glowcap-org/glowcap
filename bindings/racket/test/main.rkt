@@ -21,7 +21,8 @@
          "scenarios/close-input.rkt"
          "scenarios/callbacks-and-redeem.rkt"
          "scenarios/transports.rkt"
-         "scenarios/backpressure.rkt")
+         "scenarios/backpressure.rkt"
+         "scenarios/unread-close.rkt")
 
 (close-test-runtimes!)
 (printf "racket test OK: the onion transport reached a fake Tor and reported its service\n")

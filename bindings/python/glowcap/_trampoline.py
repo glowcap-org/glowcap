@@ -57,6 +57,9 @@ class _BehaviorEntry:
     # Resolve a local Host capability id to its entry, or None when the entry
     # has not joined the Host's local-composition index.
     resolve_local: Callable[[int], _BehaviorEntry | None] | None
+    # The Host capability a session spawn indexed this entry under, so the
+    # library's free callback retires that row with the entry.
+    hosted_id: int | None = None
 
 
 # Process-global callback lookup is weak: the owning Host strongly retains each
@@ -397,10 +400,10 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
 _TRAMPOLINE = _HostBehavior(_trampoline_body)
 
 
-def _turn_spawn(turn: int, ctx_id: int, free=None) -> int:
+def _turn_spawn(turn: int, ctx_id: int, free) -> int:
     """Spawn a hosted object from INSIDE a turn: the turn-time form the host
     allows where the top-level spawn is refused. Returns its opaque Host id.
-    ``free`` is the library's destructor for ``ctx_id``, or None to keep it."""
+    ``free`` is the library's destructor for ``ctx_id``."""
     out = _Reference()
     _check_host(_host.glowcap_host_turn_spawn(turn, _TRAMPOLINE, ctypes.c_void_p(ctx_id), free, ctypes.byref(out)))
     return out.id
@@ -468,13 +471,11 @@ async def _dispatch_tell(session, target: Ref | RemotePromise, verb: str | None,
     await _tell_far(session, target, verb, args)
 
 
-def _register_actor(session, behavior) -> int:
-    # Register `behavior` in the Host-owned trampoline index so local Forward
-    # chains compose in process and an arriving Port can run it in a turn.
+def _actor_entry(session, behavior) -> _BehaviorEntry:
+    # The entry local Forward chains compose through in process and an
+    # arriving Port runs in a turn.
     hosted = session.hosted
-    return session.host._register_behavior(
-        _BehaviorEntry(run=behavior, resolve_local=lambda ref_id: _entry_for(hosted.get(ref_id)))
-    )
+    return _BehaviorEntry(run=behavior, resolve_local=lambda ref_id: _entry_for(hosted.get(ref_id)))
 
 
 def _spawn_hosted(session, behavior) -> Ref:
@@ -483,31 +484,34 @@ def _spawn_hosted(session, behavior) -> Ref:
     turn = _current_turn_for(session)
     if turn is None:
         session.guard_open()
-    ctx = _register_actor(session, behavior)
+    entry = _actor_entry(session, behavior)
+    ctx = session.host._register_behavior(entry, ffi_owned=True)
     try:
         if turn is not None:
-            ref_id = _turn_spawn(turn, ctx)
+            ref_id = _turn_spawn(turn, ctx, _HOSTED_FREE)
         else:
             out = _Reference()
             _check_host(
                 _host.glowcap_host_session_spawn(
-                    session.raw, _TRAMPOLINE, ctypes.c_void_p(ctx), None, ctypes.byref(out)
+                    session.raw, _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE, ctypes.byref(out)
                 )
             )
             ref_id = out.id
     except BaseException:
-        # free = NULL: the C tier never owns the row, so a refused mint must
-        # drop it here or the registry pins the behavior forever.
+        # The library frees an admitted registration on failure and leaves a
+        # null or reentry refusal with us. Unregistering is idempotent with
+        # that free, so both outcomes end with no entry.
         session.host._unregister_behavior(ctx)
         raise
+    entry.hosted_id = ref_id
     session.hosted[ref_id] = ctx
-    return _ref_from_id(ref_id)
+    return session.host.gc.adopt_ref(ref_id)
 
 
 def _publish_hosted(session, name: str, behavior) -> Ref:
     # Register + publish by swiss name; records the Host id in hosted.
     session.guard_open()
-    ctx = _register_actor(session, behavior)
+    ctx = session.host._register_behavior(_actor_entry(session, behavior))
     swiss = name.encode()
     buf, ptr = _byte_buf(swiss)
     out = _Reference()

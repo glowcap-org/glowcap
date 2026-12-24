@@ -4,7 +4,8 @@
 ;; lease. The parent `iroh.rkt` owns readiness scheduling and application-facing
 ;; composition; it never duplicates these lifecycle rules.
 
-(require racket/random
+(require ffi/unsafe/atomic
+         racket/random
          "../constants.rkt"
          "../ffi-iroh.rkt"
          "../seam.rkt")
@@ -16,9 +17,8 @@
          iroh-netlayer-new
          iroh-netlayer-node-id
          iroh-netlayer-direct-addresses
-         iroh-netlayer-start-connect
+         iroh-connect-starter
          iroh-netlayer-finish-connect
-         iroh-netlayer-cancel-connect
          iroh-loop-provider-parts
          iroh-netlayer-close/release!
          iroh-netlayer-release-construction!)
@@ -28,8 +28,16 @@
 (define (check/iroh code) (check-with code iroh-last-error))
 
 ;; Nulling the handle before release makes explicit close and finalizer fallback
-;; idempotent without a second lifecycle authority.
+;; idempotent without a second lifecycle authority. The read and the null are
+;; one atomic section, so two concurrent closers release one handle once.
 (struct iroh-netlayer (handle) #:mutable)
+
+(define (take-handle! netlayer)
+  (start-atomic)
+  (define handle (iroh-netlayer-handle netlayer))
+  (set-iroh-netlayer-handle! netlayer #f)
+  (end-atomic)
+  handle)
 
 ;; Reachability is mandatory. False timeout/worker values select the provider's
 ;; documented defaults and are projected as zero at the C boundary.
@@ -88,20 +96,23 @@
          ""
          (read-direct-addresses probe-len))]))
 
-;; Start parses its borrowed strings before return; finish owns the resulting
-;; connection handle. Cancellation is an exact returned barrier, never a
-;; fire-and-forget binding policy.
-(define (iroh-netlayer-start-connect netlayer request-id node-id hints)
+;; Marshal a dial's target and answer the procedure that starts it. The start
+;; allocates nothing and answers its result code unchecked, so the readiness
+;; loop runs it inside the atomic section that admits the dial. Finish owns the
+;; resulting connection handle.
+(define (iroh-connect-starter node-id hints)
   (define node-bytes (string->bytes/utf-8 node-id))
   (define hint-bytes (string->bytes/utf-8 hints))
-  (check/iroh
-   ((iroh-fn 'netlayer-start-connect)
-    (iroh-netlayer-handle netlayer)
-    request-id
-    (pin-immobile node-bytes)
-    (bytes-length node-bytes)
-    (pin-immobile hint-bytes)
-    (bytes-length hint-bytes))))
+  (define node-buffer (pin-immobile node-bytes))
+  (define hint-buffer (pin-immobile hint-bytes))
+  (define start (iroh-fn 'netlayer-start-connect))
+  (lambda (netlayer request-id)
+    (start (iroh-netlayer-handle netlayer)
+           request-id
+           node-buffer
+           (bytes-length node-bytes)
+           hint-buffer
+           (bytes-length hint-bytes))))
 
 (define (iroh-netlayer-finish-connect netlayer request-id)
   (define-values (rc conn)
@@ -109,11 +120,6 @@
      (iroh-netlayer-handle netlayer) request-id))
   (check/iroh rc)
   conn)
-
-(define (iroh-netlayer-cancel-connect netlayer request-id)
-  (check/iroh
-   ((iroh-fn 'netlayer-cancel-connect)
-    (iroh-netlayer-handle netlayer) request-id)))
 
 ;; Construct one archive-owned provider package. The returned close procedure
 ;; remains the rollback owner until the generic driver adopts the package.
@@ -130,16 +136,14 @@
   (values netlayer package close!))
 
 (define (iroh-netlayer-close/release! netlayer)
-  (define handle (iroh-netlayer-handle netlayer))
+  (define handle (take-handle! netlayer))
   (when handle
-    (set-iroh-netlayer-handle! netlayer #f)
     ((iroh-fn 'netlayer-close) handle)
     ((iroh-fn 'netlayer-release) handle)))
 
 ;; Successful provider registration retains its own package lease. Retiring the
 ;; constructor's occurrence must not shut that shared endpoint down.
 (define (iroh-netlayer-release-construction! netlayer)
-  (define handle (iroh-netlayer-handle netlayer))
+  (define handle (take-handle! netlayer))
   (when handle
-    (set-iroh-netlayer-handle! netlayer #f)
     ((iroh-fn 'netlayer-release) handle)))

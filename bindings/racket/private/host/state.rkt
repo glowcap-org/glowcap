@@ -4,6 +4,7 @@
 ;; binding state, serialization, diagnostics, loop selection, and registries.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          "../constants.rkt"
          "../ffi-ocapn.rkt"
          "../ffi-host.rkt"
@@ -178,7 +179,7 @@
        (define event (next-context-failure (host-context m)))
        (if event (loop (cons event claimed)) (reverse claimed))))))
 
-(define (host-record-callerless-failure! m operation error)
+(define (host-record-callerless-failure! m operation error #:layer [layer 'application-observer])
   (define operation-bytes (string->bytes/utf-8 operation))
   (define name-bytes (string->bytes/utf-8 (format "~a" (or (object-name error) 'raised-value))))
   (define message-bytes
@@ -189,14 +190,17 @@
   (define report
     (make-GlowcapFailureReport
      FAILURE-EVENT-ABI-VERSION (ctype-sizeof _GlowcapFailureReport)
-     FAILURE-LAYER-APPLICATION-OBSERVER FAILURE-SCOPE-HOST
+     (case layer
+       [(binding) FAILURE-LAYER-BINDING]
+       [else FAILURE-LAYER-APPLICATION-OBSERVER])
+     FAILURE-SCOPE-HOST
      (host-diagnostic-id m) 0 ERR-INTERNAL 0 0
      operation-buffer (bytes-length operation-bytes)
      name-buffer (bytes-length name-bytes)
      message-buffer (bytes-length message-bytes)
      #f 0 #f 0))
   (record-callerless-with-fallback!
-   'application-observer operation error
+   layer operation error
    (lambda ()
      (define rc (glowcap_context_report_failure (host-context m) report))
      ;; The report cstruct is retained as the call's argument, but it carries
@@ -354,11 +358,52 @@
 
 ;; ── Callback retention ────────────────────────────────────────────────────────
 ;; Strongly retain `cb` (a behavior closure whose C trampoline the host
-;; holds); `host-retire!` drops a row a refused mint never installed. An
-;; accepted behavior lives as long as its host. Settlements retain nothing;
+;; holds); `host-retire!` drops it. A publication lives as long as its Host,
+;; and a spawned actor until the library frees it. Settlements retain nothing;
 ;; they ride the action queue.
 (define (host-retain! m cb) (hash-set! (host-keep m) cb #t))
 (define (host-retire! m cb) (hash-remove! (host-keep m) cb))
+
+;; ── Spawned behavior ownership ───────────────────────────────────────────────
+;; A spawned actor passes its ctx id and the shared free callback, so the
+;; library hands the trampoline back when the actor is collected, when an
+;; admitted spawn fails, or at Host release. The callback runs synchronously on
+;; the thread inside the FFI call and calls no glowcap_host_* function.
+(define hosted-owners (make-hasheqv))
+(define next-hosted-id 1)
+
+;; Idempotent, so a refused spawn may run it whether or not the free ran.
+(define (release-hosted-id! id)
+  (define entry (hash-ref hosted-owners id #f))
+  (when entry
+    (hash-remove! hosted-owners id)
+    (define m (weak-box-value (vector-ref entry 0)))
+    (when m (host-retire! m (vector-ref entry 1)))
+    ((vector-ref entry 2))))
+
+;; Module lifetime: the library may call it for as long as any Host holds a
+;; spawned actor.
+(define hosted-free
+  (function-ptr (lambda (ctx) (release-hosted-id! (cast ctx _pointer _intptr)))
+                (_fun _pointer -> _void)))
+
+;; Retain `tramp` for Host `m` and run `(spawn ctx free)`, which passes both to
+;; the library's spawn. `on-free` runs once, when the library frees the actor
+;; or the spawn is refused: the library frees an admitted registration on
+;; failure and leaves a null or reentry refusal here. Every Host's spawning
+;; threads share the counter, so taking an id and claiming its row is one
+;; atomic section: a shared id would let one actor's free retire another's
+;; live trampoline.
+(define (call-with-hosted-registration m tramp on-free spawn)
+  (start-atomic)
+  (define id next-hosted-id)
+  (set! next-hosted-id (add1 id))
+  (host-retain! m tramp)
+  (hash-set! hosted-owners id (vector (make-weak-box m) tramp on-free))
+  (end-atomic)
+  (with-handlers ([(lambda (_) #t)
+                   (lambda (e) (release-hosted-id! id) (raise e))])
+    (spawn (cast id _intptr _pointer) hosted-free)))
 
 ;; ── Session registry ──────────────────────────────────────────────────────────
 (define (session-key ptr) (cast ptr _pointer _uintptr))

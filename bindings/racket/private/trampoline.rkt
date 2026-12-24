@@ -37,9 +37,10 @@
  ["session/state.rkt" (session? session-vat session-host session-ptr)]
  ["host/state.rkt" (host-record-callerless-failure!)]
  ["pump.rkt" (pump-until current-deliver-owner)]
- ["host/state.rkt" (host-retain! host-retire! call-with-host host-session-for-ptr)]
+ ["host/state.rkt" (host-retain! host-retire! call-with-host host-session-for-ptr
+                                   call-with-hosted-registration)]
  ["promise.rkt" (await-vow session-far-send)]
- ["gc.rkt" (track-arguments!)])
+ ["gc.rkt" (track-arguments! adopt-host-reference)])
 
 (provide (all-defined-out))
 
@@ -199,14 +200,6 @@
                              (become-result result)]
                             [else result])))))
 
-;; Spawn a hosted object at a fresh Host identity from INSIDE a turn. This is the
-;; turn-time form the host allows where the top-level spawn is latched. Returns
-;; opaque capability.
-(define (turn-spawn-ref! turn trampoline)
-  (define-values (rc capability) (glowcap_host_turn_spawn turn trampoline #f #f))
-  (check/host rc)
-  capability)
-
 ;; Observe a local vow to settlement and classify: register the listener, run
 ;; the turn in `drive`, and (when a proxy forwarding to a far target deferred
 ;; the settle onto a wire reply) pump until it lands. Returns the fulfilled
@@ -280,87 +273,106 @@
 
 ;; ADR-0016 caretaker actor constructor: forwards to `target` while `live` is
 ;; true, else breaks with "Revoked". Session registers the spawn and tracks
-;; the live box for `session-revoke!`.
-(define (caretaker-behavior live target)
+;; the live box for `session-revoke!`. The behavior holds `target` itself and
+;; resolves it in `v` on each call. An owned reference is what keeps its actor
+;; hosted, so a proxy that held only the resolved actor id would outlive it.
+(define (caretaker-behavior v live target)
   (lambda (bcom)
     (lambda (method . args)
       (if (unbox live)
-          (forward target method args)
+          (forward (vat-resolve-target v target) method args)
           (error "Revoked")))))
 
 ;; ADR-0016 attenuator actor constructor: forwards only allow-listed verbs
-;; (strings), else breaks with "Attenuated".
-(define (attenuate-behavior allow target)
+;; (strings), else breaks with "Attenuated". It holds `target` as the caretaker
+;; does.
+(define (attenuate-behavior v allow target)
   (lambda (bcom)
     (lambda (method . args)
       (if (and method (member (symbol->string method) allow))
-          (forward target method args)
+          (forward (vat-resolve-target v target) method args)
           (error "Attenuated")))))
 
 ;; Host `actor` on session `c`: build the trampoline that runs the actor's
-;; current cell on each wire deliver, bind it at a fresh Host identity:
-;; through the turn-time spawn when called from inside a hosted turn (a served
-;; factory minting the capability it replies with), through the top-level
-;; publish/spawn otherwise. Then record the identity in the vat so the opaque
-;; reference resolves in process. Returns the capability. Session's
-;; `session-spawn` / `session-publish` / proxy factories wrap this.
+;; current cell on each wire deliver and bind it at a fresh Host identity, then
+;; record the identity in the vat so the opaque reference resolves in process.
+;; A spawn goes through the turn-time verb inside a hosted turn (a served
+;; factory minting the capability it replies with) and returns an owned
+;; reference: once it and every exported copy are gone, the library frees the
+;; actor and its vat rows leave with it. A publication lives as long as its
+;; Host. Session's `session-spawn` / `session-publish` / proxy factories wrap
+;; this.
 (define (register-hosted-actor! c actor #:name [name #f])
   (define v (session-vat c))
   (define m (session-host c))
   (define tramp (make-actor-trampoline v (actor-ref-id actor)))
-  (host-retain! m tramp)
-  (define turn (and (not name) (current-turn-for c)))
-  ;; The host never owns the row (the free callback is #f), so a refused mint
-  ;; must retire the retained closure or it leaks for the host's life.
-  (define capability
-    (with-handlers ([(lambda (_) #t)
-                     (lambda (e) (host-retire! m tramp) (raise e))])
-      (cond
-        [turn (turn-spawn-ref! turn tramp)]
-        [else
+  (cond
+    [name
+     (host-retain! m tramp)
+     ;; The Host never owns the row (the free callback is #f), so a refused
+     ;; publish retires the retained closure here.
+     (define id
+       (with-handlers ([(lambda (_) #t)
+                        (lambda (e) (host-retire! m tramp) (raise e))])
          (call-with-host m
            (lambda ()
-             (cond
-               [name
-                (define nb (string->bytes/utf-8 name))
-                (define-values (rc p)
-                  (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
+             (define nb (string->bytes/utf-8 name))
+             (define-values (rc p)
+               (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
                                              tramp #f #f))
-                (check/host rc)
-                p]
-               [else
-                (define-values (rc p) (glowcap_host_session_spawn (session-ptr c) tramp #f #f))
-                (check/host rc)
-                p])))])))
-  (define id (GlowcapReference-id capability))
-  (bind-export! v actor id)
-  (make-ref/internal id))
+             (check/host rc)
+             (GlowcapReference-id p)))))
+     (bind-export! v actor id)
+     (make-ref/internal id)]
+    [else
+     (define turn (current-turn-for c))
+     (define bound (box #f))
+     (define (forget!)
+       (when (unbox bound)
+         (hash-remove! (vat-exports v) (unbox bound))
+         (hash-remove! (vat-revocables v) (unbox bound)))
+       (hash-remove! (vat-cells v) (actor-ref-id actor)))
+     (call-with-hosted-registration m tramp forget!
+       (lambda (ctx free)
+         (call-with-host m
+           (lambda ()
+             (parameterize-break #f
+               (define-values (rc p)
+                 (if turn
+                     (glowcap_host_turn_spawn turn tramp ctx free)
+                     (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
+               (check/host rc)
+               (define id (GlowcapReference-id p))
+               (bind-export! v actor id)
+               (set-box! bound id)
+               (adopt-host-reference m id))))))]))
 
-;; ADR-0016 caretaker factory: resolve `target`, spawn a forwarding actor, host
+;; ADR-0016 caretaker factory: spawn a forwarding actor over `target`, host
 ;; it, and record the live box for `revoke-caretaker!`. Session's
 ;; `session-caretaker` is the thin public wrapper.
 (define (caretaker-proxy c target)
   (define v (session-vat c))
-  (define resolved (vat-resolve-target v target))
+  ;; A released target is refused here, before anything is spawned.
+  (void (vat-resolve-target v target))
   (define live (box #t))
   ;; An ordinary spawned actor whose behavior tail-forwards to the target, so
   ;; the proxy answers a local call as a partner's delivery does.
   (define actor
     (with-vat v
-      (spawn (caretaker-behavior live resolved))))
+      (spawn (caretaker-behavior v live target))))
   (define proxy (register-hosted-actor! c actor))
   (hash-set! (vat-revocables v) (ref-id proxy) live)
   proxy)
 
-;; ADR-0016 attenuator factory: resolve `target`, spawn a verb-filtered
-;; forwarding actor, and host it. Session's `session-attenuate` wraps this.
+;; ADR-0016 attenuator factory: spawn a verb-filtered forwarding actor over
+;; `target` and host it. Session's `session-attenuate` wraps this.
 (define (attenuate-proxy c target verbs)
   (define v (session-vat c))
-  (define resolved (vat-resolve-target v target))
+  (void (vat-resolve-target v target))
   (define allow (map (lambda (verb) (if (symbol? verb) (symbol->string verb) verb)) verbs))
   (define actor
     (with-vat v
-      (spawn (attenuate-behavior allow resolved))))
+      (spawn (attenuate-behavior v allow target))))
   (register-hosted-actor! c actor))
 
 ;; Sever a caretaker `proxy` from `caretaker-proxy` / `session-caretaker`:

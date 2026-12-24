@@ -56,7 +56,7 @@
        (dial-byte-transport
         (locator-designator loc)
         (hash-ref (locator-hints loc) HINT-DIRECT-ADDRESSES "")
-        (iroh-config-reachability config)
+        config
         #:seed (host-seed m)))
      (establish-dialed-locator-session
       m loc transport

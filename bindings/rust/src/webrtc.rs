@@ -17,10 +17,12 @@
 //! adapter lives in `browser::RtcPeer` and calls the browser's WebRTC
 //! implementation.
 
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
+use crate::redact::Redacted;
 use crate::{HintWireForm, Host, ListenerIdentity, Locator, Result, Session};
 
 pub use crate::sys::GlowcapTransportProvider;
@@ -33,12 +35,23 @@ use netlayer::Netlayer;
 mod tests;
 
 /// One ICE server the C library gathers candidates through. An empty
-/// `username` and `credential` mean the server needs none.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+/// `username` and `credential` mean the server needs none. `Debug` output
+/// leaves the credential out.
+#[derive(Clone, Default, Eq, PartialEq)]
 pub struct IceServer {
 	pub urls: Vec<String>,
 	pub username: String,
 	pub credential: String,
+}
+
+impl fmt::Debug for IceServer {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("IceServer")
+			.field("urls", &self.urls)
+			.field("username", &self.username)
+			.field("credential", &Redacted::of(self.credential.as_bytes()))
+			.finish()
+	}
 }
 
 /// One WebRTC netlayer's settings. The default has no ICE servers, so only

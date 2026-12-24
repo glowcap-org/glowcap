@@ -12,7 +12,6 @@
 ;; A refused verb raises `exn:fail:glowcap` and queues nothing.
 
 (require ffi/unsafe
-         ffi/unsafe/atomic
          "../constants.rkt"
          "../ffi-host.rkt"
          "../errors.rkt"
@@ -25,45 +24,6 @@
          "state.rkt")
 
 (provide host-spawn host-send host-send-promise host-tell host-await)
-
-;; ── Host-spawned behavior ownership ──────────────────────────────────────────
-;; A Host-spawned actor passes its ctx id and the shared free callback, so the
-;; library hands the trampoline back when the actor is collected, when an
-;; admitted spawn fails, or at Host release. The callback runs synchronously on
-;; the thread inside the FFI call and calls no glowcap_host_* function.
-(define hosted-owners (make-hasheqv))
-(define next-hosted-id 1)
-
-(define (release-hosted-ctx! ctx)
-  (define id (cast ctx _pointer _intptr))
-  (define entry (hash-ref hosted-owners id #f))
-  (when entry
-    (hash-remove! hosted-owners id)
-    (define m (weak-box-value (car entry)))
-    (when m (host-retire! m (cdr entry)))))
-
-;; Module lifetime: the library may call it for as long as any Host holds a
-;; Host-spawned actor.
-(define hosted-free (function-ptr release-hosted-ctx! (_fun _pointer -> _void)))
-
-;; Retain `tramp` for Host `m` until the library frees `id`. Every Host's
-;; spawning threads share the counter, so taking an id and claiming its row is
-;; one atomic section: a shared id would let one actor's free retire another's
-;; live trampoline.
-(define (register-hosted! m tramp)
-  (start-atomic)
-  (define id next-hosted-id)
-  (set! next-hosted-id (add1 id))
-  (host-retain! m tramp)
-  (hash-set! hosted-owners id (cons (make-weak-box m) tramp))
-  (end-atomic)
-  id)
-
-;; Idempotent with the library's free, so a refused spawn may run it whether
-;; or not the free ran.
-(define (unregister-hosted! m id tramp)
-  (hash-remove! hosted-owners id)
-  (host-retire! m tramp))
 
 ;; The target of each Host vow, so `host-await` can pump the session that
 ;; homes a far target. Keyed weakly, so a dropped vow drops its row.
@@ -84,22 +44,18 @@
 ;; and the Host drops its behavior. A refused spawn raises and hosts nothing.
 (define (host-spawn m behavior)
   (define tramp (make-publication-trampoline behavior))
-  (define id (register-hosted! m tramp))
-  (define ctx (cast id _intptr _pointer))
   (define turn (host-turn m))
-  ;; The library frees an admitted registration on failure and leaves a null
-  ;; or reentry refusal with us, so unregister on every refusal.
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e) (unregister-hosted! m id tramp) (raise e))])
-    (call-with-host m
-      (lambda ()
-        (parameterize-break #f
-          (define-values (rc capability)
-            (if turn
-                (glowcap_host_turn_spawn turn tramp ctx hosted-free)
-                (glowcap_host_spawn (host-ptr m) tramp ctx hosted-free)))
-          (check/host rc)
-          (adopt-host-reference m (GlowcapReference-id capability)))))))
+  (call-with-hosted-registration m tramp void
+    (lambda (ctx free)
+      (call-with-host m
+        (lambda ()
+          (parameterize-break #f
+            (define-values (rc capability)
+              (if turn
+                  (glowcap_host_turn_spawn turn tramp ctx free)
+                  (glowcap_host_spawn (host-ptr m) tramp ctx free)))
+            (check/host rc)
+            (adopt-host-reference m (GlowcapReference-id capability))))))))
 
 ;; Run `mint` under the Host lock with the far arguments lowered. Outside a
 ;; turn the same lock scope drains the queue the mint fed.

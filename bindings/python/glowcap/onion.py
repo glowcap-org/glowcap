@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import _constants as _c
 from ._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
@@ -97,13 +97,14 @@ _SERVICE_KEY_CAP = _c.ONION_SERVICE_KEY_CAP
 
 @dataclass(frozen=True, slots=True)
 class OnionConfig:
-    """Configuration for one Tor-backed FFI onion provider."""
+    """Configuration for one Tor-backed FFI onion provider. ``repr`` leaves
+    the control secret and the service key out."""
 
     socks: str
     control: str = ""
     auth_kind: int = AUTH_NONE
-    auth_secret: str | bytes | None = None
-    service_key: bytes = b""
+    auth_secret: str | bytes | None = field(default=None, repr=False)
+    service_key: bytes = field(default=b"", repr=False)
     forward: str = ""
 
 

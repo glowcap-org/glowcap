@@ -304,6 +304,21 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
     assert host.terminal_failures == (failure, consequence, drain_failure), host.terminal_failures
 
 
+async def _refused_gift_id_belongs_to_host() -> None:
+    from glowcap._action import _Handlers
+    from glowcap._host_action_gen import NeedGiftId
+
+    host = Host()
+    await host.close()
+    # The released Host refuses the gift id, as a handoff whose send failed does.
+    await _Handlers(host).need_gift_id(NeedGiftId(ticket=1))
+    failures = host.take_failures()
+    assert len(failures) == 1, failures
+    retained = failures[0]
+    assert retained.operation == "handoff.gift", retained
+    assert retained.layer is FailureLayer.BINDING, retained
+
+
 async def _local_tell_failure_belongs_to_host() -> None:
     from glowcap._trampoline import _BehaviorEntry, _tell_local
 

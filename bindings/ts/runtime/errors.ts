@@ -163,14 +163,13 @@ export function vowFailure(code: number, reason: string, rawCause: RawBreakCause
 
 /** A `fetch` that settled, but not with a capability, the application-level
  * outcome (the partner answered, and the answer was not a reference), distinct
- * from a marshalling failure or a broken promise. `capabilityName` is the
- * swiss-number the fetch asked for. */
+ * from a marshalling failure or a broken promise. The name or sturdyref the
+ * call asked for holds a swissnum, which is the authority itself, so the
+ * failure carries neither: its text may travel on as another promise's break
+ * reason. */
 export class FetchFailed extends GlowcapError {
-	constructor(public readonly capabilityName: string, detail?: string) {
-		super(
-			BROKEN,
-			detail ?? `fetch("${capabilityName}") did not resolve to a capability`,
-		);
+	constructor(public readonly operation: "fetch" | "enliven") {
+		super(BROKEN, `${operation} did not resolve to a capability`);
 		this.name = "FetchFailed";
 	}
 }

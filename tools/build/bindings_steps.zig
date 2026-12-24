@@ -57,7 +57,7 @@ pub const suites = [_]struct {
         .description = "Run the Racket binding's test suite and every Racket module's unit tests (needs racket + goblins)",
         .argv = &.{ "racket", "-y", "bindings/racket/test/main.rkt" },
         .needs_iroh_abi = true,
-        .posture = .{ .deterministic = 15 },
+        .posture = .{ .deterministic = 25 },
     },
 };
 
@@ -127,8 +127,10 @@ pub fn register(
     const python_unit_tests = [_][]const u8{
         "bindings/python/test/lib_resolve_test.py",
         "bindings/python/test/session_rollback_test.py",
+        "bindings/python/test/session_close_deadline_test.py",
         "bindings/python/test/session_writer_test.py",
         "bindings/python/test/bounded_channel_test.py",
+        "bindings/python/test/iroh_connector_test.py",
         "bindings/python/test/relay_provider_test.py",
         "bindings/python/test/relay_test.py",
         "bindings/python/test/webrtc_provider_test.py",
