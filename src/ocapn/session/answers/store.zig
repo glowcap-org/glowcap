@@ -423,7 +423,8 @@ pub const InboundAnswerTable = struct {
     /// Pending answers whose payload a Host capability promise holds
     /// (ADR-0068), held to `SessionLimits.max_lifted_answers`.
     host_promises: u32 = 0,
-    /// Bytes the Host holds as its own copies of settled answer data, held to
+    /// Bytes the Host holds for settled answers, its copies of their data and
+    /// the promises lifted from them, held to
     /// `SessionLimits.max_lifted_answer_bytes`. Only `Session.chargeHostData`
     /// and `Session.returnHostData` move it.
     host_data_bytes: u32 = 0,

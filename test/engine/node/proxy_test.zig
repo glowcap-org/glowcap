@@ -4,6 +4,7 @@
 //! arguments publish as one transaction.
 
 const BreakCause = @import("glowcap").foundation.break_cause.BreakCause;
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const std = @import("std");
 const glowcap = @import("glowcap");
 
@@ -423,13 +424,13 @@ fn runNestedForeignArguments(codec_id: model.CodecId) !void {
     const first = node.nextAction().?.need_gift_id.ticket;
     const second = node.nextAction().?.need_gift_id.ticket;
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa1));
-    _ = try node.provideGiftId(second, &first_id);
+    try handoff_fixtures.heard(try node.provideGiftId(second, &first_id));
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(engine.StepOutcome.idle, try recipient.step());
     try std.testing.expectEqual(engine.StepOutcome.idle, try exporter.step());
 
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa2));
-    _ = try node.provideGiftId(first, &second_id);
+    try handoff_fixtures.heard(try node.provideGiftId(first, &second_id));
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
     var flushes: usize = 0;
     while (node.nextAction()) |action| switch (action) {

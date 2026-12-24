@@ -3,6 +3,7 @@
 //! failure settles its vow.
 
 const BreakCause = @import("glowcap").foundation.break_cause.BreakCause;
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
@@ -446,7 +447,7 @@ fn runNestedGivePipelining(case: PipeliningCase) !void {
     while (try gifter.nextAction()) |action| switch (action) {
         .flush => {},
         .need_gift_id => |needed| {
-            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
+            try handoff_fixtures.heard(try gifter.provideGiftId(needed.ticket, &gift_id));
             provided = true;
         },
         else => return error.UnexpectedAction,

@@ -456,10 +456,27 @@ test "keyed-relay defers Loop shutdown until its WebSocket close drains" {
 
     var completions: [1]net.completion.Completion = undefined;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
-    try std.testing.expectEqual(@as(usize, 0), backend.platform.shutdown_calls);
+    // The drained close shuts the socket down as it submits the socket's close.
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
     try std.testing.expect(backend.platform.pending_close != null);
     try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
     try std.testing.expectEqual(@as(u64, 11), completions[0].user_data);
+}
+
+test "keyed-relay shuts the socket down under a close whose close frame cannot be sent" {
+    var backend = try admissionBackend(std.testing.allocator);
+    defer deinitAdmissionBackend(&backend);
+    const fd = try openAdmissionRelay(&backend);
+
+    // The relay answers nothing, so this receive stays armed on the socket.
+    try backend.submitRecv(12, fd);
+    backend.platform.fail_send = true;
+    try backend.submitClose(13, fd);
+
+    // A ring keeps that receive past the socket's close. Only the shutdown
+    // ends it, so the close cannot leave without one.
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.close_submits);
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
 }
 
 test "keyed-relay shuts the socket down under a close its relay will not read" {

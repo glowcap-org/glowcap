@@ -11,6 +11,7 @@
 //! the resident readiness fd, so no Zig driver parks on an open wait.
 
 const std = @import("std");
+const handoff_fixtures = @import("../handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 const webrtc = @import("webrtc");
 
@@ -249,7 +250,7 @@ fn drainHostActions(host: *Host, session: *HostSession) !bool {
             },
             .need_gift_id => |n| {
                 const gift_id = @as([32]u8, @splat(0x5a));
-                _ = try host.provideGiftId(n.ticket, &gift_id);
+                try handoff_fixtures.heard(try host.provideGiftId(n.ticket, &gift_id));
                 moved = true;
             },
             .resume_work => moved = true,

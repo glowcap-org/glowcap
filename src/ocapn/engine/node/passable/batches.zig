@@ -500,8 +500,9 @@ pub fn provideGiftId(
     gift_id: []const u8,
 ) !void {
     const batch = self.inline_passable_batches.rows.getPtr(staged.batch) orelse return;
-    if (staged.gift_index >= batch.gifts.len or gift_id.len != model.handoff_gift_id_bytes)
-        return error.GiftIdUnavailable;
+    // The ticket was staged from this batch's gifts, and the caller refused
+    // a malformed id before taking the ticket.
+    std.debug.assert(staged.gift_index < batch.gifts.len and gift_id.len == model.handoff_gift_id_bytes);
     const gift = &batch.gifts[staged.gift_index];
     const gift_route = peer_routes.routeById(self, route_id) orelse
         return error.RouteNotLowerable;

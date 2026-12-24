@@ -311,7 +311,13 @@ pub fn Machine(
 
         pub fn sent(backend: *Backend, c: *RelayConn, result: i32) !void {
             const secure = backend.secure.get(c.id) orelse return error.TlsStateMissing;
-            if (secure.lifecycle != .active) return;
+            if (secure.lifecycle != .active) {
+                // The client failed while this write was in flight, and a
+                // close asked for since then waits on the write. Nothing else
+                // would finish the row, so it goes to the socket close.
+                if (c.state == .closing) Access.beginPlatformClose(backend, c);
+                return;
+            }
             if (result <= 0) {
                 fail(backend, c, currentPhase(c, secure), error.TlsTransmitFailed);
                 return;

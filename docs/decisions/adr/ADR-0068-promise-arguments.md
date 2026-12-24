@@ -95,8 +95,9 @@ the turn's other sends.
 Each session is held to a bound on lifted answer promises, a `SessionLimits`
 field beside `max_pending_withdraws`, with a typed refusal before any retain
 or row exists. An answer already settled to data lifts a row that owns a copy
-of it for each mention, so a second `SessionLimits` field bounds the bytes
-those copies hold, refused before the copy is made. Closing the session that
+of it for each mention, so a second `SessionLimits` field bounds the promises
+lifted from settled answers and the copies they own, each refused before it is
+made. Closing the session that
 owns the answer breaks every promise lifted from it through the same path
 that breaks its inline gives. Each row is a named cost in the memory ledger.
 

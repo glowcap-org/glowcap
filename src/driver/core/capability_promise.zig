@@ -291,6 +291,15 @@ fn freeDrainedQueues(self: *Host, row: *Row) void {
 
 fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
     freeDrainedQueues(self, row);
+    removeRow(self, id, row);
+}
+
+/// Take a row out of the registry, with what the row itself was charged.
+fn removeRow(self: *Host, id: capability.PromiseId, row: *const Row) void {
+    switch (row.origin) {
+        .answer => |answer| promise_answer.returnSeat(self, answer),
+        .inline_give, .vow => {},
+    }
     std.debug.assert(self.capability_promises.remove(id));
 }
 
@@ -452,7 +461,7 @@ fn breakPromiseImpl(
     var operations = row.takeOperations();
     for (operations.unpopped()) |*op| self.promise_queues.remove(self.allocator, op.owner(), id);
     const abandoned = row.abandoned;
-    if (abandoned) std.debug.assert(self.capability_promises.remove(id));
+    if (abandoned) removeRow(self, id, row);
 
     if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
     if (settling_data) |*data| promise_answer.releaseData(self, data, origin_peer);

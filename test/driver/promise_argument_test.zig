@@ -271,16 +271,18 @@ test "settled answer copies past the session's bound fail the one call and keep 
     try f.acceptor.resolverFulfill(Greeter.resolver, .{ .string = "hello" });
     try f.pump();
 
-    // The bound has room for one copy of the answer, which the actor keeps.
+    // The actor keeps one mention of the answer, charged for its copy of the
+    // data and for the promise that holds it. The bound then has room for
+    // that mention alone.
     const state = &f.pair.b.served.port.peer.session_state;
     try std.testing.expect(state.retained_sent_answer_bytes != 0);
-    state.limits.max_lifted_answer_bytes = @intCast(state.retained_sent_answer_bytes);
     Reader.keep = true;
     try f.passPromise(7);
     try std.testing.expectEqual(@as(usize, 1), Reader.ran);
     const first = Reader.kept orelse return error.NoPromise;
     const held = f.liftedAnswerBytes();
-    try std.testing.expectEqual(state.limits.max_lifted_answer_bytes, held);
+    try std.testing.expect(held > state.retained_sent_answer_bytes);
+    state.limits.max_lifted_answer_bytes = held;
     try f.passPromise(7);
     try std.testing.expectEqual(@as(usize, 1), Reader.ran);
     try std.testing.expectEqual(held, f.liftedAnswerBytes());
@@ -305,6 +307,37 @@ test "settled answer copies past the session's bound fail the one call and keep 
     try std.testing.expectEqual(@as(usize, 3), Reader.ran);
     try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
     try f.expectServing();
+}
+
+test "a broken answer named past the session's bound fails the one call and keeps the session" {
+    var f: Fixture = undefined;
+    try f.init(.{ .thread_policy = .unchecked, .verify_partner = false });
+    defer f.deinit();
+
+    try f.ask(7);
+    try f.acceptor.resolverBreak(Greeter.resolver, .{ .detail = "no greeting", .cause = BreakCause{} });
+    try f.pump();
+
+    // A break holds no data, and each mention of it is still a promise the
+    // Host keeps for as long as the actor does.
+    Reader.keep = true;
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 1), Reader.ran);
+    const first = Reader.kept orelse return error.NoPromise;
+    const held = f.liftedAnswerBytes();
+    try std.testing.expect(held != 0);
+    f.pair.b.served.port.peer.session_state.limits.max_lifted_answer_bytes = held;
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 1), Reader.ran);
+    try std.testing.expectEqual(held, f.liftedAnswerBytes());
+    try f.expectServing();
+
+    f.acceptor.releaseCapabilityTerminal(first, null);
+    try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
+    Reader.keep = false;
+    try f.passPromise(7);
+    try std.testing.expectEqual(@as(usize, 2), Reader.ran);
+    try std.testing.expectEqual(@as(u32, 0), f.liftedAnswerBytes());
 }
 
 test "closing the session breaks its lifted answers" {

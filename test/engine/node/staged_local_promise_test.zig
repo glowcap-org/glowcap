@@ -1,5 +1,6 @@
 //! Local projection custody while a Node payload waits for gift entropy.
 const std = @import("std");
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const codec = glowcap.ocapn.codec;
@@ -63,7 +64,7 @@ fn exercise(codec_id: model.CodecId, profile: model.CaptpVersion, abandon: bool)
         return;
     }
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x84));
-    _ = try node.provideGiftId(ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ticket, &gift_id));
     try recipient.stepToIdle();
     var frame = recipient.takeOutbound() orelse return error.MissingStagedDeliver;
     defer frame.deinit();

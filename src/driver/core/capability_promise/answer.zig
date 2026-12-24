@@ -116,8 +116,8 @@ fn liftSettled(
                     .near, .far, .routed => return identity.liftCapabilityTracked(self, session, reference),
                     // A chain ends at a promise only through a pending outcome.
                     .promise => unreachable,
-                    .sturdy => return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(uncallable_reason)) }),
-                    .broken => |broken| return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(broken.message)) }),
+                    .sturdy => return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(uncallable_reason)) }),
+                    .broken => |broken| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(broken.message)) }),
                 },
                 else => {
                     // A borrowed lift keeps the data's claims in its own
@@ -138,31 +138,55 @@ fn liftSettled(
                         // depth or room, breaks the promise.
                         else => {
                             if (nest) |receipts| receipts.undoFrom(self, checkpoint);
-                            return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
+                            return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
                         },
                     };
                     errdefer if (nest != null) discardData(self, &data, origin.peer()) else releaseData(self, &data, origin.peer());
                     // The claims above may have used the room the outer lift
                     // reserved for this row's own receipt.
                     if (nest) |receipts| try receipts.ensureOne();
-                    var lifted = try settledRow(self, origin, .{ .fulfilled_data = data });
+                    var lifted = try settledRow(self, session, origin, .{ .fulfilled_data = data });
                     lifted.provisional_data = nest != null;
                     return lifted;
                 },
             },
-            .@"break" => |reason| return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(reason.message)) }),
+            .@"break" => |reason| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(reason.message)) }),
         },
-        .terminal_break => |message| return settledRow(self, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(message)) }),
+        .terminal_break => |message| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(message)) }),
         .pending => |next| return liftTarget(self, session, next, custody, at),
     }
 }
 
+/// What one row made for a settled answer takes from its session's
+/// `max_lifted_answer_bytes`. A value can name one settled answer many times
+/// in a few bytes each, and each mention is a row, so the rows are charged
+/// whatever they settled to.
+const settled_row_bytes = @sizeOf(Row);
+
 /// A row that holds its settlement from the start. It subscribes to nothing,
-/// and the application's retains are its lifetime. Settled data it holds is
-/// charged to the session (`ownAnswerData`).
-fn settledRow(self: *Host, origin: Row.Origin, state: Row.State) !Host.CapabilityLift {
+/// and the application's retains are its lifetime. The session is charged for
+/// the row here and for settled data it holds in `ownAnswerData`.
+fn settledRow(self: *Host, session: *HostSession, origin: Row.Origin, state: Row.State) !Host.CapabilityLift {
+    const session_state = &session.served.port.peer.session_state;
+    const seat = try session_state.chargeHostData(settled_row_bytes);
+    errdefer session_state.returnHostData(seat);
     const reservation = try capability_promise.reserveRow(self);
-    return reservation.commit(self, .{ .origin = origin, .state = state });
+    var charged = origin.answer;
+    charged.seat_charge = seat;
+    return reservation.commit(self, .{ .origin = .{ .answer = charged }, .state = state });
+}
+
+/// Return the charge a settled answer's row took, as the row leaves.
+pub fn returnSeat(self: *Host, answer: Answer) void {
+    returnCharge(self, answer.peer_handle, answer.seat_charge);
+}
+
+/// Return `bytes` to the session that was charged them. A row can outlive
+/// that session, whose count went with it.
+fn returnCharge(self: *Host, origin_peer: engine.PeerHandle, bytes: u32) void {
+    if (bytes == 0) return;
+    const session = self.sessions.get(origin_peer) orelse return;
+    session.served.port.peer.session_state.returnHostData(bytes);
 }
 
 /// Subscribe a new promise to a pending answer: the session's subscription,
@@ -404,12 +428,9 @@ pub fn releaseData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.Pee
 }
 
 /// Free settled data whose capabilities another owner releases, and return
-/// its charge to the origin session that took it. A row can outlive that
-/// session, whose count went with it.
+/// its charge to the origin session that took it.
 pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
-    if (data.charge != 0) if (self.sessions.get(origin_peer.?)) |session| {
-        session.served.port.peer.session_state.returnHostData(data.charge);
-    };
+    if (data.charge != 0) returnCharge(self, origin_peer.?, data.charge);
     data.arena.deinit();
 }
 

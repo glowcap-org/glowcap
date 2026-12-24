@@ -4,6 +4,7 @@
 //! `gift_failure_test.zig`.
 
 const std = @import("std");
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
@@ -109,8 +110,8 @@ test "one baseline exporter recipe stays concrete for every recipient" {
 
     const next_ticket = node.nextAction().?.need_gift_id.ticket;
     const baseline_ticket = node.nextAction().?.need_gift_id.ticket;
-    _ = try node.provideGiftId(next_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x6f)));
-    _ = try node.provideGiftId(baseline_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x70)));
+    try handoff_fixtures.heard(try node.provideGiftId(next_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x6f))));
+    try handoff_fixtures.heard(try node.provideGiftId(baseline_ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x70))));
     while (node.nextAction()) |_| {}
 
     try next.stepToIdle();
@@ -199,7 +200,7 @@ test "give lowering asks for the physical recipient transport instead of its adv
         .args = &.{.{ .reference = foreign }},
     } });
     const ticket = node.nextAction().?.need_gift_id.ticket;
-    _ = try node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x75)));
+    try handoff_fixtures.heard(try node.provideGiftId(ticket, &@as([model.handoff_gift_id_bytes]u8, @splat(0x75))));
     while (node.nextAction()) |_| {}
 
     try recipient.stepToIdle();
@@ -358,7 +359,7 @@ test "same-exporter inline deposits share one cumulative outbound reservation" {
     const second = node.nextAction().?.need_gift_id.ticket;
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x79));
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x7a));
-    _ = try node.provideGiftId(first, &first_id);
+    try handoff_fixtures.heard(try node.provideGiftId(first, &first_id));
     const refused = try node.provideGiftId(second, &second_id);
     try std.testing.expectEqual(error.OutboundBackpressure, refused.unobserved);
     try std.testing.expectEqual(.stale, try node.provideGiftId(second, &second_id));
