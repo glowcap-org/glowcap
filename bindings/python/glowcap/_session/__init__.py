@@ -107,14 +107,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
                 )
         else:
             _check_host(_host.glowcap_host_session_open_pending_dial(host.raw, *pending_dial, ctypes.byref(out)))
-        try:
-            return cls(out, host, transport)
-        except BaseException as primary:
-            try:
-                _check_host(_host.glowcap_host_session_release(out))
-            except BaseException as cleanup:
-                _retain_cleanup_failure(primary, cleanup)
-            raise
+        return cls._adopt_minted(out, host, transport)
 
     @classmethod
     async def establish_dialed_locator(
@@ -154,7 +147,20 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Mint and establish an accepted byte channel from a listener.
 
         ``verified_channel_key`` is stated by every caller, as for
-        :meth:`establish_dialed_locator`."""
+        :meth:`establish_dialed_locator`. The transport is consumed on every
+        outcome: a refusal closes it before raising."""
+        try:
+            session = cls._open_accepted(host, transport_name, server_designator, transport, accepted_local_addr)
+        except BaseException as primary:
+            await _rollback_failed_transport(primary, transport)
+            raise
+        return await session._bind_channel_proof_and_establish(verified_channel_key, handshake_timeout_ms)
+
+    @classmethod
+    def _open_accepted(
+        cls, host: Host, transport_name: str, server_designator: str, transport, accepted_local_addr: str
+    ) -> Session:
+        """Mint an accepted half without driving the signed handshake."""
         transport_raw = transport_name.encode()
         server_raw = server_designator.encode()
         local_raw = accepted_local_addr.encode()
@@ -163,7 +169,6 @@ class Session(_LifecycleMixin, _VerbsMixin):
         local_buf, local_ptr = _byte_buf(local_raw)
         designator_scheme = getattr(transport, "designator_scheme", None)
         if designator_scheme is None:
-            transport.close()
             raise GlowcapError(
                 _abi.ERR_INVALID_ARGUMENT, "accepted byte-channel provider must declare its designator scheme"
             )
@@ -183,8 +188,19 @@ class Session(_LifecycleMixin, _VerbsMixin):
             )
         )
         del transport_buf, server_buf, local_buf
-        session = cls(out, host, transport)
-        return await session._bind_channel_proof_and_establish(verified_channel_key, handshake_timeout_ms)
+        return cls._adopt_minted(out, host, transport)
+
+    @classmethod
+    def _adopt_minted(cls, out: ctypes.c_void_p, host: Host, transport) -> Session:
+        """Wrap a freshly minted handle, releasing it if the wrapper refuses."""
+        try:
+            return cls(out, host, transport)
+        except BaseException as primary:
+            try:
+                _check_host(_host.glowcap_host_session_release(out))
+            except BaseException as cleanup:
+                _retain_cleanup_failure(primary, cleanup)
+            raise
 
     async def _bind_channel_proof_and_establish(
         self, verified_channel_key: str | None, handshake_timeout_ms: int | None
