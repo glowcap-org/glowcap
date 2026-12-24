@@ -47,9 +47,9 @@ pub(super) fn retire_view(root: &Path) -> Result<()> {
 
 /// The same open file description stays locked across the entire mutation.
 /// Child CLI calls inherit it on stdin, including after a parent interruption.
-pub(super) struct Writer<'a> {
+pub(super) struct Writer<'a, Lease = File> {
 	pub root: &'a Path,
-	lease: File,
+	lease: Lease,
 }
 impl<'a> Writer<'a> {
 	fn file(root: &Path) -> Result<File> {
@@ -66,6 +66,12 @@ impl<'a> Writer<'a> {
 		Ok(lease)
 	}
 	const BUSY: &str = "another deployment operation is active";
+	/// Registration and management never pass their lease to a subprocess.
+	/// Unlock explicitly on return, even if another thread just forked.
+	fn local(root: &'a Path) -> Result<Writer<'a, LocalLock>> {
+		let lease = LocalLock::try_acquire(Self::file(root)?).map_err(|_| Self::BUSY)?;
+		Ok(Writer { root, lease })
+	}
 	pub fn acquire(root: &'a Path) -> Result<Self> {
 		let lease = Self::file(root)?;
 		lease.try_lock().map_err(|_| Self::BUSY)?;
@@ -84,6 +90,19 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
 	use super::*;
 	use rooms_testing::scratch::Scratch;
+
+	#[test]
+	fn local_writes_release_the_lease_even_across_an_unrelated_fork() -> Result<()> {
+		let root = Scratch::create("local-writer");
+		let writer = Writer::local(&root)?;
+		let inherited = writer.lease.as_ref().try_clone()?;
+		assert!(Writer::acquire(&root).is_err());
+		drop(writer);
+		let _next = Writer::acquire(&root)?;
+		drop(inherited);
+		assert!(Writer::local(&root).is_err());
+		Ok(())
+	}
 
 	#[test]
 	fn a_child_holds_the_writer_lease_until_its_own_work_ends() -> Result<()> {

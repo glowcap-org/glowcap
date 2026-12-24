@@ -43,7 +43,7 @@ impl Managed {
 		Ok(result)
 	}
 
-	pub fn save(&self, writer: &Writer<'_>) -> Result<()> {
+	pub(super) fn save<Lease>(&self, writer: &Writer<'_, Lease>) -> Result<()> {
 		let bytes = serde_json::to_vec(&Inventory {
 			bots: self.0.iter().collect(),
 		})?;
@@ -114,7 +114,7 @@ impl Managed {
 		confirm: Option<&str>,
 	) -> Result<Value> {
 		let _locks = super::lock(root, maintenance)?;
-		let writer = Writer::acquire(root)?;
+		let writer = Writer::local(root)?;
 		if reset::Progress::read(root)? != reset::Progress::Idle {
 			return Err("Finish the reset before changing management.".into());
 		}

@@ -41,9 +41,7 @@ impl Registration {
 		})
 	}
 	pub fn commit(&self, root: &Path) -> Result<Value> {
-		// A mutation child may still own the previous controller's lease.
-		// Registration never hands its lease to a subprocess.
-		let _writer = storage::LocalLock::try_acquire(super::Writer::file(root)?).map_err(|_| super::Writer::BUSY)?;
+		let _writer = super::Writer::local(root)?;
 		let contents = self.target.checked_contents()?;
 		let generation = self.target.generation()?;
 		// An older or damaged file must never be treated as absent. An
