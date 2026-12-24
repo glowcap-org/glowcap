@@ -109,3 +109,28 @@ test "a listen after a promise shortened onto an own promise is refused and send
     try std.testing.expect(peer.takeOutbound() == null);
     try std.testing.expect(peer.sessionIsOpen());
 }
+
+test "a waited promise shortened onto one already shortened to an own promise is refused" {
+    var peer = peer_fixture.openPeer(std.testing.allocator);
+    defer peer.deinit();
+    const held = try importAndExportPromise(&peer);
+    try peer.session_state.registerImport(.from(6));
+    const second_resolver = peer.session_state.exports.nextPosition();
+    try engine.listen.ensureShorteningListener(&peer, .from(6));
+    _ = try engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(6) });
+    try drainOutbound(&peer);
+    try fulfillWithOwnPromise(&peer, held.resolver, held.own);
+
+    // The partner discarded promise 5's settling listener, so a listen moved
+    // onto it would wait forever.
+    const args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .near = model.NearRef.promise(5) } },
+    };
+    var callback = try codec.syrup.encodeMessageForProfile(std.testing.allocator, .next, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(second_resolver.int()) },
+        .args = &args,
+    } });
+    defer callback.deinit();
+    try std.testing.expectError(error.InvalidReference, peer.recvBorrowed(callback.view()));
+}

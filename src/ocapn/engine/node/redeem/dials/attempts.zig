@@ -73,6 +73,12 @@ pub const State = struct {
         return true;
     }
 
+    /// Take back every route published but not begun. Its queued action is
+    /// then dead (`beginnable`), and a later failure publishes it afresh.
+    pub fn withdrawUnbegun(self: *State) void {
+        self.scheduled &= self.in_flight | self.failed;
+    }
+
     pub fn inFlight(self: State, index: usize) bool {
         return self.in_flight & bit(index) != 0;
     }

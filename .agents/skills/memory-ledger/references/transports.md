@@ -18,8 +18,8 @@ and stream costs.
     cut inside its body costs one allocation to park and one exact growth to
     complete, and a frame spread over more chunks doubles until its last. The
     drain frees the block when the frame completes.
-  - `Spill.consume` moves bytes only after a nonzero prefix is consumed, so an
-    incomplete frame is never copied onto itself.
+  - `Spill.consume` steps past a decoded frame and leaves the bytes behind it
+    in place.
 - **Byte-fed stream tail**: `HostSession.feed_tail` via `Host.feedBytes`. The
   one owner of the tail four binding pumps each kept by hand. Whole frames
   dispatch in place from the caller's chunk. A straddling frame copies its front

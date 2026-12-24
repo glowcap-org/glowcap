@@ -6,6 +6,7 @@ const Broken = @import("foundation").break_cause.Broken;
 const host_mod = @import("../host.zig");
 const host_pump = @import("../host/pump.zig");
 const settlement = @import("settlement.zig");
+const resolvers = @import("resolvers.zig");
 const capability_promise = @import("../capability_promise.zig");
 
 const Host = host_mod.Host;
@@ -229,7 +230,7 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
             };
             // The break reaches the deferred answer's listeners, never this row.
             std.debug.assert(session.vow_rows.held == row);
-            @import("resolvers.zig").retireSettled(self, row, held.resolver);
+            resolvers.retireSettled(self, row, held.resolver);
             self.finishSessionOperation(session);
         },
         .wire_forward => |forward| {
