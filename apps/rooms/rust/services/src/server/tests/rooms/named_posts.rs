@@ -34,7 +34,7 @@ async fn a_post_sent_again_under_its_name_is_answered_with_the_first_line() {
 			let counted = told.clone();
 			let inbox = client
 				.session()
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					*counted.borrow_mut() += 1;
 					Ok(Argument::Void)
 				})

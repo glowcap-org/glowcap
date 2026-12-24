@@ -99,7 +99,7 @@ impl<P: Platform> Receiver<P> {
 		let permit = state.hosting.retain(bytes)?;
 		let receiver = self.clone();
 		state.hosting.mint(&session, hosting::Kind::Reader, || {
-			Ok(session.spawn_owned(move |verb, args| {
+			Ok(session.spawn(move |verb, args| {
 				let _held = &permit;
 				let read = || {
 					let verb = verb.ok_or_else(|| Error::invalid("unknown blob reader method"))?;

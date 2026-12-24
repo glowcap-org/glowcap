@@ -505,7 +505,8 @@ mod tests {
 	fn allocator_panics_are_contained_and_diagnosed() {
 		struct PanickingAllocator;
 
-		impl ContextAllocator for PanickingAllocator {
+		// SAFETY: `alloc` never returns, so it hands the library no block.
+		unsafe impl ContextAllocator for PanickingAllocator {
 			fn alloc(&self, _size: usize, _alignment: usize) -> *mut u8 {
 				panic!("allocator alloc panic");
 			}

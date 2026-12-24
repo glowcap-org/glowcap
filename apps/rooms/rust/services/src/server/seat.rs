@@ -183,7 +183,7 @@ pub(super) fn seat(
 				state.admit_work(connection, rooms_application::admission::Class::Create, 1)?;
 				let key = state.rooms.mint_invitation(&room, membership, kind).map_err(refusal)?;
 				let invitation = session
-					.spawn_owned(invitations::invitation(shared.clone(), key))
+					.spawn(invitations::invitation(shared.clone(), key))
 					.map_err(|e| e.to_string())?;
 				Ok(Argument::Reference(invitation))
 			}

@@ -91,7 +91,7 @@ async fn scenario(
 	let (clock, _) = tokio::sync::watch::channel(0);
 	let parked = Rc::new(std::cell::RefCell::new(None));
 	let upload = accepted
-		.spawn_owned({
+		.spawn({
 			let parked = parked.clone();
 			let clock = clock.clone();
 			let host = host.clone();

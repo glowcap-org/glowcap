@@ -150,7 +150,7 @@ async fn scenario() {
 	let (tx, mut handed) = tokio::sync::mpsc::channel(2);
 	let authority = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "handed");
 			assert!(args.is_empty());
@@ -273,7 +273,7 @@ async fn linked_lines() {
 				heard
 					.borrow_mut()
 					.push((text.to_owned(), previews.urls().len(), links.encode()));
-				Ok(session.spawn_owned(line).map_err(|e| e.to_string())?.into())
+				Ok(session.spawn(line).map_err(|e| e.to_string())?.into())
 			})
 		})
 		.unwrap();
@@ -332,7 +332,7 @@ async fn unsaid_lines() {
 					|| true,
 					Kinds(changes.clone()),
 				)?;
-				Ok(session.spawn_owned(line).map_err(|e| e.to_string())?.into())
+				Ok(session.spawn(line).map_err(|e| e.to_string())?.into())
 			})
 		})
 		.unwrap();

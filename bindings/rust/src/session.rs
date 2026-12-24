@@ -222,23 +222,17 @@ impl Session {
 	/// is opaque and Host-scoped. Wire export positions stay inside glowcap.
 	/// Callable from inside a served turn (a factory's `create` minting the task
 	/// it replies with).
+	///
+	/// The returned `Ref` owns the actor's local root. The last clone's Drop
+	/// parks its release on the Host, including when Drop runs inside a
+	/// callback, and this does not depend on the session's distributed-GC
+	/// opt-in. An actor a partner still holds stays alive under the root its
+	/// export keeps.
 	pub fn spawn(
 		&self,
 		behavior: impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static,
 	) -> Result<Ref> {
-		self.shared.spawn_actor(outcome_behavior(behavior))
-	}
-
-	/// Spawn an actor whose local root is owned by the returned reference.
-	/// The last clone's Drop parks its release on the Host, including when Drop
-	/// runs inside a callback. Remote exports retain their own actor roots.
-	/// Unlike `spawn`, this does not require a later explicit `release`. It is
-	/// independent of the session's distributed-GC opt-in.
-	pub fn spawn_owned(
-		&self,
-		behavior: impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static,
-	) -> Result<Ref> {
-		let mut reference = self.spawn(behavior)?;
+		let mut reference = self.shared.spawn_actor(outcome_behavior(behavior))?;
 		reference.attach_guard(crate::gc::owned_guard(&self.shared.host, reference.id()));
 		Ok(reference)
 	}

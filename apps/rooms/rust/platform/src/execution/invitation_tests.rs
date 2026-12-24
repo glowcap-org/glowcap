@@ -92,7 +92,7 @@ async fn scenario() {
 		}
 	};
 	let entrance = accepted
-		.spawn_owned(|verb, _| {
+		.spawn(|verb, _| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "called");
 			Ok("invited garden".into())
@@ -139,7 +139,7 @@ async fn scenario() {
 	let (bad_mint, invitation_ref) = (mint_mode.clone(), invitation_root.clone());
 	let seat_record = record("seat", calls.clone());
 	let seat = accepted
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			seat_record(verb, args);
 			match verb {

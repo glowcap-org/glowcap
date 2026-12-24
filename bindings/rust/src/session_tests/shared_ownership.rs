@@ -69,7 +69,7 @@ async fn host_first_network_work_reuses_exporters_and_releases_owned_occurrences
 						view.send(&stale, "probe", &[]).await.is_err(),
 						"Host result leaked its retain"
 					);
-					let local = owner.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+					let local = owner.spawn(|_, _| Ok(Argument::Void)).unwrap();
 					assert!(host.reference_session(&local).unwrap().is_none());
 					drop(local);
 					// Reacquire after the old application occurrences have retired.

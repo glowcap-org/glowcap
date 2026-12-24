@@ -93,7 +93,7 @@ pub(super) fn directory(shared: Shared) -> impl FnMut(Option<&str>, &[Argument])
 					return Err("no-such-room: that IRC room publication is not current".into());
 				}
 				session
-					.spawn_owned(room(shared.clone()))
+					.spawn(room(shared.clone()))
 					.map(Argument::Reference)
 					.map_err(|e| e.to_string())
 			}
@@ -125,7 +125,7 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 					.checked_add(1)
 					.ok_or("bridge membership generations exhausted")?;
 				let seat = session
-					.spawn_owned(membership(shared.clone(), id, generation))
+					.spawn(membership(shared.clone(), id, generation))
 					.map_err(|e| e.to_string())?;
 				let kind = state.seat_kind();
 				let note = if state.writable {

@@ -33,7 +33,7 @@ async fn registered_route() {
 	};
 	let dead = glowcap::format_locator_uri(&glowcap::tcp::locator("127.0.0.1", dead)).unwrap();
 	let live = glowcap::format_locator_uri(&alice_member.listener.locator().unwrap()).unwrap();
-	let inbox = alice.session().spawn_owned(|_, _| Ok("alice".into())).unwrap();
+	let inbox = alice.session().spawn(|_, _| Ok("alice".into())).unwrap();
 	let introduce =
 		async |alice_name: &mut rooms_glowcap::client::directory::registration::Registration<HostPlatform>| {
 			let introducing = {

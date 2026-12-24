@@ -174,7 +174,7 @@ async fn pressure(session: &Session) {
 			let answers = answers.clone();
 			let host = session.host();
 			let root = session
-				.spawn_owned(move |_, _| {
+				.spawn(move |_, _| {
 					answers.borrow_mut().push(host.defer_turn().unwrap());
 					Ok(Argument::Void)
 				})
@@ -222,7 +222,7 @@ async fn pressure(session: &Session) {
 	let mut owner = MediaFiles::default();
 	let mut leases = Vec::new();
 	for n in 0..=MAX_SOURCES {
-		let root = session.spawn_owned(|_, _| panic!("empty files need no read")).unwrap();
+		let root = session.spawn(|_, _| panic!("empty files need no read")).unwrap();
 		let admitted = owner.receive(
 			session,
 			Attachment {
@@ -245,7 +245,7 @@ async fn pressure(session: &Session) {
 	let mut owner = MediaFiles::default();
 	let mut oldest = None;
 	for n in 0..=MAX_SOURCES {
-		let root = session.spawn_owned(|_, _| panic!("empty file read")).unwrap();
+		let root = session.spawn(|_, _| panic!("empty file read")).unwrap();
 		let file = owner
 			.receive(
 				session,
@@ -278,7 +278,7 @@ async fn pending_lifetime(session: &Session, cancel: bool) {
 	let pending = answer.clone();
 	let host = session.host();
 	let root = session
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			*pending.borrow_mut() = Some(host.defer_turn().unwrap());
 			Ok(Argument::Void)
 		})

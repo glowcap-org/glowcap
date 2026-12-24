@@ -369,7 +369,7 @@ async fn rooms() {
 	next_presence(&mut alice_lines).await;
 	// Use the exact raw subscribe result to exercise duplicate wire retirement,
 	// independently of the higher-level client's cached goodbye result.
-	let inbox = bob.session().spawn_owned(|_, _| Ok(glowcap::Argument::Void)).unwrap();
+	let inbox = bob.session().spawn(|_, _| Ok(glowcap::Argument::Void)).unwrap();
 	let mut seats: Vec<(glowcap::Ref, glowcap::Ref)> = Vec::new();
 	for _ in 0..2 {
 		let result = bob

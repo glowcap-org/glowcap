@@ -270,7 +270,7 @@ async fn members() {
 	let heard = greetings.clone();
 	let inbox = alice
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			heard.borrow_mut().push(format!(
 				"{verb} {}",
@@ -500,12 +500,12 @@ async fn expiry() {
 		.await
 		.unwrap();
 	// Carol's signaling inbox takes every offer and answers none.
-	let silent = carol.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let silent = carol.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	carol_dir.signaling().offer_signaling(&silent).await.unwrap();
 	let (heard, mut replies) = tokio::sync::mpsc::unbounded_channel();
 	let reply = bob
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			let detail = args.first().and_then(Argument::as_str).unwrap_or("").to_owned();
 			heard.send((verb.to_owned(), detail)).unwrap();

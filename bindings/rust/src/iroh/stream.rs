@@ -133,20 +133,19 @@ impl AsyncRead for Stream {
 				)
 			};
 			if rc == sys::WOULD_BLOCK {
-				// Nothing buffered yet: park on this connection's readiness. A
-				// missing/closed slot means the connection was torn down, a clean
-				// EOF (zero bytes filled).
 				let mut st = lock_iroh(&me.iloop.state, "iroh-loop-state-lock-poison");
-				match st.conns.get_mut(&me.key) {
-					None => return Poll::Ready(Ok(())),
-					Some(slot) if slot.closed => return Poll::Ready(Ok(())),
-					Some(slot) if slot.readable => {
-						slot.readable = false;
-						continue; // an edge arrived first; re-read before parking
+				match st.read_gate(me.key, cx.waker()) {
+					ReadGate::Probe => continue,
+					ReadGate::Park => return Poll::Pending,
+					ReadGate::End => return Poll::Ready(Ok(())), // zero bytes filled
+					ReadGate::Lost => {
+						return Poll::Ready(Err(io::Error::new(
+							io::ErrorKind::ConnectionAborted,
+							"iroh connection lost while reading",
+						)));
 					}
-					Some(slot) => {
-						slot.read_waker = Some(cx.waker().clone());
-						return Poll::Pending;
+					ReadGate::Failed(failure) => {
+						return Poll::Ready(Err(io::Error::other(failure.to_string())));
 					}
 				}
 			}
@@ -188,7 +187,7 @@ impl AsyncWrite for Stream {
 				match st.conns.get_mut(&me.key) {
 					None => return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed"))),
 					Some(slot) if slot.closed => {
-						return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed")));
+						return Poll::Ready(Err(st.closed_write()));
 					}
 					Some(slot) if slot.writable => {
 						slot.writable = false;

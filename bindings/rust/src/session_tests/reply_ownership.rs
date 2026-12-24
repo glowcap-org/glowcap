@@ -27,7 +27,7 @@ async fn abandoned_owned_observations_retire_late_capability_replies() {
 						tokio::join!(connect_with_host(&locator, client_host.clone()), server.accept());
 					let client = client.unwrap();
 					let accepted = accepted.unwrap();
-					let child = accepted.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+					let child = accepted.spawn(|_, _| Ok(Argument::Void)).unwrap();
 					let deferred = Rc::new(std::cell::RefCell::new(None));
 					let waiting = deferred.clone();
 					let owner = server_host.clone();
@@ -96,7 +96,7 @@ async fn check_reply_custody(owned: bool) {
 						tokio::join!(connect_with_host(&locator, client_host.clone()), server.accept());
 					let client = client.unwrap();
 					let accepted = accepted.unwrap();
-					let child = accepted.spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+					let child = accepted.spawn(|_, _| Ok(Argument::Void)).unwrap();
 					accepted
 						.publish("reply", move |verb, _| {
 							Ok(if verb == Some("barrier") {

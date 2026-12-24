@@ -132,7 +132,7 @@ fn subscribe(
 		.ok_or("IRC membership identities exhausted")?;
 	let seat = Rc::new(members::Seat::new(state.irc.next_member, connection, kind));
 	let capability = session
-		.spawn_owned(members::behavior(shared.clone(), publication.clone(), seat.clone()))
+		.spawn(members::behavior(shared.clone(), publication.clone(), seat.clone()))
 		.map_err(|e| e.to_string())?;
 	let core = state.irc.core.clone();
 	let effects = core

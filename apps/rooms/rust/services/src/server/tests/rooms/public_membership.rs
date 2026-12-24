@@ -124,7 +124,7 @@ async fn dormant() {
 		entry.offers,
 		rooms_application::fields::Nullable::Value(MembershipKind::Observer)
 	);
-	let inbox = client.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = client.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	let result = client
 		.session()
 		.send(
@@ -267,7 +267,7 @@ async fn journey() {
 			HostPlatform,
 		);
 		let directory = Directory::fetch(reader.clone()).await.unwrap();
-		let inbox = reader.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = reader.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let result = reader
 			.session()
 			.send(
@@ -298,7 +298,7 @@ async fn journey() {
 		.unwrap()
 		.to_owned();
 	assert_ne!(publication, current);
-	let inbox = alice.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = alice.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	let old = alice
 		.session()
 		.send(

@@ -132,7 +132,7 @@ async fn follow(
 	let subscribe = async {
 		let trace = session.enliven(link).await.map_err(|e| e.to_string())?;
 		let inbox = session
-			.spawn_owned(move |verb, args| {
+			.spawn(move |verb, args| {
 				let result = (|| {
 					let (Some("record"), [Argument::String(line)]) = (verb, args) else {
 						return Err("trace inbox received an invalid record".to_owned());
