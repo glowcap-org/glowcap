@@ -346,7 +346,7 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual(calls[0][-3:], ["zig", "fetch", "--help"])
                 self.assertIn("9m", calls[0], "cold tool compilation uses the build allowance")
                 for argv in calls[1:]:
-                    self.assertEqual(argv[-3:], ["zig", "build", "--fetch=all"])
+                    self.assertEqual(argv[-5:], ["zig", "build", "--build-file", "build.zig", "--fetch=all"])
                     self.assertIn("3m", argv)
                 self.assertEqual(sleep.call_count, attempts - 1)
                 if attempts > 1:
@@ -358,6 +358,24 @@ class RunnerTest(unittest.TestCase):
         ):
             self.assertEqual(GATES.main(["fetch"]), 2)
             run.assert_not_called()
+
+    def test_the_site_graph_gets_its_own_attempts_after_the_root(self):
+        for codes, status, fetched in [
+            ([0, 0], 0, ["build.zig", "site/build.zig"]),
+            ([0, 1, 1, 0], 0, ["build.zig"] + ["site/build.zig"] * 3),
+            ([0, 7, 7, 7], 7, ["build.zig"] + ["site/build.zig"] * 3),
+            ([7, 7, 7], 7, ["build.zig"] * 3),
+        ]:
+            results = [mock.Mock(returncode=code) for code in codes]
+            with (
+                self.subTest(codes=codes),
+                mock.patch.object(GATES, "execute", return_value=0),
+                mock.patch.object(GATES.subprocess, "run", side_effect=results) as run,
+                mock.patch.object(GATES.time, "sleep"),
+                mock.patch("builtins.print"),
+            ):
+                self.assertEqual(GATES.main(["fetch", "--site"]), status)
+                self.assertEqual([call.args[0][-2] for call in run.call_args_list], fetched)
 
     def test_failed_tool_bootstrap_stops_before_dependency_downloads(self):
         for status in (1, 124, 130, 143):

@@ -99,13 +99,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/glowcap/ci/zig-pkg
-          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
 
       - uses: ./.github/actions/zig
         if: steps.packages.outputs.cache-hit != 'true'
       - name: Fetch pinned Zig dependencies
         if: steps.packages.outputs.cache-hit != 'true'
-        run: ZIG_LOCAL_PKG_DIR="$HOME/.cache/glowcap/ci/zig-pkg" python3 ci/gates.py fetch
+        run: ZIG_LOCAL_PKG_DIR="$HOME/.cache/glowcap/ci/zig-pkg" python3 ci/gates.py fetch --site
 
   image:
     needs: plan

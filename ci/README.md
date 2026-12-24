@@ -186,7 +186,7 @@ history and slot count so the three orders have identical proof coverage.
 | --- | --- | --- |
 | [`groups.py`](groups.py) | Every gate, in its phase and group, with its deadline class, and why CI runs no other step | Imported |
 | [`plan.py`](plan.py) | Which groups a run needs, from its event and changed paths | Host, `plan` job |
-| [`gates.py`](gates.py) | `fetch` the pinned dependencies, `compile` a shard, `run` a phase under its deadlines and record the evidence, `summary` the records | Inside the devcontainer, build and test jobs |
+| [`gates.py`](gates.py) | `fetch` the pinned dependencies, with `--site` for the website's, `compile` a shard, `run` a phase under its deadlines and record the evidence, `summary` the records | Inside the devcontainer, build and test jobs |
 | [`state.py`](state.py) | The compiled state a build job packs and a test job restores, bounded by size and free disk | Host, build and test jobs |
 | [`report.py`](report.py) | The one required result, from every job's outcome | Host, `gates` job |
 | [`image.py`](image.py) | The toolchain image: sign in to the registry, reclaim runner disk, resolve or build the image, start it | Host, through the composite actions in [`.github/actions/`](../.github/actions/) |

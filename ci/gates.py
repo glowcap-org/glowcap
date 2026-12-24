@@ -5,7 +5,7 @@ Called from the repository root, inside the devcontainer in CI and under
 
     ci/gates.py run [PHASE]        run one phase, or every phase in order
     ci/gates.py compile K/N PHASE...  compile shard K of N of what the phases run
-    ci/gates.py fetch              fetch the pinned Zig dependency graph
+    ci/gates.py fetch [--site]     fetch the pinned Zig dependency graph, and the site's
     ci/gates.py summary            append the evidence records to the step summary
 
 Each gate runs under tools/run-with-timeout.py with the deadline its class
@@ -25,6 +25,9 @@ compile writes no record. A malformed call exits 2 with the usage.
 `fetch` first compiles Zig's package/build tool with the build allowance.
 It then makes three bounded download attempts, pausing ZIG_FETCH_RETRY_DELAY
 seconds (default 5) between them, and stops on an interrupt or termination.
+The site is its own Zig package, so a job that builds it passes `--site` to
+fetch that graph under the same attempts. Without it the site's build downloads
+its packages as it runs, with no retry.
 """
 
 import argparse
@@ -178,7 +181,7 @@ def summary():
         output.write("\n".join(lines) + "\n")
 
 
-def fetch():
+def fetch(site=False):
     delay = os.environ.get("ZIG_FETCH_RETRY_DELAY", "5")
     if not delay.isdigit():
         say("ZIG_FETCH_RETRY_DELAY must be whole seconds")
@@ -190,8 +193,17 @@ def fetch():
     status = execute(["zig", "fetch", "--help"], deadline("build"))
     if status != 0:
         return status
+    for build_file in ("build.zig", "site/build.zig") if site else ("build.zig",):
+        status = acquire(build_file, int(delay))
+        if status != 0:
+            return status
+    return 0
+
+
+def acquire(build_file, delay):
+    """Fetch every package one build file names, within the bounded attempts."""
     for attempt in range(1, FETCH_ATTEMPTS + 1):
-        say(f"dependency acquisition attempt {attempt}/{FETCH_ATTEMPTS}")
+        say(f"{build_file}: dependency acquisition attempt {attempt}/{FETCH_ATTEMPTS}")
         status = subprocess.run(
             [
                 "python3",
@@ -203,13 +215,15 @@ def fetch():
                 "3m",
                 "zig",
                 "build",
+                "--build-file",
+                build_file,
                 "--fetch=all",
             ],
             cwd=ROOT,
         ).returncode
         if status == 0 or status in INTERRUPTED or attempt == FETCH_ATTEMPTS:
             return status
-        time.sleep(int(delay))
+        time.sleep(delay)
 
 
 def shard(value):
@@ -229,11 +243,11 @@ def main(argv):
     compiling = verbs.add_parser("compile")
     compiling.add_argument("shard", type=shard)
     compiling.add_argument("phases", nargs="+", choices=list(groups.PHASES))
-    verbs.add_parser("fetch")
+    verbs.add_parser("fetch").add_argument("--site", action="store_true")
     verbs.add_parser("summary")
     args = parser.parse_args(argv)
     if args.verb == "fetch":
-        return fetch()
+        return fetch(args.site)
     if args.verb == "summary":
         summary()
         return 0
