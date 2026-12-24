@@ -194,16 +194,9 @@ impl HostActionHandlers for Handlers<'_> {
 				// SAFETY: `self.host.raw()` is the `GlowcapHost` handle `HostShared` owns from `glowcap_host_new_in`,
 				// released only by its teardown, and the `&Rc<HostShared>` borrow keeps it for the call; `gift_id` is
 				// the `[u8; 32]` borrowed by the closure, whose pointer and length stay live for the call.
-				let provided = check_host(unsafe {
+				check_host(unsafe {
 					ffi::glowcap_host_provide_gift_id(self.host.raw(), ticket, gift_id.as_ptr(), gift_id.len())
-				});
-				// The library breaks the answer of a handoff it could not send. A refusal here is the cause of a
-				// send that had no answer: it belongs to that one send, so the Host reports it and the drain
-				// goes on to the other sessions' actions.
-				if let Err(error) = provided {
-					self.host.report_callerless_failure("handoff.gift", &error);
-				}
-				Ok(())
+				})
 			},
 			// SAFETY: `self.host.raw()` is the `GlowcapHost` handle `HostShared` owns from `glowcap_host_new_in`,
 			// released only by its teardown, and the `&Rc<HostShared>` borrow keeps it for the call; `ticket` is a
@@ -295,23 +288,17 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn a_refused_gift_id_is_reported_and_the_drain_goes_on() {
+	async fn a_released_host_refuses_a_gift_id() {
 		let host = crate::Host::new_host();
 		tokio::task::LocalSet::new()
 			.run_until(host.close(crate::PendingWork::Cancel))
 			.await
 			.unwrap();
-		// The released Host refuses the gift id, as a handoff whose send failed does.
-		run(&host.shared(), HostAction::NeedGiftId { ticket: 1 })
+		let refusal = run(&host.shared(), HostAction::NeedGiftId { ticket: 1 })
 			.await
-			.expect("one refused gift id must not fail the whole drain");
-		let failures = host.take_failures().unwrap();
-		assert!(
-			failures
-				.iter()
-				.any(|failure| failure.operation == "handoff.gift" && failure.layer == crate::FailureLayer::Binding),
-			"the refusal reached the Host's failure journal: {failures:?}",
-		);
+			.expect_err("a released Host must refuse a gift id");
+		assert_eq!(refusal.code(), sys::ERR_NULL_POINTER);
+		assert!(host.take_failures().unwrap().is_empty());
 	}
 
 	#[test]

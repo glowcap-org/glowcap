@@ -162,17 +162,16 @@ export async function run(managed: Runtime): Promise<void> {
 		const opened = new Promise<IrohNetlayer>((resolve) => {
 			finishOpen = resolve;
 		});
-		const netlayer = {
-			release: () => {
-				released = true;
-				return Promise.resolve();
+		const netlayer: IrohNetlayer = Object.create(IrohNetlayer.prototype, {
+			release: {
+				value: () => {
+					released = true;
+					return Promise.resolve();
+				},
 			},
-		} as unknown as IrohNetlayer;
-		const netlayerType = IrohNetlayer as unknown as {
-			open: typeof IrohNetlayer.open;
-		};
-		const originalOpen = netlayerType.open;
-		netlayerType.open = () => opened;
+		});
+		const originalOpen = IrohNetlayer.open;
+		IrohNetlayer.open = () => opened;
 		const abort = new AbortController();
 		const host = new Host();
 		try {
@@ -194,7 +193,7 @@ export async function run(managed: Runtime): Promise<void> {
 			}
 			assert(released, "iroh open abort did not release the constructed endpoint");
 		} finally {
-			netlayerType.open = originalOpen;
+			IrohNetlayer.open = originalOpen;
 			await host.close();
 		}
 		ok("an iroh abort during endpoint creation releases before dialing");
@@ -202,14 +201,11 @@ export async function run(managed: Runtime): Promise<void> {
 
 	// The byte connector's endpoint opens with every setting the caller gave it.
 	{
-		const netlayerType = IrohNetlayer as unknown as {
-			open: (config: IrohConfig) => Promise<IrohNetlayer>;
-		};
-		const originalOpen = netlayerType.open;
+		const originalOpen = IrohNetlayer.open;
 		const refused = new Error("endpoint open refused");
 		let opened: IrohConfig | null = null;
-		netlayerType.open = (config) => {
-			opened = config;
+		IrohNetlayer.open = (config) => {
+			opened = config ?? null;
 			return Promise.reject(refused);
 		};
 		const host = new Host();
@@ -236,7 +232,7 @@ export async function run(managed: Runtime): Promise<void> {
 				`the iroh connector opened its endpoint with ${JSON.stringify(opened)}`,
 			);
 		} finally {
-			netlayerType.open = originalOpen;
+			IrohNetlayer.open = originalOpen;
 			await host.close();
 		}
 		ok("the iroh byte connector opens its endpoint with the caller's whole configuration");

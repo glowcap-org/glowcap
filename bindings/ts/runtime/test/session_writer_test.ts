@@ -91,13 +91,16 @@ function channelPair(capacity: number): [Channel, Channel] {
 	return [end(backward, forward), end(forward, backward)];
 }
 
+// Kept from before any test replaces it, so `within` waits in real time.
+const realSetTimeout = globalThis.setTimeout;
+
 async function within<T>(promise: Promise<T>, milliseconds: number, label: string): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
 			promise,
 			new Promise<T>((_resolve, reject) => {
-				timer = setTimeout(() => reject(new Error(`${label} timed out`)), milliseconds);
+				timer = realSetTimeout(() => reject(new Error(`${label} timed out`)), milliseconds);
 			}),
 		]);
 	} finally {
@@ -146,21 +149,30 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 });
 
 /**
- * Host close must refuse with TIMEOUT and `message`. Timers set for the close
- * deadline run after 20 ms instead, so the test does not wait the real bound.
+ * Host close must refuse with TIMEOUT and `message` within one close deadline.
+ * A virtual clock runs until it does: each timer waits at most 20 ms, and the
+ * time it asked for passes on `performance.now` when it fires.
  */
 async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
-	const realSetTimeout = globalThis.setTimeout;
+	const realNow = performance.now;
+	const started = realNow.call(performance);
+	let now = started;
+	performance.now = () => now;
 	const install = (value: unknown) =>
 		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
-	install((handler: () => void, delay?: number) =>
-		realSetTimeout(handler, delay === DRIVER_TRANSPORT_CLOSE_MS ? 20 : delay)
-	);
+	install((handler: () => void, delay = 0) => {
+		const due = now + delay;
+		return realSetTimeout(() => {
+			now = Math.max(now, due);
+			handler();
+		}, Math.min(delay, 20));
+	});
 	let closed: PromiseSettledResult<void>;
 	try {
 		[closed] = await within(Promise.allSettled([host.close()]), 3_000, "Host close past its deadline");
 	} finally {
 		install(realSetTimeout);
+		performance.now = realNow;
 	}
 	assert(closed.status === "rejected", "the Host close hid its missed deadline");
 	assert(
@@ -169,6 +181,8 @@ async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
 		`the Host close reported ${String(closed.reason)}`,
 	);
 	assert(host.released, "the missed deadline left the Host unreleased");
+	const waited = now - started;
+	assert(waited <= DRIVER_TRANSPORT_CLOSE_MS + 1, `the Host close took ${waited} ms`);
 }
 
 /** Run `check` over an established session's dialing Host and channel. */
@@ -211,15 +225,22 @@ Deno.test("a Host close reports an established partner that never reads", async 
 	});
 });
 
-Deno.test("a Host close reports a channel whose own close never settles", async () => {
-	await withDialed(async (dialer, channel) => {
-		const closeChannel = channel.close;
-		channel.close = () => {
-			closeChannel();
-			return new Promise<void>(() => {});
-		};
-		await assertCloseTimesOut(dialer, "the channel did not finish closing");
-	});
+Deno.test("a channel whose own close never settles ends with the session's one deadline", async () => {
+	for (const unread of [false, true]) {
+		await withDialed(async (dialer, channel) => {
+			const stopped = Promise.withResolvers<void>();
+			const closeChannel = channel.close;
+			if (unread) channel.write = () => stopped.promise.then(() => Promise.reject(new Error("channel closed")));
+			channel.close = () => {
+				closeChannel();
+				stopped.resolve();
+				return new Promise<void>(() => {});
+			};
+			// An unread partner used up the deadline, so it is the cause.
+			const late = unread ? "the partner did not read" : "the channel did not finish closing";
+			await assertCloseTimesOut(dialer, late);
+		});
+	}
 });
 
 Deno.test("a Host close reports a partner that never reads its hello", async () => {

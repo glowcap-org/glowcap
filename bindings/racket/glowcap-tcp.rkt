@@ -26,7 +26,6 @@
          ffi/unsafe/port
          "private/constants.rkt"
          "private/ffi-tcp.rkt"
-         "private/finalizer-diagnostics.rkt"
          "private/locator.rkt"
          "private/socket-address.rkt"
          "private/tcp-config.rkt"
@@ -88,7 +87,7 @@
     (netlayer
      (make-ffi-parent h glowcap_tcp_netlayer_release
                          glowcap_tcp_netlayer_shutdown)))
-  (register-finalizer nl (lambda (q) (netlayer-release! q)))
+  (register-transport-finalizer! nl "tcp-netlayer.finalize" netlayer-release!)
   nl)
 
 (define (netlayer-release! nl)
@@ -108,7 +107,7 @@
          (check/tcp fd-rc))
        (listener h fd (make-semaphore 1) (make-semaphore 0) nl))
      listener-release!))
-  (register-finalizer lst (lambda (q) (listener-release! q)))
+  (register-transport-finalizer! lst "tcp-listener.finalize" listener-release!)
   lst)
 
 (define (netlayer-connect nl host port [codec 'syrup] [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP]
@@ -125,12 +124,7 @@
        (check/tcp rc)
        (connection h (make-semaphore 1) (make-semaphore 1) nl))
      connection-release!))
-  (register-finalizer
-   cn
-   (lambda (q)
-     (run-ffi-finalizer! "tcp-connection.finalize"
-                            (lambda () (connection-release! q))
-                            #:layer 'transport)))
+  (register-transport-finalizer! cn "tcp-connection.finalize" connection-release!)
   cn)
 
 (define (listener-port lst)
@@ -143,44 +137,22 @@
 
 (define (listener-accept lst [codec 'syrup] [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP]
                          #:options [options #f])
-  (call-with-semaphore
-   (listener-accept-gate lst)
+  (define nl (listener-netlayer lst))
+  (ffi-parent-accept-child
+   (netlayer-owner nl) 'listener-accept
+   #:accept-gate (listener-accept-gate lst)
+   #:closing (listener-closing lst)
+   #:readiness-fd (lambda () (listener-readiness-fd lst))
+   #:accept
    (lambda ()
-     ;; Register the real listener fd with rktio before entering the blocking FFI
-     ;; call. The gate makes readiness plus accept one indivisible consumer
-     ;; operation: sibling accepters park as green threads and re-arm after this
-     ;; accept, so none enters C on readiness another accepter already consumed.
-     (define fd (listener-readiness-fd lst))
-     (define ready (unsafe-file-descriptor->semaphore fd 'read))
-     (unless ready (error 'listener-accept "TCP listener fd ~a is not pollable" fd))
-     (define outcome
-       (sync (handle-evt ready (lambda (_) 'ready))
-             (handle-evt (semaphore-peek-evt (listener-closing lst))
-                         (lambda (_) 'closing))))
-     (when (eq? outcome 'closing)
-       (error 'listener-accept "listener is closed"))
-     ;; No break may fall between the accept and the adoption that owns its
-     ;; connection.
-     (parameterize-break #f
-       (define-values (rc h)
-         (glowcap_tcp_accept (listener-handle lst)
-                             (optional-tcp-stream-options->c options)
-                             (codec-id codec) max-frame))
-       (check/tcp rc)
-       (define nl (listener-netlayer lst))
-       (define cn
-         (ffi-parent-adopt-or-release!
-          (netlayer-owner nl)
-          (connection h (make-semaphore 1) (make-semaphore 1) nl)
-          connection-release!
-          'listener-accept))
-       (register-finalizer
-        cn
-        (lambda (q)
-          (run-ffi-finalizer! "tcp-connection.finalize"
-                                 (lambda () (connection-release! q))
-                                 #:layer 'transport)))
-       cn))))
+     (define-values (rc h)
+       (glowcap_tcp_accept (listener-handle lst)
+                           (optional-tcp-stream-options->c options)
+                           (codec-id codec) max-frame))
+     (check/tcp rc)
+     (connection h (make-semaphore 1) (make-semaphore 1) nl))
+   #:release connection-release!
+   #:finalizer "tcp-connection.finalize"))
 
 (define (listener-release! lst)
   (when (listener-handle lst)

@@ -213,18 +213,37 @@ async def told_async_behavior_runs_and_reports() -> None:
 
 async def told_async_behaviors_are_bounded() -> None:
     """Past the task cap a told async behavior is refused before it starts,
-    and the refusal is reported."""
+    a Task it returned is cancelled, and each refusal is reported. An answered
+    call takes no part of the cap."""
     host = Host()
     release = asyncio.Event()
     started = 0
+    answered = asyncio.Event()
+    waiting = 0
+    returned: list[asyncio.Task[None]] = []
 
     async def slow(_verb, _args):
         nonlocal started
         started += 1
         await release.wait()
 
+    async def answer(_verb, _args):
+        nonlocal waiting
+        waiting += 1
+        if waiting == 4:
+            answered.set()
+        await release.wait()
+
+    def running(_verb, _args):
+        task = asyncio.create_task(slow(None, []))
+        returned.append(task)
+        return task
+
     try:
         with patch.object(_abi, "BINDING_BEHAVIOR_TASK_CAP", 4):
+            caller = host.spawn(answer)
+            answers = [host.send(caller, "wait", []) for _ in range(4)]
+            await asyncio.wait_for(answered.wait(), 5)
             target = host.spawn(slow)
             for _ in range(8):
                 host.tell(target, "go")
@@ -235,6 +254,21 @@ async def told_async_behaviors_are_bounded() -> None:
             failures = host.take_failures()
             assert len(failures) == 4, failures
             assert all(failure.operation == "tell.behavior" for failure in failures), failures
+
+            host.tell(host.spawn(running), "go")
+            await asyncio.wait_for(host.send(probe, "after"), 5)
+            await asyncio.gather(*returned, return_exceptions=True)
+            assert len(returned) == 1 and returned[0].cancelled(), returned
+            assert started == 4, "a refused Task ran its body"
+            assert len(host.take_failures()) == 1
+
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*answers), 5)
+            await asyncio.sleep(0)
+            host.tell(target, "go")
+            await asyncio.wait_for(host.send(probe, "after"), 5)
+            await asyncio.sleep(0)
+            assert started == 5, "finished behaviors kept their part of the cap"
     finally:
         release.set()
         await host.close()

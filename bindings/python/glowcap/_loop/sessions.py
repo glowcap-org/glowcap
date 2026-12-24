@@ -69,9 +69,9 @@ class _SessionsMixin(DriverLoopMixinBase):
         if self._wrapper is None:
             from .._host import Host
 
-            assert self._seed_material is not None
+            assert self._identity is not None
             self._wrapper = Host(
-                seed=self._seed_material[:32],
+                seed=self._identity,
                 codec=self._codec,
                 _adopt_raw=self.host.value,
                 _driver_loop=cast("DriverLoop", self),

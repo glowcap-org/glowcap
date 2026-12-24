@@ -368,7 +368,7 @@ export const BINDING_WEBSOCKET_SEND_HIGH_WATER_BYTES = 1048576;
 export const BINDING_WEBSOCKET_DRAIN_POLL_MS = 4;
 /** A resource policy the language bindings own, with no C declaration behind it. WebSocket close deadline in milliseconds, the same policy as browser channel retirement. */
 export const BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS = 5000;
-/** A resource policy the language bindings own, with no C declaration behind it. Async behaviors one Host runs at once before it refuses another tell. */
+/** A resource policy the language bindings own, with no C declaration behind it. Async behaviors serving tells that one Host runs at once before it refuses another. Answered calls do not count toward it. */
 export const BINDING_BEHAVIOR_TASK_CAP = 65536;
 /** A resource policy the language bindings own, with no C declaration behind it. Retained inbound WebSocket bytes before the shared adapter closes the channel. */
 export const BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES = 1048576;

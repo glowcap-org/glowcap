@@ -203,14 +203,14 @@ impl State {
 			designator: &far.0,
 			introducer: far.1.as_deref(),
 		};
-		self.subscribe(
-			exchange,
-			target,
-			Role::Dial {
-				answer: task.abort_handle(),
-			},
-		);
-		0
+		let role = Role::Dial {
+			answer: task.abort_handle(),
+		};
+		match self.subscribe(exchange, target, role) {
+			Ok(()) => 0,
+			// The callback that asked for this offer reports the panic.
+			Err(payload) => resume_unwind(payload),
+		}
 	}
 
 	// Enter `exchange` in the table, then subscribe to the far peer's
@@ -218,16 +218,9 @@ impl State {
 	// candidate it already holds from inside `on_candidate`, and the library
 	// can end the exchange on that candidate. A row added afterwards would
 	// outlive its exchange and keep the subscription open. An authority
-	// that panics takes the row with it, so a dial's offer task stops too.
-	fn subscribe(self: &Rc<Self>, exchange: u64, target: Target<'_>, role: Role) {
-		struct Unwound<'a>(&'a State, u64);
-		impl Drop for Unwound<'_> {
-			fn drop(&mut self) {
-				if std::thread::panicking() {
-					self.0.done(self.1);
-				}
-			}
-		}
+	// that panics takes the row with it, so a dial's offer task stops too, and
+	// the caller gets the payload to continue once it has given up its half.
+	fn subscribe(self: &Rc<Self>, exchange: u64, target: Target<'_>, role: Role) -> std::thread::Result<()> {
 		self.exchanges
 			.borrow_mut()
 			.insert(exchange, Exchange { dispose: None, role });
@@ -237,9 +230,8 @@ impl State {
 				state.settle("webrtc-provide-candidate", state.provide_candidate(exchange, &ice));
 			}
 		});
-		let unwound = Unwound(self, exchange);
-		let dispose = self.signaling.on_candidate(exchange, target, sink);
-		drop(unwound);
+		let subscribed = catch_unwind(AssertUnwindSafe(|| self.signaling.on_candidate(exchange, target, sink)));
+		let dispose = subscribed.inspect_err(|_| self.done(exchange))?;
 		let ended = match self.exchanges.borrow_mut().get_mut(&exchange) {
 			Some(row) => {
 				row.dispose = Some(dispose);
@@ -250,6 +242,7 @@ impl State {
 		if let Some(dispose) = ended {
 			dispose();
 		}
+		Ok(())
 	}
 
 	// The library produced the answer for an accept and hands it out through
@@ -286,7 +279,7 @@ impl State {
 			designator,
 			introducer: None,
 		};
-		if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.subscribe(exchange, target, Role::Accept))) {
+		if let Err(payload) = self.subscribe(exchange, target, Role::Accept) {
 			self.settle("webrtc-fail-exchange", self.fail_exchange(exchange));
 			resume_unwind(payload);
 		}

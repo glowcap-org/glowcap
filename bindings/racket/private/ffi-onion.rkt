@@ -71,11 +71,13 @@
               (call/without-diagnostic glowcap_onion_accept*
                                        listener codec max-frame out))))
 
+;; Both frame calls wait on the partner, so they run off the place and return
+;; `(values rc diagnostic)`.
 (define (glowcap_onion_conn_read_frame conn frame)
-  (call/without-diagnostic glowcap_onion_conn_read_frame* conn frame))
+  (call/off-place glowcap_onion_conn_read_frame* conn frame))
 
 (define (glowcap_onion_conn_write_frame conn frame)
-  (call/without-diagnostic glowcap_onion_conn_write_frame* conn frame))
+  (call/off-place glowcap_onion_conn_write_frame* conn frame))
 
 (define (glowcap_onion_conn_release conn)
   (release-result-code (call/without-diagnostic glowcap_onion_conn_release* conn)))

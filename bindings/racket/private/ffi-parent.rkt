@@ -4,11 +4,17 @@
 ;; Close seals admission, requests FFI cancellation, retires children, joins
 ;; every lease, and only then releases the parent.
 
+(require ffi/unsafe
+         ffi/unsafe/port
+         "finalizer-diagnostics.rkt")
+
 (provide make-ffi-parent
          ffi-parent-open-child
+         ffi-parent-accept-child
          ffi-parent-adopt-or-release!
          ffi-parent-forget!
-         ffi-parent-release!)
+         ffi-parent-release!
+         register-transport-finalizer!)
 
 (struct ffi-parent
   (handle children gate active closing? drained closed shutdown release)
@@ -80,6 +86,48 @@
         (lambda () (release-child child))
         (lambda () (finish-operation! parent)))
        (error who "netlayer closed while operation was in flight")])))
+
+;; Accept one connection from a listener child and return it adopted by
+;; `parent`, with its finalizer registered. `accept-gate` and `closing` are the
+;; listener's: the gate makes readiness plus accept one indivisible consumer
+;; operation, so a sibling accepter parks here as a green thread and re-arms
+;; readiness after this one. It never enters the blocking FFI call on a
+;; readiness edge already spent. `readiness-fd` returns the listener's
+;; descriptor or raises once the listener is closed, and `accept` makes the
+;; foreign call and wraps its connection.
+(define (ffi-parent-accept-child parent who
+                                 #:accept-gate accept-gate
+                                 #:closing closing
+                                 #:readiness-fd readiness-fd
+                                 #:accept accept
+                                 #:release release-child
+                                 #:finalizer finalizer-name)
+  (call-with-semaphore
+   accept-gate
+   (lambda ()
+     (define fd (readiness-fd))
+     (define ready (unsafe-file-descriptor->semaphore fd 'read))
+     (unless ready (error who "listener fd ~a is not pollable" fd))
+     (define outcome
+       (sync (handle-evt ready (lambda (_) 'ready))
+             (handle-evt (semaphore-peek-evt closing) (lambda (_) 'closing))))
+     (when (eq? outcome 'closing)
+       (error who "listener is closed"))
+     ;; No break may fall between the accept and the adoption that owns its
+     ;; connection.
+     (parameterize-break #f
+       (define child
+         (ffi-parent-adopt-or-release! parent (accept) release-child who))
+       (register-transport-finalizer! child finalizer-name release-child)
+       child))))
+
+;; Release `child` when the collector finds it unreachable. A finalizer has no
+;; caller, so a failed release goes to the runtime failure journal under `name`.
+(define (register-transport-finalizer! child name release-child)
+  (register-finalizer
+   child
+   (lambda (unreachable)
+     (run-ffi-finalizer! name (lambda () (release-child unreachable)) #:layer 'transport))))
 
 ;; Accept cannot be a parent operation lease: its listener child owns the FFI
 ;; cancellation edge. Adopt its completed connection afterward, or free it when

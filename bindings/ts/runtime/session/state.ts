@@ -69,9 +69,12 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// Once inbound EOF/read/protocol failure owns teardown, a failed attempt to
 	// write cleanup onto that known-dead stream is secondary, not a new cause.
 	#transportLost = false;
+	// The `performance.now()` instant by which this session's close ends. The
+	// wait for the partner and the wait for the channel's own close share it.
+	#closeDeadline: number | null = null;
 	// Armed when the core delivers this session's CLOSE and cleared when the
 	// writer commits it.
-	#closeDeadline: ReturnType<typeof setTimeout> | null = null;
+	#closeTimer: ReturnType<typeof setTimeout> | null = null;
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
 	// session through a later failed send.
@@ -273,13 +276,21 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return this.#outbound.request();
 	}
 
+	/** The milliseconds left before the close deadline, which the first call
+	 * sets. */
+	#closeTimeLeft(): number {
+		const now = performance.now();
+		this.#closeDeadline ??= now + DRIVER_TRANSPORT_CLOSE_MS;
+		return Math.max(0, this.#closeDeadline - now);
+	}
+
 	closeAfterFlush(result: number): void {
 		// The writer's last pass waits for the partner to read. A partner that
 		// stops reading would hold this session and every close that joins it,
 		// so the wait ends at the deadline and the channel's `close` stops the
 		// parked write. A loop-backed session's driver keeps the same deadline.
-		if (this.#closeDeadline === null && !isLoopChannel(this.#transport)) {
-			this.#closeDeadline = setTimeout(() => {
+		if (this.#closeTimer === null && !isLoopChannel(this.#transport)) {
+			this.#closeTimer = setTimeout(() => {
 				const failure = new GlowcapError(
 					TIMEOUT,
 					"the partner did not read the session's close before its deadline",
@@ -287,7 +298,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				this.recordWireFailure(failure);
 				this.#host.recordRetirementFailure(failure);
 				void settled(this.closeTransport());
-			}, DRIVER_TRANSPORT_CLOSE_MS);
+			}, this.#closeTimeLeft());
 		}
 		this.#outbound.closeAfterFlush(result);
 	}
@@ -472,7 +483,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	finishClose(result: number): void {
-		if (this.#closeDeadline !== null) clearTimeout(this.#closeDeadline);
+		if (this.#closeTimer !== null) clearTimeout(this.#closeTimer);
 		const resolve = this.#closeResolve;
 		const reject = this.#closeReject;
 		this.#closeResolve = null;
@@ -496,7 +507,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 
 	/** Close the channel now and settle with its outcome, or refuse with
 	 * TIMEOUT at the deadline: every close joins this promise, so a channel
-	 * whose own `close` never settles would hold them all. A refusal after the
+	 * whose own `close` never settles would hold them all. Time the writer
+	 * already spent waiting on the partner counts. A refusal after the
 	 * deadline has no caller left and is recorded. A loop-backed session's
 	 * driver keeps the deadline instead. */
 	async #closeChannel(): Promise<void> {
@@ -509,7 +521,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			timer = setTimeout(() => {
 				expired = true;
 				reject(new GlowcapError(TIMEOUT, "the channel did not finish closing before its deadline"));
-			}, DRIVER_TRANSPORT_CLOSE_MS);
+			}, this.#closeTimeLeft());
 		});
 		const observed = closing.catch((error: unknown) => {
 			if (!expired) throw error;

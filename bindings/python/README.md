@@ -109,9 +109,10 @@ the answer, and `host.tell(ref, verb, args)` queues a notification. Inside a
 behavior these calls join its turn.
 
 A told async behavior runs to completion,
-and its failure reaches `host.take_failures()`. A Host bounds the
-async behaviors it runs at once. Past the bound it refuses a told one before
-it starts and reports the refusal the same way.
+and its failure reaches `host.take_failures()`. A Host bounds the told async
+behaviors it runs at once. Past the bound it refuses the next one and reports
+the refusal the same way: a coroutine never starts, and a task or future the
+behavior returned is cancelled. Behaviors that answer a call do not count.
 
 `await host.enliven(sturdyref)`, `await host.enliven(sturdyref, captp_version=...)` and `await host.fetch_at(locator, name)` reach a capability without
 naming a session. They raise a `GlowcapError` whose `code`
