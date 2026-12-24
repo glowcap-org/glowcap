@@ -14,7 +14,11 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 	const host = new Host();
 	const loop = DriverLoop.takeHost(host);
 	const failure = new GlowcapError(INTERNAL, "driver loop failed");
-	(loop as unknown as { _failBackground(error: unknown): void })._failBackground(failure);
+	loop.stepNow = () => {
+		throw failure;
+	};
+	loop.scheduleStep();
+	await new Promise((resolve) => setTimeout(resolve, 0));
 	// A stub listener: admission is already stopped, and only the owned loop's
 	// retirement is under test.
 	const listener = { host, close: () => Promise.resolve() } as unknown as DriverListener;

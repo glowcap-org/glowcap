@@ -20,6 +20,8 @@ A published binding must load compatible archives without assuming a monorepo ch
 
 Loaders apply the configured override, verified download cache, allowed in-tree output and operating-system lookup in the declared order.
 
+The operating-system lookup opens an archive by its bare file name. Linux accepts that name because its loader leaves the working directory out of the search. macOS and Windows refuse it, because their loaders also search the working directory, where a file anyone placed would load as glowcap. There the loader names the configured override and the cache as the ways to supply the archive.
+
 Each binding owns its download and extraction path. The operator fetch script is a contributor tool, not an installation dependency. Checksums and safe extraction precede trust in a cache marker. Archive identity is checked before ordinary calls. Extraction rejects traversal, symlinks and hardlinks and uses a sanitized archive-tool environment. Caller-supplied tar options cannot change the checked extraction.
 
 ## Alternatives and consequences

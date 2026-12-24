@@ -5,10 +5,8 @@
 ;; it. This loader opens ONLY the in-process transport archive, which carries
 ;; the `glowcap_inproc_*` family plus its own thread-local last-error. The
 ;; in-process netlayer is socket-free: two peers in one process wired by pipes,
-;; so accept and the frame reads block the calling
-;; thread; the generated `#:blocking?` marks keep the runtime GC-cooperative
-;; during the park (they do not free the place's green threads: this one-call
-;; surface is driven single-threaded).
+;; so accept and the frame reads wait on the partner. The public module enters
+;; accept only once its listener is readable, and a read runs off the place.
 ;;
 ;; The bound functions and their out-cell wrappers are generated from the
 ;; archive's annotated symbol inventory (`ffi-inproc-gen.rkt`, `zig build
@@ -42,8 +40,10 @@
               (call/without-diagnostic glowcap_inproc_accept*
                                        listener codec max-frame out))))
 
+;; A read waits on the partner, so it runs off the place and returns
+;; `(values rc diagnostic)`. A write appends to an unbounded pipe and never waits.
 (define (glowcap_inproc_conn_read_frame conn frame)
-  (call/without-diagnostic glowcap_inproc_conn_read_frame* conn frame))
+  (call/off-place glowcap_inproc_conn_read_frame* conn frame))
 
 (define (glowcap_inproc_conn_write_frame conn frame)
   (call/without-diagnostic glowcap_inproc_conn_write_frame* conn frame))

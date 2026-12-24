@@ -334,10 +334,10 @@ class IrohNetlayer(_FfiHandleOwner):
         out = ctypes.c_void_p()
         with self._ffi.lease() as raw:
             code = _iroh().glowcap_iroh_netlayer_try_accept(raw, ctypes.byref(out))
-        if code == _WOULD_BLOCK:
-            return None
-        _check_iroh(code)
-        return IrohConnection(out, self)
+            if code == _WOULD_BLOCK:
+                return None
+            _check_iroh(code)
+            return IrohConnection(out, self)
 
     def start_connect(self, request_id: int, node_id: str, addr_hints: str) -> None:
         """Admit one dial without blocking. Completion arrives as EV_CONNECT."""
@@ -355,7 +355,7 @@ class IrohNetlayer(_FfiHandleOwner):
         out = ctypes.c_void_p()
         with self._ffi.lease() as raw:
             _check_iroh(_iroh().glowcap_iroh_netlayer_finish_connect(raw, request_id, ctypes.byref(out)))
-        return IrohConnection(out, self)
+            return IrohConnection(out, self)
 
     def cancel_connect(self, request_id: int) -> None:
         with self._ffi.lease() as raw:

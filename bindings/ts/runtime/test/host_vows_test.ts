@@ -1,11 +1,18 @@
-import { BINDING_BEHAVIOR_TASK_CAP, CLOSED, HOST_ACTION_NEED_GIFT_ID, INTERNAL, INVALID_ARGUMENT } from "@glowcap/abi";
+import {
+	BINDING_BEHAVIOR_TASK_CAP,
+	CLOSED,
+	DESIGNATOR_SCHEME_ADDRESS,
+	HOST_ACTION_NEED_GIFT_ID,
+	INTERNAL,
+	INVALID_ARGUMENT,
+} from "@glowcap/abi";
 import { runAction } from "../action.ts";
 import { FetchFailed, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
-import type { CloseOptions } from "../lifecycle.ts";
+import { bareLocator, formatSturdyRef, parseSturdyRef } from "../locator.ts";
 import { awaitMinted, finishFetch, type PromiseFactoryHandle, promiseFor, RemotePromise } from "../promise.ts";
-import { type LoopChannel, Session } from "../session.ts";
-import { Forward, refFromId } from "../value.ts";
+import { type Channel, type LoopChannel, Session } from "../session.ts";
+import { Forward, type Ref, refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
 
 async function assertRejectsCode(promise: Promise<unknown>, code: number): Promise<void> {
@@ -128,9 +135,9 @@ Deno.test("promise adoption parks FFI release at every post-mint failure", () =>
 	for (const failing of ["mint", "attend", "schedule", "track"] as const) {
 		const failure = new Error(failing);
 		const parked: bigint[] = [];
-		const handle = {
-			ptr: null,
-			hostRaw: null,
+		const handle: PromiseFactoryHandle = {
+			ptr: 0n,
+			hostRaw: 0n,
 			hostOwner: { trackVowOutcome() {}, discardGcArgument() {} },
 			vowMinted: () => {
 				if (failing === "mint") throw failure;
@@ -147,7 +154,10 @@ Deno.test("promise adoption parks FFI release at every post-mint failure", () =>
 			trackVow: () => {
 				if (failing === "track") throw failure;
 			},
-		} as unknown as PromiseFactoryHandle;
+			recordBackgroundFailure: (error) => {
+				throw error;
+			},
+		};
 
 		let observed: unknown = null;
 		try {
@@ -160,25 +170,25 @@ Deno.test("promise adoption parks FFI release at every post-mint failure", () =>
 	}
 });
 
+/** A Host that keeps no session, so a test can adopt one over a made-up
+ * handle and still close the Host. */
+class RegistrylessHost extends Host {
+	override registerSession(): void {}
+}
+
 Deno.test("send admission preserves the exact failure through every dependent handle", async () => {
 	const cause = new Error("scheduler refused progress");
 	for (const failure of [new Error("admission failed", { cause }), { cause }, null, undefined]) {
-		const host = {
-			registerSession() {},
-			drainGc() {
-				throw failure;
-			},
-		} as unknown as Host;
+		const host = new RegistrylessHost();
+		host.drainGc = () => {
+			throw failure;
+		};
 		const session = Session.adoptLoopSession(1n, host, {} as LoopChannel);
 		// Admission must return a handle even for a non-Error raised value. No
 		// argument projection or FFI effect can happen after this refusal.
 		const pending = session.send(refFromId(1n), "get");
 		const dependent = pending.untag("row").index(0).get("value");
-		const nextHost = {
-			registerSession() {},
-			drainGc() {},
-			hosted: new Map(),
-		} as unknown as Host;
+		const nextHost = new RegistrylessHost();
 		const next = Session.adoptLoopSession(2n, nextHost, {} as LoopChannel);
 		const pipelined = next.send(pending, "get");
 		for (const handle of [pending, dependent, pipelined]) {
@@ -188,6 +198,9 @@ Deno.test("send admission preserves the exact failure through every dependent ha
 			);
 			assert(!observed.ok && observed.error === failure, "send replaced the originating failure");
 		}
+		host.drainGc = () => {};
+		await host.close();
+		await nextHost.close();
 	}
 });
 
@@ -347,7 +360,9 @@ Deno.test("an invalid Host close preserves background failure delivery", async (
 	const failure = new Error("background task failed after refused close");
 	let observed: unknown = null;
 	try {
-		const refused = await assertRejects(() => host.close({ pending: "finish" } as unknown as CloseOptions));
+		// A JavaScript caller can leave out what the type requires.
+		const options = JSON.parse('{"pending":"finish"}');
+		const refused = await assertRejects(() => host.close(options));
 		assert(refused instanceof GlowcapError && refused.code === INVALID_ARGUMENT, "invalid close was not refused");
 		host.recordBackgroundFailure(failure);
 		try {
@@ -365,11 +380,20 @@ Deno.test("an invalid Host close preserves background failure delivery", async (
 	assert(observed === failure, "refused close suppressed the active Host's background failure");
 });
 
+/** A Host whose count of running told behaviors a test can set. */
+class CountedHost extends Host {
+	get toldRunning(): number {
+		return this._toldRunning;
+	}
+	set toldRunning(count: number) {
+		this._toldRunning = count;
+	}
+}
+
 Deno.test("a tell past the running-behavior cap is refused before its behavior starts", async () => {
-	const host = new Host();
+	const host = new CountedHost();
 	// Stands in for all but one of a cap's worth of told behaviors still running.
-	const count = host as unknown as { _toldRunning: number };
-	count._toldRunning = BINDING_BEHAVIOR_TASK_CAP - 1;
+	host.toldRunning = BINDING_BEHAVIOR_TASK_CAP - 1;
 	try {
 		const gate = deferred();
 		const started: (string | null)[] = [];
@@ -387,7 +411,7 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		host.tell(actor, "refused");
 		await host.settleActions();
 		assertDeepEquals(started, ["wait"]);
-		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP);
+		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP);
 		const failures = host.takeFailures();
 		assert(
 			failures.length === 1 && failures[0].operation === "tell.behavior" &&
@@ -400,11 +424,11 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		assertEquals(await host.send(proxy, "any"), 7n);
 		await assertRejects(() => host.send(actor, "fail"), "async sentinel");
 		await assertRejects(() => host.send(thrower, "any"), "sync sentinel");
-		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP);
+		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP);
 
 		gate.resolve();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP - 1);
+		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP - 1);
 		host.tell(actor, "admitted");
 		await host.settleActions();
 		assertEquals(started.at(-1), "admitted");
@@ -425,13 +449,80 @@ Deno.test("an inspected Host prints neither its seed nor a durable name", async 
 	}
 });
 
-Deno.test("a refused gift id belongs to its Host", async () => {
+Deno.test("an inspected sturdyref names its locator and not its swissnum", () => {
+	const swissnum = new Uint8Array(24).fill(167);
+	const uri = formatSturdyRef(bareLocator("onion", "service"), swissnum, "next");
+	const parsed = parseSturdyRef(uri, "next");
+	assertDeepEquals([...parsed.swissnum], [...swissnum]);
+	for (const printed of [Deno.inspect(parsed), JSON.stringify(parsed)]) {
+		assert(printed.includes("service"), `a printed sturdyref lost its locator: ${printed}`);
+		assert(!/167|swissnum/.test(printed), "a printed sturdyref carries its swissnum");
+	}
+});
+
+Deno.test("a released Host refuses a gift id", async () => {
 	const host = new Host();
 	await host.close();
-	// The released Host refuses the gift id, as a handoff whose send failed does.
-	await runAction(host, { kind: HOST_ACTION_NEED_GIFT_ID, ticket: 1n });
-	const failures = host.takeFailures();
-	assert(failures.length === 1, `one failure was retained: ${failures.length}`);
-	assert(failures[0].operation === "handoff.gift", `operation: ${failures[0].operation}`);
-	assert(failures[0].layer === "binding", `layer: ${failures[0].layer}`);
+	await assertRejectsCode(runAction(host, { kind: HOST_ACTION_NEED_GIFT_ID, ticket: 1n }), CLOSED);
+	assertEquals(host.takeFailures().length, 0);
+});
+
+/** Dial `exporter` from `host` over an in-memory stream, and fetch its "cap". */
+async function fetchCap(host: Host, exporter: Host, designator: string): Promise<[Session, Ref]> {
+	const unbounded = { highWaterMark: Infinity };
+	const end = (inbound: ReadableStream<Uint8Array>, outbound: WritableStream<Uint8Array>): Channel => {
+		const reader = inbound.getReader();
+		const writer = outbound.getWriter();
+		return {
+			read: async () => (await reader.read()).value ?? null,
+			write: (data) => writer.write(data.slice()),
+			close: async () => {
+				await writer.close().catch(() => {});
+				await reader.cancel();
+			},
+		};
+	};
+	const up = new TransformStream<Uint8Array, Uint8Array>({}, unbounded, unbounded);
+	const down = new TransformStream<Uint8Array, Uint8Array>({}, unbounded, unbounded);
+	exporter.publish("cap", () => null);
+	const [accepted, dialed] = await Promise.all([
+		Session.establishAccepted(exporter, {
+			transport: "tcp",
+			designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+			serverDesignator: designator,
+			channel: end(up.readable, down.writable),
+			verifiedChannelKey: null,
+		}, 5_000),
+		Session.establishDialedLocator(
+			host,
+			bareLocator("tcp", designator),
+			end(down.readable, up.writable),
+			5_000,
+			null,
+		),
+	]);
+	for (const session of [accepted, dialed]) void session.serve().catch(() => {});
+	return [dialed, await dialed.fetch("cap")];
+}
+
+Deno.test("a gift id that cannot be drawn is journaled by the C Host", async () => {
+	const [gifter, exporter, recipient] = [new Host(), new Host(), new Host()];
+	const draw = crypto.getRandomValues;
+	try {
+		const [, gift] = await fetchCap(gifter, exporter, "127.0.0.1:9021");
+		const [session, target] = await fetchCap(gifter, recipient, "127.0.0.1:9022");
+		crypto.getRandomValues = () => {
+			throw new Error("entropy unavailable");
+		};
+		// A tell has no answer to break, so the failure has only the journal.
+		await session.tell(target, "keep", [gift]);
+		await gifter.settleActions();
+		const failures = gifter.takeFailures();
+		assertDeepEquals(failures.map((f) => [f.operation, f.layer, f.primaryName]), [
+			["handoff.gift", "core", "EntropyUnavailable"],
+		]);
+	} finally {
+		crypto.getRandomValues = draw;
+		for (const host of [gifter, exporter, recipient]) await host.close().catch(() => {});
+	}
 });

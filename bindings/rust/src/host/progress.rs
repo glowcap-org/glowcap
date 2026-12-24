@@ -32,18 +32,6 @@ impl HostShared {
 		self.note_close_activity();
 	}
 
-	/// Report the failure of one effect that has no caller left to take it.
-	pub(crate) fn report_callerless_failure(&self, operation: &str, error: &Error) {
-		self.context.report_failure(
-			crate::FailureLayer::Binding,
-			crate::FailureScope::Host,
-			self.diagnostic_id,
-			0,
-			operation,
-			error,
-		);
-	}
-
 	pub(crate) fn record_retirement_failure(&self, error: Error) {
 		let mut retained = self.retirement_failure.borrow_mut();
 		*retained = Some(match retained.take() {

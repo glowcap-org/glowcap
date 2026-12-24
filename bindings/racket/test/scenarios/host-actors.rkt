@@ -8,7 +8,8 @@
 ;; far-promise break. A partner's op:abort stays readable after its session is
 ;; released.
 
-(require "prelude.rkt")
+(require "prelude.rkt"
+         (only-in "../../private/trampoline.rkt" make-publication-trampoline))
 
 (define m (make-fresh-host))
 (define count 0)
@@ -286,3 +287,52 @@
              (= (unbox break-mint-closes) 1))
         "a break at session mint releases the shell and closes the channel once")
 (host-close! break-mint-host)
+
+;; A break that lands while C commits a publication is delivered after the
+;; commit, so the bound name keeps the trampoline it calls. A durable name the
+;; break kept from its caller is withdrawn, and the same entropy mints it again.
+(define break-publish-host (make-fresh-host))
+(define (break-escapes? thunk)
+  (define escaped (box #f))
+  (define worker
+    (thread (lambda ()
+              (with-handlers ([exn:break? (lambda (_) (set-box! escaped #t))]) (thunk)))))
+  (expect (sync/timeout 5 worker) "the publishing worker ends")
+  (unbox escaped))
+(define break-publish-tramp (make-publication-trampoline (lambda _ (void))))
+(expect (break-escapes?
+         (lambda ()
+           (call-with-publication break-publish-host break-publish-tramp
+             (lambda ()
+               (define name (pin-immobile #"kept"))
+               (check/host (glowcap_host_publish (host-ptr break-publish-host) name 4
+                                                 break-publish-tramp #f #f))
+               (break-thread (current-thread))))))
+        "a break during a publication reaches its caller")
+(expect (hash-ref (host-keep break-publish-host) break-publish-tramp #f)
+        "a break after the commit keeps the published trampoline")
+(expect (host-unpublish break-publish-host "kept") "the interrupted publication bound its name")
+
+(define break-mint-entropy (make-bytes HOST-DURABLE-ENTROPY-LEN 9))
+(define break-mint-reference (host-spawn break-publish-host (lambda _ (void))))
+(define (mint-durable! out)
+  (glowcap_host_publish_reference (host-ptr break-publish-host) (ref->c break-mint-reference)
+                                  (pin-immobile break-mint-entropy) HOST-DURABLE-ENTROPY-LEN
+                                  out (bytes-length out)))
+(define break-minted-name #f)
+(expect (break-escapes?
+         (lambda ()
+           (call-minting-durable-name break-publish-host
+             (lambda (out)
+               (define written (mint-durable! out))
+               (set! break-minted-name (bytes->string/utf-8 (subbytes out 0 written)))
+               (break-thread (current-thread))
+               written))))
+        "a break during a durable mint reaches its caller")
+(expect (not (host-remove-durable break-publish-host break-minted-name))
+        "a break after the mint withdraws the name nobody received")
+(expect (equal? break-minted-name
+                (host-publish-reference break-publish-host break-mint-reference break-mint-entropy))
+        "the same entropy restores the withdrawn name")
+(host-close! break-publish-host)
+(printf "racket test OK: a break during a publication loses neither the behavior nor the name\n")

@@ -19,13 +19,12 @@
 ;;
 ;; A listener binds to a string designator (any opaque token, not a host:port)
 ;; and a dialer names that designator. The embedder shuttles whole frames over
-;; the pipe as with TCP. Blocking; in-process only.
+;; the pipe as with TCP. In-process only.
 
 (require ffi/unsafe
          ffi/unsafe/port
          "private/constants.rkt"
          "private/ffi-inproc.rkt"
-         "private/finalizer-diagnostics.rkt"
          "private/locator.rkt"
          "private/ffi-parent.rkt"
          "private/seam.rkt"
@@ -67,7 +66,7 @@
   (define-values (rc h) (glowcap_inproc_netlayer_new))
   (check/inproc rc)
   (define nl (inproc-netlayer (make-ffi-parent h glowcap_inproc_netlayer_release)))
-  (register-finalizer nl (lambda (q) (inproc-netlayer-release! q)))
+  (register-transport-finalizer! nl "inproc-netlayer.finalize" inproc-netlayer-release!)
   nl)
 
 (define (inproc-connector)
@@ -117,12 +116,7 @@
          (check/inproc fd-rc))
        (inproc-listener h fd (make-semaphore 1) (make-semaphore 0) nl))
      inproc-listener-release!))
-  (register-finalizer
-   lst
-   (lambda (q)
-     (run-ffi-finalizer! "inproc-listener.finalize"
-                            (lambda () (inproc-listener-release! q))
-                            #:layer 'transport)))
+  (register-transport-finalizer! lst "inproc-listener.finalize" inproc-listener-release!)
   lst)
 
 (define (inproc-netlayer-connect nl designator [codec 'syrup] [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP])
@@ -137,41 +131,24 @@
        (check/inproc rc)
        (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl))
      inproc-connection-release!))
-  (register-finalizer cn (lambda (q) (inproc-connection-release! q)))
+  (register-transport-finalizer! cn "inproc-connection.finalize" inproc-connection-release!)
   cn)
 
 (define (inproc-listener-accept lst [codec 'syrup] [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP])
-  (call-with-semaphore
-   (inproc-listener-accept-gate lst)
+  (define nl (inproc-listener-netlayer lst))
+  (ffi-parent-accept-child
+   (inproc-netlayer-owner nl) 'inproc-listener-accept
+   #:accept-gate (inproc-listener-accept-gate lst)
+   #:closing (inproc-listener-closing lst)
+   #:readiness-fd (lambda () (inproc-listener-readiness-fd lst))
+   #:accept
    (lambda ()
-     ;; The listener exposes a wake channel for this otherwise fd-less transport.
-     ;; The gate makes readiness plus accept one indivisible consumer operation:
-     ;; a sibling accepter parks here and re-arms readiness after this one, so it
-     ;; can never enter the blocking FFI call on a readiness edge already spent.
-     (define fd (inproc-listener-readiness-fd lst))
-     (define ready (unsafe-file-descriptor->semaphore fd 'read))
-     (unless ready (error 'inproc-listener-accept "inproc listener fd ~a is not pollable" fd))
-     (define outcome
-       (sync (handle-evt ready (lambda (_) 'ready))
-             (handle-evt (semaphore-peek-evt (inproc-listener-closing lst))
-                         (lambda (_) 'closing))))
-     (when (eq? outcome 'closing)
-       (error 'inproc-listener-accept "listener is closed"))
-     ;; No break may fall between the accept and the adoption that owns its
-     ;; connection.
-     (parameterize-break #f
-       (define-values (rc h)
-         (glowcap_inproc_accept (inproc-listener-handle lst) (codec-id codec) max-frame))
-       (check/inproc rc)
-       (define nl (inproc-listener-netlayer lst))
-       (define cn
-         (ffi-parent-adopt-or-release!
-          (inproc-netlayer-owner nl)
-          (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl)
-          inproc-connection-release!
-          'inproc-listener-accept))
-       (register-finalizer cn (lambda (q) (inproc-connection-release! q)))
-       cn))))
+     (define-values (rc h)
+       (glowcap_inproc_accept (inproc-listener-handle lst) (codec-id codec) max-frame))
+     (check/inproc rc)
+     (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl))
+   #:release inproc-connection-release!
+   #:finalizer "inproc-connection.finalize"))
 
 (define (inproc-listener-readiness-fd lst)
   (or (inproc-listener-fd lst) (error 'inproc-listener-readiness-fd "listener is closed")))
@@ -191,7 +168,8 @@
          (inproc-netlayer-forget! (inproc-listener-netlayer lst) lst)
          (check/inproc release-code))))))
 
-;; Block for one whole frame's bytes, or `eof` on a graceful end of stream.
+;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful
+;; end of stream. Other threads in the place keep running.
 (define (inproc-connection-read-frame cn)
   (call-with-semaphore
    (inproc-connection-read-gate cn)
@@ -199,11 +177,11 @@
      (define h (inproc-connection-handle cn))
      (unless h (error 'inproc-connection-read-frame "connection is closed"))
      (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-     (define code (glowcap_inproc_conn_read_frame h mf))
+     (define-values (code diagnostic) (glowcap_inproc_conn_read_frame h mf))
      (cond
        [(= code ERR-CLOSED) eof]
        [else
-        (check/inproc code)
+        (check-with code (lambda () diagnostic))
         (dynamic-wind
          void
          (lambda ()

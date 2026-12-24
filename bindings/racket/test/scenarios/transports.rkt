@@ -211,6 +211,15 @@
    (lambda (f) (inproc-connection-write-frame! inproc-client f))
    (lambda () (inproc-connection-read-frame inproc-server))
    (lambda (f) (inproc-connection-write-frame! inproc-server f))))
+;; A read waiting on an idle partner parks its own thread. The timeout below could
+;; not fire if the read stopped the place, and the write could not end the wait.
+(define inproc-reading
+  (thread (lambda () (channel-put inproc-accepted (inproc-connection-read-frame inproc-server)))))
+(expect (not (sync/timeout 0.1 inproc-accepted)) "inproc: a read waits on an idle partner")
+(inproc-connection-write-frame! inproc-client #"late")
+(expect (equal? #"late" (sync/timeout 5 inproc-accepted))
+        "inproc: a write from the same place ends the parked read")
+(thread-wait inproc-reading)
 (expect (equal? 15 inproc-total)
         (format "inproc: counter.add(5) expected 15 over the socket-free netlayer, got ~a"
                 inproc-total))
@@ -552,6 +561,31 @@
   (expect (equal? "17:<8'op:abort3\"bye>" (await-record seen #rx"^wrote (.*)$"))
           "onion: a dial carried a framed message over the circuit")
   (onion-connection-release! cn)
+  (onion-netlayer-release! nl)
+  (stop!))
+
+;; A write to a circuit nothing reads parks its own thread, and a release from
+;; another thread ends it. A session's close deadline depends on both. The daemon
+;; reads one short prefix per circuit, so the socket fills.
+(let ()
+  (define-values (_control socks _seen stop!) (start-fake-tor))
+  (define frame-bytes (* 1024 1024))
+  (define nl (make-onion-netlayer #:socks socks))
+  (define cn (onion-netlayer-connect nl onion-service-id 'syrup (* 2 frame-bytes)))
+  (define ended (make-channel))
+  (void
+   (thread
+    (lambda ()
+      (channel-put ended
+                   (with-handlers ([exn:fail? values])
+                     (for ([_ (in-range 64)])
+                       (onion-connection-write-frame! cn (make-bytes frame-bytes 7)))
+                     'written)))))
+  (expect (not (sync/timeout 1 ended)) "onion: a write waits on a circuit nothing reads")
+  (define released (thread (lambda () (onion-connection-release! cn))))
+  (expect (exn:fail:glowcap? (sync/timeout 5 ended))
+          "onion: a release ends the parked write with a typed failure")
+  (expect (sync/timeout 5 released) "onion: the release returns once the write has ended")
   (onion-netlayer-release! nl)
   (stop!))
 
