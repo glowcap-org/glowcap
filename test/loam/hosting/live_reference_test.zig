@@ -89,8 +89,8 @@ const Fixture = struct {
         self.target = try self.host.liftLocalActor(actor);
     }
     fn deinit(self: *Fixture) void {
-        self.host.releaseCapabilityTerminal(self.target, null);
-        self.host.releaseCapabilityTerminal(self.root, null);
+        self.host.releaseCapabilityTerminal(self.target);
+        self.host.releaseCapabilityTerminal(self.root);
         self.attached.destroy() catch unreachable;
         self.scope.deinit() catch unreachable;
         self.host.deinit();
@@ -296,13 +296,13 @@ test "loam live dependent exporter observes only exact committed remote custody"
     defer fixture.deinit();
     const actor = try remote.vat.spawn(f.driver.Hosting(Echo), .{ .inner = .{} });
     const endpoint = try remote.liftLocalActor(actor);
-    defer remote.releaseCapabilityTerminal(endpoint, null);
+    defer remote.releaseCapabilityTerminal(endpoint);
     const swiss = try remote.publishDurableCapability(@splat(0x37), endpoint);
     const pair = try pairs.openPair(&fixture.host, &remote, "127.0.0.1:9737");
     var fetched: CapturedRef = .{};
     try fixture.host.vowOn(try fixture.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
-    fixture.host.releaseCapabilityTerminal(fixture.target, null);
+    fixture.host.releaseCapabilityTerminal(fixture.target);
     fixture.target = try fixture.host.liftCapability(pair.a, try fetched.require());
     try std.testing.expect((try fixture.scope.dependentExporter(fixture.target)) == null);
     try std.testing.expect((try fixture.scope.dependentExporter(fixture.root)) == null);
@@ -408,10 +408,10 @@ test "loam live reference restart in an open Store refuses old fields without su
     const put = try fixture.put("put", 256);
     try fixture.drain();
     put.deinit();
-    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    fixture.host.releaseCapabilityTerminal(fixture.root);
     try fixture.attached.destroy();
     try fixture.scope.deinit();
-    fixture.host.releaseCapabilityTerminal(fixture.target, null);
+    fixture.host.releaseCapabilityTerminal(fixture.target);
     fixture.host.deinit();
     const incarnation = fixture.data.store.metadata.incarnation;
     fixture.host = support.init(a, @splat(0x72), .{
@@ -447,7 +447,7 @@ test "loam live reference hosted startup fences admission through exact unknown 
         var fixture: Fixture = undefined;
         try fixture.init();
         defer fixture.deinit();
-        fixture.host.releaseCapabilityTerminal(fixture.root, null);
+        fixture.host.releaseCapabilityTerminal(fixture.root);
         try fixture.attached.destroy();
         try fixture.scope.deinit();
         fixture.attached = try f.hosting.Attachment.create(a, &fixture.host, &fixture.data.store, &behaviors, .{});
@@ -484,7 +484,7 @@ test "loam live reference a failed startup read settles startup and is not retur
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    fixture.host.releaseCapabilityTerminal(fixture.root);
     try fixture.attached.destroy();
     try fixture.scope.deinit();
     // A cold Store holds no resident marker, so startup must read it.
@@ -545,7 +545,7 @@ test "loam live reference an ordinary committed call does not confirm hosted sta
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    fixture.host.releaseCapabilityTerminal(fixture.root, null);
+    fixture.host.releaseCapabilityTerminal(fixture.root);
     try fixture.attached.destroy();
     try fixture.scope.deinit();
     // A cold Store holds no resident marker, so startup must read it.

@@ -542,7 +542,7 @@ fn checkCallbackBinding(store: *c.GlowcapLoamStore, content_id: @import("loam_co
     };
     const core_host = (try c.embedding.attachment(attachment)).value.host;
     const held = try core_host.liftLocalActor(try core_host.vat.spawn(driver.Hosting(Live), .{ .inner = .{} }));
-    defer core_host.releaseCapabilityTerminal(held, null);
+    defer core_host.releaseCapabilityTerminal(held);
     probe.sizing.reference = .{ .id = held.raw() };
     try checkReferenceSizing(behavior, &probe.sizing, input);
     _ = try behavior.requirement(behavior.context, arena.allocator(), input);

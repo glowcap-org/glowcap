@@ -174,7 +174,7 @@ pub fn tryRecipientGive(conf: *ConfCtx, event: *engine.Event) !bool {
 
 fn runRecipientGive(shared: *Shared, session: *HostSession, give: model.HandoffGive) !void {
     const capability_ref = try shared.host.acceptInlineGive(session, give);
-    errdefer shared.host.releaseCapabilityTerminal(capability_ref, null);
+    errdefer shared.host.releaseCapabilityTerminal(capability_ref);
     try shared.host.releaseCapability(capability_ref, 1);
 }
 

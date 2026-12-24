@@ -69,7 +69,7 @@ fn retirement(effect: enum { serve, discard }) !void {
     const recipient_pair = try h.openPair(a, &recipient, &relay, "127.0.0.1:7196", &dials);
     _ = try home.publish("destination", h.Widget, .{});
     const target = try relay.liftCapability(home_pair.a, try fetch(&relay, home_pair, "destination", &dials));
-    defer relay.releaseCapabilityTerminal(target, null);
+    defer relay.releaseCapabilityTerminal(target);
     _ = try relay.publish("gift", core.Hosting(Gift), .{ .inner = .{ .target = target } });
     const vendor = try fetch(&recipient, recipient_pair, "gift", &dials);
     const vendor_local = try recipient.node.lowerForConn(recipient_pair.a.peer_handle, vendor);

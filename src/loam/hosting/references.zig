@@ -280,7 +280,7 @@ pub const Set = struct {
             // The call arena outlives this Save only because its release
             // runs at the top level (`drive.retirePreparation` asserts it).
             slot.save = try save_mod.beginPrepared(self.call.attachment, self.call.arena(), scratch.allocator(), slot.capability.?, uri, self.call.work);
-            self.call.attachment.host.releaseCapabilityTerminal(slot.capability.?, null);
+            self.call.attachment.host.releaseCapabilityTerminal(slot.capability.?);
             slot.capability = null;
         }
         return switch (slot.save.?.result()) {
@@ -590,7 +590,7 @@ pub const Set = struct {
             if (slot.live) |live| live.cancel();
             if (slot.save) |save| save.deinit();
             if (slot.enliven) |enliven| enliven.deinit();
-            if (slot.capability) |capability| self.call.attachment.host.releaseCapabilityTerminal(capability, null);
+            if (slot.capability) |capability| self.call.attachment.host.releaseCapabilityTerminal(capability);
             if (slot.lease) |lease| store.release(lease) catch unreachable;
             if (slot.retention) |retention| store.releaseRetention(retention) catch unreachable;
         }

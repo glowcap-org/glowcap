@@ -212,14 +212,14 @@ pub const Attachment = struct {
         const source_entry = self.liveEntry(source) orelse return error.NotDurable;
         const guard = try self.host.retainLocalCapability(source_entry.actor.?);
         const retained = self.host.retainValueCapabilities(self.allocator, &.{.{ .capability = target }}) catch |err| {
-            self.host.releaseCapabilityTerminal(guard, null);
+            self.host.releaseCapabilityTerminal(guard);
             return err;
         };
         defer self.allocator.free(retained);
         const held_target = retained[0];
         if (self.dependent_facets == std.math.maxInt(usize)) {
-            self.host.releaseCapabilityTerminal(held_target, null);
-            self.host.releaseCapabilityTerminal(guard, null);
+            self.host.releaseCapabilityTerminal(held_target);
+            self.host.releaseCapabilityTerminal(guard);
             return error.EndpointCapacity;
         }
         self.dependent_facets += 1;

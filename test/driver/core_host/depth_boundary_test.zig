@@ -148,11 +148,11 @@ fn settledData(host: *core.Host, arena: std.mem.Allocator, data: core.Value) !co
         }
     };
     const target = try @import("pending_fixture.zig").spawn(host, Echo, .{ .value = data });
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const vow = try host.sendApplicationValues(target, "read", &.{}, arena);
     defer host.vowRelease(vow) catch unreachable;
     const promise = try host.vowCapability(vow);
-    errdefer host.releaseCapabilityTerminal(promise, null);
+    errdefer host.releaseCapabilityTerminal(promise);
     while (try host.nextAction()) |_| {}
     const id = host.capabilities.resolve(promise).?.deferred;
     try std.testing.expectEqual(.fulfilled_data, std.meta.activeTag(host.capability_promises.get(id).?.state));

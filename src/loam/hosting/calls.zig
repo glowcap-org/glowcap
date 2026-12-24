@@ -147,8 +147,8 @@ pub const DependentEndpoint = struct {
     }
 
     pub fn deinit(self: *DependentEndpoint, _: std.mem.Allocator) void {
-        self.owner.host.releaseCapabilityTerminal(self.target, null);
-        self.owner.host.releaseCapabilityTerminal(self.guard, null);
+        self.owner.host.releaseCapabilityTerminal(self.target);
+        self.owner.host.releaseCapabilityTerminal(self.guard);
         std.debug.assert(self.owner.dependent_facets != 0);
         self.owner.dependent_facets -= 1;
         h.releaseClosed(self.owner);
@@ -193,7 +193,7 @@ fn admit(entry: *h.Entry, turn: *actors.Turn, session: ?*driver.HostSession, sel
         const retained = try owner.host.retainValueCapabilities(op.memory.input.allocator(), &.{.{ .capability = target }});
         op.dependent_target = retained[0];
     }
-    errdefer if (op.dependent_target) |target| owner.host.releaseCapabilityTerminal(target, null);
+    errdefer if (op.dependent_target) |target| owner.host.releaseCapabilityTerminal(target);
     const arena = op.memory.input.allocator();
     op.verb = try arena.dupe(u8, verb);
     const copied = try arena.alloc(driver.Value, args.len);

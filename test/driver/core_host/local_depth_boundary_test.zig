@@ -49,7 +49,7 @@ test "a call to a local capability and the reply it returns follow the session's
         defer host.deinit();
         var calls: usize = 0;
         const target = try spawn(&host, Echo, .{ .calls = &calls });
-        defer host.releaseCapabilityTerminal(target, null);
+        defer host.releaseCapabilityTerminal(target);
         const values = try shapes.valueArgs(arena.allocator(), depth, shape);
         if (shapes.admitted(shape, depth)) {
             // Admitted at the call, the handler runs and the same value
@@ -77,7 +77,7 @@ test "a resolver settling a deferred local answer follows the session's count an
         defer host.deinit();
         var resolver: u64 = 0;
         const target = try spawn(&host, Deferred, .{ .resolver = &resolver });
-        defer host.releaseCapabilityTerminal(target, null);
+        defer host.releaseCapabilityTerminal(target);
         const call = try host.callLocalCapability(allocator, target, "defer", &.{}, reply_bytes);
         defer call.deinit();
         try host.vat.drive();
@@ -108,7 +108,7 @@ test "resolverFulfill of an owned argument follows the plain-data count and stay
         defer host.deinit();
         var resolver: u64 = 0;
         const target = try spawn(&host, Deferred, .{ .resolver = &resolver });
-        defer host.releaseCapabilityTerminal(target, null);
+        defer host.releaseCapabilityTerminal(target);
         const call = try host.callLocalCapability(allocator, target, "defer", &.{}, reply_bytes);
         defer call.deinit();
         try host.vat.drive();
@@ -201,15 +201,15 @@ test "a served forward to a local actor whose reply is past the ceiling breaks t
     const counter = try server.vat.spawn(Bump, .{ .count = &bumps });
     const actor = try server.vat.spawn(RawDeep, .{ .counter = counter });
     const raw = server.adoptReservedLocalCapability(reservation, actor);
-    defer server.releaseCapabilityTerminal(raw, null);
+    defer server.releaseCapabilityTerminal(raw);
     const hop = try spawn(&server, Hop, .{ .target = raw });
-    defer server.releaseCapabilityTerminal(hop, null);
+    defer server.releaseCapabilityTerminal(hop);
     const name = try server.publishDurableCapability(@splat(0x84), hop);
     var found: h.CapturedRef = .{};
     try client.vowOn(try client.fetch(pair.a, name.slice()), .{ .ctx = &found, .func = h.CapturedRef.record });
     try h.pumpToQuiescence(allocator, &hosts, &pairs, &dials);
     const remote = try client.liftCapability(pair.a, try found.require());
-    defer client.releaseCapabilityTerminal(remote, null);
+    defer client.releaseCapabilityTerminal(remote);
 
     for ([_]struct { verb: []const u8, broken: bool }{
         .{ .verb = "deep", .broken = true },

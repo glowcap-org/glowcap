@@ -92,7 +92,7 @@ const Setup = struct {
         try t.a.releaseCapability(Minter.minted.?, 1);
         try t.a.vowRelease(Minter.vow);
         try t.a.vowRelease(s.mint);
-        t.a.releaseCapabilityTerminal(s.minter, null);
+        t.a.releaseCapabilityTerminal(s.minter);
         for (s.fillers[0..s.filler_len], s.filler_vows[0..s.filler_len]) |filler, vow| {
             try t.a.releaseCapability(filler, 1);
             try t.a.vowRelease(vow);
@@ -133,5 +133,5 @@ test "a session release that retires such a promise holds its row while queued w
     try std.testing.expect(Minter.minted != null);
     try std.testing.expectEqual(@as(usize, 0), t.a.vat.local_ingress.pending_turns);
     try t.a.releaseCapability(Minter.minted.?, 1);
-    t.a.releaseCapabilityTerminal(s.minter, null);
+    t.a.releaseCapabilityTerminal(s.minter);
 }

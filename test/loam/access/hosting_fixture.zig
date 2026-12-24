@@ -260,7 +260,7 @@ pub const Hosted = struct {
         self.attached = try loam.hosting.Attachment.create(store.allocator, &self.host, store, &self.behaviors, options);
         errdefer self.attached.destroy() catch unreachable;
         self.use = try self.restore(backend, use);
-        errdefer self.host.releaseCapabilityTerminal(self.use, null);
+        errdefer self.host.releaseCapabilityTerminal(self.use);
         self.control = try self.restore(backend, control);
     }
     pub fn restore(self: *Hosted, backend: anytype, id: loam.core.ObjectId) !driver.Capability {

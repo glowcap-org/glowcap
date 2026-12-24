@@ -60,7 +60,7 @@ test "core host retained work refuses completed and cancelled leases before effe
     defer host.deinit();
     const actor = try host.vat.spawn(Widget, .{});
     const target = try host.retainLocalCapability(actor);
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     const sturdy = harness.tcpSturdyref("127.0.0.1:7991", "held");
     var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 0 });
     var work = try host.admitPendingWork();

@@ -574,7 +574,7 @@ fn resolverCapability(local: bool) !void {
     try server.vowOn(try server.fetch(other.a, "widget"), .{ .ctx = &imported, .func = CapturedRef.record });
     try pumpToQuiescence(allocator, &hosts, &pairs, &dials);
     const foreign = try server.liftCapability(other.a, try imported.require());
-    defer server.releaseCapabilityTerminal(foreign, null);
+    defer server.releaseCapabilityTerminal(foreign);
     var resolver: u64 = 0;
     const hosted = try pair.b.served.publish(&server.vat, "worker", Deferring, .{ .host = &server, .session = pair.b, .out_resolver = &resolver });
     var fetched = CapturedRef{};
@@ -584,7 +584,7 @@ fn resolverCapability(local: bool) !void {
     const session = if (local) pair.b else pair.a;
     const target = if (local) hosted.nearRef() else try fetched.require();
     const held_target = try caller.liftCapability(session, target);
-    defer caller.releaseCapabilityTerminal(held_target, null);
+    defer caller.releaseCapabilityTerminal(held_target);
     const answer = try caller.callCapability(allocator, session, held_target, "work", &.{}, 4096);
     defer answer.deinit();
     try pumpToQuiescence(allocator, &hosts, &pairs, &dials);

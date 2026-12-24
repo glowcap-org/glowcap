@@ -57,7 +57,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
     const before_facets = bytes.liveBytes();
     var facets: [8]driver.Capability = undefined;
     var held: usize = 0;
-    defer for (facets[0..held]) |cap| self.host.releaseCapabilityTerminal(cap, null);
+    defer for (facets[0..held]) |cap| self.host.releaseCapabilityTerminal(cap);
     for (&facets) |*cap| {
         const returned = try self.host.callCapability(self.allocator, session, self.items[0].use, "dependent", &.{}, 512);
         defer returned.deinit();

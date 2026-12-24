@@ -139,11 +139,11 @@ pub const Scope = struct {
         const owner = self.owner orelse return error.LiveScopeNotStarted;
         const source_entry = try owner.entryFor(source);
         const guard = try self.host.retainLocalCapability(source_entry.actor.?);
-        defer self.host.releaseCapabilityTerminal(guard, null);
+        defer self.host.releaseCapabilityTerminal(guard);
         const held = try self.host.retainValueCapabilities(scratch, &.{.{ .capability = target }});
         defer self.host.releaseCapabilityRetains(held);
         const facet = try owner.projectDependent(source_entry.id, held[0]);
-        defer self.host.releaseCapabilityTerminal(facet, null);
+        defer self.host.releaseCapabilityTerminal(facet);
         const entry = try self.reserve(scratch, facet);
         entry.dependent = .{ .source = guard, .target = held[0] };
         return entry;
@@ -252,7 +252,7 @@ pub const Scope = struct {
 
     fn release(self: *Scope, entry: *Reservation) void {
         if (entry.phase == .committed) std.debug.assert(self.by_recipe.remove(entry.staged.?.edge.target));
-        self.host.releaseCapabilityTerminal(entry.capability, null);
+        self.host.releaseCapabilityTerminal(entry.capability);
         entry.* = .{};
     }
 };

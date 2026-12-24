@@ -31,7 +31,7 @@ test "loam saved proof stages one recipe per transaction and never reuses an abo
         const lease = try records.load(&store, &backend, id);
         defer store.release(lease) catch unreachable;
         const held = try target.restore(lease);
-        defer host.releaseCapabilityTerminal(held, null);
+        defer host.releaseCapabilityTerminal(held);
         const baseline = host.capabilities.retainCount(held).?;
         var memory: f.hosting.Call.Memory = undefined;
         memory.init(a, 1024 * 1024);
@@ -117,7 +117,7 @@ test "loam reference preparation restores more cold recipes than cache slots" {
         defer memory.deinit();
         const target_lease = try records.load(&store, &backend, id);
         const held = try target.restore(target_lease);
-        defer host.releaseCapabilityTerminal(held, null);
+        defer host.releaseCapabilityTerminal(held);
         var root = try store.currentView(target_lease);
         root.payload = try memory.working.allocator().dupe(u8, root.payload);
         root.edge_bytes = try memory.working.allocator().dupe(u8, root.edge_bytes);

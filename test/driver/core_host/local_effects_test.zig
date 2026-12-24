@@ -70,7 +70,7 @@ test "core host ingress configuration admits bounded file payloads and freezes b
         try std.testing.expectEqual(before, counted.allocs);
         var calls: usize = 0;
         const child = try spawn(&host, Child, .{ .calls = &calls });
-        defer host.releaseCapabilityTerminal(child, null);
+        defer host.releaseCapabilityTerminal(child);
         const bytes = try a.alloc(u8, 64 * 1024);
         defer a.free(bytes);
         @memset(bytes, 7);
@@ -107,22 +107,22 @@ test "core host local callback effects share admission and rollback through actu
         var calls: usize = 0;
         const actor = try exporter.vat.spawn(WireChild, .{ .calls = &calls });
         const foreign = try exporter.retainLocalCapability(actor);
-        defer exporter.releaseCapabilityTerminal(foreign, null);
+        defer exporter.releaseCapabilityTerminal(foreign);
         const swiss = try exporter.publishDurableCapability(@splat(0x61), foreign);
         const pair = try pairs.openPair(&host, &exporter, "127.0.0.1:7940");
         var fetched: capture.CapturedRef = .{};
         try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const imported = try host.liftCapability(pair.a, try fetched.require());
-        defer host.releaseCapabilityTerminal(imported, null);
+        defer host.releaseCapabilityTerminal(imported);
         const near = try spawn(&host, Child, .{ .calls = &calls });
-        defer host.releaseCapabilityTerminal(near, null);
+        defer host.releaseCapabilityTerminal(near);
         const leaf = if (remote) imported else near;
         const hop = try spawn(&host, Hop, .{ .target = leaf });
-        defer host.releaseCapabilityTerminal(hop, null);
+        defer host.releaseCapabilityTerminal(hop);
         var vow: u64 = 0;
         const parent = try spawn(&host, Parent, .{ .target = if (forwarded) hop else leaf, .vow = &vow, .tell = tell, .fail = mode == .failed });
-        defer host.releaseCapabilityTerminal(parent, null);
+        defer host.releaseCapabilityTerminal(parent);
         const call = try host.callLocalCapability(a, parent, "start", &.{.{ .list = &.{ .{ .capability = near }, .{ .capability = near } } }}, 512);
         defer call.deinit();
         if (mode == .finish) host.beginClose(.{ .finish = .unbounded }, 0);
@@ -184,10 +184,10 @@ test "core host local callback effects defer exact public custody and cancel onl
         var calls: usize = 0;
         var resolver: u64 = 0;
         const child = try spawn(&host, Child, .{ .calls = &calls, .resolver = &resolver });
-        defer host.releaseCapabilityTerminal(child, null);
+        defer host.releaseCapabilityTerminal(child);
         var vow: u64 = 0;
         const parent = try spawn(&host, Parent, .{ .target = child, .vow = &vow, .tell = false });
-        defer host.releaseCapabilityTerminal(parent, null);
+        defer host.releaseCapabilityTerminal(parent);
         const call = try host.callLocalCapability(a, parent, "start", &.{.{ .integer = 1 }}, 512);
         defer call.deinit();
         while (try host.nextAction()) |_| {}
@@ -220,10 +220,10 @@ test "core host local callback effects preserve public resolver on reply allocat
     var calls: usize = 0;
     var resolver: u64 = 0;
     const child = try spawn(&host, Child, .{ .calls = &calls, .resolver = &resolver });
-    defer host.releaseCapabilityTerminal(child, null);
+    defer host.releaseCapabilityTerminal(child);
     var vow: u64 = 0;
     const parent = try spawn(&host, Parent, .{ .target = child, .vow = &vow, .tell = false });
-    defer host.releaseCapabilityTerminal(parent, null);
+    defer host.releaseCapabilityTerminal(parent);
     const call = try host.callLocalCapability(a, parent, "start", &.{.{ .integer = 1 }}, 512);
     defer call.deinit();
     while (try host.nextAction()) |_| {}
@@ -270,10 +270,10 @@ fn constructorRefusal(failure_index: usize, tell: bool) !bool {
     defer host.deinit();
     var calls: usize = 0;
     const child = try spawn(&host, Child, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(child, null);
+    defer host.releaseCapabilityTerminal(child);
     var vow: u64 = 0;
     const parent = try spawn(&host, Parent, .{ .target = child, .vow = &vow, .tell = tell });
-    defer host.releaseCapabilityTerminal(parent, null);
+    defer host.releaseCapabilityTerminal(parent);
     const call = try host.callLocalCapability(a, parent, "start", &.{.{ .list = &.{ .{ .string = "exact" }, .{ .capability = child } } }}, 512);
     defer call.deinit();
     failing.fail_index = failing.alloc_index + failure_index;
@@ -321,11 +321,11 @@ test "core host local callback effects warmed admission charges metadata and ove
     defer host.deinit();
     var calls: usize = 0;
     const child = try spawn(&host, Child, .{ .calls = &calls });
-    defer host.releaseCapabilityTerminal(child, null);
+    defer host.releaseCapabilityTerminal(child);
     for ([_]bool{ false, true }) |tell| {
         var vow: u64 = 0;
         const parent = try spawn(&host, Parent, .{ .target = child, .vow = &vow, .tell = tell });
-        defer host.releaseCapabilityTerminal(parent, null);
+        defer host.releaseCapabilityTerminal(parent);
         for (0..3) |run| {
             const call = try host.callLocalCapability(a, parent, "start", &.{.{ .integer = 1 }}, 512);
             defer call.deinit();

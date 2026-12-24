@@ -39,7 +39,7 @@ test "each built-in releases a capability argument it was handed" {
         var publisher: LocalPublisher = .{ .host = &host };
         try cli.ocapn.publishBuiltin(&publisher, case.builtin);
         const target = publisher.published.?;
-        defer host.releaseCapabilityTerminal(target, null);
+        defer host.releaseCapabilityTerminal(target);
 
         const before = host.capabilities.retainCount(target) orelse return error.MissingCapability;
         const values = [_]driver.Value{ .{ .capability = target }, .{ .capability = target } };

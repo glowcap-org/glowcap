@@ -80,7 +80,7 @@ test "core host: a settlement one projection recipient's full answer store refus
     try f.init();
     defer f.deinit();
     const target = try f.t.b.spawn(f.t.ab.b, driver.core.Hosting(trio.Target), .{ .inner = .{} });
-    defer f.t.b.releaseCapabilityTerminal(target, null);
+    defer f.t.b.releaseCapabilityTerminal(target);
 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

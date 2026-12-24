@@ -78,7 +78,7 @@ fn checkForwardReply(owner: *c.embedding.Attachment, call: *hosting.Call, storag
     var forward: Forward = .{};
     const actor = try host.vat.spawn(driver.Hosting(Target), .{ .inner = .{ .invocations = &forward.invocations } });
     const target = try host.liftLocalActor(actor);
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     _ = try hosting.Continuation.reserveCopying(call, .{ .verb = "get", .args = &.{} }, &.{target}, .{ .context = &forward, .activate = Forward.activate, .cancel = Forward.cancel });
     // This configuration witness transfers an already tested confirmation
     // directly, like the CPU continuation suite. Storage recovery is separate.

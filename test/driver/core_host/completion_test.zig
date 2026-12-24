@@ -24,7 +24,7 @@ test "Host projection rollback stops at its acquired prefix before an invalid su
     defer host.deinit();
     const session = try h.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7917", &.{});
     const held = try host.spawn(session, h.Widget, .{});
-    defer host.releaseCapabilityTerminal(held, null);
+    defer host.releaseCapabilityTerminal(held);
 
     var deep: [core.Value.max_depth + 2][1]core.Value = undefined;
     deep[core.Value.max_depth + 1][0] = .{ .void = {} };

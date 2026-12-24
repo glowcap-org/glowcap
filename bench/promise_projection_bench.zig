@@ -43,7 +43,7 @@ const Reader = struct {
     }
 
     fn releaseAll(host: *Host) void {
-        for (held[0..held_len]) |cap| host.releaseCapabilityTerminal(cap, null);
+        for (held[0..held_len]) |cap| host.releaseCapabilityTerminal(cap);
         received = 0;
         held_len = 0;
         hold = true;
