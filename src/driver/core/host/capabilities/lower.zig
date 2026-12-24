@@ -285,16 +285,10 @@ pub fn releaseCapabilityRetains(self: *Host, retained: []const capability.Ref) v
     }
 }
 
-pub fn releaseValueCapabilitiesTerminal(self: *Host, values: []const value_mod.Value) void {
-    for (values) |*value| switch (value.*) {
-        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref),
-        .list, .set => |items| releaseValueCapabilitiesTerminal(self, items),
-        .tagged => |tagged| releaseValueCapabilitiesTerminal(self, tagged.value),
-        .@"struct" => |entries| for (entries) |entry|
-            releaseValueCapabilitiesTerminal(self, &.{entry.value}),
-        else => {},
-    };
-}
+/// Release the retains `values` hold when nothing can refuse any longer.
+/// A release can retire promise rows that hold more, and their owner walks
+/// those without recursing.
+pub const releaseValueCapabilitiesTerminal = @import("../../capability_promise/release.zig").releaseValues;
 
 /// Send `msg` with `prepared`'s lease window open, so a cross-session
 /// capability the message names can stage inline with its retain.

@@ -398,11 +398,13 @@ pub fn ownData(
     try at.room.read(&argument);
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
+    // Before any retain is taken, so a refusal here has nothing to undo.
+    const seat = try arena.allocator().create(Row.SettledData.Seat);
     const value = switch (custody) {
         .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts, at),
         .partner, .queued => try capability_lift.ownValueAt(self, session, arena.allocator(), argument, custody.input(), at),
     };
-    return .{ .arena = arena, .value = value };
+    return .{ .arena = arena, .value = value, .seat = seat };
 }
 
 /// Own a clone of `value` for a promise: a Host retain per capability inside
@@ -412,10 +414,11 @@ pub fn ownData(
 pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
+    const seat = try arena.allocator().create(Row.SettledData.Seat);
     var retained: std.ArrayList(capability.Ref) = .empty;
     errdefer promise_values.rollbackRetains(self, retained.items);
     const cloned = try promise_values.cloneValues(self, arena.allocator(), &.{value}, &retained);
-    return .{ .arena = arena, .value = cloned[0] };
+    return .{ .arena = arena, .value = cloned[0], .seat = seat };
 }
 
 /// Give back what settled data owns: a Host retain per capability inside it

@@ -286,6 +286,16 @@ pub const Row = struct {
         /// `max_lifted_answer_bytes`, returned when the data is freed. Zero
         /// for a vow's data, which takes no charge.
         charge: u32 = 0,
+        /// Where the data waits, once its row is retired, for a release
+        /// already running to reach its capabilities (`release.zig`). It is
+        /// allocated from `arena` with the data and holds nothing until then.
+        seat: *Seat,
+
+        pub const Seat = struct {
+            next: ?*Seat,
+            data: SettledData,
+            origin_peer: ?engine.PeerHandle,
+        };
     };
 
     pub const State = union(enum) {

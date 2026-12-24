@@ -177,6 +177,38 @@ test "data that names one settled promise many times is searched for a cycle onc
     }
 }
 
+test "releasing a long chain of promises settled to data leaves nothing held" {
+    var t: Trio = undefined;
+    try t.init();
+    defer t.deinit();
+    // Each promise settles to data naming the next while the next is still
+    // pending, and that data then holds the only retain on the next.
+    const head = try link(&t);
+    var last = head;
+    for (0..chain_length) |_| {
+        const next = try link(&t);
+        try t.b.resolverFulfillValue(last.resolver, .{ .list = &.{.{ .capability = next.kept }} }, t.arena.allocator());
+        try t.pump();
+        try t.b.releaseCapability(next.kept, 1);
+        try t.a.releaseCapability(next.cap, 1);
+        try t.a.vowRelease(next.vow);
+        try t.pump();
+        last = next;
+    }
+    try t.b.resolverFulfillValue(last.resolver, .{ .list = &.{} }, t.arena.allocator());
+    try t.pump();
+    try std.testing.expect(t.a.capability_promises.count() > chain_length);
+
+    try t.b.releaseCapability(head.kept, 1);
+    try t.a.vowRelease(head.vow);
+    try t.a.releaseCapability(head.cap, 1);
+    try t.pump();
+    try t.expectClean();
+}
+
+/// As long a chain as builds in about a second. A test build checks every
+/// row after each Host verb, so the build is quadratic in it.
+const chain_length = 400;
 const bound = 3;
 
 test "a chain of promises exactly at max_resolution_chain settles and carries sends to its end" {

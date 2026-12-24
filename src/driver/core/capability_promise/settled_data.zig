@@ -138,7 +138,7 @@ pub fn heldData(row: *const Row) ?*const Value {
 /// The search for the promise about to settle inside the data it would
 /// settle to.
 const Search = struct {
-    host: *const Host,
+    host: *Host,
     room: Room,
     closing: capability.PromiseId,
 
