@@ -43,7 +43,7 @@ pub(super) fn control(root: &Path, body: Option<&str>) -> Result<Value> {
 	let Some(input) = body else { return Ok(report) };
 	let request = Request::parse(input).ok_or("invalid deployment request")?;
 	if !request.allowed(&report) {
-		return Err("Refresh the deployment plan before requesting this change.".into());
+		return Err("The plan changed before this was sent. Review it again.".into());
 	}
 	let socket = UnixDatagram::unbound()?;
 	socket.set_nonblocking(true)?;

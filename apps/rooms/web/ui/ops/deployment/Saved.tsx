@@ -6,17 +6,18 @@ import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
 import type { Branch } from "./tree.ts";
 import type { Target } from "./report.ts";
 
-function Head({ row, standing }: Subject) {
+function Head({ row, standing, quiet }: Subject & { quiet: boolean }) {
 	// A room or bot that is as saved needs no mark. One kept offline or removed
 	// says so, because its neighbors run.
 	const settled = standing.state === "reconciled";
 	const running = standing.label === copy.states.reconciled;
+	const marked = !(settled && running) && !(quiet && standing.state === "unchecked");
 	return (
 		<span className="deployment-subject">
 			<span className="entry-head">
 				<span className="entry-name">{row.title}</span>
 				{row.kind && <span className="tag deployment-kind" data-tone="quiet">{row.kind}</span>}
-				{!(settled && running) && <StateTag row={standing} {...(settled && { tone: "quiet" })} />}
+				{marked && <StateTag row={standing} {...(settled && { tone: "quiet" })} />}
 			</span>
 			{row.line && <span className="entry-meta" data-told={row.cells ? "" : undefined}>{row.line}</span>}
 			{/* The line already says these to a reader who hears the page. */}
@@ -37,11 +38,11 @@ function Columns({ subjects }: { subjects: readonly Subject[] }) {
 	);
 }
 
-function SubjectRow({ subject, detail }: { subject: Subject; detail: boolean }) {
+function SubjectRow({ subject, quiet, detail }: { subject: Subject; quiet: boolean; detail: boolean }) {
 	const { row, parts } = subject;
 	return (
 		<li className="entry" data-state={subject.standing.state}>
-			<Fold className="deployment-row" summary={<Head {...subject} />}>
+			<Fold className="deployment-row" summary={<Head {...subject} quiet={quiet} />}>
 				{() => (
 					<div className="deployment-values">
 						<Reason row={row} />
@@ -65,18 +66,25 @@ function SubjectRow({ subject, detail }: { subject: Subject; detail: boolean }) 
 export function Saved({ groups, target }: { groups: readonly Branch[]; target: Target }) {
 	return (
 		<>
-			{inventory(groups).map(({ key, title, subjects, asSaved }) => (
+			{inventory(groups).map(({ key, title, subjects, asSaved, unchecked, quiet }) => (
 				<Section
 					key={key}
 					id={`deployment-${key}`}
 					title={title}
 					count={key === "shared" ? undefined : subjects.length}
-					aside={asSaved === undefined ? undefined : copy.asSaved(asSaved, subjects.length)}
+					aside={asSaved === undefined
+						? unchecked > 0 ? copy.unlooked(unchecked, subjects.length) : undefined
+						: copy.asSaved(asSaved, subjects.length)}
 				>
 					<Columns subjects={subjects} />
 					<ul className="entries deployment-subjects">
 						{subjects.map((subject) => (
-							<SubjectRow key={subject.row.key} subject={subject} detail={key !== "rooms"} />
+							<SubjectRow
+								key={subject.row.key}
+								subject={subject}
+								quiet={quiet}
+								detail={key !== "rooms"}
+							/>
 						))}
 					</ul>
 					{key === "rooms" && <p className="hint guidance">{copy.membershipScope}</p>}

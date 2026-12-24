@@ -54,7 +54,7 @@ impl Console {
 		// Polling may share a recent snapshot. An approval must consult the current file.
 		let view = review(root)?.ok_or("missing report")?;
 		if !request.allowed(&view) {
-			return Err("refresh the deployment plan first".into());
+			return Err("The plan changed before this was sent. Review it again.".into());
 		}
 		#[cfg(unix)]
 		{

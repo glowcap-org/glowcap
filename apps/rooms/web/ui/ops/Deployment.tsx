@@ -18,7 +18,7 @@ import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
-import { Entry, Reason, Section, Settings } from "./deployment/parts.tsx";
+import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, placeOf, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
@@ -46,6 +46,11 @@ export function Deployment({ selection }: { selection: string }) {
 	const approved = report?.active;
 	const plan = work(groups);
 	const place = placeOf(interaction, approved, plan.changes);
+	// The controller calls a removal a pending change. Nobody can approve one
+	// here, so the page says who can.
+	const removalOnly = !approved && plan.removals.length > 0 && plan.toReview === 0 && plan.problems.length === 0;
+	const lead = report &&
+		(stale ? copy.stale : removalOnly ? copy.removalWaits(plan.removals.length) : report.summary);
 	const answers = useRef<HTMLDivElement>(null);
 	const placed = `${approved ? "approved" : "changes"} ${place}`;
 	// The focus goes to an answer only from what it replaced: the question, the
@@ -113,7 +118,7 @@ export function Deployment({ selection }: { selection: string }) {
 		});
 		if (answered) return;
 		const name = resource(approval.node, report.target, report.conditions);
-		sayAway(pressRefused(node ? copy.restore : copy.withdraw, refusal.why, name));
+		sayAway(pressRefused(node ? copy.approve : copy.withdraw, refusal.why, name));
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
@@ -127,6 +132,8 @@ export function Deployment({ selection }: { selection: string }) {
 		const asking = review?.request === report.revision && review.node === node;
 		// A note every row shares is said once, under them all.
 		const note = rows.every((row) => row.detail === rows[0].detail) ? rows[0].detail : undefined;
+		const saved = rows.some((row) => row.cells ?? row.facts);
+		const settings = (row: Row) => <Settings row={{ cells: row.cells, facts: row.facts }} />;
 		return {
 			asker: (
 				<Button
@@ -145,32 +152,44 @@ export function Deployment({ selection }: { selection: string }) {
 					label={label}
 					say={copy.confirm(
 						rows.length > 1
-							? copy.theseChanges
+							? copy.theseChanges(rows.length)
 							: /^(seat|control|operation)\//.test(node)
 							? copy.thisChange
-							: title,
+							: copy.changesTo(title),
 					)}
 					keep={copy.cancel}
-					commit={copy.restore}
+					commit={copy.approve}
 					tone="primary"
 					commitDisabled={!enabled}
 					onKeep={() => setInteraction(null)}
 					onCommit={() => void request(node)}
 				>
-					{rows.length > 1
-						? (
-							<ul className="entries deployment-work">
-								{rows.map((row) => (
-									<Entry key={row.key} row={row} tag={false}>
-										<Reason row={row} />
-										<Settings row={note ? { ...row, detail: undefined } : row} />
-									</Entry>
-								))}
-							</ul>
-						)
-						: rows.map((row) => <Settings key={row.key} row={row} />)}
-					{rows.length > 1 && note && <p>{note}</p>}
+					{rows.length > 1 && (
+						<ul className="entries deployment-work">
+							{rows.map((row) => (
+								<Entry key={row.key} row={row} tag={false}>
+									<Reason row={row} />
+									{!note && row.detail && <p className="entry-meta">{row.detail}</p>}
+								</Entry>
+							))}
+						</ul>
+					)}
+					{note && <p>{note}</p>}
 					{(node === "bots" || node.startsWith("bot/")) && <p>{copy.botScope(rows.length)}</p>}
+					{saved && (
+						<Fold className="deployment-settings" summary={copy.settings}>
+							{() =>
+								rows.length > 1
+									? (
+										<ul className="entries deployment-work">
+											{rows.map((row) => (
+												<Entry key={row.key} row={row} tag={false}>{settings(row)}</Entry>
+											))}
+										</ul>
+									)
+									: settings(rows[0])}
+						</Fold>
+					)}
 				</Confirm>
 			),
 		};
@@ -211,7 +230,7 @@ export function Deployment({ selection }: { selection: string }) {
 					</time>
 				)}
 			>
-				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
+				{report && !lost && <p className="lead" role="status">{lead}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
 				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
 					asked
@@ -237,6 +256,7 @@ export function Deployment({ selection }: { selection: string }) {
 							<div className="entry-head">
 								<span className="entry-name">
 									{resource(approved.node, report.target, report.conditions)}
+									{own && <StateTag row={own} />}
 								</span>
 								<div className="actions">
 									<Button

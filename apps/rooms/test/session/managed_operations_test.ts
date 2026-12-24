@@ -324,7 +324,7 @@ Deno.test("a reread while a search is on its way asks for that search", async ()
 
 Deno.test("a deployment request says whether the host may still have it", async () => {
 	const answers: [error: unknown, unanswered: boolean][] = [
-		[new Error("refresh the deployment plan first"), false],
+		[new Error("The plan changed before this was sent. Review it again."), false],
 		[new LocalRefusal("not-sent"), false],
 		[new LocalRefusal("change-unconfirmed"), true],
 		[closed(), true],

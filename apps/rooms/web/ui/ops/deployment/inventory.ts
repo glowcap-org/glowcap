@@ -60,14 +60,20 @@ export function inventory(groups: readonly Branch[]) {
 			return { row, standing, parts: mine };
 		});
 		const removal = ({ row }: Subject) => row.state === "removal";
-		const unchecked = all.some(({ row, parts }) => [row, ...parts].some((one) => one.state === "unchecked"));
+		const looked = !all.some(({ row, parts }) => [row, ...parts].some((one) => one.state === "unchecked"));
+		const standing = (state: Row["state"]) => all.filter((one) => one.standing.state === state).length;
+		const [asSaved, unchecked] = [standing("reconciled"), standing("unchecked")];
 		return {
 			key: group.key,
 			title: group.title,
 			// A removal waits on the host, so it comes before the bots that stay.
 			subjects: [...all.filter(removal), ...all.filter((one) => !removal(one))],
 			/** Unknown until every row was looked at, as a repair looks at only its own. */
-			asSaved: unchecked ? undefined : all.filter(({ standing }) => standing.state === "reconciled").length,
+			asSaved: looked ? asSaved : undefined,
+			unchecked,
+			/** Whether a row without a mark can only be an unchecked one. Then the
+			 * section says it once, and the marks are left to the rows that differ. */
+			quiet: unchecked > 0 && asSaved === 0,
 		};
 	});
 }

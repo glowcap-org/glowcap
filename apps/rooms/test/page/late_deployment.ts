@@ -11,7 +11,7 @@ declare const notices: NoticesPage;
 
 const WHY = "the route broke";
 /** The answer the page's host gives when it does not take a request. */
-const HOST_REFUSED = "refresh the deployment plan first";
+const HOST_REFUSED = "The plan changed before this was sent. Review it again.";
 
 export async function lateDeployment(
 	page: Page,
@@ -21,7 +21,7 @@ export async function lateDeployment(
 	const refuse = (said = WHY) => page.evaluate((why) => notices.refuseActs(why), said);
 	const restore = async () => {
 		await page.getByRole("button", { name: copy.reviewFor(copy.review, "scout") }).click();
-		await page.getByRole("button", { name: copy.restore, exact: true }).click();
+		await page.getByRole("button", { name: copy.approve, exact: true }).click();
 		await page.getByText(copy.waiting).waitFor();
 	};
 	await show({ late: "deployment" });
@@ -57,7 +57,7 @@ export async function lateDeployment(
 	await restore();
 	await page.click("#deploymentLeave");
 	await refuse();
-	const said = pressRefused(copy.restore, WHY, "scout");
+	const said = pressRefused(copy.approve, WHY, "scout");
 	await page.locator(".toast-text", { hasText: said }).waitFor()
 		.catch((error) => fail(`a refusal after the deployment page was left was not said: ${error}`));
 	// The host may still act on it, so the page holds the request on return.
@@ -94,7 +94,7 @@ export async function lateDeployment(
 	// that the repair did not go through.
 	// A review outlasts one read that failed, and a while in another tab. The
 	// report did not stop, so nothing says that it did.
-	const commit = page.getByRole("button", { name: copy.restore, exact: true });
+	const commit = page.getByRole("button", { name: copy.approve, exact: true });
 	const stands = async (what: string) => {
 		if (!await commit.isVisible()) fail(`${what} closed the review`);
 		if (await page.getByText(copy.interrupted).count() > 0) fail(`${what} was called a stopped report`);

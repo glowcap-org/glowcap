@@ -148,18 +148,31 @@
 .deployment-facts > div {
 	display: contents;
 }
-.deployment-steps + .deployment-facts {
-	margin-top: var(--gap-tight);
+/* What is to be done outranks the settings it is done to. */
+.deployment-work > .entry > .deployment-steps {
+	font-size: var(--type-ui);
+	color: var(--ink);
+}
+/* The fold's word stands on the edge of the sentences above it. */
+.deployment-settings > summary {
+	margin-inline-start: -10px;
+}
+.deployment-settings[open] {
+	margin-block-end: var(--gap-row);
+}
+.deployment-settings > summary,
+.deployment-impact > summary {
+	align-items: center;
+	min-height: var(--hit);
 }
 @container (min-width: 720px) {
 	.deployment-facts {
 		grid-template-columns: var(--deployment-cells);
-		gap: var(--gap-row) var(--gap-column);
+		gap: var(--gap-group) var(--gap-column);
 		align-items: start;
 	}
 	.deployment-facts > div {
 		display: grid;
-		gap: var(--gap-hair);
 	}
 	/* A room's members or a bot's rooms can run long, so a list takes the line. */
 	.deployment-facts > [data-list] {
@@ -167,15 +180,12 @@
 	}
 	/* A question's own rule and inset are 14px, taken from the name's column so
 	   the rest keep the page's edges. */
-	.deployment .confirm > .deployment-work {
+	.deployment .confirm .deployment-work {
 		--deployment-name: calc(16rem - 14px);
 		margin-inline-end: var(--deployment-turn);
 	}
-	/* A question about one resource has no name beside its facts, so the first
-	   takes the name's column. */
-	.deployment .confirm > .deployment-facts {
-		grid-template-columns: calc(var(--deployment-name) - 14px) var(--deployment-cells);
-		margin-inline-end: var(--deployment-turn);
+	.deployment .confirm > .deployment-settings > .deployment-facts {
+		margin-inline: calc(var(--deployment-name) - 14px + var(--gap-column)) var(--deployment-turn);
 	}
 }
 
@@ -203,8 +213,18 @@
 		grid-column: 3;
 		grid-row: 1;
 	}
+	/* The line's baseline is the button's label. A busy button leads with its
+	   spinner, so a line of the same text stands in for the label. */
+	.deployment-work > .entry > .entry-head > .actions::before {
+		content: "\200b";
+		align-self: center;
+		width: 0;
+		margin-inline-end: calc(-1 * var(--gap-row));
+		font-size: var(--type-ui);
+	}
 	.deployment-work > .entry > .deployment-facts,
 	.deployment-work > .entry > .deployment-impact,
+	.deployment-work > .entry > .deployment-answers,
 	.deployment-work > .entry > .entry-meta {
 		grid-column: 2 / -1;
 	}
@@ -212,6 +232,48 @@
 		grid-column: 2;
 		grid-row: 1;
 	}
+}
+/* On a phone the act stands beside the name and its steps together, so its
+   height never parts them. */
+@container (max-width: 719.98px) {
+	.deployment-work > .entry:has(> .entry-head > .actions) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: var(--gap-column);
+		row-gap: var(--gap-line);
+	}
+	.deployment-work > .entry:has(> .entry-head > .actions) > * {
+		grid-column: 1 / -1;
+	}
+	.deployment-work > .entry > .entry-head:has(> .actions) {
+		display: contents;
+	}
+	.deployment-work > .entry > .entry-head:has(> .actions) + .deployment-steps {
+		grid-column: 1;
+	}
+	.deployment-work > .entry > .confirm {
+		margin-top: var(--gap-row);
+	}
+	.deployment-work > .entry > .entry-head > .actions {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		align-self: start;
+	}
+}
+.deployment-work > .entry > .entry-head > .entry-name:has(> .tag) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--gap-row);
+}
+/* A kind begins where the last one's rows end, so its rule is the stronger. */
+.deployment .ops-kind-group {
+	gap: var(--gap-group);
+}
+.deployment .ops-kind-group + .ops-kind-group {
+	margin-top: var(--gap-group);
+	padding-top: var(--gap-section);
+	border-top-color: var(--rule);
 }
 /* An approved repair of several resources lists them under its own line. */
 .deployment-work > .entry > .entries {
@@ -271,8 +333,29 @@
 	margin-inline-end: -10px;
 	padding-inline-end: 14px;
 }
+.deployment-row {
+	--fold-gap: var(--gap-hair);
+}
 .deployment-row > .deployment-values {
-	padding-block-end: var(--gap-row);
+	padding-block-end: var(--gap-group);
+}
+/* A closed row keeps a press's height around one line of text. Where one ends
+   or begins its well, the well's padding would add to that, so it gives way. */
+.deployment-subjects:last-child,
+.deployment-row:last-child {
+	margin-block-end: calc(-1 * var(--gap-row));
+}
+.deployment-subjects:first-child {
+	margin-block-start: calc(-1 * var(--gap-row));
+}
+/* The columns' names are not drawn here, so the first row begins the well. */
+@container (max-width: 719.98px) {
+	.deployment-columns + .deployment-subjects {
+		margin-block-start: calc(-1 * var(--gap-row));
+	}
+}
+.deployment-subjects .deployment-row {
+	margin-block-end: 0;
 }
 /* With room to spare the line becomes columns. Every list draws the same
    tracks, so a reader can run down one setting, from the rooms to the bots. */
