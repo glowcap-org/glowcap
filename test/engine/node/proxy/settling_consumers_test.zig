@@ -256,3 +256,54 @@ test "a listen's answer converging onto an unconsumed listener hears the partner
     try std.testing.expect(!state.promiseSettlingListenerUnconsumed(.from(settled_pos)));
     try std.testing.expect(!state.promiseSettlingListenerClaimed(incarnation));
 }
+
+/// The home hands the partner a promise of its own, and the partner fulfills
+/// the shortening listener of `shortened_pos` with it. Returns the event the
+/// home surfaced, if any.
+fn shortenOntoOwnPromise(fixture: *Fixture, allocator: std.mem.Allocator) !?engine.Event {
+    const home = fixture.homePeer();
+    const own = try home.session_state.allocateLocalPromiseProjection();
+    try home.sendBorrowed(.{ .deliver = .{
+        .target = .{ .far = model.FarRef.promise(settled_pos) },
+        .args = &.{.{ .reference = .{ .near = model.NearRef.promise(own.export_position.int()) } }},
+    } });
+    _ = try fixture.drainHome();
+    const args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .far = model.FarRef.promise(own.export_position.int()) } },
+    };
+    try fixture.recvDeliver(allocator, fixture.shortened_shortening.int(), &args);
+    return home.pollEvent();
+}
+
+test "a relay of a promise that shortens onto the home's own promise hears it on the shortening listener" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x61);
+    defer fixture.deinit();
+    _ = try fixture.relay(shortened_pos);
+    try std.testing.expectEqual(@as(usize, 1), try fixture.drainHome());
+
+    var event = (try shortenOntoOwnPromise(&fixture, allocator)).?;
+    defer event.deinit();
+
+    // The partner discarded the settling listener, so the proxy answers to
+    // the listener the callback arrived on.
+    const fired = fixture.shortened_shortening.int();
+    try std.testing.expect(fixture.node.isProxyHomeListener(fixture.home, fired));
+    const resolution = try engine.events.resolutionFromResolverCallback(event.wireView().deliver.args);
+    try std.testing.expect(try fixture.node.claimProjectedProxyListenerFire(allocator, fixture.home, fired, resolution));
+    try std.testing.expect(!fixture.node.isProxyHomeListener(fixture.home, fired));
+    try std.testing.expect(fixture.homePeer().sessionIsOpen());
+}
+
+test "a relay after a promise shortened onto the home's own promise is refused" {
+    const allocator = std.testing.allocator;
+    var fixture: Fixture = undefined;
+    try fixture.init(allocator, 0x63);
+    defer fixture.deinit();
+    try std.testing.expect((try shortenOntoOwnPromise(&fixture, allocator)) == null);
+
+    try std.testing.expectError(error.InvalidReference, fixture.relay(shortened_pos));
+    try std.testing.expectEqual(@as(usize, 0), try fixture.drainHome());
+}

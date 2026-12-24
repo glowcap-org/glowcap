@@ -258,6 +258,8 @@ fn prepareHome(
     if (!home.sessionIsOpen()) return error.SessionNotOpen;
     const next = home.session_state.captp_version == .next;
     const settling_target = home.session_state.promiseWirePosition(wire_far.import_position);
+    // The promise is the home's own now, and no listen for it is answered.
+    if (home.session_state.promiseShortenedToOwnPromise(settling_target)) return error.InvalidReference;
     if (next and home.session_state.promiseSettlingListenerUnconsumed(settling_target))
         return adoptHome(self, key, home, settling_target, recipient_count);
     const listener = try home.session_state.allocateExport();
