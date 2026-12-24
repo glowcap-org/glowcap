@@ -9,7 +9,6 @@
          racket/lazy-require
          racket/random
          "../constants.rkt"
-         "../abi-value.rkt"
          "../ffi-driver.rkt"
          "../driver-failure.rkt"
          "../errors.rkt"
@@ -30,7 +29,8 @@
          "../transport.rkt"
          "../callback.rkt"
          "accept-queue.rkt"
-         "dial-waiter.rkt")
+         "dial-waiter.rkt"
+         "events.rkt")
 
 (lazy-require
  ["../gc.rkt"
@@ -49,7 +49,7 @@
          loop-ffi-live?
          call-with-live-loop
          loop-drain!
-         take-ready-events!
+         take-every-event!
          settle-dial-waiter!
          operation-options->c
          settle-listener!
@@ -146,6 +146,39 @@
                      (void))])
     (effect)))
 
+;; End every session and settle every vow with `error`, up to SECTION-ITEMS of them
+;; in each atomic section. Each section reads the tables again, because other
+;; threads run between two of them. Every row handled leaves the set it was taken
+;; from, whether or not its own failure raised.
+(define (fail-sessions-and-vows! m error)
+  (define sessions
+    (for/list ([c (in-list (hash-values (host-sessions m)))]
+               #:unless (session-released? c)
+               [_ (in-range SECTION-ITEMS)])
+      c))
+  (define vow-ids
+    (for/list ([id (in-list (hash-keys (host-vows m)))]
+               [_ (in-range (- SECTION-ITEMS (length sessions)))])
+      id))
+  (for ([c (in-list sessions)])
+    (retain-partner-abort! c)
+    (run-loop-failure-effect! m (lambda () (loop-owner-failed! c error))))
+  (define fires '())
+  (for ([vow-id (in-list vow-ids)])
+    (run-loop-failure-effect!
+     m
+     (lambda ()
+       (set! fires (host-owe-all! m (settle-vow! m vow-id (cons 'failed error)) fires)))))
+  (define fx (drain-effects (reverse fires) #f #t #f))
+  (if (= (+ (length sessions) (length vow-ids)) SECTION-ITEMS)
+      (merge-drain-effects
+       fx
+       (continue-drain
+        m
+        (lambda (_prepared)
+          (if (unbox (host-released? m)) no-drain-effects (fail-sessions-and-vows! m error)))))
+      fx))
+
 ;; A failed background drain is one terminal binding outcome. Complete every
 ;; waiter before the existing Host worker releases the loop-owned graph.
 (define (loop-background-failed! lp error)
@@ -187,19 +220,7 @@
         m
         (lambda ()
           (with-host-drain m
-            (lambda ()
-              (for ([c (in-hash-values (host-sessions m))])
-                (retain-partner-abort! c)
-                (run-loop-failure-effect! m (lambda () (loop-owner-failed! c error))))
-              (define fires '())
-              (for ([vow-id (in-list (hash-keys (host-vows m)))])
-                (run-loop-failure-effect!
-                 m
-                 (lambda ()
-                   (set! fires
-                         (host-owe-all!
-                          m (settle-vow! m vow-id (cons 'failed error)) fires)))))
-              (drain-effects (reverse fires) #f #t #f))))))
+            (lambda () (fail-sessions-and-vows! m error))))))
      (lambda ()
        ;; Publication and release cannot be skipped by a secondary failure or
        ;; a break landing during the terminal sweep.
@@ -290,12 +311,17 @@
   (when (loop-ffi-live? lp)
     (unsafe-file-descriptor->semaphore fd 'remove)))
 
+;; How many driver steps one atomic section takes. The library bounds what one step
+;; does, and the binding cannot divide it. An ordinary drain takes one step that
+;; does the work and one that finds nothing left, so it stays one section.
+(define SECTION-STEPS 2)
+
 ;; The loop arm of `drain-host-actions!` (installed below): bracketed
 ;; zero-timeout steps plus event drains, under the host lock the caller already
-;; holds, until the loop is idle or the pass reaches BINDING-LOOP-STEP-BURST.
+;; holds, until the loop is idle or the drain reaches BINDING-LOOP-STEP-BURST.
 ;; A partner or a local actor that keeps every step productive would
-;; otherwise hold the lock, and a waiting verb reads its answer only between
-;; drains. A pass that stops at the bound posts the loop's wake, so the park
+;; otherwise hold the caller, and a waiting verb reads its answer only between
+;; drains. A drain that stops at that bound posts the loop's wake, so the park
 ;; thread runs the next one. Mid-turn there is no step: behaviors fire inside the
 ;; enclosing step, and everything a turn enqueued surfaces when it unwinds
 ;; into this same drain. A released loop drains nothing. The pass counts as
@@ -305,8 +331,11 @@
 ;;
 ;; The pass is the locked half of `with-host-drain`, so a kill cannot part a step
 ;; from the events it queued. That matters because the readiness descriptor
-;; promises nothing about a queued event nobody took.
-(define (loop-drain! m lp)
+;; promises nothing about a queued event nobody took. One atomic section takes up
+;; to SECTION-STEPS steps and SECTION-ITEMS events, and the drain continues in
+;; another. `steps` is how many the drain may still take, and `events?` says that
+;; the section before may have left events, which are taken ahead of the next step.
+(define (loop-drain! m lp #:steps [steps BINDING-LOOP-STEP-BURST] #:events? [events? #f])
   (cond
     [(or (inside-turn?) (not (loop-running? lp))) no-drain-effects]
     [else
@@ -321,11 +350,17 @@
          (call-noting-callbacks
           (lambda ()
             (parameterize ([current-deliver-owner (driver-loop-host lp)])
-              (let step-loop ([fx no-drain-effects] [steps 0])
+              (define-values (earlier left)
+                (if events? (take-ready-events! m lp SECTION-ITEMS) (values no-drain-effects SECTION-ITEMS)))
+              (let step-loop ([fx earlier] [left left] [taken 0])
                 (cond
-                  [(= steps BINDING-LOOP-STEP-BURST)
+                  ;; Parked releases left over go first, for the reason above.
+                  [(or (zero? left) (positive? (host-pending-release-count m)))
+                   (continue-loop-drain fx m lp (- steps taken) #t)]
+                  [(= taken steps)
                    (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
                    fx]
+                  [(= taken SECTION-STEPS) (continue-loop-drain fx m lp (- steps taken) #f)]
                   [else
                    ;; The step is the deliver: behaviors fire inside it, and
                    ;; the trampoline latches their turns to this loop's wrapper
@@ -341,7 +376,8 @@
                       (set! callback-failure latched)
                       (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
                       (host-drain-parked-releases! m)
-                      (merge-drain-effects fx (take-ready-events! m lp))]
+                      (define-values (events _left) (take-ready-events! m lp left))
+                      (merge-drain-effects fx events)]
                      [(= rc WOULD-BLOCK) fx]
                      [else
                       (check/driver rc)
@@ -350,68 +386,43 @@
                       ;; during this step. Retire it before another wire turn
                       ;; can run.
                       (host-drain-parked-releases! m)
-                      (step-loop (merge-drain-effects fx (take-ready-events! m lp))
-                                 (add1 steps))])]))))))
+                      (define-values (events now-left) (take-ready-events! m lp left))
+                      (step-loop (merge-drain-effects fx events) now-left (add1 taken))])]))))))
        (drain-effects (drain-effects-fires fx) (drain-effects-resume fx)
                       (or released? stepped? called-back? (drain-effects-popped? fx))
                       callback-failure))]))
 
-;; These records give every event field a name at the binding boundary. In
-;; particular, operation ids and listener ids are different namespaces even
-;; though both are carried by the same C record.
-(struct driver-event-opened (operation-id session) #:transparent)
-(struct driver-event-open-failed (operation-id failure) #:transparent)
-(struct driver-event-listener-ready (listener-id) #:transparent)
-(struct driver-event-listener-failed (listener-id failure) #:transparent)
-(struct driver-event-accepted (listener-id session) #:transparent)
-(struct driver-event-session-closed (session failure) #:transparent)
-(struct driver-event-completion (action) #:transparent)
+(define (continue-loop-drain fx m lp steps events?)
+  (merge-drain-effects
+   fx
+   (continue-drain m (lambda (_prepared) (loop-drain! m lp #:steps steps #:events? events?)))))
 
-(define (decode-driver-event ev)
-  (define kind (GlowcapDriverEvent-kind ev))
-  (cond
-    [(= kind DRIVER-EVENT-OPENED)
-     (driver-event-opened (GlowcapDriverEvent-operation-id ev)
-                          (GlowcapDriverEvent-session ev))]
-    [(= kind DRIVER-EVENT-OPEN-FAILED)
-     (driver-event-open-failed
-      (GlowcapDriverEvent-operation-id ev)
-      (driver-failure<-event ev))]
-    [(= kind DRIVER-EVENT-LISTENER-READY)
-     (driver-event-listener-ready (GlowcapDriverEvent-listener-id ev))]
-    [(= kind DRIVER-EVENT-LISTENER-FAILED)
-     (driver-event-listener-failed
-      (GlowcapDriverEvent-listener-id ev)
-      (driver-failure<-event ev))]
-    [(= kind DRIVER-EVENT-ACCEPTED)
-     (driver-event-accepted (GlowcapDriverEvent-listener-id ev)
-                            (GlowcapDriverEvent-session ev))]
-    [(= kind DRIVER-EVENT-SESSION-CLOSED)
-     (driver-event-session-closed
-      (GlowcapDriverEvent-session ev)
-      (and (not (= (GlowcapDriverEvent-primary-result ev) OK))
-           (driver-failure<-event ev)))]
-    [(= kind DRIVER-EVENT-COMPLETION)
-     (driver-event-completion (host-decode-action!
-                               (GlowcapDriverEvent-action ev) arg<-c))]
-    [else
-     (raise-glowcap 'glowcap-loop ERR-INTERNAL
-                    "ABI returned unknown loop event kind ~a" kind)]))
-
-;; Take every event the driver has ready and dispatch it, returning the fires
-;; that wait for the Host lock to release. The driver no longer holds an event it
-;; handed over, so the caller's atomic section covers its dispatch. The driver is
-;; not stepped, which keeps a listener close to the events already committed before
-;; it.
-(define (take-ready-events! m lp)
+;; Take up to `room` events the driver has ready and dispatch them, returning the
+;; fires that wait for the Host lock to release and how much room is left. No room
+;; left means that more events may be ready. The driver no longer holds an event it
+;; handed over, so the caller's atomic section covers its dispatch.
+(define (take-ready-events! m lp room)
   (define ev (driver-loop-event-buf lp))
-  (let loop ([fires '()] [popped? #f])
-    (define rc (glowcap_driver_next_event (driver-loop-handle lp) ev))
+  (let loop ([fires '()] [left room])
+    (define rc (if (zero? left) WOULD-BLOCK (glowcap_driver_next_event (driver-loop-handle lp) ev)))
     (cond
-      [(= rc WOULD-BLOCK) (drain-effects (reverse fires) #f popped? #f)]
+      [(= rc WOULD-BLOCK)
+       (values (drain-effects (reverse fires) #f (< left room) #f) left)]
       [else
        (check/driver rc)
-       (loop (dispatch-event! m lp (decode-driver-event ev) fires) #t)])))
+       (loop (dispatch-event! m lp (decode-driver-event ev) fires) (sub1 left))])))
+
+;; Take every event the driver has ready, in as many atomic sections as that needs.
+;; The driver is not stepped, which keeps a listener close to the events already
+;; committed before it.
+(define (take-every-event! m lp)
+  (cond
+    [(not (loop-ffi-live? lp)) no-drain-effects]
+    [else
+     (define-values (fx left) (take-ready-events! m lp SECTION-ITEMS))
+     (if (zero? left)
+         (merge-drain-effects fx (continue-drain m (lambda (_prepared) (take-every-event! m lp))))
+         fx)]))
 
 ;; Dispatch one event and return the fires, newest first, with its own added:
 ;; settle listeners and dead-session retirement, the split the byte-fed drain
@@ -501,7 +512,7 @@
   (set-box! (session-closing-state c) #t)
   (set-box! (session-transport-lost? c) #t)
   (set-box! (async-connection-closed? (session-async c)) #t)
-  (lambda (_settle!)
+  (lambda (_spend!)
     (close-session-transport! c)
     (with-handlers ([raised-failure?
                      (lambda (error)

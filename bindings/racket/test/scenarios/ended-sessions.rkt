@@ -24,6 +24,8 @@
 
 ;; Section: a thread is ended as soon as its send has committed, while another
 ;; thread holds the Host lock. The frame still leaves, and the session stays live.
+;; Only frames that carry this send's own method count, because the fetch before it
+;; may leave a frame of its own.
 (for ([end (in-list ends)])
   (define written (make-semaphore 0))
   (with-socket-pair
@@ -31,12 +33,12 @@
     (lambda (inner)
       (rewrap inner #:write (lambda (frame)
                               ((async-transport-write-frame! inner) frame)
-                              (semaphore-post written))))
+                              (when (regexp-match? #rx#"note" frame) (semaphore-post written)))))
     (lambda (dialed dialer sink _partner _out)
       (sync-idle!)
-      (let drop () (when (semaphore-try-wait? written) (drop)))
       (define-values (sending let-go!)
         (pause-after-lock dialer (quietly (lambda () (session-far-send dialed sink 'note '() #f)))))
+      (expect (not (semaphore-try-wait? written)) "the frame left before the sender ended")
       ((cdr end) sending)
       (let-go!)
       (await (format "the end of a ~a sender" (car end)) sending)
@@ -167,3 +169,63 @@
               "the behavior did not answer")
       (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
 (printf "racket test OK: a thread a behavior starts runs its own drains\n")
+;; Section: a reader runs a listener that blocks, and is broken there. The break ends
+;; the listener, the session stays live, and the next thread runs the listener behind
+;; it. A second thread waited on the session throughout, and reads on for its answer.
+(let ()
+  (define entered (make-semaphore 0))
+  (define heard (make-semaphore 0))
+  (define late #f)
+  (define ((make-sink exporter) method . _args)
+    (cond
+      [(eq? method 'late) (set! late (host-defer-turn exporter)) (void)]
+      [else #t]))
+  (with-socket-pair
+    #:sink make-sink
+    (lambda (dialed dialer sink _partner _out)
+      (define awaited (session-send-promise dialed sink 'late))
+      (define asked (session-send-promise dialed sink 'ask))
+      (session-vow-listen! asked (lambda _ (semaphore-post entered) (sync never-evt)))
+      (session-vow-listen! asked (lambda _ (semaphore-post heard)))
+      (define broken (make-semaphore 0))
+      (define reading
+        (thread (lambda ()
+                  (with-handlers ([exn:break? (lambda (_) (semaphore-post broken))])
+                    (session-serve dialed)))))
+      (await "the listener that blocks its reader" entered)
+      (define waiting (thread (lambda () (session-await dialed awaited))))
+      (sync-idle!)
+      (expect (not (thread-dead? waiting)) "the second thread did not wait")
+      (break-thread reading)
+      (await "the break of a blocked listener" broken)
+      (await "the listener behind a broken one" heard)
+      (resolver-fulfill! late "late")
+      (await "the answer for the thread that waited" waiting)
+      (expect (not (session-closed? dialed)) "a broken listener ended its session")
+      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+(printf "racket test OK: a break ends a listener that blocks its reader\n")
+
+;; Section: a reader is broken inside its read, catches the break, and lives on, while
+;; a second thread waits for the session. The end of the read is all that tells the
+;; second thread, and it reads on.
+(let ()
+  (define late #f)
+  (define ((make-sink exporter) . _args) (set! late (host-defer-turn exporter)) (void))
+  (with-socket-pair
+    #:sink make-sink
+    (lambda (dialed dialer sink _partner _out)
+      (define awaited (session-send-promise dialed sink 'late))
+      (define broken (make-semaphore 0))
+      (define reading
+        (thread (lambda ()
+                  (with-handlers ([exn:break? (lambda (_) (semaphore-post broken) (sync never-evt))])
+                    (session-serve dialed)))))
+      (sync-idle!)
+      (define waiting (thread (lambda () (session-await dialed awaited))))
+      (sync-idle!)
+      (break-thread reading)
+      (await "the break of a reader" broken)
+      (resolver-fulfill! late "late")
+      (await "the answer for the thread that waited" waiting)
+      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+(printf "racket test OK: a broken reader leaves the reading to a thread that waits\n")

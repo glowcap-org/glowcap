@@ -10,11 +10,15 @@
 ;; or after it. The lock passes in arrival order. Each waiter watches the owner
 ;; and every thread queued ahead of it, because the lock can only reach it
 ;; through one of those.
+;;
+;; A thread in atomic mode cannot wait, because no other thread runs until it
+;; leaves that mode. Such a caller takes the lock at once or is refused.
 
 (require ffi/unsafe/atomic)
 
 (provide make-owned-lock
          owned-lock-held?
+         owned-lock-waiter?
          call-with-owned-lock)
 
 ;; `owner` is #f only while nothing live is queued. `queue` holds waiters in
@@ -26,10 +30,17 @@
 
 (define (owned-lock-held? l) (eq? (owned-lock-owner l) (current-thread)))
 
+;; Whether `t` is alive and queued for the lock.
+(define (owned-lock-waiter? l t)
+  (and (not (thread-dead? t))
+       (ormap (lambda (w) (eq? (waiter-thread w) t)) (owned-lock-queue l))))
+
 ;; Run `thunk` as the owner. The wait honors the caller's break setting, and it
 ;; either takes the lock or raises the break. A call from the owner runs at once.
 ;; The barrier keeps a continuation captured inside from entering again unowned.
-(define (call-with-owned-lock l thunk)
+;; `refuse` raises for a caller in atomic mode that would have to wait. It runs
+;; before anything has changed.
+(define (call-with-owned-lock l thunk #:refuse [refuse refuse-atomic-wait])
   (cond
     [(owned-lock-held? l) (thunk)]
     [else
@@ -38,7 +49,7 @@
       (lambda ()
         (begin0
           (parameterize-break #f
-            (acquire! l breakable?)
+            (acquire! l breakable? refuse)
             (dynamic-wind
              void
              (lambda () (parameterize-break breakable? (thunk)))
@@ -48,9 +59,18 @@
           ;; them does not.
           (when breakable? (parameterize-break #t (void))))))]))
 
-(define (acquire! l breakable?)
+(define (refuse-atomic-wait)
+  (error 'call-with-owned-lock "a caller in atomic mode cannot wait for this lock"))
+
+(define (acquire! l breakable? refuse)
+  (define may-wait? (not (in-atomic-mode?)))
   (start-atomic)
+  ;; A lock whose owner died is free unless a live thread is queued for it.
+  (unless may-wait? (pass-on! l))
   (cond
+    [(and (not may-wait?) (owned-lock-owner l))
+     (end-atomic)
+     (refuse)]
     [(or (owned-lock-owner l) (pair? (owned-lock-queue l)))
      (define w (waiter (current-thread) (make-semaphore 0)))
      (set-owned-lock-queue! l (append (owned-lock-queue l) (list w)))
@@ -177,8 +197,10 @@
     (define l (make-owned-lock))
     (define let-go (make-semaphore 0))
     (define-values (note! seen) (recorder))
-    (hold l let-go)
+    (define holder (hold l let-go))
     (define waiting (queue-behind l '(a b c) note!))
+    (check-true (andmap (lambda (t) (owned-lock-waiter? l t)) waiting))
+    (check-false (owned-lock-waiter? l holder))
     (semaphore-post let-go)
     (check-true (andmap ended? waiting))
     (check-equal? (seen) '(a b c)))
@@ -196,6 +218,29 @@
     (define l (make-owned-lock))
     (kill-thread (hold l (make-semaphore 0)))
     (check-true (ended? (thread (lambda () (call-with-owned-lock l void))))))
+
+  (test-case "a caller in atomic mode takes a free lock and is refused a held one"
+    (define l (make-owned-lock))
+    (define (try)
+      (with-handlers ([symbol? values])
+        (call-as-atomic
+         (lambda ()
+           (call-with-owned-lock l (lambda () 'ran) #:refuse (lambda () (raise 'refused)))))))
+    (check-eq? (try) 'ran)
+    (define holder (hold l (make-semaphore 0)))
+    (check-eq? (try) 'refused)
+    (check-equal? (owned-lock-queue l) '())
+    (kill-thread holder)
+    (check-eq? (try) 'ran)
+    ;; The queued thread owns the lock once the holder dies.
+    (define second (hold l (make-semaphore 0)))
+    (define-values (note! seen) (recorder))
+    (define waiting (queue-behind l '(a) note!))
+    (kill-thread second)
+    (check-eq? (try) 'refused)
+    (check-true (andmap ended? waiting))
+    (check-equal? (seen) '(a))
+    (check-false (owned-lock-waiter? l (car waiting))))
 
   (test-case "a killed or broken waiter costs the threads behind it nothing"
     (for ([end! (in-list (list kill-thread break-thread))])

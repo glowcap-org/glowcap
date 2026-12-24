@@ -200,7 +200,7 @@
 (host-close! released-host)
 (host-park-gift-ticket! released-host 1)
 (expect (with-handlers ([exn:fail:glowcap? (lambda (_) #t)])
-          (host-answer-gift-tickets! released-host)
+          (host-answer-gift-tickets! released-host (list (make-bytes 32)))
           #f)
         "a released Host refuses a gift id")
 (expect (null? (host-take-failures! released-host)) "the refusal went to its caller alone")

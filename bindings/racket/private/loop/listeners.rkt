@@ -11,6 +11,7 @@
          "../locator.rkt"
          "../claim.rkt"
          "../kept-thread.rkt"
+         (only-in "../trampoline.rkt" inside-turn? refuse-wait-in-turn)
          (only-in "../vat.rkt" converts-to-broken?)
          (combine-in "../host.rkt" "../host/state.rkt")
          "../pump.rkt"
@@ -168,12 +169,13 @@
 
 ;; A listener close may have to step the loop until an asynchronous provider
 ;; stop finishes. A thread holding the Host lock (a behavior turn, or binding
-;; code inside a drain) would wait for steps that need that same lock, so the
-;; close refuses there before claiming anything.
+;; code inside a drain) would wait for steps that need that same lock, and a
+;; behavior of another Host cannot wait at all, so the close refuses both before
+;; claiming anything.
 (define (refuse-close-under-host-lock who lp)
-  (when (host-lock-held? (driver-loop-host lp))
+  (when (or (inside-turn?) (host-lock-held? (driver-loop-host lp)))
     (raise-glowcap who ERR-INVALID-ARGUMENT
-                   "a listener cannot close while this thread holds its Host lock (inside a behavior turn); close it after the turn returns")))
+                   "a listener cannot close inside a behavior turn or while this thread holds its Host lock; close it after the turn returns")))
 
 ;; Join an asynchronous listener stop the way `drive-loop-close!` joins the
 ;; Host close: under the Host lock, retry the FFI barrier and otherwise step
@@ -276,10 +278,7 @@
        void
        (lambda ()
          (with-host-drain m #:allow-released? #t
-           (lambda ()
-             (if (loop-ffi-live? lp)
-                 (take-ready-events! m lp)
-                 no-drain-effects))))
+           (lambda () (take-every-event! m lp))))
        (lambda ()
          (call-as-atomic
           (lambda ()
@@ -315,10 +314,15 @@
 
 ;; The next accepted session, already handshaken inside the accepting step.
 ;; Raises the listener-closed failure every accept surface raises once the
-;; loop closes, so a server loop ends the same way byte-fed admission ends.
+;; loop closes, so a server loop ends the same way byte-fed admission ends. A
+;; closer killed before it told the parked accepts leaves nobody else to, so an
+;; accept watches the close and finishes one whose thread died.
 (define (loop-server-accept s)
+  (refuse-wait-in-turn 'accept)
   (define lp (loop-server-lp s))
-  (when (claim-taken? (loop-server-close s))
+  (define close (loop-server-close s))
+  (when (claim-abandoned? close) (loop-server-close! s))
+  (when (claim-taken? close)
     (raise-glowcap 'accept ERR-CLOSED "listener closed"))
   (define accepts (loop-listener-accepts (loop-server-listener s)))
   (define caller-breaks? (break-enabled))
@@ -326,7 +330,9 @@
   (parameterize-break #f
     (let accept ()
       ;; An accept waits for a peer by design, and close puts `accepts-terminal`.
-      (accept-queue-wait accepts caller-breaks?)
+      (accept-queue-wait accepts caller-breaks? (claim-change-evt close))
+      (when (claim-abandoned? close)
+        (parameterize-break caller-breaks? (loop-server-close! s)))
       (define item (accept-queue-peek accepts))
       ;; A terminal or a failure stays queued, so every sibling accept ends too.
       (cond

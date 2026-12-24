@@ -73,6 +73,13 @@
 ;; everything enqueued flushes when the enclosing call unwinds).
 (define (inside-turn?) (and (current-turn) #t))
 
+;; Every wait a Host verb would make calls this before the verb commits anything. A
+;; behavior runs in atomic mode, so no other thread could end its wait.
+(define (refuse-wait-in-turn who)
+  (when (inside-turn?)
+    (raise-glowcap who ERR-INVALID-ARGUMENT
+                   "a behavior cannot wait inside its turn; defer the turn or use another thread")))
+
 ;; The most recent reply's marshalled argument and its pinned buffers, retained
 ;; across the trampoline's return so the host's read of the reply sees live
 ;; memory. One slot suffices: the host reads a reply before it enters another
@@ -173,7 +180,12 @@
     (with-handlers ([converts-to-broken? (lambda (error) (cons 'broken error))])
       (cons 'ok
             (parameterize ([running-turn (turn-context turn owner arriving (current-thread))])
-              (run method args)))))
+              ;; C runs with breaks off, and a thread inherits that setting from
+              ;; the code that starts it. A thread that a behavior starts must be
+              ;; breakable, so application code runs with breaks on. The behavior
+              ;; itself stays whole, because atomic mode holds a break back until
+              ;; C has returned.
+              (parameterize-break #t (run method args))))))
   (case (car outcome)
     [(broken) (turn-break! turn (exn->message (cdr outcome)))]
     [else (settle-turn-reply arriving v turn (cdr outcome) out-reply)]))
@@ -241,6 +253,7 @@
   (cond
     [(actor-ref? resolved) (session-send-local c resolved verb args)]
     [else
+     (refuse-wait-in-turn 'session-send)
      (define vow (session-far-send c resolved verb args #t))
      (await-vow c vow 'session-send verb #:release? #t)]))
 

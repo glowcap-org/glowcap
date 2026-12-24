@@ -16,15 +16,14 @@
          claim-open?
          claim-taken?
          claim-abandoned?
-         claim-holder
          take-claim!
          reopen-claim!
          finish-claim!
          claim-change-evt)
 
-;; `state` is #f, the holding thread, or 'done. `taken` is #f, or a semaphore the
-;; next take posts, made for a thread that watches an open claim.
-(struct claim ([state #:mutable] [taken #:mutable]))
+;; `state` is #f, the holding thread, or 'done. `changed` is #f, or a semaphore the
+;; next change posts, made for a thread that watches the claim.
+(struct claim ([state #:mutable] [changed #:mutable]))
 
 (define (make-claim) (claim #f #f))
 
@@ -43,32 +42,38 @@
 ;; Whether some thread ever took it and has not opened it again.
 (define (claim-taken? c) (and (claim-state c) #t))
 
+;; Enter `state` and wake every thread that watched the one before it.
+(define (change-claim! c state)
+  (call-as-atomic
+   (lambda ()
+     (define changed (claim-changed c))
+     (set-claim-state! c state)
+     (set-claim-changed! c #f)
+     (when changed (semaphore-post changed)))))
+
 ;; Take the claim for this thread, or return #f.
 (define (take-claim! c)
   (call-as-atomic
    (lambda ()
      (and (claim-open? c)
-          (let ([taken (claim-taken c)])
-            (set-claim-state! c (current-thread))
-            (set-claim-taken! c #f)
-            (when taken (semaphore-post taken))
-            #t)))))
+          (begin (change-claim! c (current-thread)) #t)))))
 
-(define (reopen-claim! c) (set-claim-state! c #f))
-(define (finish-claim! c) (set-claim-state! c 'done))
+(define (reopen-claim! c) (change-claim! c #f))
+(define (finish-claim! c) (change-claim! c 'done))
 
-;; Ready once the holder dies, or once some thread takes an open claim. A waiter
-;; reads the claim again after either.
+;; Ready once the claim is taken, opened again, or finished, or once its holder
+;; dies. A waiter reads the claim again after any of them. A finished claim never
+;; changes.
 (define (claim-change-evt c)
   (call-as-atomic
    (lambda ()
      (define state (claim-state c))
      (cond
-       [(thread? state) (thread-dead-evt state)]
-       [state never-evt]
+       [(eq? state 'done) never-evt]
        [else
-        (unless (claim-taken c) (set-claim-taken! c (make-semaphore 0)))
-        (semaphore-peek-evt (claim-taken c))]))))
+        (unless (claim-changed c) (set-claim-changed! c (make-semaphore 0)))
+        (define changed (semaphore-peek-evt (claim-changed c)))
+        (if state (choice-evt changed (thread-dead-evt state)) changed)]))))
 
 (module+ test
   (require rackunit)
@@ -92,6 +97,15 @@
     (finish-claim! c)
     (check-false (take-claim! c))
     (check-true (claim-taken? c)))
+
+  (test-case "every change wakes the threads that watched the claim before it"
+    (define c (make-claim))
+    (for ([change! (in-list (list take-claim! reopen-claim! take-claim! finish-claim!))])
+      (define watched (claim-change-evt c))
+      (check-false (sync/timeout 0 watched))
+      (change! c)
+      (check-not-false (sync/timeout 0 watched)))
+    (check-false (sync/timeout 0 (claim-change-evt c))))
 
   (test-case "a dead holder's claim passes to the next caller"
     (define c (make-claim))

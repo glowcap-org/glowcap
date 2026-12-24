@@ -5,14 +5,15 @@
 ;; the same Host joins that turn (`glowcap_host_turn_spawn`,
 ;; `glowcap_host_turn_send`, `glowcap_host_turn_tell`), which commits its
 ;; effects when the behavior returns. Outside a turn, the verb drains the
-;; Host's queue so the delivered turns run before it returns.
+;; Host's queue so the delivered turns run before it returns. Inside a behavior
+;; of another Host, the verb queues the work and leaves the drain to whoever
+;; waits on this Host.
 ;;
 ;; Each verb takes a `target` that is a reference this Host holds, local or
 ;; far. A session vow is not a target here: pipeline through `session-send`.
 ;; A refused verb raises `exn:fail:glowcap` and queues nothing.
 
 (require ffi/unsafe
-         "../constants.rkt"
          "../ffi-host.rkt"
          "../errors.rkt"
          "../abi-value.rkt"
@@ -102,12 +103,6 @@
            (glowcap_host_tell (host-ptr m) (ref->c target) vbuf (bytes-length vb) aptr acnt)))
       (void))))
 
-;; A behavior's turn holds the Host, so a wait inside it could never end.
-(define (refuse-wait-in-turn m who)
-  (when (host-turn m)
-    (raise-glowcap who ERR-INVALID-ARGUMENT
-                   "a behavior cannot wait inside its turn; defer the turn instead")))
-
 ;; Wait outside a turn for a vow from `host-send-promise`, returning its value.
 ;; A broken vow raises a typed ERR-BROKEN. A far target's answer arrives on the
 ;; session that homes it, so that session is pumped like any blocking session
@@ -115,7 +110,7 @@
 ;; answer settles in a Host drain. `current-pump-deadline` bounds both waits.
 ;; The vow is released afterwards.
 (define (host-await m v)
-  (refuse-wait-in-turn m 'host-await)
+  (refuse-wait-in-turn 'host-await)
   (define label "the Host send")
   (define (settled)
     (define state (session-vow-state v))
@@ -134,5 +129,5 @@
 ;; Send `verb(args)` to `target` and wait for the answer outside a turn. The
 ;; refusal inside a turn comes before the send is queued.
 (define (host-send m target verb . args)
-  (refuse-wait-in-turn m 'host-send)
+  (refuse-wait-in-turn 'host-send)
   (host-await m (apply host-send-promise m target verb args)))

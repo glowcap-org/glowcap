@@ -15,11 +15,14 @@
          (only-in "../../private/host.rkt"
                   close-options grace-unspecified make-fresh-host)
          (only-in "../../private/host/state.rkt"
-                  call-with-host host-loop-of host-bump-progress! host-ptr monotonic-ms)
+                  call-with-host host-bump-progress! host-lock-waiter? host-loop-of host-ptr
+                  host-vows monotonic-ms)
          (only-in "../../private/loop/accept-queue.rkt" accept-queue-wait)
+         (only-in "../../private/gc.rkt" drain-host-gc! park-vow-release!)
          (only-in "../../private/loop/stepper.rkt" driver-loop-dials driver-loop-listeners
-                  loop-listener-accepts)
-         (only-in "../../private/promise.rkt" adopt-minted-vow! session-vow-listen!)
+                  loop-background-failed! loop-listener-accepts)
+         (only-in "../../private/promise.rkt" adopt-minted-vow! session-vow-id session-vow-listen!
+                  session-vow-state)
          (only-in "../../private/pump.rkt" host-wait-until)
          "support.rkt"
          (only-in racket/tcp tcp-connect))
@@ -33,6 +36,10 @@
   (for ([listener (in-list listeners)])
     (session-vow-listen! v (lambda (_value _broken?) (listener))))
   parked)
+
+(define (open-tcp-runtime)
+  (open-runtime
+   #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))))
 
 ;; Settle a vow with two listeners and kill the thread that fires them inside
 ;; the first, so the second is an orphan that calls `second`.
@@ -104,6 +111,33 @@
   (void (within 5 "the Host close" (lambda () (host-close! m))))
   (expect (= heard 1) (format "a listener that had not started ran ~a times" heard)))
 (printf "racket test OK: a listener whose thread ends before it starts still runs\n")
+
+;; Section: a listener does the one thing another thread waits for, and is killed
+;; before it returns. Nothing else happens on the Host, and the waiter still looks
+;; again.
+(let ()
+  (define m (make-fresh-host))
+  (define entered (make-semaphore 0))
+  (define done? #f)
+  (define go (make-semaphore 0))
+  (define resolver
+    (deferred-vow m (lambda ()
+                      (semaphore-post entered)
+                      (semaphore-wait go)
+                      (set! done? #t)
+                      (sync never-evt))))
+  (define firing (thread (lambda () (resolver-fulfill! resolver "late"))))
+  (await "the listener" entered)
+  (define waiting
+    (thread (lambda () (host-wait-until m (lambda () done?) 'ended-drains))))
+  (sync-idle!)
+  (semaphore-post go)
+  (sync-idle!)
+  (expect (not (thread-dead? waiting)) "the waiter did not wait for the listener to end")
+  (kill-thread firing)
+  (await "the waiter behind a killed listener" waiting)
+  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+(printf "racket test OK: a listener killed while it runs wakes the Host's waiters\n")
 
 ;; Section: a thread is killed while it waits for the Host lock to cancel a dial.
 ;; The dial is still cancelled, so the Host close ends.
@@ -205,12 +239,14 @@
   (define (note! name) (lambda () (set! order (cons name order))))
   (define (drain! name)
     (with-host-drain m (lambda () (drain-effects (list (note! name)) #f #t #f))))
-  (call-deferring-drains
-   m
-   (lambda ()
-     (drain! 'deferred)
-     (void (await "the drain of a started thread" (thread (lambda () (drain! 'own))))))
-   (note! 'between))
+  (parameterize-break #f
+    (call-deferring-drains
+     m
+     (lambda ()
+       (drain! 'deferred)
+       (void (await "the drain of a started thread" (thread (lambda () (drain! 'own))))))
+     (note! 'between)
+     #t))
   (expect (equal? order '(deferred between own))
           (format "the effects ran as ~s" (reverse order)))
   (void (within 5 "the Host close" (lambda () (host-close! m)))))
@@ -264,9 +300,71 @@
     (await "the end of the passive waiter" watching)))
 (printf "racket test OK: a passive waiter runs what a killed drain left\n")
 
-(define (open-tcp-runtime)
-  (open-runtime
-   #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))))
+;; Run `work` while another thread samples `(measure)` each time it is scheduled, and
+;; return the samples. Work done in one atomic section leaves no sample between its
+;; start and its end.
+(define (samples-during measure work)
+  (define seen '())
+  (define sampling
+    (thread (lambda ()
+              (let loop ()
+                (set! seen (cons (measure) seen))
+                (sleep 0)
+                (loop)))))
+  (sleep 0)
+  (work)
+  (kill-thread sampling)
+  seen)
+
+;; Section: a drain with much to do leaves atomic mode on the way, so other
+;; threads run before it ends.
+(let ()
+  ;; Several times what one step of the driver runs.
+  (define many 1000)
+  (define (between? n) (< 0 n many))
+  (define (expect-parted! what samples)
+    (expect (ormap between? samples) (format "~a held every other thread until its end" what)))
+
+  (define released (make-fresh-host))
+  (define vows
+    (let ([actor (host-spawn released (lambda _ (host-defer-turn released) (void)))])
+      (for/list ([_ (in-range many)]) (host-send-promise released actor 'park))))
+  (for ([v (in-list vows)])
+    (park-vow-release! released (session-vow-id v) (box #t)))
+  (expect-parted! "a drain of parked releases"
+                  (samples-during (lambda () (hash-count (host-vows released)))
+                                  (lambda () (drain-host-gc! released))))
+  (expect (zero? (hash-count (host-vows released))) "a drain left a parked release")
+  (expect (= many (length vows)) "a vow was collected early")
+  (void (within 5 "the Host close" (lambda () (host-close! released))))
+
+  (define runtime (open-tcp-runtime))
+  (define m (runtime-host runtime))
+  (define ran 0)
+  (define counting (host-spawn m (lambda _ (set! ran (add1 ran)) (void))))
+  (define fanning
+    (host-spawn m (lambda _ (for ([_ (in-range many)]) (host-tell m counting 'count)) (void))))
+  (expect-parted! "a drain of a driver loop"
+                  (samples-during (lambda () ran)
+                                  (lambda ()
+                                    (host-tell m fanning 'fan)
+                                    (host-wait-until m (lambda () (= ran many)) 'ended-drains))))
+  (sync-idle!)
+  (expect (= ran many) "a turn ran twice")
+
+  (define cut (exn:fail "cut" (current-continuation-marks)))
+  (define failing
+    (let ([actor (host-spawn m (lambda _ (host-defer-turn m) (void)))])
+      (for/list ([_ (in-range many)]) (host-send-promise m actor 'park))))
+  (sync-idle!)
+  (expect-parted! "a loop failure"
+                  (samples-during (lambda () (hash-count (host-vows m)))
+                                  (lambda () (loop-background-failed! (host-loop-of m) cut))))
+  (expect (andmap (lambda (v) (pair? (session-vow-state v))) failing)
+          "a loop failure left a vow pending")
+  (void (within 5 "the runtime close"
+                (lambda () (with-handlers ([exn:fail? void]) (runtime-close! runtime))))))
+(printf "racket test OK: a long drain lets other threads run before it ends\n")
 
 ;; Section: an accept is killed while it waits for the Host lock to wrap an
 ;; accepted session. The next accept answers that session.
@@ -291,28 +389,33 @@
 (printf "racket test OK: a killed accept leaves its session to the next one\n")
 
 ;; Section: a thread closing a server is killed while it waits for the Host lock.
-;; The next close finishes, so the port closes and a parked accept ends.
+;; Nobody closes the server again. The accept parked before the close finishes it,
+;; so the accept ends and the port closes.
 (let ()
   (define server (listen "127.0.0.1" 0))
   (define port (server-port server))
+  (define code #f)
   (define accepting
-    (thread (lambda () (with-handlers ([exn:fail? void]) (accept server)))))
+    (thread (lambda () (with-handlers ([exn:fail:glowcap? (lambda (e) (set! code (exn:fail:glowcap-code e)))])
+                         (accept server)))))
   (sync-idle!)
   (define let-go! (hold-host-lock (server-host server)))
   (define closing (thread (lambda () (server-close! server))))
   (sync-idle!)
+  (expect (host-lock-waiter? (server-host server) closing) "the closer did not stop at the Host lock")
   (kill-thread closing)
   (let-go!)
-  (void (within 5 "the close after a killed closer" (lambda () (server-close! server))))
   (await "the end of a parked accept" accepting)
+  (expect (equal? code ERR-CLOSED) (format "the parked accept answered ~s" code))
   (define dialed
     (with-handlers ([exn:fail:network? (lambda (_) #f)])
       (define-values (in out) (tcp-connect "127.0.0.1" port))
       (close-input-port in)
       (close-output-port out)
       #t))
-  (expect (not dialed) "a server closed after a killed closer still listens"))
-(printf "racket test OK: a killed server close leaves the close to the next caller\n")
+  (expect (not dialed) "a server closed after a killed closer still listens")
+  (void (within 5 "a close after the accept's" (lambda () (server-close! server)))))
+(printf "racket test OK: a parked accept finishes the close of a killed closer\n")
 
 ;; Section: a dialing thread is killed before its handshake completes. The
 ;; session that opens afterward has no owner, so it is closed, and its partner

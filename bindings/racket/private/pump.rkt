@@ -36,7 +36,8 @@
          "session/state.rkt"
          "session/outbound.rkt"
          "callback.rkt"
-         "kept-thread.rkt")
+         "kept-thread.rkt"
+         (only-in "trampoline.rkt" inside-turn? refuse-wait-in-turn))
 
 ;; `session/state.rkt` owns the `session` type; this module owns the shared
 ;; lock-drain choreography (`with-host-drain` / `drain-host!` / …), and action
@@ -49,9 +50,7 @@
  ["action.rkt"
   (drain-host-actions!)]
  ["gc.rkt"
-  (drain-host-gc!)]
- ["trampoline.rkt"
-  (inside-turn?)])
+  (drain-host-gc!)])
 
 (provide (all-from-out "drain-effects.rkt")
          with-session-drain
@@ -134,11 +133,13 @@
 ;; callback ran therefore stays silent: it changed no state a waiter can see.
 (define (drain-host! m)
   (unless (inside-turn?)
-    (when (positive? (host-pending-release-count m))
-      (with-host-drain m #:allow-released? #t
-        (lambda ()
-          (host-drain-parked-releases! m)
-          (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m)))))
+    (let retire ()
+      (when (positive? (host-pending-release-count m))
+        (with-host-drain m #:allow-released? #t
+          (lambda ()
+            (host-drain-parked-releases! m)
+            (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m))))
+        (retire)))
     (drain-host-gc! m)
     (with-host-drain m
                      (lambda () (drain-host-actions! m))
@@ -363,7 +364,7 @@
    (lambda ()
      (set-box! (session-transport-lost? c) #t)
      (set-box! (session-closing-state c) #t)
-     (begin0 (host-owe! m (lambda (_settle!) (end-lost-session! c)))
+     (begin0 (host-owe! m (lambda (_spend!) (end-lost-session! c)))
              (host-bump-progress! m)))))
 
 ;; End a session whose transport is lost. `abandon-session!` marks it closed in
@@ -480,8 +481,7 @@
 ;;
 ;; Reader contract: a drain under the gate leaves its effects for the gate's
 ;; release (`call-deferring-drains`), so no listener or dial runs while a thread
-;; holds it. The final bump comes after the gate has cleared, so a waiter that
-;; wakes for it can take the gate.
+;; holds it. Opening the gate wakes every pump parked on it.
 (define (pump-until c done who
                     #:closed-message [closed-message #f]
                     #:timeout-message [timeout-message #f])
@@ -499,8 +499,8 @@
     (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out")))
   (define reader (async-connection-reader ac))
   ;; Read once if this thread wins the single-reader gate, and answer whether
-  ;; it did. Breaks are off from the claim to the exit that opens the gate again,
-  ;; and on for the read between, so no break leaves the gate held. The claim checks
+  ;; it did. Breaks are off from the claim until the gate is open again, except in
+  ;; the read between, so no break leaves the gate held. The claim checks
   ;; for a dead reader and a lost transport in the same atomic section, because
   ;; taking the gate then would read on from an unknown place in the stream.
   (define (read-as-reader? wake)
@@ -514,8 +514,9 @@
            (begin
              (call-deferring-drains
               m
-              (lambda () (parameterize-break breakable? (pump-read-once! c wake)))
-              (lambda () (reopen-claim! reader)))
+              (lambda () (pump-read-once! c wake))
+              (lambda () (reopen-claim! reader))
+              breakable?)
              #t))))
   ;; Each round snapshots its wake events before any check, so a settle, a
   ;; released reader gate, or a killed reader after the checks still ends the park.
@@ -524,6 +525,7 @@
     (define wake (pump-wake-evt m))
     (cond
       [(done) => values]
+      [(inside-turn?) (refuse-wait-in-turn who)]
       [(unbox (async-connection-closed? ac)) (raise-closed)]
       [(session-reader-died? c) (end-unread-session! c) (loop)]
       [(pump-deadline-passed?) (raise-timed-out)]
@@ -544,6 +546,7 @@
     (define gen (pump-wake-evt m))
     (cond
       [(done) => values]
+      [(inside-turn?) (refuse-wait-in-turn who)]
       [(pump-deadline-passed?)
        (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out"))]
       [else (sync gen) (loop)])))

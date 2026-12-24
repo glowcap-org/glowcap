@@ -29,10 +29,12 @@
   (semaphore-post (accept-queue-ready q))
   (end-atomic))
 
-;; Wait until the queue holds an item, and take nothing. With `breakable?`, a
-;; break ends the wait.
-(define (accept-queue-wait q breakable?)
-  (void ((if breakable? sync/enable-break sync) (semaphore-peek-evt (accept-queue-ready q)))))
+;; Wait until the queue holds an item or `closing` is ready, and take nothing. With
+;; `breakable?`, a break ends the wait.
+(define (accept-queue-wait q breakable? [closing never-evt])
+  (void ((if breakable? sync/enable-break sync)
+         (semaphore-peek-evt (accept-queue-ready q))
+         closing)))
 
 ;; The oldest item, left in place, or #f when the queue is empty.
 (define (accept-queue-peek q)
@@ -73,10 +75,11 @@
   (check-eq? (accept-queue-try-take! q) 'c)
   (check-false (accept-queue-try-take! q))
   ;; A wait takes nothing, so one arrival wakes every waiter and a killed one
-  ;; costs no item.
+  ;; costs no item. This thread runs on only once every waiter is parked.
   (define (park) (thread (lambda () (accept-queue-wait q #t))))
   (define waiters (list (park) (park) (park)))
-  (sleep 0)
+  (sync (system-idle-evt))
+  (check-false (ormap thread-dead? waiters))
   (kill-thread (car waiters))
   (accept-queue-put! q 'd)
   (for ([waiter (in-list waiters)]) (check-not-false (sync/timeout 5 waiter)))

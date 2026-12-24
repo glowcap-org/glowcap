@@ -181,15 +181,20 @@ it finishes what the ended thread left. Three things end with a killed thread:
   so does killing a thread that waits on a driver-loop session.
 - A session still opening over a connector closes with its Host if the thread
   opening it is killed.
-- A listener that had already started does not start again.
+- A listener that had started, or was about to start, does not run again. Every
+  thread waiting on that Host wakes and checks what it waits for. If only the rest
+  of that listener would have produced it, the thread keeps waiting.
+
+You can also break a listener that blocks. The break reaches the thread running
+it, and the listeners behind it still run.
 
 ## Hosted behavior rules
 
-A method you publish on a Host runs on the thread that steps the driver loop.
-It must not call back into that same Host or block waiting for work that only
-another green thread can perform, because that can deadlock Racket CS. Return a
-value, `bcom`, or a forward. Hand longer work to another thread and settle it
-through an eventual send (`<-`).
+A method you publish on a Host runs on the thread that drives that Host, and no
+other Racket thread runs until it returns. It must not block on anything another
+thread would have to do. Return a value, `bcom`, or a forward. Hand longer work to
+another thread and settle it through an eventual send (`<-`). A thread that a
+behavior starts can use the Host and can be broken like any other.
 
 `runtime-host` and `session-host` return the Host behind a runtime or session,
 which also runs actors with no session. `host-spawn` returns an owned
@@ -201,9 +206,15 @@ notification. `host-send-promise` returns the vow without waiting, and
 `exn:fail:glowcap` whose code is `WOULD-BLOCK`, committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
 
 Inside a behavior, `host-spawn`, `host-tell`, and
-`host-send-promise` join its turn. `host-send` and `host-await` wait for an
-answer, so a behavior's call to either is refused before it queues anything.
-A behavior that needs an answer defers its turn instead.
+`host-send-promise` join its turn. Any call that waits, such as `host-send`,
+`host-await`, `session-send`, `accept`, or `runtime-connect`, raises
+`ERR-INVALID-ARGUMENT` before it queues anything. A behavior that needs an answer
+defers its turn instead.
+
+A behavior may also call `host-spawn`, `host-tell`, and `host-send-promise` on
+another Host. That work runs for the next thread that waits on or calls that Host.
+If another thread is using that Host at the time, the call raises `WOULD-BLOCK` and
+has done nothing. Hand the call to another thread when it must not be refused.
 
 `(break-far-vows! (session-vat s) message)` breaks every vow still waiting on
 the partner and keeps the session open. Driver-owned sessions refuse this

@@ -12,10 +12,14 @@
 ;; when its thread dies. A fire whose claim has ended is an orphan, and the next
 ;; drain adopts it. A live thread that has left its drain therefore owns nothing.
 ;;
-;; A fire's row stays until its thunk returns or raises, or until the thunk
-;; spends the row itself. Everything a thunk does before it spends the row must
-;; be safe to run again. A thunk that calls application code spends the row
-;; right before that call, so the call starts at most once.
+;; A fire's row stays until its thunk returns or raises. A thunk that calls
+;; application code spends the row right before that call, and a spent fire never
+;; runs again, so the call starts at most once. Everything a thunk does before it
+;; spends the row must be safe to run again.
+;;
+;; A spent row whose runner ended early still counts as an orphan. Other threads
+;; may wait for what that runner was doing, so each of them wakes once and looks
+;; again. The next drain drops the row.
 ;;
 ;; This ledger decides only who runs a fire. The library decided that it is due.
 
@@ -78,42 +82,46 @@
 
 (define (make-owed-fires) (owed-fires (make-hasheqv) 0))
 
-;; Calling a fire runs its thunk, or nothing once its row is gone. The thunk
-;; takes the procedure that spends the row.
-(struct owed-fire (ledger id thunk [claim #:mutable])
+;; Calling a fire runs its thunk, or nothing once its row is spent or gone. The
+;; thunk takes the procedure that spends the row.
+(struct owed-fire (ledger id thunk [claim #:mutable] [spent? #:mutable])
   #:property prop:procedure (lambda (fire) (run-owed-fire! fire)))
 
 ;; Record `thunk` for `claim` and return its fire. The caller is in the atomic
 ;; section that takes the action.
 (define (owe-fire! ledger thunk #:claim [claim (current-drain-claim)])
   (define id (owed-fires-next-id ledger))
-  (define fire (owed-fire ledger id thunk claim))
+  (define fire (owed-fire ledger id thunk claim #f))
   (set-owed-fires-next-id! ledger (add1 id))
   (hash-set! (owed-fires-rows ledger) id fire)
   fire)
 
-;; Drop the row: the work is done, or it is about to start and must not repeat.
+;; Drop the row, because its work is done.
 (define (settle-owed-fire! fire)
   (hash-remove! (owed-fires-rows (owed-fire-ledger fire)) (owed-fire-id fire)))
 
 ;; A break leaves the row behind it, like a kill. A failure is an outcome.
 (define (run-owed-fire! fire)
-  (when (hash-ref (owed-fires-rows (owed-fire-ledger fire)) (owed-fire-id fire) #f)
-    (define (settle!) (settle-owed-fire! fire))
-    (with-handlers ([raised-failure? (lambda (error) (settle!) (raise error))])
-      ((owed-fire-thunk fire) settle!))
-    (settle!)))
+  (when (and (not (owed-fire-spent? fire))
+             (hash-ref (owed-fires-rows (owed-fire-ledger fire)) (owed-fire-id fire) #f))
+    (define (spend!) (set-owed-fire-spent?! fire #t))
+    (with-handlers ([raised-failure? (lambda (error) (settle-owed-fire! fire) (raise error))])
+      ((owed-fire-thunk fire) spend!))
+    (settle-owed-fire! fire)))
 
-;; Take over every orphan for the current claim, oldest first.
+;; Take over every orphan for the current claim, oldest first, and drop the spent
+;; ones.
 (define (adopt-owed-fires! ledger)
   (start-atomic)
   (define orphans
-    (for/list ([fire (in-hash-values (owed-fires-rows ledger))]
+    (for/list ([fire (in-list (hash-values (owed-fires-rows ledger)))]
                #:when (drain-claim-over? (owed-fire-claim fire)))
-      (set-owed-fire-claim! fire (current-drain-claim))
+      (if (owed-fire-spent? fire)
+          (settle-owed-fire! fire)
+          (set-owed-fire-claim! fire (current-drain-claim)))
       fire))
   (end-atomic)
-  (sort orphans < #:key owed-fire-id))
+  (sort (filter (lambda (fire) (not (owed-fire-spent? fire))) orphans) < #:key owed-fire-id))
 
 (define (owed-fires-orphaned? ledger)
   (start-atomic)
@@ -155,7 +163,7 @@
      (lambda () (for ([fire (in-list (adopt-owed-fires! ledger))]) (fire)))))
   (define (owe-all! ledger names note!)
     (for/list ([name (in-list names)])
-      (owe-fire! ledger (lambda (_settle!) (note! name)))))
+      (owe-fire! ledger (lambda (_spend!) (note! name)))))
 
   (test-case "a fire runs once, inside the claim that recorded it"
     (define ledger (make-owed-fires))
@@ -203,7 +211,7 @@
     (drain! ledger)
     (check-equal? (seen) '(ran recorded)))
 
-  (test-case "a fire killed or broken before it settles runs again, and after it does not"
+  (test-case "a fire killed or broken before it is spent runs again, and after it does not"
     (define-values (note! seen) (recorder))
     (for ([end! (in-list (list kill-thread break-thread))])
       (define ledger (make-owed-fires))
@@ -218,7 +226,7 @@
            (with-handlers ([exn:break? void])
              (call-with-drain-claim
               (lambda ()
-                ((owe-fire! ledger (lambda (_settle!) (step 'prepare))))))))))
+                ((owe-fire! ledger (lambda (_spend!) (step 'prepare))))))))))
       (check-not-false (sync/timeout 5 entered))
       (end! running)
       (check-not-false (sync/timeout 5 running))
@@ -232,11 +240,14 @@
            (with-handlers ([exn:break? void])
              (call-with-drain-claim
               (lambda ()
-                ((owe-fire! ledger (lambda (settle!) (settle!) (step 'start))))))))))
+                ((owe-fire! ledger (lambda (spend!) (spend!) (step 'start))))))))))
       (check-not-false (sync/timeout 5 entered))
       (end! starting)
       (check-not-false (sync/timeout 5 starting))
-      (check-false (owed-fires-orphaned? ledger)))
+      ;; Whoever waits for the call that ended wakes once.
+      (check-true (orphan-ready? ledger))
+      (drain! ledger)
+      (check-false (owed-fires-orphan-evt ledger)))
     (check-equal? (seen) '(prepare prepare start prepare prepare start)))
 
   (test-case "a nested thread's fires belong to the drain that joins it"

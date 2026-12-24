@@ -13,7 +13,8 @@
          "abi-value.rkt"
          "constants.rkt"
          "errors.rkt"
-         "host/state.rkt")
+         "host/state.rkt"
+         (only-in "trampoline.rkt" refuse-wait-in-turn))
 
 (lazy-require
  ["loop.rkt"
@@ -92,6 +93,7 @@
                              #:time-travel? time-travel?
                              #:install install!
                              #:after-ready [after-ready void])
+  (refuse-wait-in-turn who)
   (define durable (listen-loop-identity who identity? seed shared-host))
   (define-values (loop-codec loop-captp-version loop-features)
     (resolve-host-profile who shared-host codec captp-version features))
