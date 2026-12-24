@@ -67,7 +67,7 @@ jobs:
           start: true
 
       - name: Fetch pinned Zig dependencies
-        run: devcontainer exec --workspace-folder . --config .devcontainer/.ci/devcontainer.json python3 ci/gates.py fetch
+        run: devcontainer exec --workspace-folder . --config .devcontainer/.ci/devcontainer.json python3 ci/gates.py fetch --site
 
       - name: Build the site in the devcontainer
         run: devcontainer exec --workspace-folder . --config .devcontainer/.ci/devcontainer.json zig build site

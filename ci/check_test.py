@@ -441,13 +441,27 @@ class GroupTest(unittest.TestCase):
                     )
         self.assertGreater(builders, 2)
 
+    def test_a_job_that_builds_the_site_fetches_its_packages_first(self):
+        builders = 0
+        for path, name, job in every_job():
+            scripts = [found.get("run", "") for found in job.get("steps", ())]
+            if any(re.search(r"zig build site\b", script) for script in scripts):
+                builders += 1
+                with self.subTest(workflow=path, job=name):
+                    self.assertTrue(any("ci/gates.py fetch --site" in script for script in scripts))
+        self.assertGreater(builders, 0)
+
     def test_linux_groups_share_the_prepared_packages_across_shards(self):
         check = jobs(CHECK)
         self.assertIn("sources", check["linux"]["needs"])
         source = step(check["sources"], "Restore Linux Zig packages")["with"]
-        self.assertIn("build.zig.zon", source["key"])
+        fetch = step(check["sources"], "Fetch pinned Zig dependencies")["run"]
+        self.assertTrue(fetch.endswith("ci/gates.py fetch --site"), "one group builds the site")
+        for manifest in ("'build.zig.zon'", "'site/build.zig.zon'"):
+            self.assertIn(manifest, source["key"])
         for job in jobs(GROUP).values():
             self.assertEqual(step(job, "Restore Linux Zig packages")["with"], source)
+            self.assertTrue(step(job, "Fetch pinned Zig dependencies")["run"].endswith("ci/gates.py fetch --site"))
             self.assertNotIn(source["path"], step(job, "Restore dependency downloads")["with"]["path"])
 
     def test_generated_lockfiles_cannot_change_the_download_key_at_save(self):
