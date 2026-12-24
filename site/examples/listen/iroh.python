@@ -1,4 +1,4 @@
-from glowcap import Argument
+from glowcap import Argument, GlowcapError
 from glowcap.iroh import IrohConfig, Reachability, listen
 
 # This listener is named by its node id. Partners can dial it from anywhere.
@@ -15,5 +15,8 @@ async with await listen(IrohConfig(Reachability.DISCOVERY)) as server:
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)

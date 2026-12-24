@@ -56,6 +56,6 @@ fn serve(server: *glowcap.driver.Server) !void {
     while (true) {
         var session = try server.accept();
         defer session.deinit();
-        try session.serve();
+        session.serve() catch |err| std.debug.print("session failed: {t}\n", .{err});
     }
 }

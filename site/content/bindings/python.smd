@@ -149,7 +149,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > **noise-tcp**
 > ```python
 > import os
-> from glowcap import Argument, tcp
+> from glowcap import Argument, GlowcapError, tcp
 >
 > # Same bind as keyed-tcp; Noise_XK seals every accepted CapTP stream.
 > # Persist the 32-byte seed to keep the same key.
@@ -158,7 +158,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > ```
 > **iroh**
 > ```python
-> from glowcap import Argument
+> from glowcap import Argument, GlowcapError
 > from glowcap.iroh import IrohConfig, Reachability, listen
 >
 > # This listener is named by its node id. Partners can dial it from anywhere.
@@ -167,7 +167,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > **noise-relay**
 > ```python
 > import os
-> from glowcap import Argument, relay
+> from glowcap import Argument, GlowcapError, relay
 >
 > # Register this key at the relay; Noise_XK seals every accepted CapTP stream.
 > seed = os.urandom(32)  # load durable secret bytes in a real service
@@ -179,7 +179,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > ```
 > **onion**
 > ```python
-> from glowcap import Argument, onion
+> from glowcap import Argument, GlowcapError, onion
 >
 > # glowcap starts no Tor. Name an already-running daemon's SOCKS (and control to host).
 > async with await onion.listen("/run/tor/socks", control="/run/tor/control") as server:
@@ -188,7 +188,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > **keyed-tcp**
 > ```python
 > import os
-> from glowcap import Argument, tcp
+> from glowcap import Argument, GlowcapError, tcp
 >
 > # Key designator, cleartext CapTP. Persist the 32-byte seed to keep the same key.
 > seed = os.urandom(32)
@@ -196,7 +196,7 @@ the same key across restarts. `iroh.listen` binds a node id instead.
 > ```
 > **tcp**
 > ```python
-> from glowcap import Argument, tcp
+> from glowcap import Argument, GlowcapError, tcp
 >
 > # Plain TCP binds the host and port you choose.
 > async with await tcp.listen("127.0.0.1", 9099) as server:
@@ -220,8 +220,11 @@ Publish the greeter and answer incoming calls:
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)
 ```
 ```=html
 <!-- /site-examples:listen:python -->

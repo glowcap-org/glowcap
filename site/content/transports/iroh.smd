@@ -186,7 +186,7 @@ can use.
 > ```
 > **Python**
 > ```python
-> from glowcap import Argument
+> from glowcap import Argument, GlowcapError
 > from glowcap.iroh import IrohConfig, Reachability, listen
 >
 > # This listener is named by its node id. Partners can dial it from anywhere.
