@@ -200,7 +200,10 @@ fn settledPending(self: *Host, row: *const Row) void {
 /// exporter that named the import under a conflicting kind is condemned too
 /// (`liftRoute`).
 pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.CapabilityRouteId) !host_pump.ActionOutcome {
-    const row = self.capability_promises.getPtr(id) orelse return .done;
+    const row = self.capability_promises.getPtr(id) orelse {
+        discardRoute(self, route_id);
+        return .done;
+    };
     const lifted = switch (row.state) {
         .pending => blk: {
             const lifted = liftRoute(self, route_id) catch |err| {
@@ -213,10 +216,25 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
             break :blk lifted;
         },
         .settling => |prepared| prepared,
-        .breaking => return resumeBreak(self, id),
-        .settling_data, .fulfilled, .fulfilled_data, .broken => return .done,
+        .breaking => {
+            discardRoute(self, route_id);
+            return resumeBreak(self, id);
+        },
+        .settling_data, .fulfilled, .fulfilled_data, .broken => {
+            discardRoute(self, route_id);
+            return .done;
+        },
     };
     return fulfillLifted(self, id, lifted);
+}
+
+/// Give back a redeemed route whose settlement has no one left to take it:
+/// the import the exporter's answer retained, and the Node row that names it.
+/// A route already lifted or retired is left alone.
+pub fn discardRoute(self: *Host, route_id: model.CapabilityRouteId) void {
+    const route = self.node.routeCapability(route_id) orelse return;
+    const session = self.sessions.get(route.peer_handle) orelse return;
+    self.discardCapabilityObservation(session, .{ .routed = .{ .id = route_id } });
 }
 
 fn liftRoute(self: *Host, route_id: model.CapabilityRouteId) !Host.CapabilityLift {

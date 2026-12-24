@@ -62,7 +62,8 @@ pub const State = struct {
 };
 
 pub const Outcome = union(enum) {
-    far: u64,
+    /// The import the exporter answered with, under the kind it named.
+    far: model.FarRef,
     broken: []const u8,
     not_capability,
 };
@@ -173,7 +174,7 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
     const retire: ?PeerHandle = if (slot.provisional_exporter and
         slot.pending_withdraw_count == 1) peer_handle else null;
     switch (outcome) {
-        .far => |far_id| {
+        .far => |far| {
             // Reserve route and action capacity before enrollment, so
             // allocation failure leaves the withdraw retriable and strands no
             // route whose settlement was never published.
@@ -183,8 +184,8 @@ pub fn claim(self: *Node, peer_handle: PeerHandle, answer: session_mod.OutboundA
                 if (advice.location != null)
                     try gift_recipe.reserveDiscoveredSlot(self, peer_handle);
             }
-            const route_id = try peer_routes.enrollRedeemed(self, peer_handle, model.FarRef.object(far_id));
-            actions.pushReserved(self, .{ .settle = .{ .dest = pending.dest, .route_id = route_id } });
+            const route_id = try peer_routes.enrollRedeemed(self, peer_handle, far);
+            actions.pushReserved(self, .{ .settle = .{ .dest = pending.dest, .route_id = route_id, .kind = far.kind } });
             if (pending.route_advice) |advice| {
                 if (advice.location) |location| {
                     gift_recipe.putDiscoveredReserved(self, peer_handle, location);

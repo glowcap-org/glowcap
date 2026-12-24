@@ -115,7 +115,7 @@ pub fn mintRedeemedRoute(
     _ = try node.exporterDialed(dial.dial.pending, 0, exporter);
     _ = node.nextAction().?; // the withdraw flush
     const withdraw_answer = pendingWithdrawAnswer(node, exporter);
-    if (!try node.claimResolve(exporter, withdraw_answer, .{ .far = far_id })) return error.NotClaimed;
+    if (!try node.claimResolve(exporter, withdraw_answer, .{ .far = .object(far_id) })) return error.NotClaimed;
     const settle = node.nextAction().?;
     if (settle.settle.dest.answer.answer.position.int() != answer) return error.WrongAnswerSettled;
     return settle.settle.route_id;

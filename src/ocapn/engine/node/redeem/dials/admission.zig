@@ -18,6 +18,7 @@ const dials = @import("../dials.zig");
 const plan = @import("../plan.zig");
 const attempts = @import("attempts.zig");
 const exporter_cache = @import("exporter_cache.zig");
+const cancellation = @import("cancellation.zig");
 const withdrawals = @import("../withdrawals.zig");
 const gift_recipe = @import("../../handoffs/gifts/recipe.zig");
 
@@ -126,6 +127,7 @@ fn acceptGiveTo(
         return;
     }
 
+    if (state.cancel_requested) return cancellation.failCancelled(self, dest);
     staged_owned = false;
     if (is_id) parsed_locator_owned = false;
     return startDial(self, dest, give, staged, if (is_id) parsed_locator else null);
