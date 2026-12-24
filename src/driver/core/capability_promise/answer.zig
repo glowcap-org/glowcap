@@ -373,6 +373,10 @@ fn fulfillData(
 /// is the one the session took to retain the resolution. It is taken before
 /// the copy, because the copy owns the settled answers inside the data through
 /// here as well, and each must see what the ones around it hold.
+///
+/// The data is read through the answer's promise at `at`, and the room there
+/// is charged for the stored value before the copy, so a copy that fails costs
+/// the lift as much as one it keeps.
 fn ownAnswerData(
     self: *Host,
     session: *HostSession,
@@ -384,6 +388,7 @@ fn ownAnswerData(
     const state = &session.served.port.peer.session_state;
     const bytes = try state.chargeHostData(stored.resolution_charge);
     errdefer state.returnHostData(bytes);
+    try at.room.read(&argument);
     var data = try ownData(self, session, argument, custody, at);
     data.charge = bytes;
     return data;
@@ -405,10 +410,9 @@ pub fn dataState(self: *Host, id: capability.PromiseId, data: Row.SettledData) R
 
 /// Own `argument` under `session`: one arena holds the value, and every
 /// capability inside it holds a Host retain. The vow origin stages its data
-/// settlement through this, and its copy is one per vow, so it takes no
-/// charge. The data is read at `at`, and the room there is charged for the
-/// stored value before the copy, so a copy that fails costs the lift as much as
-/// one it keeps.
+/// settlement through this. That data arrived in one frame and is copied once
+/// per vow, so it takes no session charge and none of the room at `at`, which
+/// is left for the settled answers the data names.
 pub fn ownData(
     self: *Host,
     session: *HostSession,
@@ -416,7 +420,6 @@ pub fn ownData(
     custody: capability_lift.Custody,
     at: capability_lift.Nest,
 ) !Row.SettledData {
-    try at.room.read(&argument);
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
     // Before any retain is taken, so a refusal here has nothing to undo.

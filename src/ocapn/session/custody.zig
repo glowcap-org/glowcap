@@ -10,7 +10,6 @@
 const std = @import("std");
 const model = @import("model");
 const local_promise = @import("local_promise.zig");
-const ExportTable = @import("export_table.zig").ExportTable;
 const Session = @import("mod.zig").Session;
 
 pub const Custody = struct {

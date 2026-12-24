@@ -269,6 +269,7 @@ comptime {
         _ = @import("driver/promise_argument_test.zig");
         _ = @import("driver/promise_owner_test.zig");
         _ = @import("driver/vow_capability_test.zig");
+        _ = @import("driver/vow_capability_bounds_test.zig");
         _ = @import("driver/vow_capability_chain_test.zig");
         _ = @import("driver/vow_capability_local_test.zig");
         _ = @import("driver/held_break_test.zig");
