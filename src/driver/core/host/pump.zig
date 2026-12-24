@@ -2,8 +2,6 @@
 //! and terminal session retirement. Free functions take `*Host` so `host.zig`
 //! stays the type home.
 
-const std = @import("std");
-
 const foundation = @import("foundation");
 const engine = @import("engine");
 
@@ -11,6 +9,7 @@ const host_mod = @import("../host.zig");
 const host_close = @import("close.zig");
 const host_admission = @import("admission.zig");
 const pump_schedule = @import("pump/schedule.zig");
+const pump_parked = @import("pump/parked.zig");
 const pending_dial_identity = @import("../pending_dial_identity.zig");
 const capability_promise = @import("../capability_promise.zig");
 const handoff = @import("../handoff.zig");
@@ -21,6 +20,8 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
 pub const markDirty = pump_schedule.markDirty;
+pub const requeueParkedNodeActions = pump_parked.requeue;
+pub const deinitParkedNodeActions = pump_parked.deinit;
 pub const scheduleDeferredSessionWork = pump_schedule.scheduleDeferredSessionWork;
 pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
@@ -124,9 +125,10 @@ fn pumpVerb(self: *Host) !void {
 /// (`endSession`). An ending whose cleanup fails records that failure on
 /// its session, and the drain continues.
 ///
-/// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`
-/// and a parked enliven's `OutOfMemory` (`enliven_parking.advance`), each of
-/// which leaves the session dirty, and a refusal of the shared Vat
+/// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`,
+/// a parked enliven's `OutOfMemory` (`enliven_parking.advance`), and a relief
+/// latch's (`HostSession.awaitPressureCleared`), each of which leaves the
+/// session dirty, and a refusal of the shared Vat
 /// (`VatReleased`, `ReenteredAdmission`) from a session's drive or a local
 /// turn. A local turn's `OutOfMemory`, a Node action's failure, and the resume
 /// reservation refusing `OutOfMemory` (`queueResumeAction`) when the quantum
@@ -149,7 +151,7 @@ fn drainWork(self: *Host) !void {
                     // An ending session already queued its terminal actions.
                     // Never advance an ingress or encode turn on its Peer again.
                     if (session.isTerminating()) continue :work;
-                    if (session.outboundPressured()) try session.awaitPressureCleared() else session.pressureCleared();
+                    if (session.outboundPressured()) try session.awaitPressureCleared();
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
                             // The event was already removed from Peer.events before
@@ -205,12 +207,16 @@ fn drainWork(self: *Host) !void {
                         session.pendingOperations() == 0 and
                         !self.parked_node_actions.contains(peer_handle))
                     {
-                        // A queued Node action may be one this session owes,
-                        // returned from its parked row. The finish waits for
-                        // the queue to empty and looks again.
-                        if (self.node.hasAction()) {
-                            scheduleDeferredSessionWork(self, peer_handle);
-                            continue :work;
+                        // An action returned from this session's parked row
+                        // is owed until it runs. The finish waits for the
+                        // queue to empty and looks again.
+                        if (session.flow.parked_returned) {
+                            if (self.node.hasAction()) {
+                                if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
+                                scheduleDeferredSessionWork(self, peer_handle);
+                                continue :work;
+                            }
+                            session.flow.parked_returned = false;
                         }
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
@@ -280,53 +286,10 @@ fn drainNodeAction(self: *Host) !bool {
     const action = self.node.peekAction().?;
     switch (try execNodeAction(self, action)) {
         .done => try self.node.consumePeekedAction(),
-        .parked_on => |recipient| try parkNodeAction(self, recipient),
+        .parked_on => |recipient| try pump_parked.park(self, recipient),
         .local_queue_full => {},
     }
     return true;
-}
-
-/// Move the peeked Node action off the shared queue into `recipient`'s parked
-/// row (ADR-0017): the recipient's outbound pressure is that partner's flow
-/// control, and the queue behind it belongs to other sessions. It returns
-/// when the pump finds the recipient under its waterline
-/// (`HostSession.pressureCleared`). Every fallible
-/// step precedes the take, including the queue seat the action returns to, so
-/// a refusal here leaves the action at the queue head and this pass ends on
-/// the pressure as before, while the return never allocates.
-fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
-    // A saturated recipient reports the charge that falls with no frame.
-    if (self.sessions.get(recipient)) |session| try session.served.port.peer.latchOutboundRelief();
-    const gop = try self.parked_node_actions.getOrPut(self.allocator, recipient);
-    if (!gop.found_existing) gop.value_ptr.* = .empty;
-    errdefer if (!gop.found_existing) {
-        gop.value_ptr.deinit(self.allocator);
-        std.debug.assert(self.parked_node_actions.remove(recipient));
-    };
-    try gop.value_ptr.ensureUnusedCapacity(self.allocator, 1);
-    gop.value_ptr.appendAssumeCapacity(try self.node.parkPeekedAction());
-}
-
-/// Return `recipient`'s parked Node actions to the queue, in the order they
-/// parked, on the seats their parking reserved. Called when the pump finds
-/// the recipient under its waterline and when the recipient's session ends or
-/// is released: a parked deferred settle also owes projections to other
-/// sessions, and an action bound only for the released recipient finds no
-/// session and is consumed.
-pub fn requeueParkedNodeActions(self: *Host, recipient: engine.PeerHandle) void {
-    var row = (self.parked_node_actions.fetchRemove(recipient) orelse return).value;
-    for (row.items) |action| self.node.pushParked(action);
-    row.deinit(self.allocator);
-}
-
-/// Free every parked row at Host teardown, when nothing will run again.
-pub fn deinitParkedNodeActions(self: *Host) void {
-    var rows = self.parked_node_actions.valueIterator();
-    while (rows.next()) |row| {
-        for (row.items) |action| self.node.freeParked(action);
-        row.deinit(self.allocator);
-    }
-    self.parked_node_actions.deinit(self.allocator);
 }
 
 fn drainHandoffChange(self: *Host) bool {
@@ -395,7 +358,14 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             .ticket = d.pending,
             .route_index = d.route_index,
         } }),
-        .flush => |peer_handle| markDirty(self, peer_handle),
+        .flush => |peer_handle| {
+            // A relief reports room on this session, and a proxy flush finds
+            // it there or leaves the parked work where it is.
+            if (self.sessions.get(peer_handle)) |session| {
+                if (session.wireLive() and !session.outboundPressured()) _ = session.pressureCleared();
+            }
+            markDirty(self, peer_handle);
+        },
         .settle => |s| {
             switch (s.dest) {
                 .answer => |answer| {
