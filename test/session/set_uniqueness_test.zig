@@ -365,3 +365,47 @@ test "a set naming one table row twice is refused whatever kinds the wire claims
         try std.testing.expectEqual(@as(u64, 0), s.importRefcount(.from(9)));
     }
 }
+
+test "a large leaf inside nested sets spends the comparison bound by its bytes" {
+    const allocator = std.testing.allocator;
+
+    // One megabyte string wrapped in a chain of sets. Each wrapping set
+    // hashes the member that holds the chain, which reads the string again,
+    // so the work is the string's bytes once per wrapping set.
+    const big = try allocator.alloc(u8, 1 << 20);
+    defer allocator.free(big);
+    @memset(big, 'a');
+    const wraps = 40;
+    var levels: [wraps][2]model.Argument = undefined;
+    var chain: model.Argument = .{ .string = big };
+    for (&levels, 0..) |*level, i| {
+        level.* = .{ chain, .{ .integer = @intCast(i) } };
+        chain = .{ .set = level };
+    }
+    var args = [_]model.Argument{chain};
+    const deliver = model.Message{ .deliver = .{
+        .target = .{ .near = .{ .export_position = .from(7) } },
+        .args = &args,
+        .answer = null,
+    } };
+
+    var bounded = session.Session.init(allocator);
+    defer bounded.deinit();
+    try bounded.registerExport(.from(7));
+    try std.testing.expectError(
+        session.Error.CompareBudgetExhausted,
+        bounded.recordRecvView(model.view.Body.fromOwned(&deliver)),
+    );
+
+    // One wrapping set reads the string once more, well inside the bound.
+    var shallow_args = [_]model.Argument{.{ .set = &levels[1] }};
+    const shallow = model.Message{ .deliver = .{
+        .target = .{ .near = .{ .export_position = .from(7) } },
+        .args = &shallow_args,
+        .answer = null,
+    } };
+    var ordinary = session.Session.init(allocator);
+    defer ordinary.deinit();
+    try ordinary.registerExport(.from(7));
+    try ordinary.recordRecvView(model.view.Body.fromOwned(&shallow));
+}
