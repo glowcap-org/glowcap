@@ -1,7 +1,29 @@
-# Changelog, 0.1.0 to 0.1.6
+# Changelog, 0.1.0 to 0.1.8
 
 The [changelog](../../CHANGELOG.md) holds the current release line. This page
-holds the releases before 0.1.7, in the same form.
+holds the releases before 0.1.9, in the same form.
+
+## [0.1.8] - 2026-11-20
+
+This release includes the [changes prepared for 0.1.7](0.1.7/changes/CHANGELOG.md).
+Read the [migration notes](0.1.7/migration/CHANGELOG.md) before
+upgrading a client, provider, or Rooms deployment with saved state.
+
+### Changed
+
+- Open glowcap rooms and ocapnviz from the website's Apps menu and project footer.
+
+### Fixed
+
+- Verify the installed glowcap executable before publishing the host archives.
+
+## [0.1.7] - 2026-11-19
+
+Read the [migration notes](0.1.7/migration/CHANGELOG.md) before
+upgrading a client, provider, or Rooms deployment with saved state. Browse
+the [features and fixes](0.1.7/changes/CHANGELOG.md), including
+the WebRTC reopen fix, and the [earlier changes](0.1.7/CHANGELOG.md)
+in this release.
 
 ## [0.1.6] - 2026-11-10
 
@@ -536,6 +558,8 @@ The release build failed before publication. Its changes ship in 0.1.4.
   Rooms application with its container image. [What ships](../../docs/shipped.md)
   describes the release in full.
 
+[0.1.8]: https://github.com/glowcap-org/glowcap/compare/v0.1.7...v0.1.8
+[0.1.7]: https://github.com/glowcap-org/glowcap/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/glowcap-org/glowcap/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/glowcap-org/glowcap/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/glowcap-org/glowcap/compare/v0.1.3...v0.1.4

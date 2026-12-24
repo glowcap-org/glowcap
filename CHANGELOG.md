@@ -6,7 +6,7 @@ release notes on each [GitHub release](https://github.com/glowcap-org/glowcap/re
 open with that version's section, so a release needs its section here first.
 glowcap is alpha software, and a minor or patch version can change APIs, ABIs,
 and storage formats before 1.0.
-Releases before 0.1.7 are in the
+Releases before 0.1.9 are in the
 [earlier changelog](docs/history/CHANGELOG.md).
 
 ## [Unreleased]
@@ -621,30 +621,6 @@ Releases before 0.1.7 are in the
 - The Python binding's `rendezvous` extra requires websockets 17.4 or later, the first release that limits how many frames one relay message may span.
 - In the Rust binding, a fetch or enliven whose partner answers with something other than a capability fails without showing the name or sturdyref it asked for. Either one holds the secret that grants the access, so the failure now says only `fetch did not resolve to a capability` or `enliven did not resolve to a capability`.
 
-## [0.1.8] - 2026-11-20
-
-This release includes the [changes prepared for 0.1.7](docs/history/0.1.7/changes/CHANGELOG.md).
-Read the [migration notes](docs/history/0.1.7/migration/CHANGELOG.md) before
-upgrading a client, provider, or Rooms deployment with saved state.
-
-### Changed
-
-- Open glowcap rooms and ocapnviz from the website's Apps menu and project footer.
-
-### Fixed
-
-- Verify the installed glowcap executable before publishing the host archives.
-
-## [0.1.7] - 2026-11-19
-
-Read the [migration notes](docs/history/0.1.7/migration/CHANGELOG.md) before
-upgrading a client, provider, or Rooms deployment with saved state. Browse
-the [features and fixes](docs/history/0.1.7/changes/CHANGELOG.md), including
-the WebRTC reopen fix, and the [earlier changes](docs/history/0.1.7/CHANGELOG.md)
-in this release.
-
 [Unreleased]: https://github.com/glowcap-org/glowcap/compare/v0.1.10...HEAD
 [0.1.10]: https://github.com/glowcap-org/glowcap/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/glowcap-org/glowcap/compare/v0.1.8...v0.1.9
-[0.1.8]: https://github.com/glowcap-org/glowcap/compare/v0.1.7...v0.1.8
-[0.1.7]: https://github.com/glowcap-org/glowcap/compare/v0.1.6...v0.1.7
