@@ -128,6 +128,7 @@ Releases before 0.1.7 are in the
 - A handed-off capability that arrives after the connection waiting for it has closed goes back to the peer that holds it. Before, it stayed held until the connection to that peer closed.
 - A handoff whose gift is a promise arrives as a promise. Before, it was recorded as an object, and a later mention of the same promise closed the connection to the peer that held it.
 - A send that carries a capability from a third peer is limited only by its own connection's queue limit. Before, sends still waiting on other connections counted against it, so a connection with a small limit could be refused while idle.
+- In Zig, an actor whose `deinit` calls `Caretaker.revoke` or `Vat.stateAs` during `Vat.deinit` no longer reads an actor the Vat already destroyed.
 - A capability release that cannot be sent under memory pressure still closes that capability's connection, and now does so after the operation that made the release has finished. Before, the connection's listeners ran in the middle of that operation, and one that started new work on the Host could corrupt memory. The promises on that connection break with the name of the error.
 - An encrypted connection stops reading at a full outgoing queue between records, as an unencrypted one does between frames. Before, every record already received in the same read was still processed.
 - Releasing a capability no longer fails with `OutboundBackpressure` when the connection's outgoing queue is full. The release is queued, so the other side can free what it holds.
