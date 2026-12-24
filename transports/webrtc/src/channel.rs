@@ -8,7 +8,6 @@ use std::mem::MaybeUninit;
 #[derive(Clone)]
 pub(crate) struct PeerEvents {
 	pub(crate) shared: Arc<PeerShared>,
-	pub(crate) runtime: Handle,
 }
 
 #[async_trait::async_trait]
@@ -32,6 +31,9 @@ impl PeerConnectionEventHandler for PeerEvents {
 	}
 
 	async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+		self.shared
+			.partner_reachable
+			.store(state == RTCPeerConnectionState::Connected, Ordering::Relaxed);
 		// This is the only terminal path for a peer that never opens a channel:
 		// ICE can fail before any DataChannel close event exists. The once-only
 		// publication path is unit-tested; forcing a real ICE timeout would make
@@ -44,10 +46,7 @@ impl PeerConnectionEventHandler for PeerEvents {
 	}
 
 	async fn on_data_channel(&self, dc: Arc<dyn DataChannel>) {
-		let shared = self.shared.clone();
-		self.runtime.spawn(async move {
-			install_remote_channel(shared, dc).await;
-		});
+		spawn_peer_task(&self.shared, install_remote_channel(self.shared.clone(), dc));
 	}
 }
 
@@ -75,7 +74,7 @@ pub(crate) async fn install_remote_channel(shared: Arc<PeerShared>, dc: Arc<dyn 
 		}
 	};
 	if claimed {
-		wire_channel(dc, shared);
+		wire_channel(dc, &shared);
 	} else {
 		// A peer owns exactly one `ocapn` channel. A second one would interleave
 		// bytes into the same inbound queue and compete for the one outbound writer,
@@ -87,23 +86,23 @@ pub(crate) async fn install_remote_channel(shared: Arc<PeerShared>, dc: Arc<dyn 
 /// Wire one channel to the peer's blocking latches and endpoint readiness
 /// surface. Used for both the offerer's created channel and the answerer's
 /// received one.
-pub(crate) fn wire_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShared>) {
-	let handle = shared.endpoint.runtime().handle().clone();
-	handle.spawn(pump_channel(dc.clone(), shared.clone()));
-	handle.spawn(drain_outbound(dc, shared));
+pub(crate) fn wire_channel(dc: Arc<dyn DataChannel>, shared: &Arc<PeerShared>) {
+	spawn_peer_task(shared, pump_channel(dc.clone(), shared.clone()));
+	spawn_peer_task(shared, drain_outbound(dc, shared.clone()));
 }
 
+/// Deliver the channel's events to the peer until the channel ends. After a local
+/// close it keeps taking messages and discards them. A partner whose own close is
+/// still draining gets its acknowledgements that way, instead of waiting on a
+/// receive window nobody will empty.
 pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShared>) {
 	while let Some(event) = dc.poll().await {
 		match event {
 			DataChannelEvent::OnOpen => {
-				if shared.inbound.0.lock().unwrap().closed {
-					return;
-				}
 				{
 					let mut gate = shared.open.lock().unwrap();
 					if gate.closed {
-						return;
+						continue;
 					}
 					gate.open = true;
 				}
@@ -120,7 +119,7 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 					return;
 				}
 				if !await_inbound_room(&shared.inbound, &shared.drained, incoming_len).await {
-					return;
+					continue;
 				}
 				let (lock, cvar) = &*shared.inbound;
 				lock.lock().unwrap().push(msg.data);
@@ -146,16 +145,16 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 /// Move C-admitted writes through the async WebRTC API without parking the
 /// caller's reactor thread. `queued_bytes` includes each in-flight batch until
 /// the send finishes, so the sidecar bound covers both queued and active send
-/// storage.
+/// storage. A closed queue admits nothing more, and this ends once it is empty.
 pub(crate) async fn drain_outbound(dc: Arc<dyn DataChannel>, shared: Arc<PeerShared>) {
 	loop {
 		let packet = loop {
 			let next = {
 				let mut state = shared.outbound.lock().unwrap();
-				if state.closed {
-					return;
+				match state.packets.pop_front() {
+					None if state.closed => return,
+					next => next,
 				}
-				state.packets.pop_front()
 			};
 			if let Some(packet) = next {
 				break packet;
@@ -165,14 +164,23 @@ pub(crate) async fn drain_outbound(dc: Arc<dyn DataChannel>, shared: Arc<PeerSha
 
 		let len = packet.len();
 		if dc.send(packet).await.is_err() {
+			// The channel is gone, and with it every way to send the rest.
+			shared.outbound.lock().unwrap().abandon();
+			shared.outbound_sent.notify_one();
 			publish_peer_failed(&shared);
 			return;
 		}
-		let writable = {
+		let (writable, sent) = {
 			let mut state = shared.outbound.lock().unwrap();
 			state.queued_bytes = state.queued_bytes.saturating_sub(len);
-			state.queued_bytes < OUTBOUND_BUFFER_BOUND
+			(
+				!state.closed && state.queued_bytes < OUTBOUND_BUFFER_BOUND,
+				state.queued_bytes == 0,
+			)
 		};
+		if sent {
+			shared.outbound_sent.notify_one();
+		}
 		if writable {
 			shared.endpoint.signal(shared.id, EV_WRITABLE);
 		}
@@ -216,8 +224,10 @@ pub(crate) async fn await_inbound_room(
 	}
 }
 
-/// Close the peer and wake every blocking or async waiter. `failed` is read-side
-/// terminal cause only: orderly close returns EOF, failure returns `ERR`.
+/// Close the peer and wake every blocking or async waiter. `failed` is the
+/// terminal cause: a read answers EOF after an orderly close and `ERR` after a
+/// failure. An orderly close keeps the admitted packets for `farewell` to
+/// deliver. A failure drops them, since no channel is left to carry them.
 /// Returns true only for the first transition, so `EV_CLOSED` is emitted once.
 pub(crate) fn mark_peer_closed(shared: &PeerShared, failed: bool) -> bool {
 	let (first, terminal_failed) = {
@@ -238,7 +248,13 @@ pub(crate) fn mark_peer_closed(shared: &PeerShared, failed: bool) -> bool {
 	}
 	shared.drained.notify_waiters();
 	shared.drained.notify_one();
-	shared.outbound.lock().unwrap().closed = true;
+	{
+		let mut outbound = shared.outbound.lock().unwrap();
+		outbound.closed = true;
+		if terminal_failed {
+			outbound.abandon();
+		}
+	}
 	shared.outbound_ready.notify_waiters();
 	shared.outbound_ready.notify_one();
 	first
@@ -253,7 +269,7 @@ pub(crate) fn publish_peer_closed(shared: &PeerShared) {
 	}
 }
 
-pub(crate) fn publish_peer_failed(shared: &PeerShared) {
+pub(crate) fn publish_peer_failed(shared: &Arc<PeerShared>) {
 	if mark_peer_closed(shared, true) {
 		shared.endpoint.signal(shared.id, EV_CLOSED);
 		close_shared_async(shared);
@@ -345,30 +361,4 @@ pub(crate) fn enqueue_outbound(state: &mut Outbound, bytes: &[u8]) -> isize {
 	state.packets.push_back(BytesMut::from(bytes));
 	state.queued_bytes += bytes.len();
 	bytes.len() as isize
-}
-
-/// Start the crate-level close without waiting on the caller's thread. Terminal
-/// state and readiness are published before this runs, so the task only performs
-/// WebRTC teardown. It owns an `Arc` to the connection until that finishes.
-pub(crate) fn close_peer_async(peer: &GlowcapWebrtcPeer) {
-	close_shared_async(&peer.shared);
-}
-
-pub(crate) fn close_shared_async(shared: &PeerShared) {
-	let pc = shared.pc.lock().unwrap().as_ref().and_then(|pc| pc.upgrade());
-	let Some(pc) = pc else {
-		return;
-	};
-	if shared.close_started.swap(true, Ordering::AcqRel) {
-		return;
-	}
-	let permit = shared.endpoint.close_tasks.acquire();
-	shared.endpoint.runtime().handle().spawn(async move {
-		if tokio::time::timeout(PEER_CLOSE_TIMEOUT, pc.close())
-			.await
-			.is_ok_and(|result| result.is_ok())
-		{
-			permit.succeed();
-		}
-	});
 }

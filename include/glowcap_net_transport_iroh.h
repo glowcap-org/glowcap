@@ -187,6 +187,16 @@ void glowcap_iroh_netlayer_close(GlowcapIrohNetlayer *netlayer);
 /* Release the netlayer, its endpoint, and the runtime. Every connection made
    from it must already be released. NULL is a no-op.
 
+   This call blocks through two waits, one after the other, so perform it outside a
+   reactor turn. The first is for released connections to deliver their last bytes,
+   and the second is for peers to acknowledge the connection closes. Each lasts at
+   most CLOSE_DRAIN_TIMEOUT in transports/iroh/src/lib.rs, and the second only
+   SILENT_CLOSE_TIMEOUT in transports/iroh/src/close.rs when no datagram has ever
+   arrived. A peer that never acknowledges is not a failure, and neither is a
+   connection that was lost or whose write failed, which its own calls report.
+   GLOWCAP_ERR_IO means that the teardown itself failed, and the handle is consumed
+   either way.
+
    out_error/out_error_len optionally capture this call's diagnostic before an
    off-thread runtime regains control: omit all three diagnostic arguments, or
    provide out_error_len. It receives the full length; out_error receives at most
@@ -209,7 +219,8 @@ int32_t glowcap_iroh_netlayer_direct_addrs(GlowcapIrohNetlayer *netlayer, uint8_
 /* Close the connection and free the handle; do not use conn afterward. A later
    readiness record may still carry its stable id; the host drops it after removing
    its own id-to-connection row. No call parks on the connection, so this free
-   cannot race a read. */
+   cannot race a read. The runtime keeps delivering the bytes try_write accepted
+   after this returns. Nothing reports a partner that did not acknowledge them. */
 void glowcap_iroh_conn_release(GlowcapIrohConn *conn);
 /* Return this connection's stable readiness identity, unique for the netlayer's
    lifetime and never derived from the handle allocation address. Returns 0 for a

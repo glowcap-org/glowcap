@@ -116,8 +116,8 @@ pub const Resident = struct {
     /// through `dialErrorFromCode`. On failure the sidecar's own text for the
     /// fault lands in `text` when the caller supplies one. The blocking
     /// netlayer vtable has nowhere to keep it and passes null. The returned
-    /// `*CConn` is owned by the caller, freed with
-    /// `sidecar.glowcap_iroh_sidecar_conn_free`.
+    /// `*CConn` is owned by the caller, which hands it to
+    /// `stream.adoptOwnedConn`.
     fn dialRawConn(self: *Resident, designator: []const u8, direct_addrs: []const u8, text: ?*DialText) net.netlayer.DialError!*CConn {
         // Canonical node-id shape is owned by `DialResolver.resolve` before the
         // blocking `residentDial` reaches here. This path owns reachability
@@ -247,7 +247,7 @@ pub const Resident = struct {
     pub fn loopTryAccept(self: *Resident) ?*anyopaque {
         const conn = sidecar.glowcap_iroh_sidecar_endpoint_try_accept(self.endpoint) orelse return null;
         if (sidecar.glowcap_iroh_sidecar_conn_set_nonblocking(self.endpoint, conn) != 0) {
-            sidecar.glowcap_iroh_sidecar_conn_free(conn);
+            sidecar.releaseConn(conn);
             return null;
         }
         return conn;
@@ -285,7 +285,7 @@ pub const Resident = struct {
         if (code != dial_ok) return dialErrorFromCode(code);
         const ready_conn = conn orelse return error.ConnectionLost;
         if (sidecar.glowcap_iroh_sidecar_conn_set_nonblocking(self.endpoint, ready_conn) != 0) {
-            sidecar.glowcap_iroh_sidecar_conn_free(ready_conn);
+            sidecar.releaseConn(ready_conn);
             return error.ConnectionLost;
         }
         return ready_conn;
@@ -331,10 +331,12 @@ pub const Resident = struct {
     }
 
     /// Close and free a loop connection handle. After this the handle is dead.
-    /// Any later readiness record naming it routes to nothing.
+    /// Any later readiness record naming it routes to nothing. The sidecar's
+    /// writer task delivers the bytes it accepted, and nothing reports a
+    /// partner that did not acknowledge them.
     pub fn loopConnClose(self: *Resident, conn: *anyopaque) void {
         _ = self;
-        sidecar.glowcap_iroh_sidecar_conn_free(@ptrCast(conn));
+        sidecar.releaseConn(@ptrCast(conn));
     }
 
     /// The key QUIC verified for the far end of a loop connection, or null
@@ -591,7 +593,7 @@ fn listenerClose(box: *ListenerBox) ?net.netlayer.ListenerCloseFailure {
     box.stopping.store(true, .release);
     box.operation_gate.lockUncancelable(box.resident.io);
     box.operation_gate.unlock(box.resident.io);
-    if (box.stashed) |conn| sidecar.glowcap_iroh_sidecar_conn_free(conn);
+    if (box.stashed) |conn| sidecar.releaseConn(conn);
     box.allocator.destroy(box);
     return null;
 }

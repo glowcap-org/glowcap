@@ -350,6 +350,7 @@ pub(crate) fn make_conn(ep: &GlowcapIrohEndpoint, raw: AcceptedRaw) -> Option<*m
 		rt: ep.rt.handle().clone(),
 		conn: raw.conn,
 		send: Mutex::new(Some(raw.send)),
+		written: AtomicBool::new(false),
 		recv: Mutex::new(Some(raw.recv)),
 		nonblocking_transition: Mutex::new(()),
 		nb: OnceLock::new(),

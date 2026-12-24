@@ -244,12 +244,28 @@ intptr_t glowcap_iroh_sidecar_conn_write(glowcap_iroh_sidecar_conn *conn, const 
  * and -1 once it is closed or lost. Borrows the handle. */
 int32_t glowcap_iroh_sidecar_conn_flush(glowcap_iroh_sidecar_conn *conn);
 
-/* Release a connection handle, closing it gracefully first if still open: a
- * blocking-surface connection finishes its send stream and closes QUIC. A
- * readiness-surface connection transfers any admitted final write batch to its
- * writer task, which drains asynchronously. Release never joins that task on
- * the caller's reactor thread. NULL is a no-op. The handle is invalid afterward. */
-void glowcap_iroh_sidecar_conn_free(glowcap_iroh_sidecar_conn *conn);
+/* Release a connection handle, closing it gracefully first if still open. NULL
+ * is a no-op that returns 0. Returns 0, or -1 when bytes a blocking write
+ * accepted may not have reached the partner or the teardown failed. The handle is
+ * freed on every outcome, so a failure never leaves it live and there is nothing
+ * to retry.
+ *
+ * A blocking-surface connection that wrote bytes finishes its send stream and
+ * blocks until the partner has acknowledged every byte, for the close-drain
+ * bound (CLOSE_DRAIN_TIMEOUT in src/lib.rs) at most, and then closes QUIC. The
+ * partner reads all of them before its end of stream. When the bound passes, the
+ * partner stops the stream, or the connection is lost first, the partner may lose
+ * the last bytes and this call returns -1. A partner that closed the connection
+ * first reads no more, and this call returns 0. A connection that wrote nothing
+ * closes at once and returns 0. One whose write is still parked on another thread
+ * also closes at once. That write returns -1, and so does this call when an
+ * earlier write was accepted.
+ *
+ * A readiness-surface connection transfers any admitted final write batch to its
+ * writer task, which waits the same way under the same bound. Release never
+ * joins that task on the caller's reactor thread, so it returns 0 without knowing
+ * whether the partner acknowledged that batch. */
+int32_t glowcap_iroh_sidecar_conn_free(glowcap_iroh_sidecar_conn *conn);
 
 /* ── The event-driven scale superset (ADR-0019) ──────────────────────────── */
 
@@ -382,8 +398,10 @@ void glowcap_iroh_sidecar_endpoint_close(glowcap_iroh_sidecar_endpoint *ep);
  * one close notice normally reaches it and ends that connection. If that
  * datagram is lost, nothing resends it after release, and the peer holds the
  * half-open connection until its own handshake or idle timeout ends it. */
-/* Consumes ep and returns 0 after shutdown, or -1 when teardown, its close, or
- * one of its writer tasks panicked.
+/* Consumes ep and returns 0 after shutdown, or -1 when teardown, its close, a
+ * connection's release, or a writer task panicked. A connection that was lost or
+ * whose write failed answers that on its own handle, through conn_try_write and
+ * conn_try_read, and never fails this release.
  * No panic crosses the archive boundary. */
 int32_t glowcap_iroh_sidecar_endpoint_free(glowcap_iroh_sidecar_endpoint *ep);
 

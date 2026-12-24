@@ -232,6 +232,16 @@ int32_t glowcap_webrtc_netlayer_provide_candidate(GlowcapWebrtcNetlayer *netlaye
    exchange is in progress or its channel has already opened. */
 int32_t glowcap_webrtc_netlayer_fail_exchange(GlowcapWebrtcNetlayer *netlayer, uint64_t exchange);
 /* Release the endpoint after every peer created from it is released. NULL is a no-op.
+
+   When this holds the endpoint's final lease it blocks until every released peer
+   has closed, so perform it outside a reactor turn. Each peer closes within
+   PEER_CLOSE_TIMEOUT of its close or release, counted from whichever came first.
+   At most CLOSE_DRAIN_TIMEOUT of that goes to delivering the packets it had
+   admitted. Both bounds are in transports/webrtc/src/close.rs. GLOWCAP_ERR_IO means
+   that some peer's close timed out or failed, or that it ended with admitted
+   packets still queued or not acknowledged by a partner still connected. Sent
+   packets that a vanished partner never acknowledged are not a failure. The handle
+   is consumed either way.
    Release result: negative retains ownership, zero consumes successfully, and
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
@@ -297,10 +307,15 @@ int32_t glowcap_webrtc_peer_try_receive_packet(GlowcapWebrtcPeer *peer, uint8_t 
    first, and GLOWCAP_ERR_IO that it faulted. */
 int32_t glowcap_webrtc_peer_try_send_packet(GlowcapWebrtcPeer *peer, const uint8_t *buf, size_t len, size_t *out_written);
 /* Close the channel without releasing the handle and report CLOSED readiness.
-   Idempotent; glowcap_webrtc_peer_release is still required afterward. */
+   Returns at once. Packets admitted before the close are still delivered, within the
+   bound glowcap_webrtc_netlayer_release states. Idempotent;
+   glowcap_webrtc_peer_release is still required afterward. */
 void glowcap_webrtc_peer_close(GlowcapWebrtcPeer *peer);
-/* Release the peer and close its channel. If this consumes the endpoint's final
-   lease, its teardown outcome is returned here. NULL is a no-op.
+/* Release the peer and close its channel, as glowcap_webrtc_peer_close does. NULL is
+   a no-op. While the netlayer or another peer still holds the endpoint, this returns
+   at once. If it consumes the endpoint's final lease, it blocks for the endpoint's
+   teardown and returns its outcome, with the bounds and failures
+   glowcap_webrtc_netlayer_release states.
    Release result: negative retains ownership, zero consumes successfully, and
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */

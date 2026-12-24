@@ -210,7 +210,11 @@ async fn nb_reader(nb: Arc<NbConn>, mut recv: RecvStream) {
 /// buffer to the QUIC send stream, signalling `EV_WRITABLE` once a batch flushes.
 /// Parks on `write_work` when the buffer is empty. Finishes the stream and exits
 /// once the loop has closed the connection and the buffer has drained.
-async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
+///
+/// A write error ends this connection alone, so it is no result of the task. The
+/// failed batch closes the outbound buffer, and `conn_try_write` answers -1 from
+/// then on.
+async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) {
 	let mut close_deadline = None;
 	loop {
 		let notified = nb.write_work.notified();
@@ -249,7 +253,7 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 						ConnectionError::ApplicationClosed(_) | ConnectionError::LocallyClosed
 					)))
 			);
-			let closed_before_completion = {
+			{
 				let mut out = nb.outbound.lock().unwrap();
 				let closed_before_completion = out.finish_batch(chunk, succeeded);
 				out.partner_stopped = clean_close && !closed_before_completion;
@@ -258,8 +262,7 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 					out.buf.clear();
 					out.buf.shrink_to(NB_STEADY_BYTES);
 				}
-				closed_before_completion
-			};
+			}
 			if !succeeded {
 				// The reader alone reports the end of a connection, after the
 				// partner's last bytes and with the cause a read then answers.
@@ -267,32 +270,17 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 				// signals `EV_WRITABLE` for a host holding a refused write,
 				// and that host's next write answers the failure.
 				nb.readiness.signal(nb.id, EV_WRITABLE);
-				// Other live-write failures still fail the drain barrier; a
-				// local close retains its bounded best-effort farewell behavior.
-				return if clean_close || closed_before_completion {
-					Ok(())
-				} else {
-					Err(())
-				};
+				return;
 			}
 			nb.readiness.signal(nb.id, EV_WRITABLE);
 			continue;
 		}
 		if closed {
-			// After the local close the drained tail is a bounded farewell, as a
-			// write that outlives the drain deadline above is. finish queues FIN
-			// and does not acknowledge the final bytes. The stream holds the last
-			// connection reference after conn_free, so dropping it here would
-			// implicitly close QUIC and discard the tail. Wait for the partner's
-			// acknowledgement within the bound.
 			let deadline = close_deadline.expect("closed writer has a drain deadline");
-			// tolerant: a partner that already closed, reset, went silent, or did
-			// not acknowledge within the bound leaves with the tail. Release
-			// itself completed, so its barrier reports success.
-			if send.finish().is_ok() {
-				let _ = tokio::time::timeout_at(deadline, send.stopped()).await;
-			}
-			return Ok(());
+			// tolerant: the partner may lose the tail, and `conn_free` returned
+			// before this task could know, so no caller is left to tell.
+			let _ = farewell(send, deadline).await;
+			return;
 		}
 		notified.await;
 	}

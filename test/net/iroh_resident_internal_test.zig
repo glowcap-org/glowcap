@@ -13,6 +13,7 @@ const resetSidecar = script.reset;
 const resident = script.resident;
 
 comptime {
+    _ = @import("iroh_close_test.zig");
     _ = @import("iroh_result_contract_test.zig");
 }
 
