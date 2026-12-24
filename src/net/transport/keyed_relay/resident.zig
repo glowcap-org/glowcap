@@ -259,8 +259,9 @@ pub const Resident = struct {
             return .{ .failed = .init(error.InvalidAddress) };
         const rendezvous_id = completion_target.rendezvousId(self.profile.known().metadata(), locator.designator) orelse
             return .{ .failed = .init(error.InvalidAddress) };
-        const relay = relayForDial(self, locator) catch
-            return .{ .failed = .init(error.InvalidAddress) };
+        // The exact cause tells a caller which part of the locator to fix.
+        const relay = relayForDial(self, locator) catch |err|
+            return .{ .failed = .fromChain(error.InvalidAddress, .init(err)) };
         return switch (openLegOutcome(
             self.carrier,
             self.allocator,
@@ -310,9 +311,9 @@ fn finishInit(
 /// remains the target identity. This hint only tells the provider which relay
 /// to ask for that identity. The deployment URL remains the default so
 /// existing locators retain shared-relay behavior.
-fn relayForDial(self: *const Resident, locator: model.PeerLocator) error{InvalidAddress}!RelayUrl {
+fn relayForDial(self: *const Resident, locator: model.PeerLocator) error{ InvalidAddress, InvalidRelayHint }!RelayUrl {
     model.validatePeerLocator(locator) catch return error.InvalidAddress;
-    return self.config.view().selectDialRoute(route.relayHint(locator.hints) catch return error.InvalidAddress);
+    return self.config.view().selectDialRoute(try route.relayHint(locator.hints));
 }
 
 /// One raw registered relay listener. Registration and replacement work is

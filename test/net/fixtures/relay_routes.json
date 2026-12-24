@@ -16,6 +16,10 @@
     {
       "route": "wss://localhost/",
       "request_target": "/?rendezvous=abababababababababababababababababababababababababababababababab"
+    },
+    {
+      "route": "wss://r/?x=1;id=2",
+      "request_target": "/?x=1;id=2&rendezvous=abababababababababababababababababababababababababababababababab"
     }
   ],
   "rejected": [
@@ -32,6 +36,9 @@
     "ws://relay.example.test/relay?x=1&id=shadow",
     "ws://relay.example.test/relay?%72endezvous=shadow",
     "ws://relay.example.test/relay?%69%64=shadow",
-    "ws://relay.example.test/ሴ"
+    "ws://relay.example.test/ሴ",
+    "wss://r/#",
+    "wss://r:/",
+    "wss://@r/"
   ]
 }
