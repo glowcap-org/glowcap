@@ -223,6 +223,7 @@ comptime {
         _ = @import("engine/cross_peer/authority_test.zig");
         _ = @import("engine/cross_peer/withdraw_test.zig");
         _ = @import("engine/cross_peer/parked_test.zig");
+        _ = @import("engine/cross_peer/parked_released_answer_test.zig");
         _ = @import("engine/cross_peer/parked_admission_test.zig");
         _ = @import("engine/cross_peer/parked_marks_test.zig");
         _ = @import("engine/cross_peer/capnp_test.zig");

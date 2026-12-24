@@ -211,7 +211,6 @@ test "a permissive resolver cannot pass malformed signed widths into pending ret
         // The resolver was consulted, so the break below came from the width
         // boundary behind it, not from a closed gifter session.
         try std.testing.expectEqual(calls_before + 1, permissive.resolve_calls);
-        try std.testing.expectEqual(model.AnswerName.fromWire(.from(answer_at)), refused.answer);
         const reason = switch (refused.resolution.?) {
             .@"break" => |broken| broken.message,
             .fulfill => return error.TestUnexpectedFulfill,
