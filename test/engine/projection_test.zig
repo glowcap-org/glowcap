@@ -477,6 +477,45 @@ test "the projection cap refuses the overflowing op:get loudly" {
     );
 }
 
+test "a waiting projection's name is charged with the queued calls and returned when it settles" {
+    const allocator = std.testing.allocator;
+    var peer = peer_fixture.openPeerWith(allocator, .{ .captp_version = .v1_0 });
+    defer peer.deinit();
+    try peer.session_state.registerExport(.from(7));
+
+    // A field name and a tag hold their bytes. An index holds none.
+    try peer_fixture.receiveCallCreatingAnswer(&peer, "<10'op:deliver<11'desc:export7+>[]11+f>");
+    try peer.recvBorrowed(.{ .bytes = "<6'op:get<11'desc:answer11+>5\"first12+>", .shape = .byte });
+    try peer.recvBorrowed(.{ .bytes = "<8'op:index<11'desc:answer11+>0+13+>", .shape = .byte });
+    try peer.recvBorrowed(.{ .bytes = "<8'op:untag<11'desc:answer11+>6\"second14+>", .shape = .byte });
+    try std.testing.expectEqual(@as(u32, 11), peer.session_state.queued_call_bytes);
+    try session.audit.check(&peer.session_state);
+
+    // Settling the answer drains the projections and returns what they held.
+    try peer.sendAnswerResolutionCopying(.fromWire(.from(11)), .{ .fulfill = .{ .@"struct" = &.{
+        .{ .key = "first", .value = .{ .integer = 1 } },
+    } } });
+    const wire = try peer_fixture.drainOutbound(&peer, allocator);
+    defer allocator.free(wire);
+    try std.testing.expectEqual(@as(u32, 0), peer.session_state.queued_call_bytes);
+    try session.audit.check(&peer.session_state);
+}
+
+test "the queued byte budget refuses the projection whose name would pass it" {
+    const allocator = std.testing.allocator;
+    var peer = peer_fixture.openPeerWith(allocator, .{ .captp_version = .v1_0 });
+    defer peer.deinit();
+    peer.session_state.limits.max_queued_call_bytes = 9;
+    try peer.session_state.registerExport(.from(7));
+
+    try peer_fixture.receiveCallCreatingAnswer(&peer, "<10'op:deliver<11'desc:export7+>[]11+f>");
+    try peer.recvBorrowed(.{ .bytes = "<6'op:get<11'desc:answer11+>5\"first12+>", .shape = .byte });
+    try std.testing.expectError(
+        session.Error.QueuedCallBytesExceeded,
+        peer.recvBorrowed(.{ .bytes = "<6'op:get<11'desc:answer11+>5\"third13+>", .shape = .byte }),
+    );
+}
+
 test "a released projection settles detached without touching a reused position" {
     const allocator = std.testing.allocator;
     var peer = peer_fixture.openPeerWith(allocator, .{ .captp_version = .v1_0 });

@@ -13,6 +13,7 @@ const Ref = vat_mod.Ref;
 const Vow = vat_mod.Vow;
 const Message = vat_mod.Message;
 const Queued = @import("behavior.zig").Queued;
+const Custody = @import("engine").Event.Custody;
 const Resolution = vat_mod.Resolution;
 const Error = vat_mod.Error;
 const IngressCancellationError = vat_mod.IngressCancellationError;
@@ -449,7 +450,7 @@ fn enqueue(self: *Vat, ingress: IngressId, port: ?*Port, id: u64, msg: Queued, a
         .owned => |body| body.owned_bytes,
     };
     const custody = if (port) |source|
-        if (msg == .message and source.peer.session_state.exports.namesActor(msg.message.args)) source.peer.actor_event_custody else null
+        if (msg == .message and Custody.names(&source.peer.session_state, msg.message.args)) source.peer.session_state.custody_link else null
     else
         null;
     const row_bytes: usize = @sizeOf(QueuedTurn) + if (custody != null) @as(usize, @sizeOf(Queued.Held)) else 0;
@@ -518,7 +519,7 @@ fn enqueue(self: *Vat, ingress: IngressId, port: ?*Port, id: u64, msg: Queued, a
 /// outgoing args in, so the queue owns its bytes. Its chunk is reclaimed
 /// immediately after that chunk's last turn, independent of every other
 /// ingress.
-fn cloneForQueue(self: *Vat, chunk: *QueueChunk, msg: Queued, custody: ?*@import("engine").Event.ActorCustody) Error!Queued {
+fn cloneForQueue(self: *Vat, chunk: *QueueChunk, msg: Queued, custody: ?*Custody.Link) Error!Queued {
     std.debug.assert(!self.queue_copy_active);
     self.queue_copy_active = true;
     defer self.queue_copy_active = false;
@@ -534,7 +535,7 @@ fn cloneForQueue(self: *Vat, chunk: *QueueChunk, msg: Queued, custody: ?*@import
             const held = try arena.create(Queued.Held);
             const owner = link.state.?;
             held.* = .{ .message = copy, .custody = link, .stamp = owner.store_stamp_counter };
-            owner.exports.updateActorCustodyIn(copy.args, held.stamp, .retain);
+            Custody.updateIn(owner, copy.args, held.stamp, .retain);
             link.owners += 1;
             break :owned .{ .held = held };
         },

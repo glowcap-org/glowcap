@@ -83,6 +83,15 @@ pub fn enqueuePipelinedCallNamed(
     prepared.commit(self, message);
 }
 
+/// The charge for `bytes` more parked on pending answers, refused when it would
+/// pass `max_queued_call_bytes`. It commits nothing: each caller adds the
+/// charge to `queued_call_bytes` once its own work can no longer fail.
+fn admitQueuedBytes(self: *const Session, bytes: usize) error{QueuedCallBytesExceeded}!u32 {
+    if (bytes > self.limits.max_queued_call_bytes -| self.queued_call_bytes)
+        return error.QueuedCallBytesExceeded;
+    return @intCast(bytes);
+}
+
 /// Prepare one bounded queue append without consuming a message or changing
 /// answer semantics. This is the receive transaction's queue half. Commit is
 /// allocation-free after the frame's answer/import/resolver authority moves.
@@ -103,11 +112,7 @@ pub fn preparePipelinedCallTarget(
     target: session.AnswerTarget,
     charge: usize,
 ) !PreparedCallQueue {
-    const charge32 = std.math.cast(u32, charge) orelse return error.QueuedCallBytesExceeded;
-    const next_queued_bytes = std.math.add(u32, self.queued_call_bytes, charge32) catch
-        return error.QueuedCallBytesExceeded;
-    if (next_queued_bytes > self.limits.max_queued_call_bytes)
-        return error.QueuedCallBytesExceeded;
+    const next_queued_bytes = self.queued_call_bytes + try admitQueuedBytes(self, charge);
     var payload = try store.preparePendingPayloadTarget(self, target);
     errdefer payload.abandon(self);
     if (payload.payload.queue.items.len >= self.limits.queue_cap)
@@ -239,24 +244,33 @@ pub fn prepareListenerBatchTarget(
 }
 
 /// Retain one owned projection on a pending answer. Every refusal consumes its
-/// owned field/tag bytes, and the bound is checked before lazy allocation.
+/// owned field/tag bytes, and the bounds are checked before lazy allocation.
+/// The name bytes charge `max_queued_call_bytes` with the queued calls: both
+/// are work a partner parks on an answer it may never resolve, and a name can
+/// be as long as a frame.
 pub fn installProjectionTarget(
     self: *Session,
     target: session.AnswerTarget,
     projection: Projection,
 ) !void {
     errdefer store.deinitProjection(self.allocator, projection);
+    const held = try admitQueuedBytes(self, projection.heldBytes());
     var payload = try store.preparePendingPayloadTarget(self, target);
     errdefer payload.abandon(self);
     if (payload.payload.projections.items.len >= self.limits.max_listeners_per_target)
         return error.ProjectionCapExceeded;
     try payload.payload.projections.append(self.allocator, projection);
+    self.queued_call_bytes += held;
     payload.commit();
 }
 
 /// Transfer projections already accepted for one exact answer incarnation,
 /// including an incarnation whose public wire name has since been released.
+/// Their charges leave with them: one that anchors on another pending answer
+/// is charged again there.
 pub fn takePayloadProjections(self: *Session, payload: *session.AnswerPayload) ![]Projection {
     if (payload.projections.items.len == 0) return &.{};
-    return payload.projections.toOwnedSlice(self.allocator);
+    const taken = try payload.projections.toOwnedSlice(self.allocator);
+    for (taken) |projection| self.queued_call_bytes -= @intCast(projection.heldBytes());
+    return taken;
 }

@@ -284,6 +284,26 @@ pub fn unsubscribeHostPromise(self: *Session, target: answers.AnswerTarget, answ
     releaseCarrier(self, target, answer_payload);
 }
 
+/// Charge the session for `bytes` of settled answer data the Host is about to
+/// copy (ADR-0068), and return the charge it holds. The Host takes it before
+/// the copy, because copying one answer can copy the settled answers inside
+/// it, and each of those charges here too. A refusal charges nothing. The
+/// return is `returnHostData`.
+pub fn chargeHostData(self: *Session, bytes: usize) error{LiftedAnswerBytesExceeded}!u32 {
+    const held = &self.inbound_answers.host_data_bytes;
+    if (bytes > self.limits.max_lifted_answer_bytes -| held.*) return error.LiftedAnswerBytesExceeded;
+    const charge: u32 = @intCast(bytes);
+    held.* += charge;
+    return charge;
+}
+
+/// Return a charge `chargeHostData` took, once the copy it covered is gone or
+/// was never made.
+pub fn returnHostData(self: *Session, charge: u32) void {
+    std.debug.assert(self.inbound_answers.host_data_bytes >= charge);
+    self.inbound_answers.host_data_bytes -= charge;
+}
+
 pub fn resolution(_: *Session, answer_payload: *answers.AnswerPayload) ?*const model.Resolution {
     if (answer_payload.resolution) |*stored| return &stored.value;
     return null;

@@ -382,3 +382,22 @@ test "a release flood traces once per interval, and a forced collection reclaims
     try std.testing.expect(!peer.session_state.hasExport(projection.export_position));
     try std.testing.expect(peer.session_state.local_promises == null);
 }
+
+test "a projection allocated at the answer cap survives the collection that makes its room" {
+    var peer = peer_fixture.openPeer(std.testing.allocator);
+    defer peer.deinit();
+    const spent = try peer.session_state.allocateLocalPromiseProjection();
+    try peer.sendAnswerResolutionCopying(spent.answer_name, .{ .fulfill = .{ .integer = 1 } });
+    try pump(&peer);
+    // The settled projection is unheld and is the registry's only row. A
+    // session with large tables reaches the floor between two paced traces.
+    try std.testing.expect(peer.session_state.hasExport(spent.export_position));
+    peer.session_state.local_promises.?.collects_since_trace = glowcap.ocapn.session.local_promise_trace_interval_floor;
+    peer.session_state.limits.max_inbound_answers = peer.session_state.inboundAnswerObligationCount();
+
+    const fresh = try peer.session_state.allocateLocalPromiseProjection();
+    try std.testing.expect(peer.session_state.inboundAnswerNamed(spent.answer_name) == null);
+    try std.testing.expectEqual(@as(usize, 1), peer.session_state.local_promises.?.projections.items.len);
+    try std.testing.expectEqual(fresh.answer_name, peer.session_state.answerForLocalPromiseExport(fresh.export_position).?);
+    try std.testing.expectError(error.InboundAnswerCapExceeded, peer.session_state.allocateLocalPromiseProjection());
+}

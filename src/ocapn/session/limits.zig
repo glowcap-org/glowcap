@@ -13,10 +13,12 @@ const default_max_frame_bytes: usize = 1_048_576;
 pub const SessionLimits = struct {
     /// Max pipelined calls queued against a single pending answer.
     queue_cap: usize = 1024,
-    /// Max owned bytes held by pipelined calls queued against pending answers,
-    /// summed across the session. `queue_cap` bounds a count, and each queued
-    /// call is a frame-sized owned copy, so the count alone leaves a partner
-    /// `queue_cap * max_frame_bytes` per answer it never resolves.
+    /// Max owned bytes held by pipelined calls queued against pending answers
+    /// and by the field and tag names of projections waiting on them, summed
+    /// across the session. `queue_cap` bounds a count, and each queued call is
+    /// a frame-sized owned copy, so the count alone leaves a partner
+    /// `queue_cap * max_frame_bytes` per answer it never resolves. A
+    /// projection's name can be as long as a frame too.
     max_queued_call_bytes: u32 = 1 << 24,
     /// Max live or detached inbound answer obligations held at once.
     max_inbound_answers: usize = 65_536,
@@ -53,8 +55,10 @@ pub const SessionLimits = struct {
     /// oldest because a miss costs one bootstrap fetch, not correctness. A
     /// `u32`, because the cache links its rows by `u32` index.
     max_sturdyref_cache_entries: u32 = 256,
-    /// Max element visits spent proving set/struct uniqueness after equal-hash
-    /// grouping. This bounds the adversarial multiset-compare case.
+    /// Max element visits one message's set and struct uniqueness checks may
+    /// spend: comparing equal-hashed elements, and hashing a nested set's
+    /// elements again for each set around it. An element inside N nested sets
+    /// costs N - 1 visits, and a message that needs more is refused.
     max_compare_visits: usize = 1 << 16,
     /// Max inbound frame bytes. Peer enforces this before whole-frame copying
     /// or queueing, packet admission, and stream materialization.
