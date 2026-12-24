@@ -32,6 +32,32 @@ test "loam engine refuses to open a missing store and writes no storage file" {
     try db.close();
 }
 
+test "loam engine creates every store file readable and writable by its owner alone" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try fixture.open(tmp.path, .create, f.id);
+    defer db.close() catch unreachable;
+    // A committed write brings out the files an engine creates on first use.
+    var write = try db.beginWrite();
+    defer write.abort();
+    try write.put("a", "one");
+    try std.testing.expectEqual(core.backend.Commit.committed, try write.commit());
+
+    var dir = try tmp.dir.dir.openDir(std.testing.io, ".", .{ .iterate = true });
+    defer dir.close(std.testing.io);
+    var entries = dir.iterate();
+    var seen_data = false;
+    while (try entries.next(std.testing.io)) |entry| {
+        const stat = try dir.statFile(std.testing.io, entry.name, .{});
+        std.testing.expectEqual(@as(std.posix.mode_t, 0o600), stat.permissions.toMode() & 0o777) catch |err| {
+            std.debug.print("{s} is not owner-only\n", .{entry.name});
+            return err;
+        };
+        if (std.mem.eql(u8, entry.name, fixture.data_file)) seen_data = true;
+    }
+    try std.testing.expect(seen_data);
+}
+
 test "loam engine bootstrap survives opening before any resource commit" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();

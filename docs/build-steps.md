@@ -128,7 +128,8 @@ zig build glowcap-pack                      # Package and exercise the complete 
 zig build glowcap-pack -Doptimize=safe -Dcpu=baseline # package the complete host product under zig-out/glowcap-release/; exercise extracted browser serving, HTTP bootstrap, iroh, rooms, DMs and restart (needs cargo + deno + wasm-bindgen + python3; Debug and cross-target builds are refused)
 zig build glowcap-package-test              # Prove release rollback and reject damaged packages, broken skills, and loader fallbacks; part of check, infrastructure-check
 zig build portable-pack                     # Package prebuilt browser JavaScript, Wasm, examples, and Rust Wasm archives; part of portable-package-test
-zig build portable-package-test             # Run the extracted browser example and link a Rust Wasm consumer through the library downloader
+zig build portable-package-test             # Package the browser archives, run the extracted browser example and link a Rust Wasm consumer through the library downloader
+zig build portable-package-proof            # Run the extracted browser example and link a Rust Wasm consumer against the browser archives already in zig-out/portable-release
 zig build product-manifest-test             # Generate and parse a sealed staged product without a release package build; part of check
 zig build set-version                       # Move every stated version to -Dversion=X.Y.Z: build.zig, the C ABI constants and header, build.zig.zon, the archive-resolution contract and its copies, every tracked package manifest and lock file, the pages that state the release version, and every generated mirror, and dates the Unreleased changelog entries as the version's section
 zig build mbedtls-build                     # Fetch by checksum, compile, and test Glowcap's private Mbed TLS engine (needs network)

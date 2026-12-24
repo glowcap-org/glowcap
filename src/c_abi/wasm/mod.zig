@@ -17,6 +17,10 @@
 pub const std_options = @import("c_abi_shared").library_options;
 
 const std = @import("std");
+
+/// A failed safety check traps the module. The page has no stderr for a
+/// message, and the formatting code that would write one costs download size.
+pub const panic = std.debug.no_panic;
 const shared = @import("c_abi_shared");
 const driver = @import("c_abi_host");
 

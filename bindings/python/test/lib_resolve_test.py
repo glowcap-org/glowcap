@@ -70,6 +70,23 @@ class ReleaseTransportTest(unittest.TestCase):
         self.assertEqual(self.requests, ["http://mirror.invalid/asset", "http://mirror.invalid/payload"])
 
 
+class CheckoutTest(unittest.TestCase):
+    def test_this_package_finds_the_checkout_it_sits_in(self):
+        self.assertEqual(RESOLVE._find_dev_root(), Path(__file__).resolve().parents[3])
+
+    def test_a_directory_above_an_installed_package_is_not_its_checkout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            planted = Path(temporary).resolve()
+            installed = planted / "venv/lib/site-packages/glowcap"
+            positioned = planted / "bindings/python/glowcap"
+            for directory in (installed, positioned, planted / "include"):
+                directory.mkdir(parents=True)
+            (planted / "build.zig").touch()
+            (planted / "include/glowcap_ocapn.h").touch()
+            self.assertIsNone(RESOLVE._find_dev_root(installed))
+            self.assertEqual(RESOLVE._find_dev_root(positioned), planted)
+
+
 class ReleaseCacheTest(unittest.TestCase):
     def test_without_a_user_cache_the_detached_resolver_skips_cache_access_and_download(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -140,6 +157,15 @@ class ResolutionNoteTest(unittest.TestCase):
                 placed = RESOLVE._lib_path("glowcap_notes_probe")
             self.assertEqual(RESOLVE._resolution_notes(placed), ())
         self.assertEqual(RESOLVE._resolution_notes(bare), (f"loading bare {bare} via the OS search path",))
+
+    def test_a_bare_name_is_refused_where_the_loader_searches_the_working_directory(self):
+        for platform in ("win32", "darwin"):
+            with (
+                mock.patch.object(RESOLVE, "_lib_dir", return_value=None),
+                mock.patch.object(RESOLVE.sys, "platform", platform),
+                self.assertRaisesRegex(RuntimeError, "bare library name is refused"),
+            ):
+                RESOLVE._lib_path("glowcap_notes_probe")
 
     def test_strict_soft_failure_raises(self):
         with mock.patch.dict(os.environ, {"GLOWCAP_STRICT": "1"}):

@@ -81,6 +81,9 @@ const flags = [_][]const u8{
     // connection mutex, and memory statistics cost a mutex per call.
     "-DSQLITE_THREADSAFE=2",
     "-DSQLITE_DEFAULT_MEMSTATUS=0",
+    // A store's records are its owner's alone, as the LMDB engine's are.
+    // SQLite gives the write-ahead log and its index the database's mode.
+    "-DSQLITE_DEFAULT_FILE_PERMISSIONS=0600",
     // The engine initializes SQLite once in open and never loads
     // extensions, shares caches, or uses the deprecated interfaces.
     "-DSQLITE_OMIT_AUTOINIT",

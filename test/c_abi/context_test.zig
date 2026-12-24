@@ -398,3 +398,47 @@ test "tcp release resolves a racing Zig accept" {
     try std.testing.expect(parked_read.result != c.GLOWCAP_OK);
     try std.testing.expectEqual(c.GLOWCAP_OK, ct.glowcap_tcp_conn_release(accepted_ptr, null, 0, null));
 }
+
+test "a refused hint leaves the borrowed view on live rows at every size" {
+    var counting: CountingHost = .{};
+    const spec = counting.spec();
+    var context: ?*c.GlowcapContext = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_context_new_with_allocator(&spec, &context));
+    defer c.glowcap_context_release(context);
+
+    var locator: ?*c.GlowcapLocator = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_locator_new_in(
+        context,
+        "tcp".ptr,
+        "tcp".len,
+        "host:1".ptr,
+        "host:1".len,
+        c.GLOWCAP_HINTS_MAP,
+        &locator,
+    ));
+    defer c.glowcap_locator_release(locator);
+
+    // Each add is refused at its first allocation, then its second, and so
+    // on until it succeeds, so every growth of the view rows meets a refusal
+    // after it.
+    var names: [24][3]u8 = undefined;
+    for (&names, 0..) |*name, added| {
+        _ = try std.mem.print(name, "h{d:0>2}", .{added});
+        var allowed: usize = 0;
+        while (true) : (allowed += 1) {
+            counting.allocations_before_failure = allowed;
+            const code = c.glowcap_locator_add_string(locator, name.ptr, name.len, "v".ptr, "v".len);
+            counting.allocations_before_failure = null;
+            var borrowed: ?*const c.GlowcapLocatorView = null;
+            try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_locator_borrow_view(locator, &borrowed));
+            const held = added + @intFromBool(code == c.GLOWCAP_OK);
+            try std.testing.expectEqual(held, borrowed.?.hint_count);
+            for (names[0..held], 0..) |expected, at| {
+                const row = borrowed.?.hints.?[at];
+                try std.testing.expectEqualStrings(&expected, row.name.?[0..row.name_len]);
+            }
+            if (code == c.GLOWCAP_OK) break;
+            try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, code);
+        }
+    }
+}

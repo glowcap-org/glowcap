@@ -7,9 +7,9 @@ Publishable cascade (ADR-0023, see ``c-abi-resolve.json`` and
 2. Abi-versioned download cache under ``GLOWCAP_CACHE_DIR`` (default
    ``$XDG_CACHE_HOME/glowcap/c-abi`` or ``~/.cache/glowcap/c-abi``).
 3. In-tree ``zig-out/lib`` when a glowcap checkout is discoverable (dev only).
-4. Bare library name (OS dynamic-linker search): refused on Windows (DLL
-   search-order plant risk). Elsewhere a last resort, retained as a
-   resolution note.
+4. Bare library name (OS dynamic-linker search): refused on Windows and
+   macOS, whose loaders also search the working directory for one.
+   Elsewhere a last resort, retained as a resolution note.
 
 Download posture (native C-ABI packaging practice): HTTPS-only base URL,
 required SHA256SUMS verification before extract, extract only the ``lib/``
@@ -91,11 +91,22 @@ def _want_release_fetch(dev_root: pathlib.Path | None) -> bool:
     return _env_truthy("GLOWCAP_DOWNLOAD")
 
 
-def _find_dev_root() -> pathlib.Path | None:
-    here = _package_dir()
-    for candidate in [here, *here.parents]:
-        if (candidate / "build.zig").is_file() and (candidate / "include" / "glowcap_ocapn.h").is_file():
-            return candidate
+# Where this package sits inside a glowcap checkout.
+_CHECKOUT_POSITION = ("bindings", "python", "glowcap")
+
+
+def _find_dev_root(package_dir: pathlib.Path | None = None) -> pathlib.Path | None:
+    """The checkout this package runs from. Only the package's own position
+    inside a checkout counts. A search through every directory above would let
+    whoever can write to one of them, such as a shared temporary directory
+    holding an installed package, supply the libraries this process loads."""
+    here = _package_dir() if package_dir is None else package_dir
+    depth = len(_CHECKOUT_POSITION)
+    if here.parts[-depth:] != _CHECKOUT_POSITION:
+        return None
+    root = here.parents[depth - 1]
+    if (root / "build.zig").is_file() and (root / "include" / "glowcap_ocapn.h").is_file():
+        return root
     return None
 
 
@@ -448,13 +459,15 @@ def _resolve_lib_path(stem: str) -> str:
     directory = _lib_dir()
     if directory is not None:
         return str(directory / name)
-    # Bare names ride the OS search path: a DLL/so plant risk. Refuse on
-    # Windows; warn elsewhere (system install / LD_LIBRARY_PATH posture).
-    if sys.platform == "win32":
+    # A bare name rides the OS search path. The Windows and macOS loaders
+    # search the working directory for one, so a library planted there would
+    # load. Refuse on both, and note the fallback elsewhere (a system install
+    # or LD_LIBRARY_PATH).
+    if sys.platform in ("win32", "darwin"):
         raise RuntimeError(
             "glowcap: could not resolve an absolute path for "
             f"{name}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache "
-            "(Windows refuses bare DLL names to avoid search-order plants)"
+            "(a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
         )
     _note(f"loading bare {name} via the OS search path")
     return name

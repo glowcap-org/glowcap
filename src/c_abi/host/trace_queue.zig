@@ -69,6 +69,10 @@ pub const TraceQueue = struct {
     payload_cap: usize,
     head: usize = 0,
     len: usize = 0,
+    /// True while the head record is lent to the caller of the last `pop`.
+    /// It keeps its slot until the next `pop`, so no capture overwrites the
+    /// bytes the caller is still reading.
+    lent: bool = false,
     /// Records dropped since the last one that was captured. Folded into the
     /// next captured record's `dropped` so the count reaches the consumer
     /// attached to the gap it describes.
@@ -155,11 +159,17 @@ pub const TraceQueue = struct {
         self.pending_dropped = 0;
     }
 
-    /// Fill `out` from the oldest captured record and drop it from the ring.
+    /// Fill `out` from the oldest captured record and lend it to the caller.
     /// The byte views point into this queue's payload block and stay valid
-    /// until the next pop overwrites that window, the same until-the-next-pop
-    /// borrow `glowcap_host_next_action` carries. False when empty.
+    /// until the next pop, the same borrow `glowcap_host_next_action` carries.
+    /// The lent record holds its slot for that long, so a ring of one captures
+    /// nothing between a pop and the pop that returns it. False when empty.
     pub fn pop(self: *TraceQueue, out: *c.GlowcapTraceEvent) bool {
+        if (self.lent) {
+            self.lent = false;
+            self.head = (self.head + 1) % self.slots.len;
+            self.len -= 1;
+        }
         if (self.len == 0) return false;
         const index = self.head;
         const slot = self.slots[index];
@@ -194,8 +204,7 @@ pub const TraceQueue = struct {
             .dropped = slot.dropped,
             .digest = slot.digest,
         };
-        self.head = (self.head + 1) % self.slots.len;
-        self.len -= 1;
+        self.lent = true;
         return true;
     }
 };

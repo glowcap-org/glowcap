@@ -57,6 +57,10 @@
 pub mod loam;
 
 mod abi_constants;
+// The build script's checkout rule, compiled here for its tests.
+#[cfg(test)]
+#[path = "../checkout.rs"]
+mod checkout;
 // Reflected ABI constants (`zig build gen-binding-constants`); re-exported
 // through `abi_constants`.
 mod abi_constants_gen;
