@@ -233,8 +233,10 @@ impl Server {
 	/// listener is closed, the offerer's key is not a key, too many accepts
 	/// are in flight, or the authority refused the answer.
 	///
-	/// An accept has no deadline of its own. One whose offerer goes quiet holds
-	/// its place until the application calls [`Server::fail_exchange`].
+	/// The library closes an accept whose data channel has not opened by its
+	/// establishment deadline, and the listener reports that accept as timed
+	/// out. An offerer that goes quiet therefore does not keep its place, and
+	/// [`Server::fail_exchange`] gives an accept up sooner.
 	pub fn provide_offer(&self, designator: &str, sdp: &str) -> Result<u64> {
 		self.state.provide_offer(designator, sdp)
 	}

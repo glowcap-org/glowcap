@@ -452,7 +452,8 @@ impl SessionShared {
 
 	// Register `behavior` as a hosted object of this Host: inside any turn on
 	// the same Host through the turn-time spawn (the captured Session may already
-	// be closed), else through this Session's top-level spawn.
+	// be closed), else through this Session's top-level spawn. The returned
+	// `Ref` owns the actor's local root, whichever verb asked for the actor.
 	pub(crate) fn spawn_actor(self: &Rc<SessionShared>, behavior: InternalBehavior) -> Result<Ref> {
 		let turn = current_turn_for(self.host_key());
 		if turn.is_none() {
@@ -487,7 +488,9 @@ impl SessionShared {
 				reference.id
 			}
 		};
-		Ok(Ref::bare_id(id))
+		let mut reference = Ref::bare_id(id);
+		reference.attach_guard(crate::gc::owned_guard(&self.host, id));
+		Ok(reference)
 	}
 
 	pub(crate) fn publish_actor(self: &Rc<SessionShared>, name: &str, behavior: InternalBehavior) -> Result<Ref> {

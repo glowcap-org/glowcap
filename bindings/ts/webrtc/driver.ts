@@ -544,8 +544,10 @@ export class Server extends DriverServer {
 	 * offerer's key is not a key, too many accepts are in flight, or the
 	 * authority threw from `answer`. A promise `answer` returns that rejects gives the accept up.
 	 *
-	 * An accept has no deadline of its own. One whose offerer goes quiet holds
-	 * its place until the application calls `failExchange`. */
+	 * The library closes an accept whose data channel has not opened by its
+	 * establishment deadline, and the listener reports that accept as timed
+	 * out. An offerer that goes quiet therefore does not keep its place, and
+	 * `failExchange` gives an accept up sooner. */
 	provideOffer(designator: string, sdp: string): bigint {
 		return this.#book.provideOffer(designator, sdp);
 	}

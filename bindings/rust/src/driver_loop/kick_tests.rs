@@ -26,7 +26,10 @@ fn a_tell_refused_for_want_of_a_local_set_is_delivered_once_on_retry() {
 	let refused = host.tell(&actor, "notify", &[]).unwrap_err();
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
-	assert!(shared.take_background_failure().is_none(), "a refusal is the caller's alone");
+	assert!(
+		shared.take_background_failure().is_none(),
+		"a refusal is the caller's alone"
+	);
 	lp.guard_handle().expect("the refusal leaves the loop open");
 
 	// A step its LocalSet never ran holds no later kick back.

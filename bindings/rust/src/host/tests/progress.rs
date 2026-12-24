@@ -51,7 +51,10 @@ fn a_tell_refused_for_want_of_a_local_set_queues_nothing() {
 	let refused = host.tell(&actor, "notify", &[]).unwrap_err();
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
-	assert!(host.shared.take_background_failure().is_none(), "a refusal is the caller's alone");
+	assert!(
+		host.shared.take_background_failure().is_none(),
+		"a refusal is the caller's alone"
+	);
 	tokio::task::LocalSet::new().block_on(&runtime, async {
 		host.shared.schedule_kick().unwrap();
 		tokio::task::yield_now().await;

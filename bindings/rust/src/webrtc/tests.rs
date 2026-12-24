@@ -288,12 +288,13 @@ fn failure_record() -> std::sync::MutexGuard<'static, ()> {
 	serial
 }
 
-/// Whether a binding failure for `operation` was recorded since the record was
-/// taken.
-fn recorded(operation: &str) -> bool {
+/// The message of the binding failure recorded for `operation` since the
+/// record was taken.
+fn recorded(operation: &str) -> Option<String> {
 	crate::take_runtime_failures()
-		.iter()
-		.any(|failure| failure.operation == operation)
+		.into_iter()
+		.find(|failure| failure.operation == operation)
+		.map(|failure| failure.primary_message)
 }
 
 /// Run `body` on a `LocalSet` in a fresh single-thread runtime, under the
@@ -379,7 +380,7 @@ fn a_rejected_candidate_is_retained_and_refuses_the_dial_by_its_return() {
 	on_local_set(async {
 		assert_eq!(offer(ctx, 3, "peer", "sdp"), 0);
 		assert_eq!(candidate(ctx, 3, "{}"), 1, "the callback's return fails the dial");
-		assert!(recorded("webrtc-signaling-candidate"));
+		assert!(recorded("webrtc-signaling-candidate").is_some());
 		assert!(
 			verbs.calls.borrow().is_empty(),
 			"no verb is called from inside the driver's step"
@@ -398,7 +399,7 @@ fn a_failing_offer_is_retained_and_gives_the_dial_up_once() {
 		for _ in 0..4 {
 			tokio::task::yield_now().await;
 		}
-		assert!(recorded("webrtc-signaling-offer"));
+		assert!(recorded("webrtc-signaling-offer").is_some());
 		assert_eq!(*verbs.calls.borrow(), [("fail", 4)]);
 		assert_eq!(state.open_exchanges(), 1, "the exchange stays until done");
 		done(ctx, 4);
@@ -416,7 +417,8 @@ fn a_panicking_offer_is_retained_and_gives_the_dial_up() {
 		for _ in 0..4 {
 			tokio::task::yield_now().await;
 		}
-		assert!(recorded("webrtc-signaling-offer"));
+		let message = recorded("webrtc-signaling-offer").expect("the panic is on record");
+		assert!(message.contains("the offer carrier broke"), "{message}");
 		assert_eq!(*verbs.calls.borrow(), [("fail", 5)]);
 		done(ctx, 5);
 	});
@@ -469,7 +471,7 @@ fn an_answer_the_netlayer_refuses_is_retained() {
 			tokio::task::yield_now().await;
 		}
 		assert_eq!(*verbs.calls.borrow(), [("answer", 9)]);
-		assert!(recorded("webrtc-provide-answer"));
+		assert!(recorded("webrtc-provide-answer").is_some());
 		done(ctx, 9);
 	});
 }
@@ -490,7 +492,7 @@ fn an_answer_the_authority_cannot_carry_refuses_the_offer_and_is_retained() {
 	let (recorder, _verbs, state) = state(Offer::Pending);
 	recorder.reject_answers.set(true);
 	assert_eq!(answer(state.ctx(), ACCEPT, "offerer", "answer-sdp"), 1);
-	assert!(recorded("webrtc-signaling-answer"));
+	assert!(recorded("webrtc-signaling-answer").is_some());
 }
 
 #[test]
@@ -533,10 +535,13 @@ fn an_exchange_that_ends_while_subscribing_leaves_no_row_and_no_subscription() {
 
 #[test]
 fn an_authority_that_panics_while_subscribing_refuses_the_dial_and_sends_no_offer() {
+	let _record = failure_record();
 	let (recorder, verbs, state) = state(Offer::Pending);
 	recorder.while_subscribing.set(Subscribing::Panics);
 	on_local_set(async {
 		assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 1);
+		let message = recorded("webrtc-signaling-offer").expect("the panic is on record");
+		assert!(message.contains("panicked while subscribing"), "{message}");
 		assert_eq!(state.open_exchanges(), 0);
 		tokio::task::yield_now().await;
 		assert!(recorder.offers.borrow().is_empty());

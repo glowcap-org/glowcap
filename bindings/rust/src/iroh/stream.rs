@@ -141,11 +141,11 @@ impl AsyncRead for Stream {
 			};
 			if rc == sys::WOULD_BLOCK {
 				let mut st = lock_iroh(&me.iloop.state, "iroh-loop-state-lock-poison");
-				match st.read_gate(me.key, cx.waker()) {
-					ReadGate::Probe => continue,
-					ReadGate::Park => return Poll::Pending,
-					ReadGate::End => return Poll::Ready(Ok(())), // zero bytes filled
-					ReadGate::Failed(failure) => {
+				match st.gate(me.key, Side::Read, cx.waker()) {
+					Gate::Probe => continue,
+					Gate::Park => return Poll::Pending,
+					Gate::End => return Poll::Ready(Ok(())), // zero bytes filled
+					Gate::Failed(failure) => {
 						return Poll::Ready(Err(io::Error::other(failure)));
 					}
 				}
@@ -185,20 +185,13 @@ impl AsyncWrite for Stream {
 				// No byte fit: park on writability and retry this slice after the
 				// next writable record.
 				let mut st = lock_iroh(&me.iloop.state, "iroh-loop-state-lock-poison");
-				let ended = st.closed;
-				match st.conns.get_mut(&me.key) {
-					None => return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed"))),
-					Some(_) if ended => {
-						return Poll::Ready(Err(st.closed_write()));
+				match st.gate(me.key, Side::Write, cx.waker()) {
+					Gate::Probe => continue,
+					Gate::Park => return Poll::Pending,
+					Gate::End => {
+						return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed")));
 					}
-					Some(slot) if slot.writable => {
-						slot.writable = false;
-						continue;
-					}
-					Some(slot) => {
-						slot.write_waker = Some(cx.waker().clone());
-						return Poll::Pending;
-					}
+					Gate::Failed(failure) => return Poll::Ready(Err(io::Error::other(failure))),
 				}
 			}
 			if rc != sys::OK {

@@ -239,12 +239,17 @@ fn a_settle_refused_for_want_of_a_local_set_leaves_its_resolver_live() {
 	let refused = resolver.fulfill(&"lost".into()).unwrap_err();
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
 	tokio::task::LocalSet::new().block_on(&runtime, async {
-		resolver.fulfill(&"settled".into()).expect("the retry is the only settle");
+		resolver
+			.fulfill(&"settled".into())
+			.expect("the retry is the only settle");
 		assert!(resolver.fulfill(&"again".into()).is_err(), "the settle committed once");
 		let settled = tokio::time::timeout(std::time::Duration::from_secs(2), answer)
 			.await
 			.unwrap();
-		assert_eq!(settled.expect("the waiter receives the settled value"), "settled".into());
+		assert_eq!(
+			settled.expect("the waiter receives the settled value"),
+			"settled".into()
+		);
 		drop(worker);
 		host.close(PendingWork::Cancel).await.unwrap();
 	});
