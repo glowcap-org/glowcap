@@ -95,7 +95,29 @@ pub const Custody = struct {
 
     pub fn updateIn(owner: *Session, args: []const model.Argument, stamp: u64, comptime change: Change) void {
         if (!active(owner)) return;
-        ExportTable.updateCustodyIn(owner, args, stamp, change, update);
+        updateTree(owner, args, stamp, change, update);
+    }
+
+    /// Visit every occurrence of our exports in the trees under `args` and
+    /// apply `updateRow(owner, position, stamp, change)` to each. The row
+    /// operation decides which rows take custody.
+    pub fn updateTree(
+        owner: anytype,
+        args: []const model.Argument,
+        stamp: u64,
+        comptime change: Change,
+        comptime updateRow: anytype,
+    ) void {
+        const Visit = struct {
+            owner: @TypeOf(owner),
+            stamp: u64,
+
+            fn apply(ctx: @This(), reference: model.Reference) bool {
+                if (reference.exportPosition()) |position| _ = updateRow(ctx.owner, position, ctx.stamp, change);
+                return false;
+            }
+        };
+        _ = model.anyReference(args, Visit{ .owner = owner, .stamp = stamp }, Visit.apply);
     }
 
     /// A synchronous owner temporarily holds trees outside Session stores.

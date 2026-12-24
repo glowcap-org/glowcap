@@ -43,9 +43,7 @@ declaration under `src/`.
   before actor replacement, which also removes the need for a sever copy.
 - **Staged batch custody walks**: `Custody.updateIn`, called by
   `local_custody.update`. A staged batch walks its tree once to hold the local
-  references it names and once to return them, outside the inventory below. The
-  inventory is freed before the return runs, so one shared walk keeps the two
-  over the same occurrences and the waiting batch retains no slot list. A
+  references it names and once to return them, outside the inventory below. A
   recipient session with no projected actor and no local promise projection
   skips both walks, and neither allocates.
 - **Outbound tree inventory**: `session.inventory.ofMessage` and
