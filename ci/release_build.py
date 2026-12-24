@@ -1,6 +1,6 @@
 """Build one release host's archives on the runner, outside the devcontainer.
 
-Called by release.yml's `archives` job from the checkout root, after the pinned
+Called by release-host.yml's `archives` job from the checkout root, after the pinned
 Zig, Rust, Python, and Deno are installed. macOS hosts cannot run the
 devcontainer, so these are the steps its image would otherwise own:
 
@@ -15,13 +15,24 @@ devcontainer, so these are the steps its image would otherwise own:
     release_build.py browser-proof      install the pinned Playwright Chromium
                                         and prove the archives already built
                                         in it, without packing them again
+    release_build.py report             write the digest of what this host
+                                        stores to GITHUB_OUTPUT as `archives`
+    release_build.py stored DIR JOB     refuse a downloaded artifact that is
+                                        not what JOB reported. STORED holds
+                                        the calling job's `needs` as JSON
+    release_build.py stored-hosts DIR   hold every `archives-RUNNER` artifact
+                                        under DIR to its host's report, and
+                                        refuse a host with no artifact
 
 Each command runs under its own deadline inside the job's, and a failure exits
 with the failing command's status and a `release-build:` line.
 """
 
 import argparse
+import hashlib
+import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,6 +41,15 @@ ROOT = Path(__file__).resolve().parents[1]
 QUICK = 60
 INSTALL = 900
 BUILD = 3600
+# What a host stores, relative to zig-out/. release-host.yml uploads these paths.
+STORED = (
+    "release/*.tar.gz",
+    "release/SHA256SUMS",
+    "glowcap-release/*.tar.gz",
+    "portable-release/*.tar.gz",
+    "glowcap-release/SHA256SUMS",
+    "portable-release/SHA256SUMS",
+)
 
 
 def run(*command, timeout, env=None, capture=False):
@@ -83,6 +103,58 @@ def browser_proof():
     run("zig", "build", "portable-package-proof", timeout=BUILD)
 
 
+def host_job(runner):
+    """The release.yml job that builds a runner's host. A job name holds no dot."""
+    return re.sub(r"[^a-z0-9]", "_", runner)
+
+
+def digest_of(root, files):
+    """One digest over the name and bytes of every file, so an added, missing, moved, or changed file changes it."""
+    lines = []
+    for path in files:
+        with path.open("rb") as file:
+            lines.append(f"{hashlib.file_digest(file, 'sha256').hexdigest()}  {path.relative_to(root).as_posix()}\n")
+    return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()
+
+
+def report():
+    root = ROOT / "zig-out"
+    files = [path for pattern in STORED for path in root.glob(pattern)]
+    if not files:
+        raise ValueError("this host built no archive to store")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"archives={digest_of(root, files)}\n")
+
+
+def reports():
+    """The archive digest each needed job reported, by job."""
+    needs = json.loads(os.environ.get("STORED") or "{}")
+    return {job: need["outputs"]["archives"] for job, need in needs.items() if need.get("outputs", {}).get("archives")}
+
+
+def stored(directory, job):
+    """Refuse a downloaded artifact that is not what the job that built it reported.
+
+    Any job of the run can replace a stored artifact. The digest arrives as an
+    output of the job that built it, which no other job can write.
+    """
+    reported = reports().get(job)
+    files = [path for path in directory.rglob("*") if path.is_file()]
+    if not reported or digest_of(directory, files) != reported:
+        raise ValueError(f"{directory} is not what {job} stored")
+
+
+def stored_hosts(artifacts):
+    """Hold each host's artifact in a download of the whole run to that host's report."""
+    found = set()
+    for directory in sorted(artifacts.glob("archives-*")):
+        job = host_job(directory.name.removeprefix("archives-"))
+        stored(directory, job)
+        found.add(job)
+    if found != set(reports()):
+        raise ValueError(f"{artifacts} does not hold the archives of every host")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +162,11 @@ def main(argv=None):
     commands.add_parser("archives").add_argument("target")
     commands.add_parser("browser-archives")
     commands.add_parser("browser-proof")
+    commands.add_parser("report")
+    checking = commands.add_parser("stored")
+    checking.add_argument("directory", type=Path)
+    checking.add_argument("job")
+    commands.add_parser("stored-hosts").add_argument("directory", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "browser-compiler":
@@ -98,6 +175,12 @@ def main(argv=None):
             archives(args.target)
         elif args.command == "browser-archives":
             browser_archives()
+        elif args.command == "report":
+            report()
+        elif args.command == "stored":
+            stored(args.directory, args.job)
+        elif args.command == "stored-hosts":
+            stored_hosts(args.directory)
         else:
             browser_proof()
     except subprocess.CalledProcessError as error:

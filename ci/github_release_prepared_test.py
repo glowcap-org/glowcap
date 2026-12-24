@@ -3,20 +3,45 @@
 The release workflow owns the immutable same-run artifact. These fixtures hold
 the bytes, identity, and refusal boundaries around its upload and restoration;
 they do not contact Actions, the attestation service, or a package registry.
+A stub gh answers for the seal's provenance.
 """
 
 import hashlib
 import json
+import os
 import shutil
 import unittest
 from unittest import mock
 
 import github_release as RELEASE
-from github_release_test import MARKER, REPOSITORY, TAG, build_artifacts, run_main, workdir
-from workflows import jobs, selected, step
+from github_release_test import COMMIT, MARKER, REPOSITORY, TAG, build_artifacts, run_main, workdir
+from workflows import jobs, selected, step, stub
+
+GH = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['GH_LOG'], 'a') as log:
+    log.write(json.dumps(sys.argv[1:]) + '\\n')
+sys.exit(int(os.environ['GH_VERIFIES']))
+"""
+
+
+def signer(root, *, verifies=True):
+    """The environment in which gh reports whether the seal's provenance verifies."""
+    stub(root / "bin", "gh", GH)
+    # Only these: a runner's own GITHUB_* values would replace the run under test.
+    return {
+        "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(root / "gh.log"),
+        "GH_VERIFIES": "0" if verifies else "1",
+    }
 
 
 class Prepared(unittest.TestCase):
+    def setUp(self):
+        signed = mock.patch.object(RELEASE, "require_signed")
+        signed.start()
+        self.addCleanup(signed.stop)
+
     def generation(self, root):
         build_artifacts(root / "artifacts")
         run_main("assemble", "artifacts", TAG)
@@ -123,6 +148,64 @@ class Prepared(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run_main("verify-prepared", TAG)
 
+    def test_a_generation_this_workflow_did_not_sign_is_refused(self):
+        with workdir() as root:
+            self.generation(root)
+            mock.patch.stopall()
+            with self.assertRaisesRegex(ValueError, "not signed by this workflow at this tag"):
+                run_main("verify-prepared", TAG, **signer(root, verifies=False))
+            (root / "gh.log").unlink()
+            run_main("verify-prepared", TAG, **signer(root))
+            self.assertEqual(
+                [json.loads(line) for line in (root / "gh.log").read_text().splitlines()],
+                [
+                    [
+                        "attestation",
+                        "verify",
+                        str(RELEASE.PREPARED),
+                        "--repo",
+                        REPOSITORY,
+                        "--signer-workflow",
+                        f"{REPOSITORY}/.github/workflows/release.yml",
+                        "--source-ref",
+                        f"refs/tags/{TAG}",
+                        "--source-digest",
+                        COMMIT,
+                        "--predicate-type",
+                        RELEASE.SEAL,
+                    ]
+                ],
+            )
+
+    def test_a_restored_generation_brings_only_its_named_files(self):
+        with workdir() as root:
+            saved = self.generation(root)
+            restored = root / "restored"
+            restored.mkdir()
+            RELEASE.ASSETS.rename(restored / RELEASE.ASSETS)
+            RELEASE.PREPARED.parent.rename(restored / RELEASE.PREPARED.parent)
+            (restored / "ci").mkdir()
+            (restored / "ci/github_release.py").write_text("raise SystemExit(0)\n")
+            run_main("restore-prepared", "restored")
+            self.assertFalse((root / "ci").exists())
+            self.assertEqual({path: path.read_bytes() for path in saved}, saved)
+            run_main("verify-prepared", TAG)
+            with self.assertRaisesRegex(ValueError, "already in place"):
+                run_main("restore-prepared", "restored")
+
+    def test_a_restored_generation_missing_a_named_file_is_refused(self):
+        for missing in (RELEASE.ASSETS, RELEASE.FACTS, RELEASE.NOTES, RELEASE.PREPARED):
+            with self.subTest(missing), workdir() as root:
+                self.generation(root)
+                restored = root / "restored"
+                restored.mkdir()
+                RELEASE.ASSETS.rename(restored / RELEASE.ASSETS)
+                RELEASE.PREPARED.parent.rename(restored / RELEASE.PREPARED.parent)
+                gone = restored / missing
+                shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
+                with self.assertRaisesRegex(ValueError, "restored release"):
+                    run_main("restore-prepared", "restored")
+
     def test_a_sealed_generation_cannot_be_overwritten(self):
         with workdir() as root:
             saved = self.generation(root)
@@ -164,6 +247,18 @@ class PreparedWorkflow(unittest.TestCase):
         names = [entry.get("name", "") for entry in steps]
         start = names.index("Download the build artifacts for preparation")
         save = names.index("Save this run's prepared release")
+        attest = step(release, "Attest the sealed release generation")
+        self.assertTrue(attest["uses"].startswith("actions/attest@"))
+        self.assertEqual(
+            attest["with"],
+            {
+                "subject-path": str(RELEASE.PREPARED),
+                "predicate-type": RELEASE.SEAL,
+                "predicate-path": str(RELEASE.PREPARED),
+            },
+        )
+        self.assertLess(names.index("Seal the prepared release"), names.index(attest["name"]))
+        self.assertLess(names.index(attest["name"]), save)
         verify = names.index("Verify the saved release generation")
         fill = names.index("Fill the draft release, then make it public")
         self.assertLess(names.index("Find this run's prepared release"), start)
@@ -181,8 +276,12 @@ class PreparedWorkflow(unittest.TestCase):
         restore = step(release, "Restore this run's prepared release")
         self.assertEqual(
             restore["with"],
-            {"artifact-ids": "${{ steps.prepared.outputs.artifact_id }}", "merge-multiple": True, "path": "."},
+            {"artifact-ids": "${{ steps.prepared.outputs.artifact_id }}", "merge-multiple": True, "path": "restored"},
         )
+        take = names.index("Take the restored release's own files")
+        self.assertEqual(take, names.index(restore["name"]) + 1)
+        self.assertEqual(steps[take]["if"], restore["if"])
+        self.assertEqual(steps[take]["run"], "python3 ci/github_release.py restore-prepared restored")
         upload = step(release, "Save this run's prepared release")["with"]
         self.assertEqual(upload["name"], RELEASE.PREPARED_ARTIFACT)
         self.assertIs(upload["overwrite"], False)
