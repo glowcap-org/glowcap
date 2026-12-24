@@ -7,6 +7,7 @@
 (require ffi/unsafe
          ffi/unsafe/atomic
          ffi/unsafe/port
+         "errors.rkt"
          "finalizer-diagnostics.rkt")
 
 (provide make-ffi-parent
@@ -193,7 +194,9 @@
        (define failure #f)
        (define (attempt thunk)
          (with-handlers ([(lambda (_) #t)
-                          (lambda (raised) (unless failure (set! failure (box raised))))])
+                          (lambda (raised)
+                            (set! failure
+                                  (box (if failure (retain-cleanup-failure (unbox failure) raised) raised))))])
            (thunk)))
        ;; Cancellation precedes every join. This is the only ordering that lets a
        ;; stalled FFI open operation make progress toward releasing its lease.

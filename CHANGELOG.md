@@ -276,6 +276,8 @@ Releases before 0.1.10 are in the
 - Dropping a Rust `Caretaker` or the proxy `Session::attenuate` returns releases the proxy's actor, as dropping a spawned actor's `Ref` does. Before, each proxy stayed in the Host until the Host closed.
 - A panic in a Rust WebRTC signaling callback is recorded with its message. Before, the dial or accept was refused and the message was lost.
 - A Rust iroh dial that is waiting when its endpoint's readiness task fails is canceled in the library. Before, the caller got the failure while the dial went on connecting.
+- A TypeScript driver loop that starts while the last parked loop is leaving is parked. Before, it could wait unparked until another loop started, and a loop that joined during a failing park was dropped without its failure.
+- Closing a Racket loop server or transport parent reports how many later teardown steps failed on the first failure it raises. Before, it dropped them.
 - `glowcap_loam_work_release` called from a thread that does not own the Host is refused with `GLOWCAP_ERR_INVALID_ARGUMENT`, as `glowcap_loam_work_complete` is. Before, it edited the same slot counts the Host thread reads while taking work.
 - The Rust trace reports a Host that refuses to install or clear its tap on that Host's failure record. The refusal used to be dropped, which left the Host untraced with no sign of it.
 - A Rust WebRTC exchange that ends while its signaling authority is still inside `on_candidate` leaves no table row and disposes its subscription. An authority that panics there no longer leaves a dial's offer task running. A dial refused for having no `LocalSet` now subscribes to nothing.

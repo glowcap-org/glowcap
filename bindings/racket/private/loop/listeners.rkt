@@ -383,7 +383,7 @@
   (define caller-breaks? (break-enabled))
   ;; Once the listener is closed, no later call repeats the steps after it.
   ;; They run with breaks deferred, one failure does not skip the next step,
-  ;; and the first failure is raised after the last.
+  ;; and the first failure is raised after the last, carrying the later ones.
   (parameterize-break #f
     (when (box-cas-strong! (loop-server-closed? s) #f #t)
       (define lp (loop-server-lp s))
@@ -391,7 +391,7 @@
         (define listener (loop-server-listener s))
         (define failure #f)
         (define (attempt step)
-          (with-handlers ([exn? (lambda (e) (unless failure (set! failure e)))])
+          (with-handlers ([exn? (lambda (e) (set! failure (if failure (retain-cleanup-failure failure e) e)))])
             (step)))
         (attempt
          (lambda ()

@@ -62,3 +62,29 @@ Deno.test("a poll that keeps failing gives its loops the failure", async () => {
 	assert(seen.failures[0] instanceof GlowcapError, "the failure is not the binding's");
 	assert(seen.polls === 9, `the parker polled ${seen.polls} times before giving up`);
 });
+
+Deno.test("a loop that joins during the last failing poll is given the failure too", async () => {
+	const late: unknown[] = [];
+	let polls = 0;
+	let joined: Promise<void> | null = null;
+	const idle = { parkWake: () => {}, parkWantsExit: () => false, stepFromPark: () => {} };
+	const parker: Parker = new Parker(() => ({
+		dup: () => -1,
+		poll: () => {
+			if (++polls === 9) joined = parker.join(idle, -1, (error) => late.push(error));
+			return Promise.resolve(-1);
+		},
+		close: () => 0,
+	}));
+	await parker.join(idle, -1, () => {});
+	assert(joined != null, "the second loop never joined");
+	await joined;
+	assert(late.length === 1, `the late loop saw ${late.length} failures`);
+});
+
+Deno.test("a loop that joins as soon as the last one leaves is parked", async () => {
+	const parker = new Parker(() => ({ dup: () => -1, poll: () => Promise.resolve(0), close: () => 0 }));
+	const leaving = { parkWake: () => {}, parkWantsExit: () => true, stepFromPark: () => {} };
+	await parker.join(leaving, -1, () => {});
+	await parker.join(leaving, -1, () => {});
+});
