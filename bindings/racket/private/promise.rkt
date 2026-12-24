@@ -18,7 +18,7 @@
          "finalizer-diagnostics.rkt"
          "value.rkt"
          "abi-value.rkt"
-         (only-in "trampoline.rkt" refuse-wait-in-turn)
+         (only-in "turn.rkt" refuse-wait-in-turn)
          "session/state.rkt")
 
 ;; Session state owns `session-host` / guard; pump owns the read path. The lazy

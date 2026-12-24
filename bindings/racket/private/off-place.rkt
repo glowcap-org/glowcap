@@ -21,7 +21,8 @@
          "async.rkt"
          "constants.rkt"
          "ffi-shared.rkt"
-         "kept-thread.rkt")
+         "kept-thread.rkt"
+         "turn.rkt")
 
 (provide make-lane call-when-idle call/off-place begin-read-frame/off-place await-call resumable-read)
 
@@ -38,6 +39,7 @@
 ;; may raise and must not wait for another Racket thread. Only the wait is
 ;; breakable, as `breaks?` says.
 (define (call-when-idle lanes proc #:breaks? [breaks? (break-enabled)])
+  (refuse-wait-in-turn 'connection)
   (parameterize-break #f
     (let loop ()
       (parameterize-break breaks?

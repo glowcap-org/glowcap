@@ -29,7 +29,7 @@
          "session/outbound.rkt"
          "host-action-gen.rkt"
          "callback.rkt"
-         (only-in "trampoline.rkt" current-turn inside-turn? turn-context-host))
+         (only-in "turn.rkt" current-turn inside-turn? turn-context-host))
 
 ;; Dial owns run-dial!; session/close owns session-close!. Promise owns settle-vow!.
 ;; Lazy-require

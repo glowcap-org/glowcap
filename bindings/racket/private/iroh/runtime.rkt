@@ -27,6 +27,7 @@
          "../host/state.rkt"
          "../seam.rkt"
          "../transport.rkt"
+         (only-in "../turn.rkt" refuse-wait-in-turn)
          "netlayer.rkt"
          "readiness.rkt"
          (only-in "../locator.rkt"
@@ -171,12 +172,14 @@
 ;; connection's readability with a never-ready wake event, so it only ever
 ;; answers bytes or eof, never 'woke. `verified-remote` is what QUIC proved
 ;; about the far end of `conn`, read here because this is where the connection
-;; becomes something a consumer holds.
+;; becomes something a consumer holds. Each of its three procedures may wait, so a
+;; behavior is refused all of them.
 (define (channel-over-transport transport verified-remote)
+  (define (refuse) (refuse-wait-in-turn 'byte-channel))
   (byte-channel
-   (lambda () ((async-transport-read-some! transport) never-evt))
-   (lambda (data) ((async-transport-write-frame! transport) data))
-   (lambda () ((async-transport-close! transport)))
+   (lambda () (refuse) ((async-transport-read-some! transport) never-evt))
+   (lambda (data) (refuse) ((async-transport-write-frame! transport) data))
+   (lambda () (refuse) ((async-transport-close! transport)))
    verified-remote))
 
 ;; The endpoint id QUIC verified for the far end of `w`'s connection during the TLS
@@ -199,6 +202,7 @@
 ;; the endpoint the channel's close should tear down, or #f when the caller keeps
 ;; it and serves other connections from the same loop.
 (define (dial-channel-over lp owned-netlayer node-id direct-addresses reachability)
+  (refuse-wait-in-turn 'iroh-dial)
   (define caller-breaks? (break-enabled))
   (parameterize-break #f
     (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
@@ -211,6 +215,7 @@
 ;; same identity the Host advertises. A raw relay may omit it for a fresh key.
 ;; The endpoint opens with all of `config`.
 (define (dial-byte-transport node-id direct-addresses config #:seed [seed #f])
+  (refuse-wait-in-turn 'iroh-dial)
   (define caller-breaks? (break-enabled))
   ;; Only the parked wait inside the dial is breakable, so the endpoint always
   ;; reaches either the transport that owns it or the release below.
@@ -312,6 +317,7 @@
 ;; QUIC verified for it, because the connection is the only thing that holds that
 ;; proof and it is gone once the raw handle is.
 (define (accept-loop-transport who e)
+  (refuse-wait-in-turn who)
   (define nl (iroh-endpoint-netlayer e))
   (define lp (iroh-endpoint-loop e))
   (define try-accept (iroh-fn 'netlayer-try-accept))
@@ -363,6 +369,7 @@
 ;; Stop accepting, stop the readiness loop (joining its thread and releasing any
 ;; still-registered connection), and release the endpoint. Idempotent.
 (define (iroh-endpoint-close! e)
+  (refuse-wait-in-turn 'iroh-endpoint-close!)
   (parameterize-break #f
     (dynamic-wind
      void

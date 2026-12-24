@@ -15,7 +15,7 @@
          "../finalizer-diagnostics.rkt"
          "../abi-value.rkt"
          "../transport.rkt"
-         (only-in "../trampoline.rkt" current-turn turn-context-host))
+         (only-in "../turn.rkt" current-turn turn-context-host))
 
 (provide (all-defined-out))
 
@@ -372,8 +372,8 @@
 ;; bump in the same section as the change it announces.
 ;;
 ;; The event is also ready while some fire is an orphan, because the state a
-;; waiter watches may be what that fire commits. Every Host wait parks on this
-;; event, so none can miss one. A waiter drains, or calls
+;; waiter watches may be what that fire commits. Every wait that a drain can end
+;; parks on this event, so none can miss one. A waiter drains, or calls
 ;; `run-orphaned-fires!`, before it snapshots again.
 (define (host-progress-evt m #:allow-released? [allow-released? #f])
   (define progress

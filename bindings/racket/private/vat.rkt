@@ -89,7 +89,7 @@
 ;; `$`). Returns a plain value, a surviving `forward` (target already
 ;; resolved), a `forward-cycle`, or a `hop-broke`. Shared by `$`
 ;; (`near-resolve`), local drive (`resolve-behavior`), and the wire trampoline
-;; (`settle-turn-reply`).
+;; (`run-behaviors`).
 (define (chase-local-actor-forwards value run-hop
                                     #:resolve-target [resolve-target values])
   (let loop ([value value] [hops 0])
@@ -201,19 +201,27 @@
 ;; `(spawn ^name arg …)` calls the constructor once with an injected `bcom` plus
 ;; `arg …`, stores the behavior it returns, and returns a local `actor-ref`.
 (define (spawn constructor . args)
+  (define-values (actor install!) (prepare-actor constructor args))
+  (install!)
+  actor)
+
+;; Construct an actor in the current vat and return its `actor-ref` with the
+;; procedure that puts it in the vat. Until that runs, the vat holds nothing of it,
+;; so a constructor that raises and a caller that gives up both leave the vat as
+;; it was. `install!` calls no application code.
+(define (prepare-actor constructor args)
   (define v (the-vat 'spawn))
   (define id (unbox (vat-next v)))
   (set-box! (vat-next v) (add1 id))
-  (define cell (box #f))
-  (hash-set! (vat-cells v) id cell)
   ;; `bcom` closes over this actor's cell. It only records the swap; the vat
   ;; applies it after the turn returns, so a `bcom` mid-turn cannot tear the
   ;; behavior out from under the call in flight.
   (define (bcom new-behavior [result (void)]) (become new-behavior result))
   (define behavior (apply constructor bcom args))
-  (set-box! cell behavior)
-  (tt-record! v id behavior)
-  (actor-ref v id))
+  (values (actor-ref v id)
+          (lambda ()
+            (hash-set! (vat-cells v) id (box behavior))
+            (tt-record! v id behavior))))
 
 ;; ── $ : the synchronous near-call ─────────────────────────────────────────────
 ;; `($ ref 'method arg …)` runs `ref`'s behavior now and returns its value.

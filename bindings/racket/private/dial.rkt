@@ -28,7 +28,7 @@
          "action.rkt"
          "session/state.rkt"
          (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain)
-         (only-in "trampoline.rkt" refuse-wait-in-turn)
+         (only-in "turn.rkt" refuse-wait-in-turn)
          (only-in "session/establish.rkt" handshake-budget-ms))
 
 (lazy-require

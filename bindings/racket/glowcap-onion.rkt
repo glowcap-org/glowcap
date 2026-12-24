@@ -65,6 +65,7 @@
          (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
+         (only-in "private/turn.rkt" refuse-wait-in-turn)
          "private/finalizer-diagnostics.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
@@ -559,6 +560,7 @@
 ;; are idle, so no C call still uses it. Shutdown reads the handle and uses it in
 ;; one atomic section, so a second releaser cannot free it in between.
 (define (onion-connection-release! cn)
+  (refuse-wait-in-turn 'onion-connection-release!)
   (when (onion-connection-handle cn)
     (define shutdown-failure #f)
     (define release-failure #f)

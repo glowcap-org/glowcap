@@ -10,7 +10,7 @@
          "host/owed-fires.rkt"
          "vat.rkt"
          "kept-thread.rkt"
-         (only-in "trampoline.rkt" inside-turn?))
+         (only-in "turn.rkt" inside-turn?))
 
 (provide (struct-out drain-effects)
          drain-effects-productive?
@@ -181,8 +181,9 @@
 ;; Record on the Host that `section` is still due, and return its fire. `section`
 ;; is the locked half of one more drain: it takes what `prepare` returned and
 ;; answers with its `drain-effects`. `prepare` runs first, outside the lock. Every
-;; Host wait watches the ledger, so a waiter runs the section once `claim` has
-;; ended. The caller is in the atomic section that leaves the work behind.
+;; wait that a drain of the Host can end watches the ledger, so its thread runs the
+;; section once `claim` has ended. The caller is in the atomic section that leaves
+;; the work behind.
 (define (owe-section! m section #:prepare [prepare void] #:claim [claim (current-drain-claim)])
   (host-owe!
    m

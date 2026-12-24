@@ -11,7 +11,7 @@
          "../locator.rkt"
          "../claim.rkt"
          "../kept-thread.rkt"
-         (only-in "../trampoline.rkt" inside-turn? refuse-wait-in-turn)
+         (only-in "../turn.rkt" inside-turn? refuse-wait-in-turn)
          (only-in "../vat.rkt" converts-to-broken?)
          (combine-in "../host.rkt" "../host/state.rkt")
          "../pump.rkt"

@@ -37,7 +37,7 @@
          "session/outbound.rkt"
          "callback.rkt"
          "kept-thread.rkt"
-         (only-in "trampoline.rkt" inside-turn? refuse-wait-in-turn))
+         (only-in "turn.rkt" inside-turn? refuse-wait-in-turn))
 
 ;; `session/state.rkt` owns the `session` type; this module owns the shared
 ;; lock-drain choreography (`with-host-drain` / `drain-host!` / …), and action
@@ -407,7 +407,9 @@
 ;; Ready when `session-reader-died?` may have become true. Once the end is owed,
 ;; the Host's progress event covers whoever runs it.
 (define (session-reader-died-evt c)
-  (if (or (host-loop-of (session-host c)) (unbox (session-transport-lost? c)))
+  (if (or (host-loop-of (session-host c))
+          (unbox (session-transport-lost? c))
+          (session-closed? c))
       never-evt
       (claim-change-evt (async-connection-reader (session-async c)))))
 
@@ -485,6 +487,7 @@
 (define (pump-until c done who
                     #:closed-message [closed-message #f]
                     #:timeout-message [timeout-message #f])
+  (refuse-wait-in-turn who)
   (define m (session-host c))
   (define ac (session-async c))
   ;; A loop-backed session's inbound is held until its embedder serves, and a
@@ -498,26 +501,32 @@
   (define (raise-timed-out)
     (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out")))
   (define reader (async-connection-reader ac))
-  ;; Read once if this thread wins the single-reader gate, and answer whether
-  ;; it did. Breaks are off from the claim until the gate is open again, except in
-  ;; the read between, so no break leaves the gate held. The claim checks
-  ;; for a dead reader and a lost transport in the same atomic section, because
-  ;; taking the gate then would read on from an unknown place in the stream.
-  (define (read-as-reader? wake)
+  ;; Read once if this thread wins the single-reader gate and return #f, or return
+  ;; the event to wait for beside `wake`. Breaks are off from the claim until the
+  ;; gate is open again, except in the read between, so no break leaves the gate
+  ;; held. One atomic section checks for a lost transport and a dead reader, takes
+  ;; the gate, and otherwise reads its event. Taking the gate after either loss
+  ;; would read on from an unknown place in the stream. The end of a lost transport
+  ;; is owed, and `wake` covers whoever runs it.
+  (define (read-as-reader! wake)
     (define breakable? (break-enabled))
     (parameterize-break #f
-      (and (call-as-atomic
-            (lambda ()
-              (and (not (session-reader-died? c))
-                   (not (unbox (session-transport-lost? c)))
-                   (take-claim! reader))))
-           (begin
-             (call-deferring-drains
-              m
-              (lambda () (pump-read-once! c wake))
-              (lambda () (reopen-claim! reader))
-              breakable?)
-             #t))))
+      (define gate
+        (call-as-atomic
+         (lambda ()
+           (cond
+             [(unbox (session-transport-lost? c)) never-evt]
+             [(session-reader-died? c) always-evt]
+             [else (take-or-watch-claim! reader)]))))
+      (cond
+        [(evt? gate) gate]
+        [else
+         (call-deferring-drains
+          m
+          (lambda () (pump-read-once! c wake))
+          (lambda () (reopen-claim! reader))
+          breakable?)
+         #f])))
   ;; Each round snapshots its wake events before any check, so a settle, a
   ;; released reader gate, or a killed reader after the checks still ends the park.
   (let loop ()
@@ -525,14 +534,11 @@
     (define wake (pump-wake-evt m))
     (cond
       [(done) => values]
-      [(inside-turn?) (refuse-wait-in-turn who)]
       [(unbox (async-connection-closed? ac)) (raise-closed)]
       [(session-reader-died? c) (end-unread-session! c) (loop)]
       [(pump-deadline-passed?) (raise-timed-out)]
-      [(read-as-reader? wake) (loop)]
-      ;; The end of a lost transport is owed, and `wake` covers whoever runs it.
-      [(unbox (session-transport-lost? c)) (sync wake) (loop)]
-      [else (sync wake (claim-change-evt reader)) (loop)])))
+      [(read-as-reader! wake) => (lambda (gate) (sync wake gate) (loop))]
+      [else (loop)])))
 
 ;; Wait for `done` with no session to read, returning its value: a Host actor's
 ;; answer settles in a drain this thread or another runs, so each round drains
@@ -541,12 +547,12 @@
 ;; event is snapshotted before `done` is checked, so a settle between the two
 ;; still wakes the park.
 (define (host-wait-until m done who #:timeout-message [timeout-message #f])
+  (refuse-wait-in-turn who)
   (let loop ()
     (drain-host! m)
     (define gen (pump-wake-evt m))
     (cond
       [(done) => values]
-      [(inside-turn?) (refuse-wait-in-turn who)]
       [(pump-deadline-passed?)
        (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out"))]
       [else (sync gen) (loop)])))

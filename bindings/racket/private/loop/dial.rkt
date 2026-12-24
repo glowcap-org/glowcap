@@ -91,27 +91,34 @@
        (check/driver (glowcap_driver_wake (driver-loop-handle lp))))))
   ;; Co-stepping park: a listener fire may run this dial on the park thread
   ;; itself, and then nobody else would step the handshake forward. Wait on
-  ;; the loop descriptor and glowcap's nearest deadline beside the result;
-  ;; either wake runs the ordinary drain without a fixed polling cadence.
-  (define fd-sema
-    (unsafe-file-descriptor->semaphore (driver-loop-fd lp) 'read))
-  (unless fd-sema
-    (error 'connect "the loop readiness fd cannot be registered for polling"))
-  ;; The deadline read takes the Host lock, where loop release commits: a
-  ;; release that settled this waiter wins, and an unsettled waiter on a
-  ;; released loop ends as closed below.
+  ;; the loop descriptor, glowcap's nearest deadline, and the Host's progress
+  ;; beside the result. Any of them runs the ordinary drain without a fixed polling
+  ;; cadence. Progress covers what a killed drain owes, which may be the section that
+  ;; takes this dial's event.
+  ;;
+  ;; A descriptor's semaphore stays ready once it has been posted, so each round
+  ;; registers again. The registration and the deadline read take the Host lock,
+  ;; where loop release commits: a release that settled this waiter wins, and an
+  ;; unsettled waiter on a released loop ends as closed below.
   (define result-sema (dial-waiter-settled w))
   (let wait ()
+    (define progress (host-progress-evt m #:allow-released? #t))
     (unless (sync/timeout 0 result-sema)
-      (define wait-ms
+      (define-values (fd-sema wait-ms)
         (call-with-host/terminal
          m
-         (lambda () (and (loop-ffi-live? lp) (loop-step-wait-ms lp)))))
+         (lambda ()
+           (if (loop-ffi-live? lp)
+               (values (unsafe-file-descriptor->semaphore (driver-loop-fd lp) 'read)
+                       (loop-step-wait-ms lp))
+               (values #f #f)))))
       (when wait-ms
+        (unless fd-sema
+          (error 'connect "the loop readiness fd cannot be registered for polling"))
         (define woke
           (if (negative? wait-ms)
-              (sync result-sema fd-sema)
-              (sync/timeout (/ wait-ms 1000.0) result-sema fd-sema)))
+              (sync result-sema fd-sema progress)
+              (sync/timeout (/ wait-ms 1000.0) result-sema fd-sema progress)))
         (unless (eq? woke result-sema)
           (drain-host! m)
           (wait))))))

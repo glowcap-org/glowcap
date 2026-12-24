@@ -10,7 +10,7 @@
          "../host.rkt"
          "../host/state.rkt"
          "../kept-thread.rkt"
-         "../trampoline.rkt"
+         "../turn.rkt"
          "../pump.rkt"
          "../action.rkt"
          "../session.rkt"

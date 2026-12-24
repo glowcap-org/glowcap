@@ -14,7 +14,7 @@
          "constants.rkt"
          "errors.rkt"
          "host/state.rkt"
-         (only-in "trampoline.rkt" refuse-wait-in-turn))
+         (only-in "turn.rkt" refuse-wait-in-turn))
 
 (lazy-require
  ["loop.rkt"

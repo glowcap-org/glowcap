@@ -7,6 +7,7 @@
          (only-in "../../private/async.rkt"
                   async-connection-tail-resumed? async-transport async-transport-write-frame!
                   async-transport-flush! async-transport-read-some! async-transport-close!)
+         (only-in "../../private/host/state.rkt" host-lock-waiter?)
          (only-in "../../private/promise.rkt" session-far-send session-vow-listen!)
          (only-in "../../private/pump.rkt" pump-read-once!)
          (only-in "../../private/session/state.rkt" session-async session-closed? session-released?)
@@ -105,6 +106,7 @@
       (define let-go! (hold-host-lock dialer))
       (define finding (thread (quietly (lambda () (session-wait-closed dialed)))))
       (sync-idle!)
+      (expect (host-lock-waiter? dialer finding) "the finder did not stop at the Host lock")
       ((cdr end) finding)
       (let-go!)
       (await (format "the end of a ~a finder" (car end)) finding)

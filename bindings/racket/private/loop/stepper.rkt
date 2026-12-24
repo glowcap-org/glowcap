@@ -18,7 +18,7 @@
          "../vat.rkt"
          (combine-in "../host.rkt" "../host/state.rkt")
          "../trace.rkt"
-         "../trampoline.rkt"
+         (only-in "../turn.rkt" inside-turn?)
          "../host-action-gen.rkt"
          "../kept-thread.rkt"
          "../async.rkt"
@@ -41,6 +41,7 @@
          accepts-terminal
          driver-loop-start!
          loop-background-failed!
+         next-failure-section
          driver-loop-add-provider!
          driver-loop-has-transport?
          check/driver
@@ -146,20 +147,26 @@
                      (void))])
     (effect)))
 
-;; End every session and settle every vow with `error`, up to SECTION-ITEMS of them
-;; in each atomic section. Each section reads the tables again, because other
-;; threads run between two of them. Every row handled leaves the set it was taken
-;; from, whether or not its own failure raised.
-(define (fail-sessions-and-vows! m error)
-  (define sessions
+;; The live sessions and the vow ids one atomic section fails, up to SECTION-ITEMS
+;; of them together and the sessions first.
+(define (next-failure-section m)
+  (define live
     (for/list ([c (in-list (hash-values (host-sessions m)))]
-               #:unless (session-released? c)
-               [_ (in-range SECTION-ITEMS)])
+               #:unless (session-released? c))
       c))
+  (define sessions (for/list ([c (in-list live)] [_ (in-range SECTION-ITEMS)]) c))
   (define vow-ids
     (for/list ([id (in-list (hash-keys (host-vows m)))]
                [_ (in-range (- SECTION-ITEMS (length sessions)))])
       id))
+  (values sessions vow-ids))
+
+;; End every session and settle every vow with `error`, one section at a time. Each
+;; section reads the tables again, because other threads run between two of them.
+;; Every row handled leaves the set it was taken from, whether or not its own
+;; failure raised.
+(define (fail-sessions-and-vows! m error)
+  (define-values (sessions vow-ids) (next-failure-section m))
   (for ([c (in-list sessions)])
     (retain-partner-abort! c)
     (run-loop-failure-effect! m (lambda () (loop-owner-failed! c error))))
