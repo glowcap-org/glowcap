@@ -154,7 +154,9 @@ pub const Gate = struct {
             self.nonblocking = true;
         }
         while (true) {
-            if (mode == .wait and !try self.waitReadable(fd, -1)) continue;
+            // A wake that is not readiness still goes to the accept, which
+            // names what the socket reported.
+            if (mode == .wait) _ = try self.waitReadable(fd, -1);
             const accepted = try socket.acceptQueued(io, fd);
             if (mode == .ready or accepted != .would_block) return accepted;
         }

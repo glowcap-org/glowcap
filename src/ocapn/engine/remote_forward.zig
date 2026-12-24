@@ -20,7 +20,7 @@ fn prepareRelease(peer: *Peer, imports: ?[]model.ImportPosition) !?maintenance.P
     defer peer.allocator.free(mentions);
     var prepared = (try maintenance.prepareImportRelease(peer, mentions, .shortening)) orelse return null;
     errdefer maintenance.abandonPreparedOutboundMessage(peer, prepared);
-    // A release is never refused at the waterline (`Peer.OutboundAdmission`).
+    // A sent release is never refused at the waterline (`Peer.OutboundAdmission`).
     if (prepared.wireMessage()) |wire| prepared.reservation = try peer.reservePending(.{ .message = wire });
     return prepared;
 }
@@ -69,8 +69,11 @@ pub fn send(peer: *Peer, message_in: model.Message, target: ?session.AnswerTarge
 }
 
 /// Settle one released resolution's batch and publish what it owed the
-/// wire. Admission/encoding refusal leaves the settled batch intact for
-/// retry. Accounting commits with frame publication. The shared GC closure
+/// wire. The batch is a queue of its own, so at the waterline it waits for a
+/// drain where a sent release would be admitted. Its size never refuses it,
+/// because the partner's own sends bound it and no later attempt would be
+/// smaller. A refusal leaves the settled batch intact for retry. Accounting
+/// commits with frame publication. The shared GC closure
 /// also spends retained shortening edges. An entry naming a row another hold
 /// keeps by now stays with the table.
 pub fn drainImportRelease(peer: *Peer) !bool {
@@ -102,7 +105,6 @@ pub fn drainImportRelease(peer: *Peer) !bool {
         .none => unreachable,
     } });
     errdefer frame.deinit();
-    try peer.admitOutboundProducer(frame.bytes().len);
     try peer.ensureOutboundCapacity(1);
     peer.session_state.recordSessionImportRelease(release);
     peer.outbound.pushAssumeCapacity(frame);

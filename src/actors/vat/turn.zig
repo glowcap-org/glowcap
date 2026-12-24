@@ -132,7 +132,7 @@ pub const Turn = struct {
     /// Whether this turn's call carries an answer, which a tell does not. A
     /// near call's value goes back as the turn returns, so it is refused, as
     /// `forward` of its answer is.
-    pub fn hasAnswer(self: *const Turn) !bool {
+    pub fn hasAnswer(self: *const Turn) error{NotLocal}!bool {
         return try forwarding.destination(self) != null;
     }
     /// Whether anybody receives this turn's reply. A near call's caller

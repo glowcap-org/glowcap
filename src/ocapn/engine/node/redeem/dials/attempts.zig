@@ -93,8 +93,8 @@ pub const State = struct {
         return true;
     }
 
-    /// Take back every route published but not begun. Its queued action is
-    /// then dead (`beginnable`), and a later failure publishes it afresh.
+    /// Take back every route published but not begun. Its queued action
+    /// begins nothing unless the route is published again (`beginnable`).
     pub fn withdrawUnbegun(self: *State) void {
         self.scheduled &= self.in_flight | self.failed;
     }
