@@ -124,7 +124,7 @@
              eof]
             [else
              (define readable (conn-waiters-readable w))
-             (define ready (sync readable wake-evt))
+             (define ready ((read-waiter) readable wake-evt))
              ;; Same rule as TCP port-transport: bytes beat wake. A posted
              ;; progress evt can win `sync` while a try-read would succeed.
              (define-values (rc2 n2) (conn-call w try-read read-buf READ-CHUNK))

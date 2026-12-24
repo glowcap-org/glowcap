@@ -354,7 +354,11 @@
             (call-latching-callbacks
              (lambda ()
                (parameterize ([current-deliver-owner c])
-                 (glowcap_host_session_feed_bytes (session-ptr c) buf (bytes-length got))))))
+                 (define rc (glowcap_host_session_feed_bytes (session-ptr c) buf (bytes-length got)))
+                 ;; The Host took these bytes unless it refused them for room.
+                 (unless (= rc WOULD-BLOCK)
+                   (box-cas-strong! (async-connection-unfed (session-async c)) got #f))
+                 rc))))
           (host-drain-parked-releases! m)
           (when callback-failure (raise callback-failure))
           (cond
@@ -516,21 +520,32 @@
      (set-box! (async-connection-tail-resumed? ac) #t)
      (resume-feed! c)]
     [else
+     (define unfed (async-connection-unfed ac))
+     (define breakable? (break-enabled))
+     ;; Input leaves the transport with breaks off and lands in the session's
+     ;; slot, so a break after the read leaves it for the next reader. A feed
+     ;; the Host refused for room leaves it there too.
      (define got
-       (with-handlers ([(lambda (raised) (not (exn:break? raised)))
-                        (lambda (error)
-                          ;; A read interrupted by this Session's own close is
-                          ;; merely its wakeup. Every other transport exception
-                          ;; is the exact terminal cause. A break is neither:
-                          ;; the operator is interrupting this thread, the read
-                          ;; consumed nothing, and the session stays live.
-                          (if (session-closing? c)
-                              'woke
-                              (begin
-                                (set-box! (session-transport-lost? c) #t)
-                                (record-session-wire-failure! c error)
-                                (cons 'failed error))))])
-         ((async-transport-read-some! (async-connection-transport ac)) wake)))
+       (or (unbox unfed)
+           (with-handlers ([(lambda (raised) (not (exn:break? raised)))
+                            (lambda (error)
+                              ;; A read interrupted by this Session's own close
+                              ;; is merely its wakeup. Every other transport
+                              ;; exception is the exact terminal cause. A break
+                              ;; is neither: it lands only at the read's wait,
+                              ;; which took nothing, and the session stays live.
+                              (if (session-closing? c)
+                                  'woke
+                                  (begin
+                                    (set-box! (session-transport-lost? c) #t)
+                                    (record-session-wire-failure! c error)
+                                    (cons 'failed error))))])
+             (parameterize-break #f
+               (define taken
+                 (parameterize ([current-read-breakable? breakable?])
+                   ((async-transport-read-some! (async-connection-transport ac)) wake)))
+               (when (bytes? taken) (set-box! unfed taken))
+               taken))))
      (cond
        [(eq? got 'woke) (void)]
        [(eof-object? got) (handle-session-eof! c)]

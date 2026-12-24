@@ -549,7 +549,7 @@
 ;; go through `box-cas-strong!`, whose module is the only caller of the primitive.
 (require racket/path racket/runtime-path)
 (define-runtime-path binding-root "../..")
-(define bare-box-cas
+(define (modules-matching pattern)
   (for/list ([path (in-directory binding-root
                                  (lambda (dir)
                                    (not (equal? (path->string (file-name-from-path dir))
@@ -557,11 +557,20 @@
              #:when (regexp-match? #rx"[.]rkt$" (path->string path))
              #:unless (equal? (path->string (file-name-from-path path)) "atomic.rkt")
              #:when (call-with-input-file path
-                      (lambda (in) (regexp-match? #rx"[(]box-cas! " in))))
+                      (lambda (in) (regexp-match? pattern in))))
     (path->string (file-name-from-path path))))
+(define bare-box-cas (modules-matching #rx"[(]box-cas! "))
 (expect (null? bare-box-cas)
         (format "binding modules call box-cas! directly: ~a" bare-box-cas))
 (printf "racket test OK: every box compare-and-swap goes through box-cas-strong!\n")
+
+;; The pump reads with breaks off so the input it takes reaches the session,
+;; and a transport's wait is the one place an interrupt lands. A wait on the
+;; pump's wake event through plain `sync` would make that read uninterruptible.
+(define bare-read-wait (modules-matching #rx"[(]sync [^()]*wake-evt"))
+(expect (null? bare-read-wait)
+        (format "transport reads wait on wake-evt without read-waiter: ~a" bare-read-wait))
+(printf "racket test OK: every transport read waits through read-waiter\n")
 
 ;; A partner's exact fetch refusal may identify a miss; other text cannot.
 (for* ([origin '(unspecified local partner)]

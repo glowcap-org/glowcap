@@ -156,7 +156,7 @@
 ;; `codec-id` to spell a codec symbol. The cstruct and managed-frame release
 ;; bindings are the shared frame ABI all the archives speak by layout.
 (module* seam #f
-  (provide (struct-out async-transport) make-fresh-host make-host
+  (provide (struct-out async-transport) read-waiter make-fresh-host make-host
            establish-dialed-locator-session
            establish-accepted-session accept-next-session HANDSHAKE-TIMEOUT-MS
            host-set-advertised-locator!

@@ -24,7 +24,9 @@
 ;;       readiness or tag the wake result, since sync returns the selected
 ;;       branch of a choice. Return 'woke so a pump parked on the wire still
 ;;       notices progress another thread made on the shared host (a settle fired
-;;       by a sibling session's feed).
+;;       by a sibling session's feed). The pump calls it with breaks off, so
+;;       wait through `(read-waiter)`: an interrupt then lands only in the
+;;       wait, where it and taken input exclude each other.
 ;;   close!       : (-> void)                        release the transport
 ;;
 ;; Contract: `write-frame!` and `flush!` move bytes only. They must not call a
@@ -47,14 +49,26 @@
 ;; flag guarding the C handle after `session-close!` (no host verb may touch
 ;; a released session). `session` boxes the owning `session` once it is built, so a
 ;; flush can reach the host from the pump handle alone.
+;; `unfed` boxes input a reader took from the transport that the Host has not
+;; yet taken, so a reader interrupted between the two leaves it for the next.
 ;; `serve-hook` is a box holding a thunk `session-serve` runs once before its
 ;; first pump: how a loop-backed session announces post-open setup is done so
 ;; the driver loop starts delivering its inbound. Byte-fed connections keep
 ;; the default no-op; their serve loop resumes retained input directly.
-(struct async-connection (transport tail-resumed? reader closed? released? session serve-hook) #:transparent)
+(struct async-connection (transport tail-resumed? reader closed? released? session serve-hook unfed) #:transparent)
 
 (define (make-async-connection transport)
-  (async-connection transport (box #f) (box #f) (box #f) (box #f) (box #f) (box void)))
+  (async-connection transport (box #f) (box #f) (box #f) (box #f) (box #f) (box void) (box #f)))
+
+;; Whether the caller of a read that runs with breaks off had them on. The
+;; pump reads that way so the input it takes always reaches the session.
+(define current-read-breakable? (make-parameter #f))
+
+;; The `sync` for a read's wait, the one place a break may land in a read: a
+;; break there and a chosen event exclude each other, so a broken read took
+;; nothing. Call it before the read disables breaks itself.
+(define (read-waiter)
+  (if (or (current-read-breakable?) (break-enabled)) sync/enable-break sync))
 
 ;; The TCP port transport: frames concatenate into the byte stream and flush
 ;; once; a fill reads whatever is ready, waiting on the port and the wake event
@@ -80,7 +94,7 @@
     (cond
       [(byte-ready? in) (read-avail)]
       [else
-       (define ready (sync in wake-evt))
+       (define ready ((read-waiter) in wake-evt))
        (cond
          [(eq? ready in) (read-avail)]
          [(byte-ready? in) (read-avail)]

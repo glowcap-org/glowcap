@@ -125,7 +125,7 @@
   (async-transport
    (lambda (_frame) (void))
    void
-   (lambda (wake-evt) (sync wake-evt) 'woke)
+   (lambda (wake-evt) ((read-waiter) wake-evt) 'woke)
    void))
 
 ;; Wrap a loop-minted session handle as the public `session` over the

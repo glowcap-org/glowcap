@@ -18,6 +18,7 @@
          ffi/unsafe/atomic
          ffi/unsafe/os-async-channel
          ffi/unsafe/os-thread
+         "async.rkt"
          "constants.rkt"
          "ffi-shared.rkt"
          "kept-thread.rkt")
@@ -173,7 +174,7 @@
 (define (resumable-read begin)
   (define pending #f)
   (lambda (wake-evt)
-    (define wait (if (break-enabled) sync/enable-break sync))
+    (define wait (read-waiter))
     (parameterize-break #f
       (unless pending
         (set! pending (call-with-values begin cons)))
