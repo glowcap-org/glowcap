@@ -13,6 +13,10 @@ Releases before 0.1.7 are in the
 
 ### Added
 
+- A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md)
+  by session key, project or harness. The command line and Deployment page
+  show who would join. Update the controller, directory and web app together
+  for the `rooms.review.v2` report.
 - Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot).
   Omit a managed bot from the target to plan its permanent removal. Use
   `configure --unmanage KEY` to keep it instead. Existing projects stay

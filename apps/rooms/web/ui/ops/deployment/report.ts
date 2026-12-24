@@ -17,7 +17,18 @@ type Condition = {
 	rooms: string[];
 };
 export type Conditions = Record<string, Condition>;
-type Room = { manager: string; admit?: string[]; name: string; policy: string; members: string[] | "all" };
+type Rule = { kind: "session" } | { kind: "bot"; project?: string; harness?: string };
+type Selector = string | Rule;
+function selector(value: unknown): value is Selector {
+	if (text(value)) return true;
+	if (!object(value)) return false;
+	if (value.kind === "session") return Object.keys(value).length === 1;
+	return value.kind === "bot" && Object.keys(value).every((k) => ["kind", "project", "harness"].includes(k)) &&
+		Object.values(value).every((v) => text(v) && v.length > 0) &&
+		(value.harness === undefined || value.harness === "pi" || value.harness === "claude" ||
+			value.harness === "codex");
+}
+type Room = { manager: string; admit?: string[]; name: string; policy: string; members: Selector[] | "all" };
 export type Target = {
 	owner: string;
 	operations: { session: string; capability: string }[];
@@ -37,7 +48,7 @@ export type Target = {
 	rooms: Room[];
 };
 export type Approval = { request: string; node: string };
-export const REVIEW_FORMAT = "rooms.review.v1";
+export const REVIEW_FORMAT = "rooms.review.v2";
 export type Report = {
 	format: typeof REVIEW_FORMAT;
 	generation?: string;
@@ -58,7 +69,7 @@ function target(value: unknown): value is Target {
 	return object(value) && text(value.owner) && Array.isArray(value.operations) &&
 		value.operations.length <= 256 &&
 		value.operations.every((op) => object(op) && text(op.session) && text(op.capability)) && object(value.bots) &&
-		!Array.isArray(value.bots) &&
+		!Array.isArray(value.bots) && !Object.hasOwn(value.bots, "@shared") &&
 		Object.keys(value.bots).length <= 64 &&
 		Object.values(value.bots).every((b) =>
 			object(b) &&
@@ -71,7 +82,7 @@ function target(value: unknown): value is Target {
 		value.rooms.every((r) =>
 			object(r) && text(r.manager) && text(r.name) && text(r.policy) &&
 			(r.admit === undefined || names(r.admit)) &&
-			(r.members === "all" || names(r.members))
+			(r.members === "all" || Array.isArray(r.members) && r.members.length <= 128 && r.members.every(selector))
 		);
 }
 /** A report read from the directory: `null` when no controller publishes one, `undefined` when it is malformed. */
@@ -86,11 +97,42 @@ function approval(value: unknown): value is Approval & Record<string, unknown> {
 function isConditions(rows: unknown): rows is Conditions {
 	return object(rows) && !Array.isArray(rows) &&
 		Object.values(rows).every((c) =>
-			object(c) && (c.managed === undefined || typeof c.managed === "boolean") &&
+			object(c) &&
+			(c.managed === undefined || typeof c.managed === "boolean") &&
 			(c.access === undefined || text(c.access)) && text(c.status) &&
 			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65) &&
 			(c.status !== "pending" || c.needs.length === 0)
 		);
+}
+export function membership(room: Room) {
+	const selectors: Selector[] = room.members === "all" ? [{ kind: "bot" }] : room.members;
+	return { named: selectors.filter(text), rules: selectors.filter((entry) => typeof entry !== "string") };
+}
+export function sessions(target: Target) {
+	return ["@shared", ...Object.keys(target.bots).filter((key) => target.bots[key].state === "running")];
+}
+function matches(rule: Rule, bot: Target["bots"][string] | undefined): boolean {
+	if (rule.kind === "session") return true;
+	return bot?.state === "running" && (rule.project === undefined || rule.project === bot.project) &&
+		(rule.harness === undefined || rule.harness === bot.harness);
+}
+// Cross-check the controller's seat rows against the profiles in this review.
+// A missing or extra seat invalidates the review. Only the controller offers changes.
+function completeMembership(target: Target, conditions: Conditions): boolean {
+	const eligible = sessions(target);
+	const seats = new Set(Object.keys(conditions).filter((key) => key.startsWith("seat/")));
+	for (const room of target.rooms) {
+		if (!conditions["room/" + room.name] || !eligible.includes(room.manager)) return false;
+		const { named, rules } = membership(room);
+		if (named.some((key) => key === room.manager || !eligible.includes(key))) return false;
+		for (const key of eligible) {
+			if (key === room.manager) continue;
+			if (!named.includes(key) && !rules.some((rule) => matches(rule, target.bots[key]))) continue;
+			const step = `seat/${key}/${room.name}`;
+			if (!conditions[step]?.access || !seats.delete(step)) return false;
+		}
+	}
+	return seats.size === 0;
 }
 function complete(value: unknown): value is Report {
 	if (
@@ -119,16 +161,10 @@ function complete(value: unknown): value is Report {
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
 		const { conditions, target } = value;
-		const running = Object.keys(target.bots).filter((key) => target.bots[key].state === "running");
 		if (
 			!conditions.owner ||
 			!target.operations.every((op) => conditions[`operation/${op.session}/${op.capability}`]?.access) ||
-			!target.rooms.every((r) =>
-				conditions["room/" + r.name] &&
-				(r.members === "all" ? running : r.members).every((key) =>
-					key === r.manager || conditions[`seat/${key}/${r.name}`]?.access
-				)
-			) ||
+			!completeMembership(target, conditions) ||
 			!Object.entries(target.bots).every(([name, bot]) =>
 				bot.state !== "running" ||
 				conditions["session/" + name] && conditions["bot/" + name] &&

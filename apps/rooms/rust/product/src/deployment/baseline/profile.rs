@@ -61,7 +61,8 @@ impl Bot {
 	}
 	pub fn validate(&self) -> Result<()> {
 		match (self.harness.as_str(), self.permission.as_str()) {
-			("claude", "safe") | ("claude" | "codex" | "pi", "full") => {}
+			("claude", "safe") => {}
+			(value, "full") if known_harness(value) => {}
 			_ => return Err("choose safe or full for Claude and full for Codex or Pi".into()),
 		}
 		// Identifiers are data, even when supplied through an environment file.
@@ -75,16 +76,26 @@ impl Bot {
 				return Err("use an agent model or effort identifier without whitespace or shell syntax".into());
 			}
 		}
-		if let Some(name) = &self.project
-			&& (name.is_empty()
-				|| name.len() > 64
-				|| !name.as_bytes()[0].is_ascii_alphanumeric()
-				|| !name
-					.bytes()
-					.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
-		{
-			return Err("use a local project name, not a path".into());
+		if let Some(name) = &self.project {
+			validate_project(name)?;
 		}
 		Ok(())
 	}
+}
+
+pub(super) fn known_harness(value: &str) -> bool {
+	matches!(value, "claude" | "codex" | "pi")
+}
+
+pub(super) fn validate_project(name: &str) -> Result<()> {
+	if name.is_empty()
+		|| name.len() > 64
+		|| !name.as_bytes()[0].is_ascii_alphanumeric()
+		|| !name
+			.bytes()
+			.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+	{
+		return Err("use a local project name, not a path".into());
+	}
+	Ok(())
 }

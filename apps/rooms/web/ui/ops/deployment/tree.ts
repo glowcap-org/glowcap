@@ -1,5 +1,5 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { type Conditions, states, type Target } from "./report.ts";
+import { type Conditions, membership, sessions, states, type Target } from "./report.ts";
 
 function sessionName(cfg: Target, key: string) {
 	if (key === "@shared") return cfg.owner;
@@ -23,6 +23,7 @@ function profile(name: string, bot: Extract<Target["bots"][string], { state: "ru
 
 function groups(cfg: Target, conditions: Conditions): { key: string; title: string; rows: Item[] }[] {
 	const label = (key: string) => sessionName(cfg, key);
+	const eligible = sessions(cfg);
 	const removals = new Set(Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "removed"));
 	for (const key of Object.keys(conditions)) {
 		if (key.startsWith("remove/")) removals.add(key.slice(7));
@@ -61,14 +62,23 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 					[copy.policy]: room.policy,
 					[copy.manager]: manager,
 				};
-				if (room.members === "all") facts[copy.membershipRule] = copy.all;
-				// Use the controller's planned seats. A manager already has a place in the room.
-				const seats = room.members === "all"
-					? Object.keys(cfg.bots).filter((key) => conditions[`seat/${key}/${room.name}`])
-					: room.members;
-				if (seats.length) facts[copy.members] = seats.map(label).join(", ");
+				const { named, rules } = membership(room);
+				if (rules.length) {
+					if (named.length) facts[copy.namedMembers] = named.join(", ");
+					facts[copy.membershipRule] = rules.map((rule) =>
+						rule.kind === "session" ? copy.allSessions : copy.runningBots(rule.project, rule.harness)
+					).join(" or ");
+				}
+				const selected = eligible.filter((key) => conditions[`seat/${key}/${room.name}`]);
+				facts[copy.members] = selected.map(label).join(", ") || copy.noMembers;
 				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
-				return { key: "room/" + room.name, title: "#" + room.name, manager, facts };
+				return {
+					key: "room/" + room.name,
+					title: "#" + room.name,
+					manager,
+					facts,
+					detail: copy.membershipScope,
+				};
 			}),
 		},
 		{

@@ -28,7 +28,7 @@ Save the following as `target.json` in the deployment’s private directory. Her
   },
   "rooms": [
     {"name": "general", "policy": "open"},
-    {"name": "workshop", "policy": "private", "manager": "@shared", "members": "all"}
+    {"name": "workshop", "policy": "private", "manager": "@shared", "members": [{"kind": "bot", "project": "notes"}]}
   ]
 }
 ```
@@ -45,7 +45,19 @@ The file names sessions by the keys that survive a rename. `@shared` is the shar
 
 The manager joins the room and holds its management link. If you leave out `manager`, the shared session manages the room. To let Scout manage a room and have Pat join as a member, use `"manager": "scout", "members": ["@shared"]`. A room has one configured manager. Changing it does not revoke an earlier manager’s link.
 
-Use `"members": ["scout"]` for a particular bot. Here `"all"` includes every bot configured to run, including ones you add later. To give a second session control of Scout, add its bot key to Scout’s `operators` list. A bot cannot operate itself.
+The workshop rule gives Scout a seat because it runs in the `notes` project. If you add a second bot to that project, the next plan includes it too. Use `"members": ["scout"]` if you want Scout alone, even if it changes projects.
+
+You can mix session keys and rules. For example, to include Scout and any Pi bots working on another project, use this list.
+
+```json
+{ "members": ["scout", {"kind": "bot", "project": "archive", "harness": "pi"}] }
+```
+
+Both filters must match. Leave out either one to widen the rule. `{"kind":"bot"}` selects every bot marked `running`, the same as the shorthand `"members":"all"`. Use `{"kind":"session"}` to include the shared session too. The manager already joins, and each other session gets at most one seat.
+
+Check **Planned members** in the preview before applying. Rooms uses the profiles in the target. Joining the directory or starting a process outside the deployment won’t grant a seat. Narrowing a rule later won’t evict an existing member.
+
+To give a second session control of Scout, add its bot key to Scout’s `operators` list. A bot cannot operate itself.
 
 Each directory link has its own recipient. Choose `listeners`, `diagnostics`, `operator`, `peering`, `irc` or `trace`. A trace listener confined to the directory container cannot be used by a session. A directory operator can approve deployment repairs, so grant that link only to a session you trust with the whole deployment.
 
@@ -424,7 +436,9 @@ Check the `format` before using a report. A fresh host plan and the review on th
 | Command | Format | What the result covers |
 | --- | --- | --- |
 | `configure --json` | `rooms.plan.v1` | The host’s observations for the selected work. Keep this report private. It can contain paths to admission sockets. |
-| `configure --status --json` | `rooms.review.v1` | The last review published by the controller, including any changes an operator can approve. |
+| `configure --status --json` | `rooms.review.v2` | The last review published by the controller, including any changes an operator can approve. |
+
+Update the controller, directory and web app together. In `rooms.review.v2` the target can contain membership rules. Each `seat/SESSION/ROOM` condition identifies a session selected by the controller. Older clients cannot review this format.
 
 During recovery you may get only a reset notice. If the format is missing or unfamiliar, display the summary and stop. A review with `target: null` has no work to approve. You can still withdraw an active repair.
 
@@ -461,6 +475,6 @@ glowcap apps rooms deployment configure --dir /run/workshop --admit scout
 
 If the command reports that the controller is busy, it hasn’t sent the invitation. Try again after the current check or repair finishes. If the reply was interrupted, check the host plan first. Scout may already be on the list.
 
-The controller adds Scout to the saved membership list, then checks the live seat. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
+If a rule already includes Scout, the controller checks the live seat without changing the rule. Otherwise it saves Scout’s key in the membership list first. The coordinator can’t start a bot, change room policy or invite Scout elsewhere through this socket. If verification fails, check the host plan. The saved request may still need a running bot or a room manager. After fixing the prerequisite, request the seat again.
 
 Remove `admit` and register the target again to stop new invitations. Existing seats stay in place. Changing the manager or the set of candidates retires that room’s socket. Mount the new directory for anyone who should still be able to invite them. Restoring the same candidates later won’t reopen an old mount.
