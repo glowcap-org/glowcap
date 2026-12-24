@@ -70,7 +70,7 @@ const Node = struct {
         const read_buffer_bytes: u32 = @intCast(@min(frame_cap, 16 * 1024));
         self.resident = try WebrtcResident.init(
             allocator,
-            try webrtc.Backend.initBound(allocator, &self.sidecar, self.port.authority(), 256, read_buffer_bytes),
+            try webrtc.Backend.initBound(allocator, &self.sidecar, self.port.authority(), 256, read_buffer_bytes, .{}),
             .{},
         );
         hub.register(self);

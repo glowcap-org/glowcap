@@ -64,6 +64,7 @@ pub const white_box = if (builtin.is_test) struct {
     pub const max_resolved_addresses = address_race.max_resolved_addresses;
     pub const max_frames_per_read = stream.max_frames_per_read;
     pub const max_unaccepted_registrations = completion_options.max_unaccepted_registrations;
+    pub const close_grace_ms = completion_options.close_grace_ms;
     pub const drainAfterLocalClose = close_machine.drainAfterLocalClose;
     pub const pollable_address_race = endpoint_race.white_box;
 } else struct {};

@@ -127,6 +127,62 @@ test "completion relay resolves a hostname off-loop and cancellation joins it" {
     try std.testing.expectEqual(@as(usize, 0), backend.pending_dials.count());
 }
 
+test "completion relay publishes every canceled dial's records in one pass" {
+    if (@import("builtin").target.os.tag != .linux and !@import("builtin").target.os.tag.isDarwin()) return error.SkipZigTest;
+
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var backend = try net.KeyedRelayBackend.initWithRelay(
+        std.testing.allocator,
+        32,
+        8,
+        1024,
+        .{
+            .url = "ws://localhost:9/relay",
+            .entropy_seed = @as([std.Random.DefaultCsprng.secret_seed_length]u8, @splat(0x73)),
+            .resolver_io = threaded.io(),
+        },
+    );
+    defer backend.deinit();
+
+    // Each dial owes a connect record and a close record. No pass runs between
+    // the admissions, so the first one publishes all of them together.
+    const dials = 8;
+    const designator = @as([64]u8, @splat('a'));
+    var fds: [dials]net.KeyedRelayBackend.Fd = undefined;
+    for (&fds, 0..) |*fd, i| {
+        fd.* = try backend.startDial(100 + i, .{ .keyed_relay = .{
+            .designator = &designator,
+            .relay = null,
+        } });
+        backend.shutdownFd(fd.*);
+        try backend.submitClose(200 + i, fd.*);
+    }
+
+    // Let every lookup finish, so the first pass finds all of them completed.
+    std.Io.sleep(threaded.io(), std.Io.Duration.fromMilliseconds(200), .real) catch unreachable;
+
+    var seen: usize = 0;
+    var turns: usize = 0;
+    var batch: [4]net.completion.Completion = undefined;
+    // The lookups' wake is consumed by a pass of its own after the records.
+    while (seen < dials * 2 or backend.resolver_wake_armed) : (turns += 1) {
+        try std.testing.expect(turns < 200);
+        const n = try backend.poll(&batch, 100);
+        for (batch[0..n]) |result| {
+            if (result.user_data < 200) {
+                try std.testing.expect(result.result < 0);
+                backend.recycleBorrowed(result);
+            } else {
+                try std.testing.expectEqual(@as(i32, 0), result.result);
+            }
+            seen += 1;
+        }
+    }
+    for (fds) |fd| backend.closeFd(fd);
+    try std.testing.expectEqual(@as(usize, 0), backend.pending_dials.count());
+}
+
 /// Dial through a lookup that answers `answer_len` loopback addresses. An
 /// answer within the cap reaches a relay leg on the platform. One past it
 /// fails the dial at the resolve phase and retires the pending row.

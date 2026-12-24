@@ -15,7 +15,6 @@ const engine = @import("../../../tls/engine.zig");
 const buffers = @import("buffers.zig");
 
 const plaintext_chunk_bytes: usize = 2048;
-const max_drive_steps: usize = 32;
 const send_retry_batch: usize = 256;
 
 pub fn Machine(
@@ -81,8 +80,17 @@ pub fn Machine(
         /// behind its connect/resolve/cancellation primary.
         pub fn retireDial(backend: *Backend, c: *RelayConn) ?carrier_failure.Failure {
             const secure = backend.secure.get(c.id) orelse return null;
+            return retireState(backend, secure);
+        }
+
+        /// Destroy the engine and leave the retired form, which keeps only
+        /// the failure it returns. Destruction clears the retry links, so a
+        /// state owed a send retry leaves that queue first.
+        fn retireState(backend: *Backend, secure: *TlsState) ?carrier_failure.Failure {
+            backend.tls_send_retries.removeIfQueued(&backend.secure, secure);
+            const id = secure.id;
             const failure = secure.deinit();
-            secure.* = .{ .id = c.id, .lifecycle = .retired, .failure = failure };
+            secure.* = .{ .id = id, .lifecycle = .retired, .failure = failure };
             return failure;
         }
 
@@ -119,8 +127,10 @@ pub fn Machine(
 
         fn driveInner(backend: *Backend, c: *RelayConn) !void {
             const secure = backend.secure.get(c.id) orelse return;
-            var steps: usize = 0;
-            while (steps < max_drive_steps) : (steps += 1) {
+            // Every pass that continues took ciphertext or plaintext from a
+            // bounded buffer, or moved the connection one state on, so the
+            // loop ends with the bytes this connection holds.
+            while (true) {
                 const transform = secure.activeTransform();
                 if (transform.pendingCiphertext().len != 0) {
                     if (!c.pending.get(.send)) {
@@ -248,7 +258,6 @@ pub fn Machine(
 
                 return armForInterest(backend, c, secure.interest);
             }
-            fail(backend, c, currentPhase(c, secure), error.TlsNoProgress);
         }
 
         pub fn receive(
@@ -355,8 +364,8 @@ pub fn Machine(
             else
                 secure.failure = failure;
             if (secure.lifecycle != .retired) {
-                const exact = secure.deinit() orelse unreachable;
-                secure.* = .{ .id = c.id, .lifecycle = .retired, .failure = exact };
+                const kept = retireState(backend, secure);
+                std.debug.assert(kept != null);
             }
         }
 
@@ -375,10 +384,7 @@ pub fn Machine(
             platform_failed: bool,
         ) bool {
             const secure = backend.secure.get(c.id) orelse return platform_failed;
-            if (secure.lifecycle != .retired) {
-                const failure = secure.deinit();
-                secure.* = .{ .id = c.id, .lifecycle = .retired, .failure = failure };
-            }
+            if (secure.lifecycle != .retired) _ = retireState(backend, secure);
             if (platform_failed) {
                 if (secure.failure == null)
                     secure.failure = .init(.shutdown, error.CloseFailed);
@@ -408,28 +414,22 @@ pub fn Machine(
             phase: engine.Phase,
             fallback: anyerror,
         ) void {
-            const was_closing = c.state == .closing;
             if (backend.secure.get(c.id)) |secure| {
+                backend.tls_send_retries.removeIfQueued(&backend.secure, secure);
                 const exact = switch (secure.lifecycle) {
                     .active => secure.fail(phase, fallback),
                     .pending => TlsState.fromTlsFailure(engine.Failure.init(phase, fallback)),
                     .retired => secure.failure orelse
                         TlsState.fromTlsFailure(engine.Failure.init(phase, fallback)),
                 };
-                secure.* = .{
-                    .id = c.id,
-                    .lifecycle = .retired,
-                    .failure = exact,
-                };
+                secure.* = .{ .id = c.id, .lifecycle = .retired, .failure = exact };
             }
-            Access.end(backend, c, -1);
-            if (was_closing) Access.beginPlatformClose(backend, c);
+            Access.endWithoutTls(backend, c, .receive, null);
         }
 
         fn retire(backend: *Backend, c: *RelayConn) void {
             const secure = backend.secure.get(c.id) orelse return;
-            const failure = secure.deinit();
-            secure.* = .{ .id = c.id, .lifecycle = .retired, .failure = failure };
+            _ = retireState(backend, secure);
         }
 
         /// Retire secure state at the connection's final owner. A failure is

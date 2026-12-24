@@ -48,7 +48,7 @@ pub(super) fn handle(ep: &GlowcapIrohEndpoint) -> *mut GlowcapIrohEndpoint {
 	std::ptr::from_ref(ep).cast_mut()
 }
 
-fn glowcap_iroh_sidecar_accept_timeout(
+pub(super) fn glowcap_iroh_sidecar_accept_timeout(
 	ep: &GlowcapIrohEndpoint,
 	timeout_ms: i32,
 	out_code: *mut i32,

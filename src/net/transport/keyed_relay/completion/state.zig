@@ -93,6 +93,10 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             failure: ?anyerror = null,
             graceful: bool = false,
             shutdown_requested: bool = false,
+            /// Membership in the backend's queue of graceful closes, and the
+            /// monotonic time at which this one stops waiting.
+            grace: RetryLinks = .{},
+            grace_due_ms: i64 = 0,
         };
 
         pub const RelayConn = struct {
@@ -271,6 +275,10 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             return &c.close.retry;
         }
 
+        fn closeGraceLinks(c: *RelayConn) *RetryLinks {
+            return &c.close.grace;
+        }
+
         fn tlsSendRetryLinks(state: *TlsState) *RetryLinks {
             return &state.send_retry;
         }
@@ -284,6 +292,13 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             ConnId,
             RelayConn,
             closeRetryLinks,
+        );
+        /// Graceful closes in the order they began. Each gets the same grace,
+        /// so the head is always the next one due.
+        pub const CloseGraceQueue = intrusive_queue.Queue(
+            ConnId,
+            RelayConn,
+            closeGraceLinks,
         );
         pub const TlsSendRetryQueue = intrusive_queue.Queue(
             ConnId,

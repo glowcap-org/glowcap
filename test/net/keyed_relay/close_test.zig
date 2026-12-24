@@ -462,6 +462,38 @@ test "keyed-relay defers Loop shutdown until its WebSocket close drains" {
     try std.testing.expectEqual(@as(u64, 11), completions[0].user_data);
 }
 
+test "keyed-relay shuts the socket down under a close its relay will not read" {
+    var backend = try admissionBackend(std.testing.allocator);
+    defer deinitAdmissionBackend(&backend);
+    const fd = try openAdmissionRelay(&backend);
+
+    try backend.submitClose(11, fd);
+    // The relay reads nothing, so the close frame's write stays in flight.
+    const write = backend.platform.pending_send.?;
+    backend.platform.pending_send = null;
+    var completions: [1]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 0), backend.platform.shutdown_calls);
+    // A waiting close bounds the sleep, so the loop wakes to end it.
+    const wait = backend.waitBoundMs(-1);
+    try std.testing.expect(wait >= 0 and wait <= keyed_relay.white_box.close_grace_ms);
+
+    var conns = backend.conns.valueIterator();
+    conns.next().?.*.close.grace_due_ms = 0;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
+    try std.testing.expectEqual(@as(i32, -1), backend.waitBoundMs(-1));
+
+    // The shutdown fails the write, and the failure closes the socket.
+    backend.platform.pending_send = .{ .user_data = write.user_data, .result = -1, .failure = error.BrokenPipe };
+    var settled = false;
+    for (0..4) |_| {
+        if (try backend.poll(&completions, 0) == 1 and completions[0].user_data == 11) settled = true;
+    }
+    try std.testing.expect(settled);
+    try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
+}
+
 test "keyed-relay reports a wrapped fd close failure after retiring it" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);

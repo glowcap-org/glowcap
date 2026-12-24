@@ -12,7 +12,7 @@ pub fn example(io: std.Io, allocator: std.mem.Allocator, partner_uri: []const u8
     defer endpoint.deinit() catch |err| std.log.err("webrtc endpoint: {s}", .{@errorName(err)});
     var resident = try webrtc.CompletionResident.init(
         allocator,
-        try webrtc.Backend.initBound(allocator, &endpoint, signaling, 256, 16 * 1024),
+        try webrtc.Backend.initBound(allocator, &endpoint, signaling, 256, 16 * 1024, .{}),
         .{},
     );
     defer resident.deinit();

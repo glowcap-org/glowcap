@@ -14,6 +14,12 @@ pub const minimum_send_staging_bytes: usize =
 /// backend pressure. Bound the next wait while one is owed so retry cannot
 /// sleep behind work that only the retry itself can admit.
 pub const operation_retry_ms: i32 = 50;
+/// How long a requested close may spend on its WebSocket and TLS goodbye
+/// before the socket is shut down under it. The goodbye is two small writes,
+/// which a socket that is being read takes at once. A relay that has stopped
+/// reading would otherwise hold those writes, and the connection with them,
+/// for as long as it chose.
+pub const close_grace_ms: i64 = 1_000;
 /// Bound close-resubmission work per loop turn. A mass disconnect under a full
 /// platform queue must not turn one poll into an O(all-connections) retry storm.
 /// The intrusive FIFO rotates the remaining debt across later turns.
@@ -48,7 +54,16 @@ pub const RelayOptions = struct {
 pub const Registration = struct {
     /// The relay's registration endpoint, retained by the backend.
     url: []const u8,
+    /// Time one leg may take to connect, secure, and upgrade. A leg still
+    /// short of the relay's hold at that point is closed and replaced.
+    handshake_ms: i64 = registration_handshake_ms,
 };
+
+/// Default time a registration leg may take to reach the relay's hold. A
+/// leg spends it on a TCP connect, a TLS handshake, and a WebSocket upgrade.
+/// That is a handful of round trips, so a slow path fits with room to spare,
+/// and a leg to a relay that stopped answering is still replaced promptly.
+pub const registration_handshake_ms: i64 = 10_000;
 
 /// Delay before replacing a registration leg that failed or was refused.
 pub const registration_retry_ms: i64 = 100;

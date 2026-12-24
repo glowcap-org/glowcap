@@ -25,6 +25,8 @@
 //! * No panic crosses the FFI boundary: every entry point runs under
 //!   `catch_unwind` and maps a panic to the function's error return.
 
+#[cfg(test)]
+mod accept_test;
 mod admission;
 mod conn;
 mod connect;
@@ -250,12 +252,15 @@ fn publish_local(ep: &Endpoint) {
 /// through the blocking calls never allocates them.
 pub struct GlowcapIrohEndpoint {
 	/// The deadline every bi-stream establishment on this endpoint rides, the
-	/// dial's `connect` + `open_bi` and each `accept_bi`, so a partner that
-	/// stalls mid-handshake cannot park a thread forever. Configured per
-	/// endpoint (`connect_timeout_ms`, 0 = the `CONNECT_TIMEOUT` default).
+	/// dial's `connect` + `open_bi` and an accepted connection's handshake +
+	/// `accept_bi`, so a partner that stalls cannot hold its place forever.
+	/// Configured per endpoint (`connect_timeout_ms`, 0 = the
+	/// `CONNECT_TIMEOUT` default).
 	connect_timeout: std::time::Duration,
 	readiness: OnceLock<Arc<Readiness>>,
 	accept: OnceLock<Arc<AcceptState>>,
+	/// What the blocking accept has in flight between its bounded waits.
+	blocking_accepts: tokio::sync::Mutex<admission::Establishing<()>>,
 	dials: OnceLock<Arc<DialState>>,
 	/// Terminal ownership for non-blocking writers. Completed tasks retain no
 	/// endpoint row. Release waits only on the active count and claims failure.
@@ -337,6 +342,14 @@ impl GlowcapIrohEndpoint {
 		} else {
 			std::time::Duration::from_millis(idle_timeout_ms)
 		};
+		// One session rides the one bidirectional stream its dialer opens. A
+		// partner is granted no second stream, no unidirectional stream, and
+		// no datagram, because nothing here reads them: QUIC would buffer each
+		// up to its window for as long as the connection lives.
+		let mut transport = iroh::endpoint::QuicTransportConfig::builder()
+			.max_concurrent_bidi_streams(1u32.into())
+			.max_concurrent_uni_streams(0u32.into())
+			.datagram_receive_buffer_size(None);
 		if let Ok(timeout) = iroh::endpoint::IdleTimeout::try_from(idle) {
 			// Keep-alives are not a second knob, because the two are one
 			// decision. An idle timeout only makes sense if packets are still
@@ -351,13 +364,9 @@ impl GlowcapIrohEndpoint {
 			// asked for something tighter. A third leaves two heartbeats free
 			// to go missing before a live connection is wrongly declared dead.
 			let heartbeat = std::cmp::min(IROH_HEARTBEAT, idle / 3);
-			builder = builder.transport_config(
-				iroh::endpoint::QuicTransportConfig::builder()
-					.max_idle_timeout(Some(timeout))
-					.keep_alive_interval(heartbeat)
-					.build(),
-			);
+			transport = transport.max_idle_timeout(Some(timeout)).keep_alive_interval(heartbeat);
 		}
+		builder = builder.transport_config(transport.build());
 		if let Some(seed) = secret_seed {
 			builder = builder.secret_key(SecretKey::from(seed));
 		}
@@ -376,6 +385,7 @@ impl GlowcapIrohEndpoint {
 			connect_timeout,
 			readiness: OnceLock::new(),
 			accept: OnceLock::new(),
+			blocking_accepts: tokio::sync::Mutex::new(admission::Establishing::new()),
 			dials: OnceLock::new(),
 			writers: Arc::new(TaskBarrier::new()),
 			next_conn_id: AtomicUsize::new(1),
