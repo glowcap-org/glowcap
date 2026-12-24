@@ -10,6 +10,7 @@
          "../errors.rkt"
          "../atomic.rkt"
          "../async.rkt"
+         "../kept-thread.rkt"
          "../pending-writes.rkt"
          "../host/state.rkt"
          "outbound.rkt")
@@ -67,12 +68,13 @@
 ;; writer's last pass and the transport's own close both wait on that partner,
 ;; so the wait ends after `timeout-ms`. The first call arms it, and the transport
 ;; closing disarms it. A loop-backed session's driver keeps the same deadline.
+;; Host close waits on this thread, so it outlives the caller that armed it.
 (define (arm-session-close-deadline! c timeout-ms)
   (define wait (close-wait (make-semaphore 0) #f))
   (when (and (not (host-loop-of (session-host c)))
              (box-cas-strong! (session-close-deadline c) #f wait))
     (void
-     (thread
+     (kept-thread
       (lambda ()
         (unless (sync/timeout (/ timeout-ms 1000.0) (semaphore-peek-evt (close-wait-done wait)))
           (dynamic-wind

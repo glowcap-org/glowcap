@@ -8,6 +8,7 @@
          "../errors.rkt"
          "../host.rkt"
          "../host/state.rkt"
+         "../kept-thread.rkt"
          "../trampoline.rkt"
          "../pump.rkt"
          "../action.rkt"
@@ -100,7 +101,8 @@
       (session-close-result-value #f)))
   (publish-session-close! c barrier outcome))
 
-;; Install the retained close worker while the caller holds the Host lock.
+;; Install the retained close worker while the caller holds the Host lock. Every
+;; closer waits on it, so it outlives the caller that started it.
 ;; Callback-unwind drains use this without joining: the worker itself needs the
 ;; lock to drive close progress after the enclosing feed releases it.
 (define (start-session-close-worker!/locked c)
@@ -112,7 +114,7 @@
                      (raise error))])
     (set-session-close-barrier-worker!
      barrier
-     (thread (lambda () (run-session-close-worker! c barrier)))))
+     (kept-thread (lambda () (run-session-close-worker! c barrier)))))
   barrier)
 
 ;; Callback-time requests are already recorded in FFI state. This table is

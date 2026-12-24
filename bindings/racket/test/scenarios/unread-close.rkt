@@ -134,6 +134,25 @@
                   (sleep 0)
                   (loop)))))))
 
+;; A session close whose caller is ended with its custodian still ends at the
+;; deadline, so the Host close after it completes.
+(with-socket-pair
+  (lambda (dialed dialer sink reader out)
+    (kill-thread (park-writer! dialed sink reader out))
+    (define caller (make-custodian))
+    (define closing
+      (parameterize ([current-custodian caller])
+        (thread
+         (lambda ()
+           (arm-session-close-deadline! dialed 300)
+           (with-handlers ([exn? void]) (session-close! dialed))))))
+    (sleep 0.05)
+    (custodian-shutdown-all caller)
+    (expect (sync/timeout 1 closing) "the custodian ends the closing caller")
+    (define closed (within 3 "the Host close after an ended closer" (lambda () (host-close! dialer))))
+    (expect (or (void? closed) (timeout-failure? closed))
+            (format "the Host close after an ended closer completes: ~s" closed))))
+
 ;; A partner that reads sees an ordinary close, which disarms the deadline.
 (with-socket-pair
   (lambda (dialed dialer sink reader out)

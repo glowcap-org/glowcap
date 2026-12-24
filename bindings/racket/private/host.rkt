@@ -25,6 +25,7 @@
          "abi-value.rkt"
          "trampoline.rkt"
          "host/state.rkt"
+         "kept-thread.rkt"
          (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
 (provide (all-defined-out))
@@ -240,7 +241,8 @@
       (release-result (host-runtime-primary m))))
   (publish-host-release! m barrier outcome))
 
-;; Install the one retained worker while the caller holds the Host lock. The
+;; Install the one retained worker while the caller holds the Host lock. Every
+;; closer waits on it, so it outlives the caller that started it. The
 ;; caller decides whether to join its barrier; callback-unwind drains only
 ;; install it, because joining before the lock is released would deadlock the
 ;; worker's first close-progress step.
@@ -253,7 +255,7 @@
                      (raise error))])
     (set-release-barrier-worker!
      barrier
-     (thread (lambda () (run-host-release-worker! m barrier close-sessions?)))))
+     (kept-thread (lambda () (run-host-release-worker! m barrier close-sessions?)))))
   barrier)
 
 (define (begin-host-close/locked! m options)

@@ -16,11 +16,11 @@
 
 (require ffi/unsafe
          ffi/unsafe/atomic
-         ffi/unsafe/custodian
          ffi/unsafe/os-async-channel
          ffi/unsafe/os-thread
          "constants.rkt"
-         "ffi-shared.rkt")
+         "ffi-shared.rkt"
+         "kept-thread.rkt")
 
 (provide make-lane call-when-idle call/off-place begin-read-frame/off-place await-call resumable-read)
 
@@ -45,10 +45,6 @@
         (call-as-atomic (lambda () (and (andmap idle? lanes) (box (proc))))))
       (if answer (unbox answer) (loop)))))
 
-;; Owns the threads that turn lanes idle, so shutting down a caller's custodian
-;; stops none of them.
-(define keepers (make-custodian-at-root))
-
 ;; Start `run` on its own OS thread and hold `lane` until it returns. Answers a
 ;; pair of an event that is ready once it returned and a procedure that then
 ;; answers its outcome. Runs in atomic mode, so no kill lands
@@ -69,12 +65,12 @@
      (define outcome (box #f))
      (call-in-os-thread (lambda () (os-async-channel-put returned (run))))
      (semaphore-try-wait? lane)
+     ;; The keeper turns the lane idle, so it outlives the caller's custodian.
      (define keeper
-       (parameterize ([current-custodian keepers])
-         (thread
-          (lambda ()
-            (set-box! outcome (sync returned))
-            (semaphore-post lane)))))
+       (kept-thread
+        (lambda ()
+          (set-box! outcome (sync returned))
+          (semaphore-post lane))))
      (cons keeper (lambda () (unbox outcome)))]
     [else
      (define outcome (run))
