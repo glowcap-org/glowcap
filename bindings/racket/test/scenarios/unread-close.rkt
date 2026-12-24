@@ -107,12 +107,14 @@
   teller)
 
 ;; A session close ends at the deadline and names the partner that did not
-;; read, and the Host close after it completes.
+;; read, and the Host close after it completes. Nothing here arms the deadline,
+;; so the close itself must, and the wait is the binding's own.
 (with-socket-pair
   (lambda (dialed dialer sink reader out)
     (void (park-writer! dialed sink reader out))
-    (arm-session-close-deadline! dialed 100)
-    (define closed (within 3 "the unread session close" (lambda () (session-close! dialed))))
+    (define closed
+      (within (+ 3 (/ DRIVER-TRANSPORT-CLOSE-MS 1000)) "the unread session close"
+              (lambda () (session-close! dialed))))
     (expect (timeout-failure? closed) (format "an unread session close times out: ~s" closed))
     (define host-closed (within 3 "the Host close" (lambda () (host-close! dialer))))
     (expect (void? host-closed) (format "the Host close completes: ~s" host-closed))))
