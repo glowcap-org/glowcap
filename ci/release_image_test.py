@@ -145,8 +145,11 @@ elif args[:3] == ['buildx', 'imagetools', 'inspect']:
                 )
                 self.assertEqual(result.returncode == 0, mode in ("new", "existing", "partial"), result.stderr)
                 if result.returncode == 0:
-                    # The attestation subject is the digest of the index the registry serves.
-                    self.assertRegex((directory / "output").read_text(), r"^digest=sha256:[0-9a-f]{64}\n$")
+                    # The subjects are the index the registry serves and the scanned platform's image.
+                    self.assertRegex(
+                        (directory / "output").read_text(),
+                        r"^digest=sha256:[0-9a-f]{64}\nscanned=sha256:[0-9a-f]{64}\n$",
+                    )
                 if mode == "replaced":
                     self.assertIn("is not the image its build job saved", result.stderr)
                     self.assertFalse((directory / "calls").exists())
@@ -386,7 +389,10 @@ class RegistryRefusal(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as printed,
             ):
                 RELEASE.publish(Path("artifacts"), env)
-            self.assertEqual(output.read_text(), f"digest=sha256:{hashlib.sha256(index).hexdigest()}\n")
+            scanned = hashlib.sha256(manifests[RELEASE.SCANNED]).hexdigest()
+            self.assertEqual(
+                output.read_text(), f"digest=sha256:{hashlib.sha256(index).hexdigest()}\nscanned=sha256:{scanned}\n"
+            )
         self.assertEqual(len(creates), 2)
         self.assertEqual(sleep.call_count, 1)
         self.assertIn("Index push attempt 1/3 failed: connection reset.", printed.getvalue())

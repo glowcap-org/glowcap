@@ -8,11 +8,12 @@
 # proves the signed commit passed full validation on main with a public and
 # complete release. Each registry job checks out that commit, authenticates
 # with the run's OIDC token through the registry's trusted-publisher binding
-# (this filename plus the job's environment), uploads, then installs the
-# published version in a fresh consumer that downloads the release's C
-# archive. The Racket catalog offers no OIDC binding, so its job points the
-# catalog entry at the release's binding archive with the catalog account its
-# environment holds (docs/maintaining.md#registry-publishers).
+# (this filename plus the job's environment), and uploads. A second job that
+# holds no credential then installs the published version in a fresh consumer
+# that downloads the release's C archive. The Racket catalog offers no OIDC
+# binding, so its job points the catalog entry at the release's binding
+# archive with the catalog account its environment holds
+# (docs/maintaining.md#registry-publishers).
 name: publish
 
 on:

@@ -392,7 +392,9 @@ class ReleaseBuild(unittest.TestCase):
         taken = step(release, "Take the bill of materials the scan job reported")
         self.assertEqual(taken["run"], "python3 ci/release_image.py sbom artifacts")
         self.assertEqual(taken["env"], {"SBOM_SHA256": "${{ needs.image-sbom.outputs.sbom }}"})
-        self.assertEqual(names.index(taken["name"]) + 1, names.index("Attest the image's software bill of materials"))
+        self.assertEqual(
+            names.index(taken["name"]) + 1, names.index("Publish the versioned multi-platform Rooms image")
+        )
 
     def test_every_attestation_precedes_the_public_release_and_the_packages_follow_it(self):
         names = [found.get("name", "") for found in RELEASE["release"]["steps"]]

@@ -379,6 +379,12 @@ jobs:
             release-assets/*.zip
             release-assets/*.CHECKSUM
 
+      - name: Take the bill of materials the scan job reported
+        if: steps.prepared.outputs.artifact_id == ''
+        env:
+          SBOM_SHA256: ${{ needs.image-sbom.outputs.sbom }}
+        run: python3 ci/release_image.py sbom artifacts
+
       - name: Publish the versioned multi-platform Rooms image
         if: steps.prepared.outputs.artifact_id == ''
         id: image
@@ -395,18 +401,12 @@ jobs:
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
 
-      - name: Take the bill of materials the scan job reported
-        if: steps.prepared.outputs.artifact_id == ''
-        env:
-          SBOM_SHA256: ${{ needs.image-sbom.outputs.sbom }}
-        run: python3 ci/release_image.py sbom artifacts
-
       - name: Attest the image's software bill of materials
         if: steps.prepared.outputs.artifact_id == ''
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ghcr.io/glowcap-org/glowcap-rooms
-          subject-digest: ${{ steps.image.outputs.digest }}
+          subject-digest: ${{ steps.image.outputs.scanned }}
           predicate-type: https://spdx.dev/Document/v2.3
           predicate-path: release-assets/glowcap-rooms-${{ github.ref_name }}.spdx.json
           push-to-registry: true

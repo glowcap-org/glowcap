@@ -306,8 +306,9 @@ release itself is two commands and two workflows.
 
    A job with read permission alone runs the scanner that writes the
    image's software bill of materials, and reports that file's digest. One
-   job then publishes the image by digest with its provenance and that bill
-   of materials, and it runs no action from outside GitHub's own. It signs
+   job then checks that file, publishes the image by digest with its
+   provenance, and attests the bill of materials to the platform image the
+   scanner read. It runs no action from outside GitHub's own. It signs
    a record of every prepared file and
    fills a draft release only from files that record names. The draft
    becomes public only when it holds every asset and its provenance bundle
