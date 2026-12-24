@@ -367,11 +367,11 @@ Send `delete iris` and approve it with the code, as [Send a direct command](#sen
 Permanent deletion removes the member directory and the bot’s private Docker volumes. A bot whose creation failed can hold fewer than three, and deletion removes the ones that exist.
 Backups and messages held by other participants stay in place.
 
-The controller refuses a deletion, and removes nothing, when it cannot read the bot's `bot.env`, `project-id` or `admin-delete`, cannot list one of the bot's folders, or cannot empty one. A bot it cannot read is not deletable, and every other bot and request is unaffected.
+Before stopping the bot, the controller checks its deletion grant, storage and files. If the check fails, the controller leaves the bot in its current state. The controller log identifies the failed check and the affected file, folder, volume or container.
 
-A refusal that comes after the bot stopped, such as a container that still uses one of its volumes, leaves the bot stopped with its data. The reply says how to start it again. An archived bot stays archived, and its reply says so.
-When the controller refuses `delete`, its log names what refused it: the grant check and any entry outside the standard layout, the volume, the container that holds one, or the folder it cannot read.
-The controller can make its own folders writable. It can also remove an empty Docker mount target from a writable parent. If another user owns a folder it cannot empty, [check the permissions on the host](configure.md#if-removal-stops).
+The controller can make its own folders writable and remove an empty Docker mount target from a writable parent. If another user owns a folder it cannot empty, [check the permissions on the host](configure.md#if-removal-stops).
+
+If another container still uses a volume after the bot stops, the bot stays stopped with its data. The reply explains how to restart it. An archived bot stays archived.
 
 #### An unfinished deletion
 
