@@ -335,14 +335,21 @@ pub const Vat = struct {
         std.debug.assert(!self.queue_copy_active);
         self.tearing_down = true;
         frame.drainTurnResources(self);
-        var it = self.actors.valueIterator();
+        // A destructor may look another actor up (`ocap.Caretaker.revoke`,
+        // `stateAs`). The table leaves the vat first, so that lookup finds no
+        // row instead of one whose box is already freed.
+        var actors = self.actors;
+        self.actors = .empty;
+        var it = actors.valueIterator();
         while (it.next()) |cell| {
             // A become promoted by the last frame but never installed (a vat torn
             // down mid-run) still owns its box.
             if (cell.pending_become) |box| releaseBox(self.allocator, box);
             releaseBox(self.allocator, cell.box);
         }
-        self.actors.deinit(self.allocator);
+        actors.deinit(self.allocator);
+        // Spawning is refused during teardown, so no destructor added a row.
+        std.debug.assert(self.actors.count() == 0);
         turn_commit.discard(self);
         self.participants.deinit(self.allocator);
         self.turn_breaks.deinit(self.allocator);

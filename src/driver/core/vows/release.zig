@@ -229,9 +229,7 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
             };
             // The break reaches the deferred answer's listeners, never this row.
             std.debug.assert(session.vow_rows.held == row);
-            settlement.markRowSettled(self, row);
-            std.debug.assert(self.resolver_index.remove(held.resolver));
-            settlement.retireRow(self, row);
+            @import("resolvers.zig").retireSettled(self, row, held.resolver);
             self.finishSessionOperation(session);
         },
         .wire_forward => |forward| {

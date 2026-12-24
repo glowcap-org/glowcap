@@ -107,7 +107,7 @@ fn float64Hash(x: f64) u64 {
 /// them out: two locators differing only in dial advice name the same peer. A
 /// promise contributes its answer position. A borrowed sturdyref projects
 /// first, so the view walk carries `ProjectError`.
-fn hashReference(h: *std.hash.Wyhash, ref: anytype) model.view.ProjectError!void {
+fn hashReference(h: *Hasher, ref: anytype) model.view.ProjectError!void {
     h.update(std.mem.asBytes(&@backingInt(std.meta.activeTag(ref))));
     switch (ref) {
         .near => |x| {
@@ -137,7 +137,7 @@ fn hashReference(h: *std.hash.Wyhash, ref: anytype) model.view.ProjectError!void
 /// the borrowed shape spells one as a union rather than bytes. The gift id and
 /// recipient key already separate distinct handoffs, and hashing less than
 /// equality compares only ever costs a collision.
-fn hashHandoff(h: *std.hash.Wyhash, handoff: anytype) void {
+fn hashHandoff(h: *Hasher, handoff: anytype) void {
     h.update(std.mem.asBytes(&@backingInt(std.meta.activeTag(handoff))));
     switch (handoff) {
         .give => |give| {
@@ -179,10 +179,10 @@ pub fn argumentHash(arg: model.Argument, budget: *CompareBudget) error{CompareBu
 ///
 /// The walk is free until it enters a nested set. That set's own uniqueness
 /// fold hashes the elements inside it, so each visit from there on reads an
-/// element another fold also reads, and it charges `budget`. Without the
-/// charge, sets nested to the depth cap have their innermost elements hashed
-/// once for every enclosing set, and a wire-backed view parses them again
-/// each time.
+/// element another fold also reads, and it charges `budget` by the bytes it
+/// reads. Without the charge, sets nested to the depth cap have their
+/// innermost elements hashed once for every enclosing set, and a wire-backed
+/// view parses them again each time.
 pub fn viewArgumentHash(arg: model.view.Argument, budget: *CompareBudget) HashError!u64 {
     return viewArgumentHashDepth(arg, 0, .first, budget);
 }
@@ -194,10 +194,26 @@ pub const HashError = model.view.ProjectError || error{CompareBudgetExhausted};
 /// Whether another set's fold also hashes the element being visited.
 const Reading = enum { first, repeated };
 
+/// The bytes of one value a repeated visit reads for its one charge. A longer
+/// value charges one more visit for each further run of this many, so a large
+/// leaf inside nested sets costs what reading it again costs.
+const bytes_per_visit = 64;
+
+/// Wyhash that counts what it read, so a repeated reading charges for it.
+const Hasher = struct {
+    state: std.hash.Wyhash,
+    bytes: usize = 0,
+
+    fn update(self: *Hasher, input: []const u8) void {
+        self.bytes += input.len;
+        self.state.update(input);
+    }
+};
+
 fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Reading, budget: *CompareBudget) HashError!u64 {
     if (depth > model.max_value_depth) return 0;
     if (reading == .repeated) try budget.charge();
-    var h = std.hash.Wyhash.init(@backingInt(arg));
+    var h: Hasher = .{ .state = .init(@backingInt(arg)) };
     switch (arg) {
         .bytes => |x| h.update(x),
         .symbol => |x| h.update(x),
@@ -239,16 +255,18 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Readin
             var sum: u64 = 0;
             var it = entries.iterator();
             while (try it.next()) |entry| {
-                var eh = std.hash.Wyhash.init(0);
+                var eh: Hasher = .{ .state = .init(0) };
                 eh.update(entry.key);
                 const value_hash = try viewArgumentHashDepth(entry.value, depth + 1, reading, budget);
                 eh.update(std.mem.asBytes(&value_hash));
-                sum +%= eh.final();
+                sum +%= eh.state.final();
+                h.bytes += eh.bytes;
             }
             h.update(std.mem.asBytes(&sum));
         },
     }
-    return h.final();
+    if (reading == .repeated) try budget.spend(h.bytes / bytes_per_visit);
+    return h.state.final();
 }
 
 /// What a borrowed comparison may fail with: a malformed view, an allocation
@@ -277,8 +295,12 @@ pub const CompareBudget = struct {
     }
 
     fn charge(self: *CompareBudget) error{CompareBudgetExhausted}!void {
-        if (self.remaining == 0) return error.CompareBudgetExhausted;
-        self.remaining -= 1;
+        return self.spend(1);
+    }
+
+    fn spend(self: *CompareBudget, visits: usize) error{CompareBudgetExhausted}!void {
+        if (self.remaining < visits) return error.CompareBudgetExhausted;
+        self.remaining -= visits;
     }
 };
 

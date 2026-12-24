@@ -121,6 +121,7 @@ pub fn retract(
         if (row.item == .staged) {
             // The batch owns the stamped answer until the turn withdraws it.
             peer_outbound.removePendingRow(self, i);
+            peer_outbound.abandonStagedAnswer(self, row.item.staged);
             if (self.node_services.get()) |services| {
                 if (services.stagedWithdrawn(row.item.staged.batch)) |answer| retracted(ctx, answer);
             }

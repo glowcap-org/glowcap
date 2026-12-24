@@ -238,7 +238,7 @@ test "a staged row removed inside a window leaves the window's retraction exact"
         peer.openProvisional();
         try deliver(&peer, 20);
         try stageRow(&peer, batchId(1));
-        try std.testing.expect(peer.removeStagedRow(batchId(1)) == .removed);
+        try std.testing.expect(peer.removeStagedRow(batchId(1), .abandoned) == .removed);
         try deliver(&peer, 21);
         var retractions: Retractions = .{};
         peer.retractProvisional(&retractions, Retractions.record);

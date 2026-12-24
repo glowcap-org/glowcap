@@ -144,3 +144,39 @@ test "a list lent as a run of words encodes on both codecs as its owned list doe
         try std.testing.expectEqualSlices(u8, syrup_owned.bytes(), syrup_lent.bytes());
     }
 }
+
+test "a signed give keeps the bytes its gifter signed across a Cap'n Proto frame" {
+    const allocator = std.testing.allocator;
+
+    // The exporter's location carries a hint whose value is a list, a shape
+    // the hint grammar skips. The gifter signed over it all the same.
+    const location = "<10'ocapn-peer3'tcp4\"host{5\"extra[1+2+]}>";
+    const record = try glowcap.ocapn.codec.signed.giveRecordRawLocation(
+        allocator,
+        &@as([32]u8, @splat(0x01)),
+        location,
+        &@as([32]u8, @splat(0x02)),
+        &@as([32]u8, @splat(0x03)),
+        &@as([32]u8, @splat(0x04)),
+    );
+    defer allocator.free(record);
+    const envelope = try glowcap.ocapn.codec.signed.wrapGive(allocator, record, &@as([64]u8, @splat(0x05)));
+    defer allocator.free(envelope);
+    const give = try glowcap.ocapn.codec.signed.decodeGiveOwned(allocator, envelope);
+    defer model.freeHandoffGive(allocator, give);
+
+    var handoff: model.Handoff = .{ .give = give };
+    const args = [_]model.Argument{.{ .handoff = &handoff }};
+    var frame = try capnp.encodeMessage(allocator, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(1) },
+        .args = &args,
+    } });
+    defer frame.deinit();
+
+    const body = try capnp.decodeBody(frame.view());
+    var it = body.deliver.args.iterator();
+    const carried = (try it.next()).?.handoff;
+    const signed = try glowcap.ocapn.codec.signed.giveViewBytes(allocator, (try carried.project()).give);
+    defer allocator.free(signed);
+    try std.testing.expectEqualSlices(u8, record, signed);
+}

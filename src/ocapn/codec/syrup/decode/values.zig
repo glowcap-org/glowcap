@@ -508,4 +508,5 @@ fn readError(bytes: []const u8, cursor: *usize) Error!model.BreakReason {
 }
 
 pub const decodeSignedHandoffGiveOwned = handoff.decodeSignedHandoffGiveOwned;
+pub const readSignedHandoffGiveView = handoff.readSignedHandoffGiveView;
 pub const signedGivePayload = handoff.signedGivePayload;

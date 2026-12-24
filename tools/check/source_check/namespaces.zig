@@ -138,7 +138,7 @@ const registered = [_]Table{
         .epoch = "A row lives only between staging a dial and its outcome, removed at either, and the counter is monotonic so a retired ticket finds nothing.",
     },
     .{
-        .file = "ocapn/engine/node/redeem/dials.zig",
+        .file = "ocapn/engine/node/redeem/dials/cancellation.zig",
         .name = "pending_dials",
         .owner = "A cancellation iterator borrows the ticket namespace owned by `State.pending`; it is not a second table or ticket authority.",
         .epoch = "The iterator exists only for one cancellation pass over the live pending rows and cannot outlive its Node.",

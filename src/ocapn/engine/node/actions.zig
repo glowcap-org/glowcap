@@ -78,6 +78,8 @@ pub const Action = union(enum) {
     settle: struct {
         dest: redeem.Destination,
         route_id: model.CapabilityRouteId,
+        /// The kind the exporter named the capability under.
+        kind: model.RefKind,
     },
     /// Break the returned answer or Host-owned deferred promise.
     fail: struct {

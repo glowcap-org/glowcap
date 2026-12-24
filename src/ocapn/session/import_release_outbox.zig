@@ -148,7 +148,7 @@ pub const Batch = struct {
         const outbox = try outboxOf(owner);
         // Shared bound for stored payloads (up to two each) and canonical raw
         // route pins. Pins spend this existing cap rather than grow a new one.
-        if (outbox.active_batches >= 2 * owner.limits.max_inbound_answers) return error.QueueCapExceeded;
+        if (outbox.active_batches >= 2 *| owner.limits.max_inbound_answers) return error.QueueCapExceeded;
         const batch = try owner.allocator.create(Batch);
         errdefer owner.allocator.destroy(batch);
         const positions = try owner.allocator.alloc(u64, mentions);

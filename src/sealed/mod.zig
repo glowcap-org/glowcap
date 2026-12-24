@@ -530,7 +530,7 @@ pub const SealedChannel = struct {
     /// and the next record can never open after it, so either refusal fails
     /// the channel.
     pub fn park(self: *SealedChannel, gpa: std.mem.Allocator, bytes: []const u8) !void {
-        if (bytes.len > std.math.maxInt(usize) - self.staged.len) {
+        if (bytes.len > spill.Spill.max_bytes - self.staged.len) {
             self.fail();
             return SealedError.InboundOverflow;
         }

@@ -99,21 +99,6 @@ pub fn signedReceiveFromGiveBytes(
     return result;
 }
 
-/// Rebuild a Syrup `<desc:sig-envelope <desc:handoff-give …> …>` from typed
-/// Cap'n Proto (or other non-Syrup) give fields so Host / C ABI redeem can
-/// relay the signing domain when the frame has no Syrup envelope span.
-/// Caller owns the returned bytes.
-fn reconstructSignedHandoffGive(
-    allocator: std.mem.Allocator,
-    give: model.view.HandoffGive,
-) ![]u8 {
-    const owned = try give.toOwned(allocator);
-    defer model.freeHandoffGive(allocator, owned);
-    const record = try codec.signed.giveBytes(allocator, owned);
-    defer allocator.free(record);
-    return codec.signed.wrapGive(allocator, record, owned.signature);
-}
-
 /// Project a give's exporter peer into the dialable `ocapn://…` URI a
 /// recipient hands its dialer, through the one core URI grammar. Materialize
 /// hints only when the lazy arm requires it. The transport and designator stay
@@ -189,12 +174,13 @@ pub fn projectGiveForRedeem(
     // the give, so use that rather than scanning the frame for the label. A scan
     // finds the *first* occurrence of `desc:sig-envelope`, and those bytes can
     // appear earlier inside any byte-string argument a partner controls, which
-    // would relay a span disagreeing with the typed view beside it. A non-Syrup
-    // session records no span and reconstructs below.
+    // would relay a span disagreeing with the typed view beside it. Both
+    // codecs record the span, so only a give built from typed fields renders
+    // its envelope below.
     if (give.raw_signed) |span| {
         result.give = .{ .borrowed = span };
     } else {
-        result.give = if (reconstructSignedHandoffGive(allocator, give)) |owned|
+        result.give = if (codec.signed.giveEnvelope(allocator, give)) |owned|
             .{ .owned = owned }
         else |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,

@@ -26,6 +26,8 @@ fn peekResolverId(self: *const Host) error{CapabilitySpaceExhausted}!u64 {
 /// Atomically mint the resolver authority and defer `turn` onto its vow. Every
 /// Host/Vat row and the forward listener are reserved before either side is
 /// published, so refusal leaves no resolver and no forwarded effect behind.
+/// A turn that fails afterwards takes the deferral back: its answer breaks and
+/// the resolver id is spent.
 pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) !u64 {
     try self.claimOwner();
     const session = maybe_session orelse return deferOwned(self, turn);
@@ -42,6 +44,8 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
     try self.resolver_index.ensureUnusedCapacity(self.allocator, 1);
     const vat_reservation = try self.vat.reserveResolverPair();
     const forward_reservation = try turn.reserveForwardVow(.local);
+    errdefer turn.cancelForwardVow(forward_reservation);
+    try self.vat.enrollTurn(.{ .ctx = row, .commit = keepResolver, .abort = abortSessionResolver });
 
     const pair = self.vat.spawnReservedVow(vat_reservation);
     row.vow = pair.vow;
@@ -64,6 +68,32 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
     session_rows.holdResolver(row, role, session);
     self.beginSessionOperation(session);
     return resolver_id;
+}
+
+fn keepResolver(_: *anyopaque, _: *actors.Vat) void {}
+
+fn abortSessionResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
+    const row: *VowRow = @ptrCast(@alignCast(ctx));
+    const self = row.host;
+    const held = switch (row.role) {
+        .local_resolver, .wire_resolver => |held| held,
+        else => unreachable,
+    };
+    const entry = self.resolver_index.get(held.resolver) orelse unreachable;
+    // The break reaches the deferred answer through its forward listener.
+    self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
+    retireSettled(self, row, held.resolver);
+    // A session ends only at the top level, never under the turn it serves.
+    self.finishSessionOperation(self.sessions.get(held.peer) orelse unreachable);
+    host_pump.markDirty(self, held.peer);
+}
+
+/// Retire a resolver row whose vow has just settled. Its id stays issued, so
+/// a later settle is refused `AlreadySettled`.
+pub fn retireSettled(self: *Host, row: *VowRow, resolver_id: u64) void {
+    settlement.markRowSettled(self, row);
+    std.debug.assert(self.resolver_index.remove(resolver_id));
+    settlement.retireRow(self, row);
 }
 
 /// Settle a resolver vow fulfilled (ADR-0014). Top-level: the settle runs the
@@ -169,9 +199,7 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
         .broken => |reason| try self.vat.breakVow(entry.vat_resolver, reason),
         .give => unreachable,
     }
-    settlement.markRowSettled(self, row);
-    std.debug.assert(self.resolver_index.remove(resolver_id));
-    settlement.retireRow(self, row);
+    retireSettled(self, row, resolver_id);
 
     if (role == .owning_resolver) {
         role.owning_resolver.producer.release();
@@ -199,7 +227,7 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     const reservation = try self.vat.reserveResolverPair();
     const forward = try turn.reserveForwardVow(.local);
     errdefer turn.cancelForwardVow(forward);
-    try self.vat.enrollTurn(.{ .ctx = row, .commit = keepOwnedResolver, .abort = abortOwnedResolver });
+    try self.vat.enrollTurn(.{ .ctx = row, .commit = keepResolver, .abort = abortOwnedResolver });
     const pair = self.vat.spawnReservedVow(reservation);
     row.vow = pair.vow;
     producer.retain();
@@ -211,8 +239,6 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     turn.forwardReservedVow(forward, pair.vow);
     return resolver;
 }
-
-fn keepOwnedResolver(_: *anyopaque, _: *actors.Vat) void {}
 
 fn abortOwnedResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
     const row: *settlement.VowRow = @ptrCast(@alignCast(ctx));
@@ -227,8 +253,6 @@ pub fn terminateOwned(self: *Host, resolver: u64) void {
     const row = self.vows.get(entry.vow_id) orelse unreachable;
     const producer = row.role.owning_resolver.producer;
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
-    settlement.markRowSettled(self, row);
-    std.debug.assert(self.resolver_index.remove(resolver));
-    settlement.retireRow(self, row);
+    retireSettled(self, row, resolver);
     producer.release();
 }

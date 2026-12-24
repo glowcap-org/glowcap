@@ -66,6 +66,25 @@ test "a zero outbound waterline is refused at construction and by the limit sett
     try host.setSessionLimits(null, null, 1, null, null);
 }
 
+test "a zero frame cap or queue cap is refused at construction and by the limit setter" {
+    var no_frames: Host.Options = .{ .thread_policy = .unchecked };
+    no_frames.limits.max_frame_bytes = 0;
+    var no_queue: Host.Options = .{ .thread_policy = .unchecked };
+    no_queue.limits.queue_cap = 0;
+    for ([_]Host.Options{ no_frames, no_queue }) |options| try std.testing.expectError(
+        error.InvalidSessionLimit,
+        Host.init(std.testing.allocator, @as([32]u8, @splat(0x38)), @as([32]u8, @splat(0x39)), options),
+    );
+
+    var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x3a)), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    const before = host.opts.limits;
+    try std.testing.expectError(error.InvalidSessionLimit, host.setSessionLimits(0, null, null, null, null));
+    // A refused patch changes nothing, including the fields it would accept.
+    try std.testing.expectError(error.InvalidSessionLimit, host.setSessionLimits(4096, 0, null, null, null));
+    try std.testing.expectEqual(before, host.opts.limits);
+}
+
 test "Host mint projects full SessionLimits onto an adopted peer" {
     const allocator = std.testing.allocator;
     var limits = engine.SessionLimits{};

@@ -399,6 +399,7 @@ const PipeliningCase = struct {
     application: bool = false,
     version: model.CaptpVersion = .next,
     callback_release: bool = false,
+    close_after_withdraw: bool = false,
 };
 
 fn runNestedGivePipelining(case: PipeliningCase) !void {
@@ -564,6 +565,16 @@ fn runNestedGivePipelining(case: PipeliningCase) !void {
         try pumpToQuiescence(allocator, &hosts, &.{ g_to_e, r_to_g, r_to_anchor, r_to_e }, &dials);
     }
     _ = try recipient.exporterDialed(ticket, 0, dialed);
+    if (case.close_after_withdraw) {
+        // The withdraw is already on its way, so the exporter's answer finds
+        // no one waiting and the capability it carries goes back.
+        try recipient.releaseSession(r_to_g.a);
+        try gifter.releaseSession(r_to_g.b);
+        try pumpToQuiescence(allocator, &hosts, &.{ g_to_e, r_to_anchor, r_to_e }, &dials);
+        try std.testing.expect(reply.broken);
+        try std.testing.expectEqual(@as(usize, 0), recipient.node.redeemed.count());
+        return recipient.releaseCapability(promise, 1);
+    }
     if (close_introducer) {
         try pumpToQuiescence(allocator, &hosts, &.{ g_to_e, r_to_anchor, r_to_e }, &dials);
         try std.testing.expect(reply.broken);
@@ -619,6 +630,10 @@ test "core host: a nested give pipelines immediately and settles through its exp
 
 test "core host: closing a nested give's introducing session breaks its pipeline once" {
     try runNestedGivePipelining(.{ .close_introducer = true });
+}
+
+test "core host: a withdrawal answered after its introducing session closed gives the capability back" {
+    try runNestedGivePipelining(.{ .close_after_withdraw = true });
 }
 
 test "core host: application sends and tells pipeline through handed-off capabilities" {
