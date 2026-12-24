@@ -266,7 +266,9 @@ int32_t glowcap_driver_detach_thread(GlowcapDriverLoop *loop);
    concurrent final destruction safe. */
 int32_t glowcap_driver_wake(GlowcapDriverLoop *loop);
 /* Pop one event, or GLOWCAP_ERR_WOULD_BLOCK. Borrowed views last until the
-   next pop. */
+   next pop. A COMPLETION that allocator pressure keeps from being handed out
+   stays queued: the call returns GLOWCAP_ERR_INTERNAL, or
+   GLOWCAP_ERR_WOULD_BLOCK when this drain already handed out an event. */
 int32_t glowcap_driver_next_event(GlowcapDriverLoop *loop, GlowcapDriverEvent *out);
 /* Resolve a live remote capability's exporter session and ensure the loop's one
    application-owned handle claims it before returning. A local, stale, foreign-Host,

@@ -465,7 +465,7 @@ test "completion projection preserves owned data after source closure and report
     });
     defer host.deinit();
     const action: core.HostAction = .{ .settled = .{ .peer_handle = engine.PeerHandle.from(999), .vow_id = 41, .value = .{ .void = {} } } };
-    const completed = host.projectCompletion(action, {}, identityValue);
+    const completed = try host.projectCompletion(action, {}, identityValue);
     try std.testing.expect(completed == .settled);
     try std.testing.expectEqual(@as(u64, 41), completed.settled.vow_id);
     const Refuse = struct {
@@ -473,11 +473,19 @@ test "completion projection preserves owned data after source closure and report
             return error.Refused;
         }
     };
-    const refused = host.projectCompletion(action, {}, Refuse.project);
+    const refused = try host.projectCompletion(action, {}, Refuse.project);
     try std.testing.expect(refused == .failed);
     try std.testing.expectEqual(@as(u64, 41), refused.failed.vow_id);
     try std.testing.expectEqual(core.VowFailure.broken, refused.failed.failure);
     try std.testing.expectEqualStrings("resolution value could not be projected", refused.failed.message);
+    // Memory pressure is not a verdict on the value: the action projects again.
+    const Pressured = struct {
+        fn project(_: void, _: core.Value) !core.Value {
+            return error.OutOfMemory;
+        }
+    };
+    try std.testing.expectError(error.OutOfMemory, host.projectCompletion(action, {}, Pressured.project));
+    try std.testing.expect((try host.projectCompletion(action, {}, identityValue)) == .settled);
 }
 
 test "unresolved-promise clone rejects overdepth without retain or queue mutation" {
