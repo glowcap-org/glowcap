@@ -236,3 +236,43 @@ test "a listen after a shortening ended the source's listener sends one listen t
         try session.audit.check(state);
     }
 }
+
+test "a listener moved onto a promise that already shortened follows it to the end of the chain" {
+    var peer = peer_fixture.openPeer(std.testing.allocator);
+    defer peer.deinit();
+    const state = &peer.session_state;
+    const five_shortening = try fixture.importPromise(&peer, 5);
+    const six_shortening = try fixture.importPromise(&peer, 6);
+    _ = try fixture.importPromise(&peer, 7);
+
+    // The partner first shortens 6 to 7, then shortens 5 to 6.
+    try fixture.callBack(&peer, six_shortening, .{ .reference = .{ .near = model.NearRef.promise(7) } });
+    try fixture.drainOutbound(&peer);
+    const first = (try engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(5) })).position;
+    const listener = state.resolverExportForAnswer(first).?;
+    try fixture.drainOutbound(&peer);
+    try fixture.shortenToSix(&peer, five_shortening);
+
+    // The one listen the move sends names promise 7, where a listen on 5
+    // or 6 is addressed from now on.
+    var frame = try fixture.takeOnlyFrame(&peer);
+    defer frame.deinit();
+    const body = try codec.syrup.decodeBodyForProfile(.next, frame.view());
+    try std.testing.expectEqual(@as(u64, 7), body.listen.target.near.export_position.int());
+    const seven = state.shorteningIncarnationForImport(.from(7)).?;
+    try std.testing.expectEqual(listener, state.promiseSettlingListenerExport(seven).?);
+    try session.audit.check(state);
+
+    // A second listen on 5 finds that listener waiting, as it would on a
+    // promise that never shortened, and sends nothing.
+    try std.testing.expectError(error.UnexpectedMessage, engine.listen.listenOnFar(&peer, .{ .far = model.FarRef.promise(5) }));
+    try std.testing.expectEqual(fixture.Sent{}, try fixture.drainCounting(&peer));
+    try session.audit.check(state);
+
+    try fixture.callBack(&peer, listener, .{ .integer = 17 });
+    var event = peer.pollEvent().?;
+    defer event.deinit();
+    try std.testing.expectEqual(first, event.view().resolve.answer);
+    try std.testing.expect(!state.imports.isHeld(.from(7)));
+    try session.audit.check(state);
+}

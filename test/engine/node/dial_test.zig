@@ -335,6 +335,27 @@ test "alternative locators retry in order on one ticket and a later path succeed
     try std.testing.expect(node.nextAction().? == .dial);
 }
 
+test "a dial whose last waiter left takes no further route" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x2b)));
+    defer node.deinit();
+    const alternative = try peerUri(allocator, "127.0.0.1:9050");
+    defer allocator.free(alternative);
+    const primary = try peerUriWithAlternatives(allocator, "127.0.0.1:9049", alternative);
+    defer allocator.free(primary);
+
+    const recipient = try node.registerPeer(.{});
+    try node.acceptInlineGive(recipient, 1, "give", primary);
+    const ticket = node.nextAction().?.dial.pending;
+    // The running route keeps the row until its executor reports.
+    node.cancelInlineGivesForPeer(recipient);
+    try std.testing.expect(node.pendingDial(ticket, 0) != null);
+
+    try std.testing.expect(try node.dialFailed(ticket, 0, .peer_unreachable, "primary unreachable") == .exhausted);
+    try std.testing.expect(node.nextAction() == null);
+    try std.testing.expectEqual(@as(usize, 0), node.redeems.dials.pending.count());
+}
+
 test "pending dials share identity only when their route plans match" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x31)));

@@ -33,6 +33,7 @@ pub const decodeOwned = decode.decodeOwned;
 pub const readLocatorOwned = decode.readLocatorOwned;
 pub const readLocatorView = decode.readLocatorView;
 pub const decodeSignedHandoffGiveOwned = decode.decodeSignedHandoffGiveOwned;
+pub const readSignedHandoffGiveView = decode.readSignedHandoffGiveView;
 
 pub const encodeMessage = encode.encodeMessage;
 pub const encodeMessageForProfile = encode.encodeMessageForProfile;
@@ -49,6 +50,7 @@ pub const canonicalHandoffReceiveSignedBytes = canonical.canonicalHandoffReceive
 pub const canonicalHandoffReceiveViewSignedBytes = canonical.canonicalHandoffReceiveViewSignedBytes;
 pub const handoffGiveRecordBytesRawLocation = canonical.handoffGiveRecordBytesRawLocation;
 pub const wrapSignedHandoffGive = canonical.wrapSignedHandoffGive;
+pub const signedHandoffGiveEnvelope = canonical.signedHandoffGiveEnvelope;
 pub const encodePeerLocatorRecord = signing.encodePeerLocatorRecord;
 
 /// Checked syntax shared by application and storage record grammars. These

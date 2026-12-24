@@ -148,3 +148,33 @@ test "a drained spill releases burst storage even when shrinking is refused" {
     try std.testing.expect(!spill.isActive());
     try std.testing.expect(spill.buf.len <= 256);
 }
+
+test "consuming a unit off the front leaves the units behind it where they are" {
+    const allocator = std.testing.allocator;
+    var spill: Spill = .{};
+    defer spill.deinit(allocator);
+
+    // Many small units parked behind one another, drained one at a time.
+    // Each drain steps past its unit, so the whole drain reads every byte
+    // once instead of moving the remainder for every unit.
+    const unit = 18;
+    const units = 512;
+    var parked: [unit * units]u8 = undefined;
+    for (&parked, 0..) |*byte, i| byte.* = @truncate(i / unit);
+    try spill.absorbBytesPrecise(allocator, &parked);
+    const capacity = spill.buf.len;
+    for (0..units - 1) |i| {
+        const next = spill.bytes().ptr + unit;
+        spill.consume(allocator, unit, 0);
+        try std.testing.expectEqual(next, spill.bytes().ptr);
+        try std.testing.expectEqual(@as(u8, @truncate(i + 1)), spill.bytes()[0]);
+    }
+
+    // Bytes arriving behind the last unit reuse the room the drain left, so
+    // the buffer does not grow past what it held.
+    try spill.absorbBytesPrecise(allocator, parked[0 .. unit * (units - 1)]);
+    try std.testing.expectEqual(capacity, spill.buf.len);
+    try std.testing.expectEqual(@as(usize, unit * units), spill.len);
+    try std.testing.expectEqual(@as(u8, @truncate(units - 1)), spill.bytes()[0]);
+    try std.testing.expectEqual(@as(u8, 0), spill.bytes()[unit]);
+}
