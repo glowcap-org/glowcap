@@ -94,6 +94,17 @@
      (hash-remove! (host-vows m) id)
      (park-vow-release! m id armed))))
 
+;; Mint a vow through `mint!`, which answers `(values rc id)`, and adopt it
+;; under the Host lock. No break falls between the mint and the adoption that
+;; owns it.
+(define (mint-vow! m c mint! track-gc? pipeline-target?)
+  (call-with-host m
+    (lambda ()
+      (parameterize-break #f
+        (define-values (rc id) (mint!))
+        (check/host rc)
+        (adopt-minted-vow! m c id track-gc? pipeline-target?)))))
+
 ;; A handle for an operation this session could never issue. The far verbs that
 ;; return a handle hand one of these back instead of raising, because a caller
 ;; must be able to project at the answer before it settles, so those verbs
@@ -274,12 +285,8 @@
        (raise-glowcap 'session-project ERR-INVALID-ARGUMENT
                       "this vow belongs to another Host"))
      (define projected
-       (call-with-host m
-         (lambda ()
-           (parameterize-break #f
-             (define-values (rc id) (mint m (session-vow-id a-vow)))
-             (check/host rc)
-             (adopt-minted-vow! m home id (session-gc-enabled? home) #t)))))
+       (mint-vow! m home (lambda () (mint m (session-vow-id a-vow)))
+                  (session-gc-enabled? home) #t))
      (session-flush! home)
      projected]))
 
@@ -330,14 +337,7 @@
 ;; a swissnum, which is the authority itself and stays out of error text.
 (define (blocking-fetch c who subject mint! #:track-gc? [track-gc? #f])
   (define m (session-host c))
-  (define v
-    (call-with-host m
-      (lambda ()
-        (parameterize-break #f
-          (define-values (rc id) (mint!))
-          (check/host rc)
-          (adopt-minted-vow!
-           m c id (and track-gc? (session-gc-enabled? c)) #f)))))
+  (define v (mint-vow! m c mint! (and track-gc? (session-gc-enabled? c)) #f))
   (dynamic-wind void
                 (lambda () (wait-for-vow c v who subject))
                 (lambda () (release-vow! v)))
@@ -359,13 +359,9 @@
 (define (listen-far c target)
   (define m (session-host c))
   (define result
-    (call-with-host m
-      (lambda ()
-        (parameterize-break #f
-          (define-values (rc id)
-            (glowcap_host_session_listen (session-ptr c) (ref->c target)))
-          (check/host rc)
-          (adopt-minted-vow! m c id (session-gc-enabled? c) #f)))))
+    (mint-vow! m c
+               (lambda () (glowcap_host_session_listen (session-ptr c) (ref->c target)))
+               (session-gc-enabled? c) #f))
   (flush-minted-operation! c result))
 
 ;; Resolution returns an independently owned live object immediately, or
