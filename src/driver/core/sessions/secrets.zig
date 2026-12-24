@@ -11,26 +11,21 @@ const host_mod = @import("../host.zig");
 const Host = host_mod.Host;
 const crypto = @import("crypto");
 const sealed = @import("sealed");
-const session_seed_domain = host_mod.session_seed_domain;
+/// The two derivations of the session root: a session's seed, and the root
+/// that replaces the one both were drawn from.
+const session_seed_domain = "glowcap session-key v1";
+const session_root_step_domain = "glowcap session-key root step v1";
 
-/// Each call derives a distinct seed from the host's root and a
-/// monotonic counter, so two sessions never sign with the same key and a
-/// host restarted with a fresh root cannot recreate a prior session's
-/// handoff names. The derivation is keyed and domain-separated, so the
-/// root is not recoverable from a session key and these bytes cannot
-/// collide with another use of the same material.
+/// Each call draws one seed from the Host's root and moves the root one
+/// step forward. The seed and the next root are separate one-way derivations
+/// of the current root, which the next root then replaces. Two sessions never
+/// sign with the same key, and a Host restarted with a fresh root cannot
+/// recreate a prior session's handoff names. Once a session closes and wipes
+/// its seed, nothing the Host holds derives that seed again.
 pub fn nextSessionSeed(self: *Host) [crypto.seed_bytes]u8 {
-    self.session_seed_counter += 1;
-    var counter_bytes: [8]u8 = undefined;
-    std.mem.writeInt(u64, &counter_bytes, self.session_seed_counter, .little);
-    var out: [crypto.seed_bytes]u8 = undefined;
-    defer std.crypto.secureZero(u8, &out);
-    var hasher = std.crypto.hash.Blake3.initKdf(session_seed_domain, .{});
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
-    hasher.update(&self.session_seed_root);
-    hasher.update(&counter_bytes);
-    hasher.final(&out);
-    return out;
+    const seed = derived(crypto.seed_bytes, session_seed_domain, self.session_seed_root);
+    self.session_seed_root = derived(crypto.seed_bytes, session_root_step_domain, self.session_seed_root);
+    return seed;
 }
 
 /// The salt a session's wire-keyed tables hash under, derived from the
@@ -92,13 +87,13 @@ pub fn sealedIdentity(self: *Host) std.mem.Allocator.Error!*sealed.identity.Seal
     return made;
 }
 
-/// `len` secret bytes drawn from the session seed under `domain`.
-fn derived(comptime len: usize, comptime domain: []const u8, session_seed: [crypto.seed_bytes]u8) [len]u8 {
+/// `len` secret bytes drawn from `secret` under `domain`.
+fn derived(comptime len: usize, comptime domain: []const u8, secret: [crypto.seed_bytes]u8) [len]u8 {
     var out: [len]u8 = undefined;
     defer std.crypto.secureZero(u8, &out);
     var hasher = std.crypto.hash.Blake3.initKdf(domain, .{});
     defer std.crypto.secureZero(u8, std.mem.asBytes(&hasher));
-    hasher.update(&session_seed);
+    hasher.update(&secret);
     hasher.final(&out);
     return out;
 }

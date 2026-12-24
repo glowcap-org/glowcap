@@ -28,6 +28,30 @@ test "a released host wipes its session seed root" {
     try std.testing.expectEqualSlices(u8, &wiped, &host.session_seed_root);
 }
 
+test "the root a host holds after a session does not derive that session's seed" {
+    const allocator = std.testing.allocator;
+    var host = test_host.initWithRoot(allocator, @splat(0x51), @splat(0x52), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    const target: model.PeerLocator = .{ .transport = "tcp", .designator = "127.0.0.1:7068", .hints = model.Hints.emptyFalse() };
+    try host.ensureAdvertisedLocator("tcp");
+    const first = try host.openDialedLocator(target);
+    const first_seed = first.session_seed;
+    try host.releaseSession(first);
+
+    // A reader of the host's memory now holds this root and nothing earlier.
+    var reader = test_host.initWithRoot(allocator, @splat(0x51), host.session_seed_root, .{ .thread_policy = .unchecked });
+    defer reader.deinit();
+    try reader.ensureAdvertisedLocator("tcp");
+    const replay = try reader.openDialedLocator(target);
+    defer reader.releaseSession(replay) catch unreachable;
+    try std.testing.expect(!std.mem.eql(u8, &first_seed, &replay.session_seed));
+
+    // The same root still names the host's own next session.
+    const second = try host.openDialedLocator(target);
+    defer host.releaseSession(second) catch unreachable;
+    try std.testing.expectEqualSlices(u8, &replay.session_seed, &second.session_seed);
+}
+
 test "core host retained work refuses completed and cancelled leases before effects" {
     const allocator = std.testing.allocator;
     var host = test_host.init(allocator, @splat(0x76), .{

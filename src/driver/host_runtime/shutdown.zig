@@ -11,6 +11,7 @@ const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
 const Internal = runtime.Internal;
+const actions = @import("actions.zig");
 const Error = driver_core.Error;
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const PendingWork = HostRuntime.PendingWork;
@@ -52,6 +53,7 @@ pub fn leaveDriver(self: *HostRuntime) void {
             .stepped => .park,
         });
         Internal.publishResidentRecords(self);
+        actions.nudgeYieldedWork(self);
     }
     self.core.releaseDriverOwnership();
 }

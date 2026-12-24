@@ -37,10 +37,19 @@ pub const ValidationError = error{
     DuplicateHintName,
     InvalidFalseHints,
     TooManyHints,
+    LocatorTextNotUtf8,
 };
 
-pub fn validateName(name: []const u8) error{EmptyHintName}!void {
+pub fn validateName(name: []const u8) error{ EmptyHintName, LocatorTextNotUtf8 }!void {
     if (name.len == 0) return error.EmptyHintName;
+    try validateText(name);
+}
+
+/// A locator's designator, hint names, and string hint values are text on
+/// the wire and at every binding. A URI's percent escapes and a C caller's
+/// view can spell any bytes, so the model refuses what no codec would write.
+pub fn validateText(text: []const u8) error{LocatorTextNotUtf8}!void {
+    if (!std.unicode.utf8ValidateSlice(text)) return error.LocatorTextNotUtf8;
 }
 
 /// One authority for the duplicate-name rule: hint names within one hint set
@@ -104,7 +113,13 @@ pub fn validate(value: Hints) ValidationError!void {
     if (value.entries.len > max_count) return error.TooManyHints;
     if (value.wire_form == .boolean_false and value.entries.len != 0)
         return error.InvalidFalseHints;
-    for (value.entries) |entry| try validateName(entry.name);
+    for (value.entries) |entry| {
+        try validateName(entry.name);
+        switch (entry.value) {
+            .string => |text| try validateText(text),
+            .bytes, .boolean, .integer => {},
+        }
+    }
     if (firstDuplicateName(value.entries) != null)
         return error.DuplicateHintName;
 }

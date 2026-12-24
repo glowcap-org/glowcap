@@ -6,6 +6,7 @@ test {
     _ = @import("core_host/local_depth_boundary_test.zig");
     _ = @import("core_host/borrowed_lift_test.zig");
     _ = @import("core_host/borrowed_lift_answers_test.zig");
+    _ = @import("core_host/settled_data_bounds_test.zig");
     _ = @import("core_host/finish_test.zig");
     _ = @import("core_host/pressure_test.zig");
     _ = @import("core_host/stream_tail_test.zig");

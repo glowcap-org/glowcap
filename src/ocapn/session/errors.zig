@@ -80,6 +80,11 @@ pub const Error = error{
     /// `SessionLimits.max_lifted_answers` (ADR-0068). The one call fails and
     /// the session keeps serving. Projects to `resource_exhausted`.
     LiftedAnswerCapExceeded,
+    /// A settled answer would be copied for a Host capability promise past
+    /// `SessionLimits.max_lifted_answer_bytes` (ADR-0068). A call that names
+    /// the answer fails and the session keeps serving. Projects to
+    /// `resource_exhausted`.
+    LiftedAnswerBytesExceeded,
     /// A shortening callback's target walk exhausted
     /// `SessionLimits.max_resolution_chain` before proving the link acyclic.
     /// Rewriting independently bounds its walk and can stop at an intermediate

@@ -175,8 +175,8 @@ impl LoopShared {
 	/// here, at the binding's entropy boundary). The budgets must be positive:
 	/// the loop refuses an unbounded wait by construction.
 	pub(crate) fn open(handshake_ms: u32, settle_ms: u32) -> Result<Rc<LoopShared>> {
-		let mut seed = [0u8; 64];
-		getrandom::fill(&mut seed).map_err(|error| {
+		let mut seed = crate::secret::Wiped([0u8; 64]);
+		getrandom::fill(&mut *seed).map_err(|error| {
 			Error::with_detail(sys::ERR_IO, format!("drawing the driver Host seed failed: {error}"))
 		})?;
 		let driver = DriverLoop::open(

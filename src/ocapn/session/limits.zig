@@ -51,6 +51,14 @@ pub const SessionLimits = struct {
     /// the answer settles, so the partner's open questions bound them, and this
     /// bounds them again when the partner passes many at once.
     max_lifted_answers: u32 = 4_096,
+    /// Max bytes the Host holds as its own copies of this session's settled
+    /// answer data (ADR-0068). A value can name one settled answer many times
+    /// and each lifted promise owns a copy, so a frame's size does not bound
+    /// them. The Host charges each copy through `Session.chargeHostData` before
+    /// it makes the copy, at what the session charged to retain the resolution.
+    /// A lift past the bound fails its one call, and a pending lift that
+    /// settles past it breaks.
+    max_lifted_answer_bytes: u32 = 1 << 24,
     /// Max resolved sturdyref enlivenments cached for dedup. Overflow evicts
     /// oldest because a miss costs one bootstrap fetch, not correctness. A
     /// `u32`, because the cache links its rows by `u32` index.

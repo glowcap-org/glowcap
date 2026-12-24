@@ -440,12 +440,7 @@ pub fn publicVow(self: *Host, vow_id: u64) HostError!*VowRow {
     // A released handle whose row waits on a watching promise is gone to
     // the application, as a retired row is.
     if (row.handle_released) return HostError.NoSuchVow;
-    if (row.peer() != null) return row;
-    return switch (row.role) {
-        .public_local => row,
-        .owning => |producer| if (producer.destination == .public) row else HostError.SessionlessVow,
-        else => HostError.SessionlessVow,
-    };
+    return if (row.public()) row else HostError.SessionlessVow;
 }
 
 pub fn resolveVowSession(self: *Host, vow_id: u64) HostError!ResolvedVow {
