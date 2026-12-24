@@ -43,6 +43,7 @@ pub fn sendWithdrawSettled(self: *Peer, prepared_in: bootstrap.PreparedWithdraw)
         self,
         prepared.answer,
         try prepared.takeResolution(),
+        .producer,
     );
     prepared.apply(self.allocator, self.localObjectProjection(), self.giftRegistry());
 }

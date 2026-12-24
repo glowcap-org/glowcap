@@ -1,11 +1,11 @@
 //! Exercise final release of an actually redeemed inline-give identity while
-//! its remote home fails terminal GC publication and fires a pending listener.
+//! its remote home cannot allocate the terminal GC message and fires a pending
+//! listener.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const Host = glowcap.driver.core.Host;
 const HostSession = glowcap.driver.core.HostSession;
 const model = glowcap.ocapn.model;
-const pressure = @import("../../../support/pressure.zig");
 const a = std.testing.allocator;
 
 const Probe = struct {
@@ -17,13 +17,12 @@ const Probe = struct {
     count: usize = 0,
     calls: usize = 0,
     failure: ?anyerror = null,
-    held: ?pressure.Hold = null,
+    failing: *std.testing.FailingAllocator,
 
     fn fire(context: ?*anyopaque, resolution: glowcap.actors.Resolution) void {
         const self: *@This() = @ptrCast(@alignCast(context.?));
         self.calls += 1;
-        self.held.?.release();
-        self.held = null;
+        self.failing.fail_index = std.math.maxInt(usize);
         if (resolution != .broken) {
             self.failure = error.ExpectedBrokenVow;
             return;
@@ -41,16 +40,18 @@ const Probe = struct {
     }
 };
 
-pub fn exercise(host: *Host, home: *HostSession, introducer: *HostSession, handoff: *model.Handoff, promise: glowcap.driver.core.Capability) !void {
+/// `failing` is the allocator `host` was built on.
+pub fn exercise(host: *Host, failing: *std.testing.FailingAllocator, home: *HostSession, introducer: *HostSession, handoff: *model.Handoff, promise: glowcap.driver.core.Capability) !void {
     // The fixture holds its original top-level reply while re-embedding the
     // signed give. Preserve that unrelated operation across this release.
     const baseline_operations = host.pending_operations;
-    var probe: Probe = .{ .host = host, .home = home, .introducer = introducer, .handoff = handoff };
+    var probe: Probe = .{ .host = host, .home = home, .introducer = introducer, .handoff = handoff, .failing = failing };
     const pending = try host.fetch(home, "not-yet-delivered");
     try host.vowOn(pending, .{ .ctx = &probe, .func = Probe.fire });
     try std.testing.expectEqual(baseline_operations + 1, host.pending_operations);
-    probe.held = try pressure.hold(home.served.port.peer);
-    defer if (probe.held) |held| held.release();
+    // The release's first allocation is the GC message it owes the home.
+    failing.fail_index = failing.alloc_index;
+    defer failing.fail_index = std.math.maxInt(usize);
     try host.releaseCapability(promise, 1);
     if (probe.failure) |err| return err;
     try std.testing.expectEqual(@as(usize, 1), probe.calls);

@@ -241,7 +241,7 @@ test "a session pressured again before its relief's flush runs latches again, an
     // A local charge takes the session back to its waterline before the
     // relief's flush runs. That flush's write finds the wire pressured, so
     // it latches the session instead of listing the wire.
-    var again: ?PendingReservation = try peer.reservePendingCharged(pressure_rig.waterline - rig.queued(), false);
+    var again: ?PendingReservation = try peer.reservePendingCharged(pressure_rig.waterline - rig.queued(), .producer);
     defer if (again) |reservation| peer.cancelPendingReservation(reservation);
     _ = try rig.step();
     try std.testing.expect(rig.session.outboundPressured());
@@ -307,7 +307,7 @@ test "a read held behind a staging carrier parks until the transfer releases its
     _ = try rig.step();
     // A carrier the Node is still staging holds its whole charge, and the
     // read behind it waits for the pressure.
-    const staging = try peer.reserveInlinePassableStaging(pressure_rig.waterline - rig.queued());
+    const staging = try peer.reserveInlinePassableStaging(pressure_rig.waterline - rig.queued(), .producer);
     rig.offerNext();
     _ = try rig.step();
     try std.testing.expect(wire.link.read_deferred and rig.session.outboundPressured());
@@ -320,7 +320,7 @@ test "a read held behind a staging carrier parks until the transfer releases its
     // The transfer charges the carrier what it measures, far less than the
     // staging held, and the released rest lists the wire.
     const positions = [_]u64{1};
-    const pending = try peer.transferInlinePassableStaging(staging, .{ .message = .{ .gc_answer = .{ .positions = &positions } } });
+    const pending = try peer.transferInlinePassableStaging(staging, .{ .message = .{ .gc_answer = .{ .positions = &positions } } }, .producer);
     defer peer.cancelPendingReservation(pending);
     try std.testing.expect(!rig.session.outboundPressured());
     _ = try rig.step();

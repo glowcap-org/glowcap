@@ -41,7 +41,7 @@ pub const Hold = struct {
 pub fn hold(peer: *engine.Peer) !Hold {
     const budget = peer.outbound_budget;
     const charge = @min(hold_charge, budget);
-    const reservation = try peer.reservePendingCharged(charge, false);
+    const reservation = try peer.reservePendingCharged(charge, .producer);
     peer.outbound_budget = charge;
     return .{ .peer = peer, .reservation = reservation, .budget = budget };
 }

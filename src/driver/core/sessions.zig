@@ -319,6 +319,17 @@ fn requireAcceptableLocator(self: *const Host) HostError!model.PeerLocator {
         HostError.MissingAdvertisedLocator;
 }
 
+/// Pump a session this open just enrolled. Its hello passes the waterline, so
+/// outbound pressure the pump reports belongs to another session and is no
+/// failure of this open. Memory pressure still unwinds it.
+fn pumpOpened(self: *Host, session: *HostSession) !void {
+    host_pump.dirtyThenPump(self, session.peer_handle) catch |err| switch (err) {
+        // tolerant: the pressured session stays dirty and the next drain runs it.
+        error.OutboundBackpressure => {},
+        else => return err,
+    };
+}
+
 /// Sign exactly one Node-owned locator snapshot, then enroll and pump the
 /// session. `errdefer failOpen` unwinds a failed hello.
 fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator, pending: ?engine.Node.PendingDialView) !*HostSession {
@@ -336,7 +347,7 @@ fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLoca
         self.node.recordDialOpening(view.route, session.peer_handle);
         host_pump.markDirty(self, session.peer_handle);
     } else {
-        try host_pump.dirtyThenPump(self, session.peer_handle);
+        try pumpOpened(self, session);
     }
     return session;
 }
@@ -355,7 +366,7 @@ fn acceptedHelloAndEnroll(self: *Host, session: *HostSession, advertised: model.
     {
         errdefer failOpen(self, session);
         enroll(self, session);
-        try host_pump.dirtyThenPump(self, session.peer_handle);
+        try pumpOpened(self, session);
         return session;
     }
     return helloAndEnroll(self, session, advertised, null);

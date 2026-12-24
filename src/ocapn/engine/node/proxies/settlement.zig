@@ -130,6 +130,7 @@ pub const RelayRecipient = struct {
             .target = begun.target,
             .payload = begun.payload,
             .resolution = owned,
+            .admission = .producer,
         } };
         // best-effort: the same escrowed break, with the cause dropped.
         const inventory = recipient_peer.inventoryResolution(owned) catch {

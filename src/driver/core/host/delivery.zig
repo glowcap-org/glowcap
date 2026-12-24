@@ -318,7 +318,7 @@ fn commitRoutedSend(
     const id = reservation.commit(vow);
     self.node.exporterApplicationOwned(routed.session.peer_handle);
     if (drive_now)
-        host_pump.finishCommittedVow(self, routed.session)
+        host_pump.finishCommittedSend(self, routed.session)
     else
         host_pump.markDirty(self, routed.session.peer_handle);
     return id;
@@ -363,7 +363,7 @@ pub fn tellValuesAdmitted(self: *Host, session: *HostSession, target: capability
     if (freightOf(routed, verb, values)) |freight| return commitRoutedTell(self, routed, freight);
     try tellRouted(self, routed, verb, values, arena);
     self.node.exporterApplicationOwned(routed.session.peer_handle);
-    try host_pump.dirtyThenPump(self, routed.session.peer_handle);
+    host_pump.finishCommittedSend(self, routed.session);
 }
 
 /// Lower a tell's values and put it on the route it resolved to. Nothing is
@@ -385,5 +385,5 @@ pub fn tellRouted(self: *Host, routed: routing.RoutedSend, verb: ?[]const u8, va
 fn commitRoutedTell(self: *Host, routed: routing.RoutedSend, delivery: actors.Delivery) !void {
     try routed.session.served.tellDelivery(&self.vat, routed.target, delivery);
     self.node.exporterApplicationOwned(routed.session.peer_handle);
-    try host_pump.dirtyThenPump(self, routed.session.peer_handle);
+    host_pump.finishCommittedSend(self, routed.session);
 }

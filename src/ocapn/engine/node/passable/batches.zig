@@ -463,7 +463,7 @@ fn enqueueOutbound(recipient: *engine.Peer, batch: *Batch, batch_id: passable.Ba
             try session_mod.validate.validateSend(&recipient.session_state, message, inventory);
             recipient.cancelInlinePassableStaging(batch.staging_reservation.?);
             batch.staging_reservation = null;
-            const send_result = outbound.enqueueInventoried(recipient, message, inventory);
+            const send_result = outbound.enqueueInventoried(recipient, message, inventory, .producer);
             batch.payload_owned = false;
             try send_result;
         },

@@ -204,10 +204,10 @@ test "outbound waterline gates new producers and lets queued work finish" {
         for ([_]usize{ replacement - 1, replacement, replacement + 1 }) |prior| {
             const pending = transfer: {
                 peer.outbound_budget = std.math.maxInt(usize);
-                const staged = try peer.reserveInlinePassableStaging(prior);
+                const staged = try peer.reserveInlinePassableStaging(prior, .producer);
                 errdefer peer.cancelInlinePassableStaging(staged);
                 peer.outbound_budget = peer.queuedOutboundBytes();
-                break :transfer try peer.transferInlinePassableStaging(staged, .{ .message = outbound });
+                break :transfer try peer.transferInlinePassableStaging(staged, .{ .message = outbound }, .producer);
             };
             defer peer.cancelPendingReservation(pending);
             try std.testing.expectEqual(saturated + replacement, peer.queuedOutboundBytes());
