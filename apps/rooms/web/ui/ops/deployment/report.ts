@@ -8,7 +8,14 @@ export const states = {
 	pending: "modified",
 	current: "reconciled",
 } as const;
-type Condition = { access?: string; status: keyof typeof states; messages: string[]; needs: string[]; rooms: string[] };
+type Condition = {
+	managed?: boolean;
+	access?: string;
+	status: keyof typeof states;
+	messages: string[];
+	needs: string[];
+	rooms: string[];
+};
 export type Conditions = Record<string, Condition>;
 type Room = { manager: string; admit?: string[]; name: string; policy: string; members: string[] | "all" };
 export type Target = {
@@ -79,7 +86,8 @@ function approval(value: unknown): value is Approval & Record<string, unknown> {
 function isConditions(rows: unknown): rows is Conditions {
 	return object(rows) && !Array.isArray(rows) &&
 		Object.values(rows).every((c) =>
-			object(c) && (c.access === undefined || text(c.access)) && text(c.status) &&
+			object(c) && (c.managed === undefined || typeof c.managed === "boolean") &&
+			(c.access === undefined || text(c.access)) && text(c.status) &&
 			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65) &&
 			(c.status !== "pending" || c.needs.length === 0)
 		);

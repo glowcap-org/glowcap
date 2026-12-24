@@ -311,6 +311,8 @@ so a peer with no listening socket can still reply and take part in a handoff.
   target against the version it reviewed and delegate invitations for named
   bots in one room through a local socket.
 
+  The host tracks bot projects it creates or adopts. Omit a managed bot to plan
+  its removal, or use `--unmanage` to leave it in place when omitted.
   The host plan includes [permanent removals](../apps/rooms/web/deploy/configure.md#permanently-remove-a-bot).
   One confirmation covers the reviewed changes, including leaving rooms, revoking
   issued access and deleting private files and volumes. Retained projects and [whole backups](../apps/rooms/web/deploy/backup.md#delete-one-backup)

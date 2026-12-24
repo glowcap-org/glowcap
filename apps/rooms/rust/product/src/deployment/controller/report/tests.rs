@@ -163,8 +163,9 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	let mut report = Report::default();
 	let schedule = cfg.schedule(&Scope::All)?;
 	assert_eq!(schedule.steps, [Step::Owner]);
-	assert_eq!(schedule.removals.len(), 1);
-	assert!(cfg.schedule(&Scope::Bots)?.removals.is_empty());
+	let removals = report.managed.retirements(&cfg, &Scope::All);
+	assert_eq!(removals.len(), 1);
+	assert!(report.managed.retirements(&cfg, &Scope::Bots).is_empty());
 	assert!(Scope::parse("remove/old").is_err());
 	assert!(!Scope::All.host_allows(&Step::Remove("old".into())));
 	report.target(&cfg, schedule.dependencies)?;
@@ -172,7 +173,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 		&Step::Owner,
 		&Observation::new(None, Some(Change::Register("pat".into()))),
 	);
-	let name = schedule.removals[0].clone();
+	let name = removals[0].clone();
 	report.pending_removal(name.clone(), vec!["Host approval required".into()]);
 	let view = report.view("preview", Publication::Review);
 	assert_eq!(view["ok"], true);

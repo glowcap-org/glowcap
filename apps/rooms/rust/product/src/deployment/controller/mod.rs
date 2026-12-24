@@ -130,6 +130,10 @@ impl Controller {
 		}
 		let maintenance = maintenance.or(requested);
 		let caller = match &request.action {
+			HostAction::Management { name, adopt, confirm } => {
+				let result = host::Managed::change(&self.provider, root, maintenance, name, *adopt, confirm.as_deref());
+				return Ok(result.unwrap_or_else(|error| json!({"ok":false,"summary":error.to_string()})));
+			}
 			HostAction::Remove { name, confirm, release } => {
 				let result =
 					retirement::run(&self.provider, root, maintenance, name, confirm.as_deref(), *release).await;

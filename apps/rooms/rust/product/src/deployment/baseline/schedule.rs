@@ -38,8 +38,6 @@ type Name = std::sync::Arc<str>;
 pub type Dependencies = BTreeMap<Step, Vec<Step>>;
 pub struct Schedule {
 	pub steps: Vec<Step>,
-	// Only a confirmed host plan may retire bots, after the scheduled steps verify.
-	pub removals: Vec<Name>,
 	pub dependencies: Dependencies,
 }
 impl Step {
@@ -66,7 +64,6 @@ impl Baseline {
 		self.validate()?;
 		let mut dependencies = Dependencies::from([(Step::Owner, vec![])]);
 		let mut stops = vec![];
-		let mut removals = vec![];
 		for op in &self.operations {
 			dependencies.insert(
 				Step::Operation(op.session.as_str().into(), op.capability.as_str().into()),
@@ -87,12 +84,8 @@ impl Baseline {
 		for (name, member) in &self.bots {
 			let id: Name = name.as_str().into();
 			let Some(spec) = member.running() else {
-				if matches!(scope, Scope::All) {
-					if matches!(member, Member::Removed {}) {
-						removals.push(id);
-					} else {
-						stops.push(Step::Stop(id));
-					}
+				if matches!(scope, Scope::All) && matches!(member, Member::Stopped {}) {
+					stops.push(Step::Stop(id));
 				}
 				continue;
 			};
@@ -134,11 +127,7 @@ impl Baseline {
 			}
 			selected.into_iter().cloned().collect()
 		};
-		Ok(Schedule {
-			steps,
-			dependencies,
-			removals,
-		})
+		Ok(Schedule { steps, dependencies })
 	}
 }
 

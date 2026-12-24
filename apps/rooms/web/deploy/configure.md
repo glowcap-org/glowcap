@@ -62,6 +62,8 @@ The target is a UTF-8 JSON object. Both the input and the file Rooms saves must 
 
 Registration checks the whole file and saves it without changing any running service. In the second command’s report, `target` shows the saved settings and `generation` identifies that version of them. You can read both even if Scout can’t start yet.
 
+Before replacing a target, check which bots the new file leaves out. A full host apply can [permanently remove a managed bot](#permanently-remove-a-bot) after you confirm the plan. You can [give up management](#decide-what-happens-when-you-omit-a-bot) and leave the bot running.
+
 Rooms identifies each room by name and each bot by key. Reordering rooms, members, admission candidates, operators or directory assignments leaves the generation unchanged. Repeated entries are errors. Naming every current member explicitly is different from choosing `"all"`, which also includes future bots.
 
 To change the target, compare your file with the saved settings first. For instance, someone may have admitted a bot to a room since you last edited the file. Keep the changes you want, copy the generation you reviewed into the shell variable `generation`, then run the following command.
@@ -215,13 +217,39 @@ The key `scout` identifies the bot’s files, Compose project and memberships. T
 
 Before you omit, stop or remove Scout, reassign any rooms it manages. Take the new manager out of the room’s explicit `members` and `admit` lists. Remove Scout from those lists, from `operations` and from other bots’ `operators` lists. You can leave `"members": "all"` as it is.
 
-If you omit Scout, Rooms leaves its current state alone. To stop it, replace its settings with `"scout": {"state": "stopped"}`. A full host apply stops the agent and its session while preserving their data. Restore the running profile and its assignments to bring them back.
+To stop Scout, replace its settings with `"scout": {"state": "stopped"}`. A full host apply stops the agent and its session while preserving their data. Restore the running profile and its assignments to bring them back.
+
+### Decide what happens when you omit a bot
+
+Suppose you remove Scout from the target. Should Rooms delete Scout’s working copy, or does someone else look after it now?
+
+Look at **If omitted** on the bot’s row in **Operator → Deployment**. On the host, run `glowcap apps rooms deployment configure --dir "$PWD"`. The plan labels each running bot as managed or unmanaged. In JSON, read `conditions["bot/scout"].managed` or, for a stopped bot, `conditions["stop/scout"].managed`.
+
+Rooms manages the projects it creates while applying the target. If you leave one out of a later target, the next full plan asks you to approve permanent removal. A bot you created independently or before this feature stays unmanaged until you adopt it. Either way, while Scout is in the file, Rooms applies its settings. Omitting a room, membership or permission does not delete the room, expel a member or revoke a link.
+
+To take responsibility for an existing Scout, include it in the target as running or stopped. Preview adoption, check the project identity, then repeat the command with the digest from the preview.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --adopt scout
+glowcap apps rooms deployment configure --dir "$PWD" --adopt scout --confirm "$digest"
+```
+
+To hand Scout off, use the following pair instead. You can still do this if you already left Scout out of the target and found a deletion in the plan. Review a new plan afterwards.
+
+```sh
+glowcap apps rooms deployment configure --dir "$PWD" --unmanage scout
+glowcap apps rooms deployment configure --dir "$PWD" --unmanage scout --confirm "$digest"
+```
+
+Neither command stops Scout or changes anyone’s access. A whole-deployment reset still covers unmanaged projects in its preview. The management inbox `bot-admin` is exempt from adoption and removal.
+
+Rooms keeps project identities in the deployment’s private `managed.json`. Keep it with the deployment when restoring a backup. If the file is missing, Rooms assumes no ownership. If the host stopped between creating the project and recording it, verify the project and use `--adopt` to finish. If a different project takes Scout’s key, review the old record with `--unmanage` before deciding whether to adopt the replacement.
 
 ### Permanently remove a bot
 
 Removal erases the bot’s identity, private volumes and entire `bots/scout/` directory, including its sign-in and any edits in `projects/`. [Back up what you need](backup.md) first. If you want to keep the session or working copy, use `stopped`.
 
-[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), replace its entry with `"scout": {"state": "removed"}` and [register the revised target](#register-the-target). Keep Scout’s session online and let the agent finish its work. You can’t remove the management inbox `bot-admin` this way.
+[Update Scout’s assignments](#change-a-nickname-or-stop-a-bot), delete the managed bot’s entry from `bots` and [register the revised target](#register-the-target). To delete an unmanaged bot directly, use `"scout": {"state": "removed"}` for this apply and drop that entry after verification. Keep Scout’s session online and let the agent finish its work. You can’t remove the management inbox `bot-admin` this way.
 
 If Scout managed a room, verify that its successor can manage it. [Open Scout’s session in a private window](members.md#work-privately) and choose **Discard room manager link** on each transferred room. Rooms blocks removal while Scout holds one of those links.
 
@@ -302,7 +330,7 @@ Check the project, volumes and local files. If another service mounts anything i
 glowcap apps rooms deployment configure --dir "$PWD" --remove scout --confirm "$digest"
 ```
 
-If the command stops partway through, repeat the preview and review what remains before confirming again. Once the CLI lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
+If the command stops partway through, repeat the preview and review what remains before confirming again. If deletion finished but the host still has a management record, the full plan shows `forget`. Run a full apply to clear that record. Once the CLI lists Scout under **Confirmed absent**, you can omit the key from the next target. In **Operator → Deployment**, look under **Permanent removal**. Only the host can confirm deletion.
 
 Source repositories, files in `baseline/scout/` and other sessions’ histories stay where they are. Disconnect the old [invitation mount](#let-someone-invite-scout-to-one-room) from the coordinator. Reusing Scout’s key won’t reactivate it.
 

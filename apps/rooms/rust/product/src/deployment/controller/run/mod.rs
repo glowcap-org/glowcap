@@ -269,6 +269,23 @@ impl<'a> Run<'a> {
 		}
 		Ok((report, self.offer))
 	}
+	fn refresh_management(&mut self, lease: &host::Writer<'_>) -> Result<()> {
+		// A preparation can create a project before a later step fails.
+		self.report.managed = host::Managed::read(lease.root)?;
+		if matches!(
+			self.caller,
+			Caller::Host {
+				apply: true,
+				node: None,
+				..
+			}
+		) && !self.report.failed()
+		{
+			let verified: Vec<_> = self.report.absent_managed().cloned().collect();
+			self.report.managed.forget(lease, &verified)?;
+		}
+		Ok(())
+	}
 	async fn execute<P: Provider>(
 		&mut self,
 		provider: &P,
@@ -302,17 +319,31 @@ impl<'a> Run<'a> {
 			Caller::Operator { node, .. } | Caller::Host { node: Some(node), .. } => Scope::parse(node)?,
 			Caller::Host { node: None, .. } | Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let schedule::Schedule {
-			steps,
-			dependencies,
-			removals,
-		} = cfg.schedule(&scope)?;
+		let schedule::Schedule { steps, dependencies } = cfg.schedule(&scope)?;
+		self.report.managed = host::Managed::read(root)?;
+		let removals = self.report.managed.retirements(&cfg, &scope);
+		if !resetting {
+			for step in &steps {
+				let (Step::Session(name) | Step::Stop(name)) = step else {
+					continue;
+				};
+				if !self.report.managed.owns(name) {
+					continue;
+				}
+				if let Some(id) = provider.project(root, name)? {
+					self.report.managed.verify(name, &id)?;
+				}
+			}
+		}
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
 			match provider.reset(lease, &cfg, &removals, confirm).await? {
 				Reset::Preview(reply) => return Ok(Some(reply)),
-				Reset::Rebuilt(inputs) => inputs,
+				Reset::Rebuilt(inputs) => {
+					self.report.managed = host::Managed::default();
+					inputs
+				}
 			}
 		} else {
 			P::Inputs::default()
@@ -334,6 +365,9 @@ impl<'a> Run<'a> {
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;
+		if let Some(lease) = &writer {
+			self.refresh_management(lease)?;
+		}
 		let completes_reset = match self.caller {
 			Caller::Reset(Some(_)) => true,
 			Caller::Host {

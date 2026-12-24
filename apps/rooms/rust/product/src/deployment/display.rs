@@ -211,6 +211,21 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 		for batch in items.chunk_by(|a, b| combine && a.1 == b.1) {
 			for &(key, row) in batch {
 				let title = row["access"].as_str().map_or_else(|| label(key, target), str::to_owned);
+				let title = match row["managed"].as_bool() {
+					Some(true) if section == Section::Absent => {
+						format!("{title} (apply to clear the management record)")
+					}
+					Some(true)
+						if key
+							.strip_prefix("remove/")
+							.is_some_and(|name| target["bots"][name].is_null()) =>
+					{
+						format!("{title} (managed, omitted from target)")
+					}
+					Some(true) => format!("{title} (managed)"),
+					Some(false) if !key.starts_with("remove/") => format!("{title} (unmanaged)"),
+					_ => title,
+				};
 				line(&mut out, width, 2, &title)?;
 				memberships(&mut out, width, rows, (key, row), cached.is_some())?;
 			}

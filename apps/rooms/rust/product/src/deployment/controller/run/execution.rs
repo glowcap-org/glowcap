@@ -31,6 +31,7 @@ fn fingerprint(
 	steps: &[Step],
 	plan: &Plan,
 	destroy: &[Destroy],
+	managed: &host::Managed,
 ) -> Result<String> {
 	let material = (
 		FORMAT,
@@ -39,6 +40,7 @@ fn fingerprint(
 		node,
 		steps,
 		plan,
+		managed,
 		destroy.iter().map(Destroy::identity).collect::<Vec<_>>(),
 	);
 	Ok(rooms_application::fields::lower_hex(&Sha256::digest(
@@ -69,7 +71,7 @@ impl Run<'_> {
 		let mut destroy = vec![];
 		for name in retiring {
 			let writer = writer.ok_or("Missing removal lease.")?;
-			match Destroy::review(deployment, writer, &name, &self.offer.generation).await {
+			match Destroy::review(deployment, writer, &name, &self.offer.generation, &self.report.managed).await {
 				Ok(item) => {
 					self.report.pending_removal(name, item.describe());
 					destroy.push(item);
@@ -81,7 +83,15 @@ impl Run<'_> {
 			return Ok(());
 		}
 		let plan = &self.offer.actions;
-		let digest = fingerprint(deployment.root, &self.offer.generation, node, steps, plan, &destroy)?;
+		let digest = fingerprint(
+			deployment.root,
+			&self.offer.generation,
+			node,
+			steps,
+			plan,
+			&destroy,
+			&self.report.managed,
+		)?;
 		if apply {
 			if let Some(approval) = confirm {
 				if approval != digest {
@@ -102,6 +112,11 @@ impl Run<'_> {
 					destroy: None,
 				})
 			})
+			.chain(self.report.absent_managed().map(|name| Action {
+				resource: Step::Remove(name.clone()),
+				action: "forget",
+				destroy: None,
+			}))
 			.chain(destroy.iter().map(|item| Action {
 				resource: Step::Remove(item.bot.as_str().into()),
 				action: "destroy",
@@ -121,7 +136,15 @@ fn approval_binds_scope_host_and_unchanged_dependencies() -> Result<()> {
 	let steps = [Step::Owner];
 	let digest = |root: &str, node: Option<&str>, identity: &str| {
 		let plan = Plan::from([(Step::Owner, Observation::new(Some(identity.into()), None))]);
-		fingerprint(Path::new(root), "saved", node, &steps, &plan, &[])
+		fingerprint(
+			Path::new(root),
+			"saved",
+			node,
+			&steps,
+			&plan,
+			&[],
+			&host::Managed::default(),
+		)
 	};
 	let reviewed = digest("/one", None, "a")?;
 	assert_eq!(reviewed, digest("/one", None, "a")?);

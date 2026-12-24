@@ -1,6 +1,8 @@
 //! Host coordination and durable controller records shared by infrastructure providers.
 pub(super) mod admissions;
 pub(super) mod docker;
+mod managed;
+pub(super) use managed::Managed;
 mod registration;
 pub(super) mod reset;
 use super::{Fault, Result, baseline, operation};

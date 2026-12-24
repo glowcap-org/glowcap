@@ -278,5 +278,9 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	assertEquals(removed()?.rows[0].label, "Absent");
 	report.conditions[key].status = "pending";
 	assertEquals(removed()?.changes, []);
+	delete report.target.bots.old;
+	report.conditions[key].managed = true;
+	assertEquals(removed()?.rows[0].detail, copy.omitted);
+	assertEquals(removed()?.changes, []);
 	assertEquals(parseReport({ ...report, offers: { [key]: true } }), undefined);
 });

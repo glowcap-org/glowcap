@@ -330,6 +330,7 @@ impl<'a> Inventory<'a> {
 		}
 		remove_receipts(root, self.receipts)?;
 		self.recovery.archive(root)?;
+		crate::deployment::host::Managed::default().save(self.writer)?;
 		// Commit the transition in one rename. A crash before startup must
 		// never leave the next host wondering whether to repeat deletion.
 		fs::rename(pending(root), rebuilding(root))?;

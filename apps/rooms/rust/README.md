@@ -177,6 +177,13 @@ An ordinary apply leaves unrelated state alone. Only the host can confirm
 [releasing a bot’s seats and grants](product/src/deployment/controller/retirement.rs),
 deleting its local project or performing a [reset](product/src/deployment/host/docker/reset/mod.rs).
 
+The [management inventory](product/src/deployment/host/managed.rs) binds a bot key
+to the provider project the controller created or the host adopted. A full
+survey compares that inventory with the target. An omitted managed project
+goes through the same retirement review as an explicit removal. If the
+provider confirms the project is already gone, an apply only has to clear
+the record. A new project at the same key needs a new ownership decision.
+
 ### Changing a deployment format
 
 A target describes what the host should restore. The host also keeps private

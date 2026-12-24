@@ -33,7 +33,10 @@ impl Workloads for Docker {
 		.await
 	}
 	fn project(&self, root: &Path, key: &str) -> Result<Option<String>> {
-		member_project(&root.join("bots").join(key))
+		let bots = root.join("bots");
+		directory(&bots)?;
+		directory(&bots.join(key))?;
+		member_project(&bots.join(key))
 	}
 	async fn status(&self, agent: &AgentId) -> Result<Value> {
 		let text = rooms(&agent.0, &["bot", "status", "--dir=/bot-state"]).await?;

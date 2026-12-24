@@ -145,6 +145,14 @@ impl Member {
 		}
 	}
 }
+pub(super) fn valid_key(key: &str) -> bool {
+	key.len() <= 32
+		&& !key.starts_with('-')
+		&& rooms_application::room::inbox::valid_nick(key)
+		&& key
+			.bytes()
+			.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
 impl Baseline {
 	pub(super) fn room(&self, name: &str) -> Result<&Room> {
 		Ok(&self.rooms[self.room_index(name)?])
@@ -177,14 +185,7 @@ impl Baseline {
 				spec.validate()?;
 			}
 			for bot in std::iter::once(key.as_str()).chain((nickname != key).then_some(nickname)) {
-				if bot.len() > 32
-					|| bot.starts_with('-')
-					|| !valid_nick(bot)
-					|| !bot
-						.bytes()
-						.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-					|| !names.insert(nick_key(bot))
-				{
+				if !valid_key(bot) || !names.insert(nick_key(bot)) {
 					return Err("invalid or repeated member".into());
 				}
 			}
