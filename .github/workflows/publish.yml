@@ -305,19 +305,58 @@ jobs:
         run: python3 tools/check/binding_packages.py --registry "$VERSION" typescript
 
   racket:
-    # All versions share one mutable catalog entry. Hold it through the
-    # consumer install, and re-read the newest release after acquiring it.
+    # All versions share one mutable catalog entry. Each job that writes or
+    # reads it holds this group and re-reads the newest release after
+    # acquiring it, so a run that another version overtook does nothing.
     concurrency:
       group: publish-racket-catalog
       queue: max
       cancel-in-progress: false
     needs: contract
     # ci/racket_catalog.py waits up to an hour for the catalog's hourly sweep
-    # to release the update lock and the public pages to follow; the consumer
-    # install then reads those pages.
+    # to release the update lock and the public pages to follow.
     timeout-minutes: 75
     runs-on: ubuntu-24.04
     environment: racket
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.contract.outputs.commit }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/pins
+        id: pins
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+
+      - name: Read the newest public release for the catalog
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/github_release.py version --newest
+
+      - name: Point the catalog at the release's binding archive
+        if: steps.newest.outputs.version == needs.contract.outputs.version
+        # The entry names one archive, so a rerun that finds the release's
+        # archive already there writes nothing.
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RACKET_CATALOG_EMAIL: ${{ secrets.RACKET_CATALOG_EMAIL }}
+          RACKET_CATALOG_PASSWORD: ${{ secrets.RACKET_CATALOG_PASSWORD }}
+        run: python3 ci/racket_catalog.py publish "$RELEASE_TAG"
+
+  racket-install:
+    concurrency:
+      group: publish-racket-catalog
+      queue: max
+      cancel-in-progress: false
+    needs: [contract, racket]
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -344,16 +383,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 ci/github_release.py version --newest
-
-      - name: Point the catalog at the release's binding archive
-        if: steps.newest.outputs.version == needs.contract.outputs.version
-        # The entry names one archive, so a rerun that finds the release's
-        # archive already there writes nothing.
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          RACKET_CATALOG_EMAIL: ${{ secrets.RACKET_CATALOG_EMAIL }}
-          RACKET_CATALOG_PASSWORD: ${{ secrets.RACKET_CATALOG_PASSWORD }}
-        run: python3 ci/racket_catalog.py publish "$RELEASE_TAG"
 
       - name: Install the published version in a fresh consumer
         if: steps.newest.outputs.version == needs.contract.outputs.version

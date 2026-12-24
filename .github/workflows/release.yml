@@ -344,6 +344,7 @@ jobs:
         timeout-minutes: 10
         with:
           pattern: rooms-image-*
+          merge-multiple: false
           path: artifacts
 
       - name: Download the build artifacts for preparation
@@ -352,6 +353,7 @@ jobs:
         timeout-minutes: 10
         with:
           pattern: archives-*
+          merge-multiple: false
           path: artifacts
 
       - name: Require the archives every host reported

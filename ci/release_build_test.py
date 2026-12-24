@@ -200,7 +200,7 @@ class ReleaseBuild(unittest.TestCase):
                 RELEASE["release"],
                 "Require the archives every host reported",
                 "python3 ci/release_build.py stored-hosts artifacts",
-                {"pattern": "archives-*", "path": "artifacts"},
+                {"pattern": "archives-*", "merge-multiple": False, "path": "artifacts"},
             ),
         }
         # Every job that downloads an artifact of the run is held here, so a new reader cannot skip the check.

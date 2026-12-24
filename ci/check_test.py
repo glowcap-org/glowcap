@@ -297,7 +297,9 @@ class PolicyTest(unittest.TestCase):
                     self.assertEqual(options["if-no-files-found"], "error", "an upload with nothing to send fails")
                 if uses.startswith("actions/download-artifact@") and "pattern" in options:
                     downloads += 1
-                    self.assertIs(options["merge-multiple"], True, "a pattern's matches land at one path")
+                    # A pattern says where its matches land: together at the
+                    # path, or each under its own artifact's name.
+                    self.assertIs(type(options["merge-multiple"]), bool)
         self.assertTrue(uploads and downloads)
 
     def test_consumers_of_the_prepared_image_never_publish(self):
@@ -353,11 +355,12 @@ class TransferTest(unittest.TestCase):
                     # Downloads are bounded by what they carry at the slowest
                     # runner rate measured: the 1.62 GB image took 255 s, the
                     # largest group's 4.7 GB compiled state took over five
-                    # minutes, and the release collects every artifact of its
-                    # run. Every other transfer finishes in seconds.
+                    # minutes, and the release collects every image and every
+                    # host's archives of its run. Every other transfer finishes
+                    # in seconds.
                     with_ = item.get("with", {})
-                    collects_everything = "name" not in with_ and "pattern" not in with_
-                    if with_.get("name") == "devcontainer-image" or collects_everything:
+                    collects_a_run = with_.get("pattern") in ("rooms-image-*", "archives-*")
+                    if with_.get("name") == "devcontainer-image" or collects_a_run:
                         ceiling = 10
                     elif with_.get("pattern", "").startswith("state-"):
                         ceiling = 12
