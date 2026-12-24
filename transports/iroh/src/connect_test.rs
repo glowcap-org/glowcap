@@ -10,7 +10,7 @@ use crate::tests::{
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
-fn black_hole_target() -> (UdpSocket, String, String) {
+pub(super) fn black_hole_target() -> (UdpSocket, String, String) {
 	// Keeping the port bound prevents an ICMP port-unreachable from turning
 	// the intended pending dial into an immediate failure.
 	let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind black hole");

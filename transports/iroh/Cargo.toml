@@ -44,6 +44,8 @@ glowcap-sidecar-runtime.workspace = true
 # The aws-lc-rs TLS provider replaces iroh's default because it carries the
 # hybrid key agreement group `X25519MLKEM768`. It builds C with the host
 # compiler.
+# The `metrics` feature is load-bearing: endpoint release reads the received
+# datagram counter to tell whether any peer can be waiting for its close.
 # dep iroh: QUIC connections with relay fallback behind the `iroh` transport.
 iroh = { version = "=1.7.0", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
 # dep rustls: Names the TLS key agreement groups the iroh endpoint offers.
