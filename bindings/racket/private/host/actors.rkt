@@ -47,31 +47,22 @@
   (define turn (host-turn m))
   (call-with-hosted-registration m tramp void
     (lambda (ctx free)
-      (call-with-host m
-        (lambda ()
-          (parameterize-break #f
-            (define-values (rc capability)
-              (if turn
-                  (glowcap_host_turn_spawn turn tramp ctx free)
-                  (glowcap_host_spawn (host-ptr m) tramp ctx free)))
-            (check/host rc)
-            (adopt-host-reference m (GlowcapReference-id capability))))))))
+      (define-values (rc capability)
+        (if turn
+            (glowcap_host_turn_spawn turn tramp ctx free)
+            (glowcap_host_spawn (host-ptr m) tramp ctx free)))
+      (check/host rc)
+      (adopt-host-reference m (GlowcapReference-id capability)))))
 
-;; Run `mint` under the Host lock with the far arguments lowered. Outside a
-;; turn the same lock scope drains the queue the mint fed.
+;; Commit `mint` with the far arguments lowered.
 (define (call-with-host-mint m args mint)
-  (define (lowered)
-    (define keep (box '()))
-    (define result (call-with-far-args m args keep mint))
-    ;; Buffers inside the argument block are reachable only through `keep`.
-    (void/reference-sink keep)
-    result)
-  (if (host-turn m)
-      (call-with-host m lowered)
-      (with-host-drain m
-        (lambda ()
-          (define result (lowered))
-          (values (drain-host-actions! m) result)))))
+  (host-commit! m
+    (lambda ()
+      (define keep (box '()))
+      (define result (call-with-far-args m args keep mint))
+      ;; Buffers inside the argument block are reachable only through `keep`.
+      (void/reference-sink keep)
+      result)))
 
 ;; Queue `verb(args)` to `target` and return its vow without waiting. The
 ;; vow's capabilities are owned like a retain. `host-await` waits for it

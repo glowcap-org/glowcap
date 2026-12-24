@@ -10,6 +10,8 @@
          "../ffi-host.rkt"
          "../errors.rkt"
          "../atomic.rkt"
+         "../owned-lock.rkt"
+         "owed-fires.rkt"
          "../finalizer-diagnostics.rkt"
          "../abi-value.rkt"
          "../transport.rkt")
@@ -19,8 +21,8 @@
 (define (monotonic-ms)
   (inexact->exact (floor (current-inexact-monotonic-milliseconds))))
 
-;; The host. `ptr` is the GlowcapHost handle; `lock`/`lock-owner` form the
-;; reentrant host lock every `glowcap_host_*` verb and action drain runs under;
+;; The host. `ptr` is the GlowcapHost handle; `lock` is the reentrant host lock
+;; every `glowcap_host_*` verb and action drain runs under;
 ;; `sessions` maps a session pointer's address to its live `session` (the FLUSH
 ;; action's routing table, and what keeps redeem-dialed exporter sessions
 ;; alive); `progress` boxes the generation semaphore pumps wait on. It is bumped
@@ -43,8 +45,22 @@
 ;; `released?` guards the handle against use after release; `driver-loop`
 ;; boxes the driver loop this host is adopted over (ADR-0024), or #f for a
 ;; byte-fed host. When set, the action drain, session release, and host
-;; release all route through the loop via the hooks below.
-(struct host ([ptr #:mutable] context diagnostic-id seed lock lock-owner sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors))
+;; release all route through the loop via the hooks below; `owed` records the
+;; post-lock work drains have taken and not yet run, and `gift-tickets` boxes
+;; the NEED_GIFT_ID tickets taken and not yet answered, oldest first.
+;;
+;; A thread can be killed inside any table operation, and an `equal?`-based
+;; table it was using then blocks every later caller. Each table here is keyed
+;; by `eq?` or `eqv?`.
+(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets))
+
+;; The binding state of a live library Host nothing has used yet.
+(define (make-host-state ptr context diagnostic-id seed codec captp-version features)
+  (host ptr context diagnostic-id seed (make-owned-lock) (make-hasheqv)
+        (box (make-semaphore 0)) (make-hasheq) (make-hasheqv) (make-hasheqv)
+        (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f)
+        codec captp-version features (box #f) (make-hasheq)
+        (make-owed-fires) (box '())))
 
 ;; One exact primary plus the first exact consequence and total consequence
 ;; count. This is the binding attachment behind the shared diagnostic shape;
@@ -108,11 +124,11 @@
   (unless (byte-connector? connector)
     (raise-argument-error 'host-register-connector! "byte-connector?" connector))
   (for ([transport (in-list (byte-connector-transports connector))])
-    (hash-set! (host-connectors m) transport connector))
+    (hash-set! (host-connectors m) (string->symbol transport) connector))
   connector)
 
 (define (host-connector-for m transport)
-  (call-with-host m (lambda () (hash-ref (host-connectors m) transport #f))))
+  (call-with-host m (lambda () (hash-ref (host-connectors m) (string->symbol transport) #f))))
 
 (define failure-layers '#(core driver transport binding application-observer))
 (define failure-scopes '#(process context host session listener transport operation))
@@ -279,34 +295,28 @@
 ;; sharing the host (a server's accepted sessions, a gifter's exporter
 ;; dial). Reentrant by owner thread: a behavior fired inside a locked feed
 ;; drain calls enqueueing host verbs of its own (a hosted turn's `session-tell`
-;; or spawn), and those inner entries must not self-deadlock.
+;; or spawn), and those inner entries must not self-deadlock. A thread killed
+;; inside releases it. No library call is ever cut short by that, because a
+;; thread switch waits while C runs, so a kill lands only between calls, and an
+;; action the library handed over is taken and applied in one atomic section.
 (define (call-with-host* m on-released thunk)
-  (define owner (host-lock-owner m))
-  (define (run)
-    (cond
-      [(unbox (host-released? m)) (on-released)]
-      [else (thunk)]))
-  (cond
-    [(eq? (unbox owner) (current-thread)) (run)]
-    [else
-     (call-with-semaphore
-      (host-lock m)
-      (lambda ()
-        (set-box! owner (current-thread))
-        ;; The released check belongs inside the lock. A sibling may have
-        ;; completed teardown while this thread was parked on the semaphore.
-        (dynamic-wind void run (lambda () (set-box! owner #f)))))]))
+  (call-with-owned-lock
+   (host-lock m)
+   (lambda ()
+     ;; The released check belongs inside the lock. A sibling may have
+     ;; completed teardown while this thread was waiting for it.
+     (if (unbox (host-released? m)) (on-released) (thunk)))))
 
 ;; True when the current thread owns the Host lock: inside a behavior turn or
 ;; a locked drain. A wait for loop steps from here would wait on itself.
 (define (host-lock-held? m)
-  (eq? (unbox (host-lock-owner m)) (current-thread)))
+  (owned-lock-held? (host-lock m)))
+
+(define (refuse-released-host m)
+  (when (unbox (host-released? m)) (raise-glowcap 'host ERR-CLOSED "host released")))
 
 (define (call-with-host m thunk)
-  (call-with-host*
-   m
-   (lambda () (raise-glowcap 'host ERR-CLOSED "host released"))
-   thunk))
+  (call-with-host* m (lambda () (refuse-released-host m)) thunk))
 
 ;; Release is idempotent, including two callers that race for the host lock.
 ;; The second observes terminal state in the serialized region and has no work.
@@ -336,23 +346,41 @@
 ;; waits on the snapshot together with its own transport. `semaphore-peek-evt`
 ;; wakes every waiter without consuming the post.
 ;;
-;; Snapshot and bump both run under the host lock so a waiter cannot observe a
-;; generation the holder already retired between a failed reader CAS and the
-;; wait. That schedule left the waiter on an unposted semaphore forever.
-(define (host-progress-evt m)
-  (call-with-host m
-    (lambda () (semaphore-peek-evt (unbox (host-progress m))))))
+;; A bump retires a generation and posts it in one atomic section, so no waiter can
+;; hold a retired generation that nobody posts. It takes no lock, so a thread can
+;; bump in the same section as the change it announces.
+;;
+;; The event is also ready while some fire is an orphan, because the state a
+;; waiter watches may be what that fire commits. Every Host wait parks on this
+;; event, so none can miss one. A waiter drains, or calls
+;; `run-orphaned-fires!`, before it snapshots again.
+(define (host-progress-evt m #:allow-released? [allow-released? #f])
+  (define progress
+    ((if allow-released? call-with-host/terminal call-with-host)
+     m
+     (lambda () (semaphore-peek-evt (unbox (host-progress m))))))
+  (define orphaned (owed-fires-orphan-evt (host-owed m)))
+  (if orphaned (choice-evt progress orphaned) progress))
 
 (define (host-bump-progress! m)
-  ;; A terminal cleanup drain still has to wake pumps that observed the prior
-  ;; generation. This mutates only Racket-owned scheduler state, so it remains
-  ;; valid after the FFI host pointer is gone.
-  (call-with-host/terminal m
-    (lambda ()
-      (define old (unbox (host-progress m)))
-      (set-box! (host-progress m) (make-semaphore 0))
-      (semaphore-post old)
-      (void))))
+  ;; This mutates only Racket-owned scheduler state, so a terminal cleanup can
+  ;; still wake pumps after the FFI host pointer is gone.
+  (start-atomic)
+  (define old (unbox (host-progress m)))
+  (set-box! (host-progress m) (make-semaphore 0))
+  (semaphore-post old)
+  (end-atomic))
+
+;; ── Work taken from the library ──────────────────────────────────────────────
+;; Record post-lock work for `claim`, by default the drain this thread runs. The
+;; thunk takes the procedure that settles its row (`host/owed-fires.rkt`).
+(define (host-owe! m thunk #:claim [claim (current-drain-claim)])
+  (owe-fire! (host-owed m) thunk #:claim claim))
+
+;; Record each thunk and return `fires`, newest first, with theirs added.
+(define (host-owe-all! m thunks fires)
+  (for/fold ([fires fires]) ([thunk (in-list thunks)])
+    (cons (host-owe! m thunk) fires)))
 
 ;; ── Callback retention ────────────────────────────────────────────────────────
 ;; Strongly retain `cb` (a behavior closure whose C trampoline the host
@@ -391,32 +419,37 @@
 ;; failure and leaves a null or reentry refusal here. Every Host's spawning
 ;; threads share the counter, so taking an id and claiming its row is one
 ;; atomic section: a shared id would let one actor's free retire another's
-;; live trampoline.
+;; live trampoline. That section covers `spawn` too, so a kill leaves no row whose
+;; actor was never spawned. The wait for the Host lock comes first.
 (define (call-with-hosted-registration m tramp on-free spawn)
-  (start-atomic)
-  (define id next-hosted-id)
-  (set! next-hosted-id (add1 id))
-  (host-retain! m tramp)
-  (hash-set! hosted-owners id (vector (make-weak-box m) tramp on-free))
-  (end-atomic)
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e) (release-hosted-id! id) (raise e))])
-    (spawn (cast id _intptr _pointer) hosted-free)))
+  (call-with-host m
+    (lambda ()
+      (call-as-atomic
+       (lambda ()
+         (define id next-hosted-id)
+         (set! next-hosted-id (add1 id))
+         (host-retain! m tramp)
+         (hash-set! hosted-owners id (vector (make-weak-box m) tramp on-free))
+         (with-handlers ([(lambda (_) #t)
+                          (lambda (e) (release-hosted-id! id) (raise e))])
+           (spawn (cast id _intptr _pointer) hosted-free)))))))
 
 ;; Retain `tramp` for Host `m` and run `publish`, which binds a name to it. The
 ;; Host never owns a published trampoline (its free callback is #f), so the
-;; retained one is the only thing keeping the name's behavior alive. Breaks stay
-;; off from the retain through the commit, so whatever `publish` raises is a
-;; refusal that bound nothing, and only then is the trampoline retired. The wait
-;; for the Host lock comes first and still honors a break.
+;; retained one is the only thing keeping the name's behavior alive. The retain and
+;; the commit are one atomic section, so a kill leaves neither or both, and
+;; whatever `publish` raises is a refusal that bound nothing, after which the
+;; trampoline is retired. The wait for the Host lock comes first and still honors a
+;; break.
 (define (call-with-publication m tramp publish)
   (call-with-host m
     (lambda ()
-      (parameterize-break #f
-        (host-retain! m tramp)
-        (with-handlers ([(lambda (_) #t)
-                         (lambda (e) (host-retire! m tramp) (raise e))])
-          (publish))))))
+      (call-as-atomic
+       (lambda ()
+         (host-retain! m tramp)
+         (with-handlers ([(lambda (_) #t)
+                          (lambda (e) (host-retire! m tramp) (raise e))])
+           (publish)))))))
 
 ;; ── Session registry ──────────────────────────────────────────────────────────
 (define (session-key ptr) (cast ptr _pointer _uintptr))
@@ -458,16 +491,31 @@
 ;; Releases the C tier refused inside a behavior callback park here
 ;; (`glowcap_host_session_release` is refused mid-turn); the drain runs them once
 ;; the enclosing feed unwinds, so a mid-turn `session-close!` never leaks its
-;; C handle. Callers must invoke this only outside a turn. Mirrors Python/Rust/TS.
+;; C handle. Callers must invoke this only outside a turn, holding the Host lock.
+;; A thunk leaves the list once it has returned or failed. Every drain runs them, in
+;; its atomic section, and the answer says whether there were any.
+;; Mirrors Python/Rust/TS.
 (define host-parked-releases (make-hasheq))
 
 (define (host-park-release! m thunk)
-  (hash-update! host-parked-releases m (lambda (xs) (cons thunk xs)) '()))
+  (call-as-atomic
+   (lambda ()
+     (hash-update! host-parked-releases m (lambda (xs) (append xs (list thunk))) '()))))
 
 (define (host-drain-parked-releases! m)
   (define thunks (hash-ref host-parked-releases m '()))
-  (hash-remove! host-parked-releases m)
-  (for-each (lambda (t) (t)) (reverse thunks)))
+  (for ([thunk (in-list thunks)])
+    (define (drop!)
+      (call-as-atomic
+       (lambda ()
+         (define rest (remq thunk (hash-ref host-parked-releases m '())))
+         (if (null? rest)
+             (hash-remove! host-parked-releases m)
+             (hash-set! host-parked-releases m rest)))))
+    (with-handlers ([raised-failure? (lambda (error) (drop!) (raise error))])
+      (thunk))
+    (drop!))
+  (pair? thunks))
 
 (define (host-pending-release-count m)
   (length (hash-ref host-parked-releases m '())))

@@ -1,18 +1,25 @@
 #lang racket/base
 ;; Shared ownership for the Racket scenario modules: assertion
 ;; reporting, fresh Runtime/session construction, aggregate Runtime teardown,
-;; and the one counter actor several independent scenarios exercise.
+;; the one counter actor several independent scenarios exercise, and the seams
+;; that stop a thread at a chosen point.
 
 (require "../../glowcap.rkt"
          "../../glowcap-tcp.rkt"
          (only-in "../../private/session.rkt" build-session)
+         (only-in "../../private/session/establish.rkt"
+                  establish-accepted-session establish-dialed-locator-session)
+         (only-in "../../private/host.rkt" make-host)
          (only-in "../../private/host/state.rkt" call-with-host host-ptr)
+         (only-in "../../private/async.rkt" port-transport)
+         (only-in "../../private/constants.rkt" DESIGNATOR-SCHEME-ADDRESS)
          (only-in "../../private/locator.rkt" call-with-locator-view)
          (only-in "../../private/errors.rkt" check/host)
          (only-in "../../private/ffi-shared.rkt" pin-immobile)
          (only-in "../../private/ffi-host.rkt"
                   glowcap_host_session_open_dialed_locator
                   glowcap_host_session_open_accepted)
+         racket/random
          racket/tcp)
 
 (provide expect
@@ -20,8 +27,15 @@
          open-test-session
          open-dialed-over
          open-accepted-over
+         within
+         dial-socket
+         with-socket-pair
          close-test-runtimes!
          start-sniffing-relay
+         sync-idle!
+         await
+         hold-host-lock
+         pause-after-lock
          ^counter)
 
 ;; A failure must not swallow the successful boundaries that preceded it.
@@ -91,6 +105,65 @@
       (check/host rc)
       (build-session m ptr tr #f))))
 
+;; Run `thunk` on its own thread and return its value or the exception it
+;; raised, or fail once it outlasts `seconds`.
+(define (within seconds what thunk)
+  (define result (make-channel))
+  (thread (lambda () (channel-put result (with-handlers ([exn? values]) (thunk)))))
+  (define outcome (sync/timeout seconds (wrap-evt result list)))
+  (unless outcome (fail (format "~a did not finish within ~a seconds" what seconds)))
+  (car outcome))
+
+;; Dial `port` as `open-tcp-byte-transport` does, and keep the output port, whose
+;; readiness says whether the socket still takes bytes.
+(define (dial-socket port)
+  (define connection (make-custodian))
+  (define-values (in out)
+    (parameterize ([current-custodian connection]) (tcp-connect "127.0.0.1" port)))
+  (values (port-transport in out #:custodian connection) out))
+
+;; Two Hosts with one byte-fed session between them over real sockets. `use`
+;; receives the dialing session, its Host, a far capability, the thread that
+;; reads for the partner, and the dialing socket's output port. Breaking that
+;; thread leaves a live partner that reads nothing.
+;; `wrap` stands between the dialing session and its transport.
+;; `make-sink` takes the partner's Host and returns the behavior the capability
+;; names.
+(define (with-socket-pair use #:wrap [wrap values]
+                          #:sink [make-sink (lambda (_exporter) (lambda (_method . _args) #t))])
+  (define listener (tcp-listen 0 4 #t "127.0.0.1"))
+  (define-values (_host port _remote _remote-port) (tcp-addresses listener #t))
+  (define exporter (make-host (crypto-random-bytes 32)))
+  (define dialer (make-host (crypto-random-bytes 32)))
+  (host-publish exporter "sink" (make-sink exporter))
+  (define accepted-ch (make-channel))
+  (thread
+   (lambda ()
+     (channel-put
+      accepted-ch
+      (with-handlers ([exn? values])
+        (define-values (in out) (tcp-accept listener))
+        (establish-accepted-session exporter "tcp" (format "127.0.0.1:~a" port)
+                                    (port-transport in out)
+                                    #:designator-scheme DESIGNATOR-SCHEME-ADDRESS
+                                    #:verified-channel-key #f
+                                    #:handshake-timeout-ms 5000)))))
+  (define-values (dialed-transport out) (dial-socket port))
+  (define dialed
+    (establish-dialed-locator-session dialer (tcp-locator "127.0.0.1" port)
+                                      (wrap dialed-transport)
+                                      #:verified-channel-key #f
+                                      #:handshake-timeout-ms 5000))
+  (define accepted (channel-get accepted-ch))
+  (when (exn? accepted) (raise accepted))
+  (define reader
+    (thread (lambda () (with-handlers ([exn? void]) (session-serve accepted)))))
+  (define sink (within 5 "the fetch" (lambda () (session-fetch dialed "sink"))))
+  (when (exn? sink) (raise sink))
+  (use dialed dialer sink reader out)
+  (tcp-close listener)
+  (within 5 "the partner's Host close" (lambda () (host-close! exporter))))
+
 (define (close-test-runtimes!)
   (for ([runtime (in-list (unbox extra-runtimes))])
     (runtime-close! runtime))
@@ -146,3 +219,37 @@
   (methods
    [(add x) (bcom (^counter bcom (+ n x)) (+ n x))]
    [(get) n]))
+
+;; ── Ending a thread at a chosen point ────────────────────────────────────────
+;; `sync-idle!` marks the point. It returns once every other thread is blocked.
+(define (sync-idle!)
+  (expect (sync/timeout 5 (system-idle-evt)) "the other threads never came to rest"))
+
+(define (await what evt)
+  (define result (sync/timeout 5 evt))
+  (expect result (format "~a did not happen" what))
+  result)
+
+;; Hold `m`'s lock on a thread until the returned procedure is called.
+(define (hold-host-lock m)
+  (define held (make-semaphore 0))
+  (define let-go (make-semaphore 0))
+  (void (thread (lambda ()
+                  (call-with-host
+                   m (lambda () (semaphore-post held) (semaphore-wait let-go))))))
+  (await "taking the Host lock" held)
+  (lambda () (semaphore-post let-go)))
+
+;; Run `thunk` on a thread, let it take and leave `m`'s lock once, and return the
+;; thread stopped where it next needs that lock, with a procedure that lets the
+;; lock go. The second holder queues for the lock behind the thread.
+(define (pause-after-lock m thunk)
+  (define let-go! (hold-host-lock m))
+  (define paused (thread thunk))
+  (sync-idle!)
+  (define behind (make-semaphore 0))
+  (void (thread (lambda () (call-with-host m (lambda () (semaphore-wait behind))))))
+  (sync-idle!)
+  (let-go!)
+  (sync-idle!)
+  (values paused (lambda () (semaphore-post behind))))

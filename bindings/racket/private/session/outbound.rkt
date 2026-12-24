@@ -6,7 +6,8 @@
 ;; takes every frame the core had queued by then. The session supplies the
 ;; pass and the close; this leaf owns only the thread and its phases.
 
-(require "../kept-thread.rkt")
+(require ffi/unsafe/atomic
+         "../kept-thread.rkt")
 
 (provide make-outbound
          outbound-request!
@@ -15,13 +16,14 @@
          outbound-close-delivered?
          outbound-stop!)
 
-;; `phase` is 'idle, 'running, 'closing, or 'exited. `lock` guards every
-;; field the requesting threads and the writer share; `wake` counts requests
-;; and the writer coalesces them. `parameterization` is the session's
-;; construction context, so a writer started from inside a reader's drain
-;; never inherits that reader's deferred-effects box.
+;; `phase` is 'idle, 'running, 'closing, or 'exited. The requesting threads and
+;; the writer share every mutable field, and each change is one short atomic
+;; section. A requester killed between two of them leaves nothing held and no
+;; phase without its thread. `wake` counts requests and the writer coalesces them.
+;; `parameterization` is the session's construction context, so a writer started
+;; from inside a drain never inherits that caller's parameters.
 (struct outbound (pass! finish! progress! parameterization
-                  lock wake
+                  wake
                   [phase #:mutable] [stopped? #:mutable]
                   [started #:mutable] [finished #:mutable]
                   [close-result #:mutable]))
@@ -32,20 +34,22 @@
 ;; after each pass and on exit.
 (define (make-outbound pass! finish! progress!)
   (outbound pass! finish! progress! (current-parameterization)
-            (make-semaphore 1) (make-semaphore 0)
+            (make-semaphore 0)
             'idle #f 0 0 #f))
 
 ;; Wake the writer, starting it on first use. Returns before any byte is
 ;; written, with the number of the pass that takes every frame queued so far,
-;; for `outbound-written-state`. Safe under the host lock: it never blocks.
+;; for `outbound-written-state`. Safe under the host lock and in atomic mode: it
+;; never blocks.
 (define (outbound-request! w)
-  (define covering
-    (call-with-semaphore (outbound-lock w)
-      (lambda () (start-locked! w) (+ (outbound-started w) 1))))
-  (semaphore-post (outbound-wake w))
-  covering)
+  (call-as-atomic
+   (lambda ()
+     (start! w)
+     (semaphore-post (outbound-wake w))
+     (+ (outbound-started w) 1))))
 
-(define (start-locked! w)
+;; The caller is in atomic mode.
+(define (start! w)
   (when (eq? (outbound-phase w) 'idle)
     (set-outbound-phase! w 'running)
     (call-with-parameterization (outbound-parameterization w)
@@ -57,27 +61,25 @@
 ;; transport, so frames it had not taken never leave. A waiter snapshots the
 ;; progress wake before asking, then waits on it while 'pending.
 (define (outbound-written-state w covering)
-  (call-with-semaphore (outbound-lock w)
-    (lambda ()
-      (cond
-        [(>= (outbound-finished w) covering) 'written]
-        [(eq? (outbound-phase w) 'exited) 'exited]
-        [else 'pending]))))
+  (call-as-atomic
+   (lambda ()
+     (cond
+       [(>= (outbound-finished w) covering) 'written]
+       [(eq? (outbound-phase w) 'exited) 'exited]
+       [else 'pending]))))
 
 ;; Mark the CLOSE so the writer closes the transport once it has drained every
 ;; frame the core queued ahead of it, then commits it with `result`. Returns
 ;; #t when the writer already exited, and the caller commits it instead.
 (define (outbound-close-after-flush! w result)
-  (define exited?
-    (call-with-semaphore (outbound-lock w)
-      (lambda ()
-        (set-outbound-close-result! w result)
-        (start-locked! w)
-        (cond
-          [(eq? (outbound-phase w) 'exited) #t]
-          [else (set-outbound-phase! w 'closing) #f]))))
-  (semaphore-post (outbound-wake w))
-  exited?)
+  (call-as-atomic
+   (lambda ()
+     (set-outbound-close-result! w result)
+     (start! w)
+     (semaphore-post (outbound-wake w))
+     (cond
+       [(eq? (outbound-phase w) 'exited) #t]
+       [else (set-outbound-phase! w 'closing) #f]))))
 
 ;; The core already ended this session. Reading is over, and the writer
 ;; closes the transport after its final drain.
@@ -86,9 +88,10 @@
 
 ;; The transport closed under the writer: exit after any pass in flight.
 (define (outbound-stop! w)
-  (call-with-semaphore (outbound-lock w)
-    (lambda () (set-outbound-stopped?! w #t)))
-  (semaphore-post (outbound-wake w)))
+  (call-as-atomic
+   (lambda ()
+     (set-outbound-stopped?! w #t)
+     (semaphore-post (outbound-wake w)))))
 
 ;; Each wake drains everything queued, so requests coalesce. The phase is read
 ;; before the pass: a CLOSE that lands during it also wakes the writer, so the
@@ -102,24 +105,24 @@
        (let coalesce () (when (semaphore-try-wait? (outbound-wake w)) (coalesce)))
        ;; The pass to run, 'running or 'closing, or #f once stopped.
        (define mode
-         (call-with-semaphore (outbound-lock w)
-           (lambda ()
-             (and (not (outbound-stopped? w))
-                  (begin
-                    (set-outbound-started! w (+ (outbound-started w) 1))
-                    (if (eq? (outbound-phase w) 'closing) 'closing 'running))))))
+         (call-as-atomic
+          (lambda ()
+            (and (not (outbound-stopped? w))
+                 (begin
+                   (set-outbound-started! w (+ (outbound-started w) 1))
+                   (if (eq? (outbound-phase w) 'closing) 'closing 'running))))))
        (when mode
          (define ok? ((outbound-pass! w)))
-         (call-with-semaphore (outbound-lock w)
-           (lambda () (set-outbound-finished! w (outbound-started w))))
+         (call-as-atomic
+          (lambda () (set-outbound-finished! w (outbound-started w))))
          ((outbound-progress! w))
          (when (and ok? (eq? mode 'running)) (loop)))))
    (lambda ()
      (define result
-       (call-with-semaphore (outbound-lock w)
-         (lambda ()
-           (set-outbound-phase! w 'exited)
-           (outbound-close-result w))))
+       (call-as-atomic
+        (lambda ()
+          (set-outbound-phase! w 'exited)
+          (outbound-close-result w))))
      (when result ((outbound-finish! w) result))
      ((outbound-progress! w)))))
 

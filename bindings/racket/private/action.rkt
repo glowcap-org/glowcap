@@ -14,6 +14,7 @@
 
 (require racket/lazy-require
          ffi/unsafe
+         ffi/unsafe/atomic
          "constants.rkt"
          "ffi-host.rkt"
          "errors.rkt"
@@ -21,12 +22,15 @@
          "vat.rkt"
          "host.rkt"
          "host/state.rkt"
+         "host/gift-ids.rkt"
+         (only-in "host/owed-fires.rkt" current-drain-claim settle-owed-fire!)
          "pump.rkt"
          "kept-thread.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
          "host-action-gen.rkt"
-         "callback.rkt")
+         "callback.rkt"
+         (only-in "trampoline.rkt" current-turn turn-context-host))
 
 ;; Dial owns run-dial!; session/close owns session-close!. Promise owns settle-vow!.
 ;; Lazy-require
@@ -40,6 +44,7 @@
   (finish-session-close!)])
 
 (provide drain-host-actions!
+         host-commit!
          spawn-dial-worker
          cancel-dial-worker!)
 
@@ -78,14 +83,24 @@
           (lambda () (on-exit cancelled-now?)))))))
    cancelled?))
 
-;; Mark `worker` cancelled and break it. Returns without waiting for it.
+;; Mark `worker` cancelled and break it, once however often this runs. Returns
+;; without waiting for it.
 (define (cancel-dial-worker! worker)
-  (set-box! (dial-worker-cancelled? worker) #t)
-  (break-thread (dial-worker-thread worker)))
+  (call-as-atomic
+   (lambda ()
+     (unless (unbox (dial-worker-cancelled? worker))
+       (set-box! (dial-worker-cancelled? worker) #t)
+       (break-thread (dial-worker-thread worker))))))
+
+;; The Host's worker table is keyed by one integer for each attempt, so it needs
+;; no `equal?` lookup. A route index fits in 64 bits.
+(define (dial-attempt-key ticket route-index)
+  (bitwise-ior (arithmetic-shift ticket 64) route-index))
 
 ;; ── Park ──────────────────────────────────────────────────────────────────────
 ;; Run `glowcap_host_pump_drain` with park-only arms; return decoded actions
-;; in queue order. Views are copied inside `host-decode-action!` before the
+;; in queue order, whether the drain stopped before the library was dry, and its
+;; failure or #f. Views are copied inside `host-decode-action!` before the
 ;; next pop frees them. Caller holds the host lock; arms must not await.
 (define (park-host-actions! m)
   (define parked '())
@@ -114,16 +129,20 @@
   ;; The actions parked before it are already out of the Host's queue, so the
   ;; failure is answered beside them.
   (values (reverse parked)
-          (not (zero? yielded))
+          ;; A callback that failed ended the drain at the action it took.
+          (or (not (zero? yielded)) (and callback-failure #t))
           (or callback-failure
               (with-handlers ([exn:fail? values]) (check/host rc) #f))))
 
 ;; ── Execute ───────────────────────────────────────────────────────────────────
-;; Honor one parked action under the host lock: FLUSH/CLOSE wake the named
-;; session's writer and NEED_GIFT_ID runs here; dial / settle / fail park as
-;; post-lock fires. Returns the updated fires. The kind inventory is
-;; generated, so `host-dispatch-action!` fails loud on a new kind.
+;; Honor one parked action in the atomic section that took it: FLUSH/CLOSE wake
+;; the named session's writer, dial / settle / fail record post-lock fires on the
+;; Host, and NEED_GIFT_ID records its ticket there.
+;; Nothing here may block. Returns the updated fires, newest first. The kind
+;; inventory is generated, so `host-dispatch-action!` fails loud on a new kind.
 (define (apply-parked-action! m a fires)
+  (define (owe-all thunks) (host-owe-all! m thunks fires))
+  (define (owe thunk) (owe-all (list thunk)))
   (host-dispatch-action!
    a
    (hash
@@ -144,7 +163,7 @@
       (define c (host-session-for-ptr m (cadr act)))
       (when c (arm-session-close-deadline! c DRIVER-TRANSPORT-CLOSE-MS))
       (if (and c (outbound-close-after-flush! (session-outbound c) (caddr act)))
-          (cons (lambda () (finish-session-close! c (caddr act))) fires)
+          (owe (lambda (_settle!) (finish-session-close! c (caddr act))))
           fires))
     'dial
     (lambda (act)
@@ -154,14 +173,12 @@
       ;; pending route for this attempt.
       (define ticket (cadr act))
       (define route-index (caddr act))
-      (define attempt (cons ticket route-index))
+      (define attempt (dial-attempt-key ticket route-index))
       (define start (make-semaphore 0))
       (define worker
         (spawn-dial-worker
          start
-         (lambda (cancelled?)
-           (without-deferred-drain-effects
-            (lambda () (run-dial! m ticket route-index cancelled?))))
+         (lambda (cancelled?) (run-dial! m ticket route-index cancelled?))
          ;; The worker leaves the table and reads its cancellation in one
          ;; locked step, so exactly one of it and the canceller reports.
          #:on-exit
@@ -173,44 +190,39 @@
                 (hash-remove! (host-dial-workers m) attempt)
                 (cancelled?))))
            (when (eq? report? #t)
-             (without-deferred-drain-effects
-              (lambda () (report-dial-cancelled! m ticket route-index)))))))
+             (report-dial-cancelled! m ticket route-index)))))
       (hash-set! (host-dial-workers m) attempt worker)
-      (cons (lambda () (semaphore-post start)) fires))
+      ;; The worker waits for one post, so a repeated one changes nothing.
+      (owe (lambda (_settle!) (semaphore-post start))))
     'cancel-dial
     (lambda (act)
       (define ticket (cadr act))
       (define route-index (caddr act))
-      (define attempt (cons ticket route-index))
-      (cons
-        (lambda ()
+      (define attempt (dial-attempt-key ticket route-index))
+      (owe
+        (lambda (_settle!)
           ;; A running worker reports from its own exit once its guard has
           ;; closed what it opened. Waiting for it here would hold the
-          ;; draining thread behind a worker whose break waits on C.
-          (define running
-            (call-with-host/allow-released
-             m
-             (lambda ()
-               (define worker (hash-ref (host-dial-workers m) attempt #f))
-               (when worker (cancel-dial-worker! worker))
-               worker)))
-          (unless (dial-worker? running)
-            (call-with-host
-             m
-             (lambda ()
-               (check/host (glowcap_host_dial_cancelled (host-ptr m) ticket route-index))))))
-        fires))
+          ;; draining thread behind a worker whose break waits on C. The Host
+          ;; ignores a second report of one attempt.
+          (call-with-host/allow-released
+           m
+           (lambda ()
+             (define worker (hash-ref (host-dial-workers m) attempt #f))
+             (if worker
+                 (cancel-dial-worker! worker)
+                 (check/host (glowcap_host_dial_cancelled (host-ptr m) ticket route-index))))))))
     'need-gift-id
     (lambda (act)
-      (host-provide-gift-id! m (cadr act))
+      (host-park-gift-ticket! m (cadr act))
       fires)
     'settle
     (lambda (act)
-      (append (reverse (settle-vow! m (cadr act) (cons 'ok (caddr act)))) fires))
+      (owe-all (settle-vow! m (cadr act) (cons 'ok (caddr act)))))
     'fail
     (lambda (act)
       (define outcome (vow-failure-outcome (caddr act) (cadddr act) (list-ref act 4)))
-      (append (reverse (settle-vow! m (cadr act) outcome)) fires))
+      (owe-all (settle-vow! m (cadr act) outcome)))
     'resume
     (lambda (_act)
       ;; The shared C pump reports this separately before dispatch; retain the
@@ -219,13 +231,13 @@
 
 ;; The one loop rule's drain: park via the shared C wrapper until dry, honoring
 ;; each arm, and return the `drain-effects` (listener fires and dial executors)
-;; the caller runs with `run-drain-effects!` once the host lock is released.
-;; The host lock is held. A NEED_GIFT_ID's provide may queue FLUSH legs, so we
-;; re-park until the queue is empty (same as the pre-wrapper pull loop). FLUSH
-;; order is action order, which is how the gifter's deposit leaves on the
-;; exporter session before the give leaves on the serving one (the host queues
-;; them exporter-first); the per-session FIFO preserves that order across
-;; threads. SETTLE/FAIL route each vow's outcome to the `session-vow`
+;; the caller's bracket runs once the host lock is released. The caller is in the
+;; locked half of `with-host-drain`, which is one atomic section. Answering a
+;; NEED_GIFT_ID may queue FLUSH legs, so we re-park until the queue is empty. FLUSH
+;; order is action order, which is how the
+;; gifter's deposit leaves on the exporter session before the give leaves on the
+;; serving one (the host queues them exporter-first), and the per-session FIFO
+;; preserves that order across threads. SETTLE/FAIL route each vow's outcome to the `session-vow`
 ;; awaiting that id (registered at mint under this same lock), so the
 ;; completion always finds its box.
 (define (drain-host-actions! m)
@@ -239,34 +251,102 @@
       ((unbox loop-drain-hook) m lp)
       (drain-pump-actions! m)))
 
+;; What one library drain left: its fires newest first, whether it handed over
+;; any action or ran a behavior, whether the library holds more, and its first
+;; failure.
+(struct drained (fires any? more? failure))
+
+;; Take every action the library has ready and apply it. The library no longer
+;; holds an action it handed over, so the caller's atomic section covers both. A
+;; failure to apply one action does not stop the ones behind it.
+(define (take-host-actions! m earlier)
+  ;; The FFI drain resumes queued Host work before its first external
+  ;; action and may synchronously invoke a behavior.
+  (define-values (called-back? parked more? failure)
+    (call-noting-callbacks
+     (lambda ()
+       (parameterize ([current-deliver-owner m])
+         (park-host-actions! m)))))
+  (define first-failure failure)
+  (define fires
+    (for/fold ([fires earlier]) ([a (in-list parked)])
+      (with-handlers ([raised-failure?
+                       (lambda (error)
+                         (set! first-failure
+                               (if first-failure
+                                   (retain-cleanup-failure first-failure error)
+                                   error))
+                         fires)])
+        (apply-parked-action! m a fires))))
+  (drained fires called-back? more? first-failure))
+
+;; Record on the Host that the library still holds work and no drain is taking
+;; it, and return the fire that drains it. This is the one record of that fact.
+;; Every Host wait watches the ledger, so a waiter drains the rest when the claim
+;; that promised to has ended. The caller is in the atomic section that leaves
+;; the work behind.
+(define (owe-drain! m #:claim [claim (current-drain-claim)])
+  (host-owe!
+   m
+   #:claim claim
+   (lambda (settle!)
+     (with-host-drain m #:allow-released? #t (lambda () (drain-the-rest! m settle!))))))
+
+(define (drain-the-rest! m settle!)
+  (settle!)
+  (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m)))
+
+;; Run `commit`, which calls a library verb and adopts what it answers, and drain
+;; what the verb queued, all in one locked half. This is how a verb commits
+;; outside a session's own flush. Inside a turn of the same Host the enclosing
+;; drain takes the work. Inside another Host's turn nothing here may drain, so the
+;; work is recorded for whoever waits on `m`.
+(define (host-commit! m commit)
+  (define turn (current-turn))
+  (cond
+    [(not turn)
+     (with-host-drain m
+       (lambda ()
+         (define result (commit))
+         (values (drain-host-actions! m) result)))]
+    [else
+     (call-with-host m
+       (lambda ()
+         (call-as-atomic
+          (lambda ()
+            (begin0 (commit)
+              (unless (eq? (turn-context-host turn) m)
+                (owe-drain! m #:claim #f)
+                (host-bump-progress! m)))))))]))
+
 (define (drain-pump-actions! m)
   (let loop ([fires '()] [popped? #f])
-    ;; The FFI drain resumes queued Host work before its first external
-    ;; action and may synchronously invoke a behavior.
-    (define-values (parked yielded? failure)
-      (parameterize ([current-deliver-owner m])
-        (park-host-actions! m)))
-    (define any-popped? (or popped? (pair? parked)))
-    (define f
-      (for/fold ([fires fires]) ([a (in-list parked)])
-        (apply-parked-action! m a fires)))
+    (define pass (take-host-actions! m fires))
+    (define f (drained-fires pass))
+    ;; A turn this pass resumed may have parked a session release.
+    (define-values (answered? failure)
+      (if (drained-failure pass)
+          (values #f (drained-failure pass))
+          (with-handlers ([raised-failure? (lambda (error) (values #t error))])
+            (define released? (host-drain-parked-releases! m))
+            (values (or (host-answer-gift-tickets! m) released?) #f))))
+    (define any-popped? (or popped? (drained-any? pass) answered?))
     (cond
-      [failure (drain-effects (reverse f) #f any-popped? failure)]
-      [yielded?
+      [(drained-more? pass)
        ;; The continuation reacquires the host lock only after the current
-       ;; effects have run and the Racket scheduler has received a turn.
+       ;; effects have run and the Racket scheduler has received a turn. The
+       ;; library holds the rest until then, so it is owed from here.
+       (define rest (owe-drain! m))
        (drain-effects
         (reverse f)
         (lambda ()
-          (call-with-host*
-           m
-           (lambda () no-drain-effects)
-           (lambda () (drain-host-actions! m))))
-        any-popped?
-        #f)]
-      [(null? parked) (drain-effects (reverse f) #f any-popped? #f)]
-      [else
-       (loop f any-popped?)])))
+          (call-with-host-pass
+           m (lambda () (drain-the-rest! m (lambda () (settle-owed-fire! rest))))))
+        #t
+        failure)]
+      [failure (drain-effects (reverse f) #f any-popped? failure)]
+      [(or (drained-any? pass) answered?) (loop f any-popped?)]
+      [else (drain-effects (reverse f) #f any-popped? #f)])))
 
 ;; Drive a byte-fed Host close without choosing any lifecycle transition here:
 ;; the core emits every effect, this loop executes it, supplies monotonic time,
@@ -283,26 +363,23 @@
     (define state #f)
     (define close-code OK)
     (define wait-ms -1)
-    (define fx
-      (call-with-host
-       m
-       (lambda ()
-         (define-values (rc lifecycle)
-           (glowcap_host_close_progress (host-ptr m) (monotonic-ms)))
-         (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
-         (set! close-code rc)
-         (set! state lifecycle)
-         ;; Drain what progress queued before parking; a productive drain
-         ;; bumps below, forcing one more progress check instead of parking
-         ;; over undrained work.
-         (define effects (drain-host-actions! m))
-         (unless (lifecycle-closed? lifecycle)
-           (define-values (wrc w)
-             (glowcap_host_close_wait_ms (host-ptr m) (monotonic-ms)))
-           (check/host wrc)
-           (set! wait-ms w))
-         effects)))
-    (run-drain-effects+bump! m fx #:idle-silent? #t)
+    (with-host-drain m #:idle-silent? #t
+      (lambda ()
+        (define-values (rc lifecycle)
+          (glowcap_host_close_progress (host-ptr m) (monotonic-ms)))
+        (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
+        (set! close-code rc)
+        (set! state lifecycle)
+        ;; Drain what progress queued before parking; a productive drain
+        ;; bumps below, forcing one more progress check instead of parking
+        ;; over undrained work.
+        (define effects (drain-host-actions! m))
+        (unless (lifecycle-closed? lifecycle)
+          (define-values (wrc w)
+            (glowcap_host_close_wait_ms (host-ptr m) (monotonic-ms)))
+          (check/host wrc)
+          (set! wait-ms w))
+        effects))
     (cond
       [(lifecycle-closed? state) close-code]
       [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]

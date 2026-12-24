@@ -89,10 +89,19 @@
                           (sym "closing")])))
      (semaphore-post hr-ready)
      (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))
+     ;; Serving ends with the session, and the Host's release follows it on the
+     ;; release worker. A second close here would start a release of its own, so
+     ;; this only watches for the one the behavior asked for. The caller bounds
+     ;; the wait.
+     (let await-release ()
+       (unless (unbox (host-released? m)) (sleep 0.001) (await-release)))
      (channel-put hr-state
-                  (list (unbox (host-released? m))
-                        (hash-count (host-keep m))
-                        (hash-count (host-sessions m)))))))
+                  (call-with-host/terminal
+                   m
+                   (lambda ()
+                     (list (unbox (host-released? m))
+                           (hash-count (host-keep m))
+                           (hash-count (host-sessions m)))))))))
 (define hr-session (open-test-session (tcp-locator "127.0.0.1" (server-port hr-server))))
 (define hr-sibling (open-test-session (tcp-locator "127.0.0.1" (server-port hr-server))))
 (semaphore-wait hr-ready)
@@ -121,7 +130,14 @@
 (define rr-host (make-fresh-host))
 (define rr-started (make-semaphore 0))
 (define rr-results (make-channel))
-(semaphore-wait (host-lock rr-host))
+(define rr-locked (make-semaphore 0))
+(define rr-unlock (make-semaphore 0))
+(void
+ (thread
+  (lambda ()
+    (call-with-host rr-host
+                    (lambda () (semaphore-post rr-locked) (semaphore-wait rr-unlock))))))
+(semaphore-wait rr-locked)
 (for ([i (in-range 2)])
   (thread
    (lambda ()
@@ -132,8 +148,8 @@
 (semaphore-wait rr-started)
 (semaphore-wait rr-started)
 ;; Let both green threads reach the held lock before admitting either one.
-(sleep 0)
-(semaphore-post (host-lock rr-host))
+(expect (sync/timeout 10 (system-idle-evt)) "a thread never came to rest at the held lock or barrier")
+(semaphore-post rr-unlock)
 (define rr-first (sync/timeout 10 rr-results))
 (define rr-second (sync/timeout 10 rr-results))
 (when (exn? rr-first) (raise rr-first))
@@ -182,7 +198,7 @@
 (semaphore-wait re-join-entered)
 ;; Give the second caller a turn to enter the already-installed barrier, then
 ;; terminate only the caller that originally requested FINISH.
-(sleep 0)
+(expect (sync/timeout 10 (system-idle-evt)) "a thread never came to rest at the held lock or barrier")
 (kill-thread re-finish-thread)
 (thread-wait re-finish-thread)
 (define re-cancel-thread
@@ -357,7 +373,7 @@
        (session-close! sc-session #:pending 'finish #:grace-ms #f)
        (channel-put sc-results 'joined)))))
 (semaphore-wait sc-join-entered)
-(sleep 0)
+(expect (sync/timeout 10 (system-idle-evt)) "a thread never came to rest at the held lock or barrier")
 (kill-thread sc-first)
 (thread-wait sc-first)
 (define sc-cancel
@@ -487,7 +503,7 @@
 ;; Interrupt only once the serving thread holds the reader gate, so the break
 ;; lands in the blocking read rather than before serving began.
 (let wait ([n 0])
-  (unless (or (unbox (async-connection-reader (session-async (unbox bk-host-session))))
+  (unless (or (claim-holder (async-connection-reader (session-async (unbox bk-host-session))))
               (> n 500))
     (sleep 0.01)
     (wait (add1 n))))

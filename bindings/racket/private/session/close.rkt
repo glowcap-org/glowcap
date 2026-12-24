@@ -3,7 +3,8 @@
 ;; Host selects protocol effects; this leaf owns only Racket scheduling,
 ;; callback-unwind deferral, retained worker state, and terminal projection.
 
-(require "../constants.rkt"
+(require ffi/unsafe/atomic
+         "../constants.rkt"
          "../ffi-host.rkt"
          "../errors.rkt"
          "../host.rkt"
@@ -37,31 +38,28 @@
     (unless (session-released? c)
       (define gen (host-progress-evt m))
       (define wait-ms -1)
-      (define fx
-        (call-with-host
-         m
-         (lambda ()
-           (cond
-             ;; A sibling may have released this session while this thread was
-             ;; parked on the lock; its handle must see no further host verb.
-             [(session-released? c) no-drain-effects]
-             [else
-              (define-values (rc state)
-                (glowcap_host_session_close_progress
-                 (session-ptr c) (monotonic-ms)))
-              (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
-              ;; The loop's exit is the session's release (it rides an action
-              ;; drained here), so the returned lifecycle state is not read.
-              (void state)
-              ;; Drain what progress queued (this session's release rides an
-              ;; action) before parking; a productive drain bumps below.
-              (define effects (drain-host-actions! m))
-              (define-values (wrc w)
-                (glowcap_host_close_wait_ms (host-ptr m) (monotonic-ms)))
-              (check/host wrc)
-              (set! wait-ms w)
-              effects]))))
-      (run-drain-effects+bump! m fx #:idle-silent? #t)
+      (with-host-drain m #:idle-silent? #t
+        (lambda ()
+          (cond
+            ;; A sibling may have released this session while this thread was
+            ;; parked on the lock; its handle must see no further host verb.
+            [(session-released? c) no-drain-effects]
+            [else
+             (define-values (rc state)
+               (glowcap_host_session_close_progress
+                (session-ptr c) (monotonic-ms)))
+             (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
+             ;; The loop's exit is the session's release (it rides an action
+             ;; drained here), so the returned lifecycle state is not read.
+             (void state)
+             ;; Drain what progress queued (this session's release rides an
+             ;; action) before parking; a productive drain bumps below.
+             (define effects (drain-host-actions! m))
+             (define-values (wrc w)
+               (glowcap_host_close_wait_ms (host-ptr m) (monotonic-ms)))
+             (check/host wrc)
+             (set! wait-ms w)
+             effects])))
       (unless (session-released? c)
         (if (>= wait-ms 0)
             (sync/timeout (/ wait-ms 1000.0) gen)
@@ -105,16 +103,14 @@
 ;; Callback-unwind drains use this without joining: the worker itself needs the
 ;; lock to drive close progress after the enclosing feed releases it.
 (define (start-session-close-worker!/locked c)
-  (define barrier (session-close-barrier (make-semaphore 0) (box #f) #f))
-  (hash-set! session-close-active c barrier)
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (error)
-                     (hash-remove! session-close-active c)
-                     (raise error))])
-    (set-session-close-barrier-worker!
-     barrier
-     (kept-thread (lambda () (run-session-close-worker! c barrier)))))
-  barrier)
+  (call-as-atomic ; a kill leaves no barrier without its worker
+   (lambda ()
+     (define barrier (session-close-barrier (make-semaphore 0) (box #f) #f))
+     (set-session-close-barrier-worker!
+      barrier
+      (kept-thread (lambda () (run-session-close-worker! c barrier))))
+     (hash-set! session-close-active c barrier)
+     barrier)))
 
 ;; Callback-time requests are already recorded in FFI state. This table is
 ;; only a one-shot scheduling marker for the executor that waits after unwind.
@@ -123,44 +119,50 @@
   (call-with-host/terminal
    m
    (lambda ()
-     (define pending? (hash-ref session-close-pending c #f))
-     (hash-remove! session-close-pending c)
-     (when (and pending?
-                (not (session-released? c))
-                (not (hash-ref session-close-active c #f)))
-       (start-session-close-worker!/locked c)))))
+     (call-as-atomic
+      (lambda ()
+        (define pending? (hash-ref session-close-pending c #f))
+        (hash-remove! session-close-pending c)
+        (when (and pending?
+                   (not (session-released? c))
+                   (not (hash-ref session-close-active c #f)))
+          (start-session-close-worker!/locked c)))))))
 
 (define (session-close/options! c options)
   (define m (session-host c))
+  ;; A close request issued outside a turn is close-relevant activity: a
+  ;; driver already parked on host progress with no finite deadline must
+  ;; re-check, so the request bumps in its own section. A mid-turn request needs no
+  ;; bump here, because the enclosing drain bumps when the turn unwinds. Bumping
+  ;; earlier lets the turn's own pump observe closure before the parked release
+  ;; executes.
+  (define (wait-for barrier)
+    (host-bump-progress! m)
+    (list 'wait barrier))
   (define disposition
     (call-with-host/terminal
      m
      (lambda ()
-       (parameterize-break
-        #f
-        (cond
-          [(session-released? c) '(released)]
-          [(hash-ref session-close-active c #f)
-           => (lambda (barrier)
-                (when (and options (not (session-released? c)))
-                  (begin-session-close/locked! c options))
-                (if (inside-turn?) '(deferred) (list 'wait barrier)))]
-          [(inside-turn?)
-           (begin-session-close/locked! c options)
-           (define already-pending? (hash-ref session-close-pending c #f))
-           (hash-set! session-close-pending c #t)
-           (unless already-pending?
-             (host-park-release! m (lambda () (drain-pending-session-close! c))))
-           '(deferred)]
-          [else
-           (begin-session-close/locked! c options)
-           (list 'wait (start-session-close-worker!/locked c))])))))
-  ;; A close request issued outside a turn is close-relevant activity: a
-  ;; driver already parked on host progress with no finite deadline must
-  ;; re-check. A mid-turn request needs no bump here, because the enclosing
-  ;; drain bumps when the turn unwinds; bumping earlier lets the turn's own
-  ;; pump observe closure before the parked release executes.
-  (when (eq? (car disposition) 'wait) (host-bump-progress! m))
+       ;; The request and the worker that drives it are one atomic section, so a
+       ;; close the library has begun always has its driver.
+       (call-as-atomic
+        (lambda ()
+          (cond
+            [(session-released? c) '(released)]
+            [(hash-ref session-close-active c #f)
+             => (lambda (barrier)
+                  (when options (begin-session-close/locked! c options))
+                  (if (inside-turn?) '(deferred) (wait-for barrier)))]
+            [(inside-turn?)
+             (begin-session-close/locked! c options)
+             (define already-pending? (hash-ref session-close-pending c #f))
+             (hash-set! session-close-pending c #t)
+             (unless already-pending?
+               (host-park-release! m (lambda () (drain-pending-session-close! c))))
+             '(deferred)]
+            [else
+             (begin-session-close/locked! c options)
+             (wait-for (start-session-close-worker!/locked c))]))))))
   (case (car disposition)
     [(released deferred)
      (unless (eq? (car disposition) 'deferred)
@@ -186,13 +188,17 @@
 ;; Observe terminal session retirement without requesting close or starting
 ;; `session-serve`. Independent and late observers share the terminal result.
 ;; Breaking a waiting thread leaves the connection and its other observers live.
+;; An observer ends a session whose reader was killed, since it may be the only
+;; thread left that would.
 (define (session-wait-closed c)
+  (define m (session-host c))
   (let loop ()
     (cond
-      [(session-released? c)
-       (raise-session-terminal-failure! c)]
+      [(session-released? c) (raise-session-terminal-failure! c)]
+      [(session-reader-died? c) (end-unread-session! c) (loop)]
       [else
-       (define gen (host-progress-evt (session-host c)))
-       (unless (session-released? c)
-         (sync gen)
-         (loop))])))
+       (run-orphaned-fires! m)
+       (define gen (host-progress-evt m))
+       (unless (or (session-released? c) (session-reader-died? c))
+         (sync gen (session-reader-died-evt c)))
+       (loop)])))

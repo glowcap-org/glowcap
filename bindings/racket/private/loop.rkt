@@ -58,7 +58,7 @@
                    #:features features)))
   (define lp
     (driver-loop #f m (fresh-event-buf)
-                 (make-hash) (make-hash) (make-hash)
+                 (make-hasheqv) (make-hasheqv) (make-hasheqv)
                  (box 'open) #f (make-semaphore 0) #f #f))
   (define options
     (make-GlowcapDriverOptions DRIVER-OPTIONS-ABI-VERSION (ctype-sizeof _GlowcapDriverOptions)

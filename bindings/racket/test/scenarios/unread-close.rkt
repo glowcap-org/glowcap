@@ -1,12 +1,10 @@
 #lang racket/base
 ;; One family of the Racket binding's test suite, loadable on its own.
 
-(require racket/random
-         racket/tcp
+(require racket/tcp
          "../../glowcap-tcp.rkt"
          "../../private/session.rkt"
          "../../private/session/close.rkt"
-         "../../private/session/establish.rkt"
          "../../private/session/outbound.rkt"
          "../../private/session/state.rkt"
          "../../private/host.rkt"
@@ -14,25 +12,7 @@
          "../../private/async.rkt"
          "../../private/constants.rkt"
          "../../private/errors.rkt"
-         "../../private/tcp-channel.rkt"
          "support.rkt")
-
-;; Run `thunk` on its own thread and return its value or the exception it
-;; raised, or fail once it outlasts `seconds`.
-(define (within seconds what thunk)
-  (define result (make-channel))
-  (thread (lambda () (channel-put result (with-handlers ([exn? values]) (thunk)))))
-  (define outcome (sync/timeout seconds (wrap-evt result list)))
-  (unless outcome (fail (format "~a did not finish within ~a seconds" what seconds)))
-  (car outcome))
-
-;; Dial `port` as `open-tcp-byte-transport` does, and keep the output port, whose
-;; readiness says whether the socket still takes bytes.
-(define (dial-socket port)
-  (define connection (make-custodian))
-  (define-values (in out)
-    (parameterize ([current-custodian connection]) (tcp-connect "127.0.0.1" port)))
-  (values (port-transport in out #:custodian connection) out))
 
 ;; Wait until the socket under `out` takes no more bytes, so a write still under
 ;; way has parked. The kernel can grow its buffers while they fill, so the socket
@@ -44,44 +24,6 @@
               (when (< full 100)
                 (sleep 0.001)
                 (loop (if (sync/timeout 0 out) 0 (add1 full))))))))
-
-;; Two Hosts with one byte-fed session between them over real sockets. `use`
-;; receives the dialing session, its Host, a far capability, the thread that
-;; reads for the partner, and the dialing socket's output port. Breaking that
-;; thread leaves a live partner that reads nothing.
-(define (with-socket-pair use)
-  (define listener (tcp-listen 0 4 #t "127.0.0.1"))
-  (define-values (_host port _remote _remote-port) (tcp-addresses listener #t))
-  (define exporter (make-host (crypto-random-bytes 32)))
-  (define dialer (make-host (crypto-random-bytes 32)))
-  (host-publish exporter "sink" (lambda (_method . _args) #t))
-  (define accepted-ch (make-channel))
-  (thread
-   (lambda ()
-     (channel-put
-      accepted-ch
-      (with-handlers ([exn? values])
-        (define-values (in out) (tcp-accept listener))
-        (establish-accepted-session exporter "tcp" (format "127.0.0.1:~a" port)
-                                    (port-transport in out)
-                                    #:designator-scheme DESIGNATOR-SCHEME-ADDRESS
-                                    #:verified-channel-key #f
-                                    #:handshake-timeout-ms 5000)))))
-  (define-values (dialed-transport out) (dial-socket port))
-  (define dialed
-    (establish-dialed-locator-session dialer (tcp-locator "127.0.0.1" port)
-                                      dialed-transport
-                                      #:verified-channel-key #f
-                                      #:handshake-timeout-ms 5000))
-  (define accepted (channel-get accepted-ch))
-  (when (exn? accepted) (raise accepted))
-  (define reader
-    (thread (lambda () (with-handlers ([exn? void]) (session-serve accepted)))))
-  (define sink (within 5 "the fetch" (lambda () (session-fetch dialed "sink"))))
-  (when (exn? sink) (raise sink))
-  (use dialed dialer sink reader out)
-  (tcp-close listener)
-  (within 5 "the partner's Host close" (lambda () (host-close! exporter))))
 
 (define unread-message #rx"the partner did not read the session's close before its deadline")
 (define (timeout-failure? outcome)

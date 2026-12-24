@@ -64,12 +64,18 @@ Save this as `server.rkt` and run `racket server.rkt` in another terminal.
 (flush-output)
 (let loop ()
   (define session (accept server))
-  (dynamic-wind
-    void
-    (lambda () (session-serve session))
-    (lambda () (session-close! session)))
+  (with-handlers ([exn:fail?
+                   (lambda (error)
+                     (eprintf "session failed: ~a\n" (exn-message error)))])
+    (dynamic-wind
+      void
+      (lambda () (session-serve session))
+      (lambda () (session-close! session))))
   (loop))
 ```
+
+`session-serve` raises when its session ends in failure. Catching that inside
+the loop keeps the server accepting the next session.
 
 `glowcap.rkt` provides sessions, hosts, values, locators, and the actor API.
 Its actor vocabulary follows Racket and Goblins style: `spawn`, `$`, `<-`,
@@ -163,6 +169,19 @@ locator as text, and `server-port` returns the port the provider bound.
 - Every listener takes `#:options`, but only the TCP package defines any. The
   iroh, onion, and relay providers refuse anything but an empty value when the
   listener opens.
+
+## Killing or breaking a thread
+
+You can kill or break a thread that is using a Host, a session, or a server, at
+any point. The Host stays usable, and another thread that waits on it or drives
+it finishes what the ended thread left. Three things end with a killed thread:
+
+- A session whose bytes Racket reads itself, over a registered connector, ends
+  when the thread reading it is killed. A break leaves that session running, and
+  so does killing a thread that waits on a driver-loop session.
+- A session still opening over a connector closes with its Host if the thread
+  opening it is killed.
+- A listener that had already started does not start again.
 
 ## Hosted behavior rules
 

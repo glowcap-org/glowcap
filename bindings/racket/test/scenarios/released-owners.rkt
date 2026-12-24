@@ -19,7 +19,7 @@
                   listener-failed! driver-loop-state)
          (only-in "../../private/loop/listeners.rkt" make-loop-server loop-server-close!)
          (only-in "../../private/driver-failure.rkt" driver-failure)
-         racket/async-channel
+         (only-in "../../private/loop/accept-queue.rkt" make-accept-queue)
          "../../private/constants.rkt"
          "../../private/errors.rkt"
          "support.rkt")
@@ -194,7 +194,7 @@
                  (list 'failed (make-glowcap-error ERR-TIMEOUT "listen: bind timed out") ERR-TIMEOUT))])
   (define-values (state outcome expected) (apply values row))
   (define listener
-    (loop-listener #f 1 (make-semaphore 0) (box outcome) (box state) (make-async-channel)))
+    (loop-listener #f 1 (make-semaphore 0) (box outcome) (box state) (make-accept-queue)))
   (define code (refusal-code (lambda () (loop-listener-locator #f listener))))
   (expect (equal? code expected)
           (format "a ~a listener answered ~s for its locator instead of ~s" state code expected)))

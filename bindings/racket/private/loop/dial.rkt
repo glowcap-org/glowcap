@@ -11,9 +11,11 @@
          "../pump.rkt"
          "../action.rkt"
          (combine-in "../host.rkt" "../host/state.rkt")
+         (only-in "../host/owed-fires.rkt" call-with-drain-claim)
          (combine-in "../session.rkt" "../session/state.rkt")
          "../transport.rkt"
          "stepper.rkt"
+         "dial-waiter.rkt"
          "../callback.rkt")
 
 (provide loop-connect-session
@@ -28,52 +30,49 @@
 ;; `glowcap_driver_step_wait_ms`. The driver's event result is the
 ;; authoritative failure category; its message remains diagnostic detail.
 ;;
-;; One guard owns the dial from its admission until the wrapper owns the
-;; session. Breaks reach the admitting drain and the parked wait, and nothing
-;; between the settled result and the wrapper.
+;; The dial's claim covers it from admission until a wrapper owns the session it
+;; opened (`dial-waiter.rkt`), so a caller that is killed or leaves early gives the
+;; session to the next drain. Breaks reach the admitting drain
+;; and the parked wait, and nothing between the settled result and the wrapper.
 (define (loop-connect-session lp locator-uri [options #f])
   (define m (driver-loop-host lp))
-  (define w (loop-dial-waiter (make-semaphore 0) (box #f)))
   (define c-options (operation-options->c 'runtime-connect options))
-  (define admitted #f)
-  ;; The driver has no verb that cancels an admitted dial. A caller that
-  ;; leaves on a break or a failure gives up its waiter under the Host lock, so
-  ;; a session the dial opens later is released by the event dispatch, and one
-  ;; it already opened is released here.
-  (define (abandon-dial!)
-    (when admitted
-      (call-with-host/terminal
-       m
-       (lambda ()
-         (hash-remove! (driver-loop-dials lp) admitted)
-         (define r (unbox (loop-dial-waiter-result w)))
-         (when (and r (eq? (car r) 'ok))
-           (set-box! (loop-dial-waiter-result w) #f)
-           (loop-session-release! lp (cdr r)))))))
   (define caller-breaks? (break-enabled))
-  (parameterize-break #f
-    (with-handlers ([void (lambda (e) (abandon-dial!) (raise e))])
-      (parameterize-break caller-breaks?
-        (with-host-drain m
-          (lambda ()
-            (parameterize-break #f
-              (define-values (rc operation-id)
-                (call-with-locator-view
-                 locator-uri
-                 (lambda (view)
-                   (glowcap_driver_dial (driver-loop-handle lp) view c-options))))
-              (check/driver rc)
-              (hash-set! (driver-loop-dials lp) operation-id w)
-              (set! admitted operation-id))
-            (drain-host-actions! m)))
-        (await-dial! lp m w))
-      (wrap-loop-session lp (opened-session w) #f))))
+  (call-with-drain-claim
+   (lambda ()
+     (define w (make-dial-waiter))
+     (define admitted #f)
+     ;; The driver has no verb that cancels an admitted dial, so a caller that
+     ;; leaves gives up its waiter. The event dispatch releases a session that
+     ;; opens with no waiter.
+     (define (withdraw! e)
+       (when admitted
+         (call-with-host/terminal
+          m (lambda () (hash-remove! (driver-loop-dials lp) admitted))))
+       (raise e))
+     (parameterize-break #f
+       (with-handlers ([void withdraw!])
+         (parameterize-break caller-breaks?
+           (with-host-drain m
+             (lambda ()
+               (define-values (rc operation-id)
+                 (call-with-locator-view
+                  locator-uri
+                  (lambda (view)
+                    (glowcap_driver_dial (driver-loop-handle lp) view c-options))))
+               (check/driver rc)
+               (hash-set! (driver-loop-dials lp) operation-id w)
+               (set! admitted operation-id)
+               (drain-host-actions! m)))
+           (await-dial! lp m w))
+         (raise-unopened-dial! w)
+         (wrap-loop-session lp (lambda () (take-opened-session! w)) #f))))))
 
-;; The session a settled dial opened, or its failure raised.
-(define (opened-session w)
-  (define r (or (unbox (loop-dial-waiter-result w)) '(closed)))
+;; Raise the failure of a settled dial that opened no session.
+(define (raise-unopened-dial! w)
+  (define r (or (dial-waiter-outcome w) '(closed)))
   (case (car r)
-    [(ok) (cdr r)]
+    [(ok) (void)]
     [(fail)
      (raise (driver-failure-exn 'connect (cadr r) #f))]
     [(error) (raise (cdr r))]
@@ -101,7 +100,7 @@
   ;; The deadline read takes the Host lock, where loop release commits: a
   ;; release that settled this waiter wins, and an unsettled waiter on a
   ;; released loop ends as closed below.
-  (define result-sema (loop-dial-waiter-sema w))
+  (define result-sema (dial-waiter-settled w))
   (let wait ()
     (unless (sync/timeout 0 result-sema)
       (define wait-ms
@@ -133,40 +132,57 @@
 ;; with the driver loop as the transport and the drain. The handshake
 ;; already ran inside the loop's steps, so the session arrives open and the
 ;; byte pump's tail-resume never applies.
-(define (wrap-loop-session lp ptr time-travel?)
+;;
+;; `take!` gives up whatever held the handle and returns it, or returns #f when
+;; another thread took it, and then so does this. The take and the wrapper's
+;; registration on the Host share the drain's atomic section, so the handle always
+;; has one owner. Nothing in it blocks.
+(define (wrap-loop-session lp take! time-travel?)
   (define m (driver-loop-host lp))
-  (define-values (c retire!)
-    (call-with-host m
-      (lambda ()
-        (define c (build-session m ptr (loop-transport) time-travel?))
-        (set-box! (async-connection-tail-resumed? (session-async c)) #t)
-        ;; Post-open setup happens between accept (or dial) and serve; the hook
-        ;; is how serve tells the loop to start delivering this session's
-        ;; inbound (early bytes replay in order). Idempotent on the FFI side.
-        ;; The handle is read under the host lock, where every release commits,
-        ;; so a session the loop already closed and released is never served.
-        (set-box! (async-connection-serve-hook (session-async c))
-                  (lambda ()
-                    (call-with-host*
-                     m
-                     void
-                     (lambda ()
-                       (unless (session-released? c)
-                         ;; Serving releases frames parked behind the handshake
-                         ;; and may invoke a hosted behavior before returning.
-                         (define-values (callback-failure rc)
-                           (call-latching-callbacks
-                            (lambda ()
-                              (parameterize ([current-deliver-owner m])
-                                (glowcap_driver_session_serve (driver-loop-handle lp) ptr)))))
-                         (when callback-failure (raise callback-failure))
-                         (check/driver rc))))))
-        (define terminal (hash-ref (driver-loop-closed-ptrs lp) (session-key ptr) #f))
-        (hash-remove! (driver-loop-closed-ptrs lp) (session-key ptr))
-        ;; The driver closed this session before any wrapper existed, so no
-        ;; SESSION_CLOSED projection will retire its handle. Retire it the same
-        ;; way, after the lock: a later close or serve then finds it released
-        ;; instead of waiting for an event already consumed.
-        (values c (and terminal (note-driver-closed-session! c (and (exn? terminal) terminal)))))))
-  (when retire! (run-drain-effects! m (drain-effects (list retire!) #f #t #f)))
-  c)
+  (with-host-drain m #:idle-silent? #t
+    (lambda ()
+      (define ptr (take!))
+      (define wrapped (and ptr (wrap-taken-session! lp ptr time-travel?)))
+      (cond
+        [wrapped (values (drain-effects (cdr wrapped) #f #t #f) (car wrapped))]
+        [else (values no-drain-effects #f)]))))
+
+;; The wrapper paired with the fires it owes.
+(define (wrap-taken-session! lp ptr time-travel?)
+  (define m (driver-loop-host lp))
+  (define c (build-session m ptr (loop-transport) time-travel?))
+  (set-box! (async-connection-tail-resumed? (session-async c)) #t)
+  ;; Post-open setup happens between accept (or dial) and serve; the hook
+  ;; is how serve tells the loop to start delivering this session's
+  ;; inbound (early bytes replay in order). Idempotent on the FFI side.
+  ;; The handle is read under the host lock, where every release commits,
+  ;; so a session the loop already closed and released is never served.
+  (set-box! (async-connection-serve-hook (session-async c))
+            (lambda ()
+              (with-host-drain m #:allow-released? #t
+                (lambda ()
+                  (cond
+                    [(session-released? c) no-drain-effects]
+                    [else
+                     ;; Serving releases frames parked behind the handshake
+                     ;; and may invoke a hosted behavior before returning.
+                     (define-values (callback-failure rc)
+                       (call-latching-callbacks
+                        (lambda ()
+                          (parameterize ([current-deliver-owner m])
+                            (glowcap_driver_session_serve (driver-loop-handle lp) ptr)))))
+                     (unless callback-failure (check/driver rc))
+                     (merge-drain-effects (drain-effects '() #f #t callback-failure)
+                                          (loop-drain! m lp))])))))
+  ;; The driver closed this session before any wrapper existed, so no
+  ;; SESSION_CLOSED projection will retire its handle. Retire it the same
+  ;; way, after the lock: a later close or serve then finds it released
+  ;; instead of waiting for an event already consumed.
+  (define closed (driver-loop-closed-ptrs lp))
+  (define terminal (hash-ref closed (session-key ptr) #f))
+  (hash-remove! closed (session-key ptr))
+  (cons c
+        (if terminal
+            (list (host-owe! m (note-driver-closed-session!
+                                c (and (exn? terminal) terminal))))
+            '())))

@@ -2,7 +2,6 @@
 ;; driver loop and loop-owned Session close barriers plus Host hook installation.
 
 (require ffi/unsafe/port
-         racket/async-channel
          "../constants.rkt"
          "../ffi-driver.rkt"
          "../driver-failure.rkt"
@@ -12,7 +11,8 @@
          "../pump.rkt"
          (combine-in "../session.rkt" "../session/state.rkt")
          "stepper.rkt"
-         "dial.rkt")
+         "dial.rkt"
+         "accept-queue.rkt")
 
 ;; ── Release (the host.rkt hooks) ─────────────────────────────────────────────
 
@@ -36,20 +36,17 @@
     (define state #f)
     (define close-code OK)
     (define wait-ms -1)
-    (define fx
-      (call-with-host
-       m
-       (lambda ()
-         (define effects (loop-drain! m lp))
-         (define-values (rc lifecycle)
-           (glowcap_driver_lifecycle_state (driver-loop-handle lp)))
-         (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
-         (set! close-code rc)
-         (set! state lifecycle)
-         (unless (lifecycle-closed? lifecycle)
-           (set! wait-ms (loop-step-wait-ms lp)))
-         effects)))
-    (run-drain-effects+bump! m fx #:idle-silent? #t)
+    (with-host-drain m #:idle-silent? #t
+      (lambda ()
+        (define effects (loop-drain! m lp))
+        (define-values (rc lifecycle)
+          (glowcap_driver_lifecycle_state (driver-loop-handle lp)))
+        (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
+        (set! close-code rc)
+        (set! state lifecycle)
+        (unless (lifecycle-closed? lifecycle)
+          (set! wait-ms (loop-step-wait-ms lp)))
+        effects))
     (cond
       [(lifecycle-closed? state) close-code]
       [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]
@@ -72,26 +69,23 @@
       ;; check and the park still wakes this driver.
       (define gen (host-progress-evt m))
       (define wait-ms -1)
-      (define fx
-        (call-with-host
-         m
-         (lambda ()
-           (define effects (loop-drain! m lp))
-           ;; Draining parked releases may consume this exact Session before
-           ;; the FFI lifecycle query. Its Racket terminal result was
-           ;; published by that release path, so the consumed handle must not
-           ;; be consulted again.
-           (unless (session-released? c)
-             (define-values (rc lifecycle)
-               (glowcap_driver_session_lifecycle_state
-                (driver-loop-handle lp) (session-ptr c)))
-             (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
-             (when (lifecycle-closed? lifecycle)
-               (set-box! (session-close-result c) rc))
-             (unless (lifecycle-closed? lifecycle)
-               (set! wait-ms (loop-step-wait-ms lp))))
-           effects)))
-      (run-drain-effects+bump! m fx #:idle-silent? #t)
+      (with-host-drain m #:idle-silent? #t
+        (lambda ()
+          (define effects (loop-drain! m lp))
+          ;; Draining parked releases may consume this exact Session before
+          ;; the FFI lifecycle query. Its Racket terminal result was
+          ;; published by that release path, so the consumed handle must not
+          ;; be consulted again.
+          (unless (session-released? c)
+            (define-values (rc lifecycle)
+              (glowcap_driver_session_lifecycle_state
+               (driver-loop-handle lp) (session-ptr c)))
+            (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
+            (when (lifecycle-closed? lifecycle)
+              (set-box! (session-close-result c) rc))
+            (unless (lifecycle-closed? lifecycle)
+              (set! wait-ms (loop-step-wait-ms lp))))
+          effects))
       (unless (session-released? c)
         (if (>= wait-ms 0)
             (sync/timeout (/ wait-ms 1000.0) gen)
@@ -149,7 +143,7 @@
        (for ([listener (in-list (hash-values (driver-loop-listeners lp)))])
          (unless (settle-listener! listener (listener-closed-exn 'listen) 'closed)
            (box-cas-strong! (loop-listener-state listener) 'ready 'closed))
-         (async-channel-put (loop-listener-accepts listener) accepts-terminal))
+         (accept-queue-put! (loop-listener-accepts listener) accepts-terminal))
        (hash-clear! (driver-loop-listeners lp)))
      (values code failure)]))
 
@@ -157,7 +151,7 @@
 ;; the exporter session it dialed exists with no wrapper yet. It wraps lazily:
 ;; `build-session` registers it, so a repeat lookup answers this same
 ;; object.
-(define (loop-wrap-session lp ptr) (wrap-loop-session lp ptr #f))
+(define (loop-wrap-session lp ptr) (wrap-loop-session lp (lambda () ptr) #f))
 
 (set-box! loop-drain-hook loop-drain!)
 (set-box! loop-begin-close-hook begin-loop-close!)

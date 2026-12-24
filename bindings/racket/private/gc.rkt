@@ -5,7 +5,7 @@
 ;; and vows. Session keeps CapTP verbs that call these.
 
 (require ffi/unsafe
-         racket/async-channel
+         ffi/unsafe/atomic
          "constants.rkt"
          "ffi-host.rkt"
          "errors.rkt"
@@ -40,56 +40,52 @@
 
 ;; A Host with an opted-in connection carries a gc-state in this weak table.
 ;; A projected ref may be homed on a sibling session and outlive the session
-;; through which it arrived, so the finalizer channel follows Host authority.
+;; through which it arrived, so the finalizer queue follows Host authority.
 (define gc-states (make-weak-hasheq))
 ;; Opt-in remains per session even though the resulting finalizer state is Host-owned.
 (define gc-enabled-connections (make-weak-hasheq))
 ;; Finalizer disarm tickets are binding state, not part of capability equality.
 (define ref-gc-tokens (make-weak-hasheq))
 
-;; The Host-wide GC state: finalizers park ids on `channel`; a Host-owner
-;; thread transfers them to `pending` and performs FFI release. `gate`
-;; makes enqueue and terminal retirement one transition, so no token can land
-;; after its FFI owner has been consumed.
-(struct gc-state (channel pending scheduled retired? gate))
+;; The Host-wide GC state: finalizers park ids on `queued`, newest first. A
+;; Host-owner thread moves them to `pending`, oldest first, and performs the FFI
+;; release. Every change is one short atomic section, so a thread killed in a
+;; drain leaves the queue open to the next one, and no token can land after
+;; retirement has consumed its FFI owner.
+(struct gc-state (queued pending retired?))
 
 (define (make-gc-state)
-  (gc-state (make-async-channel) (box '()) (box #f) (box #f) (make-semaphore 1)))
+  (gc-state (box '()) (box '()) (box #f)))
 
 (define (host-gc-state m)
   (hash-ref! gc-states m make-gc-state))
 
-;; Finalizers only enqueue and wake the Host owner. The progress bump happens
-;; after releasing `gate`, so Host retirement can never deadlock against a
-;; finalizer waiting for the Host lock.
-(define (enqueue-releases! weak-host gs enqueue!)
-  (define accepted?
-    (call-with-semaphore
-     (gc-state-gate gs)
-     (lambda ()
-       (and (not (unbox (gc-state-retired? gs)))
-            (enqueue! (gc-state-channel gs))
-            (begin (set-box! (gc-state-scheduled gs) #t) #t)))))
-  (when accepted?
-    (define m (weak-box-value weak-host))
-    (when m (host-bump-progress! m)))
-  accepted?)
+;; Finalizers only enqueue and wake the Host owner, in one atomic section. Answers
+;; whether the queue took the releases.
+(define (enqueue-releases! weak-host gs releases)
+  (call-as-atomic
+   (lambda ()
+     (define queued (gc-state-queued gs))
+     (and (pair? releases)
+          (not (unbox (gc-state-retired? gs)))
+          (let ()
+            (for ([release (in-list releases)])
+              (set-box! queued (cons release (unbox queued))))
+            (define m (weak-box-value weak-host))
+            (when m (host-bump-progress! m))
+            #t)))))
 
 (define (queue-release! weak-host gs release)
-  (enqueue-releases! weak-host gs
-                     (lambda (channel) (async-channel-put channel release) #t)))
+  (enqueue-releases! weak-host gs (list release)))
 
 (define (retire-host-gc! m)
   (define gs (hash-ref gc-states m #f))
   (when gs
-    (call-with-semaphore
-     (gc-state-gate gs)
+    (call-as-atomic
      (lambda ()
        (set-box! (gc-state-retired? gs) #t)
        (set-box! (gc-state-pending gs) '())
-       (set-box! (gc-state-scheduled gs) #f)
-       (let drain ()
-         (when (async-channel-try-get (gc-state-channel gs)) (drain)))))
+       (set-box! (gc-state-queued gs) '())))
     (hash-remove! gc-states m)))
 
 ;; Opt this session into distributed GC (ADR-0025), off by default. Once on,
@@ -138,11 +134,14 @@
 
 ;; Every public far-vow handle owns one FFI Host vow independently of the
 ;; opt-in capability GC policy. Its finalizer parks only the id; the Host loop
-;; performs the release and publishes op:gc-answers.
+;; performs the release and publishes op:gc-answers. Spending `armed` and queuing
+;; the release are one atomic section, so the vow never counts as released unheard.
 (define (queue-vow-release! weak-host gs id armed)
-  (when (and armed (unbox armed))
-    (set-box! armed #f)
-    (queue-release! weak-host gs (cons 'vow id))))
+  (call-as-atomic
+   (lambda ()
+     (when (and armed (unbox armed))
+       (set-box! armed #f)
+       (queue-release! weak-host gs (cons 'vow id))))))
 
 (define (park-vow-release! m id armed)
   (queue-vow-release! (make-weak-box m) (host-gc-state m) id armed))
@@ -186,25 +185,21 @@
   (when gs (queue-argument! (make-weak-box m) gs value)))
 
 (define (queue-argument! weak-host gs value)
-  (enqueue-releases!
-   weak-host gs
-   (lambda (channel)
-     (define any? #f)
-     (for-each-ref value
-                   (lambda (capability)
-                     (define prior (hash-ref ref-gc-tokens capability #f))
-                     (when prior (set-box! prior #f))
-                     (async-channel-put channel (cons 'ref (ref-id capability)))
-                     (set! any? #t)))
-     any?)))
+  (define releases '())
+  (for-each-ref value
+                (lambda (capability)
+                  (define prior (hash-ref ref-gc-tokens capability #f))
+                  (when prior (set-box! prior #f))
+                  (set! releases (cons (cons 'ref (ref-id capability)) releases))))
+  (enqueue-releases! weak-host gs (reverse releases)))
 
 (define (track-arguments! c values)
   (for-each (lambda (value) (track-argument! c value)) values)
   values)
 
 ;; One explicit release transaction. The internal commit thunk performs FFI
-;; release and spends its binding token under the Host lock, with interruption
-;; disabled across that indivisible transition. After success, the Host owns
+;; release and spends its binding token in the drain's atomic section, so neither a
+;; break nor a kill separates them. After success, the Host owns
 ;; any drain failure: the caller must never retry an already-spent FFI unit.
 ;; A break is the operator interrupting the program, not the Host failing, so
 ;; it escapes like everywhere else in this binding: the commit is already
@@ -218,9 +213,8 @@
                          (raise failure)))])
     (with-host-drain m
       (lambda ()
-        (parameterize-break #f
-          (commit)
-          (set! committed? #t))
+        (commit)
+        (set! committed? #t)
         (drain-host-actions! m)))))
 
 ;; An explicit retain owns a fresh wrapper and mandatory finalizer. Breaks
@@ -228,17 +222,18 @@
 (define (host-retain-reference m capability)
   (call-with-host m
     (lambda ()
-      (parameterize-break #f
-        (void (host-gc-state m))
-        (define id
-          (cond
-            [(session-vow? capability) (retain-vow-id m capability 'host-retain-reference)]
-            [else
-             (define-values (rc retained)
-               (glowcap_host_ref_retain (host-ptr m) (ref->c capability)))
-             (check/host rc)
-             (GlowcapReference-id retained)]))
-        (adopt-host-reference m id)))))
+      (call-as-atomic
+       (lambda ()
+         (void (host-gc-state m))
+         (define id
+           (cond
+             [(session-vow? capability) (retain-vow-id m capability 'host-retain-reference)]
+             [else
+              (define-values (rc retained)
+                (glowcap_host_ref_retain (host-ptr m) (ref->c capability)))
+              (check/host rc)
+              (GlowcapReference-id retained)]))
+         (adopt-host-reference m id))))))
 
 ;; Adopt one C retain or transfer it to the Host release queue on failure.
 (define (adopt-host-reference m id)
@@ -277,16 +272,18 @@
       (set-ref-released?! capability #t)))
   (void))
 
-;; Release the Host-owned FIFO prefix. The pending box advances only after one
-;; FFI release commits, so a refusal preserves the exact token and tail in
-;; front of capabilities collected concurrently.
+;; Release the Host-owned FIFO prefix. The pending box advances in the same
+;; atomic section that commits one FFI release, so a kill cannot repeat it, and a
+;; refusal preserves the exact token and tail in front of capabilities collected
+;; concurrently.
 (define (release-pending! pending release-one)
   (let loop ()
     (define remaining (unbox pending))
     (unless (null? remaining)
-      (parameterize-break #f
-        (release-one (car remaining))
-        (set-box! pending (cdr remaining)))
+      (call-as-atomic
+       (lambda ()
+         (release-one (car remaining))
+         (set-box! pending (cdr remaining))))
       (loop))))
 
 ;; Whether a Host owner must make another GC drain pass. The driver loop checks
@@ -295,31 +292,18 @@
 (define (host-gc-pending? m)
   (define gs (hash-ref gc-states m #f))
   (and gs
-       (call-with-semaphore
-        (gc-state-gate gs)
-        (lambda ()
-          (and (not (unbox (gc-state-retired? gs)))
-               (or (unbox (gc-state-scheduled gs))
-                   (pair? (unbox (gc-state-pending gs)))))))
-       #t))
+       (or (pair? (unbox (gc-state-queued gs)))
+           (pair? (unbox (gc-state-pending gs))))))
 
-;; Move every async-channel token into the Host-owned FIFO. Clearing
-;; `scheduled` between drains and then rechecking the channel closes the one
-;; race where a finalizer enqueues while the old generation is still marked.
+;; Move every queued token into the Host-owned FIFO.
 (define (collect-queued! gs)
-  (call-with-semaphore
-   (gc-state-gate gs)
+  (call-as-atomic
    (lambda ()
-     (unless (unbox (gc-state-retired? gs))
-       (define ch (gc-state-channel gs))
-       (define newly-collected
-         (let loop ([acc '()])
-           (define release (async-channel-try-get ch))
-           (if release (loop (cons release acc)) (reverse acc))))
-       (unless (null? newly-collected)
-         (define pending (gc-state-pending gs))
-         (set-box! pending (append (unbox pending) newly-collected)))
-       (set-box! (gc-state-scheduled gs) #f)))))
+     (define queued (gc-state-queued gs))
+     (define pending (gc-state-pending gs))
+     (unless (null? (unbox queued))
+       (set-box! pending (append (unbox pending) (reverse (unbox queued))))
+       (set-box! queued '())))))
 
 ;; Drain the parked GC releases on the calling Host-owner thread: one release
 ;; delta per reclaimed token, then flush. Called at every session verb head, so
@@ -398,4 +382,4 @@
   (set-box! (gc-state-retired? retired) #t)
   (check-false
    (queue-release! (make-weak-box #f) retired (cons 'ref 21)))
-  (check-false (async-channel-try-get (gc-state-channel retired))))
+  (check-equal? (unbox (gc-state-queued retired)) '()))

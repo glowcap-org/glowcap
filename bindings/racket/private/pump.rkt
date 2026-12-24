@@ -16,6 +16,7 @@
 ;; through session verbs / test plumbing.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          racket/lazy-require
          racket/string
          "constants.rkt"
@@ -28,6 +29,9 @@
          "async.rkt"
          "pending-writes.rkt"
          "host/state.rkt"
+         (only-in "host/owed-fires.rkt" call-with-drain-claim)
+         "claim.rkt"
+         "drain-effects.rkt"
          "vat.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
@@ -49,20 +53,9 @@
  ["trampoline.rkt"
   (inside-turn?)])
 
-(provide drain-effects
-         drain-effects-fires
-         drain-effects-resume
-         drain-effects-popped?
-         drain-effects?
-         drain-effects-productive?
-         no-drain-effects
-         current-defer-drain-effects
-         without-deferred-drain-effects
-         with-host-drain
+(provide (all-from-out "drain-effects.rkt")
          with-session-drain
          drain-host!
-         run-drain-effects!
-         run-drain-effects+bump!
          current-deliver-owner
          HANDSHAKE-TIMEOUT-MS
          pending-writes-clear!
@@ -71,8 +64,12 @@
          capture-feed-refusal
          raise-feed-refusal
          handle-session-eof!
+         session-reader-died?
+         session-reader-died-evt
+         end-unread-session!
          pump-read-once!
          pump-until
+         pump-wake-evt
          host-wait-until
          current-pump-deadline
          session-last-abort
@@ -84,63 +81,12 @@
 ;; exact ingress Session.
 (define current-deliver-owner (make-parameter #f))
 
-;; What one locked drain hands back to run once the host lock releases: the
-;; deferred fires (settled vows' listeners, dial executors, the close commit
-;; of a session whose writer already exited). Everything here must run post-lock: a dial is a
-;; connect syscall plus a whole keyed handshake, and a listener is application
-;; code that may pump. When the feed runs under the reader gate,
-;; `current-defer-drain-effects` parks this record until the gate releases.
-;; Socket writes are never here: each session's writer thread owns them.
-;; `failure` is what the drain raises: a callback failure it latched, or its
-;; own refusal. The effects beside it are already committed, so
-;; `run-drain-effects!` runs them first and raises it last.
-(struct drain-effects (fires resume popped? failure))
-(define no-drain-effects (drain-effects '() #f #f #f))
-
-;; A drain pass advanced state exactly when it popped at least one action or,
-;; on a loop-backed host, ran a driver step that observed work or a callback;
-;; `popped?` records that at the drain, because an action can retire state (an
-;; unwrapped session's release, for one) while leaving no fire behind. The
-;; close drivers and the loop-backed idle drain bump host progress only for
-;; such a pass: an idle pass stays silent, which keeps two threads parked on
-;; the progress event from waking each other in an endless idle exchange.
-(define (drain-effects-productive? fx)
-  (or (drain-effects-popped? fx)
-      (pair? (drain-effects-fires fx))
-      (and (drain-effects-resume fx) #t)))
-
-;; When non-#f, a box of `drain-effects`. `with-host-drain` parks writes and
-;; fires into it instead of running them, and does not bump progress. The
-;; reader that set the parameter runs them after releasing the gate. Lives
-;; here (not session) so `parameterize` sees a real parameter; lazy-require
-;; would wrap it as a procedure.
-(define current-defer-drain-effects
-  (make-parameter
-   #f
-   (lambda (sink)
-     ;; The post-commit handoff must be a plain storage write, never an
-     ;; impersonator callback or an immutable-box refusal.
-     (unless (or (not sink)
-                 (and (box? sink) (not (immutable? sink))
-                      (not (impersonator? sink)) (drain-effects? (unbox sink))))
-       (raise-argument-error 'current-defer-drain-effects
-                             "#f or a plain mutable box containing drain-effects" sink))
-     sink)))
-
-;; Racket threads inherit parameter values. Workers whose lifetime escapes the
-;; reader transaction must start with no inherited effects sink, or a later
-;; host drain can append writes to a reader box that has already been consumed.
-;; A kept thread always escapes it.
-(kept-thread-starts-with! current-defer-drain-effects #f)
-(define (without-deferred-drain-effects thunk)
-  (parameterize ([current-defer-drain-effects #f])
-    (thunk)))
-
 ;; Wait until the writer has finished pass `covering`, within the pump's
 ;; deadline when one is set. A writer that exited first retired the session,
 ;; so its frames never leave: raise that cause.
 (define (await-session-written! c covering who)
   (let loop ()
+    (run-orphaned-fires! (session-host c))
     (define evt (pump-wake-evt (session-host c)))
     (case (outbound-written-state (session-outbound c) covering)
       [(written) (void)]
@@ -153,118 +99,50 @@
        (sync evt)
        (loop)])))
 
-;; Run the post-lock half of a drain: fire deferred dials / settles / closes.
-(define (run-drain-effects! m fx)
-  (let loop ([current fx] [earlier #f])
-    (for ([fire (in-list (drain-effects-fires current))])
-      (with-handlers ([converts-to-broken?
-                       (lambda (error)
-                         (record-host-runtime-failure! m error)
-                         (void))])
-        (fire)))
-    (define failure (first-drain-failure earlier (drain-effects-failure current)))
-    (cond
-      [(drain-effects-resume current)
-       ;; An FFI yield is an explicit scheduler boundary. Run its continuation
-       ;; in a nested Racket thread: the caller still joins the complete drain,
-       ;; while progress does not depend on an elapsed-time sleep or immediate
-       ;; re-entry into the FFI callback's scheduler turn.
-       (loop (call-in-nested-thread (drain-effects-resume current)) failure)]
-      [failure (raise failure)])))
-
-;; Two drain passes may each raise. The earlier failure is the one raised, and
-;; it carries the later one as its secondary.
-(define (first-drain-failure earlier later)
-  (if (and earlier later) (retain-cleanup-failure earlier later) (or earlier later)))
-
-;; Run a drain's effects, then wake every parked pump. The drain already
-;; committed the state a parked pump spins on (settles, closes), so the bump
-;; runs even when an effect raises or a break interrupts them: a skipped bump
-;; strands that waiter, and a spare one is harmless. `idle-silent?` skips the
-;; bump for a pass that was not `drain-effects-productive?`, so parked drivers
-;; cannot wake each other in an endless idle exchange. Only a caller whose
-;; locked half commits nothing outside its effects record may set it.
-(define (run-drain-effects+bump! m fx #:idle-silent? [idle-silent? #f])
-  (dynamic-wind
-   void
-   (lambda () (run-drain-effects! m fx))
-   (lambda ()
-     (unless (and idle-silent? (not (drain-effects-productive? fx)))
-       (host-bump-progress! m)))))
-
-;; Merge two drain-effects records in FIFO order (earlier first). Used when a
-;; reader-held feed nests further locked drains under the same deferral box.
-(define (merge-drain-effects a b)
-  (drain-effects
-   (append (drain-effects-fires a) (drain-effects-fires b))
-   (cond
-     [(and (drain-effects-resume a) (drain-effects-resume b))
-      (lambda ()
-        (merge-drain-effects
-         ((drain-effects-resume a))
-         ((drain-effects-resume b))))]
-     [(drain-effects-resume a)]
-     [(drain-effects-resume b)]
-     [else #f])
-   (or (drain-effects-popped? a) (drain-effects-popped? b))
-   (first-drain-failure (drain-effects-failure a) (drain-effects-failure b))))
-
-;; The one drain choreography every host-driving path shares: run `thunk`
-;; under the host lock. It returns the locked drain's `drain-effects` (most
-;; sites end in `drain-host-actions!`; some substitute `no-drain-effects` or a
-;; merged record) plus any extra values. It then runs those effects (socket
-;; writes, listener fires) after the lock releases, wakes every parked pump,
-;; and hands the extra values back to the caller. Under
-;; `current-defer-drain-effects`, only the merge happens here; the reader
-;; after-thunk owns effects + bump. `idle-silent?` skips the bump for a pass
-;; that was not `drain-effects-productive?`; only a caller whose thunk commits
-;; nothing outside its effects record may set it.
-(define (with-host-drain m thunk #:allow-released? [allow-released? #f]
-                         #:idle-silent? [idle-silent? #f])
-  (call-with-values
-   (lambda ()
-     ((if allow-released? call-with-host/terminal call-with-host) m thunk))
-   (lambda (fx . rest)
-     (cond
-       [(current-defer-drain-effects)
-        => (lambda (box)
-             (set-box! box (merge-drain-effects (unbox box) fx))
-             (apply values rest))]
-       [else
-        (run-drain-effects+bump! m fx #:idle-silent? idle-silent?)
-        (apply values rest)]))))
-
-;; The session-effect drain teardown paths share: unless `c` is already
-;; released (its handle must see no further host verb), run `thunk` and drain
-;; what it queued, all inside one `with-host-drain`.
+;; The session-effect drain teardown paths share: unless `c` or its Host is
+;; already released (the handle must see no further host verb), run `thunk` and
+;; drain what it queued, all inside one `with-host-drain`. A library call can commit
+;; its work and still report a failure, so a `thunk` that raises has its actions
+;; drained and their effects run or deferred before its failure is raised. A
+;; failure of the drain itself becomes that failure's secondary. A break is not
+;; a failure and escapes at once.
 (define (with-session-drain c thunk)
   (define m (session-host c))
-  (with-host-drain m
-    (lambda ()
-      (cond
-        [(session-released? c) no-drain-effects]
-        [else
-         (thunk)
-         (drain-host-actions! m)]))))
+  (define failure #f)
+  (define drain-failure
+    (with-handlers ([raised-failure? values])
+      (with-host-drain m #:allow-released? #t
+        (lambda ()
+          (cond
+            [(or (session-released? c) (unbox (host-released? m))) no-drain-effects]
+            [else
+             (with-handlers ([raised-failure? (lambda (error) (set! failure error))])
+               (thunk))
+             (drain-host-actions! m)])))
+      #f))
+  (raise-retained-failures failure drain-failure))
 
-;; Drain actions under the lock, write the flushed connections after it
-;; releases, and wake every parked pump. A no-op inside a hosted turn: the
+;; Drain actions under the lock, run their effects after it releases, and wake
+;; every parked pump. A no-op inside a hosted turn: the
 ;; host refuses the driving verbs there, and everything the turn enqueued
 ;; flushes when the enclosing feed unwinds into this same drain.
 ;;
 ;; Every pump runs this before each wait, and a loop-backed host's park thread
 ;; runs it on each wake, so an unconditional bump here would have each of them
-;; wake the other forever while a session sits idle. A loop-backed pass that
-;; released nothing, whose steps observed no work, and inside which no
+;; wake the other forever while the Host sits idle. A pass that took no action
+;; and released nothing, whose steps observed no work, and inside which no
 ;; callback ran therefore stays silent: it changed no state a waiter can see.
-;; The byte-fed drain reports no such signal, so its pass always bumps.
 (define (drain-host! m)
   (unless (inside-turn?)
-    (define released? (positive? (host-pending-release-count m)))
-    (host-drain-parked-releases! m)
+    (when (positive? (host-pending-release-count m))
+      (with-host-drain m #:allow-released? #t
+        (lambda ()
+          (host-drain-parked-releases! m)
+          (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m)))))
     (drain-host-gc! m)
-    (with-host-drain m (lambda () (drain-host-actions! m))
-                     #:idle-silent? (and (host-loop-of m) (not released?) #t))))
+    (with-host-drain m
+                     (lambda () (drain-host-actions! m))
+                     #:idle-silent? #t)))
 
 ;; ── The bounded wait ──────────────────────────────────────────────────────────
 ;; How long a partner has to finish the keyed handshake once its byte channel
@@ -335,72 +213,67 @@
 ;; connection's `abort-info`. The FFI pin (`pin-immobile`) is a named Racket
 ;; collector cost on every feed.
 (define (feed-bytes! c got)
-  (define m (session-host c))
-  (let loop ()
-    ;; The refusal is captured under the lock: it parks the abort on the FIFO
-    ;; and marks `c` touched so `run-drain-effects!` writes it under the
-    ;; reader that runs after the gate clears; outside the reader it runs
-    ;; before this returns. Then raise.
-    (define result
-      (with-host-drain m
-        (lambda ()
-          ;; Release and feed serialize on this same host lock. The guard must
-          ;; live here, not before lock acquisition, or close can free the
-          ;; FFI handle while this thread is waiting to feed it.
-          (guard-retained 'session-serve c)
-          (define input-was-closed? (input-already-closed? c))
-          (define buf (pin-immobile got))
-          (define-values (callback-failure rc)
-            (call-latching-callbacks
-             (lambda ()
-               (parameterize ([current-deliver-owner c])
-                 (define rc (glowcap_host_session_feed_bytes (session-ptr c) buf (bytes-length got)))
-                 ;; The Host took these bytes unless it refused them for room.
-                 (unless (= rc WOULD-BLOCK)
-                   (box-cas-strong! (async-connection-unfed (session-async c)) got #f))
-                 rc))))
-          (host-drain-parked-releases! m)
-          (when callback-failure (raise callback-failure))
-          (cond
-            [(or (= rc OK) (and (= rc ERR-CLOSED) input-was-closed?))
-             (values (drain-host-actions! m) 'done)]
-            [(= rc WOULD-BLOCK)
-             (values (drain-host-actions! m) (cons 'retry (outbound-request! (session-outbound c))))]
-            [else
-             (define captured (capture-feed-refusal c rc))
-             ;; The writer takes the projected abort through the same pass as
-             ;; any FLUSH. Refusal is a flush, not a private exit.
-             (values (drain-effects '() #f #t #f) (cons captured (outbound-request! (session-outbound c))))]))))
-    (feed-outcome! c result loop)))
+  (define buf (pin-immobile got))
+  (drive-feed! c
+    (lambda ()
+      (define rc (glowcap_host_session_feed_bytes (session-ptr c) buf (bytes-length got)))
+      ;; The Host took these bytes unless it refused them for room.
+      (unless (= rc WOULD-BLOCK)
+        (box-cas-strong! (async-connection-unfed (session-async c)) got #f))
+      rc)))
 
 ;; Resume input the Host retained: frames held behind the handshake open, or
-;; input held while the session sat at its outbound high-water mark (a
-;; would-block waits for outbound room and retries). Packet-framed sessions
-;; have no hidden tail.
+;; input held while the session sat at its outbound high-water mark. The session
+;; counts as resumed only once the Host has taken those frames, so a reader ended
+;; before that leaves the resume to the next one. Packet-framed sessions have no
+;; hidden tail.
 (define (resume-feed! c)
+  (drive-feed! c
+    (lambda ()
+      (define rc (glowcap_host_session_resume_feed (session-ptr c)))
+      (unless (= rc WOULD-BLOCK)
+        (set-box! (async-connection-tail-resumed? (session-async c)) #t))
+      rc)))
+
+;; Run `feed`, one library call that gives the session input, and drain what it
+;; queued in the same locked half, whatever the call answers. A callback's failure
+;; is raised once that work has run.
+(define (drive-feed! c feed)
   (define m (session-host c))
-  (let loop ()
-    (define result
-      (with-host-drain m
-        (lambda ()
-          (guard-retained 'session-serve c)
-          (define input-was-closed? (input-already-closed? c))
-          (define-values (callback-failure rc)
-            (call-latching-callbacks
-             (lambda ()
-               (parameterize ([current-deliver-owner c])
-                 (glowcap_host_session_resume_feed (session-ptr c))))))
-          (host-drain-parked-releases! m)
-          (when callback-failure (raise callback-failure))
-          (cond
-            [(or (= rc OK) (and (= rc ERR-CLOSED) input-was-closed?))
-             (values (drain-host-actions! m) 'done)]
-            [(= rc WOULD-BLOCK)
-             (values (drain-host-actions! m) (cons 'retry (outbound-request! (session-outbound c))))]
-            [else
-             (define captured (capture-feed-refusal c rc))
-             (values (drain-effects '() #f #t #f) (cons captured (outbound-request! (session-outbound c))))]))))
-    (feed-outcome! c result loop)))
+  (define (try-feed!)
+    (with-host-drain m
+      (lambda ()
+        ;; Release and feed serialize on this same host lock. The guard must
+        ;; live here, not before lock acquisition, or close can free the
+        ;; FFI handle while this thread is waiting to feed it.
+        (guard-retained 'session-serve c)
+        (define input-was-closed? (input-already-closed? c))
+        (define-values (callback-failure rc)
+          (call-latching-callbacks
+           (lambda () (parameterize ([current-deliver-owner c]) (feed)))))
+        (define refusal
+          (and (not callback-failure)
+               (not (= rc OK))
+               (not (= rc WOULD-BLOCK))
+               (not (and (= rc ERR-CLOSED) input-was-closed?))
+               (capture-feed-refusal c rc)))
+        (define release-failure
+          (with-handlers ([raised-failure? values])
+            (host-drain-parked-releases! m)
+            #f))
+        (define failure
+          (if (and callback-failure release-failure)
+              (retain-cleanup-failure callback-failure release-failure)
+              (or callback-failure release-failure)))
+        (define fx
+          (merge-drain-effects (drain-effects '() #f #t failure) (drain-host-actions! m)))
+        (define (covering) (outbound-request! (session-outbound c)))
+        (values fx
+                (cond
+                  [refusal (cons refusal (covering))]
+                  [(= rc WOULD-BLOCK) (cons 'retry (covering))]
+                  [else 'done])))))
+  (let loop () (feed-outcome! c (try-feed!) loop)))
 
 ;; Observe the core before dispatch while holding its Host lock. FINISH
 ;; still admits input and its new failures must not become clean cancellation.
@@ -472,34 +345,77 @@
 (define (raise-feed-refusal refusal)
   (raise refusal))
 
-;; The transport reported end of stream: break every far vow still parked here
-;; (their resolutions can never arrive, with the partner's retained abort
-;; diagnostic when one was received), classify those settles as closure, and
-;; wake every parked pump.
+;; The transport is lost: break every far vow still parked here (their resolutions
+;; can never arrive, with the partner's retained abort diagnostic when one was
+;; received), classify those settles as closure, release the session, and wake
+;; every parked pump. Then raise the session's failure if it has one.
 (define (handle-session-eof! c)
-  (define ac (session-async c))
-  (unless (unbox (async-connection-closed? ac))
-    (set-box! (session-transport-lost? c) #t)
-    (set-box! (async-connection-closed? ac) #t)
-    ;; The core classifies the terminal FAIL completions; this window only
-    ;; preserves their drain order.
-    (with-handlers ([raised-failure?
-                     (lambda (error)
-                       (record-session-wire-failure! c error)
-                       (void))])
-      (with-session-drain c
-        (lambda ()
-          (transport-closed-bytes! c #"connection closed"))))
-    ;; EOF is terminal ownership, not only a promise notification. Retire the
-    ;; FFI session so the Host's strong session registry cannot retain one
-    ;; dead row per disconnected partner.
-    (close-session-transport! c)
-    (with-handlers ([raised-failure?
-                     (lambda (error)
-                       (record-session-wire-failure! c error)
-                       (void))])
-      (abandon-session! c)))
+  (call-with-drain-claim (lambda () ((lose-session-transport! c))))
   (raise-session-wire-failure! c))
+
+;; Mark the transport lost and owe the session's end on the Host, for this
+;; thread's drain claim. Returns the fire that ends it. If this thread ends first,
+;; whoever waits on the Host runs that fire. The bump lets a waiter that is already
+;; parked see the claim it now depends on.
+(define (lose-session-transport! c)
+  (define m (session-host c))
+  (call-as-atomic
+   (lambda ()
+     (set-box! (session-transport-lost? c) #t)
+     (set-box! (session-closing-state c) #t)
+     (begin0 (host-owe! m (lambda (_settle!) (end-lost-session! c)))
+             (host-bump-progress! m)))))
+
+;; End a session whose transport is lost. `abandon-session!` marks it closed in
+;; the last step, together with the release of its handle. Each step before that
+;; is safe to repeat: the library answers a repeated report with the same verdict,
+;; so a successor records the failure the first caller would have, and the
+;; transport closes once. Breaks wait until all three have run.
+(define (end-lost-session! c)
+  (define (attempt step)
+    (with-handlers ([raised-failure?
+                     (lambda (error)
+                       (record-session-wire-failure! c error)
+                       (void))])
+      (step)))
+  (unless (session-closed? c)
+    (parameterize-break #f
+      ;; The core classifies the terminal FAIL completions; this window only
+      ;; preserves their drain order.
+      (attempt
+       (lambda ()
+         (with-session-drain c
+           (lambda ()
+             (transport-closed-bytes! c #"connection closed")))))
+      ;; EOF is terminal ownership, not only a promise notification. Retire the
+      ;; FFI session so the Host's strong session registry cannot retain one
+      ;; dead row per disconnected partner.
+      (close-session-transport! c)
+      (attempt (lambda () (abandon-session! c))))))
+
+;; Whether the thread reading `c` was killed inside a read and the session's end
+;; is not owed yet. It may have taken input it never fed, so nobody can say where
+;; the stream stands. A loop-backed read only waits and takes nothing, so its gate
+;; passes on instead.
+(define (session-reader-died? c)
+  (and (claim-abandoned? (async-connection-reader (session-async c)))
+       (not (host-loop-of (session-host c)))
+       (not (unbox (session-transport-lost? c)))
+       (not (session-closed? c))))
+
+;; Ready when `session-reader-died?` may have become true. Once the end is owed,
+;; the Host's progress event covers whoever runs it.
+(define (session-reader-died-evt c)
+  (if (or (host-loop-of (session-host c)) (unbox (session-transport-lost? c)))
+      never-evt
+      (claim-change-evt (async-connection-reader (session-async c)))))
+
+;; End a session whose reader died. The gate stays with the dead thread, so no
+;; later caller reads on. A caller killed in here leaves the end owed on the Host.
+(define (end-unread-session! c)
+  (record-session-wire-failure!
+   c (make-glowcap-error ERR-CLOSED "session: the thread reading this session was ended during a read"))
+  (call-with-drain-claim (lambda () ((lose-session-transport! c)))))
 
 ;; One reader step. The first step on an open session resumes the frames the
 ;; Host held behind the handshake hello and returns without
@@ -511,46 +427,46 @@
 ;; The snapshot must predate that check: a settle landing between the check
 ;; and a later snapshot advances the generation the read would wait on, and a
 ;; loop-backed transport, whose read is that wait alone, then sleeps through
-;; the answer it is waiting for. Under the reader, feed parks drain effects (no
-;; bump); after effects run and the gate clears, `pump-until` bumps once.
+;; the answer it is waiting for.
 (define (pump-read-once! c wake)
   (define ac (session-async c))
   (cond
     [(and (session-open? c) (not (unbox (async-connection-tail-resumed? ac))))
-     (set-box! (async-connection-tail-resumed? ac) #t)
      (resume-feed! c)]
     [else
      (define unfed (async-connection-unfed ac))
      (define breakable? (break-enabled))
      ;; Input leaves the transport with breaks off and lands in the session's
      ;; slot, so a break after the read leaves it for the next reader. A feed
-     ;; the Host refused for room leaves it there too.
+     ;; the Host refused for room leaves it there too. The end of the stream lands
+     ;; as an owed session end, so a break after it changes nothing.
+     (define (lose!) (cons 'lost (lose-session-transport! c)))
      (define got
        (or (unbox unfed)
-           (with-handlers ([(lambda (raised) (not (exn:break? raised)))
-                            (lambda (error)
-                              ;; A read interrupted by this Session's own close
-                              ;; is merely its wakeup. Every other transport
-                              ;; exception is the exact terminal cause. A break
-                              ;; is neither: it lands only at the read's wait,
-                              ;; which took nothing, and the session stays live.
-                              (if (session-closing? c)
-                                  'woke
-                                  (begin
-                                    (set-box! (session-transport-lost? c) #t)
-                                    (record-session-wire-failure! c error)
-                                    (cons 'failed error))))])
-             (parameterize-break #f
-               (define taken
+           (parameterize-break #f
+             (define taken
+               (with-handlers ([(lambda (raised) (not (exn:break? raised)))
+                                (lambda (error)
+                                  ;; A read interrupted by this Session's own close
+                                  ;; is merely its wakeup. Every other transport
+                                  ;; exception is the exact terminal cause. A break
+                                  ;; is neither: it lands only at the read's wait,
+                                  ;; which took nothing, and the session stays live.
+                                  (cond
+                                    [(session-closing? c) 'woke]
+                                    [else
+                                     (record-session-wire-failure! c error)
+                                     (lose!)]))])
                  (parameterize ([current-read-breakable? breakable?])
-                   ((async-transport-read-some! (async-connection-transport ac)) wake)))
-               (when (bytes? taken) (set-box! unfed taken))
-               taken))))
+                   ((async-transport-read-some! (async-connection-transport ac)) wake))))
+             (cond
+               [(bytes? taken) (set-box! unfed taken) taken]
+               [(eof-object? taken) (lose!)]
+               [else taken]))))
      (cond
        [(eq? got 'woke) (void)]
-       [(eof-object? got) (handle-session-eof! c)]
-       [(and (pair? got) (eq? (car got) 'failed))
-        (handle-session-eof! c)
+       [(pair? got)
+        ((cdr got))
         (raise-session-wire-failure! c)]
        [else (feed-bytes! c got)])]))
 
@@ -562,10 +478,10 @@
 ;; the typed ERR-CLOSED refusal; the deadline is checked last of the three, so
 ;; a partner that both hung up and overran is reported as the closure it is.
 ;;
-;; Reader contract: under the gate, lock+feed may only queue `drain-effects`.
-;; Clears the gate, then runs writes/fires, then bumps. A waiter never
-;; sees a retired generation while the gate is still held, and a blocking
-;; write never shares the reader window.
+;; Reader contract: a drain under the gate leaves its effects for the gate's
+;; release (`call-deferring-drains`), so no listener or dial runs while a thread
+;; holds it. The final bump comes after the gate has cleared, so a waiter that
+;; wakes for it can take the gate.
 (define (pump-until c done who
                     #:closed-message [closed-message #f]
                     #:timeout-message [timeout-message #f])
@@ -583,53 +499,38 @@
     (raise-glowcap who ERR-TIMEOUT "~a" (or timeout-message "the wait timed out")))
   (define reader (async-connection-reader ac))
   ;; Read once if this thread wins the single-reader gate, and answer whether
-  ;; it did. The CAS is the claim. Breaks are off from the claim to the exit
-  ;; that clears it and on for the read between, so no break leaves the gate
-  ;; held. A kill does. That reader may have taken input it never fed, so the
-  ;; thread that finds its gate ends the session instead of reading on from
-  ;; an unknown place in the stream.
+  ;; it did. Breaks are off from the claim to the exit that opens the gate again,
+  ;; and on for the read between, so no break leaves the gate held. The claim checks
+  ;; for a dead reader and a lost transport in the same atomic section, because
+  ;; taking the gate then would read on from an unknown place in the stream.
   (define (read-as-reader? wake)
     (define breakable? (break-enabled))
-    (define deferred (box no-drain-effects))
     (parameterize-break #f
-      (define holder (unbox reader))
-      (define orphaned?
-        (and (thread? holder) (thread-dead? holder)
-             (box-cas-strong! reader holder (current-thread))))
-      (and (or orphaned? (box-cas-strong! reader #f (current-thread)))
-           (dynamic-wind
-            void
+      (and (call-as-atomic
             (lambda ()
-              (parameterize-break breakable?
-                (parameterize ([current-defer-drain-effects deferred])
-                  (cond
-                    [orphaned?
-                     (record-session-wire-failure!
-                      c (make-glowcap-error
-                         ERR-CLOSED
-                         (format "~a: the thread reading this session was ended during a read" who)))
-                     (handle-session-eof! c)]
-                    [else (pump-read-once! c wake)])))
-              #t)
-            (lambda ()
-              (set-box! reader #f)
-              ;; The bump also advertises the reader gate cleared above.
-              (run-drain-effects+bump! m (unbox deferred)))))))
-  ;; Park until the Host makes progress or the reading thread is ended.
-  (define (park wake)
-    (define holder (unbox reader))
-    (sync wake (if (thread? holder) (thread-dead-evt holder) never-evt)))
-  ;; Each round snapshots the wake event before any check, so a settle or a
-  ;; released reader gate after the checks still wakes the read or the park.
+              (and (not (session-reader-died? c))
+                   (not (unbox (session-transport-lost? c)))
+                   (take-claim! reader))))
+           (begin
+             (call-deferring-drains
+              m
+              (lambda () (parameterize-break breakable? (pump-read-once! c wake)))
+              (lambda () (reopen-claim! reader)))
+             #t))))
+  ;; Each round snapshots its wake events before any check, so a settle, a
+  ;; released reader gate, or a killed reader after the checks still ends the park.
   (let loop ()
     (drain-host! m)
     (define wake (pump-wake-evt m))
     (cond
       [(done) => values]
       [(unbox (async-connection-closed? ac)) (raise-closed)]
+      [(session-reader-died? c) (end-unread-session! c) (loop)]
       [(pump-deadline-passed?) (raise-timed-out)]
       [(read-as-reader? wake) (loop)]
-      [else (park wake) (loop)])))
+      ;; The end of a lost transport is owed, and `wake` covers whoever runs it.
+      [(unbox (session-transport-lost? c)) (sync wake) (loop)]
+      [else (sync wake (claim-change-evt reader)) (loop)])))
 
 ;; Wait for `done` with no session to read, returning its value: a Host actor's
 ;; answer settles in a drain this thread or another runs, so each round drains

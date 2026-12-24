@@ -4,15 +4,16 @@
 ;; (the sans-io handoff router). Goblins `mycapn` is two roles, not one type:
 ;; the product maps to this Host; the router tables map to `engine.Node`. What lives
 ;; here is only what the embedder contract leaves to the binding: FFI Host
-;; construction and release, profile and close-option projection, gift-id
-;; entropy, C-facing Host verbs, and publication. The Racket-owned handle
-;; state, reentrant lock, diagnostics, registries, loop hooks, and iroh redeem
-;; posture live in `private/host/state.rkt`. Action decode +
+;; construction and release, profile and close-option projection, C-facing Host
+;; verbs, and publication. The Racket-owned handle state, reentrant lock,
+;; diagnostics, registries, loop hooks, and iroh redeem posture live in
+;; `private/host/state.rkt`. Action decode +
 ;; execute (`drain-host-actions!` via `glowcap_host_pump_drain`) live in
 ;; `private/action.rkt`; the dial executor lives in `private/dial.rkt`;
 ;; the session byte path lives in `private/pump.rkt`.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          racket/random
          "constants.rkt"
          "ffi-ocapn.rkt"
@@ -25,6 +26,7 @@
          "abi-value.rkt"
          "trampoline.rkt"
          "host/state.rkt"
+         "drain-effects.rkt"
          "kept-thread.rkt"
          (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
@@ -97,11 +99,32 @@
     (make-host/unbroken durable-seed codec-code version-code features-mask local-turn-budget
                         selected-codec selected-captp-version features)))
 
-;; The Context, the Host and the root they are made from have no owner until the
-;; Host's finalizer is registered, so the caller's breaks wait for that.
+;; The Context and the Host have no owner until the Host's finalizer is
+;; registered, so both are made and registered in one atomic section. The root is
+;; drawn before it, because drawing entropy reads a port.
 (define (make-host/unbroken durable-seed codec-code version-code features-mask local-turn-budget
                             selected-codec selected-captp-version features)
   (define root (crypto-random-bytes 32))
+  (define m
+    (call-as-atomic
+     (lambda ()
+       (define made
+         (construct-host root durable-seed codec-code version-code features-mask
+                         local-turn-budget selected-codec selected-captp-version features))
+       (register-finalizer made host-finalize!)
+       made)))
+  ;; The host's own key designator, the name a partner knows it by: the
+  ;; live trace reports it as this host's endpoint so one peer stays one node
+  ;; in a feed several producers share.
+  (trace-attach-host!
+   m host-install-trace! (designator-from-seed durable-seed)
+   (lambda (operation error)
+     (host-record-callerless-failure! m operation error)))
+  m)
+
+;; Make the Context and its Host, leaving neither behind on a refusal.
+(define (construct-host root durable-seed codec-code version-code features-mask
+                        local-turn-budget codec captp-version features)
   (define seed+root (bytes-append durable-seed root))
   (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
   ;; The Host copies both halves and moves its root forward at each session,
@@ -139,19 +162,7 @@
                                 (retain-cleanup-failure error cleanup)
                                 error)))])
     (check/host identity-rc))
-  (define m (host ptr context diagnostic-id durable-seed (make-semaphore 1) (box #f) (make-hash) (box (make-semaphore 0))
-                  (make-hasheq) (make-hash) (make-hash) (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f) selected-codec selected-captp-version features (box #f) (make-hash)))
-  ;; Registered before anything else can raise, so a Host that never reaches
-  ;; its caller is still released.
-  (register-finalizer m host-finalize!)
-  ;; The host's own key designator, the name a partner knows it by: the
-  ;; live trace reports it as this host's endpoint so one peer stays one node
-  ;; in a feed several producers share.
-  (trace-attach-host!
-   m host-install-trace! (designator-from-seed durable-seed)
-   (lambda (operation error)
-     (host-record-callerless-failure! m operation error)))
-  m)
+  (make-host-state ptr context diagnostic-id durable-seed codec captp-version features))
 
 ;; A host with a fresh random identity seed. Entropy is drawn at the binding
 ;; boundary, never inside the sans-io host.
@@ -259,7 +270,8 @@
        void)
       (when (= close-code ERR-TIMEOUT) (check/host close-code))
       (release-result (host-runtime-primary m))))
-  (publish-host-release! m barrier outcome))
+  (publish-host-release! m barrier outcome)
+  (when (unbox (host-released? m)) (run-owed-fires-after-release! m)))
 
 ;; Install the one retained worker while the caller holds the Host lock. Every
 ;; closer waits on it, so it outlives the caller that started it. The
@@ -267,16 +279,14 @@
 ;; install it, because joining before the lock is released would deadlock the
 ;; worker's first close-progress step.
 (define (start-host-release-worker!/locked m close-sessions?)
-  (define barrier (release-barrier (make-semaphore 0) (box #f) #f))
-  (hash-set! host-release-active m barrier)
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (error)
-                     (hash-remove! host-release-active m)
-                     (raise error))])
-    (set-release-barrier-worker!
-     barrier
-     (kept-thread (lambda () (run-host-release-worker! m barrier close-sessions?)))))
-  barrier)
+  (call-as-atomic ; a kill leaves no barrier without its worker
+   (lambda ()
+     (define barrier (release-barrier (make-semaphore 0) (box #f) #f))
+     (set-release-barrier-worker!
+      barrier
+      (kept-thread (lambda () (run-host-release-worker! m barrier close-sessions?))))
+     (hash-set! host-release-active m barrier)
+     barrier)))
 
 (define (begin-host-close/locked! m options)
   (define lp (host-loop-of m))
@@ -288,12 +298,14 @@
   (call-with-host/terminal
    m
    (lambda ()
-     (define pending? (hash-has-key? host-release-pending m))
-     (hash-remove! host-release-pending m)
-     (when (and pending?
-                (not (unbox (host-released? m)))
-                (not (hash-ref host-release-active m #f)))
-       (start-host-release-worker!/locked m #t)))))
+     (call-as-atomic
+      (lambda ()
+        (define pending? (hash-has-key? host-release-pending m))
+        (hash-remove! host-release-pending m)
+        (when (and pending?
+                   (not (unbox (host-released? m)))
+                   (not (hash-ref host-release-active m #f)))
+          (start-host-release-worker!/locked m #t)))))))
 
 ;; The Host-wide close barrier: apply the pending-work policy, close every
 ;; session the host still holds (the ones an application opened and the ones
@@ -335,46 +347,48 @@
    (lambda () (host-release/options! m #f #f))))
 
 (define (host-release/options! m options close-sessions?)
+  ;; A close request issued outside a turn is close-relevant activity: a
+  ;; driver already parked on host progress with no finite deadline must
+  ;; re-check, so the request bumps in its own section. A mid-turn request needs no
+  ;; bump here, because the enclosing drain bumps when the turn unwinds. Bumping
+  ;; earlier lets the turn's own pump observe closure before the parked release
+  ;; executes.
+  (define (wait-for barrier)
+    (host-bump-progress! m)
+    (list 'wait barrier))
   (define disposition
     (call-with-host/terminal
      m
      (lambda ()
-       ;; No break may land between the FFI request and installing its one
-       ;; retained driver. The worker itself remains interruptible while it
-       ;; waits; only its terminal publication is protected.
-       (parameterize-break
-        #f
-        (cond
-          ;; A policy request against a released Host re-observes the retained
-          ;; terminal outcome; memory-only release and the finalizer stay
-          ;; silent, because the collector's thread must never raise.
-          [(unbox (host-released? m))
-           (if options
-               (list 'observed (unbox (host-close-result m)))
-               '(released))]
-          [(hash-ref host-release-active m #f)
-           => (lambda (barrier)
-                (when (and options (not (unbox (host-released? m))))
-                  (begin-host-close/locked! m options))
-                (if (inside-turn?) '(deferred) (list 'wait barrier)))]
-          [(inside-turn?)
-           ;; FFI close records the admission barrier under the callback latch;
-           ;; only effect driving and release wait for the enclosing turn to unwind.
-           (when options (begin-host-close/locked! m options))
-           (define already-pending? (hash-has-key? host-release-pending m))
-           (hash-set! host-release-pending m #t)
-           (unless already-pending?
-             (host-park-release! m (lambda () (drain-pending-host-release! m))))
-           '(deferred)]
-          [else
-           (when options (begin-host-close/locked! m options))
-           (list 'wait (start-host-release-worker!/locked m close-sessions?))])))))
-  ;; A close request issued outside a turn is close-relevant activity: a
-  ;; driver already parked on host progress with no finite deadline must
-  ;; re-check. A mid-turn request needs no bump here, because the enclosing
-  ;; drain bumps when the turn unwinds; bumping earlier lets the turn's own
-  ;; pump observe closure before the parked release executes.
-  (when (eq? (car disposition) 'wait) (host-bump-progress! m))
+       ;; The FFI request and its one retained driver are one atomic section. The
+       ;; worker itself remains interruptible while it waits. Only its terminal
+       ;; publication is protected.
+       (call-as-atomic
+        (lambda ()
+          (cond
+            ;; A policy request against a released Host re-observes the retained
+            ;; terminal outcome; memory-only release and the finalizer stay
+            ;; silent, because the collector's thread must never raise.
+            [(unbox (host-released? m))
+             (if options
+                 (list 'observed (unbox (host-close-result m)))
+                 '(released))]
+            [(hash-ref host-release-active m #f)
+             => (lambda (barrier)
+                  (when options (begin-host-close/locked! m options))
+                  (if (inside-turn?) '(deferred) (wait-for barrier)))]
+            [(inside-turn?)
+             ;; FFI close records the admission barrier under the callback latch;
+             ;; only effect driving and release wait for the enclosing turn to unwind.
+             (when options (begin-host-close/locked! m options))
+             (define already-pending? (hash-has-key? host-release-pending m))
+             (hash-set! host-release-pending m #t)
+             (unless already-pending?
+               (host-park-release! m (lambda () (drain-pending-host-release! m))))
+             '(deferred)]
+            [else
+             (when options (begin-host-close/locked! m options))
+             (wait-for (start-host-release-worker!/locked m close-sessions?))]))))))
   (case (car disposition)
     [(released deferred) (void)]
     [(observed)
@@ -389,24 +403,8 @@
 
 ;; ── Host verbs the drain loop answers actions with ───────────────────────────
 ;; Decode and the drain switch (`drain-host-actions!`) live in
-;; `private/action.rkt`. The verbs below are what those arms call.
-
-;; Answer a NEED_GIFT_ID action: entropy is a host effect, drawn only when a
-;; reply becomes a gift. The host originates the claimed handoff and
-;; flushes its legs, exporter first. Caller holds the host lock.
-(define (answer-gift-id! draw provide failed)
-  (define id
-    (with-handlers ([exn:fail? (lambda (_error) #f)])
-      (draw)))
-  (if id (provide id) (failed)))
-
-(define (host-provide-gift-id! m ticket)
-  (answer-gift-id!
-   (lambda () (crypto-random-bytes 32))
-   (lambda (id)
-     (check/host (glowcap_host_provide_gift_id (host-ptr m) ticket (pin-immobile id) 32)))
-   (lambda ()
-     (check/host (glowcap_host_gift_id_failed (host-ptr m) ticket)))))
+;; `private/action.rkt`. The verbs below, and the gift ids in
+;; `private/host/gift-ids.rkt`, are what those arms call.
 
 (module+ test
   (require rackunit)
@@ -419,22 +417,7 @@
   (check-equal? interop-codec INTEROP-CODEC-SYMBOL)
   (check-equal? interop-version INTEROP-CAPTP-VERSION-SYMBOL)
   (check-exn exn:fail:glowcap?
-             (lambda () (host-profile-values 'test 'glowcap 'syrup #f)))
-  (define failed 0)
-  (answer-gift-id!
-   (lambda () (error 'entropy "unavailable"))
-   (lambda (_id) (error 'test "entropy failure reached provide"))
-   (lambda () (set! failed (add1 failed))))
-  (check-equal? failed 1)
-  (define refusal (exn:fail "ticket refused" (current-continuation-marks)))
-  (check-exn
-   (lambda (error) (eq? error refusal))
-   (lambda ()
-     (answer-gift-id!
-      (lambda () (make-bytes 32))
-      (lambda (_id) (raise refusal))
-      (lambda () (set! failed (add1 failed))))))
-  (check-equal? failed 1))
+             (lambda () (host-profile-values 'test 'glowcap 'syrup #f))))
 
 ;; Report a DIAL action's outcome. Caller holds the host lock.
 (define (host-dialed! m ticket route-index session-ptr)

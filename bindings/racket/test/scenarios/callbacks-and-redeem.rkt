@@ -151,7 +151,7 @@
 (with-vat (session-vat lf-session)
   (on lf-vow
       (lambda (v)
-        (set-box! lf-under-lock (eq? (unbox (host-lock-owner lf-host)) (current-thread)))
+        (set-box! lf-under-lock (host-lock-held? lf-host))
         ;; An enqueueing verb from inside the fire: legal, takes the host lock
         ;; the fire does not hold.
         (session-tell lf-session lf-svc 'notify))))

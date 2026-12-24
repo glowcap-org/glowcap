@@ -25,6 +25,7 @@
          (only-in "../../relay.rkt" relay-pump exn:fail:relay?
                   exn:fail:relay-primary exn:fail:relay-secondary)
          "../../private/pump.rkt"
+         (only-in "../../private/claim.rkt" claim-holder)
          "../../private/action.rkt"
          (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          "../../private/promise.rkt"
@@ -243,7 +244,7 @@
 ;; cannot claim the gate itself and read its own answer.
 (define (sp-wait-for-serve-gate!)
   (let loop ([i 0])
-    (unless (eq? sp-serve (unbox (async-connection-reader (session-async sp-session))))
+    (unless (eq? sp-serve (claim-holder (async-connection-reader (session-async sp-session))))
       (expect (< i 200) "concurrent pump: the serve thread never claimed the reader gate")
       (sleep 0.01)
       (loop (add1 i)))))

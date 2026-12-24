@@ -2,44 +2,57 @@
 ;; Internal: the bounded outbound FIFO shared by byte-fed and loop-backed
 ;; sessions. Queue bytes, synchronization, and high-water admission have one
 ;; owner; transport pumping decides only when to fill or drain it.
+;;
+;; Teardown clears the queue on any thread while the writer fills or drains it.
+;; Every change is one short atomic section, so a thread killed inside one of
+;; these procedures leaves nothing held.
 
-(require racket/async-channel
+(require ffi/unsafe/atomic
          "constants.rkt")
 
-(provide (all-defined-out))
+(provide PENDING-WRITE-HIGH-WATER
+         make-pending-writes
+         pending-writes-has-room?
+         pending-writes-put-pair!
+         pending-writes-try-get!
+         pending-writes-clear!)
 
 (define PENDING-WRITE-HIGH-WATER (* 2 DEFAULT-FRAME-CAP))
-(struct pending-writes (channel bytes lock high-water))
+;; `front` holds the oldest first, and `back` the newest first.
+(struct pending-writes ([front #:mutable] [back #:mutable] [bytes #:mutable] high-water))
 
 (define (make-pending-writes [high-water PENDING-WRITE-HIGH-WATER])
-  (pending-writes (make-async-channel) (box 0) (make-semaphore 1) high-water))
+  (pending-writes '() '() 0 high-water))
 
 (define (pending-writes-has-room? q)
-  (call-with-semaphore
-   (pending-writes-lock q)
-   (lambda () (< (unbox (pending-writes-bytes q)) (pending-writes-high-water q)))))
+  (< (pending-writes-bytes q) (pending-writes-high-water q)))
 
 (define (pending-writes-put-pair! q a b)
-  (call-with-semaphore
-   (pending-writes-lock q)
-   (lambda ()
-     (define next (+ (unbox (pending-writes-bytes q)) (bytes-length a) (bytes-length b)))
-     (set-box! (pending-writes-bytes q) next)
-     (async-channel-put (pending-writes-channel q) a)
-     (async-channel-put (pending-writes-channel q) b)
-     (< next (pending-writes-high-water q)))))
+  (start-atomic)
+  (define next (+ (pending-writes-bytes q) (bytes-length a) (bytes-length b)))
+  (set-pending-writes-bytes! q next)
+  (set-pending-writes-back! q (list* b a (pending-writes-back q)))
+  (end-atomic)
+  (< next (pending-writes-high-water q)))
 
+;; The oldest chunk, or #f when the queue is empty.
 (define (pending-writes-try-get! q)
-  (define out (async-channel-try-get (pending-writes-channel q)))
+  (start-atomic)
+  (when (null? (pending-writes-front q))
+    (set-pending-writes-front! q (reverse (pending-writes-back q)))
+    (set-pending-writes-back! q '()))
+  (define front (pending-writes-front q))
+  (define out (and (pair? front) (car front)))
   (when out
-    (call-with-semaphore
-     (pending-writes-lock q)
-     (lambda ()
-       (set-box! (pending-writes-bytes q)
-                 (max 0 (- (unbox (pending-writes-bytes q)) (bytes-length out)))))))
+    (set-pending-writes-front! q (cdr front))
+    (set-pending-writes-bytes! q (- (pending-writes-bytes q) (bytes-length out))))
+  (end-atomic)
   out)
 
+;; Teardown owns every staged byte the writer did not already take.
 (define (pending-writes-clear! q)
-  ;; Teardown owns every staged byte the writer did not already take.
-  (let loop ()
-    (when (pending-writes-try-get! q) (loop))))
+  (start-atomic)
+  (set-pending-writes-front! q '())
+  (set-pending-writes-back! q '())
+  (set-pending-writes-bytes! q 0)
+  (end-atomic))

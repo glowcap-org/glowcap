@@ -8,7 +8,8 @@
 ;; and buffers a partial frame in the session itself. This module knows
 ;; nothing about the host.
 
-(require "constants.rkt")
+(require "claim.rkt"
+         "constants.rkt")
 
 (provide (all-defined-out))
 
@@ -41,7 +42,7 @@
 (struct abortable-transport async-transport (abort!))
 
 ;; The per-session pump state `session` builds on: the transport carrying
-;; the bytes, the single-reader gate (`reader` boxes the thread
+;; the bytes, the single-reader gate (`reader` is the claim of the thread
 ;; reading the stream, so two green threads never interleave reads), the
 ;; once-per-session `tail-resumed?` flag (the pump's first open-session read
 ;; step dispatches the frames the core held behind the handshake hello), the
@@ -58,7 +59,7 @@
 (struct async-connection (transport tail-resumed? reader closed? released? session serve-hook unfed) #:transparent)
 
 (define (make-async-connection transport)
-  (async-connection transport (box #f) (box #f) (box #f) (box #f) (box #f) (box void) (box #f)))
+  (async-connection transport (box #f) (make-claim) (box #f) (box #f) (box #f) (box void) (box #f)))
 
 ;; Whether the caller of a read that runs with breaks off had them on. The
 ;; pump reads that way so the input it takes always reaches the session.
