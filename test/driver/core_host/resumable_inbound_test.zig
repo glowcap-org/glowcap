@@ -297,6 +297,20 @@ test "a sealed session whose tail resume reaches the waterline succeeds and hold
     try std.testing.expect(pair.b.outboundPressured());
     try std.testing.expect(channel.hasStagedInbound());
     try std.testing.expect(pair.b.flow.feed_resume_pending);
+
+    // That drain asks for no other, so the action queue goes quiet while
+    // the session stays at its waterline.
+    var flushes: usize = 0;
+    while (try b.nextAction()) |action| {
+        if (action != .flush) continue;
+        flushes += 1;
+        try std.testing.expect(flushes < 8);
+        while (try pair.b.takeTransportOutbound()) |outbound| {
+            var payload = outbound.payload;
+            payload.deinit();
+        }
+    }
+    try std.testing.expect(pair.b.flow.feed_resume_pending);
 }
 
 test "a pressured sealed session holding only part of a staged record resumes as a no-op" {

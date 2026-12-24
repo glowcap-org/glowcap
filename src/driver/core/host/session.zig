@@ -296,6 +296,17 @@ pub const HostSession = struct {
         };
     }
 
+    /// Leave held input for the drain that makes room. A drain that takes a
+    /// frame finds the cue when it runs out of frames, and a charge lowered
+    /// with no frame to take brings a drain through the relief latch, as it
+    /// does for refused input. Nothing is dispatched here, so a session that
+    /// stays at its waterline asks for no further drain.
+    fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
+        self.flow.feed_resume_pending = self.hasCompleteStreamInput();
+        if (!self.flow.feed_resume_pending) return;
+        self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
+    }
+
     /// Resume input already retained by a previous feed, without treating an
     /// empty transport packet as new input. Byte streams may have a held tail.
     /// Message-framed transports never do. A pressured session
@@ -314,27 +325,20 @@ pub const HostSession = struct {
 
     /// Move the input this session holds: the plaintext tail, then a sealed
     /// channel's staged records. It stops at the opening hello and at the
-    /// waterline. `resumeFeed` and the outbound drain both resume through it,
-    /// so the drain that makes room moves everything a stop left behind.
+    /// waterline, and a session already there moves nothing. `resumeFeed` and
+    /// the outbound drain both resume through it, so the drain that makes
+    /// room moves everything a stop left behind.
     fn resumeHeldInput(self: *HostSession) !void {
+        if (self.outboundPressured()) return self.awaitRelief();
         const was_open = self.served.port.peer.sessionIsOpen();
         if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
             try stream_feed.resumeFeedTail(self.host, self);
             if (!was_open and self.served.port.peer.sessionIsOpen()) return;
         }
         if (self.sealed) |channel| {
-            if (self.outboundPressured()) {
-                // The tail's last frame reached the waterline with a record
-                // still staged, which only the drain is left to move. A drain
-                // that relieves the pressure resumes it. A charge lowered
-                // with no frame to take brings that drain through the relief
-                // latch, as it does for refused input.
-                if (channel.canMoveInbound()) {
-                    try self.served.port.peer.latchOutboundRelief();
-                    self.flow.feed_resume_pending = true;
-                }
-                return;
-            }
+            // The tail's last frame reached the waterline with a record
+            // still staged.
+            if (self.outboundPressured()) return self.awaitRelief();
             if (channel.hasStagedInbound()) {
                 try self.host.feedBytes(self, &.{});
                 if (!was_open and self.served.port.peer.sessionIsOpen()) return;
