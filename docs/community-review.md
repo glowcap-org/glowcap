@@ -135,7 +135,7 @@ For a quick manual call over Syrup/TCP, use the [CLI walkthrough](cli.md).
 | Null | glowcap has no OCapN Null value. Unknown Syrup records remain tagged values until upstream encoding and Goblins marshalling agree. |
 | Set and Keyword | The draft model lists neither. Goblins marshals both, so glowcap follows the Goblins wire, including canonical set order and duplicate refusal. |
 | Projections | `op:get`, `op:index`, and `op:untag` remain on `1.0`. Next refuses all three, following the merged draft. Promise pipelining through `desc:answer` stays on both profiles. |
-| Cap'n Proto | This codec runs between glowcap peers only. Handoff values carry the same structural locators, but their signatures still use the Syrup domain. |
+| Cap'n Proto | This codec runs between glowcap peers only. A signed give crosses as the Syrup bytes its gifter signed, and handoff signatures use the Syrup domain. |
 | Start-session hints | The suite requires non-empty locator hints to be consumed rather than rejected. Both codecs preserve them. Syrup also retains the original signed location record. |
 | `op:listen` | V1.0 follows the suite and Goblins Boolean `wants_partial` form. Next uses integer modes and mandatory shortening subscriptions. Its five-operand deliver carries its resolver and mode inline. A live object export settles immediately. A bare unresolved promise export is refused. Third-party promise relay and `listenTo` use the ordinary listen and settlement path. |
 | Handshake refusal | An invalid signature, pinned-key mismatch, or version mismatch sends a typed abort and closes the CapTP session, matching the draft and Goblins. A corrected hello requires a new session. |

@@ -61,7 +61,7 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "codec_order", .prefix = "ocapn/codec/order.zig", .imports = &.{}, .core = true },
     .{ .name = "codec_limits", .prefix = "ocapn/codec/limits.zig", .imports = &.{"model"}, .core = true },
     .{ .name = "syrup", .prefix = "ocapn/codec/syrup/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits" }, .core = true },
-    .{ .name = "capnp", .prefix = "ocapn/codec/capnp/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits" }, .core = true },
+    .{ .name = "capnp", .prefix = "ocapn/codec/capnp/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits", "syrup" }, .core = true },
     .{ .name = "codec", .prefix = "ocapn/codec/", .imports = &.{ "foundation", "model", "codec_order", "codec_limits", "syrup", "capnp" }, .core = true },
     .{ .name = "session", .prefix = "ocapn/session/", .imports = &.{ "foundation", "crypto", "model" }, .core = true },
     .{ .name = "engine", .prefix = "ocapn/engine/", .imports = &.{ "foundation", "crypto", "model", "codec", "session" }, .core = true },

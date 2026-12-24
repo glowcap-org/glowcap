@@ -42,6 +42,7 @@ Releases before 0.1.7 are in the
 
 ### Changed
 
+- **Breaking (Cap'n Proto sessions):** a handoff gift now crosses a Cap'n Proto session as the exact bytes its giver signed. Upgrade both peers of a Cap'n Proto session together, because the older and newer forms of a gift do not read each other. Before, a gift whose exporter address carried a hint glowcap does not recognize lost that hint on the way and then failed its signature check.
 - **Breaking (Zig):** `webrtc.Backend.initBound` takes a final `Options` argument. Pass `.{}` for the default. An inbound exchange that has not opened within `establish_ms` (30 seconds by default) is closed and its accept fails with `TimedOut`. Before, peers that offered and went quiet could hold every exchange seat and lock out every other peer.
 - **Breaking:** an actor from a session's `spawn` (`session.spawn` in Rust, Python and TypeScript, `session-spawn`, caretakers and attenuators in Racket) is collected once its reference and every exported copy are gone, as a Host-spawned actor is. Keep the reference for as long as the actor must answer. Each one used to live until the session was released and kept its rows until the Host closed, so a factory that spawns per call grew the Host with every request, and a partner chose how often. In Rust, `Session::spawn_owned` is removed: rename each call to `spawn`.
 - The `@glowcap/web` module and the wasm32 archives are built with safety checks, as the archives for other targets are. A bounds or invariant failure traps instead of running on in the page, and the module is larger.

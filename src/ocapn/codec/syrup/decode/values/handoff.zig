@@ -118,10 +118,10 @@ pub fn signedGivePayload(raw_signed: []const u8) Error![]const u8 {
     return raw_signed[payload_start..payload_end];
 }
 
-/// Decode a standalone signed handoff-give into an owned codec-neutral value.
-/// `raw_signed` and typed fields are both populated, so either session codec can
-/// render the result. Free it with `model.freeHandoffGive`.
-pub fn decodeSignedHandoffGiveOwned(allocator: std.mem.Allocator, bytes: []const u8) errors.WalkError!model.HandoffGive {
+/// Read a standalone signed handoff-give as a view borrowing `bytes`. Its
+/// typed fields are read from the envelope and `raw_signed` is the envelope,
+/// so the two cannot disagree.
+pub fn readSignedHandoffGiveView(bytes: []const u8) Error!model.view.HandoffGive {
     var cursor: usize = 0;
     const handoff = try readBorrowedSignedHandoff(bytes, &cursor);
     const give = switch (handoff) {
@@ -129,6 +129,14 @@ pub fn decodeSignedHandoffGiveOwned(allocator: std.mem.Allocator, bytes: []const
         .receive => return Error.MalformedFrame,
     };
     try syntax.expectEnd(bytes, cursor);
+    return give;
+}
+
+/// Decode a standalone signed handoff-give into an owned codec-neutral value.
+/// `raw_signed` and typed fields are both populated, so either session codec can
+/// render the result. Free it with `model.freeHandoffGive`.
+pub fn decodeSignedHandoffGiveOwned(allocator: std.mem.Allocator, bytes: []const u8) errors.WalkError!model.HandoffGive {
+    const give = try readSignedHandoffGiveView(bytes);
     return give.toOwned(allocator) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.MalformedView => return Error.MalformedFrame,
