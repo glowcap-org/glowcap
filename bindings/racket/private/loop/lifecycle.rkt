@@ -145,11 +145,12 @@
         #:result-code release-result-code))
      (when (release-result-consumed? code)
        (set-box! (driver-loop-state lp) 'released)
-       (for ([listener (in-hash-values (driver-loop-listeners lp))])
-         (cond
-           [(box-cas-strong! (loop-listener-state listener) 'pending 'closed) (void)]
-           [(box-cas-strong! (loop-listener-state listener) 'ready 'closed) (void)]
-           [else (void)])
+       ;; A listener close removes its entry outside the Host lock, so walk a
+       ;; snapshot. A pending listener settles as closed, because the thread
+       ;; waiting for its setup has no other event to end on.
+       (for ([listener (in-list (hash-values (driver-loop-listeners lp)))])
+         (unless (settle-listener! listener (listener-closed-exn 'listen) 'closed)
+           (box-cas-strong! (loop-listener-state listener) 'ready 'closed))
          (async-channel-put (loop-listener-accepts listener) accepts-terminal))
        (hash-clear! (driver-loop-listeners lp)))
      (values code failure)]))

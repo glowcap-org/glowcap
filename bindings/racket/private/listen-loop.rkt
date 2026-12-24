@@ -118,7 +118,9 @@
                            (list (lambda () (driver-loop-abort! lp)))
                            '()))))])
     (install! lp)
-    (set! listener (loop-listen! lp transport designator options))
+    ;; The rollback above closes only a listener it can name.
+    (parameterize-break #f
+      (set! listener (loop-listen! lp transport designator options)))
     (driver-loop-start! lp)
     (set! listener (loop-listener-ready! listener))
     (after-ready lp listener)

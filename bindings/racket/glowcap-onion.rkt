@@ -445,20 +445,23 @@
                          (lambda (_) 'closing))))
      (when (eq? outcome 'closing)
        (error 'onion-listener-accept "listener is closed"))
-     (define-values (rc h)
-       (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
-     (check/onion rc)
-     (define nl (onion-listener-netlayer lst))
-     (define cn
-       (ffi-parent-adopt-or-release!
-        (onion-netlayer-owner nl)
-        (onion-connection h (make-semaphore 1) (make-semaphore 1) nl)
-        onion-connection-release!
-        'onion-listener-accept))
-     (register-finalizer
-      cn
-      (lambda (q) (run-ffi-finalizer! "onion-connection.finalize" (lambda () (onion-connection-release! q)) #:layer 'transport)))
-     cn)))
+     ;; No break may fall between the accept and the adoption that owns its
+     ;; connection.
+     (parameterize-break #f
+       (define-values (rc h)
+         (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
+       (check/onion rc)
+       (define nl (onion-listener-netlayer lst))
+       (define cn
+         (ffi-parent-adopt-or-release!
+          (onion-netlayer-owner nl)
+          (onion-connection h (make-semaphore 1) (make-semaphore 1) nl)
+          onion-connection-release!
+          'onion-listener-accept))
+       (register-finalizer
+        cn
+        (lambda (q) (run-ffi-finalizer! "onion-connection.finalize" (lambda () (onion-connection-release! q)) #:layer 'transport)))
+       cn))))
 
 ;; Wait up to `timeout-ms` for `onion-listener-accept` to be able to make
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of

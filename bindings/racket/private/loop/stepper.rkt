@@ -174,7 +174,9 @@
           m
           (lambda ()
             (settle-dial-waiter! lp operation-id (cons 'error error)))))
-       (for ([listener (in-hash-values (driver-loop-listeners lp))])
+       ;; A listener close removes its entry outside the Host lock, so walk a
+       ;; snapshot.
+       (for ([listener (in-list (hash-values (driver-loop-listeners lp)))])
          (run-loop-failure-effect!
           m
           (lambda ()

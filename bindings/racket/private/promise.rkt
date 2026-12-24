@@ -276,9 +276,10 @@
      (define projected
        (call-with-host m
          (lambda ()
-           (define-values (rc id) (mint m (session-vow-id a-vow)))
-           (check/host rc)
-           (adopt-minted-vow! m home id (session-gc-enabled? home) #t))))
+           (parameterize-break #f
+             (define-values (rc id) (mint m (session-vow-id a-vow)))
+             (check/host rc)
+             (adopt-minted-vow! m home id (session-gc-enabled? home) #t)))))
      (session-flush! home)
      projected]))
 
@@ -330,10 +331,11 @@
   (define v
     (call-with-host m
       (lambda ()
-        (define-values (rc id) (mint!))
-        (check/host rc)
-        (adopt-minted-vow!
-         m c id (and track-gc? (session-gc-enabled? c)) #f))))
+        (parameterize-break #f
+          (define-values (rc id) (mint!))
+          (check/host rc)
+          (adopt-minted-vow!
+           m c id (and track-gc? (session-gc-enabled? c)) #f)))))
   (define subject (format "~a \"~a\"" what label))
   (dynamic-wind void
                 (lambda () (wait-for-vow c v who subject))
@@ -358,10 +360,11 @@
   (define result
     (call-with-host m
       (lambda ()
-        (define-values (rc id)
-          (glowcap_host_session_listen (session-ptr c) (ref->c target)))
-        (check/host rc)
-        (adopt-minted-vow! m c id (session-gc-enabled? c) #f))))
+        (parameterize-break #f
+          (define-values (rc id)
+            (glowcap_host_session_listen (session-ptr c) (ref->c target)))
+          (check/host rc)
+          (adopt-minted-vow! m c id (session-gc-enabled? c) #f)))))
   (flush-minted-operation! c result))
 
 ;; Resolution returns an independently owned live object immediately, or
