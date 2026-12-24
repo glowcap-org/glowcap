@@ -161,6 +161,23 @@ Releases before 0.1.10 are in the
 - The TypeScript Host runs the actions it already took from its queue when a later one cannot be read, then reports that refusal. It used to drop them, which left their promises pending. A settlement that cannot be read rejects its own promise with the refusal.
 - A signal that interrupts the TypeScript driver loop's readiness wait on Deno or Bun no longer fails every driver loop in the process. The wait is retried, and only a wait that keeps failing is reported.
 - Inspecting or logging a TypeScript `Host` no longer prints its identity seed or the names of its durable publications. `host.seed` still returns the seed to a caller that asks for it.
+- Racket: closing an iroh connection while a read or write was parked on it no longer calls into the released connection. The woken reader sees end of stream and the writer a closed-connection error.
+- Closing a Racket server whose listener had failed raised a contract
+  violation and left the server's driver loop and Host running. The close now
+  passes over the queued failure and retires the loop. A listener close that
+  fails and leaves the listener open also leaves the server open, so the close
+  can be called again.
+- A Racket dial its caller left on a break kept waiting inside the driver
+  loop. When that dial later opened, its session stayed connected with no
+  owner until the Host closed. The dial now gives up its place, and a session
+  it opens afterward is released at once.
+- A Racket iroh dial with no deadline waited forever once its endpoint's
+  readiness thread had failed. A pending dial now ends with that failure, and
+  a dial started afterward raises it at once.
+- A break delivered to a Racket thread between a C call that made a handle
+  and the step that gave the handle an owner could leak a vow or a raw TCP or
+  onion connection, and could leave a netlayer's close waiting forever. Those
+  steps now run with breaks deferred, and the break arrives right after.
 - A follow-up you send a Rooms bot while its agent starts is answered even when the agent cannot resume its session and the bot tries again with a new one. Before, the reply could leave the follow-up out, and the bot never came back to it.
 - A file that a bot, a command, or a page attached to a shared session sends in a direct conversation stays readable after the sender exits. The session it was sent through now copies the file into memory before sending the message, and drops the oldest copies past 64 MiB or 128 files. The copy may take 20 seconds plus one second for each 128 KiB, and a sender that takes longer has the message refused. Before, the file failed to open with `UnknownCapability`.
 - A Rooms bot command the session refused prints the session's `reason` beside `unsent`, where it printed only `unsent` before. [After a timeout](docs/rooms/bot-tools.md#after-a-timeout) lists the results.

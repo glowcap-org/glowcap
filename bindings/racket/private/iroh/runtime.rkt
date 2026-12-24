@@ -17,6 +17,7 @@
 ;; path remains for consumers that run their own protocol.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
          "../constants.rkt"
          "../errors.rkt"
@@ -120,8 +121,26 @@
 
 (define (record-iroh-loop-failure! lp error)
   (box-cas-strong! (iroh-loop-failure lp) #f error)
+  (define first-failure (unbox (iroh-loop-failure lp)))
   (wake-all! lp)
-  (unbox (iroh-loop-failure lp)))
+  (settle-dials! lp (cons 'error first-failure))
+  first-failure)
+
+;; End every pending dial with `outcome` and cancel its connect. Nothing reads
+;; a connect's completion once the readiness thread has stopped, so a dial
+;; left pending would wait with no deadline. Each waiter leaves the table by
+;; its own key, so a dial admitted during the sweep keeps its entry.
+(define (settle-dials! lp outcome)
+  (for ([entry (in-list (hash->list (iroh-loop-dials lp)))])
+    (define request-id (car entry))
+    (define w (cdr entry))
+    (hash-remove! (iroh-loop-dials lp) request-id)
+    (with-handlers ([exn:fail?
+                     (lambda (error)
+                       (box-cas-strong! (iroh-loop-failure lp) #f error))])
+      (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
+    (set-box! (dial-waiter-result w) outcome)
+    (semaphore-post (dial-waiter-sema w))))
 
 (define (loop-dial! lp node-id hints)
   (define request-id (iroh-loop-next-request lp))
@@ -132,6 +151,10 @@
                    (lambda (e)
                      (hash-remove! (iroh-loop-dials lp) request-id)
                      (raise e))])
+    ;; The waiter is registered first, so a failure recorded after this read
+    ;; finds it in the sweep.
+    (define failed (unbox (iroh-loop-failure lp)))
+    (when failed (raise failed))
     (iroh-netlayer-start-connect (iroh-loop-netlayer lp) request-id node-id hints))
   (define completed? #f)
   ;; `current-pump-deadline`, when set, bounds the connect; a dial still
@@ -162,20 +185,37 @@
   (hash-set! (iroh-loop-conns lp) (conn-key conn)
              (conn-waiters conn (make-semaphore 0) (make-semaphore 0) (box #f) #f)))
 
-;; Idempotent conn-release shared by transport close! and loop-stop!.
-(define (release-conn-once! w)
+;; Idempotent conn-release shared by transport close! and loop-stop!. The check
+;; and the release are one atomic section with `conn-call`, so no thread reads
+;; the box as live and then calls into a handle another thread released.
+(define (release-conn-once! w [release (iroh-fn 'conn-release)])
   (define released? (conn-waiters-released? w))
+  (start-atomic)
   (unless (unbox released?)
     (set-box! released? #t)
-    ((iroh-fn 'conn-release) (conn-waiters-conn w))))
+    (release (conn-waiters-conn w)))
+  (end-atomic))
+
+;; Call a non-blocking connection function `proc` on `w`'s handle, or answer
+;; ERR-CLOSED once the handle is released. Every foreign call that takes a
+;; registered connection goes through here: a reader or writer that close woke
+;; runs after the release, and the handle it captured is freed by then.
+(define (conn-call w proc . args)
+  (start-atomic)
+  (define-values (rc n)
+    (if (unbox (conn-waiters-released? w))
+        (values ERR-CLOSED 0)
+        (apply proc (conn-waiters-conn w) args)))
+  (end-atomic)
+  (values rc n))
 
 ;; Drop a connection's routing entry and wake any waiter with a closed signal, so
-;; a fill or write parked on it unwinds. Releasing the handle afterwards is safe:
-;; no call parks on it.
-(define (loop-unregister! lp conn)
-  (define w (hash-ref (iroh-loop-conns lp) (conn-key conn) #f))
+;; a fill or write parked on it unwinds. The waiter's next call on the handle
+;; answers ERR-CLOSED through `conn-call`, so the release may follow at once.
+(define (loop-unregister! lp key)
+  (define w (hash-ref (iroh-loop-conns lp) key #f))
   (when w
-    (hash-remove! (iroh-loop-conns lp) (conn-key conn))
+    (hash-remove! (iroh-loop-conns lp) key)
     (wake-closed! w)))
 
 (define (wake-closed! w)
@@ -189,7 +229,7 @@
 (define (wake-all! lp)
   (set-iroh-loop-accept-closed?! lp #t)
   (semaphore-post (iroh-loop-accept-sema lp))
-  (for ([(_k w) (in-hash (iroh-loop-conns lp))]) (wake-closed! w)))
+  (for ([w (in-list (hash-values (iroh-loop-conns lp)))]) (wake-closed! w)))
 
 ;; Stop the loop and join its readiness thread, waking every waiter so parked
 ;; pumps unwind, then release every connection still registered (TS/Python
@@ -201,17 +241,10 @@
     (set-iroh-loop-stop?! lp #t)
     (semaphore-post (iroh-loop-stop-sema lp))
     (wake-all! lp)
-    (for ([(_k w) (in-hash (iroh-loop-conns lp))])
+    (for ([w (in-list (hash-values (iroh-loop-conns lp)))])
       (release-conn-once! w))
     (hash-clear! (iroh-loop-conns lp))
-    (for ([(request-id w) (in-hash (iroh-loop-dials lp))])
-      (with-handlers ([exn:fail?
-                       (lambda (error)
-                         (box-cas-strong! (iroh-loop-failure lp) #f error))])
-        (iroh-netlayer-cancel-connect (iroh-loop-netlayer lp) request-id))
-      (set-box! (dial-waiter-result w) (cons 'closed #f))
-      (semaphore-post (dial-waiter-sema w)))
-    (hash-clear! (iroh-loop-dials lp))
+    (settle-dials! lp (cons 'closed #f))
     (define t (iroh-loop-thread lp))
     (when t (thread-wait t)))
   (define failure (unbox (iroh-loop-failure lp)))
@@ -299,8 +332,13 @@
 ;; pump, which minted its own netlayer and loop and tears both down on close; an
 ;; accepted link borrows the server's loop and netlayer, so it passes #f.
 (define (iroh-loop-transport lp conn owned-netlayer owns-loop?)
-  (define w (hash-ref (iroh-loop-conns lp) (conn-key conn)))
+  ;; Read the key while the handle is live: `loop-stop!` may release the handle
+  ;; before this transport's close runs.
+  (define key (conn-key conn))
+  (define w (hash-ref (iroh-loop-conns lp) key))
   (define read-buf (malloc READ-CHUNK 'atomic-interior))
+  (define try-read (iroh-fn 'conn-try-read))
+  (define try-write (iroh-fn 'conn-try-write))
   (async-transport
    ;; write-frame!: non-blocking try-write, re-arming on the next writable edge
    ;; when the sidecar has no outbound room. A non-negative return may admit only
@@ -311,10 +349,7 @@
      (let loop ([offset 0])
        (when (< offset frame-len)
          (define-values (rc n)
-           ((iroh-fn 'conn-try-write)
-            conn
-            (ptr-add fbuf offset)
-            (- frame-len offset)))
+           (conn-call w try-write (ptr-add fbuf offset) (- frame-len offset)))
          (cond
            [(= rc OK)
             (when (= n 0)
@@ -335,7 +370,7 @@
    ;; 'woke means the pump should re-check its predicate first.
    (lambda (wake-evt)
      (let loop ()
-       (define-values (rc n) ((iroh-fn 'conn-try-read) conn read-buf READ-CHUNK))
+       (define-values (rc n) (conn-call w try-read read-buf READ-CHUNK))
        (cond
          [(= rc OK) (bytes<-c read-buf n)]
          [(= rc WOULD-BLOCK)
@@ -346,7 +381,7 @@
              (define ready (sync readable wake-evt))
              ;; Same rule as TCP port-transport: bytes beat wake. A posted
              ;; progress evt can win `sync` while a try-read would succeed.
-             (define-values (rc2 n2) ((iroh-fn 'conn-try-read) conn read-buf READ-CHUNK))
+             (define-values (rc2 n2) (conn-call w try-read read-buf READ-CHUNK))
              (cond
                [(= rc2 OK) (bytes<-c read-buf n2)]
                [(= rc2 WOULD-BLOCK)
@@ -364,7 +399,7 @@
      (lambda ()
        (unless (unbox closed?)
          (set-box! closed? #t)
-         (loop-unregister! lp conn)
+         (loop-unregister! lp key)
          (release-conn-once! w)
          (when owns-loop?
            (dynamic-wind
@@ -564,3 +599,24 @@
    void
    (lambda () (loop-stop! (iroh-endpoint-loop e)))
    (lambda () (iroh-netlayer-close/release! (iroh-endpoint-netlayer e)))))
+
+(module+ test
+  (require rackunit)
+  ;; A reader or writer woken by close calls again after the release. The call
+  ;; must not reach the freed handle, and the handle is released once.
+  (define w (conn-waiters 'handle (make-semaphore 0) (make-semaphore 0) (box #f) #f))
+  (define calls '())
+  (define (record-call conn . args)
+    (set! calls (cons (cons conn args) calls))
+    (values OK 7))
+  (define releases 0)
+  (define (record-release conn) (set! releases (add1 releases)))
+  (let-values ([(rc n) (conn-call w record-call 'buffer 16)])
+    (check-equal? (list rc n) (list OK 7))
+    (check-equal? calls '((handle buffer 16))))
+  (release-conn-once! w record-release)
+  (release-conn-once! w record-release)
+  (check-equal? releases 1)
+  (let-values ([(rc n) (conn-call w record-call 'buffer 16)])
+    (check-equal? (list rc n) (list ERR-CLOSED 0))
+    (check-equal? (length calls) 1)))
