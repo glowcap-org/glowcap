@@ -111,8 +111,18 @@ zig build test -Dtest-layer=session --test-timeout 30s
 zig build test -Dtest-filter=session --test-timeout 30s
 ```
 
-A filtered run covers only the selected tests. Use the
-[CI plan](ci/README.md#how-a-run-is-built) to see which checks the pull
+A filtered run covers only the selected tests.
+
+Run `zig build zig-lint` for quick feedback on Zig changes. It checks formatting
+and runs Zig’s source diagnostics on every first-party Zig file, even when
+your test target skips it. Zig catches unused locals and parameters, shadowed
+names and variables that could be constants.
+
+The same pass flags private functions and file-level bindings whose names
+appear only at their declaration. A name shared by two methods can hide an
+unused one. Use `zig build check` for type checking and tests.
+
+Use the [CI plan](ci/README.md#how-a-run-is-built) to see which checks the pull
 request will run. These are the corresponding local commands when you need
 coverage outside CI.
 

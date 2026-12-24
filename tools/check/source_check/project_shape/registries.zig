@@ -1,5 +1,5 @@
 //! Registered inventories: the oracle corpus, the protocol cheatsheet's
-//! wire tokens, generated-state ignores, and the one repository URL.
+//! wire tokens, Zig sources, generated-state ignores, and the repository URL.
 
 const std = @import("std");
 const violation_log = @import("../violation_log.zig");
@@ -235,11 +235,54 @@ test "a path under a generated directory, and the directory itself, belong to it
     try std.testing.expect(generatedStateHolding("bindings/rust/Cargo.lock") == null);
 }
 
-/// Git answers both questions about the table. `git check-ignore` says which
-/// committed ignore rule covers each entry, so the rule syntax has one reader.
-/// `git ls-files` says whether an entry is tracked, which an ignore rule alone
-/// cannot fix. A git that cannot run is a violation.
-pub fn checkGeneratedStateIgnores(
+// Zig package caches under `site/zig-pkg/` and `tools/consumer/zig-pkg/`
+// are generated and never formatted. Name the authored files and
+// directories instead of their parents.
+pub const zig_paths = [_][]const u8{
+    "build.zig",
+    "build.zig.zon",
+    "src",
+    "test",
+    "bindings/ffi_omissions",
+    "tools/ab",
+    "tools/build",
+    "tools/check",
+    "tools/consumer/build.zig",
+    "tools/consumer/build.zig.zon",
+    "tools/consumer/main.zig",
+    "tools/consumer/optional.zig",
+    "tools/fuzz",
+    "tools/gen",
+    "tools/interface",
+    "tools/profile",
+    "bench",
+    "conformance",
+    "interop",
+    "examples",
+    "site/examples",
+    "site/build.zig",
+    "site/build.zig.zon",
+    "cli",
+    "apps",
+};
+
+fn coveredByZigLint(path: []const u8) bool {
+    for (zig_paths) |input| {
+        if (!std.mem.startsWith(u8, path, input)) continue;
+        if (path.len == input.len or path[input.len] == '/') return true;
+    }
+    return false;
+}
+
+test "the Zig inventory matches whole paths" {
+    try std.testing.expect(coveredByZigLint("build.zig"));
+    try std.testing.expect(coveredByZigLint("site/examples/dial/tcp.zig"));
+    try std.testing.expect(!coveredByZigLint("site/examples-extra/tcp.zig"));
+    try std.testing.expect(!coveredByZigLint("site/zig-pkg/example/build.zig"));
+}
+
+/// Read Git's inventory once for the checks that need tracked files.
+pub fn checkTrackedFiles(
     io: std.Io,
     gpa: std.mem.Allocator,
     root: std.Io.Dir,
@@ -247,6 +290,22 @@ pub fn checkGeneratedStateIgnores(
 ) !void {
     const tracked_files = try gitOutput(io, gpa, root, violations, &.{ "git", "ls-files", "-z" }, 0) orelse return;
     defer gpa.free(tracked_files);
+    var files = std.mem.splitScalar(u8, tracked_files, 0);
+    while (files.next()) |path| {
+        if (!std.mem.endsWith(u8, path, ".zig") and !std.mem.endsWith(u8, path, ".zig.zon")) continue;
+        if (!coveredByZigLint(path)) try appendViolation(gpa, violations, "{s}: outside Zig formatting and linting. Add its source path to zig_paths in project_shape/registries.zig", .{path});
+    }
+    try repositoryUrls(io, gpa, root, violations, tracked_files);
+    try generatedStateIgnores(io, gpa, root, violations, tracked_files);
+}
+
+fn generatedStateIgnores(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    root: std.Io.Dir,
+    violations: *std.ArrayList([]const u8),
+    tracked_files: []const u8,
+) !void {
     // `--no-index` asks about the rules alone, so a tracked entry still gets
     // its ignore answer. A directory entry is asked about as the directory,
     // because a rule that ignores only one file inside it leaves the rest
@@ -287,7 +346,7 @@ fn gitOutput(
 ) !?[]u8 {
     const verb = argv[1];
     const ran = std.process.run(gpa, io, .{ .argv = argv, .cwd = .{ .dir = root }, .stdout_limit = .limited(64 << 20) }) catch |err| {
-        try appendViolation(gpa, violations, "git {s}: failed to run for generated-state check with {s}", .{ verb, @errorName(err) });
+        try appendViolation(gpa, violations, "git {s}: failed to run for tracked-file check with {s}", .{ verb, @errorName(err) });
         return null;
     };
     defer gpa.free(ran.stderr);
@@ -295,7 +354,7 @@ fn gitOutput(
     const exited = switch (ran.term) {
         .exited => |code| code,
         else => {
-            try appendViolation(gpa, violations, "git {s}: terminated abnormally during generated-state check", .{verb});
+            try appendViolation(gpa, violations, "git {s}: terminated abnormally during tracked-file check", .{verb});
             gpa.free(ran.stdout);
             return null;
         },
@@ -303,7 +362,7 @@ fn gitOutput(
     if (exited > highest_exit) {
         var lines = std.mem.splitScalar(u8, ran.stderr, '\n');
         const said = if (ran.stderr.len == 0) "git said nothing" else lines.first();
-        try appendViolation(gpa, violations, "git {s}: exited with code {d} during generated-state check: {s}", .{ verb, exited, said });
+        try appendViolation(gpa, violations, "git {s}: exited with code {d} during tracked-file check: {s}", .{ verb, exited, said });
         gpa.free(ran.stdout);
         return null;
     }
@@ -449,36 +508,13 @@ fn namesDeclaredHost(body: []const u8, hit: usize, host: []const u8) bool {
 /// points somewhere it has left. And a hand-typed variant (a different
 /// owner spelling, an old host, a deep link in another forge's path syntax)
 /// which no compiler sees because it is prose.
-pub fn checkRepositoryUrl(
+fn repositoryUrls(
     io: std.Io,
     gpa: std.mem.Allocator,
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
+    tracked_files: []const u8,
 ) !void {
-    // Read-only git, sanctioned by the cli rule: one call enumerates exactly
-    // the files a reader could ever see, and skips build output and caches
-    // without a hand-maintained ignore list.
-    const ls_files = std.process.run(gpa, io, .{
-        .argv = &.{ "git", "ls-files", "-z" },
-        .cwd = .{ .dir = root },
-        .stdout_limit = .limited(64 << 20),
-    }) catch |err| {
-        try appendViolation(gpa, violations, "git ls-files: failed to run for repository-url check with {s}", .{@errorName(err)});
-        return;
-    };
-    defer gpa.free(ls_files.stdout);
-    defer gpa.free(ls_files.stderr);
-    switch (ls_files.term) {
-        .exited => |code| if (code != 0) {
-            try appendViolation(gpa, violations, "git ls-files: exited with code {d} during repository-url check", .{code});
-            return;
-        },
-        else => {
-            try appendViolation(gpa, violations, "git ls-files: terminated abnormally during repository-url check", .{});
-            return;
-        },
-    }
-
     // The repository's own name, without a host, is what a stray URL still has
     // to contain. Matching on it rather than on a host finds a link to any
     // forge, including one nobody has thought of.
@@ -486,7 +522,7 @@ pub fn checkRepositoryUrl(
     const host = slug[0..std.mem.findScalar(u8, slug, '/').?];
     const bare = slug[host.len..];
 
-    var tracked_it = std.mem.splitScalar(u8, ls_files.stdout, 0);
+    var tracked_it = std.mem.splitScalar(u8, tracked_files, 0);
     while (tracked_it.next()) |path| {
         if (path.len == 0) continue;
         // The upstream submodules carry their own projects' links, and this
