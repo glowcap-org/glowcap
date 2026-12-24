@@ -320,7 +320,9 @@ so a peer with no listening socket can still reply and take part in a handoff.
   A separate host-only reset previews the data it will remove and rebuilds from the saved target.
 
   The [deployment controller](../apps/rooms/rust/README.md#where-the-infrastructure-fits)
-  runs with Docker Compose. It checks that both the agent and its session still
+  runs with Docker Compose. A room can name sessions and select bots by
+  project or harness. The controller shows who would join before you apply.
+  It checks that both the agent and its session still
   match the reviewed instances before stopping a bot.
   [OpenTofu can validate the target](../apps/rooms/web/deploy/configure.md#check-a-target-with-opentofu)
   before the host exists. The host can pin a plan or apply to the registered generation.

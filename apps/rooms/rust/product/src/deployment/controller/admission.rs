@@ -14,6 +14,7 @@ use std::{
 	},
 };
 
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Grant {
 	room: String,
 	manager: String,
@@ -36,16 +37,13 @@ impl Grant {
 		if room_name.as_ref() != self.room || cfg.generation()? != self.generation {
 			return Err("admission grant changed".into());
 		}
-		let room = cfg.room_mut(&self.room)?;
-		let bot = room
-			.admit
-			.iter()
-			.find(|name| name.as_str() == candidate.as_ref() && self.allowed.contains(name))
-			.ok_or("admission revoked")?;
-		if let baseline::Members::Named(names) = &mut room.members
-			&& let Err(index) = names.binary_search(bot)
-		{
-			names.insert(index, bot.clone());
+		let room = cfg.room(&self.room)?;
+		let bot = candidate.as_ref();
+		if !room.admit.iter().any(|name| name == bot) || !self.allowed.iter().any(|name| name == bot) {
+			return Err("admission revoked".into());
+		}
+		if !room.members.includes(bot, Some(cfg.bot(bot)?.spec)) {
+			cfg.room_mut(&self.room)?.members.insert(bot)?;
 			// The controller compiles the selected seat once after this update.
 			cfg.save(root)?;
 		}
@@ -208,9 +206,25 @@ mod tests {
 		);
 		assert!(grant.register(&root, &mut cfg, &Step::Agent("desk".into())).is_err());
 		let key = grant.seat("desk")?;
+		// A grant must not pin a bot that only belongs while its profile matches.
+		let mut covered = cfg.clone();
+		covered.room_mut("work")?.members = serde_json::from_value(json!([{"kind":"bot","harness":"claude"}]))?;
+		let matching = Grant {
+			generation: covered.generation()?,
+			..grant.clone()
+		};
+		matching.register(&root, &mut covered, &key)?;
+		assert_eq!(covered.generation()?, matching.generation);
+		assert!(Baseline::saved(&root)?.is_none());
+
 		let selected = grant.register(&root, &mut cfg, &key)?;
 		let saved = Baseline::saved(&root)?.unwrap();
-		assert!(!saved.room("other")?.members.includes("desk"));
+		assert!(
+			!saved
+				.room("other")?
+				.members
+				.includes("desk", Some(cfg.bot("desk")?.spec))
+		);
 		assert_eq!(saved.generation()?, cfg.generation()?);
 		assert_eq!(
 			serde_json::to_value(&saved.room("work")?.members)?,

@@ -40,6 +40,16 @@ pub struct Schedule {
 	pub steps: Vec<Step>,
 	pub dependencies: Dependencies,
 }
+/// Derive both previews from the seat steps the controller will actually inspect.
+pub(in crate::deployment) fn seats(dependencies: &Dependencies) -> BTreeMap<&str, Vec<&str>> {
+	let mut rooms = BTreeMap::<&str, Vec<&str>>::new();
+	for step in dependencies.keys() {
+		if let Step::Seat(key, room) = step {
+			rooms.entry(room).or_default().push(key);
+		}
+	}
+	rooms
+}
 impl Step {
 	fn session(key: &str) -> Self {
 		if key == SHARED {
@@ -74,7 +84,7 @@ impl Baseline {
 		let rooms: Vec<(Name, &Room)> = self.rooms.iter().map(|r| (r.name.as_str().into(), r)).collect();
 		for (name, room) in &rooms {
 			dependencies.insert(Step::Room(name.clone()), vec![Step::session(&room.manager)]);
-			if matches!(&room.members, Members::Named(names) if names.iter().any(|n| n == SHARED)) {
+			if room.manager != SHARED && room.members.includes(SHARED, None) {
 				dependencies.insert(
 					Step::Seat(SHARED.into(), name.clone()),
 					vec![Step::Owner, Step::Room(name.clone())],
@@ -95,7 +105,7 @@ impl Baseline {
 			for (room_id, room) in &rooms {
 				if room.manager == *name {
 					edges.push(Step::Room(room_id.clone()));
-				} else if room.members.includes(name) {
+				} else if room.members.includes(name, Some(spec)) {
 					let seat = Step::Seat(id.clone(), room_id.clone());
 					dependencies.insert(seat.clone(), vec![session.clone(), Step::Room(room_id.clone())]);
 					edges.push(seat);

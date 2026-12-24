@@ -41,6 +41,7 @@ pub enum Publication<'a> {
 pub struct Report {
 	pub(super) managed: super::host::Managed,
 	target: Value,
+	membership: BTreeMap<String, Value>,
 	pub(super) dependencies: schedule::Dependencies,
 	generation: Option<String>,
 	conditions: BTreeMap<Step, Condition>,
@@ -48,6 +49,18 @@ pub struct Report {
 impl Report {
 	pub fn target(&mut self, cfg: &Baseline, dependencies: schedule::Dependencies) -> Result<&str> {
 		self.target = serde_json::to_value(cfg)?;
+		let seats = schedule::seats(&dependencies);
+		self.membership = cfg
+			.rooms
+			.iter()
+			.map(|room| {
+				let selected = seats.get(room.name.as_str()).map(Vec::as_slice).unwrap_or_default();
+				(
+					room.name.clone(),
+					json!({"rules":room.members.rules(),"sessions":selected}),
+				)
+			})
+			.collect();
 		self.dependencies = dependencies;
 		Ok(self.generation.insert(cfg.generation()?))
 	}
@@ -172,6 +185,11 @@ impl Report {
 		});
 		if let Some(rows) = conditions.as_object_mut() {
 			for (key, row) in rows {
+				if let Some(name) = key.strip_prefix("room/")
+					&& let Some(members) = self.membership.get(name)
+				{
+					row["membership"] = members.clone();
+				}
 				if let Some(("bot" | "stop" | "remove", name)) = key.split_once('/') {
 					row["managed"] = json!(self.managed.owns(name));
 				}

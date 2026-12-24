@@ -10,6 +10,7 @@ export const states = {
 } as const;
 type Condition = {
 	managed?: boolean;
+	membership?: { rules: string[]; sessions: string[] };
 	access?: string;
 	status: keyof typeof states;
 	messages: string[];
@@ -17,7 +18,15 @@ type Condition = {
 	rooms: string[];
 };
 export type Conditions = Record<string, Condition>;
-type Room = { manager: string; admit?: string[]; name: string; policy: string; members: string[] | "all" };
+type Selector = string | { kind: "session" } | { kind: "bot"; project?: string; harness?: string };
+function selector(value: unknown): value is Selector {
+	if (text(value)) return true;
+	if (!object(value)) return false;
+	if (value.kind === "session") return Object.keys(value).length === 1;
+	return value.kind === "bot" && Object.keys(value).every((k) => ["kind", "project", "harness"].includes(k)) &&
+		Object.values(value).every(text);
+}
+type Room = { manager: string; admit?: string[]; name: string; policy: string; members: Selector[] | "all" };
 export type Target = {
 	owner: string;
 	operations: { session: string; capability: string }[];
@@ -37,7 +46,7 @@ export type Target = {
 	rooms: Room[];
 };
 export type Approval = { request: string; node: string };
-export const REVIEW_FORMAT = "rooms.review.v1";
+export const REVIEW_FORMAT = "rooms.review.v2";
 export type Report = {
 	format: typeof REVIEW_FORMAT;
 	generation?: string;
@@ -71,7 +80,7 @@ function target(value: unknown): value is Target {
 		value.rooms.every((r) =>
 			object(r) && text(r.manager) && text(r.name) && text(r.policy) &&
 			(r.admit === undefined || names(r.admit)) &&
-			(r.members === "all" || names(r.members))
+			(r.members === "all" || Array.isArray(r.members) && r.members.length <= 128 && r.members.every(selector))
 		);
 }
 /** A report read from the directory: `null` when no controller publishes one, `undefined` when it is malformed. */
@@ -86,11 +95,38 @@ function approval(value: unknown): value is Approval & Record<string, unknown> {
 function isConditions(rows: unknown): rows is Conditions {
 	return object(rows) && !Array.isArray(rows) &&
 		Object.values(rows).every((c) =>
-			object(c) && (c.managed === undefined || typeof c.managed === "boolean") &&
+			object(c) &&
+			(c.membership === undefined ||
+				object(c.membership) && names(c.membership.rules) && names(c.membership.sessions)) &&
+			(c.managed === undefined || typeof c.managed === "boolean") &&
 			(c.access === undefined || text(c.access)) && text(c.status) &&
 			Object.hasOwn(states, c.status) && names(c.messages, 80) && names(c.rooms) && names(c.needs, 65) &&
 			(c.status !== "pending" || c.needs.length === 0)
 		);
+}
+// The controller chooses the members. Every planned member must have
+// exactly one reviewable seat and every seat must appear in the room.
+function completeMembership(target: Target, conditions: Conditions): boolean {
+	const running = Object.values(target.bots).filter((bot) => bot.state === "running").length;
+	const seats = new Set(Object.keys(conditions).filter((key) => key.startsWith("seat/")));
+	for (const room of target.rooms) {
+		const membership = conditions["room/" + room.name]?.membership;
+		if (!membership) return false;
+		const count = room.members === "all" ? 1 : room.members.filter((entry) => !text(entry)).length;
+		if (membership.rules.length !== count || membership.rules.some((rule) => !rule.trim())) return false;
+		const members = new Set(membership.sessions);
+		if (room.members === "all") {
+			if (members.size !== running - Number(room.manager !== "@shared")) return false;
+		} else if (room.members.some((entry) => text(entry) && !members.has(entry))) return false;
+		for (const key of membership.sessions) {
+			const step = `seat/${key}/${room.name}`;
+			if (
+				key === room.manager || (key !== "@shared" && target.bots[key]?.state !== "running") ||
+				!conditions[step]?.access || !seats.delete(step)
+			) return false;
+		}
+	}
+	return seats.size === 0;
 }
 function complete(value: unknown): value is Report {
 	if (
@@ -119,16 +155,10 @@ function complete(value: unknown): value is Report {
 	if (value.target !== null) {
 		if (!text(value.generation) || !/^[a-f0-9]{64}$/.test(value.generation)) return false;
 		const { conditions, target } = value;
-		const running = Object.keys(target.bots).filter((key) => target.bots[key].state === "running");
 		if (
 			!conditions.owner ||
 			!target.operations.every((op) => conditions[`operation/${op.session}/${op.capability}`]?.access) ||
-			!target.rooms.every((r) =>
-				conditions["room/" + r.name] &&
-				(r.members === "all" ? running : r.members).every((key) =>
-					key === r.manager || conditions[`seat/${key}/${r.name}`]?.access
-				)
-			) ||
+			!completeMembership(target, conditions) ||
 			!Object.entries(target.bots).every(([name, bot]) =>
 				bot.state !== "running" ||
 				conditions["session/" + name] && conditions["bot/" + name] &&

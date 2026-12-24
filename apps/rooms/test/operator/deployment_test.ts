@@ -22,12 +22,45 @@ function fixture() {
 Deno.test("the operator accepts only the public review contract", () => {
 	const report = fixture();
 	assertEquals(report.generation, review.generation);
-	for (const format of [undefined, "rooms.plan.v1", "rooms.review.v2"]) {
+	for (const format of [undefined, "rooms.plan.v1", "rooms.review.v1", "rooms.review.v3"]) {
 		assertEquals(parseReport({ ...report, format }), undefined);
 	}
 	assertEquals(parseReport({ ...report, admissionDirectories: {} }), undefined);
 	assertEquals(parseReport({ ...report, target: null, offers: { owner: true } }), undefined);
 	assertEquals(parseReport({ ...report, offers: { "stop/off": true } }), undefined);
+});
+
+Deno.test("a room review accounts for every seat selected by the controller", () => {
+	const report = structuredClone(fixture());
+	const room = report.target.rooms[0];
+	const row = report.conditions["room/desk"];
+	const incomplete = structuredClone(report);
+	delete incomplete.conditions["seat/desk/desk"];
+	incomplete.conditions["room/desk"].membership = { rules: ["All bots marked running"], sessions: [] };
+	assertEquals(parseReport(incomplete), undefined);
+	room.members = [{ kind: "bot", project: "desk" }];
+	row.membership = { rules: ["Bots marked running in project desk"], sessions: ["desk"] };
+	assertEquals(parseReport(report), report);
+	for (
+		const rule of [{ kind: "session", project: "desk" }, { kind: "bot", project: null }, {
+			kind: "bot",
+			typo: "desk",
+		}]
+	) {
+		assertEquals(
+			parseReport({ ...report, target: { ...report.target, rooms: [{ ...room, members: [rule] }] } }),
+			undefined,
+		);
+	}
+	row.membership.rules = [];
+	assertEquals(parseReport(report), undefined);
+	row.membership.rules = ["Bots marked running in project desk"];
+	for (const sessions of [[], ["desk", "desk"], ["@shared"], ["off"]]) {
+		row.membership.sessions = sessions;
+		assertEquals(parseReport(report), undefined);
+	}
+	delete row.membership;
+	assertEquals(parseReport(report), undefined);
 });
 
 Deno.test("an Operations address names a pane, a page under it, or neither", () => {
@@ -120,7 +153,7 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
 	assertEquals(room.facts?.Manager, "pat");
-	assertEquals(room.facts?.[copy.membershipRule], copy.all);
+	assertEquals(room.facts?.[copy.membershipRule], "All bots marked running");
 	assertEquals(room.facts?.[copy.members], "scout");
 	assertEquals(bot.facts?.Operators, "pat");
 	assertEquals(bot.facts?.["Bot key"], "desk");

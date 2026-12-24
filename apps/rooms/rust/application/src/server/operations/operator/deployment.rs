@@ -4,7 +4,7 @@ use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
 /// A directory may relay only the public controller projection.
-pub const REVIEW_FORMAT: &str = "rooms.review.v1";
+pub const REVIEW_FORMAT: &str = "rooms.review.v2";
 pub const MAX_VIEW: usize = 256 * 1024;
 pub const MAX_REQUEST: usize = 1024;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -18,6 +18,19 @@ pub enum Action {
 pub struct Request {
 	pub revision: String,
 	pub work: Action,
+}
+fn public_members(members: &serde_json::Value) -> bool {
+	members == "all"
+		|| members.as_array().is_some_and(|entries| {
+			entries.iter().all(|entry| {
+				entry.is_string()
+					|| entry.as_object().is_some_and(|rule| {
+						rule.iter().all(|(field, value)| {
+							matches!(field.as_str(), "kind" | "project" | "harness") && value.is_string()
+						})
+					})
+			})
+		})
 }
 // The operator can read the proposal as JSON. A new host-only setting must
 // not silently become part of an existing directory contract.
@@ -35,8 +48,10 @@ fn public_target(target: &serde_json::Value) -> bool {
 			})
 			&& target.get("rooms").is_none_or(|rooms| {
 				rooms.as_array().is_some_and(|rows| {
-					rows.iter()
-						.all(|room| only(room, &["name", "manager", "policy", "members", "admit"]))
+					rows.iter().all(|room| {
+						only(room, &["name", "manager", "policy", "members", "admit"])
+							&& room.get("members").is_none_or(public_members)
+					})
 				})
 			})
 			&& target.get("bots").is_none_or(|bots| {
@@ -137,6 +152,11 @@ mod tests {
 		use serde_json::json;
 		let mut view = json!({"format":REVIEW_FORMAT,"target":{"bots":{"desk":{"state":"running"}},"rooms":[{"name":"a"}],"operations":[{"session":"desk"}]}});
 		assert!(is_review(&view));
+		view["target"]["rooms"][0]["members"] = json!([{"kind":"bot","project":"notes"}]);
+		assert!(is_review(&view));
+		view["target"]["rooms"][0]["members"][0]["private"] = json!("secret");
+		assert!(!is_review(&view));
+		view["target"]["rooms"][0]["members"] = json!([]);
 		for path in [
 			"/target",
 			"/target/bots/desk",

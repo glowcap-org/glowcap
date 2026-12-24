@@ -1,8 +1,10 @@
 //! Baseline validation, resource selection and the limits of a reviewed change.
+mod members;
 pub(super) mod profile;
 pub(super) mod schedule;
 mod scope;
 use super::Result;
+pub(super) use members::Members;
 use rooms_application::room::policy::RoomPolicy;
 pub(super) use schedule::Step;
 pub(super) use scope::Scope;
@@ -22,27 +24,6 @@ fn rooms_by_name<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Res
 	let mut rooms = Vec::<Room>::deserialize(input)?;
 	rooms.sort_unstable_by(|a, b| a.name.cmp(&b.name));
 	Ok(rooms)
-}
-
-#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Members {
-	All,
-	#[serde(untagged)]
-	Named(#[serde(deserialize_with = "ordered")] Vec<String>),
-}
-impl Default for Members {
-	fn default() -> Self {
-		Self::Named(Vec::new())
-	}
-}
-impl Members {
-	pub(super) fn includes(&self, name: &str) -> bool {
-		match self {
-			Self::All => true,
-			Self::Named(names) => names.binary_search_by(|member| member.as_str().cmp(name)).is_ok(),
-		}
-	}
 }
 
 const MAX_BOTS: usize = 64;
@@ -241,16 +222,7 @@ impl Baseline {
 					return Err("admission requires distinct registered bots".into());
 				}
 			}
-			if let Members::Named(members) = &room.members {
-				if !members.is_sorted_by(|a, b| a < b) {
-					return Err("duplicate room member".into());
-				}
-				for member in members {
-					if member == &room.manager || !session(member) {
-						return Err("undeclared room member or redundant manager".into());
-					}
-				}
-			}
+			room.members.validate(&room.manager, session)?;
 		}
 		Ok(())
 	}
