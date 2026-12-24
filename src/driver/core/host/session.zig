@@ -316,7 +316,12 @@ pub const HostSession = struct {
             if (!was_open and self.served.port.peer.sessionIsOpen()) return;
         }
         if (self.sealed) |channel| {
-            if (self.outboundPressured()) return;
+            if (self.outboundPressured()) {
+                // The tail's last frame reached the waterline with a record
+                // still staged, which only the drain is left to move.
+                if (channel.canMoveInbound()) host_pump.scheduleFeedResume(self.host, self);
+                return;
+            }
             if (channel.hasStagedInbound()) {
                 try self.host.feedBytes(self, &.{});
                 if (!was_open and self.served.port.peer.sessionIsOpen()) return;

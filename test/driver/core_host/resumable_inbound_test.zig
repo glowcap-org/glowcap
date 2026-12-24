@@ -283,6 +283,8 @@ test "a sealed session whose tail resume reaches the waterline succeeds and hold
     try std.testing.expect(pair.b.outboundPressured());
     try std.testing.expect(channel.hasStagedInbound());
     try std.testing.expect(pair.b.inboundResumable());
+    // The drain that makes room is cued to move the staged record.
+    try std.testing.expect(pair.b.flow.feed_resume_pending);
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
 }
 

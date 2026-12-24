@@ -106,7 +106,12 @@ pub const HostedBehavior = struct {
         if (code != shared.GLOWCAP_OK) return error.ForeignBehaviorBroke;
         if (turn.forwarded) return .{ .void = {} };
         return switch (turn.origin) {
-            .served => try marshal.hostArgumentFromCLent(inst, session, turn.arena, reply, 0),
+            // A lent reply nobody receives is left with the behavior, so a
+            // capability in it gains no name on the session.
+            .served => if (!turn.answerIsHeard())
+                .{ .void = {} }
+            else
+                try marshal.hostArgumentFromCLent(inst, session, turn.arena, reply, 0),
             .local, .eventual => try marshal.hostArgumentFromCOwned(inst, session, turn.arena, reply, 0),
         };
     }

@@ -468,6 +468,17 @@ test "a tell to a behavior that writes a reply succeeds and retains nothing" {
     try std.testing.expectEqual(@as(c_int, 1), cd.glowcap_host_session_is_open(rig.pair.b));
 }
 
+test "a tell to a behavior that replies with a reference gives it no name on the session" {
+    var rig: Rig = undefined;
+    try rig.open(0xb4, "127.0.0.1:7989");
+    defer rig.deinit();
+    const exports = try cd.testing.exportCount(rig.pair.b);
+    for (0..3) |_| try h.expectOk(cd.glowcap_host_session_tell(rig.pair.a, &rig.plain_target, "ref", 3, null, 0));
+    try rig.pump();
+    try std.testing.expectEqual(@as(usize, 3), rig.reply.calls);
+    try std.testing.expectEqual(exports, try cd.testing.exportCount(rig.pair.b));
+}
+
 test "a forwarded served turn reads nothing from its out_reply and settles on the forwarded vow" {
     var rig: Rig = undefined;
     try rig.open(0x8c, "127.0.0.1:7995");

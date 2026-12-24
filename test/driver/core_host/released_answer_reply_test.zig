@@ -172,3 +172,68 @@ test "a deferred reply to an answer with no holder left leaves no export behind"
     try std.testing.expectEqual(exports, pair.b.served.port.exports.count());
     try std.testing.expect(pair.b.sessionOpen());
 }
+
+/// Forwards every call to the capability it holds.
+const Forwarder = struct {
+    target: driver.core.Capability,
+
+    pub fn handle(self: *Forwarder, turn: *driver.core.HostTurn, _: ?[]const u8, _: driver.core.Args) !driver.core.Value {
+        return turn.forward(self.target, "make", &.{});
+    }
+};
+
+test "a forwarded reply to an answer with no holder left returns its capability to its home" {
+    const allocator = std.testing.allocator;
+    var options = Host.Options.init(.unchecked, frame_cap);
+    options.captp_version = .v1_0;
+    options.features = model.FeatureSet.full().forCaptpVersion(.v1_0);
+    var client = test_host.init(allocator, @as([32]u8, @splat(0xa7)), options);
+    defer client.deinit();
+    var server = test_host.init(allocator, @as([32]u8, @splat(0xa8)), options);
+    defer server.deinit();
+    var exporter = test_host.init(allocator, @as([32]u8, @splat(0xa9)), options);
+    defer exporter.deinit();
+    var dials: std.ArrayList(ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+    const pair = try openPair(allocator, &client, &server, "127.0.0.1:7874", &dials);
+    const other = try openPair(allocator, &server, &exporter, "127.0.0.1:7875", &dials);
+    const hosts = [_]*Host{ &client, &server, &exporter };
+    const pairs = [_]harness.Pair{ pair, other };
+
+    Factory.count = 0;
+    _ = try exporter.sessionPublish(other.b, "factory", driver.Hosting(Factory), .{ .inner = .{} });
+    var imported = CapturedRef{};
+    try server.vowOn(try server.fetch(other.a, "factory"), .{ .ctx = &imported, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &hosts, &pairs, &dials);
+    const factory = try server.liftCapability(other.a, try imported.require());
+    defer server.releaseCapabilityTerminal(factory);
+    const forwarder = try pair.b.served.publish(&server.vat, "forwarder", driver.Hosting(Forwarder), .{ .inner = .{ .target = factory } });
+    var fetched = CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "forwarder"), .{ .ctx = &fetched, .func = CapturedRef.record });
+    try pumpToQuiescence(allocator, &hosts, &pairs, &dials);
+    _ = try fetched.require();
+
+    // The caller names an answer and no resolver, then releases the answer
+    // while the forwarded call is still with the exporter.
+    const codec = glowcap.ocapn.codec;
+    const imports = other.a.served.port.peer.session_state.imports.len();
+    const exports = pair.b.served.port.exports.count();
+    var call = try codec.syrup.encodeMessageForProfile(allocator, .v1_0, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(forwarder.position) },
+        .args = &.{.{ .symbol = "work" }},
+        .answer = .from(901),
+    } });
+    defer call.deinit();
+    try server.feed(pair.b, call.view());
+    while (try harness.drainActions(allocator, &.{&server}, &dials)) {}
+    var release = try codec.syrup.encodeMessageForProfile(allocator, .v1_0, .{ .gc_answer = .{ .positions = &.{901} } });
+    defer release.deinit();
+    try server.feed(pair.b, release.view());
+    try pumpToQuiescence(allocator, &.{ &server, &exporter }, &.{other}, &dials);
+
+    try std.testing.expectEqual(@as(usize, 1), Factory.count);
+    defer exporter.releaseCapabilityTerminal(Factory.made[0].?);
+    try std.testing.expectEqual(exports, pair.b.served.port.exports.count());
+    try std.testing.expectEqual(imports, other.a.served.port.peer.session_state.imports.len());
+    try std.testing.expect(pair.b.sessionOpen() and other.a.sessionOpen());
+}
