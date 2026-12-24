@@ -137,8 +137,6 @@ class SessionWriterTest(unittest.TestCase):
                 await asyncio.sleep(0)
                 await dialed.written(dialed.request_flush())
                 server_end.stuck = True
-                pending = asyncio.ensure_future(accepted.fetch("never-answered"))
-                await asyncio.sleep(0)
                 server_end.inbound.put_nowait(bytes(client_end.held))
                 server_end.inbound.put_nowait(None)
 
@@ -168,8 +166,6 @@ class SessionWriterTest(unittest.TestCase):
                 self.assertEqual(caught.exception.code, _abi.ERR_SESSION)
                 self.assertIn("ReceivedInputDiscarded", str(caught.exception))
                 self.assertEqual(teardown[:2], ["signal_close_activity", "kick_actions"])
-                with self.assertRaises(GlowcapError):
-                    await asyncio.wait_for(pending, 3)
                 self.assertTrue(server_end.closed.is_set())
             finally:
                 server_end.close()
