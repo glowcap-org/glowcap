@@ -168,5 +168,5 @@
         ;; way, after the lock: a later close or serve then finds it released
         ;; instead of waiting for an event already consumed.
         (values c (and terminal (note-driver-closed-session! c (and (exn? terminal) terminal)))))))
-  (when retire! (run-drain-effects! m (drain-effects (list retire!) #f #t)))
+  (when retire! (run-drain-effects! m (drain-effects (list retire!) #f #t #f)))
   c)

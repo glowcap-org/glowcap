@@ -108,9 +108,12 @@
   ;; holds the arm while the drain calls it.
   (void/reference-sink arm arm-cb hooks)
   ;; The drain may also run a resumed behavior turn, whose failure is its own.
-  (when callback-failure (raise callback-failure))
-  (check/host rc)
-  (values (reverse parked) (not (zero? yielded))))
+  ;; The actions parked before it are already out of the Host's queue, so the
+  ;; failure is answered beside them.
+  (values (reverse parked)
+          (not (zero? yielded))
+          (or callback-failure
+              (with-handlers ([exn:fail? values]) (check/host rc) #f))))
 
 ;; ── Execute ───────────────────────────────────────────────────────────────────
 ;; Honor one parked action under the host lock: FLUSH/CLOSE wake the named
@@ -237,7 +240,7 @@
   (let loop ([fires '()] [popped? #f])
     ;; The FFI drain resumes queued Host work before its first external
     ;; action and may synchronously invoke a behavior.
-    (define-values (parked yielded?)
+    (define-values (parked yielded? failure)
       (parameterize ([current-deliver-owner m])
         (park-host-actions! m)))
     (define any-popped? (or popped? (pair? parked)))
@@ -245,6 +248,7 @@
       (for/fold ([fires fires]) ([a (in-list parked)])
         (apply-parked-action! m a fires)))
     (cond
+      [failure (drain-effects (reverse f) #f any-popped? failure)]
       [yielded?
        ;; The continuation reacquires the host lock only after the current
        ;; effects have run and the Racket scheduler has received a turn.
@@ -255,8 +259,9 @@
            m
            (lambda () no-drain-effects)
            (lambda () (drain-host-actions! m))))
-        any-popped?)]
-      [(null? parked) (drain-effects (reverse f) #f any-popped?)]
+        any-popped?
+        #f)]
+      [(null? parked) (drain-effects (reverse f) #f any-popped? #f)]
       [else
        (loop f any-popped?)])))
 

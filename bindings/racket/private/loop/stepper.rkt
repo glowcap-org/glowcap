@@ -321,7 +321,7 @@
                    ;; the trampoline latches their turns to this loop's wrapper
                    ;; host through the carrier. A callback failure ends the
                    ;; drain once the step has finished and its events are
-                   ;; dispatched.
+                   ;; dispatched, and it travels with their effects.
                    (define-values (latched rc)
                      (call-latching-callbacks
                       (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
@@ -340,10 +340,9 @@
                       (host-drain-parked-releases! m)
                       (step-loop (pop-events-onto! lp acc) (add1 steps))])]))))))
        (define fx (dispatch-events! m lp events))
-       (when callback-failure (raise callback-failure))
-       (if (and (or stepped? called-back?) (not (drain-effects-popped? fx)))
-           (drain-effects (drain-effects-fires fx) (drain-effects-resume fx) #t)
-           fx))]))
+       (drain-effects (drain-effects-fires fx) (drain-effects-resume fx)
+                      (or stepped? called-back? (drain-effects-popped? fx))
+                      callback-failure))]))
 
 ;; These records give every event field a name at the binding boundary. In
 ;; particular, operation ids and listener ids are different namespaces even
@@ -478,7 +477,7 @@
             fires])]
         [(driver-event-completion? e)
          (append (reverse (settle-completion! m (driver-event-completion-action e))) fires)])))
-  (drain-effects (reverse fires) #f (pair? events)))
+  (drain-effects (reverse fires) #f (pair? events) #f))
 
 ;; Record that the driver closed `c`'s wire and return the post-lock fire that
 ;; retires its handle. Both the projection of SESSION_CLOSED to an existing

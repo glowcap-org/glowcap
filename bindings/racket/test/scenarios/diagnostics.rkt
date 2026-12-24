@@ -239,7 +239,8 @@
  (drain-effects (list (lambda () (raise drain-fire-failure))
                       (lambda () (set-box! later-drain-fire-ran? #t)))
                 #f
-                #t))
+                #t
+                #f))
 (expect (unbox later-drain-fire-ran?)
         "a failed drain fire does not strand sibling effects")
 (define observed-drain-fire-failure
@@ -248,6 +249,27 @@
     #f))
 (expect (eq? observed-drain-fire-failure drain-fire-failure)
         "Host close returns the exact deferred-fire failure")
+
+;; A drain that latched a callback failure had already committed its effects.
+;; They run, across a resumed continuation too, and the failure is raised last.
+(define latched-drain-failure
+  (exn:fail "behavior reply could not be encoded" (current-continuation-marks)))
+(define effects-beside-failure (box '()))
+(define (note-effect! name)
+  (lambda () (set-box! effects-beside-failure (cons name (unbox effects-beside-failure)))))
+(define raised-drain-failure
+  (with-handlers ([exn:fail? values])
+    (run-drain-effects!
+     drain-fire-failure-host
+     (drain-effects (list (note-effect! 'settled))
+                    (lambda () (drain-effects (list (note-effect! 'resumed)) #f #t #f))
+                    #t
+                    latched-drain-failure))
+    #f))
+(expect (equal? '(resumed settled) (unbox effects-beside-failure))
+        "a drain's callback failure does not drop the effects committed beside it")
+(expect (eq? raised-drain-failure latched-drain-failure)
+        "a drain's callback failure is raised after its effects ran")
 
 ;; Establishment keeps its operation failure primary and attaches a failed
 ;; transport rollback to it; Host teardown must not observe a duplicate.

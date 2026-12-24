@@ -90,8 +90,11 @@
 ;; code that may pump. When the feed runs under the reader gate,
 ;; `current-defer-drain-effects` parks this record until the gate releases.
 ;; Socket writes are never here: each session's writer thread owns them.
-(struct drain-effects (fires resume popped?))
-(define no-drain-effects (drain-effects '() #f #f))
+;; `failure` is what the drain raises: a callback failure it latched, or its
+;; own refusal. The effects beside it are already committed, so
+;; `run-drain-effects!` runs them first and raises it last.
+(struct drain-effects (fires resume popped? failure))
+(define no-drain-effects (drain-effects '() #f #f #f))
 
 ;; A drain pass advanced state exactly when it popped at least one action or,
 ;; on a loop-backed host, ran a driver step that observed work or a callback;
@@ -149,19 +152,22 @@
 
 ;; Run the post-lock half of a drain: fire deferred dials / settles / closes.
 (define (run-drain-effects! m fx)
-  (let loop ([current fx])
+  (let loop ([current fx] [earlier #f])
     (for ([fire (in-list (drain-effects-fires current))])
       (with-handlers ([converts-to-broken?
                        (lambda (error)
                          (record-host-runtime-failure! m error)
                          (void))])
         (fire)))
-    (when (drain-effects-resume current)
-      ;; An FFI yield is an explicit scheduler boundary. Run its continuation
-      ;; in a nested Racket thread: the caller still joins the complete drain,
-      ;; while progress does not depend on an elapsed-time sleep or immediate
-      ;; re-entry into the FFI callback's scheduler turn.
-      (loop (call-in-nested-thread (drain-effects-resume current))))))
+    (define failure (or earlier (drain-effects-failure current)))
+    (cond
+      [(drain-effects-resume current)
+       ;; An FFI yield is an explicit scheduler boundary. Run its continuation
+       ;; in a nested Racket thread: the caller still joins the complete drain,
+       ;; while progress does not depend on an elapsed-time sleep or immediate
+       ;; re-entry into the FFI callback's scheduler turn.
+       (loop (call-in-nested-thread (drain-effects-resume current)) failure)]
+      [failure (raise failure)])))
 
 ;; Merge two drain-effects records in FIFO order (earlier first). Used when a
 ;; reader-held feed nests further locked drains under the same deferral box.
@@ -177,7 +183,8 @@
      [(drain-effects-resume a)]
      [(drain-effects-resume b)]
      [else #f])
-   (or (drain-effects-popped? a) (drain-effects-popped? b))))
+   (or (drain-effects-popped? a) (drain-effects-popped? b))
+   (or (drain-effects-failure a) (drain-effects-failure b))))
 
 ;; The one drain choreography every host-driving path shares: run `thunk`
 ;; under the host lock. It returns the locked drain's `drain-effects` (most
@@ -344,7 +351,7 @@
              (define captured (capture-feed-refusal c rc))
              ;; The writer takes the projected abort through the same pass as
              ;; any FLUSH. Refusal is a flush, not a private exit.
-             (values (drain-effects '() #f #t) (cons captured (outbound-request! (session-outbound c))))]))))
+             (values (drain-effects '() #f #t #f) (cons captured (outbound-request! (session-outbound c))))]))))
     (feed-outcome! c result loop)))
 
 ;; Resume input the Host retained: frames held behind the handshake open, or
@@ -373,7 +380,7 @@
              (values (drain-host-actions! m) (cons 'retry (outbound-request! (session-outbound c))))]
             [else
              (define captured (capture-feed-refusal c rc))
-             (values (drain-effects '() #f #t) (cons captured (outbound-request! (session-outbound c))))]))))
+             (values (drain-effects '() #f #t #f) (cons captured (outbound-request! (session-outbound c))))]))))
     (feed-outcome! c result loop)))
 
 ;; Observe the core before dispatch while holding its Host lock. FINISH
