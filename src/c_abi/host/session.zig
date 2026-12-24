@@ -413,7 +413,7 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 /// `glowcap_host_session_last_abort` names the same cause. A session or Host
 /// the application already asked to close does not report it. The session is
 /// retired on every outcome the Host reports for the close, including this one,
-/// so finish teardown and do not repeat the call. Refused arguments, a call
+/// so finish teardown. A repeated call returns the same result. Refused arguments, a call
 /// from inside a callback, and a call from the wrong thread retire nothing.
 pub fn glowcap_host_session_transport_closed(raw: ?*GlowcapHostSession, message: ?[*]const u8, message_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();

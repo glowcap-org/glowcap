@@ -45,6 +45,7 @@ const host_capability_lower = @import("host/capabilities/lower.zig");
 const host_capability_lift = @import("host/capabilities/lift.zig");
 const host_capability_routing = @import("host/capabilities/routing.zig");
 const host_session = @import("host/session.zig");
+const host_transport_close = @import("host/session/transport_close.zig");
 const host_session_ingress = @import("host/session/ingress.zig");
 const host_transports = @import("host/transports.zig");
 const host_interception = @import("host/interception.zig");
@@ -506,8 +507,8 @@ pub const Host = struct {
 
     /// Connection-facing session control stays with the byte-fed shell owner.
     pub const breakFarVows = host_session.breakFarVows;
-    pub const transportClosed = host_session.transportClosed;
-    pub const retireTransport = host_session.retireTransport;
+    pub const transportClosed = host_transport_close.transportClosed;
+    pub const retireTransport = host_transport_close.retireTransport;
 
     pub const partnerIdentity = host_session.partnerIdentity;
 

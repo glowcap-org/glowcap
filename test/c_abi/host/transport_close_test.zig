@@ -58,7 +58,10 @@ test "libglowcap_host: transport_closed reports the received input it discards a
     try harness.expectOk(host.glowcap_host_session_last_abort(accepted, &abort));
     try std.testing.expectEqualStrings("ReceivedInputDiscarded", abort.error_name.?[0..abort.error_name_len]);
 
-    // The session is retired, so a second report has nothing left to discard.
+    // The session is retired, and a repeated report returns the same result.
     try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, host.glowcap_host_session_feed_bytes(accepted, "x", 1));
-    try harness.expectOk(host.glowcap_host_session_transport_closed(accepted, message, message.len));
+    try std.testing.expectEqual(
+        c.GLOWCAP_ERR_SESSION,
+        host.glowcap_host_session_transport_closed(accepted, message, message.len),
+    );
 }

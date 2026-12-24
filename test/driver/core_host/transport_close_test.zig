@@ -72,8 +72,9 @@ const Rig = struct {
         try std.testing.expect(session.isTerminating());
         try std.testing.expect(!session.owesInput());
         try std.testing.expectEqual(answered, rig.server.vat.local_ingress.pending_turns);
-        // The verdict is given once.
-        try rig.server.transportClosed(session, "transport gone again");
+        // A repeated report gives the same verdict.
+        try std.testing.expectError(error.ReceivedInputDiscarded, rig.server.transportClosed(session, "transport gone again"));
+        try std.testing.expect((session.lastAbort() orelse return error.NoCauseRecorded).secondary_error_name.name() == null);
     }
 
     fn expectClean(rig: *Rig) !void {

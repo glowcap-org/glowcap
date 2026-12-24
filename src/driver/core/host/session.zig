@@ -1,6 +1,7 @@
 //! The byte-fed Host session wire: the session shell, outbound frame drain,
 //! and transport-packet framing. Stream delimiting and retained-tail
-//! resumption live in `session/stream_feed.zig`.
+//! resumption live in `session/stream_feed.zig`, and the transport-loss verbs
+//! in `session/transport_close.zig`.
 //!
 //! This is an internal owner. Consumers reach the supported type and verbs
 //! through `host.zig`. Sibling `pub` declarations provide only Zig cross-file
@@ -532,42 +533,6 @@ pub fn breakFarVows(self: *Host, session: *HostSession, message: []const u8) !vo
     session.served.port.breakFarVows(session.served.closeReason(message));
     hold.release();
     try host_pump.finishVerb(self);
-}
-
-/// Apply the core-owned terminal consequences of an adapter-observed physical
-/// transport loss. The adapter reports the fact. The Host seals admission,
-/// retires routing authority, breaks pending work, and queues the idempotent
-/// close notification here.
-///
-/// Retirement discards input the session still owes (`HostSession.owesInput`).
-/// Unless the application asked for the close, `ReceivedInputDiscarded` is then
-/// the session's recorded failure and is returned once the session is retired.
-pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) !void {
-    try self.refuseReentry();
-    try self.checkOwnedSession(session);
-    if (self.lifecyclePhase() != .active or session.lifecyclePhase() != .active or !session.owesInput())
-        return retireTransport(self, session, message);
-    const peer = session.served.port.peer;
-    peer.recordFailure(error.ReceivedInputDiscarded);
-    retireTransport(self, session, message) catch |err| peer.recordSecondaryFailure(err);
-    return error.ReceivedInputDiscarded;
-}
-
-/// `transportClosed` for the driver, which reports how the stream ended itself.
-pub fn retireTransport(self: *Host, session: *HostSession, message: []const u8) !void {
-    try self.refuseReentry();
-    try self.checkOwnedSession(session);
-    const hold = self.callback_latch.hold();
-    var first_error: ?(foundation.error_sets.Of(host_pump.retireTransportClosed) ||
-        foundation.error_sets.Of(host_pump.finishVerb)) = null;
-    host_pump.retireTransportClosed(self, session, session.served.closeReason(message)) catch |err| {
-        first_error = err;
-    };
-    hold.release();
-    host_pump.finishVerb(self) catch |err| {
-        if (first_error == null) first_error = err;
-    };
-    if (first_error) |err| return err;
 }
 
 /// The verified session signer, its signed locator claim, and any matching
