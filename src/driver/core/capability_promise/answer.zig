@@ -189,6 +189,27 @@ fn returnCharge(self: *Host, origin_peer: engine.PeerHandle, bytes: u32) void {
     session.served.port.peer.session_state.returnHostData(bytes);
 }
 
+/// Each session's count of lifted answer bytes is what the rows charged to
+/// it hold: a settled answer's row, and the data a row settled to. Run at
+/// the end of each Host verb in a test build.
+pub fn checkCharges(self: *Host) void {
+    if (comptime !@import("builtin").is_test) return;
+    var sessions = self.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        var held: u64 = 0;
+        var rows = self.capability_promises.valueIterator();
+        while (rows.next()) |row| {
+            if (row.origin.peer() != session.*.peer_handle) continue;
+            if (row.origin == .answer) held += row.origin.answer.seat_charge;
+            held += switch (row.state) {
+                .settling_data, .fulfilled_data => |data| data.charge,
+                else => 0,
+            };
+        }
+        std.debug.assert(held == session.*.served.port.peer.session_state.inbound_answers.host_data_bytes);
+    }
+}
+
 /// Subscribe a new promise to a pending answer: the session's subscription,
 /// which holds the bound and the payload retain, the Node seat, and the
 /// registry row, each rolled back by a later refusal.

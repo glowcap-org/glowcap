@@ -68,6 +68,7 @@ const retireOperationTerminal = promise_operations.retireOperationTerminal;
 pub fn checkLinks(self: *Host) void {
     if (comptime !@import("builtin").is_test) return;
     promise_projection.checkLinks(self);
+    promise_answer.checkCharges(self);
     origins.checkLists(self);
     self.promise_queues.check(self);
 }
