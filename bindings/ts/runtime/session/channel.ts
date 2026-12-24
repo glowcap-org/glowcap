@@ -11,7 +11,10 @@ import type { Session } from "../session.ts";
  * Framing is never the channel's job: the Host transport profile owns whether
  * reads are byte-stream chunks or whole message frames. */
 export interface Channel {
-	/** The next inbound transport packet, or `null` at a clean end of stream. */
+	/** The next inbound transport packet, or `null` at a clean end of stream.
+	 * That ends only the partner's direction: the session writes what it still
+	 * holds before it calls `close`, so a channel whose end closes both
+	 * directions must reject those writes. */
 	read(): Promise<Uint8Array | null>;
 	/** Write every byte of `data`, awaiting the runtime's flush/backpressure. */
 	write(data: Uint8Array): Promise<void>;

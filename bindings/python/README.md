@@ -99,6 +99,11 @@ asyncio.run(main())
 `serve` raises when its session ends in failure. Catching it inside the loop
 keeps the server accepting the next one.
 
+When a partner on a byte channel you supply ends its stream, `serve` writes the
+replies and tells already queued for it before closing the channel. It raises if
+a write fails or the partner stops reading. An async behavior still running then
+loses its answer.
+
 ## Sessions and actors
 
 Python values map directly to glowcap values: integers, floats, booleans,

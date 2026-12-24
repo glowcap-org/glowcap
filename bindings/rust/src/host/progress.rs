@@ -229,21 +229,31 @@ impl HostShared {
 			if self.raw.get().is_null() {
 				return Ok(());
 			}
-			// The FFI drain resumes queued Host work before its first
-			// external action and may synchronously invoke a behavior.
-			let actions = {
+			// The FFI drain resumes queued Host work, and before a FLUSH the
+			// input its session held. Both may synchronously invoke a behavior.
+			let (parked, drained) = {
 				let _deliver = crate::trampoline::DeliverGuard::enter_host(self);
 				crate::action::park(self)
 			};
 			crate::finalizer::drain();
-			let (parked, yielded) = actions?;
-			let persistence_progress = self.progress_persistence();
+			// The Host handed these actions out and keeps no copy, so they
+			// run even when the drain that parked them failed.
+			let mut first_failure = None;
+			let yielded = drained.unwrap_or_else(|error| {
+				first_failure = Some(error);
+				false
+			});
+			let persistence_progress = self.progress_persistence().unwrap_or_else(|error| {
+				first_failure = Some(match first_failure.take() {
+					Some(primary) => primary.with_secondary(error),
+					None => error,
+				});
+				false
+			});
 			crate::finalizer::drain();
-			let persistence_progress = persistence_progress?;
-			if parked.is_empty() && !yielded && !persistence_progress {
+			if parked.is_empty() && !yielded && !persistence_progress && first_failure.is_none() {
 				return Ok(());
 			}
-			let mut first_failure = None;
 			for action in parked {
 				// One failing action must not strand the rest of the drain: a
 				// FLUSH to a session whose socket just died fails here while

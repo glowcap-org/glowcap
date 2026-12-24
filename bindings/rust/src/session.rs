@@ -441,6 +441,12 @@ impl Session {
 					.map_err(|error| Error::with_detail(sys::ERR_INTERNAL, format!("{CONTEXT}: {error}")))?;
 				let retired = observer.closed().await;
 				return match (outcome, retired) {
+					// The session retained this failure and adds what followed it.
+					(Err(primary), Err(retained))
+						if primary.code() == retained.code() && primary.message() == retained.message() =>
+					{
+						Err(retained)
+					}
 					(Err(primary), Err(secondary)) if primary != secondary => Err(primary.with_secondary(secondary)),
 					(Err(primary), _) => Err(primary),
 					(Ok(()), retired) => retired,

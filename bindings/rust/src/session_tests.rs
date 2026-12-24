@@ -41,8 +41,17 @@ mod shared_ownership;
 #[path = "session_tests/flush.rs"]
 mod flush;
 
+#[path = "session_tests/ending_stream.rs"]
+mod ending_stream;
+
 #[path = "session_tests/discarded_input.rs"]
 mod discarded_input;
+
+#[path = "session_tests/end_of_stream.rs"]
+mod end_of_stream;
+
+#[path = "session_tests/held_input.rs"]
+mod held_input;
 
 #[path = "session_tests/close_deadline.rs"]
 mod close_deadline;

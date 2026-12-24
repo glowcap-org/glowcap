@@ -305,6 +305,11 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Wait until that writer pass has finished. Pump seam."""
         await self._outbound.written(covering)
 
+    @property
+    def write_passes(self) -> int:
+        """How many writer passes have written a frame. Pump seam."""
+        return self._outbound.write_passes
+
     async def writer_exited(self) -> None:
         """Return once this session's writer has exited. Pump seam."""
         await self._outbound.exited()
@@ -313,11 +318,8 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Have the writer drain what the core queued ahead of a CLOSE
         action, then retire the session and settle an explicit close with
         ``result``. Binding-internal."""
-        self._arm_close_deadline()
+        self.arm_close_deadline()
         self._outbound.close_after_flush(result)
-
-    def _writer_wrote(self) -> None:
-        self._host.schedule_kick()
 
     def _own_writer(self, task: asyncio.Task[None]) -> None:
         self._host._own_session_writer(task)

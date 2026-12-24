@@ -5,8 +5,9 @@ Owns the connection byte path the embedder contract leaves to the binding:
 read raw bytes off the transport, hand them to the core's stream delimiter
 ``glowcap_host_session_feed_bytes`` (which owns framing), drain the host's
 action queue, and write what ``take_outbound`` drains: plus the keyed
-handshake, the feed-refusal path (``last_abort``), and the EOF teardown that
-``transport_closed`` reports to the core. Session methods wrap these through
+handshake, the feed-refusal path (``last_abort``), and the end of the partner's
+stream: what the Host queued is written, then ``transport_closed`` reports the
+end to the core. Session methods wrap these through
 binding-internal seams (``raw`` / ``host`` / …). CapTP verbs stay
 in :mod:`glowcap._session`.
 
@@ -67,9 +68,12 @@ async def _serve_loop(session) -> None:
                 break
             chunk = await session.transport.read()
             if chunk is None:
-                # Leave the read loop, then report transport closure and
-                # retire the wrapper below. Returning here would resolve
-                # serve() while the Host still indexed a dead session.
+                # The partner ended only its own direction, so what the Host
+                # queued for it can still be written. Then leave the read loop,
+                # report transport closure and retire the wrapper below.
+                # Returning here would resolve serve() while the Host still
+                # indexed a dead session.
+                await _write_queued_output(session)
                 session.mark_transport_lost()
                 break  # clean EOF
             if session.close_delivered:
@@ -131,6 +135,23 @@ async def _serve_loop(session) -> None:
     if failure is not None:
         raise failure
     session.raise_wire_failure()
+
+
+async def _write_queued_output(session) -> None:
+    # Write everything the Host has queued. A taken frame can open the room
+    # that queued work or held input waited for, so this ends at the first
+    # round in which no frame left. The close deadline bounds it and stays armed for the
+    # transport close that follows. A failed write or a passed deadline has
+    # recorded its cause and released the session.
+    session.arm_close_deadline()
+    while True:
+        passes = session.write_passes
+        await session.host.kick_actions()
+        if session.released or session.close_delivered:
+            return
+        await session.written(session.request_flush())
+        if session.released or session.write_passes == passes:
+            return
 
 
 async def _feed(session, chunk: bytes) -> None:
@@ -322,6 +343,9 @@ async def flush_outbound(session) -> bool:
             _check_host(rc)
             frame = _copy_managed_frame(scratch.frame)
             wrote = True
+            # The taken frame can make room for work the Host held. This
+            # starts the drain that runs it, so it never waits on the write.
+            session.host.schedule_kick()
             if scratch.prefix_len.value:
                 await session.transport.write(bytes(scratch.prefix[: scratch.prefix_len.value]))
             await session.transport.write(frame)

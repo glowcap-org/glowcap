@@ -390,10 +390,10 @@ class _LifecycleMixin:
             except BaseException as error:
                 self.record_wire_failure(error)
 
-    def _arm_close_deadline(self) -> None:
-        """Bound how long a closing session waits on its partner.
+    def arm_close_deadline(self) -> None:
+        """Bound how long an ending session waits on its partner. Pump seam.
 
-        The writer's last pass and the channel's own close both wait for the
+        The writer's last passes and the channel's own close both wait for the
         partner to read. A partner that stops reading would hold the session,
         its channel, and every close that joins them, so the wait ends at
         ``DRIVER_TRANSPORT_CLOSE_MS``. A loop-backed session has no
@@ -413,7 +413,7 @@ class _LifecycleMixin:
             deadline.cancel()
 
     def _abort_unread_close(self) -> None:
-        """The close passed its deadline, in the writer's last pass or in the
+        """The close passed its deadline, in the writer's last passes or in the
         channel's own close."""
         terminal = self._terminal_task
         if terminal is not None and terminal.done():
@@ -421,7 +421,7 @@ class _LifecycleMixin:
         stalled = (
             "the channel did not finish closing before its deadline"
             if self._transport_close_started
-            else "the partner did not read the session's close before its deadline"
+            else "the partner did not read the session's last frames before its deadline"
         )
         self.record_wire_failure(GlowcapError(_abi.ERR_TIMEOUT, stalled))
         abort = getattr(self._transport, "abort", None)
@@ -443,7 +443,7 @@ class _LifecycleMixin:
         self._host._assert_owner()
         self._closing = True
         self._outbound.stop()
-        self._arm_close_deadline()
+        self.arm_close_deadline()
         if not self._transport_close_started:
             self._transport_close_started = True
             try:

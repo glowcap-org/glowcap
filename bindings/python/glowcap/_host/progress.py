@@ -142,8 +142,8 @@ class _ProgressMixin(HostMixinBase):
         task.add_done_callback(done)
 
     async def _join_session_writers(self) -> None:
-        # Writers finish the CLOSE passes Host release queued, and a pass that
-        # wrote schedules another drain, so join both until neither has work.
+        # Writers finish the CLOSE passes Host release queued, and each frame
+        # they take schedules a drain, so join both until neither has work.
         while True:
             pending = tuple(self._session_writers)
             if not pending:
@@ -277,12 +277,12 @@ class _ProgressMixin(HostMixinBase):
                 # external action and may synchronously invoke a behavior.
                 prior = _enter_host_deliver(self)
                 try:
-                    parked, yielded = _park_actions(self)
+                    parked, yielded, drain_failure = _park_actions(self)
                 finally:
                     _exit_deliver(prior)
-                if not parked and not yielded:
+                if not parked and not yielded and drain_failure is None:
                     return
-                first_failure: Exception | None = None
+                first_failure: Exception | None = drain_failure
                 for action in parked:
                     # One failing action must not strand the rest of the drain:
                     # work behind it can belong to another live session.

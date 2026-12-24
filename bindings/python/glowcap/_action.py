@@ -15,7 +15,7 @@ import ctypes
 import secrets
 
 from . import _constants as _abi
-from ._errors import GlowcapError, _check_host, _vow_failure
+from ._errors import GlowcapError, _check_host, _host_error, _vow_failure
 from ._ffi_host import _host, _HostPumpArmFn, _HostPumpHooks
 from ._ffi_ocapn import _byte_buf
 from ._host_action_gen import (
@@ -45,10 +45,12 @@ def _answer_gift_id(draw, provide, failed) -> None:
     provide(gift_id)
 
 
-def _park_actions(host) -> tuple[list[HostAction], bool]:
+def _park_actions(host) -> tuple[list[HostAction], bool, GlowcapError | None]:
     """Run ``glowcap_host_pump_drain`` with park-only arms. Return decoded
-    actions in queue order. Views are copied inside ``decode`` before the
-    next pop frees them."""
+    actions in queue order, whether the Host yielded, and the failure that
+    ended the drain early. The actions parked before a failure are already
+    popped, so the caller runs them and then raises it. Views are copied inside
+    ``decode`` before the next pop frees them."""
     parked: list[HostAction] = []
     callback_failure: BaseException | None = None
 
@@ -70,12 +72,13 @@ def _park_actions(host) -> tuple[list[HostAction], bool]:
     acted = ctypes.c_uint32(0)
     yielded = ctypes.c_uint32(0)
     rc = _host.glowcap_host_pump_drain(host.raw, ctypes.byref(hooks), ctypes.byref(acted), ctypes.byref(yielded))
+    failure: GlowcapError | None = None
     if callback_failure is not None:
-        raise GlowcapError(
-            _abi.ERR_INTERNAL, f"glowcap ABI returned an invalid host action: {callback_failure}"
-        ) from callback_failure
-    _check_host(rc)
-    return parked, yielded.value != 0
+        failure = GlowcapError(_abi.ERR_INTERNAL, f"glowcap ABI returned an invalid host action: {callback_failure}")
+        failure.__cause__ = callback_failure
+    elif rc != _OK:
+        failure = _host_error(rc)
+    return parked, yielded.value != 0, failure
 
 
 class _Handlers:
