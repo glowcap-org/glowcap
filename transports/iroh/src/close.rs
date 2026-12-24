@@ -9,12 +9,20 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long release waits for the close of an endpoint that has received no
-/// datagram. Such an endpoint has no peer to acknowledge anything, so all the
-/// wait must cover is each queued close notice reaching the socket: one poll of
-/// the connection and socket tasks. iroh allows its socket task 100 ms to stop
-/// at the end of a close, and a loaded host gets the same allowance here. The
-/// drain it replaces is QUIC's close timer, which takes about three seconds
-/// for a connection with no round trip measured.
+/// datagram. No handshake can have completed on such an endpoint, so each of its
+/// connections is a dial still waiting for a first reply. The wait covers each
+/// queued close notice reaching the socket: one poll of the connection and
+/// socket tasks. iroh allows its socket task 100 ms to stop at the end of a
+/// close, and a loaded host gets the same allowance here. The drain it replaces
+/// is QUIC's close timer, which takes about three seconds for a connection with
+/// no round trip measured.
+///
+/// A peer whose reply needs longer than this to arrive can pay for the short
+/// wait. It may have received a dial's first datagram and hold a half-open
+/// connection. The one close notice normally reaches it and ends that
+/// connection. If that datagram is lost, nothing resends it once release has
+/// dropped the runtime, and the peer holds the half-open connection until its
+/// own handshake or idle timeout ends it.
 pub(crate) const SILENT_CLOSE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// The endpoint's single close. iroh runs only the first `Endpoint::close` and
@@ -42,17 +50,28 @@ impl EndpointClose {
 	}
 
 	/// Start or join the close and wait for it to finish: `CLOSE_DRAIN_TIMEOUT`
-	/// at most, or `SILENT_CLOSE_TIMEOUT` while the endpoint has never received
-	/// a datagram. An error means the close panicked. Only endpoint release
+	/// at most, or `SILENT_CLOSE_TIMEOUT` when the endpoint has still received no
+	/// datagram by then. An error means the close panicked. Only endpoint release
 	/// calls this, once, because it consumes the completion.
 	pub(crate) fn wait(&self, ep: &Endpoint, rt: &RuntimeOwner) -> Result<(), TaskFailure> {
+		self.wait_with_silent_bound(SILENT_CLOSE_TIMEOUT, ep, rt)
+	}
+
+	/// `wait` with the bound for a silent endpoint given by the caller, so a test
+	/// can leave a loaded host enough time to deliver a datagram inside it.
+	pub(crate) fn wait_with_silent_bound(
+		&self,
+		silent_bound: Duration,
+		ep: &Endpoint,
+		rt: &RuntimeOwner,
+	) -> Result<(), TaskFailure> {
 		let deadline = Instant::now() + CLOSE_DRAIN_TIMEOUT;
 		let finished = self
 			.start(ep, rt)
 			.lock()
 			.unwrap_or_else(|poisoned| poisoned.into_inner());
-		let outcome = match finished.recv_timeout(SILENT_CLOSE_TIMEOUT) {
-			Err(RecvTimeoutError::Timeout) if may_have_peer(ep) => {
+		let outcome = match finished.recv_timeout(silent_bound) {
+			Err(RecvTimeoutError::Timeout) if has_received_datagram(ep) => {
 				finished.recv_timeout(deadline.saturating_duration_since(Instant::now()))
 			}
 			outcome => outcome,
@@ -69,11 +88,12 @@ impl EndpointClose {
 	}
 }
 
-/// Whether any peer could hold a connection to this endpoint. iroh counts each
-/// datagram before the QUIC stack sees it, and no handshake, dialed or accepted,
-/// completes without one. Zero therefore proves that every connection here is a
-/// dial nobody answered. A datagram from anyone else, such as a relay's address
-/// probe, also counts, which costs only the longer wait.
-fn may_have_peer(ep: &Endpoint) -> bool {
+/// Whether any datagram has reached this endpoint. iroh counts each one before
+/// the QUIC stack sees it, and no handshake, dialed or accepted, completes
+/// without one. Zero therefore proves that no handshake has completed here. It
+/// does not prove that no peer heard a dial, because the reply may still be in
+/// flight. A datagram from anyone else, such as a relay's address probe, also
+/// counts, which costs only the longer wait.
+fn has_received_datagram(ep: &Endpoint) -> bool {
 	ep.metrics().socket.recv_datagrams.get() != 0
 }

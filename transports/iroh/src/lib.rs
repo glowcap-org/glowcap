@@ -101,8 +101,9 @@ const IROH_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Maximum lifetime of an admitted non-blocking write after local close. The
 /// loop-facing free remains immediate, while a peer that never restores QUIC
 /// flow-control credit cannot strand a detached task and its bounded batch for
-/// the endpoint's remaining lifetime. Endpoint release waits the same bound for
-/// its connection closes to drain when a peer may be there to receive them.
+/// the endpoint's remaining lifetime. Endpoint release then allows its connection
+/// closes the same bound again to drain, or `SILENT_CLOSE_TIMEOUT` when the
+/// endpoint has received no datagram.
 const CLOSE_DRAIN_TIMEOUT: std::time::Duration = IDLE_TIMEOUT;
 
 /// Worker threads for one endpoint's runtime when the caller names none. It is a
@@ -514,20 +515,28 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_close(ep: *mut GlowcapIro
 	unsafe { borrowed(ep, (), close) }
 }
 
-/// Release an endpoint handle. Starts the endpoint's close, or joins the one
-/// `glowcap_iroh_sidecar_endpoint_close` started, blocks until iroh has
-/// delivered the queued connection closes, then shuts the runtime down. The wait
-/// is at most the close-drain bound, or `SILENT_CLOSE_TIMEOUT` when the endpoint
-/// has never received a datagram and so has no peer to tell. A close no peer
-/// acknowledges in that time is not a failure. Free every connection minted from
-/// this endpoint first.
+/// Release an endpoint handle. Blocks through two waits, one after the other,
+/// then shuts the runtime down. A close no peer acknowledges in time is not a
+/// failure. Free every connection minted from this endpoint first.
+///
+/// The first wait is for the writers of released connections to send their last
+/// bytes. They run together, and each ends within `CLOSE_DRAIN_TIMEOUT` of its
+/// connection's release. The second starts the endpoint's close, or joins the
+/// one `glowcap_iroh_sidecar_endpoint_close` started, and waits for peers to
+/// acknowledge the queued connection closes, for `CLOSE_DRAIN_TIMEOUT` at most.
+/// The longest release is therefore those two bounds added together.
+///
+/// An endpoint that has received no datagram has completed no handshake. It has
+/// no writers, and its second wait is only `SILENT_CLOSE_TIMEOUT`, whose
+/// documentation states what a peer that heard a dial can be left holding.
 ///
 /// # Safety
-/// `ep` must be null or an owned endpoint handle not already freed, and
-/// every connection minted from it must already have been released.
+/// `ep` must be null or an owned endpoint handle not already freed, every
+/// connection minted from it must already have been released, and no other call
+/// on it may still be running.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_free(ep: *mut GlowcapIrohEndpoint) -> i32 {
-	// SAFETY: the caller transfers the endpoint after all connections are released.
+	// SAFETY: the caller transfers the endpoint after all connections are released and all other calls have returned.
 	unsafe {
 		reclaimed(ep, |handle| {
 			if let Some(dials) = handle.dials.get() {

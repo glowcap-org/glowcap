@@ -11,13 +11,27 @@ use iroh::{Endpoint, EndpointAddr};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
-/// Long enough for a started close to be under way, and shorter than any drain
-/// these tests wait for.
-const CLOSE_UNDER_WAY: Duration = Duration::from_millis(20);
+/// How long a test waits for a step that is certain to come.
+const STEP_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Between the short bound and the three seconds QUIC drains a connection that
-/// has no measured round trip.
-const SHORT_RELEASE: Duration = Duration::from_secs(1);
+/// Block until the endpoint's close has started. iroh resolves `closed` at the
+/// start of a close and sets `is_closed` at its end.
+fn wait_for_close_start(endpoint: &GlowcapIrohEndpoint) {
+	let started = endpoint.ep.closed();
+	endpoint
+		.rt
+		.block_on(async { tokio::time::timeout(STEP_DEADLINE, started).await })
+		.expect("the close starts");
+}
+
+/// Block until the endpoint has handed its first bytes to a socket.
+fn wait_for_first_send(ep: &Endpoint) {
+	let deadline = Instant::now() + STEP_DEADLINE;
+	while ep.metrics().socket.send_ipv4.get() + ep.metrics().socket.send_ipv6.get() == 0 {
+		assert!(Instant::now() < deadline, "the dial sends its first datagram");
+		std::thread::sleep(Duration::from_millis(1));
+	}
+}
 
 /// The peer runs on a current-thread runtime that advances only inside
 /// `block_on`, so between calls it acknowledges nothing and the drain stays
@@ -47,6 +61,7 @@ fn release_waits_for_a_close_already_in_progress_to_reach_its_peer() {
 	}
 	let dialer = client.ep.clone();
 	let dial = client.rt.spawn(async move { dialer.connect(addr, ALPN).await });
+	wait_for_first_send(&client.ep);
 	std::thread::sleep(FIRST_ROUND_TRIP);
 	let accepted = peer_rt.block_on(async { peer.accept().await.unwrap().await.unwrap() });
 	let dialed = client.rt.block_on(dial).unwrap().unwrap();
@@ -55,7 +70,7 @@ fn release_waits_for_a_close_already_in_progress_to_reach_its_peer() {
 	drop(dialed);
 	let observer = client.ep.clone();
 	close_endpoint(&client);
-	std::thread::sleep(CLOSE_UNDER_WAY);
+	wait_for_close_start(&client);
 	assert!(
 		!observer.is_closed(),
 		"the peer acknowledged nothing, so the drain is owed"
@@ -95,40 +110,62 @@ fn dial_silent_port() -> (Box<GlowcapIrohEndpoint>, UdpSocket, SocketAddr) {
 	(endpoint, socket, from)
 }
 
-/// Close then release at once races the two calls, a pause between them lets
-/// the close start first, and a release alone starts its own.
+/// Release takes the short wait whether it joins a close that
+/// `endpoint_close` started or starts its own. It waits out the short bound, and
+/// returns while iroh's drain is still running.
 #[test]
-fn release_does_not_drain_a_dial_nobody_answered() {
-	for (close_first, pause, rounds) in [
-		(true, Duration::ZERO, 20),
-		(true, CLOSE_UNDER_WAY, 5),
-		(false, Duration::ZERO, 5),
-	] {
-		for round in 0..rounds {
-			let (endpoint, _socket, _) = dial_silent_port();
-			if close_first {
-				close_endpoint(&endpoint);
-			}
-			std::thread::sleep(pause);
-			let started = Instant::now();
-			assert_eq!(free_endpoint(endpoint), 0);
-			let elapsed = started.elapsed();
-			assert!(
-				elapsed < SHORT_RELEASE,
-				"round {round}, close first {close_first}, pause {pause:?}: release took {elapsed:?}"
-			);
+fn release_takes_the_short_wait_for_an_unanswered_dial_in_each_call_order() {
+	for close_first in [true, false] {
+		let (endpoint, _socket, _) = dial_silent_port();
+		let observer = endpoint.ep.clone();
+		if close_first {
+			close_endpoint(&endpoint);
+			wait_for_close_start(&endpoint);
 		}
+		let started = Instant::now();
+		assert_eq!(free_endpoint(endpoint), 0);
+		assert!(
+			started.elapsed() >= SILENT_CLOSE_TIMEOUT,
+			"close first {close_first}: release did not wait for the close"
+		);
+		assert!(
+			!observer.is_closed(),
+			"close first {close_first}: release waited for the whole drain"
+		);
 	}
 }
 
-/// One datagram back is enough to mean a peer may be there, whatever it says.
+/// One datagram that arrives during the short wait earns the whole drain,
+/// whatever it says, because the counter is read when the short wait ends.
 #[test]
-fn release_drains_a_dial_that_heard_an_answer() {
+fn an_answer_during_the_short_wait_earns_the_whole_drain() {
+	/// Time for a loaded host to deliver the answer, and still shorter than the
+	/// three seconds QUIC drains a connection that has no measured round trip.
+	const SILENT_BOUND: Duration = Duration::from_secs(2);
+	/// Puts the answer well after the wait began, so a counter read at the start
+	/// of the wait sees zero.
+	const INTO_THE_WAIT: Duration = Duration::from_millis(20);
+
 	let (endpoint, socket, from) = dial_silent_port();
-	let observer = endpoint.ep.clone();
-	close_endpoint(&endpoint);
-	socket.send_to(b"answer", from).unwrap();
-	std::thread::sleep(CLOSE_UNDER_WAY);
-	assert_eq!(free_endpoint(endpoint), 0);
-	assert!(observer.is_closed(), "release returned before the close finished");
+	std::thread::scope(|scope| {
+		scope.spawn(|| {
+			// The wait below is what starts the close.
+			wait_for_close_start(&endpoint);
+			std::thread::sleep(INTO_THE_WAIT);
+			assert_eq!(endpoint.ep.metrics().socket.recv_datagrams.get(), 0);
+			socket.send_to(b"answer", from).unwrap();
+		});
+		let started = Instant::now();
+		assert_eq!(
+			endpoint
+				.close
+				.wait_with_silent_bound(SILENT_BOUND, &endpoint.ep, &endpoint.rt),
+			Ok(())
+		);
+		assert!(endpoint.ep.is_closed(), "the wait returned before the close finished");
+		assert!(
+			started.elapsed() > SILENT_BOUND,
+			"the drain was too short to tell the two bounds apart"
+		);
+	});
 }
