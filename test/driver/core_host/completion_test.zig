@@ -90,11 +90,11 @@ test "Host completion owns nested occurrences and projection adds independent re
     try std.testing.expectEqual(@as(?u64, 2), client.capabilities.retainCount(cap));
 
     failing.fail_index = failing.alloc_index;
-    const refused = client.projectCompletion(action, {}, refuse);
+    const refused = try client.projectCompletion(action, {}, refuse);
     try std.testing.expect(refused == .failed);
     try std.testing.expectEqual(@as(?u64, 2), client.capabilities.retainCount(cap));
-    const first = client.projectCompletion(action, {}, identity);
-    const second = client.projectCompletion(action, {}, identity);
+    const first = try client.projectCompletion(action, {}, identity);
+    const second = try client.projectCompletion(action, {}, identity);
     try std.testing.expect(first == .settled and second == .settled);
     try std.testing.expect(!failing.has_induced_failure);
     failing.fail_index = std.math.maxInt(usize);
@@ -131,12 +131,12 @@ test "Host completion uses actual capability home after its source session close
     defer host.freeAction(local_action);
     defer host.freeAction(remote_action);
     try host.releaseSession(source);
-    try std.testing.expect(host.projectCompletion(local_action, {}, identity) == .settled);
-    try std.testing.expect(host.projectCompletion(remote_action, {}, identity) == .settled);
+    try std.testing.expect((try host.projectCompletion(local_action, {}, identity)) == .settled);
+    try std.testing.expect((try host.projectCompletion(remote_action, {}, identity)) == .settled);
     try host.releaseCapability(local, 1);
     try host.releaseCapability(remote, 1);
     try host.releaseSession(home);
-    const closed = host.projectCompletion(remote_action, {}, identity);
+    const closed = try host.projectCompletion(remote_action, {}, identity);
     try std.testing.expect(closed == .failed);
     try std.testing.expectEqual(core.VowFailure.closed, closed.failed.failure);
     try std.testing.expectEqual(@as(u64, 2), closed.failed.vow_id);
@@ -167,7 +167,7 @@ test "Host completion projection rolls back a retained prefix before a closed ca
     } };
     defer host.freeAction(action);
     try host.releaseSession(session);
-    const failed = host.projectCompletion(action, {}, identity);
+    const failed = try host.projectCompletion(action, {}, identity);
     try std.testing.expect(failed == .failed);
     try std.testing.expectEqual(core.VowFailure.closed, failed.failed.failure);
     try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(local));

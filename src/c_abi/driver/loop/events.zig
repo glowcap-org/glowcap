@@ -182,6 +182,24 @@ pub fn popEvent(inst: *Instance) ?OwnedEvent {
     return event;
 }
 
+/// Put the event `popEvent` last returned back at the head, and give the
+/// code its drain reports. A caller that already took events in this drain
+/// sees the drain end, and the pending event brings it back without blocking.
+/// A caller that took none sees `refusal`.
+fn keepRefusedEvent(inst: *Instance, refusal: i32) i32 {
+    std.debug.assert(inst.events_head != 0);
+    inst.events_head -= 1;
+    return endDrain(inst, refusal);
+}
+
+/// Close the current drain. `code` is what a drain that handed out nothing
+/// reports, and one that handed out an event reports the queue dry.
+fn endDrain(inst: *Instance, code: i32) i32 {
+    const handed = inst.drain_handed;
+    inst.drain_handed = false;
+    return if (handed) GLOWCAP_ERR_WOULD_BLOCK else code;
+}
+
 fn eventNamesLiveSession(inst: *const Instance, event: OwnedEvent) bool {
     return switch (event) {
         .opened => |opened| opened.session.isLive(inst),
@@ -294,7 +312,9 @@ pub fn acceptFailed(ctx: *anyopaque, tag: u64, failure: driver.OperationFailure)
 /// none is pending (drain in a loop until that code). Borrowed views in the
 /// popped event (an OPEN_FAILED error name, a COMPLETION action's bytes and
 /// children) stay valid until the next call. Completion payloads are freed
-/// then. Error names are static.
+/// then. Error names are static. A completion that allocator pressure keeps
+/// from being handed out stays queued. The call returns that error, or
+/// `GLOWCAP_ERR_WOULD_BLOCK` when this drain already handed out an event.
 pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.GlowcapDriverEvent) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -307,7 +327,7 @@ pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.Glo
     const event = while (popEvent(inst)) |candidate| {
         if (eventNamesLiveSession(inst, candidate)) break candidate;
         freeEventPayload(inst, candidate);
-    } else return GLOWCAP_ERR_WOULD_BLOCK;
+    } else return endDrain(inst, GLOWCAP_ERR_WOULD_BLOCK);
     slot.* = std.mem.zeroes(c.GlowcapDriverEvent);
     switch (event) {
         .opened => |opened| {
@@ -342,12 +362,10 @@ pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.Glo
         .completion => |action| {
             slot.kind = c.GLOWCAP_DRIVER_EVENT_COMPLETION;
             const code = ch.embedding.projectCompletion(inst.host_handle, action, &slot.action);
-            if (code != GLOWCAP_OK) {
-                inst.runtime.freeAction(action);
-                return code;
-            }
+            if (code != GLOWCAP_OK) return keepRefusedEvent(inst, code);
             inst.handed_completion = action;
         },
     }
+    inst.drain_handed = true;
     return GLOWCAP_OK;
 }

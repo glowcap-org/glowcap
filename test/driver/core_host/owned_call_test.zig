@@ -600,3 +600,41 @@ test "an over-deep reply is a permanent refusal and heap pressure is retryable" 
     try std.testing.expect(driver.Host.Call.replyRefusalIsPermanent(error.ValueTooDeep));
     try std.testing.expect(!driver.Host.Call.replyRefusalIsPermanent(error.OutOfMemory));
 }
+
+/// Hands its answer to a vow of the Vat's own.
+const VatDeferring = struct {
+    resolver: *u64,
+    pub fn handle(self: *VatDeferring, turn: *glowcap.actors.Turn, _: glowcap.actors.Delivery) !glowcap.ocapn.model.Argument {
+        const pair = try turn.vat.spawnVow();
+        self.resolver.* = pair.resolver;
+        try turn.forwardVow(pair.vow);
+        return .{ .void = {} };
+    }
+};
+
+test "core host: a local send answered through a vow of the Vat's own publishes that vow's value" {
+    var client = support.init(a, @splat(0x5d), driver.Host.Options.init(.unchecked, h.frame_cap));
+    defer client.deinit();
+    var server = support.init(a, @splat(0x5e), driver.Host.Options.init(.unchecked, h.frame_cap));
+    defer server.deinit();
+    var dials: std.ArrayList(h.ParkedDial) = .empty;
+    defer dials.deinit(a);
+    const pair = try h.openPair(a, &client, &server, "127.0.0.1:7917", &dials);
+    var resolver: u64 = 0;
+    const actor = try client.vat.spawn(VatDeferring, .{ .resolver = &resolver });
+    const cap = try client.liftLocalActor(actor);
+    defer client.releaseCapabilityTerminal(cap);
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const vow = try client.queueSendValues(pair.a, cap, "work", &.{}, arena.allocator());
+    try client.flushSession(pair.a);
+    try std.testing.expect(resolver != 0);
+    try client.vat.fulfillVow(resolver, .{ .integer = 1 });
+    try client.flushSession(pair.a);
+    var published = false;
+    while (try client.nextAction()) |action| if (action == .settled and action.settled.vow_id == vow) {
+        published = true;
+        try std.testing.expectEqual(@as(i64, 1), action.settled.value.integer);
+    };
+    try std.testing.expect(published);
+}

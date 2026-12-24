@@ -21,25 +21,35 @@ const openPair = harness.openPair;
 const pumpToQuiescence = harness.pumpToQuiescence;
 const CapturedRef = harness.CapturedRef;
 
-/// Sends `take` with a local capability to a far target, then fails or
-/// succeeds as the verb asks.
+/// Sends `take` with a local capability to a far target, or through the
+/// promise of an earlier send, then fails or succeeds as the verb asks.
 const SendThen = struct {
     host: *Host,
     session: *HostSession,
     target: Capability,
     gift: Capability,
+    through: ?u64,
 
     pub fn handle(self: *SendThen, turn: *actors.Turn, msg: actors.Delivery) !model.Argument {
         _ = turn;
         var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer arena.deinit();
-        _ = try self.host.queueSendValues(self.session, self.target, "take", &.{.{ .capability = self.gift }}, arena.allocator());
+        const args = [_]driver.core.Value{.{ .capability = self.gift }};
+        if (self.through) |vow| {
+            if (msg.is("fail-tell") or msg.is("ok-tell"))
+                try self.host.vowTellValues(vow, "take", &args, arena.allocator())
+            else
+                _ = try self.host.queueVowSendValues(vow, "take", &args, arena.allocator());
+        } else _ = try self.host.queueSendValues(self.session, self.target, "take", &args, arena.allocator());
+        if (msg.is("fail-tell")) return error.Refused;
         if (msg.is("fail")) return error.Refused;
         return .{ .void = {} };
     }
 };
 
-fn exercise(verb: []const u8) !struct { exports_before: usize, exports_after: usize, pending_before: usize, pending_after: usize } {
+const Path = enum { direct, pipelined };
+
+fn exercise(verb: []const u8, path: Path) !struct { exports_before: usize, exports_after: usize, pending_before: usize, pending_after: usize } {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @as([32]u8, @splat(0x5a)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
@@ -59,7 +69,14 @@ fn exercise(verb: []const u8) !struct { exports_before: usize, exports_after: us
     const widget = try server.vat.spawn(Widget, .{});
     const gift = try server.retainLocalCapability(widget);
     defer server.releaseCapability(gift, 1) catch unreachable;
-    const sender = try server.vat.spawn(SendThen, .{ .host = &server, .session = pair.b, .target = sink, .gift = gift });
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    // The client is not pumped, so this send's answer stays a promise.
+    const through: ?u64 = switch (path) {
+        .direct => null,
+        .pipelined => try server.queueSendValues(pair.b, sink, "poke", &.{}, arena.allocator()),
+    };
+    const sender = try server.vat.spawn(SendThen, .{ .host = &server, .session = pair.b, .target = sink, .gift = gift, .through = through });
 
     const port = &pair.b.served.port;
     const exports_before = port.exports.count();
@@ -74,13 +91,22 @@ fn exercise(verb: []const u8) !struct { exports_before: usize, exports_after: us
 }
 
 test "core host: a failed turn's Host send leaves no projection and no queued send" {
-    const result = try exercise("fail");
-    try std.testing.expectEqual(result.pending_before, result.pending_after);
-    try std.testing.expectEqual(result.exports_before, result.exports_after);
+    for ([_]Path{ .direct, .pipelined }) |path| {
+        const result = try exercise("fail", path);
+        try std.testing.expectEqual(result.pending_before, result.pending_after);
+        try std.testing.expectEqual(result.exports_before, result.exports_after);
+    }
+    const told = try exercise("fail-tell", .pipelined);
+    try std.testing.expectEqual(told.pending_before, told.pending_after);
+    try std.testing.expectEqual(told.exports_before, told.exports_after);
 }
 
 test "core host: a successful turn's Host send keeps its projection and its send" {
-    const result = try exercise("ok");
-    try std.testing.expectEqual(result.pending_before + 1, result.pending_after);
-    try std.testing.expectEqual(result.exports_before + 1, result.exports_after);
+    for ([_]Path{ .direct, .pipelined }) |path| {
+        const result = try exercise("ok", path);
+        try std.testing.expectEqual(result.pending_before + 1, result.pending_after);
+        try std.testing.expectEqual(result.exports_before + 1, result.exports_after);
+    }
+    const told = try exercise("ok-tell", .pipelined);
+    try std.testing.expectEqual(told.exports_before + 1, told.exports_after);
 }

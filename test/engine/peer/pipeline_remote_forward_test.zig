@@ -288,6 +288,31 @@ test "a forwarded reply naming the partner's own question breaks the original an
     );
 }
 
+test "a forwarded reply naming the partner's own question is dropped once the caller released the answer" {
+    var peer = try openForwardingPeer();
+    defer peer.deinit();
+    try receive(&peer, .{ .deliver = .{
+        .target = .{ .promise = .{ .answer_position = .from(42) } },
+        .args = &.{.{ .string = "ping" }},
+        .answer = .from(43),
+        .resolve_me_desc = .{ .near = model.NearRef.object(99) },
+    } });
+    try peer.sendBorrowed(.{ .resolve = .{
+        .answer = .from(42),
+        .resolution = .{ .fulfill = .{ .reference = .{ .far = model.FarRef.object(9) } } },
+    } });
+    const forwarded = try drainUntilCall(&peer, 9);
+    defer model.freeMessage(peer.allocator, forwarded);
+    const resolver = forwarded.deliver.resolve_me_desc.?.far.import_position.int();
+    try receive(&peer, .{ .gc_answer = .{ .positions = &.{43} } });
+    try receive(&peer, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(resolver) },
+        .args = &.{ .{ .symbol = "fulfill" }, .{ .reference = .{ .promise = .{ .answer_position = .from(44) } } } },
+    } });
+    try std.testing.expect(!peer.sessionIsClosed());
+    try std.testing.expect(peer.lastAbort() == null);
+}
+
 fn prepareIntroducedResult(allocator: std.mem.Allocator) !void {
     var state = session.Session.init(allocator);
     defer state.deinit();
