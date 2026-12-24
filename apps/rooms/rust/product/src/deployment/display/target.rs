@@ -30,7 +30,21 @@ fn write_target(mut out: impl Write, cfg: &Baseline, generation: &str) -> io::Re
 		writeln!(out, "\n#{} ({})", room.name, room.policy.preset())?;
 		writeln!(out, "  Manager  {}", session_name(&target, &room.manager))?;
 		match &room.members {
-			Members::All => writeln!(out, "  Members  All running bots, including future additions")?,
+			Members::All => {
+				writeln!(
+					out,
+					"  Membership rule  Include every bot marked running when the plan is applied."
+				)?;
+				let members = cfg
+					.bots
+					.iter()
+					.filter(|(key, member)| member.running().is_some() && **key != room.manager)
+					.map(|(key, _)| session_name(&target, key))
+					.collect::<Vec<_>>();
+				if !members.is_empty() {
+					writeln!(out, "  Planned members  {}", members.join(", "))?;
+				}
+			}
 			Members::Named(keys) if !keys.is_empty() => writeln!(out, "  Members  {}", names(keys))?,
 			_ => {}
 		}
@@ -68,12 +82,13 @@ mod tests {
 				"writer":{"state":"running","harness":"pi","permission":"full"},
 				"old":{"state":"removed"}
 			},
-			"rooms":[{"name":"notes","manager":"desk","policy":"private","members":["@shared"],"admit":["writer"]}]
+			"rooms":[{"name":"landing","manager":"writer","policy":"private","members":"all"},{"name":"notes","manager":"desk","policy":"private","members":["@shared"],"admit":["writer"]}]
 		});
 		let checked = crate::deployment::validate_target(&serde_json::to_vec(&input)?)?;
 		let mut bytes = vec![];
 		write_target(&mut bytes, &checked.target, &checked.generation)?;
 		let text = String::from_utf8(bytes)?;
+		assert!(text.contains("  Planned members  scout\n\n#notes"));
 		assert!(text.contains("#notes (private)\n  Manager  scout\n  Members  pat\n  Admission list  writer"));
 		assert!(text.contains("scout [key desk] (claude, safe mode)\n    Operated by pat"));
 		assert!(text.contains("old (permanent removal on approved host apply)"));

@@ -156,6 +156,10 @@ pub(super) async fn prepare<P: Provider>(
 	}
 	if initialize {
 		provider.initialize(writer, name).await?;
+		let project = provider
+			.project(root, name)?
+			.ok_or("Cannot verify the new bot project.")?;
+		host::Managed::created(writer, name, project)?;
 	}
 	changes.install(writer, name).await?;
 	if provider.session(root, name).await?.is_none() {

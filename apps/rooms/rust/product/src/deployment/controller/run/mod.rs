@@ -187,7 +187,10 @@ impl<'a> Run<'a> {
 			}
 			_ => Vec::new(),
 		};
-		if destroy.is_empty() && actions.values().all(|o| o.change().is_none()) {
+		if destroy.is_empty()
+			&& self.report.absent_managed().next().is_none()
+			&& actions.values().all(|o| o.change().is_none())
+		{
 			return None;
 		}
 		Some(Approved {
@@ -302,17 +305,31 @@ impl<'a> Run<'a> {
 			Caller::Operator { node, .. } | Caller::Host { node: Some(node), .. } => Scope::parse(node)?,
 			Caller::Host { node: None, .. } | Caller::Observe | Caller::Reset(_) => Scope::All,
 		};
-		let schedule::Schedule {
-			steps,
-			dependencies,
-			removals,
-		} = cfg.schedule(&scope)?;
+		let schedule::Schedule { steps, dependencies } = cfg.schedule(&scope)?;
+		self.report.managed = host::Managed::read(root)?;
+		let removals = self.report.managed.retirements(&cfg, &scope);
+		if !resetting {
+			for step in &steps {
+				let (Step::Session(name) | Step::Stop(name)) = step else {
+					continue;
+				};
+				if !self.report.managed.owns(name) {
+					continue;
+				}
+				if let Some(id) = provider.project(root, name)? {
+					self.report.managed.verify(name, &id)?;
+				}
+			}
+		}
 		self.target(&cfg, dependencies)?;
 		let inputs = if let Caller::Reset(confirm) = self.caller {
 			let lease = writer.as_ref().ok_or("reset requires the host lock")?;
 			match provider.reset(lease, &cfg, &removals, confirm).await? {
 				Reset::Preview(reply) => return Ok(Some(reply)),
-				Reset::Rebuilt(inputs) => inputs,
+				Reset::Rebuilt(inputs) => {
+					self.report.managed = host::Managed::default();
+					inputs
+				}
 			}
 		} else {
 			P::Inputs::default()
@@ -334,6 +351,10 @@ impl<'a> Run<'a> {
 		}
 		rt.close(PendingWork::Cancel).await?;
 		result?;
+		if writer.is_some() {
+			// Preparation may create a project even when a later change fails.
+			self.report.managed = host::Managed::read(root)?;
+		}
 		let completes_reset = match self.caller {
 			Caller::Reset(Some(_)) => true,
 			Caller::Host {

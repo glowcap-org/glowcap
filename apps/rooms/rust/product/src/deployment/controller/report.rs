@@ -39,6 +39,7 @@ pub enum Publication<'a> {
 
 #[derive(Default)]
 pub struct Report {
+	pub(super) managed: super::host::Managed,
 	target: Value,
 	pub(super) dependencies: schedule::Dependencies,
 	generation: Option<String>,
@@ -90,14 +91,11 @@ impl Report {
 		self.conditions.get_mut(key).ok_or("missing observation")?.status = State::Working;
 		Ok(())
 	}
-	pub fn removal_keys(&self) -> Vec<std::sync::Arc<str>> {
-		self.conditions
-			.keys()
-			.filter_map(|step| match step {
-				Step::Remove(name) => Some(name.clone()),
-				_ => None,
-			})
-			.collect()
+	pub fn confirmed_absent(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
+		self.conditions.iter().filter_map(|(step, condition)| match step {
+			Step::Remove(name) if condition.status == State::Current => Some(name),
+			_ => None,
+		})
 	}
 	pub fn pending_removal(&mut self, name: std::sync::Arc<str>, messages: Vec<String>) {
 		self.conditions.insert(
@@ -128,8 +126,11 @@ impl Report {
 			.iter()
 			.any(|(key, c)| !matches!(key, Step::Remove(_)) && c.failed())
 	}
+	pub fn absent_managed(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
+		self.confirmed_absent().filter(|name| self.managed.owns(name))
+	}
 	pub fn converged(&self) -> bool {
-		self.conditions.values().all(|c| c.status == State::Current)
+		self.conditions.values().all(|c| c.status == State::Current) && self.absent_managed().next().is_none()
 	}
 	pub fn view(&self, revision: &str, publication: Publication<'_>) -> Value {
 		let active = match publication {
@@ -141,7 +142,7 @@ impl Report {
 			Publication::Host { .. } => "rooms.plan.v1",
 			Publication::Review | Publication::Active { .. } | Publication::Closed => super::REVIEW_FORMAT,
 		};
-		let (conditions, offers) = if matches!(publication, Publication::Host { detail: true }) {
+		let (mut conditions, offers) = if matches!(publication, Publication::Host { detail: true }) {
 			(json!(self.conditions), json!({}))
 		} else {
 			self.rows(review)
@@ -169,6 +170,13 @@ impl Report {
 			"format":format, "revision":revision, "generation":self.generation, "target":self.target,
 			"ok":!failed, "converged":current, "summary":summary, "failure":failure,
 		});
+		if let Some(rows) = conditions.as_object_mut() {
+			for (key, row) in rows {
+				if let Some(("bot" | "stop" | "remove", name)) = key.split_once('/') {
+					row["managed"] = json!(self.managed.owns(name));
+				}
+			}
+		}
 		view["conditions"] = conditions;
 		view["offers"] = offers;
 		view["active"] = active;

@@ -23,6 +23,14 @@ function profile(name: string, bot: Extract<Target["bots"][string], { state: "ru
 
 function groups(cfg: Target, conditions: Conditions): { key: string; title: string; rows: Item[] }[] {
 	const label = (key: string) => sessionName(cfg, key);
+	const removals = new Set(Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "removed"));
+	for (const key of Object.keys(conditions)) {
+		if (key.startsWith("remove/")) removals.add(key.slice(7));
+	}
+	function ownership(key: string) {
+		const managed = conditions[key]?.managed;
+		return managed === undefined ? {} : { [copy.omission]: managed ? copy.managed : copy.unmanaged };
+	}
 	return [
 		{
 			key: "shared",
@@ -53,8 +61,12 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 					[copy.policy]: room.policy,
 					[copy.manager]: manager,
 				};
-				if (room.members === "all") facts[copy.members] = copy.all;
-				else if (room.members.length) facts[copy.members] = room.members.map(label).join(", ");
+				if (room.members === "all") facts[copy.membershipRule] = copy.all;
+				// Use the controller's planned seats. A manager already has a place in the room.
+				const seats = room.members === "all"
+					? Object.keys(cfg.bots).filter((key) => conditions[`seat/${key}/${room.name}`])
+					: room.members;
+				if (seats.length) facts[copy.members] = seats.map(label).join(", ");
 				if (room.admit?.length) facts[copy.admission] = room.admit.map(label).join(", ");
 				return { key: "room/" + room.name, title: "#" + room.name, manager, facts };
 			}),
@@ -65,7 +77,7 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 			rows: Object.entries(cfg.bots).flatMap(([name, bot]) => {
 				if (bot.state !== "running") return [];
 				const key = "bot/" + name;
-				const facts = profile(name, bot);
+				const facts = { ...profile(name, bot), ...ownership(key) };
 				if (bot.operators.length) facts[copy.operators] = bot.operators.map(label).join(", ");
 				facts[copy.rooms] = conditions[key].rooms.map((room) => "#" + room).join(", ") || copy.dm;
 				return { key, title: label(name), facts };
@@ -98,17 +110,22 @@ function groups(cfg: Target, conditions: Conditions): { key: string; title: stri
 				key: "stop/" + name,
 				title: name,
 				detail: copy.stop,
+				facts: ownership("stop/" + name),
 			})),
 		},
 		{
 			key: "removed",
 			title: copy.removed,
-			rows: Object.keys(cfg.bots).filter((k) => cfg.bots[k].state === "removed").map((name) => {
+			rows: [...removals].sort().map((name) => {
 				const key = "remove/" + name;
 				return {
 					key,
 					title: name,
-					detail: conditions[key]?.status === "current" ? copy.removalDone : copy.removal,
+					detail: conditions[key]?.status === "current"
+						? conditions[key].managed ? copy.forget : copy.removalDone
+						: cfg.bots[name]
+						? copy.removal
+						: copy.omitted,
 				};
 			}),
 		},

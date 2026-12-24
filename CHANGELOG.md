@@ -13,7 +13,11 @@ Releases before 0.1.7 are in the
 
 ### Added
 
-- Rooms now shows bots marked `removed` in the deployment plan with the rooms
+- Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot).
+  Omit a managed bot from the target to plan its permanent removal. Use
+  `configure --unmanage KEY` to keep it instead. Existing projects stay
+  unmanaged until you adopt them with `configure --adopt KEY`.
+  The plan shows omitted managed bots and bots marked `removed` with the rooms
   they’ll leave, access they’ll revoke and local data they’ll lose. Review
   the whole plan and run `configure --apply --confirm DIGEST` on the host.
   A plain apply refuses pending deletions before making changes.

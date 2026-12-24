@@ -1,4 +1,4 @@
-//! A saved baseline names what to restore. Omitted state survives an apply.
+//! A saved baseline names what to restore. Only managed projects retire on omission.
 //! Only a host-confirmed reset may discard the deployment.
 //!
 //! The controller serializes requests. Each run selects resources, observes
@@ -47,6 +47,11 @@ pub(crate) enum HostAction {
 		node: Option<String>,
 		detail: bool,
 	},
+	Management {
+		adopt: bool,
+		name: String,
+		confirm: Option<String>,
+	},
 	Remove {
 		release: bool,
 		name: String,
@@ -62,7 +67,9 @@ impl HostAction {
 		match self {
 			Self::Register(_) => true,
 			Self::Plan { apply, .. } => *apply,
-			Self::Remove { confirm, .. } | Self::Reset { confirm } => confirm.is_some(),
+			Self::Management { confirm, .. } | Self::Remove { confirm, .. } | Self::Reset { confirm } => {
+				confirm.is_some()
+			}
 		}
 	}
 }

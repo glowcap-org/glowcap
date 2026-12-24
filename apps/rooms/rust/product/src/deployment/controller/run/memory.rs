@@ -122,6 +122,9 @@ impl Workspaces for Memory {
 }
 impl Storage for Memory {
 	async fn finish_removal(&self, _: &Writer<'_>, key: &str, _: &str, digest: &str) -> Result<()> {
+		if key == "second" {
+			return Err("Interrupted retirement".into());
+		}
 		assert_eq!((key, digest), ("old", "stopped"));
 		assert!(self.running.borrow().empty());
 		assert!(!self.removed.replace(true));
@@ -130,8 +133,8 @@ impl Storage for Memory {
 	async fn removals(&self, _: &Path, names: &[Arc<str>]) -> Result<Removals> {
 		let mut rows = Removals::new();
 		for name in names {
-			assert_eq!(&**name, "old");
-			let row = (!self.removed.get()).then(|| Remaining {
+			assert!(matches!(&**name, "old" | "second"));
+			let row = (&**name == "second" || !self.removed.get()).then(|| Remaining {
 				state: RemovalState::Staged,
 				reason: "Removal is incomplete".into(),
 			});
@@ -143,10 +146,9 @@ impl Storage for Memory {
 		unreachable!()
 	}
 	async fn preview_removal(&self, _: &Writer<'_>, key: &str, _: &str) -> Result<Removal> {
-		assert_eq!(key, "old");
 		Ok(Removal {
-			project: "old".into(),
-			directory: "bots/.deleting-old".into(),
+			project: key.into(),
+			directory: format!("bots/.deleting-{key}"),
 			volumes: vec![],
 			workspaces: vec![],
 			verify_session: false,
@@ -175,8 +177,9 @@ async fn scenario() -> Result<()> {
 	let writer = Writer::acquire(&root)?;
 	let controller = Controller::new(PathBuf::new(), UnixDatagram::unbound()?);
 	let cfg: Baseline = serde_json::from_value(json!({
-		"owner":"pat","bots":{"desk":{"state":"stopped"},"old":{"state":"removed"}}
+		"owner":"pat","bots":{"desk":{"state":"stopped"}}
 	}))?;
+	host::Managed::created(&writer, "old", "old".into())?;
 	let provider = Memory {
 		lose_reply: true,
 		..Memory::default()
@@ -201,6 +204,7 @@ async fn scenario() -> Result<()> {
 				expected: None,
 			},
 		)?;
+		run.report.managed = host::Managed::read(&root)?;
 		run.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;
 		// Stops run last, after the owner and all other prerequisites were verified.
 		run.observe(&Step::Owner, Observation::new(Some("pat".into()), None));
@@ -212,8 +216,8 @@ async fn scenario() -> Result<()> {
 	});
 	let survey = async |apply, confirm| {
 		let mut run = plan(apply, confirm)?;
-		run.survey(&deployment, Some(&writer), &steps, vec!["old".into()])
-			.await?;
+		let removed = run.report.managed.retirements(&cfg, &Scope::All);
+		run.survey(&deployment, Some(&writer), &steps, removed).await?;
 		Ok::<_, crate::deployment::Fault>(run)
 	};
 	let mut first = plan(true, None)?;
@@ -224,6 +228,10 @@ async fn scenario() -> Result<()> {
 	assert!(first.report.blocks_execution());
 	assert!(provider.stops.borrow().is_empty());
 	let preview = survey(false, None).await?.finish(&root)?.0;
+	assert!(preview["target"]["bots"].get("old").is_none());
+	assert_eq!(preview["conditions"]["remove/old"]["managed"], true);
+	assert_eq!(preview["execution"]["actions"][1]["action"], "destroy");
+	assert!(survey(true, None).await.is_err());
 	let digest = preview["confirm"].as_str().unwrap();
 	let mut queued = survey(true, Some(digest)).await?;
 	let approved = queued.approve(&Scope::All).unwrap();
@@ -238,11 +246,28 @@ async fn scenario() -> Result<()> {
 	assert!(second.report.blocks_execution());
 	assert!(!provider.removed.get());
 	let remaining = survey(false, None).await?.finish(&root)?.0;
-	let mut retry = survey(true, remaining["confirm"].as_str()).await?;
+	host::Managed::created(&writer, "second", "second".into())?;
+	assert!(survey(true, remaining["confirm"].as_str()).await.is_err());
+	let changed = survey(false, None).await?.finish(&root)?.0;
+	let mut retry = survey(true, changed["confirm"].as_str()).await?;
 	let approved = retry.approve(&Scope::All).unwrap();
 	retry.apply(&deployment, &writer, &steps, approved).await;
 	assert!(provider.removed.get());
-	assert!(retry.report.converged());
+	assert!(retry.report.failed());
+	let mut records = host::Managed::read(&root)?;
+	assert!(!records.owns("old"));
+	assert!(records.owns("second"));
+	records.forget(&writer, &["second".into()])?;
+	// Simulate a crash after deletion but before clearing the record.
+	host::Managed::created(&writer, "old", "old".into())?;
+	let cleanup = survey(false, None).await?.finish(&root)?.0;
+	assert_eq!(cleanup["converged"], false);
+	assert_eq!(cleanup["execution"]["actions"][0]["action"], "forget");
+	let mut resumed = survey(true, cleanup["confirm"].as_str()).await?;
+	let approved = resumed.approve(&Scope::All).unwrap();
+	resumed.apply(&deployment, &writer, &steps, approved).await;
+	assert!(resumed.report.converged());
+	assert!(!host::Managed::read(&root)?.owns("old"));
 	assert_eq!(provider.stops.borrow().as_slice(), ["desk"]);
 	rt.close(PendingWork::Cancel).await?;
 	std::fs::remove_dir_all(root)?;

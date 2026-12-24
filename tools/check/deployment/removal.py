@@ -35,7 +35,8 @@ def configured_removal(deploy, *, mode):
         return report
 
     target = deploy.scratch / "target.json"
-    target.write_text(json.dumps(dict(owner="pat", bots={"iris": {"state": "removed"}})))
+    state = "removed" if mode == "--deployment-removal" else "stopped"
+    target.write_text(json.dumps(dict(owner="pat", bots={"iris": {"state": state}})))
     proposed = json.loads(deploy.validate(target.read_text()).stdout)
     assert json.loads(deploy.validate(target.read_text(), external=True).stdout) == proposed
     invalid = deploy.validate('{"owner":"pat","unexpected-private-field":1}', external=True, ok=False)
@@ -46,13 +47,17 @@ def configured_removal(deploy, *, mode):
     configure("--release", "wren", ok=False)
     deploy.call("configure", "--release", "iris", "--remove", "iris", ok=False)
     if mode != "--deployment-removal":
+        # Iris is managed by project identity, Wren is explicitly selected.
+        preview = configure("--adopt", "iris")
+        assert preview["project"] == project
+        assert configure("--adopt", "iris", "--confirm", preview["confirm"])["managed"]
         # A previous cleanup stopped after retiring Wren. Approve its remaining
         # storage in the same plan as Iris, without reopening Wren's session.
         (bots / "wren").rename(bots / ".deleting-wren")
         prior = "glowcap-member-wren-" + untouched.decode()
         case["held"] = volumes + [name.replace(project, prior) for name in volumes]
         scenario.write_text(json.dumps(case))
-        target.write_text(json.dumps(dict(owner="pat", bots={name: {"state": "removed"} for name in ("iris", "wren")})))
+        target.write_text(json.dumps(dict(owner="pat", bots={"wren": {"state": "removed"}})))
         configure("--register", target, "--if-current", saved["generation"])
         live_release(deploy, configure, mode)
         return
@@ -363,6 +368,7 @@ def live_release(deploy, configure, mode):
             scenario.write_text(json.dumps(case))
             plan = configure()
             assert plan["conditions"]["remove/iris"]["status"] == "pending", plan
+            assert "iris" not in plan["target"]["bots"] and plan["conditions"]["remove/iris"]["managed"]
             assert plan["execution"]["format"] == "rooms.execution.v1"
             destroy, staged = plan["execution"]["actions"]
             assert staged["resource"] == "remove/wren" and staged["action"] == "destroy"
@@ -437,5 +443,6 @@ def live_release(deploy, configure, mode):
         assert applied["conditions"]["remove/wren"]["status"] == "current"
         assert not override.parent.exists() and not (deploy.workspace / "bots/.deleting-wren").exists()
         again = configure()
+        assert "remove/iris" not in again["conditions"]
         assert again["converged"] and not again["execution"]["actions"] and "confirm" not in again
         assert json.loads(scenario.read_text())["agent_stopped"]

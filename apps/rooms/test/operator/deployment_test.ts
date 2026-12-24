@@ -120,6 +120,8 @@ Deno.test("the controller's review keeps rooms and bots with the same name disti
 	const room = tree[1].rows[0];
 	assertEquals(room.state, "unknown");
 	assertEquals(room.facts?.Manager, "pat");
+	assertEquals(room.facts?.[copy.membershipRule], copy.all);
+	assertEquals(room.facts?.[copy.members], "scout");
 	assertEquals(bot.facts?.Operators, "pat");
 	assertEquals(bot.facts?.["Bot key"], "desk");
 });
@@ -277,6 +279,10 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	assertEquals(removed()?.current, 1);
 	assertEquals(removed()?.rows[0].label, "Absent");
 	report.conditions[key].status = "pending";
+	assertEquals(removed()?.changes, []);
+	delete report.target.bots.old;
+	report.conditions[key].managed = true;
+	assertEquals(removed()?.rows[0].detail, copy.omitted);
 	assertEquals(removed()?.changes, []);
 	assertEquals(parseReport({ ...report, offers: { [key]: true } }), undefined);
 });

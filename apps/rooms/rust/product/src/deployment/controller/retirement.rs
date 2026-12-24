@@ -24,21 +24,36 @@ pub(super) async fn run(
 	}
 	let target = Baseline::saved(root)?.ok_or("Register a target before removing a bot.")?;
 	target.validate()?;
-	if !matches!(target.bots.get(name), Some(baseline::Member::Removed {})) {
-		return Err("Mark this bot removed in the saved target before requesting deletion.".into());
+	let mut managed = host::Managed::read(root)?;
+	if !managed
+		.retirements(&target, &baseline::Scope::All)
+		.iter()
+		.any(|key| key.as_ref() == name)
+	{
+		return Err("Omit a managed bot or explicitly mark the bot removed in the saved target first.".into());
 	}
 	let generation = target.generation()?;
 	if confirm.is_some_and(|value| value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit())) {
 		return Err("Use the digest from this preview.".into());
 	}
 	if !release {
-		let mut reply = provider.remove(&writer, name, &generation, confirm).await?;
+		let mut reply = provider.remove(&writer, name, &generation, None).await?;
+		if let Some(project) = reply["removal"]["project"].as_str() {
+			managed.verify(name, project)?;
+			if confirm.is_some() {
+				reply = provider.remove(&writer, name, &generation, confirm).await?;
+			}
+		}
+		if confirm.is_some() && reply["removed"] == name {
+			managed.forget(&writer, &[name.into()])?;
+		}
 		if let Some(object) = reply.as_object_mut() {
 			object.remove("afterStop");
 		}
 		return Ok(reply);
 	}
 	let target = provider.release_target(&writer, name, &generation).await?;
+	managed.verify(name, &target.project)?;
 	if let Some(RetiringAgent::Running(agent)) = &target.agent {
 		live::idle(provider, agent).await?;
 	}
@@ -72,9 +87,11 @@ impl Destroy {
 		writer: &host::Writer<'_>,
 		name: &str,
 		generation: &str,
+		managed: &host::Managed,
 	) -> Result<Self> {
 		let provider = deployment.provider;
 		let local = provider.preview_removal(writer, name, generation).await?;
+		managed.verify(name, &local.project)?;
 		let mut action = Self {
 			bot: name.to_owned(),
 			local,

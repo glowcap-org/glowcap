@@ -23,6 +23,13 @@ export function standing({ report, lost, stale }: ReportWatch): { said: string; 
 	if (toReview > 0) {
 		return { said: copy.toReview(toReview), tone: "accent" };
 	}
+	if (
+		Object.entries(report.conditions).some(([key, row]) =>
+			key.startsWith("remove/") && (row.status === "pending" || row.managed && row.status === "current")
+		)
+	) {
+		return { said: copy.hostRemoval, tone: "warn" };
+	}
 	if (working.length > 0) return { said: copy.states.reconciling };
 	// The host's own rule for a deployment with nothing left to do.
 	const settled = Object.values(report.conditions).every((row) => row.status === "current");
