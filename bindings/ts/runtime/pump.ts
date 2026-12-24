@@ -119,13 +119,16 @@ async function driveHandshake(h: PumpHandle, onFirstInbound?: () => void): Promi
 export type HandshakeBudget = number | null | { readonly afterFirstInboundMs: number };
 
 /** A handshake budget a timer honors exactly: whole milliseconds from 1 through
- * `DRIVER_MAX_WAIT_MS`. A timer given more fires at once, and one given less
- * than a millisecond or a negative count means nothing a caller asked for. */
-export function handshakeBudgetMs(ms: number): number {
+ * `DRIVER_MAX_WAIT_MS`, or `null` for no limit, which `null` and `0` both ask
+ * for. A timer given more fires at once, and one given less than a millisecond
+ * or a negative count means nothing a caller asked for. Every caller-supplied
+ * budget passes through here before anything adds to it. */
+export function handshakeBudgetMs(ms: number | null): number | null {
+	if (ms === null || ms === 0) return null;
 	if (!Number.isInteger(ms) || ms < 1 || ms > DRIVER_MAX_WAIT_MS) {
 		throw new GlowcapError(
 			INVALID_ARGUMENT,
-			`a handshake timeout is whole milliseconds from 1 through ${DRIVER_MAX_WAIT_MS}, or null for no limit`,
+			`a handshake timeout is whole milliseconds from 1 through ${DRIVER_MAX_WAIT_MS}, or null or 0 for no limit`,
 		);
 	}
 	return ms;
@@ -135,8 +138,8 @@ export function handshakeBudgetMs(ms: number): number {
 export function runHandshake(h: PumpHandle, budget: HandshakeBudget): Promise<void> {
 	const parked = typeof budget === "object" && budget !== null;
 	const asked = parked ? budget.afterFirstInboundMs : budget;
-	if (asked === null || asked === 0) return driveHandshake(h);
 	const timeoutMs = handshakeBudgetMs(asked);
+	if (timeoutMs === null) return driveHandshake(h);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const bound = Promise.withResolvers<never>();
 	const arm = () => {

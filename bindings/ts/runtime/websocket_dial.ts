@@ -59,12 +59,12 @@ async function openWithin(
 	budgetMs: number | null,
 	signal: AbortSignal | undefined,
 ): Promise<WebSocketByteChannel> {
-	if (budgetMs === null || budgetMs === 0) return await openWebSocketChannel(url, undefined, signal);
-	handshakeBudgetMs(budgetMs);
+	const limitMs = handshakeBudgetMs(budgetMs);
+	if (limitMs === null) return await openWebSocketChannel(url, undefined, signal);
 	const deadline = new AbortController();
 	const timer = setTimeout(
-		() => deadline.abort(new GlowcapError(TIMEOUT, `the server did not open the WebSocket within ${budgetMs}ms`)),
-		budgetMs,
+		() => deadline.abort(new GlowcapError(TIMEOUT, `the server did not open the WebSocket within ${limitMs}ms`)),
+		limitMs,
 	);
 	try {
 		return await openWebSocketChannel(

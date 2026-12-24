@@ -69,6 +69,12 @@
 (expect (host? (runtime-host budget-runtime))
         "open-runtime: #:local-turn-budget opens a minted Host")
 (runtime-close! budget-runtime)
+(for ([budget (list -1 1.5 (expt 2 32) "8")])
+  (expect (with-handlers ([exn:fail:glowcap?
+                           (lambda (e) (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code e)))])
+            (make-host (make-bytes 32 7) #:local-turn-budget budget)
+            #f)
+          "make-host: a #:local-turn-budget outside the C range is refused by name"))
 (printf "racket test OK: Host construction and open-runtime refuse what they must\n")
 
 (let* ([obs (make-observer)] [ticket (observer-begin! obs 7)])

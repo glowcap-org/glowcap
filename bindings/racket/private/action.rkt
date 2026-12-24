@@ -299,8 +299,7 @@
            (check/host wrc)
            (set! wait-ms w))
          effects)))
-    (run-drain-effects! m fx)
-    (when (drain-effects-productive? fx) (host-bump-progress! m))
+    (run-drain-effects+bump! m fx #:idle-silent? #t)
     (cond
       [(lifecycle-closed? state) close-code]
       [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]

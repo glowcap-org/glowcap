@@ -7,6 +7,7 @@ import { throwIfCancelled } from "./internal/cancellation.ts";
 import { ensureRuntimeReady } from "./internal/ffi/runtime.ts";
 import type { CloseOptions } from "./lifecycle.ts";
 import type { Locator } from "./locator.ts";
+import { handshakeBudgetMs } from "./pump.ts";
 import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
 import type { Connector, DriverProvider, TransportOperationOptions } from "./transport.ts";
 import { INVALID_ARGUMENT } from "@glowcap/abi";
@@ -76,9 +77,9 @@ export class Runtime {
 	 * becomes owned by this Runtime and closes with it. */
 	static async open(options: RuntimeOptions): Promise<Runtime> {
 		await ensureRuntimeReady();
-		const handshakeTimeoutMs = options.handshakeTimeoutMs === undefined
-			? HANDSHAKE_TIMEOUT_MS
-			: options.handshakeTimeoutMs;
+		const handshakeTimeoutMs = handshakeBudgetMs(
+			options.handshakeTimeoutMs === undefined ? HANDSHAKE_TIMEOUT_MS : options.handshakeTimeoutMs,
+		);
 		if (options.providers != null) {
 			const createdHost = options.adoptHost == null;
 			const host = options.adoptHost ?? new Host(options.seed, options);

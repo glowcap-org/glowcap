@@ -160,4 +160,5 @@ Deno.test("a handshake budget no timer can honor is refused", () => {
 		assert(refused instanceof GlowcapError && refused.code === INVALID_ARGUMENT, `${ms} was accepted`);
 	}
 	for (const ms of [1, DRIVER_MAX_WAIT_MS]) assertEquals(handshakeBudgetMs(ms), ms);
+	for (const unbounded of [null, 0]) assertEquals(handshakeBudgetMs(unbounded), null);
 });

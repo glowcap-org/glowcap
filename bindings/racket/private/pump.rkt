@@ -61,6 +61,7 @@
          with-session-drain
          drain-host!
          run-drain-effects!
+         run-drain-effects+bump!
          current-deliver-owner
          HANDSHAKE-TIMEOUT-MS
          pending-writes-clear!
@@ -159,7 +160,7 @@
                          (record-host-runtime-failure! m error)
                          (void))])
         (fire)))
-    (define failure (or earlier (drain-effects-failure current)))
+    (define failure (first-drain-failure earlier (drain-effects-failure current)))
     (cond
       [(drain-effects-resume current)
        ;; An FFI yield is an explicit scheduler boundary. Run its continuation
@@ -168,6 +169,26 @@
        ;; re-entry into the FFI callback's scheduler turn.
        (loop (call-in-nested-thread (drain-effects-resume current)) failure)]
       [failure (raise failure)])))
+
+;; Two drain passes may each raise. The earlier failure is the one raised, and
+;; it carries the later one as its secondary.
+(define (first-drain-failure earlier later)
+  (if (and earlier later) (retain-cleanup-failure earlier later) (or earlier later)))
+
+;; Run a drain's effects, then wake every parked pump. The drain already
+;; committed the state a parked pump spins on (settles, closes), so the bump
+;; runs even when an effect raises or a break interrupts them: a skipped bump
+;; strands that waiter, and a spare one is harmless. `idle-silent?` skips the
+;; bump for a pass that was not `drain-effects-productive?`, so parked drivers
+;; cannot wake each other in an endless idle exchange. Only a caller whose
+;; locked half commits nothing outside its effects record may set it.
+(define (run-drain-effects+bump! m fx #:idle-silent? [idle-silent? #f])
+  (dynamic-wind
+   void
+   (lambda () (run-drain-effects! m fx))
+   (lambda ()
+     (unless (and idle-silent? (not (drain-effects-productive? fx)))
+       (host-bump-progress! m)))))
 
 ;; Merge two drain-effects records in FIFO order (earlier first). Used when a
 ;; reader-held feed nests further locked drains under the same deferral box.
@@ -184,7 +205,7 @@
      [(drain-effects-resume b)]
      [else #f])
    (or (drain-effects-popped? a) (drain-effects-popped? b))
-   (or (drain-effects-failure a) (drain-effects-failure b))))
+   (first-drain-failure (drain-effects-failure a) (drain-effects-failure b))))
 
 ;; The one drain choreography every host-driving path shares: run `thunk`
 ;; under the host lock. It returns the locked drain's `drain-effects` (most
@@ -208,17 +229,7 @@
              (set-box! box (merge-drain-effects (unbox box) fx))
              (apply values rest))]
        [else
-        ;; Guarantee the bump even if a break interrupts the effects: the
-        ;; drain already committed the state a parked pump spins on (settles,
-        ;; closes), so a skipped bump would strand that waiter. The post-thunk
-        ;; fires it on a break escape too (same shape as the reader after-thunk
-        ;; in `pump-until`); a spare bump is harmless.
-        (dynamic-wind
-         void
-         (lambda () (run-drain-effects! m fx))
-         (lambda ()
-           (unless (and idle-silent? (not (drain-effects-productive? fx)))
-             (host-bump-progress! m))))
+        (run-drain-effects+bump! m fx #:idle-silent? idle-silent?)
         (apply values rest)]))))
 
 ;; The session-effect drain teardown paths share: unless `c` is already
@@ -560,17 +571,8 @@
          (pump-read-once! c wake)))
      (lambda ()
        (set-box! (async-connection-reader ac) #f)
-       ;; The bump advertises state already committed above (reader cleared,
-       ;; vows settled by the feed). A break (a timeout wrapped around
-       ;; `session-await`, a custodian shutdown) landing between the effects
-       ;; and the bump would skip it and strand a waiter spinning on that state.
-       ;; The post-thunk fires the bump on a break escape too; effects still run
-       ;; first on the normal path, and a spare bump is harmless (waiters
-       ;; re-check and re-park).
-       (dynamic-wind
-        void
-        (lambda () (run-drain-effects! m (unbox deferred)))
-        (lambda () (host-bump-progress! m))))))
+       ;; The bump also advertises the reader gate cleared above.
+       (run-drain-effects+bump! m (unbox deferred)))))
   ;; True when this thread wins the single-reader gate; the CAS is the claim.
   (define (claim-reader?)
     (box-cas-strong! (async-connection-reader ac) #f (current-thread)))

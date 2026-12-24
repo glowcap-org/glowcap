@@ -20,7 +20,7 @@
 // by default, or point every dial at a byte gateway).
 
 import { makeWebAdapter } from "./adapter.ts";
-import { IROH_RELAY_DIAL_ALLOWANCE_MS } from "./relay_budget.ts";
+import { relayedIrohBudgetMs } from "./relay_budget.ts";
 import { INVALID_ARGUMENT, TRANSPORT_ONION } from "@glowcap/abi";
 import type {
 	CaptpVersion,
@@ -261,17 +261,19 @@ function browserConnectors(
 	);
 	const connectors = [tcp];
 	if (options.relayUrl != null) {
-		const viaRelay =
-			(verifiedChannelKey: (locator: Locator) => string | null, handshakeAllowanceMs = 0) =>
-			async (host: Host, locator: Locator, request: ConnectorRequest) =>
-				await dialWebSocketSession(
-					host,
-					locator,
-					request,
-					options.relayUrl!(runtimeApi.formatLocatorUri(locator)),
-					verifiedChannelKey(locator),
-					request.handshakeTimeoutMs ? request.handshakeTimeoutMs + handshakeAllowanceMs : null,
-				);
+		const viaRelay = (
+			verifiedChannelKey: (locator: Locator) => string | null,
+			budgetMs: (checkedMs: number | null) => number | null = (checkedMs) => checkedMs,
+		) =>
+		async (host: Host, locator: Locator, request: ConnectorRequest) =>
+			await dialWebSocketSession(
+				host,
+				locator,
+				request,
+				options.relayUrl!(runtimeApi.formatLocatorUri(locator)),
+				verifiedChannelKey(locator),
+				budgetMs(request.handshakeTimeoutMs),
+			);
 		connectors.push(
 			// The relay dials iroh itself and its QUIC handshake proves the node
 			// id, so the designator is the channel's verified key.
@@ -281,7 +283,7 @@ function browserConnectors(
 					(locator) => locator.designator,
 					// The relay may spend the runtime's dial retry budget before
 					// forwarding the first handshake byte to this browser.
-					IROH_RELAY_DIAL_ALLOWANCE_MS,
+					relayedIrohBudgetMs,
 				),
 			),
 			// An onion service id is an address, not an identity (ADR-0042), so

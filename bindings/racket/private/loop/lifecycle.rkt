@@ -49,8 +49,7 @@
          (unless (lifecycle-closed? lifecycle)
            (set! wait-ms (loop-step-wait-ms lp)))
          effects)))
-    (run-drain-effects! m fx)
-    (when (drain-effects-productive? fx) (host-bump-progress! m))
+    (run-drain-effects+bump! m fx #:idle-silent? #t)
     (cond
       [(lifecycle-closed? state) close-code]
       [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]
@@ -92,8 +91,7 @@
              (unless (lifecycle-closed? lifecycle)
                (set! wait-ms (loop-step-wait-ms lp))))
            effects)))
-      (run-drain-effects! m fx)
-      (when (drain-effects-productive? fx) (host-bump-progress! m))
+      (run-drain-effects+bump! m fx #:idle-silent? #t)
       (unless (session-released? c)
         (if (>= wait-ms 0)
             (sync/timeout (/ wait-ms 1000.0) gen)

@@ -90,6 +90,9 @@
   (define codec-code (codec-id selected-codec))
   (define version-code (captp-version-id selected-captp-version))
   (define features-mask (feature-mask features))
+  (unless (and (exact-nonnegative-integer? local-turn-budget) (<= local-turn-budget #xffffffff))
+    (raise-glowcap 'make-host ERR-INVALID-ARGUMENT
+                   "#:local-turn-budget must be an exact integer from 0 through 4294967295"))
   (define root (crypto-random-bytes 32))
   (define seed+root (bytes-append durable-seed root))
   (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
