@@ -276,6 +276,9 @@ Releases before 0.1.10 are in the
 - Dropping a Rust `Caretaker` or the proxy `Session::attenuate` returns releases the proxy's actor, as dropping a spawned actor's `Ref` does. Before, each proxy stayed in the Host until the Host closed.
 - A panic in a Rust WebRTC signaling callback is recorded with its message. Before, the dial or accept was refused and the message was lost.
 - A Rust iroh dial that is waiting when its endpoint's readiness task fails is canceled in the library. Before, the caller got the failure while the dial went on connecting.
+- A Racket session dialed over the onion or in-process transport ends its handshake at the deadline when the other side stops sending, and a break reaches a thread waiting on it. Before, the dial waited for a whole message with no limit.
+- Racket: `inproc-connector` takes the in-process netlayer whose listeners it dials. Before, it made a netlayer of its own for each dial, which no listener could be on, so every dial was refused. Pass your netlayer and release it yourself.
+- Racket: two threads releasing one onion or in-process connection can no longer shut down a connection the other has freed.
 - A TypeScript driver loop that starts while the last parked loop is leaving is parked. Before, it could wait unparked until another loop started, and a loop that joined during a failing park was dropped without its failure.
 - Closing a Racket loop server or transport parent reports how many later teardown steps failed on the first failure it raises. Before, it dropped them.
 - `glowcap_loam_work_release` called from a thread that does not own the Host is refused with `GLOWCAP_ERR_INVALID_ARGUMENT`, as `glowcap_loam_work_complete` is. Before, it edited the same slot counts the Host thread reads while taking work.

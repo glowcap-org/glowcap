@@ -15,6 +15,7 @@
          "scenarios/listeners.rkt"
          "scenarios/abandoned-dial.rkt"
          "scenarios/rejected-handshake.rkt"
+         "scenarios/silent-acceptor.rkt"
          "scenarios/released-owners.rkt"
          "scenarios/iroh-loop-failure.rkt"
          "scenarios/proxies.rkt"

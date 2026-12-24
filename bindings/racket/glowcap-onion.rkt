@@ -248,13 +248,7 @@
          (async-transport
           (lambda (frame) (onion-connection-write-frame! cn frame))
           void
-          (lambda (wake-evt)
-            (define fd (onion-connection-readiness-fd cn))
-            (define ready (unsafe-file-descriptor->semaphore fd 'read))
-            (unless ready (error 'onion-connector "connection fd ~a is not pollable" fd))
-            (if (eq? (sync ready wake-evt) ready)
-                (onion-connection-read-frame cn)
-                'woke))
+          (resumable-read (lambda () (onion-connection-begin-read cn)))
           close!))
        (establish-dialed-locator-session
         m loc transport
@@ -499,15 +493,16 @@
 ;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful end
 ;; of stream. Other threads in the place keep running.
 (define (onion-connection-read-frame cn)
-  (define-values (code diagnostic frame)
-    (glowcap_onion_conn_read_frame (onion-connection-read-lane cn)
-                                   (live-handle 'onion-connection-read-frame cn)
-                                   glowcap_managed_frame_release))
-  (cond
-    [(= code ERR-CLOSED) eof]
-    [else
-     (check-with code (lambda () diagnostic))
-     frame]))
+  (call-with-values (lambda () (onion-connection-begin-read cn)) await-call))
+
+;; Start that read and answer `(values done take)`: `done` is ready once the
+;; frame or the end of stream arrived, and `take` then answers it.
+(define (onion-connection-begin-read cn)
+  (glowcap_onion_conn_begin_read_frame
+   (onion-connection-read-lane cn)
+   (live-handle 'onion-connection-read-frame cn)
+   glowcap_managed_frame_release
+   (lambda (code diagnostic) (check-with code (lambda () diagnostic)))))
 
 (define (onion-connection-write-frame! cn frame)
   (define-values (code diagnostic)
@@ -521,14 +516,19 @@
   (or (onion-connection-handle cn) (error who "connection is closed")))
 
 ;; Shutdown ends a read or write in progress. The handle is freed once both lanes
-;; are idle, so no C call still uses it.
+;; are idle, so no C call still uses it. Shutdown reads the handle and uses it in
+;; one atomic section, so a second releaser cannot free it in between.
 (define (onion-connection-release! cn)
   (when (onion-connection-handle cn)
     (define shutdown-failure #f)
     (define release-failure #f)
     (with-handlers ([(lambda (_) #t)
                      (lambda (raised) (set! shutdown-failure raised))])
-      (check/onion (glowcap_onion_conn_shutdown (onion-connection-handle cn))))
+      (check/onion
+       (call-as-atomic
+        (lambda ()
+          (define h (onion-connection-handle cn))
+          (if h (glowcap_onion_conn_shutdown h) OK)))))
     (with-handlers ([exn:fail? (lambda (raised) (set! release-failure raised))])
       (call-when-idle
        (list (onion-connection-read-lane cn) (onion-connection-write-lane cn))
