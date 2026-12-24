@@ -75,7 +75,7 @@ pub const registration_keepalive: tcp_keepalive.Keepalive = .{ .idle_sec = 30, .
 /// leg spends it on a TCP connect, a TLS handshake, and a WebSocket upgrade.
 /// That is a handful of round trips, so a slow path fits with room to spare,
 /// and a leg to a relay that stopped answering is still replaced promptly.
-pub const registration_handshake_ms: i64 = 10_000;
+const registration_handshake_ms: i64 = 10_000;
 
 /// Delay before replacing a registration leg that failed or was refused.
 pub const registration_retry_ms: i64 = 100;

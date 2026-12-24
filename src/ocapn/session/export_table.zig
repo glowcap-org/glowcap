@@ -45,7 +45,7 @@ pub const ExportRow = struct {
 
     /// The mentions the partner holds. One count is the local baseline every
     /// row carries from its mint.
-    pub fn wireMentions(self: *const ExportRow) u64 {
+    fn wireMentions(self: *const ExportRow) u64 {
         return self.count - 1;
     }
 
