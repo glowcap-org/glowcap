@@ -61,7 +61,7 @@ pub fn pendingEnd(self: *const Host, ref: capability.Ref) ?capability.PromiseId 
 /// holds `id` (`settled_data.refusal`). Every settle to a capability passes
 /// here or `endRefusal` first, so no fulfilled row joins a cycle or an
 /// over-long chain from its tail.
-pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
+pub fn chainRefusal(self: *Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
     const end = chainEnd(self, ref) orelse return engine.resolution_chain.chain_limit_message;
     const target = self.capabilities.resolve(end.ref);
     return endRefusal(self, id, if (target) |found| switch (found) {
@@ -73,7 +73,7 @@ pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability
 /// `chainRefusal` for a chain already followed `hops` rows to its end, `end`
 /// when that is a promise. A settle to a promise it names by its row, with no
 /// capability for it yet, asks here directly.
-pub fn endRefusal(self: *const Host, id: capability.PromiseId, end: ?capability.PromiseId, hops: usize) ?[]const u8 {
+pub fn endRefusal(self: *Host, id: capability.PromiseId, end: ?capability.PromiseId, hops: usize) ?[]const u8 {
     if (end) |promise| {
         if (promise == id) return engine.resolution_chain.cycle_message;
         if (self.capability_promises.getPtr(promise)) |row| if (settled_data.heldData(row)) |data|

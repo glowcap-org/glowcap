@@ -145,6 +145,38 @@ test "three promises settled in a ring break the one that closes the cycle" {
     try release(&t, &links, &vows);
 }
 
+test "data that names one settled promise many times is searched for a cycle once" {
+    var t: Trio = undefined;
+    try t.init();
+    defer t.deinit();
+    // Read as a tree, the first promise stands for more elements than a
+    // frame may hold. It holds no cycle, and nothing here sends it.
+    var links: [22]Link = undefined;
+    for (&links) |*l| l.* = try link(&t);
+
+    const peer = t.ab.a.served.port.peer;
+    const budget = peer.outbound_budget;
+    peer.outbound_budget = 1;
+    var index = links.len - 1;
+    try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{} }, t.arena.allocator());
+    try t.pump();
+    while (index != 0) {
+        index -= 1;
+        const next: driver.Value = .{ .capability = links[index + 1].kept };
+        try t.b.resolverFulfillValue(links[index].resolver, .{ .list = &.{ next, next } }, t.arena.allocator());
+        try t.pump();
+    }
+    peer.outbound_budget = budget;
+    try t.pump();
+
+    // No promise was refused its data. One that owes `b` more than `a` may
+    // queue is still settling.
+    for (links) |l| {
+        const id = t.a.capabilities.resolve(l.cap).?.deferred;
+        try std.testing.expect(t.a.capability_promises.get(id).?.state != .broken);
+    }
+}
+
 const bound = 3;
 
 test "a chain of promises exactly at max_resolution_chain settles and carries sends to its end" {

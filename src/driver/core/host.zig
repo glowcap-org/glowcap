@@ -172,6 +172,9 @@ pub const Host = struct {
     /// occupies the alignment gap before `trace_sink`. Publication refuses at
     /// its bound instead of enlarging every Host.
     pending_vow_count: u32 = 0,
+    /// The number of the running cycle search (`settled_data.refusal`), which
+    /// a promise row it reads takes as its `searched` stamp.
+    cycle_search: u32 = 0,
     /// The live trace tap (`trace.zig`), or null. Installed by the embedder
     /// through `setTrace` / the C `glowcap_host_set_trace`. With none every
     /// emit site is one null check.

@@ -24,6 +24,10 @@ pub const Row = struct {
     origin: Origin,
     state: State = .pending,
     abandoned: bool = false,
+    /// The last cycle search that read this row's data (`settled_data`), so
+    /// one search reads it once however many values name it. It sits in the
+    /// padding after `abandoned`.
+    searched: u32 = 0,
     /// Intrusive links by id. Map growth can move the rows.
     previous: u64 = 0,
     next: u64 = 0,

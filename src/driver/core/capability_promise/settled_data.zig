@@ -168,6 +168,9 @@ const Search = struct {
                 if (target.deferred == self.closing) return error.ResolutionCycle;
                 const row = self.host.capability_promises.getPtr(target.deferred) orelse return;
                 const inner = heldData(row) orelse return;
+                // What this row reaches was searched from its first mention.
+                if (row.searched == self.host.cycle_search) return;
+                row.searched = self.host.cycle_search;
                 try self.room.read(inner);
                 try self.walk(inner, try self.step(steps));
             },
@@ -187,11 +190,20 @@ const Search = struct {
 /// Why `id` may not settle to `data`: the data, or the data of a promise
 /// inside it, holds `id`. That is a value that holds itself, which no depth
 /// fits and no release frees. A search that passes its reach or spends its
-/// room cannot show the data is free of `id`, so it refuses too. Every
+/// room cannot show the data is free of `id`, so it refuses too. The search
+/// reads each promise's data once, so data that names one promise many times
+/// costs its room one read. Every
 /// settle to data passes here before anything projects or fulfills with it,
 /// so no row holds itself through its own data. Depth is no part of this:
 /// data too deep for the place a value holds it is refused where it is read.
-pub fn refusal(self: *const Host, id: capability.PromiseId, data: *const Value) ?[]const u8 {
+pub fn refusal(self: *Host, id: capability.PromiseId, data: *const Value) ?[]const u8 {
+    self.cycle_search +%= 1;
+    if (self.cycle_search == 0) {
+        // The count came round, so an old stamp could pass for this search.
+        var rows = self.capability_promises.valueIterator();
+        while (rows.next()) |row| row.searched = 0;
+        self.cycle_search = 1;
+    }
     var search: Search = .{ .host = self, .room = .forSearch(self), .closing = id };
     search.walk(data, 0) catch |err| return switch (err) {
         error.ResolutionCycle => engine.resolution_chain.cycle_message,
