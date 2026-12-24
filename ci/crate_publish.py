@@ -1,14 +1,21 @@
 """Publish the glowcap crate at VERSION unless crates.io already holds it.
 
-Caller: publish.yml's crates-io job, from the checkout root at the release
-commit. Reads VERSION and GITHUB_REPOSITORY, and leaves CARGO_REGISTRY_TOKEN
-and the binding's download settings to cargo. VERSION must be a prerelease
-version and the one bindings/rust/Cargo.toml states, because cargo publishes
-the manifest's version whatever the release asked for. Asks crates.io for it:
-200 means it is already published and nothing runs, 404 runs
-`cargo publish --manifest-path bindings/rust/Cargo.toml`, and any other answer,
-a failed lookup, or a failed publish exits 1 with a `crate-publish:` message.
-ci/crate_publish_test.py drives it against a stub curl and cargo.
+Callers: publish.yml's crates-io-verify and crates-io jobs, from the checkout
+root at the release commit. Reads VERSION and GITHUB_REPOSITORY, and leaves
+CARGO_REGISTRY_TOKEN and the binding's download settings to cargo. VERSION must
+be a prerelease version and the one bindings/rust/Cargo.toml states, because
+cargo publishes the manifest's version whatever the release asked for.
+
+    crate_publish.py verify   package the crate and build the package, which
+                              runs the build scripts of the crate and its
+                              dependencies. The caller holds no token.
+    crate_publish.py          ask crates.io for the version: 200 means it is
+                              already published and nothing runs, and 404
+                              uploads the package without building it
+
+Any other answer, a failed lookup, or a failed cargo exits 1 with a
+`crate-publish:` message. ci/crate_publish_test.py drives it against a stub
+curl and cargo.
 """
 
 import os
@@ -28,7 +35,8 @@ def fail(message):
     sys.exit(1)
 
 
-def main():
+def main(argv=None):
+    verify = (sys.argv[1:] if argv is None else argv) == ["verify"]
     version = os.environ.get("VERSION", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if not release_version.accepted(version):
@@ -45,6 +53,9 @@ def main():
                 f"{MANIFEST} states {stated!r}, not the release's {version}, so nothing was published. "
                 f"Land `zig build set-version -Dversion={version}` before releasing."
             )
+        if verify:
+            subprocess.run(["cargo", "package", "--manifest-path", str(MANIFEST)], check=True, timeout=1200)
+            return 0
         status = subprocess.run(
             [
                 "curl",
@@ -65,7 +76,9 @@ def main():
         if status == "200":
             print(f"crates.io already holds glowcap {version}")
         elif status == "404":
-            subprocess.run(["cargo", "publish", "--manifest-path", str(MANIFEST)], check=True, timeout=1200)
+            subprocess.run(
+                ["cargo", "publish", "--no-verify", "--manifest-path", str(MANIFEST)], check=True, timeout=300
+            )
         else:
             fail(
                 f"crates.io lookup for glowcap {version} answered {status}, so nothing was published. "

@@ -83,6 +83,7 @@ Each language package owns its runtime dependencies. The [binding guides](../bin
 Declared in [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml). The committed `uv.lock` holds each resolved version and its hash.
 
 - **websockets**: The WebSocket server in the loopback reference relay, which development and tests use.
+- **setuptools**: The build backend for the published wheel and source distribution. The publish workflow builds with the version and hash uv.lock holds.
 
 Declared in [`bindings/rust/Cargo.toml`](../bindings/rust/Cargo.toml). The committed `Cargo.lock` holds each resolved version and its checksum.
 

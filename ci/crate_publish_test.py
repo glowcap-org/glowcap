@@ -2,7 +2,8 @@
 
 The program runs against a stub curl that answers with a chosen status and a
 stub cargo that records its call, so each answer's effect is held: 200 skips,
-404 publishes, and anything else refuses. It never reaches crates.io.
+404 uploads without building, and anything else refuses. `verify` builds the
+package and asks crates.io nothing. It never reaches crates.io.
 """
 
 import os
@@ -22,12 +23,22 @@ exit "${FAIL:-0}"
 
 
 class CratePublish(unittest.TestCase):
-    def test_the_crate_step_calls_the_program(self):
+    def test_the_crate_steps_call_the_program(self):
+        found = jobs(".github/workflows/publish.yml")
+        self.assertEqual(run(found["crates-io"], "Publish the crate"), "python3 ci/crate_publish.py")
         self.assertEqual(
-            run(jobs(".github/workflows/publish.yml")["crates-io"], "Publish the crate"), "python3 ci/crate_publish.py"
+            run(found["crates-io-verify"], "Build the packaged crate"), "python3 ci/crate_publish.py verify"
         )
 
-    def publish(self, status, manifest='[package]\nversion = "0.1.1"\n', **env):
+    def test_verifying_builds_the_package_and_asks_the_registry_nothing(self):
+        result, made = self.publish("500", arguments=("verify",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(made, ["cargo package --manifest-path bindings/rust/Cargo.toml"])
+        result, made = self.publish("500", arguments=("verify",), manifest='[package]\nversion = "0.1.0"\n')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(made, [])
+
+    def publish(self, status, manifest='[package]\nversion = "0.1.1"\n', arguments=(), **env):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "calls"
@@ -39,7 +50,7 @@ class CratePublish(unittest.TestCase):
                 data = manifest if isinstance(manifest, bytes) else manifest.encode()
                 (directory / "bindings/rust/Cargo.toml").write_bytes(data)
             result = subprocess.run(
-                [sys.executable, str(ROOT / "ci/crate_publish.py")],
+                [sys.executable, str(ROOT / "ci/crate_publish.py"), *arguments],
                 cwd=directory,
                 env={
                     **os.environ,
@@ -63,7 +74,7 @@ class CratePublish(unittest.TestCase):
         )
         for status, calls, accepted in (
             ("200", [lookup], True),
-            ("404", [lookup, "cargo publish --manifest-path bindings/rust/Cargo.toml"], True),
+            ("404", [lookup, "cargo publish --no-verify --manifest-path bindings/rust/Cargo.toml"], True),
             ("500", [lookup], False),
         ):
             with self.subTest(status=status):
