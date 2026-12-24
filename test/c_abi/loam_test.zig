@@ -300,6 +300,10 @@ fn checkRetentionQuota(raw: *c.GlowcapLoamStore, object: c.GlowcapLoamObject, ca
     try std.testing.expectError(error.RetentionCapacity, owner.value.retain(id));
 }
 
+fn releaseInto(work: ?*c.GlowcapLoamWork, code: *i32) void {
+    code.* = c.glowcap_loam_work_release(work);
+}
+
 fn complete(work: ?*c.GlowcapLoamWork) i32 {
     var completed: u32 = 0;
     return c.glowcap_loam_work_complete(work, &completed);
@@ -387,6 +391,12 @@ fn checkOwnershipAndWorkers(backend: *n.GlowcapLoamLmdb, store: *c.GlowcapLoamSt
     try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_work_release(work));
     try std.testing.expectEqual(shared.GLOWCAP_OK, complete(work));
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_STALE_COMPLETION, complete(work));
+    // Release shares the Host thread with `next_work`, whose counters it
+    // edits, so another thread is refused and the handle stays owned.
+    var foreign: i32 = shared.GLOWCAP_OK;
+    const thread = try std.Thread.spawn(.{}, releaseInto, .{ work, &foreign });
+    thread.join();
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, foreign);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_work_release(work));
     try checkEngineStaleRead(owner, attachment, backend, capability);
 
