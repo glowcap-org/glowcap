@@ -26,7 +26,13 @@ const Peer = engine.Peer;
 /// instead (the queue-slot doc, `Outbound`, owns that exception). Borrowed or
 /// static input goes through `sendBorrowed` instead.
 pub fn send(self: *Peer, message: model.Message) !void {
-    return outbound.enqueueRecorded(self, message);
+    return outbound.enqueueRecorded(self, message, .producer);
+}
+
+/// `send` with the caller naming which side of the outbound waterline the
+/// message arrives on (`Peer.OutboundAdmission`).
+pub fn sendAdmitted(self: *Peer, message: model.Message, admission: Peer.OutboundAdmission) !void {
+    return outbound.enqueueRecorded(self, message, admission);
 }
 
 /// Commit a prepared bootstrap fetch onto the wire. A V1.0 fetch advertises

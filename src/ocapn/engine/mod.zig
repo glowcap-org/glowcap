@@ -308,6 +308,7 @@ pub const Peer = struct {
     pub const InlinePassableStagingReservation = peer_outbound.InlinePassableStagingReservation;
     pub const PendingBatch = peer_outbound.PendingBatch;
     pub const reservePending = peer_outbound.reservePending;
+    pub const pendingOutboundCharge = peer_outbound.pendingOutboundCharge;
     pub const reservePendingCharged = peer_outbound.reservePendingCharged;
     pub const reserveAnswerRelease = peer_outbound.reserveAnswerRelease;
     pub const publishAnswerRelease = peer_outbound.publishAnswerRelease;
@@ -344,6 +345,7 @@ pub const Peer = struct {
     pub const recvPacket = peer_drive.recvPacket;
 
     pub const send = peer_send.send;
+    pub const sendAdmitted = peer_send.sendAdmitted;
     pub const sendPreparedFetch = peer_send.sendPreparedFetch;
     pub const sendBorrowed = peer_send.sendBorrowed;
     pub const sendFreight = peer_send.sendFreight;

@@ -77,7 +77,13 @@ pub fn admits(self: *const Peer, message: model.Message) bool {
 /// The inventory and the freight measure carry what the tree's values
 /// encode to under the session's codec, so the encoder reads the tree once
 /// (ADR-0064).
-pub fn admit(self: *Peer, message: model.Message, inventory: session.Inventory, freight: ?model.view.Args) !void {
+pub fn admit(
+    self: *Peer,
+    message: model.Message,
+    inventory: session.Inventory,
+    freight: ?model.view.Args,
+    admission: Peer.OutboundAdmission,
+) !void {
     std.debug.assert(admits(self, message));
     std.debug.assert(freight == null or (message == .deliver and message.deliver.args.len == 0));
     const freight_measure: session.Freight = if (freight) |args| try self.certifyFreight(args) else .{ .owned_bytes = 0, .wire_bytes = 0 };
@@ -85,7 +91,7 @@ pub fn admit(self: *Peer, message: model.Message, inventory: session.Inventory, 
     // exact reservation below takes once the frame exists.
     const charge = std.math.add(usize, try outbound.messageCharge(message, inventory), freight_measure.owned_bytes) catch
         return error.MalformedView;
-    try self.admitOutboundProducer(charge);
+    if (admission == .producer) try self.admitOutboundProducer(charge);
     try self.session_state.validateSendInventoried(message, inventory);
 
     const answer = passable.answerProducedBy(message);
@@ -113,7 +119,7 @@ pub fn admit(self: *Peer, message: model.Message, inventory: session.Inventory, 
         .resolver = if (resolver) |near| near.export_position else null,
         .exports = exports,
     };
-    const reservation = try self.reservePendingCharged(row.charge(), .producer);
+    const reservation = try self.reservePendingCharged(row.charge(), admission);
     errdefer self.cancelPendingReservation(reservation);
     try self.session_state.applyValidatedSend(message, inventory, row.resolver);
     self.pushPendingAssume(reservation, .{ .encoded = row });

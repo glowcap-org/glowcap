@@ -20,7 +20,12 @@ fn prepareRelease(peer: *Peer, imports: ?[]model.ImportPosition) !?maintenance.P
     defer peer.allocator.free(mentions);
     var prepared = (try maintenance.prepareImportRelease(peer, mentions, .shortening)) orelse return null;
     errdefer maintenance.abandonPreparedOutboundMessage(peer, prepared);
-    if (prepared.wireMessage()) |wire| prepared.reservation = try peer.reservePending(.{ .message = wire });
+    // The queued call these mentions came with was accepted, so releasing
+    // them is not new work for the waterline to refuse.
+    if (prepared.wireMessage()) |wire| prepared.reservation = try peer.reservePendingCharged(
+        try Peer.pendingOutboundCharge(.{ .message = wire }),
+        .completion,
+    );
     return prepared;
 }
 
@@ -61,7 +66,9 @@ pub fn send(peer: *Peer, message_in: model.Message, target: ?session.AnswerTarge
         // The original subscription decides which callbacks leave this peer.
         message.deliver.listen_mode = .shortening_or_settling;
     }
-    try peer.send(message);
+    // The partner's call was accepted when it was queued, under the queued
+    // call byte cap, so its forward is not new work for the waterline.
+    try peer.sendAdmitted(message, .completion);
     if (release) |prepared| maintenance.commitPreparedImportRelease(peer, prepared);
 }
 

@@ -199,7 +199,7 @@ test "feedBytes: a refused completion leaves the pending frame so the same chunk
     try std.testing.expectEqual(@as(usize, 2 * frames_per_fetch), try rig.takeReplies(null));
 }
 
-test "feedBytes: pressure after an admitted fetch closes instead of requesting replay" {
+test "feedBytes: an admitted fetch is answered once when its answer exceeds the outbound budget" {
     const allocator = std.testing.allocator;
     var rig: Rig = undefined;
     try rig.init(allocator, allocator);
@@ -209,27 +209,21 @@ test "feedBytes: pressure after an admitted fetch closes instead of requesting r
     defer stream.deinit(allocator);
     _ = try rig.appendFetch(&stream, "widget");
     const session = rig.pair.b;
-    // An empty queue passes admission. The fetch's answer cannot fit.
+    const budget = session.served.port.peer.outbound_budget;
+    // An empty queue passes admission. The fetch's answer is larger than the
+    // budget, and it is owed all the same: the fetch was applied, and a
+    // replayed frame would apply it twice.
     session.served.port.peer.outbound_budget = 1;
     try std.testing.expect(!session.outboundPressured());
-    try rig.server.feedBytes(session, stream.items);
-    try std.testing.expect(session.isTerminating());
-    const cause = session.lastAbort() orelse return error.NoCauseRecorded;
-    try std.testing.expectEqualStrings("OutboundBackpressure", cause.error_name);
-    try std.testing.expectEqual(@as(u8, 0), cause.secondary_error_count);
+    rig.server.feedBytes(session, stream.items) catch |err| switch (err) {
+        error.OutboundBackpressure => {},
+        else => return err,
+    };
+    try std.testing.expect(!session.isTerminating());
+    try std.testing.expectEqual(@as(usize, 0), session.feed_tail.len);
 
-    const flush = (try rig.server.nextAction()) orelse return error.NoFlushAction;
-    try std.testing.expect(flush == .flush and flush.flush == session.peer_handle);
-    var outbound = (try session.takeTransportOutbound()) orelse return error.MissingAbort;
-    defer outbound.payload.deinit();
-    try rig.client.feed(rig.pair.a, outbound.payload.view());
-    const heard = rig.pair.a.served.partnerAbort() orelse return error.NoAbortHeard;
-    try std.testing.expectEqual(.resource_exhausted, heard.kind);
-    try std.testing.expect((try session.takeTransportOutbound()) == null);
-
-    const close = (try rig.server.nextAction()) orelse return error.NoCloseAction;
-    try std.testing.expect(close == .close and close.close == session.peer_handle);
-    try std.testing.expect((try rig.server.nextAction()) == null);
+    session.served.port.peer.outbound_budget = budget;
+    try std.testing.expectEqual(@as(usize, frames_per_fetch), try rig.takeReplies(null));
 }
 
 /// Everything the server queued, including what a parked tail resumes into.
