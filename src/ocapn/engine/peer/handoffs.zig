@@ -20,10 +20,13 @@ const outbound = @import("../outbound.zig");
 const Peer = engine.Peer;
 
 /// One inbound `withdraw-gift` parked until its gift is deposited (ADR-0039).
-/// Owns `receive`. Freed when the withdrawal settles or at Peer teardown.
+/// Owns `receive`. Freed when the withdrawal settles, when its wake finds the
+/// partner released `answer`, or at Peer teardown. `answer` is the stamped
+/// question, so a later call that reuses its position is never answered in
+/// its place.
 pub const PendingWithdraw = struct {
     receive: bootstrap.PendingReceive,
-    answer: model.AnswerName,
+    answer: session.AnswerTarget,
 };
 
 /// Parked receives sharing one exact scheduler identity. The signed gift id
@@ -38,15 +41,14 @@ pub const PendingWithdrawGroup = struct {
 /// Commit a prepared withdrawal settlement. Preparation owns the one outbound
 /// clone and accepted replay count. The message publishes before the gift
 /// moves, so a send refusal leaves the gift retryable.
-pub fn sendWithdrawSettled(self: *Peer, prepared_in: bootstrap.PreparedWithdraw) !void {
+pub fn sendWithdrawSettled(
+    self: *Peer,
+    answer: session.AnswerTarget,
+    prepared_in: bootstrap.PreparedWithdraw,
+) !void {
     var prepared = prepared_in;
     defer prepared.deinit(self.allocator);
-    try outbound.enqueueAnswerResolutionOwned(
-        self,
-        prepared.answer,
-        try prepared.takeResolution(),
-        .producer,
-    );
+    try outbound.enqueueAnswerTargetResolutionOwned(self, answer, try prepared.takeResolution());
     prepared.apply(self.allocator, self.localObjectProjection(), self.giftRegistry());
 }
 
@@ -64,7 +66,7 @@ pub fn peerHandleScope(self: *const Peer) ?engine.PeerHandle {
 pub fn parkPendingWithdraw(
     self: *Peer,
     receive: bootstrap.PendingReceive,
-    answer: model.AnswerName,
+    answer: session.AnswerTarget,
     gifter_peer_handle: engine.PeerHandle,
 ) !void {
     if (self.pending_withdraw_count >= self.session_state.limits.max_pending_withdraws)
@@ -138,19 +140,22 @@ fn settlePendingWithdrawGroup(
     var index: usize = 0;
     while (index < group.rows.items.len) {
         const entry = &group.rows.items[index];
-        const scope = self.peerHandleScope();
-        const settled_withdraw = (try bootstrap.resolvePendingWithdraw(
-            self.allocator,
-            self.gifterSessionResolver(),
-            self.localObjectProjection(),
-            scope,
-            entry.receive,
-            entry.answer,
-        )) orelse {
-            index += 1;
-            continue;
-        };
-        try sendWithdrawSettled(self, settled_withdraw);
+        // A released answer has nobody to hear the gift, so the gift stays
+        // deposited and only the wait retires.
+        if (session.ForwardedReply.targetIsLive(&self.session_state, entry.answer)) {
+            const scope = self.peerHandleScope();
+            const settled_withdraw = (try bootstrap.resolvePendingWithdraw(
+                self.allocator,
+                self.gifterSessionResolver(),
+                self.localObjectProjection(),
+                scope,
+                entry.receive,
+            )) orelse {
+                index += 1;
+                continue;
+            };
+            try sendWithdrawSettled(self, entry.answer, settled_withdraw);
+        }
         var settled = group.rows.swapRemove(index);
         self.pending_withdraw_bytes -= settled.receive.retainedBytes();
         settled.receive.deinit(self.allocator);

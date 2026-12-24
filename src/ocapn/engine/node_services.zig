@@ -227,6 +227,13 @@ pub const NodeServices = struct {
         Internal.commitProxyPromiseShortening(self.node, self.peer_handle, source, target, target_listener, converges);
     }
 
+    /// The promise at `source` shortened onto a promise of this side, and
+    /// its settlement arrives on `listener` instead of the listener the
+    /// proxy sent. The proxy answers to `listener` from here on.
+    pub fn retargetPromiseListener(self: NodeServices, source: u64, listener: u64) void {
+        Internal.retargetProxyListener(self.node, self.peer_handle, source, listener);
+    }
+
     pub fn transportProfile(self: NodeServices, transport: []const u8) ?model.transport.Metadata {
         return Internal.transportProfile(self.node, transport);
     }

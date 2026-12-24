@@ -301,7 +301,6 @@ fn pendingGiftClaim(receive: PendingReceive) gifts.WithdrawGiftClaim {
 }
 
 pub const PreparedWithdraw = struct {
-    answer: model.AnswerName,
     resolution: ?model.Resolution,
     commit: ?struct {
         prepared: gifts.GiftRegistry.PreparedWithdrawCommit,
@@ -345,9 +344,8 @@ pub const PreparedWithdraw = struct {
     }
 };
 
-fn preparedBreak(allocator: std.mem.Allocator, answer: model.AnswerName, reason: []const u8) !PreparedWithdraw {
+fn preparedBreak(allocator: std.mem.Allocator, reason: []const u8) !PreparedWithdraw {
     return .{
-        .answer = answer,
         .resolution = .{ .@"break" = .{ .message = try allocator.dupe(u8, reason) } },
     };
 }
@@ -384,10 +382,10 @@ pub fn resolveForWithdraw(
 ) !WithdrawOutcome {
     const borrowed_receive = request.receive;
     session.validateHandoffGiftId(borrowed_receive.signed_give.gift_id) catch {
-        return .{ .settled = try preparedBreak(allocator, request.answer, "handoff gift id has invalid width") };
+        return .{ .settled = try preparedBreak(allocator, "handoff gift id has invalid width") };
     };
     const gifter_session = liveGifterSession(gifter_session_resolver, borrowed_receive.signed_give) orelse
-        return .{ .settled = try preparedBreak(allocator, request.answer, "gifter session is not open") };
+        return .{ .settled = try preparedBreak(allocator, "gifter session is not open") };
     // Derive the receiver identity this withdraw is checked against from *this*
     // session's keys. The receive names the recipient-to-exporter session, and
     // that is the session the withdraw arrived on, so its two ends are the
@@ -399,7 +397,7 @@ pub fn resolveForWithdraw(
     // to, so there is nothing to derive and nothing to check. That is the
     // in-process substrate the test harnesses drive.
     if (!try signatures.verifyReceiveWithGifterKey(allocator, borrowed_receive, &gifter_session.key)) {
-        return .{ .settled = try preparedBreak(allocator, request.answer, "invalid handoff signature") };
+        return .{ .settled = try preparedBreak(allocator, "invalid handoff signature") };
     }
 
     const expected: ?handoff_names.ExpectedReceiver = derived: {
@@ -409,17 +407,17 @@ pub fn resolveForWithdraw(
         else
             handoff_names.ExpectedReceiver.fromPartner(partner_key);
         break :derived names catch {
-            return .{ .settled = try preparedBreak(allocator, request.answer, "handoff session names a malformed key") };
+            return .{ .settled = try preparedBreak(allocator, "handoff session names a malformed key") };
         };
     };
 
     counters.validateWithdrawEnvelopeView(borrowed_receive, expected) catch |err| {
-        return .{ .settled = try preparedBreak(allocator, request.answer, withdrawRefusalReason(err)) };
+        return .{ .settled = try preparedBreak(allocator, withdrawRefusalReason(err)) };
     };
 
     if (!gifter_session.gifts.giftLive(borrowed_receive.signed_give.gift_id)) {
         const pending = try PendingReceive.initVerified(allocator, borrowed_receive) orelse
-            return .{ .settled = try preparedBreak(allocator, request.answer, "handoff session names a malformed key") };
+            return .{ .settled = try preparedBreak(allocator, "handoff session names a malformed key") };
         return .{ .awaiting_deposit = .{
             .receive = pending,
             .gifter_peer_handle = gifter_session.peer_handle,
@@ -432,7 +430,6 @@ pub fn resolveForWithdraw(
         local_projection,
         scope,
         gifts.giftClaim(borrowed_receive),
-        request.answer,
     ) };
 }
 
@@ -445,14 +442,13 @@ pub fn resolvePendingWithdraw(
     local_projection: ?gifts.LocalObjectProjection,
     scope: ?PeerHandle,
     receive: PendingReceive,
-    answer: model.AnswerName,
 ) !?PreparedWithdraw {
     const gifter_side = receive.gifter_side;
     const gifter_session = if (gifter_session_resolver) |resolver|
         resolver.resolve(resolver.ctx, gifter_side, receive.gifter_exporter_session[0..])
     else
         null;
-    const live = gifter_session orelse return try preparedBreak(allocator, answer, "gifter session is not open");
+    const live = gifter_session orelse return try preparedBreak(allocator, "gifter session is not open");
     if (!live.gifts.giftLive(receive.gift_id)) return null;
     return try prepareGiftWithdraw(
         allocator,
@@ -460,7 +456,6 @@ pub fn resolvePendingWithdraw(
         local_projection,
         scope,
         pendingGiftClaim(receive),
-        answer,
     );
 }
 
@@ -470,10 +465,9 @@ fn prepareGiftWithdraw(
     local_projection: ?gifts.LocalObjectProjection,
     scope: ?PeerHandle,
     claim: gifts.WithdrawGiftClaim,
-    answer: model.AnswerName,
 ) !PreparedWithdraw {
     deposited.validateWithdrawGiftClaim(claim) catch |err| {
-        return preparedBreak(allocator, answer, withdrawRefusalReason(err));
+        return preparedBreak(allocator, withdrawRefusalReason(err));
     };
 
     // Consume the gift only once the object is confirmed deliverable.
@@ -492,16 +486,15 @@ fn prepareGiftWithdraw(
         // its replay counter untouched; an accepted early receive has already
         // advanced that counter and can retry with a higher count.
         .local_target => |target| {
-            const p = local_projection orelse return preparedBreak(allocator, answer, "gift target cannot be projected");
-            const projection_scope = scope orelse return preparedBreak(allocator, answer, "gift target cannot be projected");
-            const projected = p.project(p.ctx, projection_scope, target) catch return preparedBreak(allocator, answer, "gift target cannot be projected");
+            const p = local_projection orelse return preparedBreak(allocator, "gift target cannot be projected");
+            const projection_scope = scope orelse return preparedBreak(allocator, "gift target cannot be projected");
+            const projected = p.project(p.ctx, projection_scope, target) catch return preparedBreak(allocator, "gift target cannot be projected");
             var projection_live = true;
             errdefer if (projection_live) p.rollback(p.ctx, projection_scope, target, projected);
             const commit = try gifts.GiftRegistry.prepareWithdrawCommit(deposited, claim);
             const resolution: model.Resolution = .{ .fulfill = .{ .reference = .{ .near = .{ .export_position = projected.export_position } } } };
             projection_live = false;
             return .{
-                .answer = answer,
                 .resolution = resolution,
                 .commit = .{
                     .prepared = commit,
@@ -522,7 +515,6 @@ fn prepareGiftWithdraw(
             const commit = try gifts.GiftRegistry.prepareWithdrawCommit(deposited, claim);
             const resolution: model.Resolution = .{ .fulfill = .{ .reference = try model.cloneReference(allocator, gifted) } };
             return .{
-                .answer = answer,
                 .resolution = resolution,
                 .commit = .{
                     .prepared = commit,
@@ -532,7 +524,7 @@ fn prepareGiftWithdraw(
         },
         // Provenance-only deposit with nothing to hand back here. Leave the gift
         // live rather than consume a gift this session cannot satisfy.
-        .provenance => return preparedBreak(allocator, answer, "gift not deposited"),
+        .provenance => return preparedBreak(allocator, "gift not deposited"),
     }
 }
 

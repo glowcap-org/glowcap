@@ -153,6 +153,11 @@ pub const ImportedPromise = struct {
     /// its source was already released owns none: the engine released that
     /// retain in the callback's own transaction.
     shortening_target_retained: bool = false,
+    /// This promise shortened onto a promise of this side
+    /// (`shortening.completeOwn`). The partner sends no settlement for it
+    /// from then on, and the edge above stays a self-edge, so sends still
+    /// leave for the partner, which forwards them back.
+    shortened_to_own: bool = false,
     /// Whether this incarnation has had its one shortening subscription
     /// (`shortening.nominate`). It stays set while the entry lives, so a
     /// later mention cannot install a second listener for the same promise

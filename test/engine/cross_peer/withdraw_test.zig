@@ -105,7 +105,6 @@ test "withdraw fulfills with the deposited capability, and a re-deposit replaces
         },
     };
     defer prepared.deinit(allocator);
-    try std.testing.expectEqual(model.AnswerName.fromWire(.from(5)), prepared.answer);
     const fulfilled = switch (prepared.resolution.?) {
         .fulfill => |arg| arg,
         .@"break" => return error.TestUnexpectedBreak,
@@ -391,7 +390,8 @@ test "withdraw queue failure preserves the gift and rolls back a fresh projectio
                 return error.TestUnexpectedPending;
             },
         };
-        peer.sendWithdrawSettled(prepared) catch |err| switch (err) {
+        const answer = peer.session_state.answerTargetNamed(.fromWire(.from(7))).?;
+        peer.sendWithdrawSettled(answer, prepared) catch |err| switch (err) {
             error.OutOfMemory => {
                 saw_send_oom = true;
                 try std.testing.expect(peer.giftRegistry().giftLive(gift_id_a[0..]));
@@ -414,7 +414,7 @@ test "withdraw queue failure preserves the gift and rolls back a fresh projectio
                         return error.TestUnexpectedPending;
                     },
                 };
-                try peer.sendWithdrawSettled(retry);
+                try peer.sendWithdrawSettled(answer, retry);
                 try std.testing.expect(!peer.giftRegistry().giftLive(gift_id_a[0..]));
             },
             else => return err,

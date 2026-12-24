@@ -228,7 +228,9 @@ test "one exact gift wake does not scan unrelated pending withdrawals" {
             .gifter_side = gifter_side,
             .gift_id = try allocator.dupe(u8, gift_id),
         };
-        exporter.parkPendingWithdraw(pending, .fromWire(.from(@intCast(i + 1))), receiver_id) catch |err| {
+        try exporter.session_state.installInboundAnswer(.from(@intCast(i + 1)));
+        const answer = exporter.session_state.answerTargetNamed(.fromWire(.from(@intCast(i + 1)))).?;
+        exporter.parkPendingWithdraw(pending, answer, receiver_id) catch |err| {
             pending.deinit(allocator);
             return err;
         };
@@ -236,7 +238,6 @@ test "one exact gift wake does not scan unrelated pending withdrawals" {
     try std.testing.expectEqual(@as(usize, pending_count), exporter.pendingWithdrawCount());
 
     const target = pending_count / 2;
-    try exporter.session_state.installInboundAnswer(.from(target + 1));
     try peer_fixture.receiveListenerForAnswer(&exporter, .from(target + 1));
     try exporter.session_state.registerImport(.from(9));
     try exporter.giftRegistry().depositOwned(
@@ -283,7 +284,9 @@ test "a marked group that settles leaves the marks with its group, and a later m
             .gifter_side = gifter_side,
             .gift_id = try allocator.dupe(u8, gift_id),
         };
-        exporter.parkPendingWithdraw(pending, .fromWire(.from(@intCast(i + 1))), receiver_id) catch |err| {
+        try exporter.session_state.installInboundAnswer(.from(@intCast(i + 1)));
+        const answer = exporter.session_state.answerTargetNamed(.fromWire(.from(@intCast(i + 1)))).?;
+        exporter.parkPendingWithdraw(pending, answer, receiver_id) catch |err| {
             pending.deinit(allocator);
             return err;
         };
@@ -291,7 +294,6 @@ test "a marked group that settles leaves the marks with its group, and a later m
     const deposited = engine.node_services.HandoffDependency.init(receiver_id, &gift_ids[0]);
     const waiting = engine.node_services.HandoffDependency.init(receiver_id, &gift_ids[1]);
 
-    try exporter.session_state.installInboundAnswer(.from(1));
     try peer_fixture.receiveListenerForAnswer(&exporter, .from(1));
     try exporter.session_state.registerImport(.from(9));
     try exporter.giftRegistry().depositOwned(
@@ -329,7 +331,6 @@ test "a marked group that settles leaves the marks with its group, and a later m
     try std.testing.expect(exporter.takeOutbound() == null);
 
     // The group left unmarked is still retried by its own later change.
-    try exporter.session_state.installInboundAnswer(.from(2));
     try peer_fixture.receiveListenerForAnswer(&exporter, .from(2));
     try exporter.giftRegistry().depositOwned(
         allocator,
@@ -359,7 +360,9 @@ test "parked withdrawal gift ids share the session frame-byte cap" {
         .gifter_side = gifter_side,
         .gift_id = try allocator.dupe(u8, &(@as([40]u8, @splat(0x41)))),
     };
-    try peer.parkPendingWithdraw(first, .fromWire(.from(1)), .from(7));
+    try peer.session_state.installInboundAnswer(.from(1));
+    const answer = peer.session_state.answerTargetNamed(.fromWire(.from(1))).?;
+    try peer.parkPendingWithdraw(first, answer, .from(7));
 
     var second: engine.bootstrap.PendingReceive = .{
         .handoff_count = 2,
@@ -368,7 +371,7 @@ test "parked withdrawal gift ids share the session frame-byte cap" {
         .gifter_side = gifter_side,
         .gift_id = try allocator.dupe(u8, &(@as([40]u8, @splat(0x42)))),
     };
-    try std.testing.expectError(session.Error.PendingWithdrawCapExceeded, peer.parkPendingWithdraw(second, .fromWire(.from(2)), .from(7)));
+    try std.testing.expectError(session.Error.PendingWithdrawCapExceeded, peer.parkPendingWithdraw(second, answer, .from(7)));
     second.deinit(allocator);
     try std.testing.expectEqual(@as(usize, 1), peer.pendingWithdrawCount());
 }
