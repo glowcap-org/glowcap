@@ -46,11 +46,6 @@ export function Deployment({ selection }: { selection: string }) {
 	const approved = report?.active;
 	const plan = work(groups);
 	const place = placeOf(interaction, approved, plan.changes);
-	// The controller calls a removal a pending change. Nobody can approve one
-	// here, so the page says who can.
-	const removalOnly = !approved && plan.removals.length > 0 && plan.toReview === 0 && plan.problems.length === 0;
-	const lead = report &&
-		(stale ? copy.stale : removalOnly ? copy.removalWaits(plan.removals.length) : report.summary);
 	const answers = useRef<HTMLDivElement>(null);
 	const placed = `${approved ? "approved" : "changes"} ${place}`;
 	// The focus goes to an answer only from what it replaced: the question, the
@@ -230,7 +225,7 @@ export function Deployment({ selection }: { selection: string }) {
 					</time>
 				)}
 			>
-				{report && !lost && <p className="lead" role="status">{lead}</p>}
+				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
 				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
 					asked

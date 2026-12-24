@@ -104,7 +104,7 @@
 }
 .deployment-values {
 	display: grid;
-	gap: var(--gap-tight);
+	gap: var(--gap-group);
 }
 .deployment-impact ul {
 	margin: 0;
@@ -149,9 +149,18 @@
 	display: contents;
 }
 /* What is to be done outranks the settings it is done to. */
-.deployment-work > .entry > .deployment-steps {
+.deployment-work > .entry > .deployment-steps,
+.deployment-values > .deployment-steps {
 	font-size: var(--type-ui);
 	color: var(--ink);
+}
+/* The question leads what it asks about, and what follows a list of resources
+   is about all of them, so neither sits on the list as if it were a row's. */
+.deployment .confirm > p:first-child {
+	font-size: var(--type-ui);
+}
+.deployment .confirm > .deployment-work {
+	margin-block: var(--gap-row);
 }
 /* The fold's word stands on the edge of the sentences above it. */
 .deployment-settings > summary {
@@ -182,6 +191,8 @@
 	   the rest keep the page's edges. */
 	.deployment .confirm .deployment-work {
 		--deployment-name: calc(16rem - 14px);
+	}
+	.deployment .confirm .deployment-work .deployment-facts {
 		margin-inline-end: var(--deployment-turn);
 	}
 	.deployment .confirm > .deployment-settings > .deployment-facts {
@@ -390,6 +401,9 @@
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
+	.deployment-cell[data-none] {
+		color: var(--ink-soft);
+	}
 	.deployment-columns {
 		display: grid;
 		margin-inline-end: var(--deployment-turn);
@@ -399,7 +413,7 @@
 	}
 }
 .deployment-source {
-	margin: 0;
+	margin: 0 0 var(--gap-row);
 	max-height: 24rem;
 	overflow: auto;
 	font-family: var(--font-mono);

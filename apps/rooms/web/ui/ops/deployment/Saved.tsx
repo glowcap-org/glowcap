@@ -22,7 +22,14 @@ function Head({ row, standing, quiet }: Subject & { quiet: boolean }) {
 			{row.line && <span className="entry-meta" data-told={row.cells ? "" : undefined}>{row.line}</span>}
 			{/* The line already says these to a reader who hears the page. */}
 			{Object.entries(row.cells ?? {}).map(([name, value]) => (
-				<span key={name} className="deployment-cell" aria-hidden="true">{value}</span>
+				<span
+					key={name}
+					className="deployment-cell"
+					data-none={value === copy.noProject || undefined}
+					aria-hidden="true"
+				>
+					{value}
+				</span>
 			))}
 		</span>
 	);

@@ -129,6 +129,18 @@ impl Report {
 	pub fn absent_managed(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
 		self.confirmed_absent().filter(|name| self.managed.owns(name))
 	}
+	/// Whether everything but the removals is as saved, so nothing here is an
+	/// operator's to approve.
+	fn only_removals(&self) -> bool {
+		self.conditions
+			.iter()
+			.all(|(step, c)| c.status == State::Current || matches!(step, Step::Remove(_)))
+	}
+	fn pending_removals(&self) -> bool {
+		self.conditions
+			.iter()
+			.any(|(step, c)| c.status == State::Pending && matches!(step, Step::Remove(_)))
+	}
 	pub fn converged(&self) -> bool {
 		self.conditions.values().all(|c| c.status == State::Current) && self.absent_managed().next().is_none()
 	}
@@ -158,6 +170,12 @@ impl Report {
 			"Incomplete. Check the affected resources."
 		} else if current {
 			"Verified. No remaining changes."
+		} else if self.only_removals() {
+			if self.pending_removals() {
+				"Approve the pending bot removals on the host."
+			} else {
+				"Apply the plan on the host to clear the records of removed bots."
+			}
 		} else {
 			"Review pending changes before applying."
 		};

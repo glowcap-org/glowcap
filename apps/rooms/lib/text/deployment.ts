@@ -78,10 +78,6 @@ export const deployment = {
 	absent: "Absent",
 	offline: "Offline",
 	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
-	removalWaits: (count: number) =>
-		count === 1
-			? "A bot’s permanent removal is waiting for approval on the host."
-			: `Permanent removal of ${count} bots is waiting for approval on the host.`,
 	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",
