@@ -150,7 +150,7 @@ const Search = struct {
     /// data held deep in one value and read from the root of another. It is
     /// also the bound on the recursion.
     fn reach(self: *const Search) usize {
-        return model.max_value_depth + self.host.opts.limits.max_resolution_chain;
+        return model.max_value_depth +| self.host.opts.limits.max_resolution_chain;
     }
 
     /// Walk `data` and the data of every promise inside it, `steps` containers
