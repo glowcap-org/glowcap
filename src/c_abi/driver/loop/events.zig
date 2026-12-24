@@ -182,6 +182,24 @@ pub fn popEvent(inst: *Instance) ?OwnedEvent {
     return event;
 }
 
+/// Put the event `popEvent` last returned back at the head, and give the
+/// code its drain reports. A caller that already took events in this drain
+/// sees the drain end, and the pending event brings it back without blocking.
+/// A caller that took none sees `refusal`.
+fn keepRefusedEvent(inst: *Instance, refusal: i32) i32 {
+    std.debug.assert(inst.events_head != 0);
+    inst.events_head -= 1;
+    return endDrain(inst, refusal);
+}
+
+/// Close the current drain. `code` is what a drain that handed out nothing
+/// reports, and one that handed out an event reports the queue dry.
+fn endDrain(inst: *Instance, code: i32) i32 {
+    const handed = inst.drain_handed;
+    inst.drain_handed = false;
+    return if (handed) GLOWCAP_ERR_WOULD_BLOCK else code;
+}
+
 fn eventNamesLiveSession(inst: *const Instance, event: OwnedEvent) bool {
     return switch (event) {
         .opened => |opened| opened.session.isLive(inst),
@@ -309,10 +327,7 @@ pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.Glo
     const event = while (popEvent(inst)) |candidate| {
         if (eventNamesLiveSession(inst, candidate)) break candidate;
         freeEventPayload(inst, candidate);
-    } else {
-        inst.drain_handed = false;
-        return GLOWCAP_ERR_WOULD_BLOCK;
-    };
+    } else return endDrain(inst, GLOWCAP_ERR_WOULD_BLOCK);
     slot.* = std.mem.zeroes(c.GlowcapDriverEvent);
     switch (event) {
         .opened => |opened| {
@@ -347,16 +362,7 @@ pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.Glo
         .completion => |action| {
             slot.kind = c.GLOWCAP_DRIVER_EVENT_COMPLETION;
             const code = ch.embedding.projectCompletion(inst.host_handle, action, &slot.action);
-            if (code != GLOWCAP_OK) {
-                // The completion stays first in the queue. A caller that
-                // already took events in this drain sees the drain end, and
-                // the pending event brings it back without blocking. A
-                // caller that took none sees the refusal.
-                inst.events_head -= 1;
-                const mid_drain = inst.drain_handed;
-                inst.drain_handed = false;
-                return if (mid_drain) GLOWCAP_ERR_WOULD_BLOCK else code;
-            }
+            if (code != GLOWCAP_OK) return keepRefusedEvent(inst, code);
             inst.handed_completion = action;
         },
     }
