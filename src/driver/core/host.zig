@@ -507,6 +507,7 @@ pub const Host = struct {
     /// Connection-facing session control stays with the byte-fed shell owner.
     pub const breakFarVows = host_session.breakFarVows;
     pub const transportClosed = host_session.transportClosed;
+    pub const retireTransport = host_session.retireTransport;
 
     pub const partnerIdentity = host_session.partnerIdentity;
 

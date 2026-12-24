@@ -538,7 +538,23 @@ pub fn breakFarVows(self: *Host, session: *HostSession, message: []const u8) !vo
 /// transport loss. The adapter reports the fact. The Host seals admission,
 /// retires routing authority, breaks pending work, and queues the idempotent
 /// close notification here.
+///
+/// Retirement discards input the session still owes (`HostSession.owesInput`).
+/// Unless the application asked for the close, `ReceivedInputDiscarded` is then
+/// the session's recorded failure and is returned once the session is retired.
 pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) !void {
+    try self.refuseReentry();
+    try self.checkOwnedSession(session);
+    if (self.lifecyclePhase() != .active or session.lifecyclePhase() != .active or !session.owesInput())
+        return retireTransport(self, session, message);
+    const peer = session.served.port.peer;
+    peer.recordFailure(error.ReceivedInputDiscarded);
+    retireTransport(self, session, message) catch |err| peer.recordSecondaryFailure(err);
+    return error.ReceivedInputDiscarded;
+}
+
+/// `transportClosed` for the driver, which reports how the stream ended itself.
+pub fn retireTransport(self: *Host, session: *HostSession, message: []const u8) !void {
     try self.refuseReentry();
     try self.checkOwnedSession(session);
     const hold = self.callback_latch.hold();

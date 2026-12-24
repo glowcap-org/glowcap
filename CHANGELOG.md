@@ -56,6 +56,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- **Breaking:** when a connection you feed bytes to yourself ends while received messages are still waiting to be handled, `serve` fails with a session error naming `ReceivedInputDiscarded`, and `glowcap_host_session_transport_closed` returns `GLOWCAP_ERR_SESSION`. Before, it ended cleanly. The messages are discarded and the session is closed. Catch a `serve` error per session so a server keeps accepting. In C, finish releasing the session and do not repeat the call.
 - Scripts reading `rooms deployment inventory --removed` should check `state` instead of `active`. An `active` bot still has its directory, a `staged` bot is partway through deletion, and `blocked` means Rooms couldn’t verify what belongs to the bot. A missing bot still returns `null`.
 - **Breaking (Cap'n Proto sessions):** a handoff gift now crosses a Cap'n Proto session as the exact bytes its giver signed. Upgrade both peers of a Cap'n Proto session together, because the older and newer forms of a gift do not read each other. Before, a gift whose exporter address carried a hint glowcap does not recognize lost that hint on the way and then failed its signature check.
 - **Breaking (Zig):** `webrtc.Backend.initBound` takes a final `Options` argument. Pass `.{}` for the default. An inbound exchange that has not opened within `establish_ms` (30 seconds by default) is closed and its accept fails with `TimedOut`. Before, peers that offered and went quiet could hold every exchange seat and lock out every other peer.

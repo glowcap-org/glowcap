@@ -107,12 +107,17 @@ async fn main() -> glowcap::Result<()> {
         loop {
             let session = server.accept().await?;
             let served = session.serve().await;
-            session.close(PendingWork::Cancel).await?;
-            served?;
+            let closed = session.close(PendingWork::Cancel).await;
+            if let Err(error) = served.and(closed) {
+                eprintln!("session failed: {error}");
+            }
         }
     }).await
 }
 ```
+
+`serve` returns an error when its session ends in failure. Reporting it inside
+the loop keeps the server accepting the next one.
 
 `Runtime` owns the Host, which holds your identity and published objects, and
 the transports for its sessions. Close it with `Runtime::close`. Set the

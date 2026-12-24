@@ -102,24 +102,31 @@ async def _serve_loop(session) -> None:
     elif not session.released:
         was_closing = session.is_closing
         session.closing_flag = True
-        try:
-            msg = b"connection closed"
-            buf, ptr = _byte_buf(msg)
+        msg = b"connection closed"
+        buf, ptr = _byte_buf(msg)
+
+        async def report_loss() -> None:
             _check_host(_host.glowcap_host_session_transport_closed(session.raw, ptr, len(msg)))
+
+        async def settle() -> None:
             # The physical loss retires close-relevant session state; wake
             # any parked close driver.
             session.host.signal_close_activity()
             await session.host.kick_actions()
-        except BaseException as error:
-            if failure is None and not was_closing:
-                session.record_wire_failure(error)
-                failure = error
-        try:
+
+        async def close_transport() -> None:
             session.close_transport()
-        except BaseException as error:
-            if failure is None and not was_closing:
-                session.record_wire_failure(error)
-                failure = error
+
+        # The core retires the session whatever the report returns, so each
+        # step runs even when an earlier one failed. The first failure is the
+        # one serve() raises.
+        for step in (report_loss, settle, close_transport):
+            try:
+                await step()
+            except BaseException as error:
+                if failure is None and not was_closing:
+                    session.record_wire_failure(error)
+                    failure = error
 
     if failure is not None:
         raise failure

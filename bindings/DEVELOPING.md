@@ -99,7 +99,9 @@ draining the abort. Those effects can themselves fail or retire the session.
 Retain their failures as consequences and preserve the original cause for all
 terminal observers. On EOF, call
 `glowcap_host_session_transport_closed` before releasing the session so the
-core retires the connection and settles pending calls.
+core retires the connection and settles pending calls. That call returns
+`GLOWCAP_ERR_SESSION` when it discards received input the application never
+saw. Finish the whole teardown, then fail the serve loop with that error.
 
 ## Shared module structure
 

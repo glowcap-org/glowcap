@@ -1081,8 +1081,15 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
 /* Report that this session's transport is gone. The Host seals session
    admission, retires its routing authority, and queues each pending far vow's
    FAIL completion inside this call, using the partner's retained abort
-   diagnostic when one arrived and message otherwise. Memory remains owned until
-   glowcap_host_session_release. */
+   diagnostic when one arrived and message otherwise. Returns GLOWCAP_ERR_SESSION
+   with the cause ReceivedInputDiscarded when the session still owed received
+   input to the application. That input is discarded, and
+   glowcap_host_session_last_abort names the same cause. A session or Host the
+   application already asked to close does not report it. The session is retired
+   on every outcome the Host reports for the close, including this one, so finish
+   teardown and do not repeat the call. Refused arguments, a call from inside a
+   callback, and a call from the wrong thread retire nothing. Memory remains owned
+   until glowcap_host_session_release. */
 int32_t glowcap_host_session_transport_closed(GlowcapHostSession *session, const uint8_t *message, size_t message_len);
 /* Record the exporter locator to embed in gives whose exporter is session, overriding the session record. Null clears the override; otherwise the Host validates and clones the borrowed locator view. */
 int32_t glowcap_host_session_set_exporter_location(GlowcapHostSession *session, const GlowcapLocatorView *locator);

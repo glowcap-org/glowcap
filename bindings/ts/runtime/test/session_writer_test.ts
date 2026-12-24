@@ -17,96 +17,10 @@ import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
 import { Connector } from "../transport.ts";
 import { assert } from "../../test/assert.ts";
+import { channelPair, within } from "../../test/channel_pair.ts";
 
-/** One direction of an in-memory stream that holds at most `capacity` bytes,
- * so a writer waits until the reader takes what is buffered. */
-class Pipe {
-	readonly #capacity: number;
-	#chunks: Uint8Array[] = [];
-	#size = 0;
-	#closed = false;
-	#waiters: Array<() => void> = [];
-
-	constructor(capacity: number) {
-		this.#capacity = capacity;
-	}
-
-	async write(data: Uint8Array): Promise<void> {
-		let offset = 0;
-		while (offset < data.length) {
-			if (this.#closed) throw new Error("pipe closed");
-			const room = this.#capacity - this.#size;
-			if (room === 0) {
-				await this.#changed();
-				continue;
-			}
-			const end = Math.min(data.length, offset + room);
-			this.#chunks.push(data.slice(offset, end));
-			this.#size += end - offset;
-			offset = end;
-			this.#wake();
-		}
-	}
-
-	async read(): Promise<Uint8Array | null> {
-		while (true) {
-			const chunk = this.#chunks.shift();
-			if (chunk != null) {
-				this.#size -= chunk.length;
-				this.#wake();
-				return chunk;
-			}
-			if (this.#closed) return null;
-			await this.#changed();
-		}
-	}
-
-	close(): void {
-		this.#closed = true;
-		this.#wake();
-	}
-
-	#changed(): Promise<void> {
-		return new Promise((resolve) => this.#waiters.push(resolve));
-	}
-
-	#wake(): void {
-		const waiters = this.#waiters;
-		this.#waiters = [];
-		for (const resolve of waiters) resolve();
-	}
-}
-
-function channelPair(capacity: number): [Channel, Channel] {
-	const forward = new Pipe(capacity);
-	const backward = new Pipe(capacity);
-	const end = (inbound: Pipe, outbound: Pipe): Channel => ({
-		read: () => inbound.read(),
-		write: (data) => outbound.write(data),
-		close: () => {
-			inbound.close();
-			outbound.close();
-		},
-	});
-	return [end(backward, forward), end(forward, backward)];
-}
-
-// Kept from before any test replaces it, so `within` waits in real time.
+// Kept from before any test replaces it, so the virtual clock can wait in real time.
 const realSetTimeout = globalThis.setTimeout;
-
-async function within<T>(promise: Promise<T>, milliseconds: number, label: string): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<T>((_resolve, reject) => {
-				timer = realSetTimeout(() => reject(new Error(`${label} timed out`)), milliseconds);
-			}),
-		]);
-	} finally {
-		clearTimeout(timer);
-	}
-}
 
 Deno.test("a pending dial can drain its own cancellation before acknowledging retirement", async () => {
 	const host = new Host();

@@ -13,6 +13,7 @@ test {
     _ = @import("core_host/reply_bound_test.zig");
     _ = @import("core_host/reply_pressure_test.zig");
     _ = @import("core_host/stream_tail_test.zig");
+    _ = @import("core_host/transport_close_test.zig");
     _ = @import("core_host/resumable_inbound_test.zig");
     _ = @import("core_host/give_test.zig");
     _ = @import("core_host/give/staged_test.zig");

@@ -156,6 +156,9 @@ pub const HostError = error{
     /// condemned without an `op:abort` echo (no plaintext may follow) and the
     /// embedder's close action names it.
     SealedChannelFailed,
+    /// The transport closed while the session still owed received input to the
+    /// application. The session is retired and that input is discarded.
+    ReceivedInputDiscarded,
     /// A transport extension was used before a provider registered its
     /// designation semantics. Unknown symbols never inherit address semantics.
     UnknownTransport,
