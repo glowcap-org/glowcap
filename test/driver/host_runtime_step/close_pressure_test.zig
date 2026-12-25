@@ -57,6 +57,8 @@ const Notes = struct {
 /// One call to a `Teller`, with the partner's side of both its effects.
 const RelayCall = struct {
     request: std.ArrayList(u8) = .empty,
+    /// The one read `offer` hands the resident, which keeps the list.
+    packet: [1][]const u8 = undefined,
     notes: usize = 0,
     reply: CapturedInt = .{},
 
@@ -71,7 +73,8 @@ const RelayCall = struct {
         const vow = try host.send(session, teller, .{ .verb = "relay", .args = &.{.{ .reference = notes.nearRef() }} });
         try host.vowOn(vow, .{ .ctx = &self.reply, .func = CapturedInt.record });
         try rig.takeFrames(&self.request);
-        rig.resident.offer(&.{self.request.items});
+        self.packet = .{self.request.items};
+        rig.resident.offer(&self.packet);
     }
 
     fn deinit(self: *RelayCall, allocator: std.mem.Allocator) void {
