@@ -16,6 +16,7 @@ const outbound = @import("../../outbound.zig");
 const passable = @import("../passable.zig");
 const walk = @import("walk.zig");
 const local_custody = @import("local_custody.zig");
+const pipeline_target = @import("pipeline_target.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 const gift_tickets = @import("../handoffs/gifts/tickets.zig");
 const membership = @import("../peers/membership.zig");
@@ -487,6 +488,7 @@ fn enqueueOutbound(recipient: *engine.Peer, batch: *Batch, batch_id: passable.Ba
             );
             batch.payload_owned = false;
             try enqueue_result;
+            if (batch.pipeline) |target| pipeline_target.nameGives(target, batch.gifts);
             settlement.payload.pipeline_target = batch.pipeline;
             batch.pipeline = null;
         },

@@ -8,6 +8,7 @@
 
 const std = @import("std");
 
+const foundation = @import("foundation");
 const model = @import("model");
 const session = @import("session");
 
@@ -25,6 +26,24 @@ pub const PendingOutbound = struct {
     item: semantic.Outbound,
     charge: usize,
 };
+
+/// One encoded frame the transport has not taken. The bytes no longer say
+/// cheaply what they carry, so the push that knew the message records it.
+pub const EncodedFrame = struct {
+    frame: foundation.Frame,
+    /// `partnerIsOwed` of the message the frame encodes.
+    owed: bool,
+};
+
+/// Whether losing `message` as the session ends costs the partner something it
+/// was owed. A release only shrinks tables that end with the session, and an
+/// `op:abort` only announces that end.
+pub fn partnerIsOwed(message: model.Message) bool {
+    return switch (message) {
+        .gc_export, .gc_answer, .abort => false,
+        else => true,
+    };
+}
 
 pub const PendingReservation = budget.PendingReservation;
 pub const InlinePassableStagingReservation = budget.InlinePassableStagingReservation;
@@ -279,12 +298,15 @@ pub fn blockedOnStaging(self: *const Peer) bool {
     return head.item == .staged;
 }
 
-/// Whether a committed carrier waits to be encoded, a staged one included. An
-/// answer release does not count, because it waits for a next message and
-/// nobody waits for it. A carrier counts until its step runs, even one whose
+/// Whether a carrier the partner is owed waits to be encoded, a staged one
+/// included. Every other carrier counts until its step runs, even one whose
 /// step turns out to need no frame.
 pub fn holdsUnencoded(self: *Peer) bool {
-    for (self.pending_send.pending()) |row| if (row.item != .answer_release) return true;
+    for (self.pending_send.pending()) |row| switch (row.item) {
+        .answer_release => {},
+        .message => |message| if (partnerIsOwed(message)) return true,
+        else => return true,
+    };
     return false;
 }
 
@@ -326,7 +348,9 @@ pub fn hasOutbound(self: *const Peer) bool {
     return !self.outbound.isEmpty();
 }
 
-/// How many encoded frames the transport has not taken.
-pub fn queuedFrames(self: *Peer) usize {
-    return self.outbound.pending().len;
+/// Whether an encoded frame the partner is owed waits for the transport. The
+/// walk ends at the first one, so it passes only the releases ahead of it.
+pub fn owesEncoded(self: *Peer) bool {
+    for (self.outbound.pending()) |row| if (row.owed) return true;
+    return false;
 }

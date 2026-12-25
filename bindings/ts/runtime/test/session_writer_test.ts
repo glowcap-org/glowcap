@@ -18,7 +18,7 @@ import { type Channel, Session } from "../session.ts";
 import { Connector } from "../transport.ts";
 import { assert } from "../../test/assert.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
-import { deliverTogether, outcome, withRig } from "../../test/ending_rig.ts";
+import { deliverTogether, failReadUnderClose, holdWrites, outcome, withRig } from "../../test/ending_rig.ts";
 
 Deno.test("a pending dial can drain its own cancellation before acknowledging retirement", async () => {
 	const host = new Host();
@@ -539,69 +539,19 @@ Deno.test("serve resolves when the transport close succeeds after the core close
 	assert(outcome.status === "fulfilled", "serve rejected over a clean transport close");
 });
 
-/** Close the accepted session behind three replies, and fail its read `turns`
- * microtasks later, or once the close needs nothing more when that is null. A
- * `waiting` close also has a call the partner never answers. */
-async function failReadUnderClose(
-	pending: "finish" | "cancel",
-	waiting: boolean,
-	turns: number | null,
-): Promise<{ readonly written: number; readonly closed: PromiseSettledResult<void>; readonly lost: Error }> {
-	const lost = new Error("the read failed");
-	let writes = 0;
-	let written = 0;
-	let closed: PromiseSettledResult<void> = { status: "fulfilled", value: undefined };
-	await withRig(async (rig) => {
-		const { accepted, acceptSide, dialed } = rig;
-		const names = ["first", "second", "last"];
-		for (const name of names) accepted.host.publish(name, () => null);
-		dialed.host.publish("ask", () => new Promise<null>(() => {}));
-		const asked = waiting ? outcome(accepted.send(await accepted.fetch("ask"), "ask", []).then(() => {})) : null;
-		await new Promise((resolve) => setTimeout(resolve, 1));
-		const parked = Promise.withResolvers<void>();
-		const resumed = Promise.withResolvers<void>();
-		const write = acceptSide.write;
-		acceptSide.write = (data) => {
-			parked.resolve();
-			// Each write takes a few turns, so the read can fail during it.
-			const writing = resumed.promise.then(() => null).then(() => write(data));
-			// tolerant: the writer reads this rejection from the same promise.
-			void writing.then(() => writes++, () => {});
-			return writing;
-		};
-		const read = Promise.withResolvers<never>();
-		// Counted in the same turn that the serve loop sees the failure.
-		void read.promise.catch(() => written = writes);
-		deliverTogether(rig, "last", () => acceptSide.read = () => read.promise);
-		const fetched = Promise.allSettled(names.map((name) => dialed.fetch(name)));
-		await within(parked.promise, 2_000, "the first reply's write");
-		await new Promise((resolve) => setTimeout(resolve, 1));
-		const closing = outcome(accepted.close(pending === "finish" ? { pending, graceMs: null } : { pending }));
-		resumed.resolve();
-		if (turns === null) await new Promise((resolve) => setTimeout(resolve, 5));
-		else for (let turn = 0; turn < turns; turn++) await null;
-		read.reject(lost);
-		closed = await within(closing, 2_000, `the close whose read failed at turn ${turns}`);
-		const served = await within(rig.acceptedServing, 2_000, "serve");
-		assert(served.status === closed.status, `turn ${turns}: serve was ${served.status}`);
-		// best-effort: the partner may still be writing to the channel that closed.
-		await outcome(dialed.close());
-		await fetched;
-		if (asked !== null) await within(asked, 2_000, "the unanswered call");
-	});
-	return { written, closed, lost };
-}
-
-Deno.test("a read that fails under a finishing close is its result exactly while a frame is unwritten", async () => {
+Deno.test("a read that fails under a finishing close is its result exactly while output is unwritten", async () => {
 	for (const waiting of [false, true]) {
 		const whole = await failReadUnderClose("finish", waiting, null);
 		assert(whole.closed.status === "fulfilled", `waiting=${waiting}: a close with nothing unwritten failed`);
+		// Losing a frame that only releases, or the final abort, costs the partner nothing.
+		const output = whole.owed;
+		assert(output > 0, `waiting=${waiting}: the close owed no output`);
 		let failed = 0;
 		// Go on past the last write, through the turns that settle the close.
 		for (let turns = 0, clean = 0; clean < 10; turns++) {
 			const { written, closed, lost } = await failReadUnderClose("finish", waiting, turns);
-			const at = `waiting=${waiting} turn=${turns}: ${written} of ${whole.written} writes`;
-			if (written < whole.written) {
+			const at = `waiting=${waiting} turn=${turns}: ${written} of ${output} writes`;
+			if (written < output) {
 				assert(closed.status === "rejected", `${at}: the close hid the failed read`);
 				assert(closed.reason === lost, `${at}: ${closed.reason}`);
 				failed++;
@@ -610,7 +560,7 @@ Deno.test("a read that fails under a finishing close is its result exactly while
 				clean++;
 			}
 		}
-		assert(failed > whole.written, `waiting=${waiting}: only ${failed} turns had a frame to write`);
+		assert(failed > output, `waiting=${waiting}: only ${failed} turns had output to write`);
 	}
 });
 
@@ -618,5 +568,57 @@ Deno.test("a read that fails under a cancelling close is never its result", asyn
 	for (let turns = 0; turns < 60; turns++) {
 		const { closed } = await failReadUnderClose("cancel", false, turns);
 		assert(closed.status === "fulfilled", `turn ${turns}: the close reported the read`);
+	}
+});
+
+Deno.test("a failed read is a close's result only while that close still owes output", async () => {
+	const closes = [
+		{ whole: true, options: { pending: "cancel" }, wait: 0, owes: false, breaks: false },
+		{ whole: false, options: { pending: "cancel" }, wait: 0, owes: false, breaks: true },
+		{ whole: true, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
+		{ whole: false, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
+		{ whole: true, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
+		{ whole: false, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
+	] as const;
+	for (const { whole, options, wait, owes, breaks } of closes) {
+		await withRig(async (rig) => {
+			const { accepted, acceptSide, dialed } = rig;
+			const at = `${whole ? "Host" : "session"} ${JSON.stringify(options)}`;
+			const lost = new Error("the read failed");
+			const read = Promise.withResolvers<never>();
+			const reading = Promise.withResolvers<void>();
+			const readLost = () => {
+				reading.resolve();
+				return read.promise;
+			};
+			// A finish runs out of its grace waiting for this answer.
+			dialed.host.publish("ask", () => new Promise<null>(() => {}));
+			const asking = wait > 0 ? accepted.send(await accepted.fetch("ask"), "ask", []) : Promise.resolve();
+			const asked = outcome(asking.then(() => {}));
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			const broken = new Error("the write failed");
+			if (breaks) acceptSide.write = () => Promise.reject(broken);
+			const held = holdWrites(acceptSide);
+			accepted.host.publish("last", () => null);
+			deliverTogether(rig, "last", () => acceptSide.read = readLost);
+			const fetched = outcome(dialed.fetch("last").then(() => {}));
+			await within(Promise.all([held.parked, reading.promise]), 2_000, `the held reply: ${at}`);
+			const closing = outcome(whole ? accepted.host.close(options) : accepted.close(options));
+			if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+			read.reject(lost);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			// The frame in flight is decided by its own write.
+			held.resume();
+			const served = await within(rig.acceptedServing, 2_000, `serve: ${at}`);
+			if (owes || breaks) {
+				const cause = breaks ? broken : lost;
+				assert(served.status === "rejected" && served.reason === cause, `${at}: serve hid ${cause}`);
+			} else assert(served.status === "fulfilled", `${at}: serve reported the failed read`);
+			const closed = await within(closing, 2_000, `close: ${at}`);
+			assert(closed.status === "fulfilled" || closed.reason !== lost || owes, `${at}: close reported the read`);
+			// best-effort: the partner may still be writing to the channel that closed.
+			await outcome(dialed.close());
+			await within(Promise.all([fetched, asked]), 2_000, "the calls the close cut short");
+		});
 	}
 });

@@ -162,7 +162,7 @@ test "core host: transport loss unindexes a retained session before reconnect" {
     const designator = "127.0.0.1:7013";
     try host.ensureAdvertisedLocator("tcp");
     const lost = try host.openDialedLocator(tcpLocator(designator));
-    try host.transportClosed(lost, "transport gone");
+    try host.transportClosed(lost, "transport gone", 0);
 
     // The wrapper may retain the dead shell until it drains CLOSE. Physical
     // loss must nevertheless release the dial authority immediately.
@@ -191,7 +191,7 @@ test "core host: partial handshake keeps dial authority until terminal closure" 
     try std.testing.expect(host.dialedSessionFor("tcp", designator) == dialed);
     try std.testing.expectError(error.SessionPairExists, host.openDialedLocator(tcpLocator(designator)));
 
-    try host.transportClosed(dialed, "test connection closed during negotiation");
+    try host.transportClosed(dialed, "test connection closed during negotiation", 0);
     try std.testing.expectEqual(null, host.dialedSessionFor("tcp", designator));
     const replacement = try host.openDialedLocator(tcpLocator(designator));
     try host.releaseSession(replacement);

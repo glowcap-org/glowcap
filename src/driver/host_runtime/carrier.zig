@@ -24,7 +24,7 @@ pub fn progressCarrierCloseDeadlines(self: *HostRuntime) bool {
     while (wires.next()) |wire| {
         const deadline = wire.*.carrier_close_deadline_ms orelse continue;
         if (deadline <= now_ms) {
-            if (wire.*.closed) progressWireCarrierClose(self, wire.*) else expireEndOfStream(self, wire.*);
+            if (wire.*.closed) progressWireCarrierClose(self, wire.*) else expireOpenWire(self, wire.*);
         } else {
             next_nearest = @min(next_nearest orelse deadline, deadline);
         }
@@ -53,18 +53,34 @@ pub fn armEndOfStreamDeadline(self: *HostRuntime, wire: *Wire) void {
     if (wire.carrier_close_deadline_ms == null) armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
 }
 
-/// Close an open wire whose wait at the end of its partner's stream reached
-/// its deadline. The cause is `error.CloseTimedOut`, behind any failure the
+/// Bound each session that ended while a drain waits for memory. Its CLOSE is
+/// queued behind the action the drain could not finish, so a shortage that
+/// lasts would hold its wire open. The deadline runs from the first refused
+/// drain that finds the session ended, and a CLOSE that runs sooner keeps it
+/// for the carrier.
+pub fn boundRetainedCloses(self: *HostRuntime) void {
+    var wires = self.wires.valueIterator();
+    while (wires.next()) |held| {
+        const wire = held.*;
+        if (wire.closed or wire.carrier_close_deadline_ms != null) continue;
+        if (!wire.session.lifecyclePhase().condemned()) continue;
+        armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
+    }
+}
+
+/// Close an open wire whose wait reached its deadline: the end of its
+/// partner's stream (`armEndOfStreamDeadline`), or an ended session's CLOSE
+/// that memory held back (`boundRetainedCloses`). The cause is `error.CloseTimedOut`, behind any failure the
 /// transport itself holds, and output that did not leave is its consequence.
 /// The wait spent the time a close has, so a carrier that does not close at
 /// once is ended.
-fn expireEndOfStream(self: *HostRuntime, wire: *Wire) void {
+fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
     var failure: OperationFailure = .fromError(error.CloseTimedOut);
     if (takeWireFailure(self, wire)) |held| {
         failure = held;
         failure.note(error.CloseTimedOut);
     }
-    if (wire.session.discardsOutput(wire.link.pending != null)) failure.note(error.QueuedOutputDiscarded);
+    if (wire.session.discardsOutput(@intFromBool(wire.link.pending != null))) failure.note(error.QueuedOutputDiscarded);
     closeWireFailure(self, wire, failure);
     if (!wire.carrierClosed()) endExpiredCarrier(self, wire);
 }
@@ -194,10 +210,29 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 }
 
 /// Mark a wire closed and break its session vows without freeing its shell.
+/// A failure the transport holds is more exact than `cause` and takes its
+/// place, except that discarded output stays as that failure's consequence.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    const failure = takeWireFailure(self, wire) orelse
-        if (cause) |err| OperationFailure.fromError(err) else null;
+    var failure = takeWireFailure(self, wire) orelse
+        return closeWireFailure(self, wire, if (cause) |err| .fromError(err) else null);
+    if (cause == @as(?anyerror, error.QueuedOutputDiscarded)) failure.note(error.QueuedOutputDiscarded);
+    closeWireFailure(self, wire, failure);
+}
+
+/// Close `wire` because a read of its transport failed with `err`. On a
+/// session nothing else is closing, that is the session's error. On one that
+/// is closing (`HostSession.closing`) the read matters only for the output it
+/// takes along: the read's error with that discard as its consequence, or a
+/// clean close. A clean close leaves the read's own report with the resident.
+/// A resident that could not send bytes it took reports that from its close
+/// (`settleCarrierClose`), and that failure is the session's.
+pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
+    if (wire.closed) return;
+    if (!wire.session.closing()) return closeWire(self, wire, err);
+    if (!wire.session.discardsOutput(@intFromBool(wire.link.pending != null))) return closeWireFailure(self, wire, null);
+    var failure = takeWireFailure(self, wire) orelse OperationFailure.fromError(err);
+    failure.note(error.QueuedOutputDiscarded);
     closeWireFailure(self, wire, failure);
 }
 
@@ -213,7 +248,7 @@ fn closeWireFailure(self: *HostRuntime, wire: *Wire, failure: ?OperationFailure)
         wire.closed = true;
         // A closed wire holds nothing the sweep can move (`listable`).
         self.held_wires.remove(wire);
-        // A wait at the end of the partner's stream already armed it.
+        // A wait that ends in `expireOpenWire` already armed it.
         if (wire.carrier_close_deadline_ms == null) armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
         const reason = if (wire.close_failure) |value| value.chain.primaryName() else "connection closed";
         wire.session.host.retireTransport(wire.session, reason) catch |err|

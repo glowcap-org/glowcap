@@ -83,12 +83,12 @@ pub fn callQueued(self: *Vat, source: Source, id: u64, msg: Queued, answer: ?u64
 
 /// Hand a told turn's break to the observer, the only party left to hear it.
 fn reportTold(turn: *const Turn, broken: Broken) void {
-    if (turn.isTold()) if (turn.vat.told_failure_observer) |observer| observer.func(observer, broken, turn.refusal_code);
+    if (turn.isTold()) if (turn.vat.told_failure_observer) |observer| observer.func(observer, .{ .broke = .{ .broken = broken, .code = turn.refusal_code } });
 }
 
-/// Report a tell whose turn never opened, so no frame closes to report it.
-pub fn reportUnopenedTell(self: *const Vat, err: Error) void {
-    if (self.told_failure_observer) |observer| observer.func(observer, Broken.unnamed(@errorName(err)), 0);
+/// Report a tell that reached no behavior, so no frame closes to report it.
+pub fn reportUndeliveredTell(self: *const Vat, err: anyerror, detail: []const u8) void {
+    if (self.told_failure_observer) |observer| observer.func(observer, .{ .undelivered = .{ .err = err, .detail = detail } });
 }
 
 /// Free every reply a handler moved to the vat and not yet reclaimed. Called
@@ -268,7 +268,7 @@ pub fn callLocal(self: *Vat, source: Source, id: u64, msg: Delivery) anyerror!mo
 
 fn callWithOrigin(self: *Vat, source: Source, id: u64, msg: Dispatch, origin: @FieldType(Turn, "origin")) anyerror!model.Argument {
     const opened = openTurnFrame(self, id) catch |err| {
-        if (origin == .eventual and origin.eventual.answer == null) reportUnopenedTell(self, err);
+        if (origin == .eventual and origin.eventual.answer == null) reportUndeliveredTell(self, err, @errorName(err));
         return err;
     };
     const box = opened.box;

@@ -23,6 +23,7 @@ const identity = @import("../host/capabilities/identity.zig");
 const capability_promise = @import("../capability_promise.zig");
 const operations = @import("operations.zig");
 const promise_chain = @import("chain.zig");
+const answer_outcome = @import("answer_outcome.zig");
 const promise_values = @import("values.zig");
 const promise_pressure = @import("pressure.zig");
 const promise_projection = @import("projection.zig");
@@ -37,10 +38,8 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 const Row = promise_row.Row;
 const Answer = Row.Origin.Answer;
-
-/// The reason a send to a promise that settled to data breaks with: the one a
-/// message to a non-object gets.
-pub const uncallable_reason = @errorName(error.UncallableTarget);
+const AnswerOutcome = answer_outcome.AnswerOutcome;
+const RemoteTarget = answer_outcome.RemoteTarget;
 
 /// Lift one answer reference inside a value the partner delivered. The answer
 /// is one of this session's own open questions, named by its position.
@@ -110,52 +109,48 @@ fn liftSettled(
     at: capability_lift.Nest,
 ) capability_lift.LiftError!Host.CapabilityLift {
     const origin: Row.Origin = .{ .answer = .{ .peer_handle = session.peer_handle, .target = target, .payload = null } };
-    switch (outcome) {
-        .terminal => |terminal| switch (terminal.resolution) {
-            .fulfill => |argument| switch (argument) {
-                .reference => |reference| switch (reference) {
-                    .near, .far, .routed => return identity.liftCapabilityTracked(self, session, reference),
-                    // A chain ends at a promise only through a pending outcome.
-                    .promise => unreachable,
-                    .sturdy => return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(uncallable_reason)) }),
-                    .broken => |broken| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(broken.message)) }),
-                },
-                else => {
-                    // A borrowed lift keeps the data's claims in its own
-                    // transaction, so a failure that returns is undone by that
-                    // lift. Only a refusal that becomes a broken row continues,
-                    // and it undoes back to this mark first.
-                    const nest: ?*capability_lift.CapabilityLiftReceipts = switch (custody) {
-                        .borrowed => |receipts| receipts,
-                        .partner, .queued => null,
-                    };
-                    const checkpoint = if (nest) |receipts| receipts.mark() else undefined;
-                    var data = ownAnswerData(self, session, terminal.target.payload, argument, custody, at) catch |err| switch (err) {
-                        // The bound fails the one call, as the bound on
-                        // pending lifts does.
-                        error.OutOfMemory, error.LiftedAnswerBytesExceeded => |refusal| return refusal,
-                        // Data this Host cannot receive, such as an inline give
-                        // a borrowed lift refuses or data past the lift's
-                        // depth or room, breaks the promise.
-                        else => {
-                            if (nest) |receipts| receipts.undoFrom(self, checkpoint);
-                            return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
-                        },
-                    };
-                    errdefer if (nest != null) discardData(self, &data, origin.peer()) else releaseData(self, &data, origin.peer());
-                    // The claims above may have used the room the outer lift
-                    // reserved for this row's own receipt.
-                    if (nest) |receipts| try receipts.ensureOne();
-                    var lifted = try settledRow(self, session, origin, .{ .fulfilled_data = data });
-                    lifted.provisional_data = nest != null;
-                    return lifted;
-                },
-            },
-            .@"break" => |reason| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.partner(reason.message)) }),
-        },
-        .terminal_break => |message| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(message)) }),
+    switch (AnswerOutcome.read(self, session, outcome)) {
+        .reference => |reference| return identity.liftCapabilityTracked(self, session, reference),
+        .projected => |ref| return liftProjected(self, ref),
+        .broken => |reason| return settledRow(self, session, origin, .{ .broken = Row.Failure.init(reason) }),
         .pending => |next| return liftTarget(self, session, next, custody, at),
+        .data => |settled| {
+            // A borrowed lift keeps the data's claims in its own
+            // transaction, so a failure that returns is undone by that
+            // lift. Only a refusal that becomes a broken row continues,
+            // and it undoes back to this mark first.
+            const nest: ?*capability_lift.CapabilityLiftReceipts = switch (custody) {
+                .borrowed => |receipts| receipts,
+                .partner, .queued => null,
+            };
+            const checkpoint = if (nest) |receipts| receipts.mark() else undefined;
+            var data = ownAnswerData(self, session, settled.stored, settled.argument, custody, at) catch |err| switch (err) {
+                // The bound fails the one call, as the bound on
+                // pending lifts does.
+                error.OutOfMemory, error.LiftedAnswerBytesExceeded => |refusal| return refusal,
+                // Data this Host cannot receive, such as an inline give
+                // a borrowed lift refuses or data past the lift's
+                // depth or room, breaks the promise.
+                else => {
+                    if (nest) |receipts| receipts.undoFrom(self, checkpoint);
+                    return settledRow(self, session, origin, .{ .broken = Row.Failure.init(engine.Broken.unnamed(@errorName(err))) });
+                },
+            };
+            errdefer if (nest != null) discardData(self, &data, origin.peer()) else releaseData(self, &data, origin.peer());
+            // The claims above may have used the room the outer lift
+            // reserved for this row's own receipt.
+            if (nest) |receipts| try receipts.ensureOne();
+            var lifted = try settledRow(self, session, origin, .{ .fulfilled_data = data });
+            lifted.provisional_data = nest != null;
+            return lifted;
+        },
     }
+}
+
+/// One more application retain on the capability a projected answer stands
+/// for. It claims no wire retain, since the partner's give is its own.
+fn liftProjected(self: *Host, ref: capability.Ref) !Host.CapabilityLift {
+    return .{ .ref = try self.capabilities.retainResolved(ref), .claimed_wire_retain = false };
 }
 
 /// What one row made for a settled answer takes from its session's
@@ -246,28 +241,23 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     const session = self.sessions.get(answer.peer_handle) orelse return .done;
     const peer = session.served.port.peer;
     const payload = answer.payload orelse unreachable;
-    switch (engine.resolution_chain.followAnswer(peer, answer.target, payload)) {
-        .terminal => |terminal| switch (terminal.resolution) {
-            .fulfill => |argument| switch (argument) {
-                .reference => |reference| switch (reference) {
-                    .near, .far, .routed => {
-                        const lifted = identity.liftCapabilityTracked(self, session, reference) catch |err| {
-                            if (host_pump.retriesLater(err)) return err;
-                            return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
-                        };
-                        row.state = .{ .settling = lifted };
-                        self.commitCapabilityLift(lifted);
-                        return capability_promise.fulfillLifted(self, id, lifted);
-                    },
-                    .promise => unreachable,
-                    .sturdy => return capability_promise.breakPromise(self, id, engine.Broken.unnamed(uncallable_reason)),
-                    .broken => |broken| return capability_promise.breakPromise(self, id, engine.Broken.partner(broken.message)),
-                },
-                else => return fulfillData(self, id, session, terminal.target.payload, argument),
-            },
-            .@"break" => |reason| return capability_promise.breakPromise(self, id, engine.Broken.partner(reason.message)),
+    const outcome: AnswerOutcome = .read(self, session, engine.resolution_chain.followAnswer(peer, answer.target, payload));
+    switch (outcome) {
+        .reference, .projected => {
+            const lifted = (switch (outcome) {
+                .reference => |reference| identity.liftCapabilityTracked(self, session, reference),
+                .projected => |ref| liftProjected(self, ref),
+                else => unreachable,
+            }) catch |err| {
+                if (host_pump.retriesLater(err)) return err;
+                return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
+            };
+            row.state = .{ .settling = lifted };
+            self.commitCapabilityLift(lifted);
+            return capability_promise.fulfillLifted(self, id, lifted);
         },
-        .terminal_break => |message| return capability_promise.breakPromise(self, id, engine.Broken.unnamed(message)),
+        .data => |settled| return fulfillData(self, id, session, settled.stored, settled.argument),
+        .broken => |reason| return capability_promise.breakPromise(self, id, reason),
         .pending => |next| return moveSubscription(self, id, session, next) catch |err| {
             if (host_pump.retriesLater(err)) return err;
             return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
@@ -275,33 +265,18 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     }
 }
 
-/// A capability another session holds: its home, and the kind the home named
-/// it under.
-pub const RemoteTarget = struct {
-    peer_handle: engine.PeerHandle,
-    kind: model.RefKind,
-
-    /// Null for a route whose home or import is gone.
-    pub fn fromRoute(route: ?engine.Node.Routed) ?RemoteTarget {
-        const found = route orelse return null;
-        return .{ .peer_handle = found.peer_handle, .kind = found.target.far.kind };
-    }
-};
-
 /// The remote capability `settle` will find `answer` settled to. Null while
 /// the answer waits, and when it settled to anything no session holds.
 pub fn settledTarget(self: *Host, answer: Answer) ?RemoteTarget {
     const session = self.sessions.get(answer.peer_handle) orelse return null;
     const payload = answer.payload orelse return null;
-    const terminal = switch (engine.resolution_chain.followAnswer(session.served.port.peer, answer.target, payload)) {
-        .terminal => |terminal| terminal,
-        .terminal_break, .pending => return null,
-    };
-    if (terminal.resolution != .fulfill or terminal.resolution.fulfill != .reference) return null;
-    const reference = terminal.resolution.fulfill.reference;
-    return switch (reference) {
-        .far, .routed => .fromRoute(self.node.routeReference(session.peer_handle, reference)),
-        .near, .promise, .sturdy, .broken => null,
+    return switch (AnswerOutcome.read(self, session, engine.resolution_chain.followAnswer(session.served.port.peer, answer.target, payload))) {
+        .reference => |reference| switch (reference) {
+            .far, .routed => .fromRoute(self.node.routeReference(session.peer_handle, reference)),
+            else => null,
+        },
+        .projected => |ref| .fromCapability(self, ref),
+        .data, .broken, .pending => null,
     };
 }
 
@@ -414,7 +389,7 @@ fn ownAnswerData(
     const bytes = try state.chargeHostData(stored.resolution_charge);
     errdefer state.returnHostData(bytes);
     try at.room.read(&argument);
-    var data = try ownData(self, session, argument, custody, at);
+    var data = try ownData(self, session, argument, custody, .{ .depth = at.depth, .room = at.room, .answer = stored });
     data.charge = bytes;
     return data;
 }
@@ -519,9 +494,7 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                     };
                     row = self.capability_promises.getPtr(id) orelse return .done;
                     var owned = row.removeOperation(self, id, 0);
-                    operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
-                    operations.finishTell(self, &owned);
-                    owned.deinit();
+                    operations.refuseOperationTerminal(self, &owned, error.UncallableTarget, engine.Broken.unnamed(answer_outcome.uncallable_reason));
                 },
                 .listen => {
                     const vow_id = pending.resultVow().?;

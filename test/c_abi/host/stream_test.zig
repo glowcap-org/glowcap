@@ -430,7 +430,7 @@ test "libglowcap_host: transport_closed terminates finish and fires a parked fet
     var state: u32 = undefined;
     try expectOk(cd.glowcap_host_session_lifecycle_state(pair.a, &state));
     try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_FINISHING, state);
-    try expectOk(cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14));
+    try expectOk(cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14, 0));
     _ = try drainActions(&hosts, &dials, &watches);
     try expectOk(cd.glowcap_host_session_lifecycle_state(pair.a, &state));
     try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
@@ -450,7 +450,7 @@ test "libglowcap_host: transport_closed admits reconnect before dead handle rele
     const designator = "127.0.0.1:7013";
     var first: ?*cd.GlowcapHostSession = null;
     try expectOk(openDialed(host, "tcp", 3, designator, designator.len, &first));
-    try expectOk(cd.glowcap_host_session_transport_closed(first, "transport gone", 14));
+    try expectOk(cd.glowcap_host_session_transport_closed(first, "transport gone", 14, 0));
 
     var again: ?*cd.GlowcapHostSession = null;
     try expectOk(openDialed(host, "tcp", 3, designator, designator.len, &again));

@@ -58,10 +58,10 @@ export interface PumpHandle {
 	/** Attach a later failure to the one that ended this session, or make it
 	 * that failure when none came first. */
 	recordWireConsequence(error: unknown): void;
-	/** Retain a failure that ended the inbound loop. A read cancelled by our own
-	 * transport close, or one that fails after the core ended the session, is a
-	 * clean shutdown. Under a finishing close the failure counts only while
-	 * output is unwritten, and it then closes the transport. */
+	/** Report the transport closed for a failure that ended the inbound loop. A
+	 * read cancelled by our own transport close is a clean shutdown. A failure
+	 * under a close, or after the core ended the session, counts only when the
+	 * core reports a discard. */
 	recordReadFailure(error: unknown): void;
 	/** Whether the writer took a frame it has not finished writing, which the
 	 * core counts as sent. */
@@ -92,8 +92,12 @@ export interface PumpHandle {
 	read(): Promise<Uint8Array | null>;
 	write(data: Uint8Array): Promise<void>;
 	drainParkedReleases(): void;
+	/** Drain the Host's actions. A failed drain is the Host's, which records and
+	 * retries it, and this waits for that no longer than the session lasts. */
 	kickActions(): Promise<void>;
-	/** Start an action drain without waiting for it. The Host retains its failure. */
+	/** Make one drain, and leave the retry of a failed one to the Host. */
+	tryActions(): Promise<void>;
+	/** Start an action drain without waiting for it. */
 	scheduleKick(): void;
 	/** Wake any parked close driver after an FFI verb that can advance
 	 * close-relevant state returns (`Host.signalCloseActivity`). */
@@ -201,17 +205,11 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 	}
 
 	// The first failure is the one serve() reports, and it retains those that
-	// follow. A delivered CLOSE already retired the session and its writer
-	// started the transport close, so serve() joins that close.
-	if (h.closeDelivered) {
-		await h.writerExited;
-		try {
-			await h.closeTransport();
-		} catch (err) {
-			h.recordWireConsequence(err);
-		}
-	} else if (!h.released) {
-		const wasClosing = h.closing;
+	// follow. A delivered CLOSE leaves the last frames to the writer, which then
+	// closes the transport. After a failure nothing more can be written.
+	const joinsClose = h.closeDelivered || !h.released;
+	if (h.closeDelivered && h.wireFailure === null) await h.writerExited;
+	if (!h.released) {
 		h.closingFlag = true;
 		h.reportTransportClosed();
 		// The physical loss retires close-relevant session state; wake any
@@ -220,16 +218,19 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 		// The report queued the CLOSE and the broken calls' failures. Drain
 		// them before the release, for no longer than the close may take.
 		h.startCloseDeadline();
-		const steps = [() => h.withinCloseDeadline(h.kickActions()), () => h.closeTransport()];
-		for (const step of steps) {
-			try {
-				await step();
-			} catch (err) {
-				// An application close reports its own result, and it joins the
-				// transport close, so under one only a failed drain is lost here.
-				if (!wasClosing) h.recordWireConsequence(err);
-			}
+		try {
+			await h.withinCloseDeadline(h.kickActions());
+		} catch (err) {
+			h.recordWireConsequence(err);
 		}
+		if (h.closeDelivered && h.wireFailure === null) await h.writerExited;
+	}
+	// A transport closed before any CLOSE left serve() its result already, and
+	// the close that closed it waits for the channel.
+	try {
+		if (joinsClose) await h.closeTransport();
+	} catch (err) {
+		h.recordWireConsequence(err);
 	}
 
 	if (h.wireFailure !== null) throw h.wireFailure.error;
@@ -275,7 +276,8 @@ export async function feed(h: PumpHandle, chunk: Uint8Array): Promise<void> {
 		}
 		await raiseFeedRefusal(h, rc);
 	}
-	await h.kickActions();
+	// Do not wait for a retry, which could outlast the partner's stream.
+	await h.tryActions();
 }
 
 /** The core refused input until its outbound queue drains below the
@@ -306,16 +308,21 @@ async function resumeFeed(h: PumpHandle): Promise<void> {
 		}
 		await raiseFeedRefusal(h, rc);
 	}
-	await h.kickActions();
+	// Do not wait for a retry, which could outlast the partner's stream.
+	await h.tryActions();
 }
 
 /** Observe the core's admission phase before dispatch, only during local
  * close. FINISH still admits input that can fail. The u32 projection is
  * call-scoped storage, named in the memory ledger, with no per-session field. */
 function inputAlreadyClosed(h: PumpHandle): boolean {
-	if (!h.closing) return false;
+	return h.closing && sessionEnded(h.ptr);
+}
+
+/** Whether the core ended this session, though its CLOSE may still be queued. */
+export function sessionEnded(ptr: Ptr): boolean {
 	const state = new Uint8Array(4);
-	const rc = hostS.glowcap_host_session_lifecycle_state(h.ptr, ab(state));
+	const rc = hostS.glowcap_host_session_lifecycle_state(ptr, ab(state));
 	if (rc !== OK && rc !== TIMEOUT) checkHost(rc);
 	const lifecycle = new DataView(state.buffer).getUint32(0, true);
 	return lifecycleClosed(lifecycle) || lifecycle === LIFECYCLE_TERMINATING;

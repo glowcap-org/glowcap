@@ -55,12 +55,12 @@
 ;; release all route through the loop via the hooks below; `owed` records the
 ;; post-lock work drains have taken and not yet run, and `gift-tickets` boxes
 ;; the NEED_GIFT_ID tickets taken and not yet answered, oldest first.
-;; `closing` is #f until the application asks the Host to close, then 'finish or 'cancel.
+;; `drain-failing?` is true from a failed library drain until one succeeds.
 ;;
 ;; A thread can be killed inside any table operation, and an `equal?`-based
 ;; table it was using then blocks every later caller. Each table here is keyed
 ;; by `eq?` or `eqv?`.
-(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets closing))
+(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets drain-failing?))
 
 ;; The binding state of a live library Host nothing has used yet.
 (define (make-host-state ptr context diagnostic-id seed codec captp-version features)
@@ -203,7 +203,9 @@
        (define event (next-context-failure (host-context m)))
        (if event (loop (cons event claimed)) (reverse claimed))))))
 
-(define (host-record-callerless-failure! m operation error)
+(define (host-record-callerless-failure! m operation error
+                                         #:layer [layer FAILURE-LAYER-APPLICATION-OBSERVER]
+                                         #:layer-name [layer-name 'application-observer])
   (define operation-bytes (string->bytes/utf-8 operation))
   (define name-bytes (string->bytes/utf-8 (format "~a" (or (object-name error) 'raised-value))))
   (define message-bytes
@@ -214,7 +216,7 @@
   (define report
     (make-GlowcapFailureReport
      FAILURE-EVENT-ABI-VERSION (ctype-sizeof _GlowcapFailureReport)
-     FAILURE-LAYER-APPLICATION-OBSERVER
+     layer
      FAILURE-SCOPE-HOST
      (host-diagnostic-id m) 0 ERR-INTERNAL 0 0
      operation-buffer (bytes-length operation-bytes)
@@ -222,7 +224,7 @@
      message-buffer (bytes-length message-bytes)
      #f 0 #f 0))
   (record-callerless-with-fallback!
-   'application-observer operation error
+   layer-name operation error
    (lambda ()
      (define rc (glowcap_context_report_failure (host-context m) report))
      ;; The report cstruct is retained as the call's argument, but it carries
@@ -230,6 +232,12 @@
      ;; for the call.
      (void/reference-sink operation-buffer name-buffer message-buffer)
      (check rc))))
+
+;; Keep what a drain of `m` failed with. The drain works for every session of the
+;; Host, so its failure belongs to none of them and is raised to no caller.
+(define (host-record-drain-failure! m error)
+  (host-record-callerless-failure! m "host.drain" error
+                                   #:layer FAILURE-LAYER-BINDING #:layer-name 'binding))
 
 ;; Prefer the live Context without making failure of that recorder permission
 ;; to lose either the original callerless failure or the recorder refusal.
@@ -540,7 +548,7 @@
          (if (null? rest)
              (hash-remove! host-parked-releases m)
              (hash-set! host-parked-releases m rest)))))
-    (with-handlers ([raised-failure? (lambda (error) (drop!) (raise error))])
+    (with-handlers ([raised-failure? (lambda (error) (host-record-drain-failure! m error))])
       (thunk))
     (drop!))
   (pair? thunks))

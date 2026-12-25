@@ -114,9 +114,10 @@ const FeedOutcome = union(enum) { fed: usize, closed };
 /// One readable wire's read-feed-react cycle, the one reaction every pump
 /// spelling shares so their closure semantics cannot diverge. EOF and
 /// transport faults close the wire here (vows break, the release stays
-/// with the owner). A dispatch refusal already closed the offending wire
-/// inside the read-and-feed arm. It propagates only when the misbehaving
-/// session is `own`, because a sibling's protocol violation is that session's
+/// with the owner). A fault under a requested close is the session's error
+/// only when it costs output (`carrier.closeWireForFailedRead`). A dispatch
+/// refusal already closed the offending wire inside the read-and-feed arm. It
+/// propagates only when the misbehaving session is `own`, because a sibling's protocol violation is that session's
 /// closure, not a reason to abort an innocent caller's wait. A null `own`
 /// (a pre-wire resident dial wait) treats every wire as a sibling. A chunk
 /// the wire could not retain for lack of memory is such a failure: the wire
@@ -127,12 +128,8 @@ const FeedOutcome = union(enum) { fed: usize, closed };
 /// next.
 pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSession) !FeedOutcome {
     const fed = resident_pump.readAndFeed(self, wire) catch |err| switch (err) {
-        error.ConnectionLost => {
-            Internal.closeWire(self, wire, error.ConnectionLost);
-            return .closed;
-        },
-        error.TruncatedFrame => {
-            Internal.closeWire(self, wire, error.TruncatedFrame);
+        error.ConnectionLost, error.TruncatedFrame => |e| {
+            carrier.closeWireForFailedRead(self, wire, e);
             return .closed;
         },
         error.EndOfStream => return finishAtEndOfStream(self, wire),
@@ -152,7 +149,7 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
 /// the step's drain runs that work, and the sweep returns here to offer what it
 /// queued. The offer never waits for a full window to open. The wait ends at
 /// `transport_close_ms`, armed once, and the wire then closes with
-/// `error.CloseTimedOut` (`carrier.expireEndOfStream`).
+/// `error.CloseTimedOut` (`carrier.expireOpenWire`).
 ///
 /// A failed offer closes the wire with its own failure. Output that is left,
 /// a frame part written or anything the session still owes, can reach no one
@@ -186,7 +183,7 @@ fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
         Internal.listHeldInput(self, wire);
         return .{ .fed = 0 };
     }
-    const discarded = session.discardsOutput(wire.link.pending != null);
+    const discarded = session.discardsOutput(@intFromBool(wire.link.pending != null));
     Internal.closeWire(self, wire, if (discarded) error.QueuedOutputDiscarded else null);
     return .closed;
 }

@@ -584,7 +584,7 @@
                      (for ([_ (in-range 64)])
                        (onion-connection-write-frame! cn (make-bytes frame-bytes 7)))
                      'written)))))
-  (expect (not (sync/timeout 1 ended)) "onion: a write waits on a circuit nothing reads")
+  (expect (not (sync/timeout 0.2 ended)) "onion: a write waits on a circuit nothing reads")
   (define released (thread (lambda () (onion-connection-release! cn))))
   (expect (exn:fail:glowcap? (sync/timeout 5 ended))
           "onion: a release ends the parked write with a typed failure")

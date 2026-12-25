@@ -51,6 +51,7 @@ test {
     _ = @import("core_host/foreign_forward_test.zig");
     _ = @import("core_host/foreign_forward_failure_test.zig");
     _ = @import("core_host/pipeline_retirement_test.zig");
+    _ = @import("core_host/third_session_answer_test.zig");
     _ = @import("core_host/raw_pipeline_test.zig");
     _ = @import("core_host/local_effects_test.zig");
     _ = @import("core_host/completion_test.zig");

@@ -14,7 +14,7 @@ const AcceptOwnershipResident = fixtures.AcceptOwnershipResident;
 const ObservedOpen = fixtures.ObservedOpen;
 const SteppedClock = @import("../../support/stepped_clock.zig").SteppedClock;
 
-pub const retry_ms = HostRuntime.testing.memory_retry_ms;
+pub const retry_ms = driver.memory_retry_ms;
 pub const transport = AcceptOwnershipResident.transport;
 pub const handshake_ms = 50;
 

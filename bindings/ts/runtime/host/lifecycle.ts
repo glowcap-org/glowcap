@@ -69,7 +69,7 @@ export abstract class HostLifecycle extends HostState {
 			// discipline): an advance landing after this line wakes the wait
 			// below, and one landing before it is visible to the progress read.
 			const activity = this.armCloseActivity();
-			await this.kickActions();
+			await this.tryActions();
 			const state = new Uint8Array(4);
 			const rc = hostS.glowcap_host_close_progress(raw, monotonicNowMs(), ab(state));
 			if (rc !== OK && rc !== TIMEOUT) checkHost(rc);
@@ -79,7 +79,7 @@ export abstract class HostLifecycle extends HostState {
 			// teardown actions; drain them before parking. A drain that ran
 			// work signals the armed waiter, so the wait below returns at once
 			// and the loop re-checks instead of parking over undrained work.
-			await this.kickActions();
+			await this.tryActions();
 			await this.waitCloseWake(activity);
 		}
 		// Writers finish the CLOSE passes the loop above queued, and a pass

@@ -43,6 +43,12 @@ pub const default_listener_setup_ms: i64 = 10_000;
 /// partner and the partner's reading of the final frames share it, and then
 /// the transport is ended.
 pub const transport_close_ms: i32 = 5_000;
+/// How long work that failed for lack of memory waits before the next drain
+/// tries it, in milliseconds. Memory comes back when other work finishes,
+/// which takes milliseconds, so this is far shorter than a dial's network
+/// interval. The interval is fixed and bounds idle wake-ups while the work
+/// waits.
+pub const memory_retry_ms: i32 = 250;
 
 pub const FailureObserver = struct {
     ctx: *anyopaque,

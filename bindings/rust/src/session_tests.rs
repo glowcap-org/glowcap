@@ -50,6 +50,9 @@ mod discarded_input;
 #[path = "session_tests/end_of_stream.rs"]
 mod end_of_stream;
 
+#[path = "session_tests/failed_drains.rs"]
+mod failed_drains;
+
 #[path = "session_tests/held_input.rs"]
 mod held_input;
 

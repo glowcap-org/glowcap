@@ -12,7 +12,7 @@
 // `pump.ts`; the dial executor lives in `dial.ts`. `session.ts` owns the
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
-import { CLOSED } from "@glowcap/abi";
+import { CLOSED, DRIVER_MEMORY_RETRY_MS } from "@glowcap/abi";
 import { parkActions, runAction } from "../action.ts";
 import { checkHost, GlowcapError, retainSecondaryFailure } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
@@ -270,8 +270,8 @@ export abstract class HostDrive extends HostApplication {
 	 * legs after a full pop round (same as Racket's `drain-host-actions!`). A
 	 * no-op inside a hosted turn: the host refuses the driving verbs there,
 	 * and everything the turn enqueued pumps when the enclosing feed unwinds
-	 * into this same drain. Binding-internal. */
-	kickActions(): Promise<void> {
+	 * into this same drain. */
+	private _drainOnce(): Promise<void> {
 		if (this._driverLoop != null) {
 			// The driver loop is the one drain on an adopted Host (ADR-0024):
 			// the kick becomes a scheduled loop step, which runs the parked
@@ -311,18 +311,71 @@ export abstract class HostDrive extends HostApplication {
 	 * took. While none does, every action queued so far has run.
 	 * Binding-internal. */
 	get drainPending(): boolean {
-		return this._drainWaiting || this._runningBatches > 0;
+		return this._drainWaiting || this._runningBatches > 0 || this._drainRetry !== null;
 	}
 
-	/** Schedule an unowned action drain and retain its first exact failure. A
-	 * drain that has not started covers every kick before it, so a burst
-	 * shares one. */
+	/** The retry of a failed drain, or null while drains succeed.
+	 * Binding-internal. */
+	get drainRetry(): Promise<void> | null {
+		return this._drainRetry;
+	}
+
+	/** Run every queued action. After a failed drain, settle when a retry has
+	 * run them. Binding-internal. */
+	async kickActions(): Promise<void> {
+		await this.tryActions();
+		if (this._drainRetry !== null) await this._drainRetry;
+	}
+
+	/** Make one drain, which a waiting retry covers. A drain that fails is this
+	 * Host's failure, and its retry goes on after this returns. A driver loop
+	 * drains for itself, so its refusal is thrown. Binding-internal. */
+	async tryActions(): Promise<void> {
+		if (this._drainOwed) return this.drainParkedReleases();
+		try {
+			await this._drainOnce();
+		} catch (error) {
+			if (this._driverLoop != null) throw error;
+			this._drainFailed(error);
+		}
+	}
+
+	/** Keep one retry for the whole Host. `takeFailures` reports the first
+	 * failure, and the repeats are the same shortage. */
+	private _drainFailed(error: unknown): void {
+		this._drainOwed = true;
+		if (this._drainRetry === null) {
+			this.recordCallerlessBindingFailure("host.drain", error);
+			this._drainRetry = this._retryDrains();
+		}
+		for (const session of this._sessions.values()) session.boundRetainedClose();
+	}
+
+	/** The retry rule `glowcap_host_next_action` states. */
+	private async _retryDrains(): Promise<void> {
+		do {
+			await new Promise<void>((resolve) => setTimeout(resolve, DRIVER_MEMORY_RETRY_MS));
+			this._drainOwed = false;
+			try {
+				if (this._driverLoop == null) await this._drainOnce();
+			} catch (error) {
+				this._drainFailed(error);
+			}
+			// A drain that failed beside this one owes another.
+		} while (this._drainOwed);
+		this._drainRetry = null;
+		// Close drivers do not wait for a retry, so this wakes them.
+		this.signalCloseActivity();
+	}
+
+	/** Schedule an unowned action drain. A drain that has not started covers
+	 * every kick before it, so a burst shares one. */
 	scheduleKick(): void {
 		if (this._drainWaiting && this._driverLoop == null) {
 			this.drainParkedReleases();
 			return;
 		}
-		void this.kickActions().catch((error) => this.recordBackgroundFailure(error));
+		void this.tryActions().catch((error) => this.recordBackgroundFailure(error));
 	}
 
 	protected async _drainActions(): Promise<void> {

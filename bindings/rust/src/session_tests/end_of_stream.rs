@@ -224,8 +224,8 @@ async fn a_write_that_fails_after_the_end_fails_serve() {
 		.await;
 }
 
-/// The missed deadline is the cause. The Host's report of the frames it still
-/// held follows it, and there is none when the writer had taken them all.
+/// The missed deadline is the cause. The Host's report of the frames that were
+/// not written and flushed by then follows it.
 #[tokio::test(start_paused = true)]
 async fn frames_unread_at_the_close_deadline_fail_serve() {
 	LocalSet::new()
@@ -247,11 +247,8 @@ async fn frames_unread_at_the_close_deadline_fail_serve() {
 				let settled = burst.ending.accepted.closed().await.unwrap_err();
 				for failure in [failure, settled] {
 					let later: Vec<_> = failure.secondary_errors().iter().map(ToString::to_string).collect();
-					assert_eq!(later.len(), usize::from(end == End::Stalled), "{failure:?}");
-					assert!(
-						later.iter().all(|error| error.contains("QueuedOutputDiscarded")),
-						"{failure:?}"
-					);
+					assert_eq!(later.len(), 1, "{failure:?}");
+					assert!(later[0].contains("QueuedOutputDiscarded"), "{failure:?}");
 				}
 				burst.close().await;
 			}
@@ -298,6 +295,28 @@ async fn a_drain_that_keeps_going_after_the_end_stops_at_the_close_deadline() {
 			let failure = shared.terminal_result().unwrap_err();
 			assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{failure}");
 			burst.close().await;
+		})
+		.await;
+}
+
+/// A failure a detached task left with the Host waits for the Host's own
+/// observers, whichever session drains next.
+#[tokio::test]
+async fn a_failure_the_host_holds_is_not_charged_to_an_ending_session() {
+	LocalSet::new()
+		.run_until(async {
+			let mut burst = burst(End::Reading).await;
+			let held = crate::Error::with_detail(sys::ERR_IO, "another session's dial failed".into());
+			burst.server.shared().record_background_failure(held.clone());
+			burst.ending.accepted.serve().await.unwrap();
+			assert_eq!((&mut burst.reply).await.unwrap().unwrap(), "done".into());
+			assert_eq!(burst.notes.get(), TELLS, "the partner lost a tell");
+			let closed = burst.server.close(crate::PendingWork::Cancel).await.unwrap_err();
+			assert!(
+				closed.to_string().contains("another session's dial failed"),
+				"{closed:?}"
+			);
+			burst.client.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;
 }

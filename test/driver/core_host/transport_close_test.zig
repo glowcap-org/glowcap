@@ -95,7 +95,7 @@ const Rig = struct {
     fn expectDiscarded(rig: *Rig, verdict: anyerror, consequence: ?[]const u8) !void {
         const session = rig.pair.b;
         const answered = rig.server.vat.local_ingress.pending_turns;
-        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone"));
+        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone", 0));
         const cause = session.lastAbort() orelse return error.NoCauseRecorded;
         try std.testing.expectEqualStrings(@errorName(verdict), cause.error_name);
         try std.testing.expectEqualDeep(consequence, cause.secondary_error_name.name());
@@ -104,13 +104,13 @@ const Rig = struct {
         try std.testing.expect(!session.owesInput());
         try std.testing.expectEqual(answered, rig.server.vat.local_ingress.pending_turns);
         // A repeated report gives the same verdict.
-        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone again"));
+        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone again", 0));
         const repeated = session.lastAbort() orelse return error.NoCauseRecorded;
         try std.testing.expectEqual(cause.secondary_error_count, repeated.secondary_error_count);
     }
 
     fn expectClean(rig: *Rig) !void {
-        try rig.server.transportClosed(rig.pair.b, "transport gone");
+        try rig.server.transportClosed(rig.pair.b, "transport gone", 0);
         try std.testing.expect(rig.pair.b.isTerminating());
         try std.testing.expect(rig.pair.b.lastAbort() == null);
     }
@@ -235,7 +235,7 @@ test "a finish that ended the session reports the frames ahead of its abort unti
         try rig.server.beginSessionClose(session, .{ .finish = .unbounded }, 0);
         try rig.server.progressSessionCloses(0);
         try std.testing.expect(session.isTerminating());
-        const frames = session.served.port.peer.queuedFrames();
+        const frames = session.served.port.peer.outbound.pending().len;
         try std.testing.expect(frames >= 2);
         for (0..switch (taken) {
             .nothing => 0,
@@ -252,12 +252,55 @@ test "a finish that ended the session reports the frames ahead of its abort unti
     }
 }
 
+/// Where the frames stand when the transport ends: all queued, all taken and
+/// unwritten, or all taken with only the first of them written.
+const Lost = enum { queued, unwritten, behind_first };
+
+test "a transport close counts a lost tell and no lost release" {
+    for ([_]bool{ false, true }) |finishes| for ([_]bool{ false, true }) |tells| for (std.enums.values(Lost)) |lost| {
+        errdefer std.debug.print("finishes={} tells={} lost={t}\n", .{ finishes, tells, lost });
+        var rig: Rig = undefined;
+        try rig.open();
+        defer rig.deinit();
+        const session = rig.pair.b;
+        var widget: harness.CapturedRef = .{};
+        _ = try rig.pair.a.served.publish(&rig.client.vat, "widget", harness.Widget, .{});
+        try rig.server.vowOn(try rig.server.fetch(session, "widget"), .{ .ctx = &widget, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(std.testing.allocator, &.{ &rig.client, &rig.server }, &.{rig.pair}, &rig.dials);
+        const held = try rig.server.liftCapability(session, try widget.require());
+        _ = try rig.server.flushHeldReleases();
+        try rig.takeOutput();
+
+        if (tells) try rig.server.tell(session, try widget.require(), .{ .verb = "note", .args = &.{} });
+        rig.server.releaseCapabilityTerminal(held);
+        if (finishes) {
+            try rig.server.beginSessionClose(session, .{ .finish = .unbounded }, 0);
+            try rig.server.progressSessionCloses(0);
+            try std.testing.expect(session.isTerminating());
+        }
+        // The tell is ahead of its release, and the `op:abort` is last.
+        const frames: u32 = @intCast(session.served.port.peer.outbound.pending().len);
+        try std.testing.expectEqual(@as(u32, 1) + @intFromBool(tells) + @intFromBool(finishes), frames);
+        if (lost != .queued) try rig.takeOutput();
+        const unwritten: u32 = switch (lost) {
+            .queued => 0,
+            .unwritten => frames,
+            .behind_first => frames - 1,
+        };
+        const closed = rig.server.transportClosed(session, "transport gone", unwritten);
+        if (tells and lost != .behind_first)
+            try std.testing.expectError(error.QueuedOutputDiscarded, closed)
+        else
+            try closed;
+    };
+}
+
 test "a transport close during the handshake is clean while the hello is queued" {
     var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x63)), Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
     const session = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7182", &.{});
     try std.testing.expect(session.owesOutput() and !session.sessionOpen());
-    try host.transportClosed(session, "transport gone");
+    try host.transportClosed(session, "transport gone", 0);
     try std.testing.expect(session.isTerminating());
     try std.testing.expect(session.lastAbort() == null);
 }

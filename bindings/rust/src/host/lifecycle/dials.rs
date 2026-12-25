@@ -199,7 +199,7 @@ impl HostShared {
 				)
 				.await;
 				let progress = match reported {
-					Ok(()) => observer.kick_actions().await,
+					Ok(()) => observer.drain().await.map(|_| ()),
 					Err(error) => Err(error),
 				};
 				observer.record_background_failure(crate::retain_cleanup_failure(primary, progress));

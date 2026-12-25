@@ -27,7 +27,7 @@ const fixtures = @import("residents.zig");
 const AcceptOwnershipResident = fixtures.AcceptOwnershipResident;
 const HostRuntime = driver.HostRuntime;
 
-const retry_ms: i64 = HostRuntime.testing.memory_retry_ms;
+const retry_ms: i64 = driver.memory_retry_ms;
 const max_residents = 40;
 
 /// The runtime's `Io`: threaded for everything but time. The awake clock is

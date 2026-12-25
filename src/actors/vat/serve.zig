@@ -89,7 +89,7 @@ fn serveDeliver(
     // before the arena resets or the frame is marked running.
     const opened = frame.openTurnFrame(self, local_id) catch |err| switch (err) {
         Error.NearCallTooDeep, Error.NoSuchActor => {
-            if (answer == null) frame.reportUnopenedTell(self, err);
+            if (answer == null) frame.reportUndeliveredTell(self, err, @errorName(err));
             try resolveBreak(port, answer, engine.Broken.unnamed(@errorName(err)));
             return true;
         },

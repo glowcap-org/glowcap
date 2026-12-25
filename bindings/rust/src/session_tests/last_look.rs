@@ -119,8 +119,9 @@ enum Queued {
 	Answer,
 }
 
-/// The read fails at each scheduler turn of a close. The close is clean only
-/// when nothing is left unwritten, and otherwise fails with that read.
+/// The read fails at each scheduler turn of a close. The close is clean when
+/// its own last frame is all that is left, and that frame's write then ends it.
+/// Any other output left unwritten makes the read the failure.
 #[tokio::test(start_paused = true)]
 async fn a_read_that_fails_at_any_turn_of_a_close_is_never_replaced() {
 	LocalSet::new()
@@ -178,13 +179,20 @@ async fn a_read_that_fails_at_any_turn_of_a_close_is_never_replaced() {
 							.unwrap();
 					}
 					let at = format!("unread={unread} {output:?} turns={turns}");
-					let closed = tokio::time::timeout(Duration::from_secs(1), closing)
-						.await
-						.unwrap_or_else(|_| panic!("{at}: the close waited for its deadline"));
+					let mut closed = tokio::time::timeout(Duration::from_secs(1), &mut closing).await;
 					let stalled = ending.stalled.get();
-					match closed {
+					if closed.is_err() {
+						assert!(
+							output == Queued::Nothing && stalled,
+							"{at}: the close waited for its deadline"
+						);
+						taken += 1;
+						ending.turn(End::Severed);
+						closed = Ok(closing.await);
+					}
+					match closed.unwrap() {
 						Ok(()) => {
-							assert!(output == Queued::Nothing && !stalled, "{at}: a clean close lost output");
+							assert_eq!(output, Queued::Nothing, "{at}: a clean close lost output");
 							clean += 1;
 						}
 						Err(failure) => {
@@ -200,7 +208,7 @@ async fn a_read_that_fails_at_any_turn_of_a_close_is_never_replaced() {
 					client.close(PendingWork::Cancel).await.unwrap();
 				}
 				let counts = format!("unread={unread} {output:?}: clean={clean} taken={taken} held={held}");
-				assert_eq!(clean == 40, !unread, "{counts}");
+				assert_eq!(clean == 40, output == Queued::Nothing, "{counts}");
 				assert_eq!(taken != 0, unread && output != Queued::Answer, "{counts}");
 				assert_eq!(held != 0, !matches!(output, Queued::Nothing), "{counts}");
 			}

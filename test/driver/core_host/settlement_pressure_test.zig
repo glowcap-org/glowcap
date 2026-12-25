@@ -308,7 +308,7 @@ test "a transport close reports a relayed settlement the Host has not run yet" {
     _ = try harness.shuttleAll(&.{scene.to_home});
     const partner = scene.to_b.b;
     try std.testing.expect(!partner.served.hasOutbound() and !partner.control.flush_pending);
-    try std.testing.expectError(error.QueuedOutputDiscarded, server.transportClosed(partner, "transport gone"));
+    try std.testing.expectError(error.QueuedOutputDiscarded, server.transportClosed(partner, "transport gone", 0));
     server.opts.host_work_quantum = quantum;
     try scene.pump();
     try scene.heard_a.expect(1, 0);

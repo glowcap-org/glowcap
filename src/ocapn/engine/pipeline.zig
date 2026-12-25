@@ -384,8 +384,8 @@ fn dispatchDrainedCall(
             .{ .@"break" = .{ .message = message } },
         ),
         .terminal => |terminal| {
-            if (terminal.target.payload.pipeline_target) |target|
-                return deliverDrainedCallLocally(peer, queued, target.near);
+            if (terminal.target.payload.pipeline_target) |target| if (target.root()) |near|
+                return deliverDrainedCallLocally(peer, queued, near);
             return dispatchTerminalCall(peer, queued, terminal.resolution);
         },
     }

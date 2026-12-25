@@ -5,7 +5,7 @@
 //! (`zig build gen-binding-host-action`). The CapTP [`Host`](crate::Host) facade
 //! and its vow table live in `host/public.rs` and `host/vows.rs`. This module is
 //! the drain's park+execute half
-//! that [`HostShared::kick_actions`](crate::host::HostShared::kick_actions)
+//! that [`HostShared::drain`](crate::host::HostShared::drain)
 //! drives. Async I/O never runs inside the C callback.
 
 use std::rc::Rc;
@@ -109,9 +109,9 @@ impl HostActionHandlers for Handlers<'_> {
 			// wakes the parked close drivers itself.
 			host.note_close_activity();
 			if !host.raw().is_null()
-				&& let Err(error) = host.kick_actions().await
+				&& let Err(error) = host.drain().await
 			{
-				retain_detached_failure(&host, "action drain failed after dial completion", error);
+				retain_detached_failure(&host, "progress failed after dial completion", error);
 			}
 		});
 		match spawned {
@@ -249,8 +249,21 @@ impl HostActionHandlers for Handlers<'_> {
 /// The executor is dumb: every decision was already made in the
 /// core. Each arm is pure I/O or marshalling. The kind inventory lives in
 /// generated [`host_action_gen::dispatch`]: a new kind fails compile.
+///
+/// An arm that reports back to the Host can be refused, which leaves its ticket
+/// waiting. The Host then keeps the action for its next drain.
 pub(crate) async fn run(host: &Rc<HostShared>, action: HostAction) -> Result<()> {
-	host_action_gen::dispatch(action, &Handlers { host }).await
+	let again = match action {
+		HostAction::NeedGiftId { ticket } => Some(HostAction::NeedGiftId { ticket }),
+		HostAction::Dial { ticket, route_index } => Some(HostAction::Dial { ticket, route_index }),
+		HostAction::CancelDial { ticket, route_index } => Some(HostAction::CancelDial { ticket, route_index }),
+		_ => None,
+	};
+	let ran = host_action_gen::dispatch(action, &Handlers { host }).await;
+	if ran.is_err() {
+		host.kicks.unrun.borrow_mut().extend(again);
+	}
+	ran
 }
 
 #[cfg(test)]
@@ -300,6 +313,10 @@ mod tests {
 			.await
 			.expect_err("a released Host must refuse a gift id");
 		assert_eq!(refusal.code(), sys::ERR_NULL_POINTER);
+		assert!(matches!(
+			host.shared().kicks.unrun.take()[..],
+			[HostAction::NeedGiftId { ticket: 1 }]
+		));
 		assert!(host.take_failures().unwrap().is_empty());
 	}
 

@@ -137,6 +137,20 @@ pub fn flushAnswerReleases(self: *Peer) !bool {
     return flushed;
 }
 
+/// Whether every unit the next `step` can run only sends a release, so what
+/// it encodes is nothing the partner is owed (`outbound.partnerIsOwed`). False
+/// when it has nothing to run.
+pub fn drivesOnlyReleases(self: *Peer) bool {
+    if (!self.inbound.isEmpty() or hasEvent(self) or self.handoff_changes.any() != null or
+        self.session_state.deferredLocalPromiseSettlement() != null) return false;
+    for (self.pending_send.pending()) |row| switch (row.item) {
+        .answer_release => {},
+        .message => |message| if (message != .gc_export and message != .gc_answer) return false,
+        else => return false,
+    };
+    return !self.pending_send.isEmpty() or self.session_state.hasImportRelease();
+}
+
 /// Drive until no queued work remains. The caller then drains frames and events.
 pub fn stepToIdle(self: *Peer) !void {
     while ((try step(self)) != .idle) {}

@@ -149,9 +149,8 @@ export class Session {
 		return this.#state.requestFlush();
 	}
 
-	/** Have the writer drain what the core queued ahead of a CLOSE action, then
-	 * retire the session and settle an explicit close with `result`.
-	 * Binding-internal. */
+	/** Write what the core queued ahead of a CLOSE action, then retire the session
+	 * and settle an explicit close with `result`. Binding-internal. */
 	closeAfterFlush(result: number): void {
 		return this.#state.closeAfterFlush(result);
 	}
@@ -167,20 +166,21 @@ export class Session {
 		return this.#state.close(options);
 	}
 
+	boundRetainedClose(): void {
+		this.#state.boundRetainedClose();
+	}
+
 	/** Read the partner abort before a Host or loop release. Binding-internal. */
 	retainPartnerAbort(): void {
 		this.#state.retainPartnerAbort();
 	}
 
-	/** Commit wrapper retirement after the FFI owner released the whole Host
-	 * or loop. No per-session FFI call is valid beyond this boundary. */
+	/** Commit wrapper retirement after the FFI owner released this handle. */
 	ffiOwnerDidRelease(): Promise<void> {
 		return this.#state.ffiOwnerDidRelease();
 	}
 
-	/** Project one FFI SESSION_CLOSED event onto this wrapper before release.
-	 * Binding-internal: the loop owns classification; Session owns only promise
-	 * and listener settlement. */
+	/** Project one FFI SESSION_CLOSED event onto this wrapper before release. */
 	ffiTransportDidClose(error: GlowcapError | null): Promise<void> {
 		return this.#state.ffiTransportDidClose(error);
 	}

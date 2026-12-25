@@ -17,13 +17,13 @@ const PipelineEmbedding = struct {
     route: ?model.CapabilityRouteId = null,
     refuse: bool = false,
 
-    fn prepare(ctx: ?*anyopaque, recipient: engine.PeerHandle, route: model.CapabilityRouteId, _: ?u64) engine.node_services.OutboundStagingError!Node.PipelineProjection.Result {
+    fn prepare(ctx: ?*anyopaque, recipient: engine.PeerHandle, gifts: []const Node.PipelineProjection.Gift) engine.node_services.OutboundStagingError!Node.PipelineProjection.Result {
         const self: *PipelineEmbedding = @ptrCast(@alignCast(ctx.?));
         if (self.refuse) return error.OutOfMemory;
         const position = try self.node.peer(recipient).?.session_state.allocateExport();
         self.near = model.NearRef.object(position.int());
-        self.route = route;
-        return .{ .near = self.near.?, .target = route.int() };
+        self.route = gifts[0].route_id;
+        return .{ .near = self.near.?, .target = gifts[0].route_id.int() };
     }
 };
 

@@ -33,7 +33,9 @@ pub const Wire = struct {
     carrier_closed: bool = false,
     /// When this wire's close ends whether or not it finished. Armed once: at
     /// the end of the partner's stream when the Host still has work to run for
-    /// the session (`pump.finishAtEndOfStream`), or else when the wire closes.
+    /// the session (`pump.finishAtEndOfStream`), when memory holds back an
+    /// ended session's CLOSE (`carrier.boundRetainedCloses`), or else when the
+    /// wire closes.
     carrier_close_deadline_ms: ?i64 = null,
     /// The logical primary plus the first carrier-cleanup consequence. Static
     /// names keep this bounded and allocation-free on the close path.

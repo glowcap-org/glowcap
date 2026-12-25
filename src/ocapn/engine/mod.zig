@@ -177,8 +177,8 @@ pub const EngineError = @import("peer/errors.zig").Error;
 
 const Queue = peer_queue.Queue;
 
-fn frameByteLen(frame: *const foundation.Frame) usize {
-    return frame.bytes().len;
+fn frameByteLen(row: *const peer_outbound.EncodedFrame) usize {
+    return row.frame.bytes().len;
 }
 
 /// The caller-owned CapTP engine: one peer per session, no I/O, no hidden
@@ -194,7 +194,7 @@ pub const Peer = struct {
     /// Bytes charged to staged outbound rows. Each row stores its charge so
     /// dequeueing is O(1) and cannot accidentally re-walk a message tree.
     pending_send_bytes: usize = 0,
-    outbound: Queue(foundation.Frame, frameByteLen),
+    outbound: Queue(peer_outbound.EncodedFrame, frameByteLen),
     /// One shared ceiling for staged messages plus encoded frames. A standalone
     /// Peer is unlimited. Hosts install their explicit high-water
     /// at the negotiating seam.
@@ -336,11 +336,11 @@ pub const Peer = struct {
     pub const admitOutboundProducer = peer_outbound.admitOutboundProducer;
     pub const ensureOutboundCapacity = peer_outbound.ensureOutboundCapacity;
     pub const queuedOutboundBytes = peer_outbound.queuedOutboundBytes;
-    pub const queuedFrames = peer_outbound.queuedFrames;
     pub const outboundSaturated = peer_outbound.outboundSaturated;
     pub const latchOutboundRelief = peer_outbound.latchOutboundRelief;
     pub const encodedOutboundBytes = peer_outbound.encodedOutboundBytes;
     pub const hasOutbound = peer_outbound.hasOutbound;
+    pub const owesEncoded = peer_outbound.owesEncoded;
 
     pub const hasEvent = peer_drive.hasEvent;
     pub const recvPacket = peer_drive.recvPacket;
@@ -413,6 +413,7 @@ pub const Peer = struct {
     pub const step = peer_drive.step;
     pub const stepToIdle = peer_drive.stepToIdle;
     pub const flushAnswerReleases = peer_drive.flushAnswerReleases;
+    pub const drivesOnlyReleases = peer_drive.drivesOnlyReleases;
     pub const holdsAnswerReleases = @import("outbound/drain.zig").holdsAnswerReleases;
 
     pub const emitFailure = peer_failures.emitFailure;
@@ -427,6 +428,7 @@ pub const Peer = struct {
     pub const pushEncodedPairFromPending = peer_send.pushEncodedPairFromPending;
     pub const commitAbortOutbound = peer_send.commitAbortOutbound;
     pub const takeOutbound = peer_send.takeOutbound;
+    pub const takeEncoded = peer_send.takeEncoded;
 
     pub const recvBorrowed = peer_drive.recvBorrowed;
     pub const pollEvent = peer_drive.pollEvent;

@@ -62,8 +62,6 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._release_pending = False
         self._close_future: asyncio.Future[None] | None = None
         self._wire_failure: BaseException | None = None
-        # A read that failed under a close, until something fails after it.
-        self._held_read_failure: BaseException | None = None
         self._failure_ledger = TerminalFailures()
         # Every close caller shields this one effect owner. It remains strongly
         # held after completion so repeated close observes the exact outcome.
@@ -74,10 +72,10 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._close_request_signature: tuple[int, int, int] | None = None
         # Set by the one report of a closed transport. Pump-internal.
         self.transport_reported = False
+        # Set while the writer holds a frame it took and has not finished
+        # writing. Pump-internal.
+        self.frame_unwritten = False
         self._transport_close_started = False
-        # Whether this session's close cancelled its work, by request or because
-        # its grace period ran out. A cancel owes the partner no output.
-        self._close_cancelled = False
         self._close_deadline: asyncio.TimerHandle | None = None
         # Whether that deadline passed, and the terminal join it ends if so.
         self._close_expired = False
@@ -282,6 +280,23 @@ class Session(_LifecycleMixin, _VerbsMixin):
         return self._closing or self._released
 
     @property
+    def close_requested(self) -> bool:
+        """Whether this session is ending by request, its own or its Host's, or
+        by a CLOSE the core already delivered. Pump seam."""
+        return self.is_closing or self.close_delivered or self._host.release_started
+
+    @property
+    def failed(self) -> bool:
+        """Whether a failure ended this session. Pump seam."""
+        return self._wire_failure is not None
+
+    @property
+    def transport_close_started(self) -> bool:
+        """Whether this side began closing the transport, which ends a pending
+        read and write itself. Pump seam."""
+        return self._transport_close_started
+
+    @property
     def session_open(self) -> bool:
         self._host._assert_owner()
         return not self._released and _host.glowcap_host_session_is_open(self._ptr) == 1
@@ -316,11 +331,6 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Whether a writer pass is running or requested. Pump seam."""
         return self._outbound.writing
 
-    @property
-    def close_cancelled(self) -> bool:
-        """Whether this session's close cancelled its work. Pump seam."""
-        return self._close_cancelled
-
     async def writer_exited(self) -> None:
         """Return once this session's writer has exited. Pump seam."""
         await self._outbound.exited()
@@ -329,7 +339,6 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Have the writer drain what the core queued ahead of a CLOSE
         action, then retire the session and settle an explicit close with
         ``result``. Binding-internal."""
-        self._close_cancelled |= self._host.cancel_requested or result == _abi.ERR_TIMEOUT
         self.arm_close_deadline()
         self._outbound.close_after_flush(result)
 

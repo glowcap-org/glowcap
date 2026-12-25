@@ -251,6 +251,7 @@ pub const AnswerPayload = struct {
     pipeline_target: ?*PipelineTarget = null,
 
     pub const PipelineTarget = @import("pipeline_target.zig").Target;
+    pub const PipelineGive = @import("pipeline_target.zig").Give;
 
     /// How this answer and a Host capability promise are one capability
     /// (ADR-0068). The same answer lifts to that one promise either way.

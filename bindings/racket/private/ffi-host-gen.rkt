@@ -291,7 +291,7 @@
 (define glowcap_host_session_published_ref
   (wrap-out1 glowcap_host_session_published_ref* _GlowcapReference (make-GlowcapReference 0)))
 (define-host glowcap_host_session_break_far_vows (_fun _pointer _pointer _size -> _int32))
-(define-host glowcap_host_session_transport_closed (_fun _pointer _pointer _size -> _int32))
+(define-host glowcap_host_session_transport_closed (_fun _pointer _pointer _size _uint32 -> _int32))
 (define-host glowcap_host_session_set_exporter_location
   (_fun _pointer (_or-null _GlowcapLocatorView-pointer) -> _int32))
 (define-host glowcap_host_session_last_abort (_fun _pointer (_or-null _GlowcapLastAbort-pointer) -> _int32))

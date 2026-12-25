@@ -261,11 +261,8 @@ class EndOfStreamTest(unittest.TestCase):
                     with self.assertRaises((OSError, GlowcapError)) as caught:
                         await asyncio.wait_for(ended, 3)
                     self.assertIs(caught.exception, lost)
-                # The core counts the taken frame as sent, so it reports only
-                # the frames behind that one.
-                verdicts = [str(verdict) for verdict in getattr(lost, "secondary", ())]
-                self.assertEqual(len(verdicts), int(frames > 1), verdicts)
-                self.assertTrue(all("QueuedOutputDiscarded" in verdict for verdict in verdicts), verdicts)
+                (verdict,) = getattr(lost, "secondary", ())
+                self.assertIn("QueuedOutputDiscarded", str(verdict))
             finally:
                 await retire((server, client), (server_end, client_end), pending)
 

@@ -61,10 +61,6 @@
                             grace-mode
                             grace-value))
 
-;; Whether these options give up the work a close would otherwise finish.
-(define (close-cancels? options)
-  (= (GlowcapCloseOptions-pending options) PENDING-CANCEL))
-
 ;; `#:profile` selects the core-authored `glowcap` or `interop` codec/version
 ;; pair. The individual `#:codec` and `#:captp-version` knobs remain available
 ;; when no profile is named; `#:features` completes this host's signed offer.
@@ -194,6 +190,10 @@
 (struct release-result (error) #:transparent)
 (define host-release-active (make-hasheq))
 
+;; Whether the application asked `m` to close and the close has not ended.
+(define (host-close-begun? m)
+  (or (hash-has-key? host-release-active m) (hash-has-key? host-release-pending m)))
+
 (define (publish-host-release! m barrier outcome)
   ;; Once the FFI pointer moves, result publication and waiter wakeup are one
   ;; uninterruptible binding transition. Remove only this barrier: a failed
@@ -299,9 +299,7 @@
   (define lp (host-loop-of m))
   (if lp
       ((unbox loop-begin-close-hook) lp options)
-      (check/host (glowcap_host_close (host-ptr m) options (monotonic-ms))))
-  (set-box! (host-closing m)
-            (if (or (eq? (unbox (host-closing m)) 'cancel) (close-cancels? options)) 'cancel 'finish)))
+      (check/host (glowcap_host_close (host-ptr m) options (monotonic-ms)))))
 
 (define (drain-pending-host-release! m)
   (call-with-host/terminal

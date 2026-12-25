@@ -36,14 +36,15 @@ const HostSession = host_mod.HostSession;
 /// released a settle of that call succeeds and reaches no one, and the release
 /// breaks a call still unsettled.
 ///
-/// Frames the embedder took count as sent. Whether they were written is the
-/// embedder's own fact to report.
-pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) !void {
+/// `frames_unwritten` counts the frames the embedder took and has not finished
+/// writing, which the session no longer counts. The error that stopped the
+/// write is the embedder's to keep, with this verdict as its consequence.
+pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, frames_unwritten: u32) !void {
     try self.refuseReentry();
     try self.checkOwnedSession(session);
     const peer = session.served.port.peer;
-    const input = closedByTransport(self, session) and session.owesInput();
-    const output = discardsOutput(session, false);
+    const input = !session.closing() and session.owesInput();
+    const output = discardsOutput(session, frames_unwritten);
     if (input) {
         peer.recordFailure(error.ReceivedInputDiscarded);
         if (output) peer.recordSecondaryFailure(error.QueuedOutputDiscarded);
@@ -54,22 +55,66 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) 
 }
 
 /// Whether the end of `session`'s transport discards output it committed to
-/// send. `taken` says whether the caller holds frames it took and has not
-/// finished writing, which the session no longer counts. A session that has
+/// send. `taken` counts the frames the caller took and has not finished
+/// writing, which the session no longer counts. A session that has
 /// not opened holds only its hello, and one that a cancel or a failure ended
-/// abandoned its output there, so neither discards any here. A finish keeps
-/// the promise to send what was queued. Once it closed the session, the last
-/// frame left is the `op:abort`, whose loss costs the partner nothing it was
-/// owed, and every frame ahead of that is discarded output.
-pub fn discardsOutput(session: *const HostSession, taken: bool) bool {
-    if (session.flow.finished) return session.served.port.peer.queuedFrames() + @intFromBool(taken) > 1;
-    return session.wireLive() and (taken or session.owesOutput());
+/// abandoned its output there, so neither discards any here. A Host that is
+/// cancelling abandoned the output of every session it has not reached yet,
+/// and so has one whose finish ran out of its grace. A finish keeps
+/// the promise to send what was queued. A frame the partner is not owed, a
+/// release or the `op:abort`, is no discard, queued or taken.
+pub fn discardsOutput(session: *const HostSession, taken: u32) bool {
+    if (!session.flow.finished and (hostAbandonsOutput(session.host) or !session.wireLive())) return false;
+    return taken > session.flow.unowed_taken or owesOutput(session);
 }
 
-/// Whether the transport's end is what closes `session`, because the
-/// application asked neither the session nor the Host to close.
-fn closedByTransport(self: *const Host, session: *const HostSession) bool {
-    return self.lifecyclePhase() == .active and session.lifecyclePhase() == .active;
+/// Whether the session holds output its partner is owed and has not handed to
+/// the transport: encoded frames, messages that are not encoded yet, a
+/// settlement, or a Node action the Host holds for it. A release is not such
+/// output (`engine/peer/outbound.partnerIsOwed`), and neither is an answer or
+/// a promise that has not settled yet. A condemned session owes only the
+/// frames already encoded.
+pub fn owesOutput(session: *const HostSession) bool {
+    const peer = session.served.port.peer;
+    if (peer.owesEncoded()) return true;
+    return session.wireLive() and (peer.holdsUnencoded() or
+        peer.session_state.deferredLocalPromiseSettlement() != null or
+        session.owesSettlement() or host_pump.owed.held(session.host, session.peer_handle));
+}
+
+/// Whether the Host's next drain has work to run that can still produce
+/// output the partner is owed: a slice the last drain left unfinished, a
+/// message that is not encoded yet, or a queued Node action bound for it
+/// (`pump/owed.zig`). The drain encodes nothing more for a condemned session.
+pub fn owesDrive(session: *const HostSession) bool {
+    return session.control.flush_pending and !drivesOnlyReleases(session) or session.wireLive() and
+        (session.served.port.peer.holdsUnencoded() or host_pump.owed.queued(session.host, session.peer_handle));
+}
+
+/// Whether the session's next drive only sends releases. A closing session's
+/// drive also moves its close along.
+fn drivesOnlyReleases(session: *const HostSession) bool {
+    const served = &session.served;
+    return !closing(session) and session.flow.enliven == .idle and
+        served.port.peer.drivesOnlyReleases() and
+        !session.host.vat.hasQueuedTurn(served.port.ingress);
+}
+
+/// Whether the Host is ending its sessions for any reason but a finish that
+/// ran to its end.
+fn hostAbandonsOutput(self: *const Host) bool {
+    return switch (self.lifecycle) {
+        .active, .finishing, .closed => false,
+        .terminating => |terminal| terminal.abort_kind != .graceful_shutdown,
+    };
+}
+
+/// Whether something other than the transport's end closes `session`: the
+/// application asked the session or its Host to close, or the session already
+/// ended. Its remaining input then counts for nothing, so a read that fails
+/// costs only the output it takes along (`discardsOutput`).
+pub fn closing(session: *const HostSession) bool {
+    return session.host.lifecyclePhase() != .active or session.lifecyclePhase() != .active;
 }
 
 /// The discard this session's transport close recorded, or null when it

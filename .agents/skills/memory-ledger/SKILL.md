@@ -268,9 +268,12 @@ declaration under `src/`.
 - **Handoff answer callable**: `pipeline_target.Ticket` and
   `AnswerPayload.pipeline_target`. A root answer published as a handoff keeps
   one cold ticket and one reserved `Peer.events` seat for its private local
-  callable. Final payload release publishes a typed retirement event without
-  allocating. The FIFO orders retirement after accepted synthetic deliveries.
-  Events carry identifiers, so extracted events retain no Peer or Node pointer.
+  callable. Data with handoffs inside adds one slice of gift ids, sorted at
+  commit. An answer with no handoff keeps none of these.
+  - Final payload release publishes a typed retirement event without
+    allocating. The FIFO orders retirement after accepted synthetic
+    deliveries. Events carry identifiers, so extracted events retain no Peer
+    or Node pointer.
 
   `ReservableQueue` adds one reservation counter only to the Event queue.
   `Node.pipeline_projection` adds its optional callback and context once per
@@ -279,8 +282,9 @@ declaration under `src/`.
   keeping the private event arm within the existing Event size ceiling.
 - **Private forwarding actor**: `pipeline_target.Forwarder`. Host binds one
   ordinary actor and unshared Port export per projected root answer, retaining
-  its canonical destination. Retirement removes the binding and releases the
-  retain. A discarded retirement event leaves that responsibility with Port
+  its canonical destination. For handoffs inside data `pipeline_target.Keeper`
+  is one such actor per answer, with one slice of canonical retains. Retirement
+  removes the binding and releases the retain. A discarded retirement event leaves that responsibility with Port
   teardown. The actor's spawn root transfers to its Port binding.
 - **Canonical raw-route pin**: `Session.noteHostCapabilityHold` and
   `ImportTable.Identity`. Copying a raw route into its canonical Host identity

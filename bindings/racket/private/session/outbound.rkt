@@ -16,7 +16,6 @@
          outbound-settled?
          outbound-close-after-flush!
          outbound-close-delivered?
-         outbound-close-result
          outbound-stop!)
 
 ;; `phase` is 'idle, 'running, 'closing, or 'exited. The requesting threads and

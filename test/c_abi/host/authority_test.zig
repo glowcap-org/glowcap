@@ -257,7 +257,7 @@ test "host action FAIL carries the core-owned broken or closed result" {
     var closed_vow: u64 = 0;
     try expectOk(cd.glowcap_host_session_fetch(pair.a, "pending", 7, &closed_vow));
     // The fetch never left the queue, so the close names what it discards.
-    try std.testing.expectEqual(c.GLOWCAP_ERR_SESSION, cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_SESSION, cd.glowcap_host_session_transport_closed(pair.a, "transport gone", 14, 0));
     var saw_closed = false;
     while (true) {
         var action: cd.GlowcapHostAction = undefined;
@@ -527,7 +527,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
         identity.provenance,
     );
 
-    try expectOk(cd.glowcap_host_session_transport_closed(dialed, "transport gone", 14));
+    try expectOk(cd.glowcap_host_session_transport_closed(dialed, "transport gone", 14, 0));
     captp_version = std.math.maxInt(u32);
     codec = std.math.maxInt(u32);
     features = std.math.maxInt(u32);

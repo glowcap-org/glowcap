@@ -173,12 +173,9 @@ async fn drive_session_close(shared: Rc<SessionShared>) {
 			return;
 		}
 		// Drain what progress queued (this session's release rides an action)
-		// before parking; a productive drain re-signals the registered waiter.
-		if let Err(error) = shared.host.kick_actions().await {
-			shared.record_close_result(error.code());
-			shared.close_transport();
-			return;
-		}
+		// before parking; a productive drain re-signals the registered waiter,
+		// and so does each retry of a failed one.
+		shared.host.drain_for_session().await;
 		if shared.released.get() {
 			break;
 		}
@@ -291,9 +288,6 @@ fn request_close_on_owner(shared: &Rc<SessionShared>, pending: PendingWork) -> R
 	// `released` just before calling here; `options` is a local `GlowcapCloseOptions` borrowed for the call and read
 	// only during it.
 	check_host(unsafe { ffi::glowcap_host_session_close(shared.ptr.get(), &options, monotonic_ms()) })?;
-	if pending == PendingWork::Cancel {
-		shared.note_cancelled();
-	}
 	// A close request or escalation is close-relevant activity: a driver
 	// parked on a now-superseded wait must re-check progress.
 	shared.host.note_close_activity();

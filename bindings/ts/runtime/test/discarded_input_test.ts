@@ -5,7 +5,6 @@
 // and received input the Host discards, fail the serve loop.
 import { CLOSED, SESSION, TIMEOUT } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
-import { Host } from "../host.ts";
 import { type Channel, currentSession, Session } from "../session.ts";
 import { settled } from "../settled.ts";
 import { Ref } from "../value.ts";
@@ -13,6 +12,7 @@ import { webSocketChannel } from "../websocket.ts";
 import { assert } from "../../test/assert.ts";
 import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import {
+	BusyHost,
 	callThenEnd,
 	deliverTogether,
 	endBehind,
@@ -377,16 +377,6 @@ Deno.test("a tell the ending session accepts is written", async () => {
 		assert(nextTurn || microtasks > 1, "no tell followed the end of the stream");
 	}
 });
-
-/** A Host whose action drains each last until `hold` settles. */
-class BusyHost extends Host {
-	hold: (() => Promise<void>) | null = null;
-
-	protected override async _drainActions(): Promise<void> {
-		await super._drainActions();
-		await this.hold?.();
-	}
-}
 
 Deno.test("a steady supply of other drains does not delay a clean end", async () => {
 	const host = new BusyHost();

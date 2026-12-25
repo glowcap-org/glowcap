@@ -170,6 +170,8 @@ export const DRIVER_DEFAULT_LISTENER_SETUP_MS = 10000;
 export const DRIVER_DEFAULT_SETTLE_MS = 10000;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS`. */
 export const DRIVER_TRANSPORT_CLOSE_MS = 5000;
+/** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_MEMORY_RETRY_MS`. */
+export const DRIVER_MEMORY_RETRY_MS = 250;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS`. */
 export const DRIVER_DEFAULT_BUSY_POLL_NS = 0;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_MAX_BUSY_POLL_NS`. */
@@ -465,9 +467,9 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 14772782998875676485n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 16451437631324969201n;
+export const HOST_ARCHIVE_FINGERPRINT = 8553259706431823641n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const DRIVER_ARCHIVE_FINGERPRINT = 2370009923873715598n;
+export const DRIVER_ARCHIVE_FINGERPRINT = 16199193677148218536n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const TCP_ARCHIVE_FINGERPRINT = 15655610105469568239n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */

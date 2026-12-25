@@ -35,7 +35,7 @@ const Deferring = struct {
     }
 };
 
-const retry_ms = HostRuntime.testing.memory_retry_ms;
+const retry_ms = driver.memory_retry_ms;
 
 const Rig = struct {
     failing: FailingOnce,

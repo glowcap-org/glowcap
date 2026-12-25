@@ -107,7 +107,7 @@ pub fn drainImportRelease(peer: *Peer) !bool {
     errdefer frame.deinit();
     try peer.ensureOutboundCapacity(1);
     peer.session_state.recordSessionImportRelease(release);
-    peer.outbound.pushAssumeCapacity(frame);
+    peer.outbound.pushAssumeCapacity(.{ .frame = frame, .owed = false });
     outbox.removeHead(&peer.session_state);
     return true;
 }

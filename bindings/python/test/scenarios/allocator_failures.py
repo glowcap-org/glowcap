@@ -197,12 +197,10 @@ async def _drain_failure_keeps_the_actions_already_popped() -> None:
         _action._host.glowcap_host_pump_drain = drain_then_refuse
         try:
             await host.kick_actions()
-        except GlowcapError as error:
-            assert error.code == ERR_INTERNAL, error
-        else:
-            raise AssertionError("the drain lost its own failure")
         finally:
             _action._host.glowcap_host_pump_drain = original
+        (failure,) = host.take_failures()
+        assert failure.operation == "host.drain" and failure.primary_result == ERR_INTERNAL, failure
         # The hello left only if its popped FLUSH reached the writer.
         await asyncio.wait_for(channel.wrote.wait(), 1)
     finally:

@@ -273,6 +273,27 @@ pub const Rig = struct {
         }
     }
 
+    /// Exchange what each side queued until the partner has heard it.
+    pub fn deliver(rig: *Rig) !void {
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(rig.allocator);
+        for (0..4) |_| {
+            request.clearRetainingCapacity();
+            try rig.takeFrames(&request);
+            if (request.items.len != 0) rig.resident.offer(&.{request.items});
+            for (0..4) |_| _ = try rig.step();
+            try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+            rig.resident.written.clearRetainingCapacity();
+            rig.resident.write_ends.clearRetainingCapacity();
+        }
+    }
+
+    pub fn endStream(rig: *Rig) void {
+        rig.resident.read_result = 0;
+        rig.resident.signal_closed = true;
+        rig.resident.read_armed = true;
+    }
+
     pub fn queued(self: *const Rig) usize {
         return self.session.served.queuedOutboundBytes();
     }

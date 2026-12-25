@@ -92,7 +92,7 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    flow: packed struct(u8) {
+    flow: packed struct(u16) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,
         /// Intrusive membership in Host's held answer release queue.
@@ -102,11 +102,16 @@ pub const HostSession = struct {
         /// The timeout verdict lives until shell release. ControlWord is
         /// full, so keep it here beside the other one-bit session facts.
         close_timed_out: bool = false,
-        /// The application's finish closed this session, so its queue ends
-        /// with the `op:abort` and a frame ahead of that is output the finish
-        /// committed (`discardsOutput`).
+        /// The application's finish closed this session, so what its queue
+        /// still owes the partner is output the finish committed
+        /// (`discardsOutput`).
         finished: bool = false,
-        reserved: u2 = 0,
+        /// How many of the newest frames taken, in an unbroken run, the
+        /// partner was not owed. Frames leave in order, so the ones a writer
+        /// has not finished are the newest, and more of them than this include
+        /// one the partner is owed (`discardsOutput`). A longer run than the
+        /// field counts reads as owed.
+        unowed_taken: u10 = 0,
     } = .{},
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
@@ -206,14 +211,14 @@ pub const HostSession = struct {
         // resume pump gets its bounded retry (see `Host.resume_pump_refused`).
         self.host.resume_pump_refused = false;
         const channel = self.sealed orelse {
-            const frame = self.served.takeOutbound() orelse return null;
+            const frame = self.takeEncoded() orelse return null;
             self.wakePressured();
             self.traceOutboundFrame(&frame);
             return frame;
         };
         if (channel.takeWire(self.host.allocator) catch return error.OutOfMemory) |wire| return wire;
         if (!channel.isOpen()) return null;
-        var frame = self.served.takeOutbound() orelse return null;
+        var frame = self.takeEncoded() orelse return null;
         self.wakePressured();
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
@@ -222,6 +227,12 @@ pub const HostSession = struct {
             host_pump.condemnUnsealed(self.host, self, err);
             return if (err == error.OutOfMemory) error.OutOfMemory else error.SealedChannelFailed;
         };
+    }
+
+    fn takeEncoded(self: *HostSession) ?foundation.Frame {
+        const taken = self.served.port.peer.takeEncoded() orelse return null;
+        self.flow.unowed_taken = if (taken.owed) 0 else self.flow.unowed_taken +| 1;
+        return taken.frame;
     }
 
     /// A taken CapTP frame that leaves the session under its waterline
@@ -492,31 +503,10 @@ pub const HostSession = struct {
         return promise_projection.owesSettlement(self.host, self);
     }
 
-    /// Whether the Host's next drain has work to run that can still produce
-    /// output for the partner: a slice the last drain left unfinished, a
-    /// message that is not encoded yet, or a queued Node action bound for it
-    /// (`pump/owed.zig`). The drain encodes nothing more for a condemned
-    /// session.
-    pub fn owesDrive(self: *const HostSession) bool {
-        return self.control.flush_pending or self.wireLive() and
-            (self.served.port.peer.holdsUnencoded() or host_pump.owed.queued(self.host, self.peer_handle));
-    }
-
-    /// Whether the session holds output it committed to send and has not
-    /// handed to the transport: encoded frames, messages that are not encoded
-    /// yet, a settlement it is owed, or a Node action the Host holds for it.
-    /// Answer releases waiting for a next message are not such output, and
-    /// neither is an answer or a promise that has not settled yet. A condemned
-    /// session owes only the frames already encoded.
-    pub fn owesOutput(self: *const HostSession) bool {
-        const peer = self.served.port.peer;
-        if (peer.hasOutbound()) return true;
-        return self.wireLive() and (peer.holdsUnencoded() or
-            peer.session_state.deferredLocalPromiseSettlement() != null or
-            self.owesSettlement() or host_pump.owed.held(self.host, self.peer_handle));
-    }
-
+    pub const owesDrive = @import("session/transport_close.zig").owesDrive;
+    pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
+    pub const closing = @import("session/transport_close.zig").closing;
 
     fn holdsAcceptedEvents(self: *const HostSession) bool {
         return self.canServeInput() and self.served.port.peer.hasEvent();

@@ -41,14 +41,12 @@ class _LifecycleMixin:
         _release_pending: bool
         _close_future: asyncio.Future[None] | None
         _wire_failure: BaseException | None
-        _held_read_failure: BaseException | None
         _failure_ledger: TerminalFailures
         _terminal_task: asyncio.Task[None] | None
         _loop_close_tasks: set[asyncio.Task[None]]
         _close_request_signature: tuple[int, int, int] | None
         transport_reported: bool
         _transport_close_started: bool
-        _close_cancelled: bool
         _close_deadline: asyncio.TimerHandle | None
         _close_expired: bool
         _close_join: asyncio.Timeout | None
@@ -129,7 +127,6 @@ class _LifecycleMixin:
 
     def record_wire_failure(self, error: BaseException) -> None:
         """Retain the exact first terminal failure. Pump-internal seam."""
-        self._record_held_read_failure()
         self._record_terminal_failure(error)
         if self._wire_failure is None:
             self._wire_failure = error
@@ -137,34 +134,10 @@ class _LifecycleMixin:
     def record_wire_consequence(self, error: BaseException) -> None:
         """Attach a teardown error to the failure that ended this session, or
         make it that failure when none came first. Pump-internal seam."""
-        self._record_held_read_failure()
         if self._wire_failure is None:
             self.record_wire_failure(error)
         else:
             _retain_cleanup_failure(self._wire_failure, error)
-
-    def record_read_failure(self, error: BaseException) -> bool:
-        """Retain a read that failed under a close if the close loses output
-        to it, and return whether a frame already taken was lost. The core
-        counts that frame as sent, so only the writer knows. For frames still
-        queued, the core's report or a later write failure decides, so the
-        error is held until then. A close that loses nothing stays clean, and
-        so does a cancel, which owes no output. Pump-internal seam."""
-        # A read that ends once this side closes the transport reports only
-        # that close.
-        if self._transport_close_started or self._close_cancelled:
-            return False
-        if self._outbound.write_waits:
-            self.record_wire_failure(error)
-            return True
-        if self._wire_failure is None:
-            self._held_read_failure = error
-        return False
-
-    def _record_held_read_failure(self) -> None:
-        held, self._held_read_failure = self._held_read_failure, None
-        if held is not None:
-            self.record_wire_failure(held)
 
     def _record_terminal_failure(self, error: BaseException) -> None:
         self._failure_ledger.record(error)
@@ -309,7 +282,6 @@ class _LifecycleMixin:
                     self._close_request_signature = signature
                 else:
                     _check_host(_host.glowcap_host_session_close(ptr, ctypes.byref(options), _monotonic_ms()))
-                    self._close_cancelled |= options.pending == _abi.PENDING_CANCEL
                     self._close_request_signature = signature
                     self._closing = True
                     self._host.signal_close_activity()
@@ -342,7 +314,6 @@ class _LifecycleMixin:
         else:
             close_future = asyncio.get_running_loop().create_future()
             _check_host(_host.glowcap_host_session_close(ptr, ctypes.byref(options), _monotonic_ms()))
-            self._close_cancelled = options.pending == _abi.PENDING_CANCEL
             self._closing = True
             self._host.signal_close_activity()
             self._close_future = close_future
@@ -442,6 +413,13 @@ class _LifecycleMixin:
             return
         self._close_deadline = loop.call_later(_abi.DRIVER_TRANSPORT_CLOSE_MS / 1000, self._abort_unread_close)
 
+    def bound_failed_drain(self) -> None:
+        """A Host drain failed. A session the core ended cannot get its CLOSE
+        until one succeeds, so its close deadline starts here. The end of the
+        partner's stream already started it. Host seam."""
+        if self._ptr is not None and _pump.core_ended(self):
+            self.arm_close_deadline()
+
     def _disarm_close_deadline(self) -> None:
         deadline = self._close_deadline
         if deadline is not None:
@@ -453,11 +431,12 @@ class _LifecycleMixin:
         terminal = self._terminal_task
         if terminal is not None and terminal.done():
             return
-        stalled = (
-            "the channel did not finish closing before its deadline"
-            if self._transport_close_started
-            else "the partner did not read the session's last frames before its deadline"
-        )
+        if self._transport_close_started:
+            stalled = "the channel did not finish closing before its deadline"
+        elif self._host.drain_failing:
+            stalled = "the Host had no memory to run the session's last actions before its deadline"
+        else:
+            stalled = "the partner did not read the session's last frames before its deadline"
         self.record_wire_failure(GlowcapError(_abi.ERR_TIMEOUT, stalled))
         abort = getattr(self._transport, "abort", None)
         if abort is not None:

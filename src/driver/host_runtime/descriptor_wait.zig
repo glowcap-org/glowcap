@@ -6,7 +6,7 @@
 //!
 //! A refused poll (`SystemResources`) is paced work, not a fault. The kernel
 //! gives memory back as other work finishes, so the wait rests for at most the
-//! caller's bound and `actions.memory_retry_ms`, then lets the caller go round
+//! caller's bound and `runtime.memory_retry_ms`, then lets the caller go round
 //! again. The refusal arms one due (`descriptor_refusal_due_ms`) that holds the
 //! poll off as well as the rest, so a caller that returns at once, such as a
 //! zero-timeout step, makes no raw descriptor poll until the due. It still
@@ -19,7 +19,6 @@ const std = @import("std");
 
 const net = @import("net");
 
-const actions = @import("actions.zig");
 const providers = @import("providers.zig");
 const runtime = @import("../host_runtime.zig");
 
@@ -129,7 +128,7 @@ pub fn wait(self: *HostRuntime, mode: Mode, limit: Wait, sampled_ms: ?i64) Error
     if (armed_ms) |due_ms| if (due_ms > now_ms.?) return cold(self, mode, limit, due_ms);
     const ready = net.waitAnyDescriptor(self.poll_scratch.items, timeout_ms, self.extra_fd_scratch.items) catch |err| switch (err) {
         error.SystemResources => {
-            const due_ms = net.clock.nowMs(self.io) +| actions.memory_retry_ms;
+            const due_ms = net.clock.nowMs(self.io) +| runtime.memory_retry_ms;
             self.descriptor_refusal_due_ms = due_ms;
             return cold(self, mode, limit, due_ms);
         },

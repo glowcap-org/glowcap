@@ -407,28 +407,53 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
     return GLOWCAP_OK;
 }
 
-/// Report that this session's transport is gone. Returns `GLOWCAP_ERR_SESSION`
-/// with the cause `ReceivedInputDiscarded` when the session still owed received
-/// input to the application, or `QueuedOutputDiscarded` when it still held
-/// output for its partner. What the cause names is discarded, and
-/// `glowcap_host_session_last_abort` names the same cause. When both are
-/// discarded the input is the cause and the output its secondary error. Output
-/// counts until `glowcap_host_session_take_outbound` takes it, so drain actions
-/// and finish the session's writer before this call when the partner ended its
-/// stream cleanly. A failed write of a taken frame is the embedder's to report.
-/// A session still in its handshake reports no output. A session or Host the
-/// application asked to finish reports the output it queued and could not send,
-/// and never input. One it cancelled reports neither. The session is retired on
-/// every outcome the Host reports for the close, including these, so finish
-/// teardown. A repeated call returns the same result. Refused arguments, a call
-/// from inside a callback, and a call from the wrong thread retire nothing.
-pub fn glowcap_host_session_transport_closed(raw: ?*GlowcapHostSession, message: ?[*]const u8, message_len: usize) callconv(.c) i32 {
+/// Report that this session's transport is gone: a read or a write failed, or the
+/// partner's stream ended and the writer is done. The Host seals session
+/// admission, retires its routing authority, and queues each pending far vow's
+/// FAIL completion inside this call, using the partner's retained abort
+/// diagnostic when one arrived and `message` otherwise.
+///
+/// `frames_unwritten` counts the frames the caller took from
+/// `glowcap_host_session_take_outbound` and has not finished writing. A caller
+/// that buffers counts every frame it has not flushed to the transport.
+///
+/// Returns `GLOWCAP_ERR_SESSION` with the cause `ReceivedInputDiscarded` when the
+/// session still owed received input to the application, or `QueuedOutputDiscarded`
+/// when output for its partner was not written. What the cause names is
+/// discarded, and `glowcap_host_session_last_abort` names the same cause. When both
+/// are discarded the input is the cause and the output its secondary error.
+///
+/// Input counts only when the application asked for no close. Output is what the
+/// Host still holds for the partner and the unwritten frames. It counts on an open
+/// session, and through a FINISH of the session or the Host. A frame the
+/// partner is not owed is no discard, queued or unwritten: the op:abort that
+/// ends a FINISH, and an op:gc-exports or op:gc-answers, whose tables end with
+/// the session. Count such frames like any other, because the Host knows which
+/// of the newest frames it handed out they are. A session still in its
+/// handshake reports no output. Neither does one a CANCEL ended, one whose FINISH
+/// ran out of its grace (its own or the Host's), or one the Host ended for a
+/// failure.
+///
+/// After a failed read or write, make this call with the unwritten count and keep
+/// that error, which the Host never sees. It is the session's error, and a discard
+/// is its consequence. One case differs: when the application asked for a FINISH or
+/// CANCEL and nothing was discarded, a failed read is a clean close, and a frame
+/// still in flight is decided by its own write, whose failure is the session's
+/// error. After a clean end of the partner's stream, drain actions and finish the
+/// writer before this call. A discard is then itself the session's error.
+///
+/// The session is retired on every outcome the Host reports for the close,
+/// including a discard, so finish teardown. A repeated call returns the same
+/// result. Refused arguments, a call from inside a callback, and a call from the
+/// wrong thread retire nothing. Memory remains owned until
+/// `glowcap_host_session_release`.
+pub fn glowcap_host_session_transport_closed(raw: ?*GlowcapHostSession, message: ?[*]const u8, message_len: usize, frames_unwritten: u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(instOf(session.host), "session_transport_closed"))
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     const msg = shared.sliceFromC(message, message_len) catch |err| return shared.marshalErrorToCode(err);
-    session.host.transportClosed(session, msg) catch |err| return errToCode(err);
+    session.host.transportClosed(session, msg, frames_unwritten) catch |err| return errToCode(err);
     return GLOWCAP_OK;
 }
 
