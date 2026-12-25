@@ -216,7 +216,10 @@ pub const Row = struct {
 
             /// Whether the operation is still in its queue, undelivered.
             pub fn waits(self: Stage) bool {
-                return self == .provisional or self == .queued;
+                return switch (self) {
+                    .provisional, .queued => true,
+                    .dispatched, .dispatched_local => false,
+                };
             }
         };
 

@@ -322,10 +322,7 @@ fn commitRoutedSend(
     staging: ?*lower.PreparedValues,
     observer: ?Observation,
 ) !u64 {
-    const location: actors.VowLocation = switch (routed.target) {
-        .local => .local,
-        .far => .far,
-    };
+    const location = routed.target.answersIn();
     const answer_release: vow_settlement.AnswerRelease = switch (location) {
         .local => .none,
         .far => .owned,
