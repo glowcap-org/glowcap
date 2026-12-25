@@ -69,10 +69,11 @@ pub fn queueLocal(
     verb: ?[]const u8,
     values: []const value_mod.Value,
 ) !void {
-    try prepareOperationSlot(self, id, null);
+    const settlement = try prepareOperationSlot(self, id, null);
+    errdefer settlement.cancel(self);
     errdefer self.promise_queues.remove(self.allocator, null, id);
     const message = try ownMessage(self, verb, values);
-    append(self, id, .{
+    append(self, id, settlement, .{
         .source = .{ .local = source },
         .finishes_seen = self.session_finishes.begun,
         .action = switch (source.answer) {
@@ -85,14 +86,14 @@ pub fn queueLocal(
 
 /// Put an admitted operation on its promise's queue. `prepareOperationSlot`
 /// reserved its room there and in the running turn.
-fn append(self: *Host, id: capability.PromiseId, operation: Row.PendingOperation) void {
+fn append(self: *Host, id: capability.PromiseId, settlement: capability_promise.Settlement, operation: Row.PendingOperation) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     var queued = operation;
     if (self.vat.turn_depth != 0) {
         const turn = self.turn_queue.?;
-        turn.promises.appendAssumeCapacity(id);
+        turn.promises.appendAssumeCapacity(.{ .id = id, .settlement = settlement });
         queued.stage = .{ .provisional = turn };
-    }
+    } else settlement.commit(self, id);
     row.operations().pushReserved(queued);
 }
 
@@ -127,7 +128,8 @@ fn queueMessage(
     values: []const value_mod.Value,
     observer: ?host_delivery.Observation,
 ) !?u64 {
-    try prepareOperationSlot(self, id, source);
+    const settlement = try prepareOperationSlot(self, id, source);
+    errdefer settlement.cancel(self);
     errdefer self.promise_queues.remove(self.allocator, source.peer_handle, id);
     var message = try ownMessage(self, verb, values);
     errdefer {
@@ -139,7 +141,7 @@ fn queueMessage(
         .tell => null,
     };
     if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
-    append(self, id, .{
+    append(self, id, settlement, .{
         .source = .{ .session = .{ .peer = source.peer_handle, .vow = result_vow } },
         .finishes_seen = self.session_finishes.begun,
         .action = switch (kind) {
@@ -152,10 +154,11 @@ fn queueMessage(
 }
 
 pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) !u64 {
-    try prepareOperationSlot(self, id, source);
+    const settlement = try prepareOperationSlot(self, id, source);
+    errdefer settlement.cancel(self);
     errdefer self.promise_queues.remove(self.allocator, source.peer_handle, id);
     const vow_id = try self.mintDeferredVow(source, queuedCancel(id));
-    append(self, id, .{
+    append(self, id, settlement, .{
         .source = .{ .session = .{ .peer = source.peer_handle, .vow = vow_id } },
         .finishes_seen = self.session_finishes.begun,
         .action = .listen,
@@ -165,7 +168,7 @@ pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) 
 
 /// A session's operation is bounded by that session's `queue_cap`. One with
 /// no session is bounded by the Host's, and its caller holds the admission.
-fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSession) !void {
+fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSession) !capability_promise.Settlement {
     const queue_cap = if (source) |session| cap: {
         try self.admitSessionOperation(session);
         try self.checkSession(session);
@@ -177,8 +180,10 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
         return error.QueueCapExceeded;
     try row.operations().reserve(self.allocator, 1);
     try staging.reserve(self);
-    try capability_promise.settleAgain(self, id, row);
+    const settlement = try capability_promise.Settlement.reserve(self, row);
+    errdefer settlement.cancel(self);
     try self.promise_queues.add(self.allocator, if (source) |s| s.peer_handle else null, id);
+    return settlement;
 }
 
 // The explicit set breaks an inferred-error dependency loop through the
@@ -209,7 +214,8 @@ fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseI
     const from = self.capability_promises.getPtr(id) orelse return;
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     try reserveMove(self, from, to);
-    try capability_promise.settleAgain(self, onward, to);
+    const settlement = try capability_promise.Settlement.reserve(self, to);
+    settlement.commit(self, onward);
     moveQueuedReserved(self, id, from, to, onward);
 }
 

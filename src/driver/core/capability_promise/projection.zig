@@ -20,32 +20,62 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
 pub const Prepared = struct {
-    reference: model.Reference,
-    created: bool,
+    position: model.ExportPosition,
+    /// Only the send that created the projection owns its reservation.
+    created: ?capability_promise.Settlement = null,
 };
 
-/// Project a Host promise onto one session. A promise awaiting its
-/// settlement owes the projection to that settlement. One that already settled
-/// or broke queues it again for the new projection
-/// (`capability_promise.settleAgain`): the pump runs it after the surrounding
-/// send commits, and a rollback leaves it nothing to tell.
-/// The session owns the paired export/answer rows once a surrounding send
-/// commits. `created` gives that transaction exact rollback authority until
-/// then.
-pub fn prepare(self: *Host, id: capability.PromiseId, session: *HostSession) !Prepared {
-    const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
-    switch (row.state) {
-        .pending, .settling, .settling_data, .breaking, .broken => {},
-        .fulfilled, .fulfilled_data => return error.PromiseNotPending,
+/// The send owns the new projection and its wake together. Reusing an
+/// existing projection transfers neither.
+pub const Receipt = struct {
+    session: *HostSession,
+    promise_id: capability.PromiseId,
+    export_position: model.ExportPosition,
+    settlement: capability_promise.Settlement,
+
+    pub fn commit(self: Receipt, host: *Host) void {
+        self.settlement.commit(host, self.promise_id);
     }
-    for (row.projections.items) |projection| {
-        if (projection.peer_handle == session.peer_handle) return .{
-            .reference = .{ .near = model.NearRef.promise(projection.export_position.int()) },
-            .created = false,
-        };
+
+    pub fn rollback(self: Receipt, host: *Host) void {
+        self.settlement.cancel(host);
+        withdraw(host, self.promise_id, self.session, self.export_position);
     }
+};
+
+/// The list is cheap to scan. For large fan-outs, a session with few
+/// projections can answer from its own links instead. Each link costs
+/// several table lookups, so keep short walks on the contiguous list.
+fn existing(row: *const Row, id: capability.PromiseId, session: *HostSession) ?model.ExportPosition {
+    const recipients = row.projections.items;
+    // Compare create and reuse with bench-promise-projection -- --fanout.
+    const scan_ratio = 96;
+    if (recipients.len >= scan_ratio) {
+        @branchHint(.unlikely);
+        var owed = session.served.port.peer.session_state.owedHostPromises();
+        if (owed.upperBound() <= recipients.len / scan_ratio) {
+            var found: ?model.ExportPosition = null;
+            while (owed.next()) |link| {
+                if (link.promise != @backingInt(id)) continue;
+                // Two promises can shorten to the same row. Preserve the
+                // row's choice of export when the session holds both.
+                if (found != null) break;
+                found = link.export_position;
+            } else return found;
+        }
+    }
+    for (recipients) |projection| {
+        if (projection.peer_handle == session.peer_handle) return projection.export_position;
+    }
+    return null;
+}
+
+pub fn prepare(self: *Host, id: capability.PromiseId, row: *Row, session: *HostSession) !Prepared {
+    std.debug.assert(row.state.awaitsSettlement() or row.state == .broken);
+    if (existing(row, id, session)) |position| return .{ .position = position };
     try row.projections.ensureUnusedCapacity(self.allocator, 1);
-    try capability_promise.settleAgain(self, id, row);
+    const settlement = try capability_promise.Settlement.reserve(self, row);
+    errdefer settlement.cancel(self);
     const projection = try session.served.port.peer.session_state.allocateLocalPromiseProjection();
     row.projections.appendAssumeCapacity(.{
         .peer_handle = session.peer_handle,
@@ -53,10 +83,7 @@ pub fn prepare(self: *Host, id: capability.PromiseId, session: *HostSession) !Pr
         .answer_target = projection.answer_target,
     });
     enter(self, id, row.projections.items[row.projections.items.len - 1]);
-    return .{
-        .reference = .{ .near = model.NearRef.promise(projection.export_position.int()) },
-        .created = true,
-    };
+    return .{ .position = projection.export_position, .created = settlement };
 }
 
 /// Link a projection just listed on `id`'s row, or moved there from another
@@ -76,7 +103,7 @@ pub fn removeAt(self: *Host, id: capability.PromiseId, row: *Row, index: usize) 
     return removed;
 }
 
-pub fn rollback(
+fn withdraw(
     self: *Host,
     id: capability.PromiseId,
     session: *HostSession,
@@ -108,7 +135,7 @@ pub fn owesSettlement(self: *const Host, session: *const HostSession) bool {
 /// Forget projections whose session is being released, read from that
 /// session's own answers while they are alive. The session owns and frees its
 /// export/answer rows. This removes only the Host's route to them. Each
-/// promise's search is over its own recipients, as `prepare`'s is.
+/// promise's search is over its own recipients.
 pub fn forgetSession(self: *Host, peer_handle: engine.PeerHandle) void {
     const session = self.sessions.get(peer_handle) orelse unreachable;
     var owed = session.served.port.peer.session_state.owedHostPromises();

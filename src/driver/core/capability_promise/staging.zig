@@ -10,7 +10,12 @@ const Host = @import("../host.zig").Host;
 const operations = @import("operations.zig");
 
 pub const TurnQueue = struct {
-    promises: std.ArrayList(capability.PromiseId) = .empty,
+    const Entry = struct {
+        id: capability.PromiseId,
+        settlement: @import("../capability_promise.zig").Settlement,
+    };
+
+    promises: std.ArrayList(Entry) = .empty,
 
     pub fn deinit(self: *TurnQueue, allocator: std.mem.Allocator) void {
         self.promises.deinit(allocator);
@@ -26,15 +31,23 @@ pub const TurnQueue = struct {
         const host = owner(vat);
         // No pump runs inside a turn. Its surviving operations form a suffix
         // on each promise. Visit the suffix once even for a burst of sends.
-        for (queue.promises.items) |id| {
-            const row = host.capability_promises.getPtr(id) orelse continue;
+        for (queue.promises.items) |entry| {
+            const id = entry.id;
+            const row = host.capability_promises.getPtr(id) orelse {
+                entry.settlement.cancel(host);
+                continue;
+            };
             const pending = row.operations().unpoppedMut();
             var i = pending.len;
-            while (i != 0) {
+            while (i != 0 and pending[i - 1].stage == .provisional and pending[i - 1].stage.provisional == queue) {
                 i -= 1;
-                if (pending[i].stage != .provisional or pending[i].stage.provisional != queue) break;
                 pending[i].stage = .queued;
             }
+            // One wake covers the entire surviving suffix.
+            if (i < pending.len)
+                entry.settlement.commit(host, id)
+            else
+                entry.settlement.cancel(host);
         }
         queue.promises.clearRetainingCapacity();
         @import("../sparse_index.zig").trimEmptyList(&queue.promises, host.allocator);
@@ -46,6 +59,7 @@ pub const TurnQueue = struct {
         const host = owner(vat);
         const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
         std.debug.assert(host.turn_queue == queue);
+        for (queue.promises.items) |entry| entry.settlement.cancel(host);
         host.turn_queue = null;
     }
 
@@ -53,7 +67,8 @@ pub const TurnQueue = struct {
         const queue: *TurnQueue = @ptrCast(@alignCast(ctx));
         const host = owner(vat);
         defer queue.deinit(host.allocator);
-        for (queue.promises.items) |id| {
+        for (queue.promises.items) |entry| {
+            const id = entry.id;
             const row = host.capability_promises.getPtr(id) orelse continue;
             const pending = row.operations().unpopped();
             var i = pending.len;

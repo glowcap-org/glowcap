@@ -175,6 +175,12 @@ pub const OwedIterator = struct {
     owner: *Session,
     index: usize = 0,
 
+    /// Includes projections already told, whose answers the walk skips.
+    pub fn upperBound(self: *const OwedIterator) usize {
+        const registry = self.owner.local_promises orelse return 0;
+        return registry.projections.items.len - self.index;
+    }
+
     pub fn next(self: *OwedIterator) ?Owed {
         const registry = self.owner.local_promises orelse return null;
         while (self.index < registry.projections.items.len) {

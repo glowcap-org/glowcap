@@ -320,8 +320,12 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     std.debug.assert(target_row.state.isPending());
     try operations.reserveMove(self, row, target_row);
     try target_row.projections.ensureUnusedCapacity(self.allocator, row.projections.items.len);
-    try capability_promise.settleAgain(self, target, target_row);
-    const ref = try self.capabilities.retainTarget(self.allocator, .{ .deferred = target });
+    const settlement = try capability_promise.Settlement.reserve(self, target_row);
+    const ref = self.capabilities.retainTarget(self.allocator, .{ .deferred = target }) catch |err| {
+        settlement.cancel(self);
+        return err;
+    };
+    settlement.commit(self, target);
     target_row.abandoned = false;
     operations.moveQueuedReserved(self, id, row, target_row, target);
     for (row.projections.items) |projection| {

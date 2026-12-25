@@ -472,3 +472,55 @@ test "core host pending target: a hand-on fails nothing past the queue bound, an
     try expectTargetReply(call);
     try expectTargetReply(held);
 }
+
+test "session accounting: only committed projections schedule another settlement" {
+    var f: Fixture = undefined;
+    try f.init(0x65, "127.0.0.1:7942");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise);
+    try f.host.resolverBreak(resolver, glowcap.ocapn.engine.Broken.unnamed("no answer"));
+    try f.pump();
+
+    const reserved = f.host.node.actions.promise_settlements;
+    const before = f.host.node.queuedActions().len;
+    const state = &f.pair.a.served.port.peer.session_state;
+    {
+        const limit = state.limits.max_inbound_answers;
+        defer state.limits.max_inbound_answers = limit;
+        state.limits.max_inbound_answers = state.inboundAnswerObligationCount();
+        for (0..4) |_| try std.testing.expectError(error.InboundAnswerCapExceeded, f.host.lowerCapability(f.pair.a, promise));
+    }
+    try std.testing.expectEqual(before, f.host.node.queuedActions().len);
+    var prepared = try f.host.prepareCapability(f.pair.a, promise);
+    prepared.deinit();
+    try std.testing.expectEqual(reserved, f.host.node.actions.promise_settlements);
+    try std.testing.expectEqual(before, f.host.node.queuedActions().len);
+    _ = try f.host.lowerCapability(f.pair.a, promise);
+    try std.testing.expectEqual(before + 1, f.host.node.queuedActions().len);
+}
+
+test "session accounting: an invalid argument cannot wake a settling target" {
+    var f: Fixture = undefined;
+    try f.init(0x67, "127.0.0.1:7944");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise);
+    const foreign = try spawn(&f.partner, Target, .{ .log = &f.log });
+    defer f.partner.releaseCapabilityTerminal(foreign);
+
+    const quantum = f.host.opts.host_work_quantum;
+    defer f.host.opts.host_work_quantum = quantum;
+    f.host.opts.host_work_quantum = 0;
+    const arena = f.arena.allocator();
+    try f.host.resolverFulfillValue(resolver, .{ .capability = f.target }, arena);
+    const id = f.host.capabilities.resolve(promise).?.deferred;
+    try std.testing.expect(f.host.capability_promises.get(id).?.state == .settling);
+    const before = f.host.node.queuedActions().len;
+    const reserved = f.host.node.actions.promise_settlements;
+    try std.testing.expectError(error.UnknownCapability, f.host.sendValues(f.pair.a, promise, "refused", &.{.{ .capability = foreign }}, arena));
+    try std.testing.expectEqual(before, f.host.node.queuedActions().len);
+    try std.testing.expectEqual(reserved, f.host.node.actions.promise_settlements);
+}
