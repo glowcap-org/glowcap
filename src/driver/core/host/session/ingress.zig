@@ -246,8 +246,8 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
 /// listeners fire under the callback latch, and the node pump runs at the
 /// unwind.
 ///
-/// The batch subtlety: the unwind's pump (`drainWork`, then `Served.driveFed`,
-/// then `drainEvents`) polls and serves every event *still queued* on this
+/// The batch subtlety: the unwind's pump (`drainWork`, then
+/// `Served.driveFed`) polls and serves every event *still queued* on this
 /// session's peer, so a loop's per-event hook typically fires once per inbound
 /// batch, and its own `pollEvent` loop then finds null. That loses nothing:
 /// every event is served through the one `Served.serveEvent` spine either way.

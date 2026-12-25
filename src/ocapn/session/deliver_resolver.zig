@@ -58,8 +58,14 @@ pub const Prepared = union(enum) {
 /// callback on OOM. The prepared token frees both on refusal, or transfers them
 /// to the answer store until listener drain/GC/teardown. Bounded by inbound
 /// answer and per-target listener limits. A deliver-only turn allocates neither.
-pub fn prepare(owner: *Session, deliver: *const model.view.Deliver) !?Prepared {
+// Inline: every inbound deliver asks, and one that names no resolver ends at
+// this test.
+pub inline fn prepare(owner: *Session, deliver: *const model.view.Deliver) !?Prepared {
     const resolver = deliver.resolve_me_desc orelse return null;
+    return try prepareFor(owner, deliver, resolver);
+}
+
+fn prepareFor(owner: *Session, deliver: *const model.view.Deliver, resolver: model.view.Reference) !Prepared {
     const position = resolver.position() orelse return error.UnexpectedMessage;
     const virtual = if (deliver.answer == null) try nextVirtualInboundAnswer(owner) else null;
     const answer = model.AnswerName.ofDeliver(deliver.answer, virtual).?;

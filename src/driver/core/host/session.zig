@@ -231,7 +231,9 @@ pub const HostSession = struct {
         };
     }
 
-    fn takeEncoded(self: *HostSession) ?foundation.Frame {
+    // Inline: the take's two arms each ask once, and a call would copy the
+    // frame through one more optional.
+    inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
         self.flow.unowed_taken = if (taken.owed) 0 else self.flow.unowed_taken +| 1;
         return taken.frame;

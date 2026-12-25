@@ -159,7 +159,7 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
-- **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those.
+- **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those. `driver.core.Served.drainEvents` is removed as well. Call `driveFed`, which serves the same events.
 - **Breaking:** the Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
 
 ### Fixed

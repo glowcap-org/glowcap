@@ -72,7 +72,7 @@ pub const Served = struct {
     port: actors.Port,
     serve_options: ServeOptions = .{},
     /// Local-turn amplification cap per drive, for fan-out embedders: a
-    /// non-null budget makes `drainEvents` drive its post-batch turns through
+    /// non-null budget makes `driveFed` drive its post-batch turns through
     /// `drivePostBatch`, so one inbound message that amplifies past the budget
     /// surfaces `error.LocalTurnLimitExceeded` instead of stalling the loop
     /// that serves every other connection. Null (the default) drives
@@ -138,12 +138,35 @@ pub const Served = struct {
         return null;
     }
 
-    /// Byte-fed drive with no inbound frame: dispatch queued events, run local
-    /// turns, and encode outbound. Call it to flush the handshake's first
-    /// `op:start-session`, or after enqueuing a host-coordinated send, so
-    /// `takeOutbound` has something to drain without a read.
+    /// The byte-fed drive: serve the events the peer surfaced, up to the
+    /// outbound waterline (`nextEvent`), each with its queued local turns
+    /// driven to quiescence (or to `local_turn_budget`, when one is
+    /// configured) and its outbound encoded, so an event's reply counts at
+    /// the waterline before the next event is taken. With no event to serve
+    /// it still runs local turns and encodes outbound. Call it to flush the
+    /// handshake's first `op:start-session`, or after enqueuing a
+    /// host-coordinated send, so `takeOutbound` has something to drain
+    /// without a read.
     pub fn driveFed(self: *Served, vat: *actors.Vat) !void {
-        try self.drainEvents(vat);
+        // A configured `local_turn_budget` caps each drive (fan-out
+        // embedders). Null drives unbounded.
+        const budget = self.local_turn_budget orelse std.math.maxInt(usize);
+        var served = false;
+        while (self.nextEvent()) |event_value| {
+            var event = event_value;
+            try self.serveTransferred(vat, &event);
+            try self.drivePostBatch(vat, budget);
+            try self.port.peer.stepToIdle();
+            served = true;
+        }
+        _ = try self.latchHeldEvents();
+        // The last event's drive left the peer idle, and nothing since gave
+        // it work.
+        if (served) return;
+        // Run any queued local turns so a local-target `send` settles through the
+        // same drive that settles far sends. Nothing else calls `drive`, so a
+        // queued local deliver would otherwise never fire its listener.
+        try self.drivePostBatch(vat, budget);
         try self.port.peer.stepToIdle();
     }
 
@@ -299,7 +322,7 @@ pub const Served = struct {
     /// amplification cap), and treat `.more_pending` as the runaway error the
     /// Host condemns that one session on, since a single message that
     /// amplifies past its budget must not stall or grow in memory.
-    /// `drainEvents` applies it with the configured `local_turn_budget`, or
+    /// `driveFed` applies it with the configured `local_turn_budget`, or
     /// unbounded when none is set.
     pub fn drivePostBatch(self: *Served, vat: *actors.Vat, budget: usize) !void {
         switch (try vat.driveIngressBudgeted(self.port.ingress, budget)) {
@@ -321,34 +344,6 @@ pub const Served = struct {
             error.OutOfMemory => return error.EventServeOutOfMemory,
             else => return err,
         };
-    }
-
-    /// The blocking serve loop: serve the events the peer surfaced, up to the
-    /// outbound waterline (`nextEvent`), each with its queued local turns
-    /// driven to quiescence (or to `local_turn_budget`, when one is
-    /// configured) and its outbound encoded, so an event's reply counts at
-    /// the waterline before the next event is taken. Transport-free: a socket
-    /// `step` and a byte-fed `driveFed` both drive it, so they serve
-    /// identically. A loop driver may instead call `serveEvent` per event and
-    /// `drivePostBatch` with its budget directly, sharing the same per-event
-    /// spine.
-    pub fn drainEvents(self: *Served, vat: *actors.Vat) !void {
-        // A configured `local_turn_budget` caps each drive (fan-out
-        // embedders). Null drives unbounded.
-        const budget = self.local_turn_budget orelse std.math.maxInt(usize);
-        var served = false;
-        while (self.nextEvent()) |event_value| {
-            var event = event_value;
-            try self.serveTransferred(vat, &event);
-            try self.drivePostBatch(vat, budget);
-            try self.port.peer.stepToIdle();
-            served = true;
-        }
-        _ = try self.latchHeldEvents();
-        // Run any queued local turns so a local-target `send` settles through the
-        // same drive that settles far sends. Nothing else calls `drive`, so a
-        // queued local deliver would otherwise never fire its listener.
-        if (!served) try self.drivePostBatch(vat, budget);
     }
 
     /// Copy an inbound `op:abort`'s kind and bounded message into `last_abort`.

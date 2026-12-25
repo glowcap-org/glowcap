@@ -88,13 +88,23 @@ pub fn gifterKeyForSession(
 /// exports, so only a `.near` target can name it (`exportPosition`). A `.far`
 /// target whose partner-named import position happens to be 0 falls through to
 /// ordinary handling instead of being auto-served.
-pub fn pendingBootstrapAction(
+// Inline: every inbound deliver asks, and all but a call on the bootstrap
+// object end at these two tests.
+pub inline fn pendingBootstrapAction(
     deliver: *const model.view.Deliver,
     prepared_virtual_answer: ?model.VirtualAnswer,
 ) model.view.ProjectError!?Request {
     const target_export = deliver.target.exportPosition() orelse return null;
     if (target_export.int() != session_mod.bootstrap_position) return null;
+    return bootstrapMethod(deliver, prepared_virtual_answer);
+}
 
+/// The bootstrap method a deliver to the bootstrap object names, or null
+/// when it is none this peer answers itself.
+fn bootstrapMethod(
+    deliver: *const model.view.Deliver,
+    prepared_virtual_answer: ?model.VirtualAnswer,
+) model.view.ProjectError!?Request {
     // Forward peel: one linear pass over the arg region, matching validate.zig,
     // no `len()` pre-walk and no per-index `at(i)` re-scan from byte 0.
     var it = deliver.args.iterator();
