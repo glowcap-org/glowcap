@@ -32,63 +32,70 @@ pub(super) async fn writing() -> (Host, Host, Ending) {
 
 /// The read fails at each scheduler turn of a cancelling close, which owes the
 /// partner nothing.
-#[tokio::test(start_paused = true)]
-async fn a_failed_read_never_fails_a_cancelling_close() {
+async fn read_fails_in_a_cancelling_close(whole_host: bool) {
 	LocalSet::new()
 		.run_until(async {
-			for whole_host in [false, true] {
-				for (end, expected) in [
-					(End::Severed, None),
-					(End::Cut, Some("the partner is gone")),
-					(End::Broken, Some("before its deadline")),
-				] {
-					for turns in 0..20 {
-						let (server, client, ending) = writing().await;
-						let mut closing = std::pin::pin!(async {
-							if whole_host {
-								let host_closed = server.close(PendingWork::Cancel).await;
-								let closed = ending.accepted.closed().await;
-								assert!(host_closed.is_ok() || host_closed == closed, "{host_closed:?}");
-								closed
-							} else {
-								ending.accepted.close(PendingWork::Cancel).await
-							}
-						});
-						std::future::poll_fn(|cx| {
-							assert!(std::future::Future::poll(closing.as_mut(), cx).is_pending());
-							std::task::Poll::Ready(())
-						})
-						.await;
-						for _ in 0..turns {
-							next_turn().await;
+			for (end, expected) in [
+				(End::Severed, None),
+				(End::Cut, Some("the partner is gone")),
+				(End::Broken, Some("before its deadline")),
+			] {
+				for turns in 0..20 {
+					let (server, client, ending) = writing().await;
+					let mut closing = std::pin::pin!(async {
+						if whole_host {
+							let host_closed = server.close(PendingWork::Cancel).await;
+							let closed = ending.accepted.closed().await;
+							assert!(host_closed.is_ok() || host_closed == closed, "{host_closed:?}");
+							closed
+						} else {
+							ending.accepted.close(PendingWork::Cancel).await
 						}
-						ending.turn(end);
-						let at = format!("whole_host={whole_host} expected={expected:?} turns={turns}");
-						let missed = whole_host && expected == Some("before its deadline");
-						let closed = tokio::time::timeout(Duration::from_secs(6), closing)
-							.await
-							.unwrap_or_else(|_| panic!("{at}: the close passed its deadline"));
-						let seen = format!("{closed:?}");
-						assert!(!seen.contains("connection reset"), "{at}: {seen}");
-						match expected {
-							None => {
-								assert!(closed.is_ok(), "{at}: {seen}");
-								// The Host counted its abort as lost with the
-								// read, so nothing follows the frame in flight.
-								let _ = ending.dialed.closed().await;
-								let abort = ending.dialed.shared.partner_abort.borrow();
-								assert!(abort.is_none(), "{at}: {abort:?}");
-							}
-							Some(cause) => assert!(closed.unwrap_err().to_string().contains(cause), "{at}: {seen}"),
-						}
-						// The Host's own close returns the deadline its session missed.
-						assert_eq!(server.close(PendingWork::Cancel).await.is_err(), missed, "{at}");
-						client.close(PendingWork::Cancel).await.unwrap();
+					});
+					std::future::poll_fn(|cx| {
+						assert!(std::future::Future::poll(closing.as_mut(), cx).is_pending());
+						std::task::Poll::Ready(())
+					})
+					.await;
+					for _ in 0..turns {
+						next_turn().await;
 					}
+					ending.turn(end);
+					let at = format!("whole_host={whole_host} expected={expected:?} turns={turns}");
+					let missed = whole_host && expected == Some("before its deadline");
+					let closed = tokio::time::timeout(Duration::from_secs(6), closing)
+						.await
+						.unwrap_or_else(|_| panic!("{at}: the close passed its deadline"));
+					let seen = format!("{closed:?}");
+					assert!(!seen.contains("connection reset"), "{at}: {seen}");
+					match expected {
+						None => {
+							assert!(closed.is_ok(), "{at}: {seen}");
+							// The Host counted its abort as lost with the
+							// read, so nothing follows the frame in flight.
+							let _ = ending.dialed.closed().await;
+							let abort = ending.dialed.shared.partner_abort.borrow();
+							assert!(abort.is_none(), "{at}: {abort:?}");
+						}
+						Some(cause) => assert!(closed.unwrap_err().to_string().contains(cause), "{at}: {seen}"),
+					}
+					// The Host's own close returns the deadline its session missed.
+					assert_eq!(server.close(PendingWork::Cancel).await.is_err(), missed, "{at}");
+					client.close(PendingWork::Cancel).await.unwrap();
 				}
 			}
 		})
 		.await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_read_never_fails_a_cancelling_close() {
+	read_fails_in_a_cancelling_close(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_read_never_fails_a_cancelling_close_of_the_whole_host() {
+	read_fails_in_a_cancelling_close(true).await;
 }
 
 /// The Host has delivered the close when the partner ends its stream, and the
