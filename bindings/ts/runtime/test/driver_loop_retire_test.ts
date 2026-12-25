@@ -192,7 +192,13 @@ Deno.test("an event the binding cannot read ends the loop behind the events befo
 			closed.status === "rejected" && String(closed.reason).includes("unknown loop event kind"),
 			"the unreadable event did not end the loop",
 		);
-		await within(serving, 2_000, "serve");
+		const served = await within(serving, 2_000, "serve");
+		assert(
+			served.status === "rejected" && served.reason === closed.reason,
+			"a session of the ended loop was served clean",
+		);
+		const later = await within(outcome(session.close()), 2_000, "the session's close");
+		assert(later.status === "rejected" && later.reason === closed.reason, "the session's close was clean");
 		await partner.close();
 		await within(partnerServing, 2_000, "the partner's serve");
 	});

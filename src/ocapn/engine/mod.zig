@@ -277,6 +277,9 @@ pub const Peer = struct {
     /// for a peer registered under a `Node`. A standalone peer leaves it `.none`.
     /// See `lower.zig`.
     node_services: NodeServices.Slot = .none,
+    /// This Peer waits in its Node's `Node.visits`. Held here so that asking
+    /// again costs one load and no lookup.
+    visit_requested: bool = false,
 
     pub const NegotiatingOptions = peer_lifecycle.NegotiatingOptions;
     pub const init = peer_lifecycle.init;

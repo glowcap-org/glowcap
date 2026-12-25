@@ -40,7 +40,7 @@ impl PeerConnectionEventHandler for PeerEvents {
 		// the sidecar suite wait on network retry timers.
 		match state {
 			RTCPeerConnectionState::Failed => publish_peer_failed(&self.shared),
-			RTCPeerConnectionState::Closed => publish_peer_closed(&self.shared),
+			RTCPeerConnectionState::Closed => publish_partner_ended(&self.shared),
 			_ => {}
 		}
 	}
@@ -128,7 +128,7 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 			}
 			DataChannelEvent::OnBufferedAmountLow | DataChannelEvent::OnBufferedAmountHigh => {}
 			DataChannelEvent::OnClose | DataChannelEvent::OnClosing => {
-				publish_peer_closed(&shared);
+				publish_partner_ended(&shared);
 				return;
 			}
 			// OnError and events without a defined sidecar contract fail this peer
@@ -139,7 +139,7 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 			}
 		}
 	}
-	publish_peer_closed(&shared);
+	publish_partner_ended(&shared);
 }
 
 /// Move C-admitted writes through the async WebRTC API without parking the
@@ -260,12 +260,23 @@ pub(crate) fn mark_peer_closed(shared: &PeerShared, failed: bool) -> bool {
 	first
 }
 
-/// Publish the peer's terminal readiness exactly once, regardless of whether
-/// close arrives from the channel poller, a failed send, explicit close, or
-/// handle release. `OpenGate.closed` owns once-only publication.
+/// Publish the peer's terminal readiness for a close its own holder made, by
+/// explicit close or handle release. `OpenGate.closed` owns once-only
+/// publication across this, `publish_partner_ended` and `publish_peer_failed`.
+/// `EV_CLOSED` alone tells the holder its connection has retired.
 pub(crate) fn publish_peer_closed(shared: &PeerShared) {
 	if mark_peer_closed(shared, false) {
 		shared.endpoint.signal(shared.id, EV_CLOSED);
+	}
+}
+
+/// Publish that the channel ended in order with nothing local having closed
+/// it. `EV_READABLE` with `EV_CLOSED` tells the holder to read the packets that
+/// arrived first, and the read after them answers end of stream. `EV_CLOSED`
+/// alone would report a lost connection and discard a partner's last packets.
+pub(crate) fn publish_partner_ended(shared: &PeerShared) {
+	if mark_peer_closed(shared, false) {
+		shared.endpoint.signal(shared.id, EV_READABLE | EV_CLOSED);
 	}
 }
 

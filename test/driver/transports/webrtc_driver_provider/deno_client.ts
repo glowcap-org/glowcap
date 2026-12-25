@@ -274,13 +274,8 @@ async function listenProof(): Promise<void> {
 		if (accepted.done) fail(GATE, "the listener stopped before it accepted the offerer");
 		const session = accepted.value;
 		// Serve from the start, because the offerer calls the greeter as soon as
-		// the channel opens. It exits after the greeting without ending its
-		// session, so the session ends with a lost connection, and the exit code
-		// below is what proves the greeting.
-		let hangup: unknown = null;
-		const served = session.serve().catch((error) => {
-			hangup = error;
-		});
+		// the channel opens. It finishes its session after the greeting.
+		const served = session.serve();
 		// The channel is open, so signaling is over: close the carrier.
 		await peer.closeStdin();
 		const partner = session.partnerIdentity();
@@ -289,11 +284,7 @@ async function listenProof(): Promise<void> {
 		}
 		const [, code] = await Promise.all([served, peer.exitCode()]);
 		if (code !== 0) fail(GATE, `the offerer exited with ${code}`);
-		// Serve and close name the one failure the session ended with.
-		const closed: unknown = await session.close().then(() => null, (error) => error);
-		if (!(hangup instanceof Error) || !hangup.message.includes("ConnectionLost") || closed !== hangup) {
-			fail(GATE, `the session ended with ${String(hangup)} from serve and ${String(closed)} from close`);
-		}
+		await session.close();
 		console.log(`${GATE}: OK, the Deno binding accepted the offerer and named its key`);
 	} finally {
 		if (started) await peer.kill();

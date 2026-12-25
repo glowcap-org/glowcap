@@ -48,7 +48,7 @@ fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedde
     if (session.control.flush_pending or session.isTerminating()) return;
     // Registration reserved the seat, so scheduling after protocol authority
     // moves is infallible.
-    self.node.requestVisit(peer_handle);
+    session.served.port.peer.requestVisit();
     session.control.flush_pending = true;
     // Dirty work is also a wake for a byte-fed embedder. This matters when a
     // finite host quantum expires immediately after a node action or handoff
@@ -97,15 +97,15 @@ pub fn hasSessionWork(self: *const Host) bool {
 }
 
 /// The next session to visit. One the Host marked is always visited. One only
-/// its Peer asked for (`NodeServices.requestVisit`) is passed over when its
+/// its Peer asked for (`Peer.requestVisit`) is passed over when its
 /// frames are already encoded, which need only the embedder's FLUSH, or when
 /// its own drive has sent them since.
-pub fn takeDirty(self: *Host) ?engine.PeerHandle {
+pub fn takeDirty(self: *Host) ?*HostSession {
     while (self.node.takeVisit()) |peer_handle| {
         const session = self.sessions.get(peer_handle) orelse continue;
         const marked = session.control.flush_pending;
         session.control.flush_pending = false;
-        if (marked or session.sessionClosed() or session.served.port.peer.holdsUnencoded()) return peer_handle;
+        if (marked or session.sessionClosed() or session.served.port.peer.holdsUnencoded()) return session;
         if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
     }
     return null;

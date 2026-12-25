@@ -29,6 +29,35 @@ fn terminal_event_is_published_exactly_once_even_after_a_drain() {
 }
 
 #[test]
+fn a_partner_that_ends_the_channel_leaves_its_last_packets_readable() {
+	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
+	let open = Arc::new(Mutex::new(OpenGate {
+		open: true,
+		closed: false,
+		failed: false,
+	}));
+	let readiness = Readiness::new().unwrap();
+	let shared = test_shared(7, inbound.clone(), open, Arc::new(Notify::new()), readiness.clone());
+	inbound.0.lock().unwrap().push(BytesMut::from(&b"last"[..]));
+
+	publish_partner_ended(&shared);
+	let events = drain_records(&readiness, 1);
+	assert_eq!(events.len(), 1);
+	assert_eq!(events[0].events, EV_READABLE | EV_CLOSED);
+
+	let mut state = inbound.0.lock().unwrap();
+	let mut dest = [std::mem::MaybeUninit::<u8>::uninit(); 8];
+	assert_eq!(take_inbound_packet(&mut state, &mut dest), 4);
+	assert!(state.packets.is_empty());
+	assert_eq!(terminal_read_result(&state), 0);
+	drop(state);
+
+	// A local close after it publishes nothing more.
+	publish_peer_closed(&shared);
+	assert!(drain_records(&readiness, 1).is_empty());
+}
+
+#[test]
 fn failed_terminal_state_is_not_reported_as_clean_eof() {
 	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
 	let open = Arc::new(Mutex::new(OpenGate {

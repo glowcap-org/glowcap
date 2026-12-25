@@ -35,8 +35,6 @@ pub const Slot = struct {
     ownership: Ownership,
     /// Opened only to redeem a handoff and not yet selected by an application.
     provisional_exporter: bool = false,
-    /// The session waits in `Node.visits`.
-    visit_requested: bool = false,
     /// Head of this session's exporter-cache rows, chained through
     /// `exporter_cache.Row.next`. Borrows the cache's key bytes.
     cached_identity: ?[]const u8 = null,
@@ -163,20 +161,11 @@ pub fn freeDetached(self: *Node, detached: *engine.Peer) void {
     self.allocator.destroy(detached);
 }
 
-/// Queue `peer_handle` for the driver's next visit, once however often it is
-/// asked. This cannot fail or lose the request: registration reserved a seat for
-/// every live Peer, a take keeps that storage, and a Peer holds one seat at most.
-pub fn requestVisit(self: *Node, peer_handle: PeerHandle) void {
-    const slot = self.peers.getPtr(peer_handle) orelse return;
-    if (slot.visit_requested) return;
-    slot.visit_requested = true;
-    self.visits.pushReserved(peer_handle);
-}
-
-/// The next session that asked for a visit, or null.
+/// The next session that asked for a visit (`Peer.requestVisit`), or null. A
+/// take keeps the queue's storage, and a Peer holds one seat at most.
 pub fn takeVisit(self: *Node) ?PeerHandle {
     const peer_handle = self.visits.pop(self.allocator) orelse return null;
-    self.peers.getPtr(peer_handle).?.visit_requested = false;
+    self.peers.getPtr(peer_handle).?.peer.visit_requested = false;
     return peer_handle;
 }
 
@@ -201,7 +190,8 @@ pub fn detachPeer(self: *Node, peer_handle: PeerHandle) ?*engine.Peer {
     // is valid. This also makes an adopted peer safe to deinit later.
     live.detachNodeServices();
     var removed = self.peers.fetchRemove(peer_handle) orelse return null;
-    if (removed.visit_requested) {
+    if (removed.peer.visit_requested) {
+        removed.peer.visit_requested = false;
         const waiting = std.mem.findScalar(PeerHandle, self.visits.unpopped(), peer_handle).?;
         _ = self.visits.removeUnpopped(waiting);
     }

@@ -23,7 +23,7 @@ impl HostShared {
 	/// Consumption still has to clear every stale FFI-facing shell.
 	pub(crate) fn finish_deferred_failed_loop_teardown(self: &Rc<HostShared>, error: Error) {
 		if !self.raw.get().is_null() {
-			self.retire_loop_wrapper();
+			self.retire_loop_wrapper(Some(&error));
 		}
 		*self.close_failure.borrow_mut() = Some(error);
 		self.close_barrier.set(CloseBarrierState::Failed);
@@ -38,7 +38,7 @@ impl HostShared {
 			return;
 		}
 		self.close_barrier.set(CloseBarrierState::Running);
-		self.retire_loop_wrapper();
+		self.retire_loop_wrapper(failure.as_ref());
 		if let Some(error) = failure {
 			*self.close_failure.borrow_mut() = Some(error);
 		}
@@ -54,9 +54,14 @@ impl HostShared {
 		}
 	}
 
-	fn retire_loop_wrapper(self: &Rc<Self>) {
+	/// `failure` ended the loop, and so every session it still held. Each
+	/// reports it from serve and close unless it already had its own.
+	fn retire_loop_wrapper(self: &Rc<Self>, failure: Option<&Error>) {
 		let sessions: Vec<_> = self.sessions.borrow_mut().drain().map(|(_, session)| session).collect();
 		for session in sessions {
+			if let Some(failure) = failure {
+				session.record_wire_failure(failure.clone());
+			}
 			session.commit_ffi_release();
 		}
 		crate::finalizer::discard_host_sessions(self);

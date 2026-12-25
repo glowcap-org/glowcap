@@ -196,7 +196,7 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 				this._h = NULL;
 				this._released = true;
 				this._runTeardownReleases();
-				return wrapper.finishLoopTeardown();
+				return wrapper.finishLoopTeardown(failure);
 			},
 			initialOutcome,
 		);

@@ -64,8 +64,7 @@ fn dialKeyed(
     try host.vowOn(vow, .{ .ctx = &captured, .func = webrtc_harness.CapturedString.record });
     try webrtc_harness.waitFor(resident, peer, &pump, &host, session, &captured, webrtc_harness.stringDone, 10_000);
     if ((try captured.require()).len == 0) return error.EmptyGreeting;
-    _ = try pump.drive(&host, session, peer);
-    peer.close();
+    try webrtc_harness.finishSession(resident, peer, &pump, &host, session, 10_000);
 }
 
 pub fn main(init: std.process.Init) !void {

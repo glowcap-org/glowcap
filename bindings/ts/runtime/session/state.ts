@@ -558,8 +558,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		}
 	}
 
-	ffiOwnerDidRelease(): Promise<void> {
+	ffiOwnerDidRelease(failure: GlowcapError | null = null): Promise<void> {
 		if (this.#released) return this.#transportClose ?? Promise.resolve();
+		if (failure !== null) this.recordWireConsequence(failure);
 		this.#closing = true;
 		this.#outbound.stop();
 		this.#released = true;

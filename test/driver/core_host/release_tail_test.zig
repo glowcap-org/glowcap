@@ -82,6 +82,7 @@ const Watching = struct {
         const session = self.seen.session.?;
         self.seen.turns += 1;
         self.seen.open += @intFromBool(session.sessionOpen());
+        self.seen.condemned += @intFromBool(session.lifecyclePhase().condemned());
         std.testing.expectEqualStrings("127.0.0.1:7299", session.dialed_designator.?) catch {
             self.seen.other += 1;
         };
@@ -102,5 +103,6 @@ test "an actor a Host release frees finds the Host's sessions ended" {
         _ = try pair.a.served.publish(&client.vat, "watching", Watching, .{ .seen = &seen });
     }
     try std.testing.expectEqual(@as(usize, 2), seen.turns);
+    try std.testing.expectEqual(seen.turns, seen.condemned);
     try std.testing.expectEqual(@as(usize, 0), seen.open + seen.other);
 }

@@ -163,9 +163,11 @@ export class Session {
 		this.#state.retainPartnerAbort();
 	}
 
-	/** Commit wrapper retirement after the FFI owner released this handle. */
-	ffiOwnerDidRelease(): Promise<void> {
-		return this.#state.ffiOwnerDidRelease();
+	/** Commit wrapper retirement after the FFI owner released this handle.
+	 * `failure` is what ended that owner, and so this session: serve and every
+	 * close report it, behind a failure the session already had. */
+	ffiOwnerDidRelease(failure: GlowcapError | null = null): Promise<void> {
+		return this.#state.ffiOwnerDidRelease(failure);
 	}
 
 	/** This session's one failure for a finish that spent its grace. */

@@ -145,9 +145,9 @@ fn drainWork(self: *Host) !void {
             const lane = self.next_work_lane;
             self.next_work_lane = lane.next();
             switch (lane) {
-                .session => if (pump_schedule.takeDirty(self)) |peer_handle| {
+                .session => if (pump_schedule.takeDirty(self)) |session| {
                     remaining -= 1;
-                    const session = self.sessions.get(peer_handle) orelse continue :work;
+                    const peer_handle = session.peer_handle;
                     if (session.lifecyclePhase() == .cancel_pending) {
                         pump_condemn.finishCancellation(self, session);
                         continue :work;
