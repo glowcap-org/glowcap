@@ -103,7 +103,7 @@ export class RtcPeer {
 			try {
 				queued = snapshotCandidate(event.candidate.toJSON());
 			} catch (error) {
-				this.#closeWithError(error);
+				this.#fail(error);
 				return;
 			}
 			if (this.#candidateSink) {
@@ -114,7 +114,7 @@ export class RtcPeer {
 				this.#pendingLocal.length >= MAX_PENDING_ICE_CANDIDATES ||
 				this.#pendingLocalBytes + queued.textBytes > MAX_PENDING_ICE_CANDIDATE_BYTES
 			) {
-				this.#closeWithError(new Error("webrtc: too many pending local ICE candidates"));
+				this.#fail(new Error("webrtc: too many pending local ICE candidates"));
 				return;
 			}
 			this.#pendingLocal.push(queued.candidate);
@@ -126,13 +126,16 @@ export class RtcPeer {
 		// hangs, and every caller above it hangs with it. "failed" is the one
 		// state that cannot recover, so it closes the peer with a reason a
 		// person can act on; "disconnected" can still repair itself and is
-		// not treated as an ending.
+		// not treated as an ending. On an open channel the same verdict means
+		// the partner stopped answering, and the channel's reader gets it.
 		this.#pc.onconnectionstatechange = () => {
 			if (this.#pc.connectionState !== "failed") return;
-			this.#closeWithError(
+			this.#fail(
 				new Error(
-					"webrtc: the peers found no route to each other (ICE failed); " +
-						"without a reachable STUN or TURN server, only peers on the same network can connect",
+					this.#dc?.readyState === "open"
+						? "webrtc: the connection to the peer was lost (ICE failed)"
+						: "webrtc: the peers found no route to each other (ICE failed); " +
+							"without a reachable STUN or TURN server, only peers on the same network can connect",
 				),
 			);
 		};
@@ -151,7 +154,7 @@ export class RtcPeer {
 		const unreliable = dc.maxPacketLifeTime != null || dc.maxRetransmits != null;
 		if (dc.label !== CHANNEL_LABEL || this.#dc != null || !dc.ordered || unreliable) {
 			dc.close();
-			this.#closeWithError(new Error("webrtc: expected exactly one reliable ordered ocapn data channel"));
+			this.#fail(new Error("webrtc: expected exactly one reliable ordered ocapn data channel"));
 			return;
 		}
 		this.#dc = dc;
@@ -329,10 +332,17 @@ export class RtcPeer {
 
 	/** Close the peer connection and its channel. Idempotent. */
 	close(reason: unknown = new Error("webrtc: peer closed")): void {
-		this.#closeWithError(reason);
+		this.#closeWithError(reason, null);
 	}
 
-	#closeWithError(closed: unknown): void {
+	/** The peer failed. Its channel's reader gets `error` after the packets
+	 * already received, where a close gives it the end of the stream. */
+	#fail(error: unknown): void {
+		const failure = error instanceof Error ? error : new Error(String(error));
+		this.#closeWithError(failure, failure);
+	}
+
+	#closeWithError(closed: unknown, failure: Error | null): void {
 		if (this.#remoteDescriptionState === "closed") return;
 		this.#remoteDescriptionState = "closed";
 		this.#remoteDescriptionFailure = closed;
@@ -342,7 +352,7 @@ export class RtcPeer {
 		this.#candidateSink = null;
 		this.#open.reject(closed);
 		try {
-			this.#channel?.close();
+			this.#channel?.close(failure);
 		} finally {
 			this.#pc.close();
 		}

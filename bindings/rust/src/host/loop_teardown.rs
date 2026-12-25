@@ -55,12 +55,12 @@ impl HostShared {
 	}
 
 	/// `failure` ended the loop, and so every session it still held. Each
-	/// reports it from serve and close unless it already had its own.
+	/// reports it from serve and close, behind a failure it already had.
 	fn retire_loop_wrapper(self: &Rc<Self>, failure: Option<&Error>) {
 		let sessions: Vec<_> = self.sessions.borrow_mut().drain().map(|(_, session)| session).collect();
 		for session in sessions {
 			if let Some(failure) = failure {
-				session.record_wire_failure(failure.clone());
+				session.record_wire_consequence(failure.clone());
 			}
 			session.commit_ffi_release();
 		}

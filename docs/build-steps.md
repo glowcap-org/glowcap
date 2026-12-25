@@ -451,7 +451,7 @@ zig build webrtc-signaling-captp    # Live WebRTC signaling capability over CapT
 zig build webrtc-answerer           # Build the Zig answerer the webrtc-browser-peer proof and the binding dial proofs reach (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider, webrtc-browser-peer
 zig build webrtc-offerer            # Build the Zig offerer the binding listen proofs accept (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider
 zig build webrtc-browser-peer       # Prove a real headless Chromium runs @glowcap/web + @glowcap/webrtc: a DataChannel to the Zig answerer carries a keyed OCapN session (ADR-0035, needs cargo + deno + a Playwright Chromium)
-zig build webrtc-browser-to-browser # Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path (ADR-0035, needs deno + a Playwright Chromium)
+zig build webrtc-browser-to-browser # Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path, and that killing one browser ends the other's session with a lost connection (ADR-0035, needs deno + a Playwright Chromium)
 ```
 
 ## The onion transport

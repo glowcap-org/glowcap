@@ -37,11 +37,12 @@ function binaryPacket(data: unknown): Uint8Array | null {
  * until the runtime claims them; outbound writes resolve once `bufferedAmount`
  * is at or below the high-water, so a fast producer is backpressured rather
  * than growing memory. Closing the channel runs `release` after closing `dc`,
- * so the owner of the connection beneath it retires that too. */
+ * so the owner of the connection beneath it retires that too. A close given a
+ * failure ends the reads with it, after the packets already received. */
 export function rtcChannel(
 	dc: RTCDataChannel,
 	release: () => void = () => {},
-): Channel & { close(): void } {
+): Channel & { close(failure?: Error | null): void } {
 	dc.binaryType = "arraybuffer";
 	dc.bufferedAmountLowThreshold = rtcSendHighWaterBytes;
 	const queue: Uint8Array[] = [];
@@ -159,13 +160,13 @@ export function rtcChannel(
 			writing = current;
 			await current;
 		},
-		close(): void {
+		close(failure: Error | null = null): void {
 			if (released) return;
 			released = true;
 			dc.onmessage = null;
 			dc.onclose = null;
 			dc.onerror = null;
-			finish(null);
+			finish(failure);
 			try {
 				dc.close();
 			} finally {

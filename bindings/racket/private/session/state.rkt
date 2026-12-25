@@ -167,7 +167,8 @@
   (when (session-released? c)
     (raise-glowcap who ERR-CLOSED "the session has been released")))
 
-;; Nonzero once the keyed handshake has completed and the session is open.
+;; Nonzero while the session is open: its keyed handshake has completed and
+;; nothing, its own Host included, has ended it.
 (define (session-open? c)
   (call-with-host
    (session-host c)

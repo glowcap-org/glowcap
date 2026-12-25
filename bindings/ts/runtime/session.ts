@@ -87,7 +87,8 @@ export class Session {
 		return this.#state.closing;
 	}
 
-	/** Nonzero once the keyed handshake has completed and the session is open. */
+	/** Nonzero while the session is open: its keyed handshake has completed and
+	 * nothing, its own Host included, has ended it. */
 	get sessionOpen(): boolean {
 		return this.#state.sessionOpen;
 	}
