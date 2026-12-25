@@ -402,16 +402,12 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     markDirty(self, answer.recipient_peer);
                 },
                 .served_answer => |answer| {
-                    var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
                     const reason: engine.Broken = .{ .detail = f.reason.text, .cause = f.reason.cause };
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
                     // An ending session hears nothing more, and the pump no
                     // longer visits it to return a parked row.
                     if (!session.wireLive()) return .done;
-                    session.served.port.peer.sendAnswerTargetResolutionCopying(
-                        answer.answer,
-                        .{ .@"break" = .{ .message = reason.render(&buffer) } },
-                    ) catch |err| {
+                    capability_promise.breakAnswerTarget(self, session, answer.answer, reason) catch |err| {
                         if (err == error.OutboundBackpressure) return .{ .parked_on = answer.recipient_peer };
                         if (retriesLater(err)) return err;
                         // A question whose session closed or that no longer
@@ -422,7 +418,6 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         endSession(self, session, err);
                         return .done;
                     };
-                    markDirty(self, answer.recipient_peer);
                 },
                 .deferred => |deferred| return capability_promise.breakPromise(
                     self,

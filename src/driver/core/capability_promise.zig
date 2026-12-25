@@ -414,7 +414,7 @@ pub fn refuseProjection(
         .waits => return row,
         .lasting => |cause| cause,
     };
-    breakProjection(self, recipient, row.projections.items[next.*], engine.Broken.unnamed(@errorName(refusal))) catch |break_err| {
+    breakAnswerTarget(self, recipient, row.projections.items[next.*].answer_target, engine.Broken.unnamed(@errorName(refusal))) catch |break_err| {
         return switch (try promise_pressure.settleRefusal(self, id, recipient.peer_handle, &.{}, break_err)) {
             .waits => row,
             .lasting => |cause| endProjection(self, id, row, next, recipient, cause),
@@ -440,14 +440,15 @@ fn projectCapability(self: *Host, recipient: *HostSession, projection: Row.Proje
     _ = prepared.commit();
 }
 
-/// Resolve a projection broken, with the reason the recipient hears.
-pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Projection, reason: engine.Broken) !void {
+/// Resolve the answer `recipient` waits on at `target` broken, with the
+/// reason it hears. A projection and a served answer both end here.
+pub fn breakAnswerTarget(self: *Host, recipient: *HostSession, target: engine.AnswerTarget, reason: engine.Broken) !void {
     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
     try recipient.served.port.peer.sendAnswerTargetResolutionCopying(
-        projection.answer_target,
+        target,
         .{ .@"break" = .{ .message = reason.render(&buffer) } },
     );
-    host_pump.markDirty(self, projection.peer_handle);
+    host_pump.markDirty(self, recipient.peer_handle);
 }
 
 /// End the projection at `next`, whose recipient refused its settlement for
@@ -518,7 +519,7 @@ fn breakPromiseImpl(
     const origin_peer = row.origin.peer();
     var next = row.projections.items.len;
     while (nextOwedProjection(self, id, row, &next)) |owed| {
-        breakProjection(self, owed.recipient, owed.projection, reason) catch |err| {
+        breakAnswerTarget(self, owed.recipient, owed.projection.answer_target, reason) catch |err| {
             // A terminal break has no later pump, so even pressure ends it.
             const refusal = if (terminal) err else switch (try promise_pressure.settleRefusal(self, id, owed.projection.peer_handle, &.{}, err)) {
                 .waits => continue,
