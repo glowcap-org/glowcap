@@ -275,6 +275,36 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     }
 }
 
+/// A capability another session holds: its home, and the kind the home named
+/// it under.
+pub const RemoteTarget = struct {
+    peer_handle: engine.PeerHandle,
+    kind: model.RefKind,
+
+    /// Null for a route whose home or import is gone.
+    pub fn fromRoute(route: ?engine.Node.Routed) ?RemoteTarget {
+        const found = route orelse return null;
+        return .{ .peer_handle = found.peer_handle, .kind = found.target.far.kind };
+    }
+};
+
+/// The remote capability `settle` will find `answer` settled to. Null while
+/// the answer waits, and when it settled to anything no session holds.
+pub fn settledTarget(self: *Host, answer: Answer) ?RemoteTarget {
+    const session = self.sessions.get(answer.peer_handle) orelse return null;
+    const payload = answer.payload orelse return null;
+    const terminal = switch (engine.resolution_chain.followAnswer(session.served.port.peer, answer.target, payload)) {
+        .terminal => |terminal| terminal,
+        .terminal_break, .pending => return null,
+    };
+    if (terminal.resolution != .fulfill or terminal.resolution.fulfill != .reference) return null;
+    const reference = terminal.resolution.fulfill.reference;
+    return switch (reference) {
+        .far, .routed => .fromRoute(self.node.routeReference(session.peer_handle, reference)),
+        .near, .promise, .sturdy, .broken => null,
+    };
+}
+
 /// The answer resolved to another of the session's open questions. One that
 /// is this promise's own projection back to the partner closes a loop nothing
 /// outside it settles, so the promise breaks. A pending promise linked to it

@@ -291,6 +291,9 @@ fn request_close_on_owner(shared: &Rc<SessionShared>, pending: PendingWork) -> R
 	// `released` just before calling here; `options` is a local `GlowcapCloseOptions` borrowed for the call and read
 	// only during it.
 	check_host(unsafe { ffi::glowcap_host_session_close(shared.ptr.get(), &options, monotonic_ms()) })?;
+	if pending == PendingWork::Cancel {
+		shared.note_cancelled();
+	}
 	// A close request or escalation is close-relevant activity: a driver
 	// parked on a now-superseded wait must re-check progress.
 	shared.host.note_close_activity();

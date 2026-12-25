@@ -28,6 +28,7 @@ from typing import NamedTuple
 from . import _constants as _abi
 from ._constants import _provenance_from_abi
 from ._ffi_host import _host, _TraceCallback
+from ._trampoline import _observe
 
 TraceSink = Callable[[dict], None]
 
@@ -149,7 +150,7 @@ def _on_ffi_event(ctx: int, event_ptr) -> None:
     if owner is None:
         return
     try:
-        _decode_ffi_event(sink, owner, cookie, event_ptr.contents)
+        _observe(lambda: _decode_ffi_event(sink, owner, cookie, event_ptr.contents))
     except BaseException as error:
         # This is a callerless binding/ABI projection failure, distinct from a
         # sink that rejected a valid event. Nothing may unwind through ctypes.

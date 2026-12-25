@@ -9,12 +9,17 @@
          (only-in "../../private/session.rkt" build-session)
          (only-in "../../private/session/establish.rkt"
                   establish-accepted-session establish-dialed-locator-session)
-         (only-in "../../private/host.rkt" make-host)
+         (only-in "../../private/host.rkt" make-host host-set-session-limits!)
          (only-in "../../private/host/state.rkt" call-with-host host-lock-waiter? host-ptr)
-         (only-in "../../private/async.rkt" port-transport)
-         (only-in "../../private/constants.rkt" DESIGNATOR-SCHEME-ADDRESS)
+         (only-in "../../private/async.rkt"
+                  async-transport async-transport-write-frame! async-transport-flush!
+                  async-transport-read-some! async-transport-close! port-transport)
+         (only-in "../../private/constants.rkt" DESIGNATOR-SCHEME-ADDRESS LOCAL-TURN-BUDGET-DEFAULT)
          (only-in "../../private/locator.rkt" call-with-locator-view)
-         (only-in "../../private/errors.rkt" check/host)
+         (only-in "../../private/errors.rkt"
+                  check/host
+                  exn:fail:glowcap-secondary-code exn:fail:glowcap-secondary-name
+                  exn:fail:glowcap-secondary-count)
          (only-in "../../private/ffi-shared.rkt" pin-immobile)
          (only-in "../../private/ffi-host.rkt"
                   glowcap_host_session_open_dialed_locator
@@ -37,6 +42,8 @@
          await
          hold-host-lock
          pause-after-lock
+         (struct-out rig) open-rig close-rig! fetch-while-serving serve-accepted
+         park-until-closed discard-kept?
          ^counter)
 
 ;; A failure must not swallow the successful boundaries that preceded it.
@@ -284,3 +291,89 @@
   (sync-idle!)
   (expect (host-lock-waiter? m paused) "the thread did not stop at the Host lock")
   (values paused (lambda () (semaphore-post behind))))
+
+;; ── A session whose accepting side can stall, fail, or end ───────────────────
+;; One session over pipes, seen from its accepting side. `end-stream!` ends the
+;; dialing side's stream and leaves that side reading. `on-write` runs before
+;; each frame the accepting side writes, and `on-read` before each read.
+;; `unanswered` holds the resolver of the last call to the dialing side's "silent".
+(struct rig (exporter dialer accepted dialed end-stream!
+             on-write on-read at-end closed closes on-close unanswered))
+
+(define (open-rig publish! #:high-water [high-water #f]
+                  #:turn-budget [turn-budget LOCAL-TURN-BUDGET-DEFAULT])
+  (define-values (calls-in calls-out) (make-pipe))
+  (define-values (replies-in replies-out) (make-pipe))
+  (define exporter (make-host (crypto-random-bytes 32) #:local-turn-budget turn-budget))
+  (define dialer (make-host (crypto-random-bytes 32)))
+  (when high-water (host-set-session-limits! exporter #:outbound-high-water-bytes high-water))
+  (publish! exporter)
+  ;; Its answer waits, so the dialing side writes nothing after its stream ended.
+  (define unanswered (box #f))
+  (host-publish dialer "silent"
+                (lambda (_method . _args) (set-box! unanswered (host-defer-turn dialer)) (void)))
+  (define ports (port-transport calls-in replies-out))
+  (define on-write (box void))
+  (define on-read (box void))
+  (define at-end (make-semaphore 0))
+  (define closed (make-semaphore 0))
+  (define closes (box 0))
+  (define on-close (box void))
+  (define-values (accepted dialed)
+    (establish-pair
+     exporter dialer 9012
+     (async-transport
+      (lambda (frame)
+        ((unbox on-write))
+        ((async-transport-write-frame! ports) frame))
+      (async-transport-flush! ports)
+      (lambda (wake)
+        ((unbox on-read))
+        (define taken ((async-transport-read-some! ports) wake))
+        (when (eof-object? taken) (semaphore-post at-end))
+        taken)
+      (lambda ()
+        (set-box! closes (add1 (unbox closes)))
+        ((unbox on-close))
+        (semaphore-post closed)
+        ((async-transport-close! ports))))
+     (port-transport replies-in calls-out)))
+  (rig exporter dialer accepted dialed (lambda () (close-output-port calls-out))
+       on-write on-read at-end closed closes on-close unanswered))
+
+(define (close-rig! r)
+  (for ([m (in-list (list (rig-dialer r) (rig-exporter r)))])
+    (within 5 "a Host close after an ended stream" (lambda () (host-close! m)))))
+
+;; Fetch from a partner that serves only until the fetch settles.
+(define (fetch-while-serving c partner name)
+  (define serving
+    (thread (lambda () (with-handlers ([exn:break? void]) (session-serve partner)))))
+  (define fetched (within 5 (format "the fetch of ~a" name) (lambda () (session-fetch c name))))
+  (when (exn? fetched) (raise fetched))
+  (break-thread serving)
+  (expect (sync/timeout 5 serving) "a broken serve returns")
+  fetched)
+
+;; Serve the accepting side on a thread, and return it with the box its outcome
+;; lands in.
+(define (serve-accepted r)
+  (define outcome (box 'unfinished))
+  (values
+   (thread
+    (lambda ()
+      (set-box! outcome (with-handlers ([exn:fail? values]) (session-serve (rig-accepted r))))))
+   outcome))
+
+(define (park-until-closed r)
+  (sync (semaphore-peek-evt (rig-closed r)))
+  (error "the channel closed under a parked write"))
+
+;; Whether `failure` has `code` and one consequence, the library's own report of what
+;; the end of the session discarded.
+(define (discard-kept? failure code [name "ReceivedInputDiscarded"])
+  (and (exn:fail:glowcap? failure)
+       (= (exn:fail:glowcap-code failure) code)
+       (equal? (exn:fail:glowcap-secondary-code failure) ERR-SESSION)
+       (equal? (exn:fail:glowcap-secondary-name failure) name)
+       (= (exn:fail:glowcap-secondary-count failure) 1)))

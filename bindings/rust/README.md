@@ -401,8 +401,10 @@ After a channel is transferred to the Host, the Host owns closing it:
   output. After a finishing close only discarded output counts, and after a
   cancelling close neither does. When something else failed first, `serve()`
   reports that error and keeps the discard in its `secondary_errors()`.
-- A read that fails while a close still has frames to write is the result of
-  that close. With nothing left to write, the close is clean.
+- A read that fails while a finishing close still has frames to write is the
+  result of that close. With nothing left to write, the close is clean. A
+  cancelling close ignores the failed read: it fails if a write it had begun
+  fails or misses the close deadline.
 - When the partner ends its stream, the session writes what the Host already
   queued before it closes the channel. `serve()` fails if a write fails, or
   with a timeout if frames are still unread at the close deadline.

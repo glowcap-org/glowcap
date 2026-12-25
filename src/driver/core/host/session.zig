@@ -304,7 +304,7 @@ pub const HostSession = struct {
     /// knows which opens have committed. Top-level, like every feed: it runs
     /// behaviors. A session still at its waterline waits for the next relief.
     /// No caller owns this input and the Host has no clock to retry on, so any
-    /// other cause, `OutOfMemory` included, ends the session with that cause
+    /// other cause, memory pressure included, ends the session with that cause
     /// recorded, and its close follows. Other sessions are untouched.
     pub fn resumeAtDrain(self: *HostSession) void {
         if (!self.flow.feed_resume_pending or !self.canServeInput()) return;

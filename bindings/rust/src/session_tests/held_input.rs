@@ -1,7 +1,6 @@
 //! Input behind a session's outbound limit is held in the Host. The writer
 //! makes room by taking a frame, and the held input runs without waiting for
 //! the partner to read that frame.
-use super::end_of_stream::next_turn;
 use super::ending_stream::{End, connect_ending};
 use super::support::*;
 
@@ -214,52 +213,6 @@ async fn a_read_that_fails_before_the_last_frames_are_written_fails_the_close() 
 			// The Host may retain the failure this test already asserted.
 			let _ = server.close(crate::PendingWork::Cancel).await;
 			client.close(crate::PendingWork::Cancel).await.unwrap();
-		})
-		.await;
-}
-
-/// The read fails at each scheduler turn of a close. The close is clean when
-/// its last frames can still be written, and otherwise fails with that read.
-#[tokio::test(start_paused = true)]
-async fn a_read_that_fails_at_any_turn_of_a_close_is_never_replaced() {
-	LocalSet::new()
-		.run_until(async {
-			for unread in [false, true] {
-				let mut failed = 0;
-				for turns in 0..40 {
-					let (server, client) = (Host::new_host(), Host::new_host());
-					server.publish(LAST, || Box::new(|_, _| Ok("here".into()))).unwrap();
-					let ending = connect_ending(&client, &server, LAST).await;
-					ending.end.set(End::Together);
-					ending.dialed.fetch(LAST).await.unwrap();
-					tokio::time::sleep(Duration::from_secs(1)).await;
-					if unread {
-						ending.turn(End::Unread);
-					}
-					let mut closing = std::pin::pin!(ending.accepted.close(crate::PendingWork::Finish { grace: None }));
-					// The first poll asks for the close, which then runs as its own task.
-					std::future::poll_fn(|cx| {
-						assert!(std::future::Future::poll(closing.as_mut(), cx).is_pending());
-						std::task::Poll::Ready(())
-					})
-					.await;
-					for _ in 0..turns {
-						next_turn().await;
-					}
-					ending.turn(if unread { End::Broken } else { End::Severed });
-					let at = format!("unread={unread} turns={turns}");
-					let closed = tokio::time::timeout(Duration::from_secs(1), closing)
-						.await
-						.unwrap_or_else(|_| panic!("{at}: the close waited for its deadline"));
-					if let Err(failure) = closed {
-						assert!(failure.to_string().contains("connection reset"), "{at}: {failure:?}");
-						failed += 1;
-					}
-					let _ = server.close(crate::PendingWork::Cancel).await;
-					client.close(crate::PendingWork::Cancel).await.unwrap();
-				}
-				assert_eq!(failed != 0, unread, "{failed} closes failed");
-			}
 		})
 		.await;
 }

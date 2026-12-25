@@ -268,6 +268,23 @@ def _inside_turn() -> bool:
     return getattr(_turn_state, "current_turn", None) is not None
 
 
+def _observe(observer: Callable[[], None]) -> None:
+    """Run a trace observer the host called, which holds the host as a turn
+    does."""
+    prev = getattr(_turn_state, "observing", False)
+    _turn_state.observing = True
+    try:
+        observer()
+    finally:
+        _turn_state.observing = prev
+
+
+def _inside_callback() -> bool:
+    """Whether the host is calling out, to a turn or to a trace observer. It
+    refuses a session's closed-transport report and its release until then."""
+    return _inside_turn() or getattr(_turn_state, "observing", False)
+
+
 # The most recent reply's marshalled argument and its pinned buffers, retained
 # across the trampoline's return so the host's read of the reply sees live
 # memory. One slot suffices: the host reads a reply before it enters another

@@ -115,11 +115,18 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 						Ok(Some(chunk)) => feed(&shared, chunk).await?,
 						// A read cancelled by our own close, or one that fails
 						// once the session is closing with nothing left to
-						// write, is a clean shutdown. Any other failure ends
-						// the loop and the teardown below breaks the vows.
+						// write, is a clean shutdown. The Host may still hold
+						// output no pass was asked for, and says so when the
+						// close is reported, so the error is kept until then.
+						// A cancel owes the partner nothing, so there the
+						// writes already begun decide the result.
+						// Any other failure ends the loop and the teardown
+						// below breaks the vows.
+						Err(_) if shared.cancelled.get() => return writer::write_remaining(&shared).await,
 						Err(error) => {
 							let closing = shared.closing() || shared.close_delivered();
 							if closing && !writer::write_waits(&shared).await? {
+								*channel.failed_read.borrow_mut() = Some(io_err(error));
 								return Ok(());
 							}
 							read_failed = true;

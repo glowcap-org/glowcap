@@ -9,7 +9,7 @@ import threading
 
 import glowcap._host as _host_module
 import glowcap._host.finalizer as _host_finalizer
-from glowcap import GlowcapError, Host, Locator
+from glowcap import GlowcapError, Host, Locator, enable_trace
 from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_IO, HOST_DURABLE_ENTROPY_LEN
 from glowcap._ffi_host import _host, _host_key_material
 from glowcap._loop import DriverLoop
@@ -357,3 +357,29 @@ async def _a_behavior_tells_from_any_call_that_runs_it() -> None:
             assert heard == ["heard"], f"{name}: the behavior's tell was lost: {heard}"
         finally:
             await retire((server, client), ends, pending)
+
+
+async def _a_trace_observer_can_close_the_session_it_observes() -> None:
+    """The Host refuses the transport report and the release while it calls an
+    observer, so both wait for that call to return."""
+    server, client = Host(), Host()
+    ends = held_pair()
+    pending: list[asyncio.Future] = []
+    observed: list[bool] = []
+    session, _dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
+
+    def close_once(record: dict) -> None:
+        if not observed and record.get("outbound"):
+            session.close_transport()
+            observed.append(session.released)
+
+    uninstall = enable_trace(close_once)
+    try:
+        pending += [session.serve(), asyncio.ensure_future(session.fetch("service"))]
+        await turns()
+        assert observed == [False], f"the session was not closed inside its observer: {observed}"
+        assert session.released, "the release never ran after the observer returned"
+        assert session.terminal_failures == (), session.terminal_failures
+    finally:
+        uninstall()
+        await retire((server, client), ends, pending)

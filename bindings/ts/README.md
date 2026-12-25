@@ -56,6 +56,12 @@ your JavaScript supplies the bytes. In the browser, `@glowcap/web` supplies
 the channel, either a WebSocket relay or a WebRTC DataChannel.
 [Developing a binding](../DEVELOPING.md) explains both paths.
 
+On a byte-fed session, when the partner ends its stream, the session writes what
+the Host already queued before it closes the channel. `serve()` rejects if a
+write fails, or with a timeout if frames are still unwritten at the close
+deadline. A read that fails while a finishing close still has frames to write is
+the result of that close. With nothing left to write, the close is clean.
+
 ## Run the tests
 
 [Stability](../../docs/stability.md) says what is checked on Deno, Bun, and

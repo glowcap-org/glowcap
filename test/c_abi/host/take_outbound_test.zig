@@ -1,6 +1,6 @@
 //! Taking outbound frames runs no behavior. A call held behind the outbound
 //! high-water mark runs from the action drain that follows the take which made
-//! room, where a binding's delivery context is installed.
+//! room.
 
 const std = @import("std");
 const c = @import("c_abi");

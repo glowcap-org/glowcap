@@ -28,6 +28,13 @@
   (async vat host ffi pending-writes outbound outbound-frame outbound-prefix
          release-pending? close-result
          closing-state wire-failure read-ended? transport-reported? transport-close-claim
+         ;; Whether the application asked for a close that cancels.
+         cancelled?
+         ;; What a read raised under a finishing close, or #f. It becomes the session's
+         ;; failure only if the end of the transport loses output.
+         read-failure
+         ;; Whether the writer took frames from the Host that it has not flushed.
+         frames-in-hand?
          ;; #f until a close is armed, then its `close-wait`.
          close-deadline
          retained-partner-abort))
@@ -49,6 +56,16 @@
     (raise-glowcap 'session ERR-CLOSED "the session has been released"))
   (session-ffi c))
 (define (session-closing? c) (unbox (session-closing-state c)))
+;; Whether the application asked this session or its whole Host to close, or the
+;; session is already ending.
+(define (session-close-begun? c)
+  (or (session-closing? c) (and (unbox (host-closing (session-host c))) #t)))
+;; Whether its close owes no output: the application cancelled this session or its
+;; Host, or a finish ran out of its grace period, which the library then cancels.
+(define (session-close-cancelled? c)
+  (or (unbox (session-cancelled? c))
+      (eq? (unbox (host-closing (session-host c))) 'cancel)
+      (eqv? (outbound-close-result (session-outbound c)) ERR-TIMEOUT)))
 
 ;; The byte path can fail in a callerless action drain. Retain the exact first
 ;; exception on the Session so the operation that provoked it and both terminal

@@ -26,6 +26,7 @@ class HostState(Protocol):
     _driver_loop: DriverLoop | None
     _raw: ctypes.c_void_p | None
     _release_started: bool
+    cancel_requested: bool
     _finalizer: Any
     _finalizer_state: _HostFinalizerState | None
     _context: Context | None

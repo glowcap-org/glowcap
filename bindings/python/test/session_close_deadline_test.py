@@ -1,4 +1,5 @@
-"""A closing session waits a bounded time for a partner that stops reading."""
+"""What a closing session waits for, and which failure it reports: its last
+writes, for a bounded time, and not a read it no longer needs."""
 
 from __future__ import annotations
 
@@ -6,10 +7,11 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from glowcap import Host, Locator, tcp
+from glowcap import Host, Locator, PendingWork, tcp
 from glowcap import _constants as _abi
 from glowcap._errors import GlowcapError
 from glowcap._session import Session
+from held_channel import accept, dial, held_pair, retire, turns
 
 
 class _UnreadChannel:
@@ -170,6 +172,90 @@ class SessionCloseDeadlineTest(unittest.TestCase):
                 await server.wait_closed()
 
         asyncio.run(run())
+
+
+class LastWriteTest(unittest.TestCase):
+    """The read ends while one taken frame is unwritten, and that frame's own
+    write then decides the close."""
+
+    def _run(self, *, finish: bool, end_read, close_host: bool = False) -> None:
+        async def run(outcome: str) -> None:
+            server, client = Host(), Host()
+            heard: list[str] = []
+            never = asyncio.Event()
+
+            async def notes(verb, _args) -> None:
+                heard.append(verb)
+                if verb == "wait":
+                    await never.wait()
+
+            client.publish("notes", notes)
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            served = accepted.serve()
+            pending: list[asyncio.Future] = [served, dialed.serve()]
+            lost = OSError("write failed")
+            try:
+                target = await asyncio.wait_for(accepted.fetch("notes"), 3)
+                if finish:
+                    # The close waits for this call, so no CLOSE is delivered.
+                    pending.append(asyncio.ensure_future(accepted.send(target, "wait", [])))
+                await turns()
+                server_end.unread = asyncio.Event()
+                await accepted.tell(target, "last", [])
+                await turns()
+                self.assertTrue(accepted._outbound.write_waits)
+                if finish:
+                    close = accepted.close(pending=PendingWork.FINISH, grace_ms=None)
+                else:
+                    close = server.close() if close_host else accepted.close()
+                closing = asyncio.ensure_future(close)
+                pending.append(closing)
+                await turns()
+                self.assertEqual(accepted.close_delivered, not finish)
+                end_read(served, server_end)
+                await turns()
+                self.assertFalse(closing.done(), "the close did not wait for its last write")
+                if outcome == "unread":
+                    with self.assertRaises(GlowcapError) as caught:
+                        await asyncio.wait_for(closing, 3)
+                    self.assertEqual(caught.exception.code, _abi.ERR_TIMEOUT)
+                    self.assertNotIn("read failed", [str(error) for error in accepted.terminal_failures])
+                    return
+                if outcome == "failed":
+                    server_end.broken = lost
+                server_end.unread.set()
+                if outcome == "failed":
+                    with self.assertRaises(OSError) as raised:
+                        await asyncio.wait_for(closing, 3)
+                    self.assertIs(raised.exception, lost)
+                    self.assertEqual(accepted.terminal_failures, (lost,))
+                else:
+                    await asyncio.wait_for(closing, 3)
+                    self.assertEqual(accepted.terminal_failures, ())
+                    await turns()
+                    self.assertEqual(heard[-1:], ["last"])
+            finally:
+                never.set()
+                await retire((server, client), (server_end, client_end), pending)
+
+        for outcome in ("written", "failed", "unread"):
+            with (
+                self.subTest(outcome=outcome),
+                patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 100 if outcome == "unread" else 5000),
+            ):
+                asyncio.run(run(outcome))
+
+    def test_a_read_that_fails_under_a_cancelling_close_leaves_its_last_write_to_decide(self) -> None:
+        def fail_read(_served, channel) -> None:
+            channel.inbound.put_nowait(OSError("read failed"))
+
+        for close_host in (False, True):
+            with self.subTest(close_host=close_host):
+                self._run(finish=False, end_read=fail_read, close_host=close_host)
+
+    def test_a_cancelled_serve_under_a_finishing_close_leaves_its_last_write_to_decide(self) -> None:
+        self._run(finish=True, end_read=lambda served, _channel: served.cancel())
 
 
 if __name__ == "__main__":

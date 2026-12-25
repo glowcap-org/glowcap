@@ -88,6 +88,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		prefix: new Uint8Array(HOST_OUTBOUND_PREFIX_CAP),
 		prefixLen: new Uint8Array(8),
 	};
+	frameUnwritten = false;
+	// The application's close promised to send what is queued.
+	#finishing = false;
 	// Distributed GC (ADR-0025), opt-in and off by default (see `gc.ts`).
 	gcEnabled = false;
 
@@ -347,12 +350,12 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	recordReadFailure(error: unknown): void {
-		if (this.closeDelivered) return;
-		if (!this.closing) this.recordWireConsequence(error);
-		else if (!this.#released && this.#transportClose === null) {
-			if (this.#outbound.inPass) this.recordWireConsequence(error);
-			this.reportTransportClosed(error);
-		}
+		if (this.#released || this.#transportClose !== null || (this.closeDelivered && !this.#finishing)) return;
+		if (!this.#closing) return this.recordWireConsequence(error);
+		if (this.#finishing && this.frameUnwritten) this.recordWireConsequence(error);
+		this.reportTransportClosed(error);
+		// Closing the channel ends a write still parked on the partner.
+		if (this.closeDelivered && this.#wireFailure !== null) void settled(this.closeTransport());
 	}
 
 	reportTransportClosed(cause?: unknown): void {
@@ -405,7 +408,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		const encoded = encodeCloseOptions(options);
 		if (this.#closePromise !== null) {
 			if (!this.#released && !this.#outbound.closeDelivered) {
-				this.#beginClose(encoded);
+				this.#beginClose(encoded, options);
 				if (insideTurn()) {
 					void Promise.resolve().then(() => this.#host.scheduleKick());
 				} else {
@@ -446,7 +449,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			closeResolve = resolve;
 			closeReject = reject;
 		});
-		this.#beginClose(encoded);
+		this.#beginClose(encoded, options);
 		this.#closePromise = closePromise;
 		this.#closeResolve = closeResolve;
 		this.#closeReject = closeReject;
@@ -470,8 +473,10 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		await this.#joinCloseBarrier(closePromise);
 	}
 
-	#beginClose(encoded: Uint8Array): void {
+	#beginClose(encoded: Uint8Array, { pending }: CloseOptions): void {
 		checkHost(hostS.glowcap_host_session_close(this.#ptr, ab(encoded), monotonicNowMs()));
+		// A cancel is never undone by a later finish.
+		this.#finishing = pending === "finish" && (this.#finishing || !this.#closing);
 		this.#closing = true;
 		// The close call escalates pending-work policy while a close driver may
 		// already be parked; wake it so it re-reads progress.

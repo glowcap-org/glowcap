@@ -49,6 +49,8 @@ pub const stageHeldSettlement = promise_vow.stageHeld;
 pub const stageLocalSettlement = promise_vow.stageLocal;
 pub const vowPromiseAwaitsStaging = promise_vow.awaitsStaging;
 pub const listenSettled = promise_answer.listenSettled;
+pub const settledAnswerTarget = promise_answer.settledTarget;
+pub const RemoteTarget = promise_answer.RemoteTarget;
 pub const vowMoved = origins.moveVow;
 pub const ChainEnd = promise_chain.ChainEnd;
 pub const chainEnd = promise_chain.chainEnd;
@@ -400,7 +402,7 @@ fn settleProjections(self: *Host, id: capability.PromiseId, resolved: capability
 /// `value`. Pressure leaves it owed and waiting. Any other refusal, one no
 /// session's room would clear included, is told to the recipient as its
 /// break. The row is returned as the walk goes on with it, null once it is
-/// gone.
+/// gone. `promise_pressure.Refusal` says why the cause is `anyerror`.
 pub fn refuseProjection(
     self: *Host,
     id: capability.PromiseId,
@@ -457,6 +459,7 @@ pub fn breakProjection(self: *Host, recipient: *HostSession, projection: Row.Pro
 /// and can never hear, so its session ends with the cause. Ending a session
 /// fires listeners that may grow or rehash the rows, so the row is fetched
 /// again, null once it is gone, and the walk starts over on what is left.
+/// `promise_pressure.Refusal` says why the cause is `anyerror`.
 fn endProjection(self: *Host, id: capability.PromiseId, row: *Row, next: *usize, recipient: *HostSession, err: anyerror) ?*Row {
     _ = promise_projection.removeAt(self, id, row, next.*);
     if (!engine.Peer.answerTargetGone(err)) {

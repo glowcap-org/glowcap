@@ -69,13 +69,7 @@ export class Outbound {
 	/** Whether a pass is running or has been requested. While neither is true,
 	 * no frame the core announced waits to be written. */
 	get writing(): boolean {
-		return this.#wanted || this.inPass;
-	}
-
-	/** Whether a pass is running. One the reader can observe is waiting on the
-	 * transport, with a frame the core no longer counts as queued. */
-	get inPass(): boolean {
-		return this.#finished < this.#started;
+		return this.#wanted || this.#finished < this.#started;
 	}
 
 	/** Wait until pass `covering` has finished. A writer that exited first

@@ -235,7 +235,7 @@ impl HostShared {
 				let _deliver = crate::trampoline::DeliverGuard::enter_host(self);
 				crate::action::park(self)
 			};
-			crate::finalizer::drain();
+			let mut released = crate::finalizer::drain();
 			// The Host handed these actions out and keeps no copy, so they
 			// run even when the drain that parked them failed.
 			let mut first_failure = None;
@@ -250,8 +250,20 @@ impl HostShared {
 				});
 				false
 			});
-			crate::finalizer::drain();
-			if parked.is_empty() && !yielded && !persistence_progress && first_failure.is_none() {
+			released |= crate::finalizer::drain();
+			// A behavior the park ran may have dropped a session, a reference
+			// or a resolver. Releasing one can queue output, so the drain takes
+			// another look after it.
+			if crate::gc::parked(self) {
+				released = true;
+				if let Err(error) = crate::gc::release_parked(self) {
+					first_failure = Some(match first_failure.take() {
+						Some(primary) => primary.with_secondary(error),
+						None => error,
+					});
+				}
+			}
+			if parked.is_empty() && !yielded && !persistence_progress && !released && first_failure.is_none() {
 				return Ok(());
 			}
 			for action in parked {

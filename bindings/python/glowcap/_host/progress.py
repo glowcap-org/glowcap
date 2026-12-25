@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from .._action import _Handlers, _park_actions, _run_action
 from .._errors import _check_host
 from .._ffi_host import _host
-from .._trampoline import _inside_turn
+from .._trampoline import _inside_callback, _inside_turn
 from .finalizer import _drain_deferred_finalizer_states, _parked_releases
 from .state import HostMixinBase
 
@@ -65,7 +65,7 @@ class _ProgressMixin(HostMixinBase):
         return self._sessions.get(ptr)
 
     def park_release(self, release: Callable[[], None]) -> None:
-        """Park a C release the host refused inside a behavior callback. The
+        """Park a C release the host refuses inside a callback. The
         next drain, the head of :meth:`kick_actions`, or the feed's unwind,
         runs it where it is legal. The parked list is thread-local (see
         ``_parked_releases``), so independent Host threads cannot drain one
@@ -76,7 +76,7 @@ class _ProgressMixin(HostMixinBase):
         """Run every parked release, always outside a callback frame where the
         C tier accepts them. Called at the head of :meth:`kick_actions` and
         right after a feed returns. Binding-internal."""
-        if _inside_turn():
+        if _inside_callback():
             return
         releases = _parked_releases()
         ran_any = bool(releases)

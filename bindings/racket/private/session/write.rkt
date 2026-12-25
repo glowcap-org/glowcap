@@ -68,6 +68,7 @@
                   [(= rc WOULD-BLOCK) (if queued? 'queued-drained 'empty)]
                   [else
                    (check/host rc)
+                   (set-box! (session-frames-in-hand? c) #t)
                    (define out
                      (dynamic-wind
                       void
@@ -114,5 +115,6 @@
                 (write-loop #t))
               wrote?)))
       (when wrote?
-        ((async-transport-flush! tr)))
+        ((async-transport-flush! tr))
+        (set-box! (session-frames-in-hand? c) #f))
       (unless (eq? status 'empty) (batch-loop)))))

@@ -72,10 +72,12 @@ class Session(_LifecycleMixin, _VerbsMixin):
         # close is in flight. The terminal coordinator drains every request.
         self._loop_close_tasks: set[asyncio.Task[None]] = set()
         self._close_request_signature: tuple[int, int, int] | None = None
-        self._transport_lost = False
         # Set by the one report of a closed transport. Pump-internal.
         self.transport_reported = False
         self._transport_close_started = False
+        # Whether this session's close cancelled its work, by request or because
+        # its grace period ran out. A cancel owes the partner no output.
+        self._close_cancelled = False
         self._close_deadline: asyncio.TimerHandle | None = None
         # Whether that deadline passed, and the terminal join it ends if so.
         self._close_expired = False
@@ -314,6 +316,11 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Whether a writer pass is running or requested. Pump seam."""
         return self._outbound.writing
 
+    @property
+    def close_cancelled(self) -> bool:
+        """Whether this session's close cancelled its work. Pump seam."""
+        return self._close_cancelled
+
     async def writer_exited(self) -> None:
         """Return once this session's writer has exited. Pump seam."""
         await self._outbound.exited()
@@ -322,6 +329,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Have the writer drain what the core queued ahead of a CLOSE
         action, then retire the session and settle an explicit close with
         ``result``. Binding-internal."""
+        self._close_cancelled |= self._host.cancel_requested or result == _abi.ERR_TIMEOUT
         self.arm_close_deadline()
         self._outbound.close_after_flush(result)
 

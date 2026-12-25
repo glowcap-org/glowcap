@@ -43,7 +43,6 @@ def _stub_session(transport, *, released: bool, wire_failure=None):
     session._serve_task = None
     session._wire_failure = wire_failure
     session._failure_ledger = TerminalFailures()
-    session._transport_lost = False
     session._transport_close_started = released
     return session
 

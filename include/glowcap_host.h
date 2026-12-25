@@ -719,16 +719,17 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
 /* Pop the next embedder action into *out_action, or return
    GLOWCAP_ERR_WOULD_BLOCK when none is pending. Queued Host work resumes
    before the pop, and a FLUSH first resumes input its session held for outbound
-   room. Both may invoke GlowcapHostBehavior synchronously; binding runtimes must
-   install their Host delivery context around every drain. A DIAL carries ticket
-   and route_index (borrow the exact pending view with glowcap_host_pending_dial).
+   room. Both may invoke GlowcapHostBehavior synchronously, as many other calls
+   do, so record the Host with each registered behavior: a context installed
+   around chosen calls misses the others. A DIAL carries ticket and route_index
+   (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
    glowcap_host_next_action call, which frees them. The call may return
    GLOWCAP_ERR_INTERNAL under allocator pressure before an action is handed out; no
    action or authority is lost, and the embedder retries this same drain call when
    pressure subsides. Held input that cannot resume for lack of memory fails no
-   call: it ends its session, glowcap_host_session_last_abort names OutOfMemory,
-   and that session's CLOSE follows. See the one loop rule in the header preamble.
+   call: it ends its session, glowcap_host_session_last_abort names OutOfMemory or
+   EventServeOutOfMemory, and that session's CLOSE follows. See the one loop rule in the header preamble.
    Refused inside a callback. */
 int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_action);
 /* Opt-in convenience drain over glowcap_host_next_action (ADR-0022). Still pops through the pull-queue internally; does not replace
@@ -736,8 +737,8 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    arm reported progress (optional, may be NULL). *out_yielded is 1 when the
    finite Host scheduler requested another embedder turn (optional, may be NULL);
    return to the reactor before draining again. Resuming work may invoke
-   GlowcapHostBehavior synchronously before an action hook runs, so binding
-   runtimes must install their Host delivery context around this whole call. A pop
+   GlowcapHostBehavior synchronously before an action hook runs. A behavior finds
+   its Host as glowcap_host_next_action describes, never from this call. A pop
    that fails ends the drain with the code and last error glowcap_host_next_action
    reports, and the actions already handed to hooks stay handled. The drain reads
    the host after a hook returns, so glowcap_host_release and a second drain are

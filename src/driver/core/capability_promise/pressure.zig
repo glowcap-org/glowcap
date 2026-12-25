@@ -53,6 +53,10 @@ fn wait(
 }
 
 /// What a refused step comes to.
+///
+/// The cause is `anyerror` here and in every function that carries one. Each
+/// step infers its own error set, and no named set accepts them all. Nothing
+/// switches on the cause: it is rendered by name or recorded on a session.
 pub const Refusal = union(enum) {
     /// The step waits for a session's room, and runs again when it comes.
     waits,

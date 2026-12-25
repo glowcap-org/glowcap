@@ -226,6 +226,8 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # FFI Host while the first owner is still joining its DIAL tasks.
         self._release_task: asyncio.Task | None = None
         self._release_started = False
+        # Set once a close cancels pending work. Binding-internal.
+        self.cancel_requested = False
         # Trampoline ctx of each Host publication, by published name, so
         # `Session.published_ref` can find the one it must bind. The registry is
         # process-global, not host-scoped, so nothing drops these when the host

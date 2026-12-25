@@ -167,24 +167,26 @@ pub(crate) fn drain_host_sessions(host: &Rc<HostShared>) -> Result<()> {
 }
 
 /// Drain one claimed batch outside a hosted callback. Re-refusals stay owned
-/// for the next boundary and therefore cannot spin this turn.
-pub(crate) fn drain() {
+/// for the next boundary and therefore cannot spin this turn. Returns whether
+/// it released anything, because a release can queue Host work.
+pub(crate) fn drain() -> bool {
 	if crate::trampoline::inside_turn() {
-		return;
+		return false;
 	}
-	let count = PENDING.with(|pending| pending.borrow().len());
+	let count = pending_count();
 	if count == 0 {
-		return;
+		return false;
 	}
-	DRAINING.with(|active| {
-		if let Ok(_guard) = active.try_borrow_mut() {
-			drain_batch(count);
-		}
-	});
+	DRAINING.with(|active| match active.try_borrow_mut() {
+		Ok(_guard) => drain_batch(count),
+		Err(_) => false,
+	})
 }
 
-fn drain_batch(count: usize) {
+fn drain_batch(count: usize) -> bool {
+	let mut released = false;
 	for _ in 0..count {
+		let waiting = pending_count();
 		let Some(item) = PENDING.with(|pending| pending.borrow_mut().pop_front()) else {
 			break;
 		};
@@ -318,8 +320,11 @@ fn drain_batch(count: usize) {
 				}
 			}
 		}
+		// A refusal put its owner back.
+		released |= pending_count() < waiting;
 	}
 	reclaim_empty_queue();
+	released
 }
 
 /// Finish deferred FFI releases on the current executor thread after closing

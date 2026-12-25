@@ -111,6 +111,9 @@ pub(crate) struct ChannelWire {
 	pub(crate) retiring: Cell<bool>,
 	// Cancelling a partial frame poisons subsequent writes, even after unlocking.
 	pub(crate) torn: Cell<bool>,
+	// A read that failed under a close, when no write was waiting. It is a
+	// clean end unless something else then shows that the close lost output.
+	pub(crate) failed_read: RefCell<Option<Error>>,
 	pub(crate) outbound: crate::pump::writer::Outbound,
 }
 
@@ -125,6 +128,9 @@ pub(crate) struct SessionShared {
 	// reporting EOF), so the serve loop can tell a read cancelled by our own
 	// close from a real fault.
 	pub(crate) closing: Cell<bool>,
+	// The Host took a cancel before it delivered this session's close, so the
+	// session owes its partner no more output.
+	pub(crate) cancelled: Cell<bool>,
 	pub(crate) released: Cell<bool>,
 	// Whether the loop has been told to serve this session. Serving is
 	// idempotent in the driver, so the first success settles it here and later
@@ -186,6 +192,7 @@ impl SessionShared {
 				close_reported: Cell::new(false),
 				retiring: Cell::new(false),
 				torn: Cell::new(false),
+				failed_read: RefCell::new(None),
 				outbound: crate::pump::writer::Outbound::new(),
 			})),
 		)
@@ -212,6 +219,7 @@ impl SessionShared {
 			host,
 			wire,
 			closing: Cell::new(false),
+			cancelled: Cell::new(false),
 			released: Cell::new(false),
 			served: Cell::new(false),
 			release_pending: Cell::new(false),
@@ -415,7 +423,19 @@ impl SessionShared {
 	}
 
 	pub(crate) fn record_close_result(&self, result: i32) {
+		// The Host cancels a finish whose grace ran out, and names it here.
+		if result == sys::ERR_TIMEOUT {
+			self.note_cancelled();
+		}
 		self.close_result.set(Some(result));
+	}
+
+	/// Note a cancel the Host took, for this session or for all of them. A
+	/// close it had already delivered keeps the terms it was delivered under.
+	pub(crate) fn note_cancelled(&self) {
+		if !self.close_delivered() {
+			self.cancelled.set(true);
+		}
 	}
 
 	/// The core already ended this session. Reading is over, and the writer
@@ -425,17 +445,18 @@ impl SessionShared {
 	}
 
 	pub(crate) fn record_wire_failure(&self, failure: crate::Error) {
-		let mut retained = self.wire_failure.borrow_mut();
-		if retained.is_none() {
-			*retained = Some(failure);
+		if self.wire_failure.borrow().is_none() {
+			self.record_wire_consequence(failure);
 		}
 	}
 
 	/// Record one new I/O consequence at its effect owner. Re-observation of
-	/// the terminal result uses `record_wire_failure` instead.
+	/// the terminal result uses `record_wire_failure` instead. A failed read
+	/// that was held came first, so the first consequence makes it the failure.
 	pub(crate) fn record_wire_consequence(&self, failure: crate::Error) {
 		let mut retained = self.wire_failure.borrow_mut();
-		*retained = Some(match retained.take() {
+		let held = || self.channel().and_then(|channel| channel.failed_read.take());
+		*retained = Some(match retained.take().or_else(held) {
 			Some(primary) => primary.with_secondary(failure),
 			None => failure,
 		});

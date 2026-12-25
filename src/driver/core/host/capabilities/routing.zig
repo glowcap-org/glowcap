@@ -13,6 +13,7 @@ const actors = @import("actors");
 const host_mod = @import("../../host.zig");
 const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
+const host_admission = @import("../admission.zig");
 const itemsDepth = @import("../../value.zig").itemsDepth;
 
 const Host = host_mod.Host;
@@ -94,8 +95,24 @@ pub fn routeCapability(
     ref: capability.Ref,
     gate: Gate,
 ) !RoutedSend {
+    return routeUnder(self, session, ref, gate, host_admission.admitSessionOperation);
+}
+
+/// Route an operation that waited on a promise. It was admitted when it
+/// queued, so a session that began to finish since still carries it.
+pub fn routeQueued(self: *Host, session: *HostSession, ref: capability.Ref) !RoutedSend {
+    return routeUnder(self, session, ref, .any_target, host_admission.admitSessionContinuation);
+}
+
+fn routeUnder(
+    self: *Host,
+    session: *HostSession,
+    ref: capability.Ref,
+    gate: Gate,
+    comptime admit: @TypeOf(host_admission.admitSessionOperation),
+) !RoutedSend {
     try self.claimOwner();
-    try self.admitSessionOperation(session);
+    try admit(self, session);
     try self.checkSession(session);
     const target = try self.capabilities.liveTarget(ref);
     return switch (target) {
@@ -106,18 +123,19 @@ pub fn routeCapability(
         .remote => |remote| blk: {
             if (gate == .object_only and remote.far.kind != .object) return error.UncallableTarget;
             const home = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed;
-            if (home != session) try self.admitSessionOperation(home);
+            if (home != session) try admit(self, home);
             try self.checkSession(home);
             if (!home.served.port.peer.session_state.holdsImport(remote.far.import_position) or
                 home.served.port.peer.session_state.hostCapabilityFor(remote.far.import_position) != ref.raw())
                 return error.UnknownCapability;
             break :blk .{ .session = home, .target = .{ .far = remote.far } };
         },
-        .deferred => |id| return routeCapability(
+        .deferred => |id| return routeUnder(
             self,
             session,
             try capability_promise.resolvedRef(self, id),
             gate,
+            admit,
         ),
     };
 }

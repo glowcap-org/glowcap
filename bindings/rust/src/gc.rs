@@ -78,6 +78,18 @@ pub(crate) fn drain(host: &HostShared) -> crate::Result<()> {
 	if let Some(failure) = host.take_background_failure() {
 		return Err(failure);
 	}
+	release_parked(host)
+}
+
+/// Whether a drop left a release that no drain has made yet.
+pub(crate) fn parked(host: &HostShared) -> bool {
+	!(host.gc_pending.borrow().is_empty()
+		&& host.vow_gc_pending.borrow().is_empty()
+		&& host.resolver_abandon_pending.borrow().is_empty())
+}
+
+/// The releases of [`drain`], for a drain that has already begun.
+pub(crate) fn release_parked(host: &HostShared) -> crate::Result<()> {
 	if host.raw().is_null() {
 		retire(host);
 		return Ok(());
