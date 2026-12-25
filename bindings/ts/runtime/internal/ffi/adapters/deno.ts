@@ -1,30 +1,25 @@
 // Deno FFI adapter. The shared pointer wrapper keeps native pointers opaque.
 
-import type { FfiCallback, FfiType, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
+import type { FfiCallback, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
 import { type PtrBridge, wrapCallbackFn, wrapSymbols } from "./ptr_wrap.ts";
 
-// deno-lint-ignore no-explicit-any
-const D = (globalThis as any).Deno;
-
-// Deno's FFI type names match our vocabulary one for one.
-function denoType(t: FfiType): Deno.NativeType {
-	return t as Deno.NativeType;
-}
-
+// Every runtime loads this module, so the `Deno` global is read only inside
+// the functions a Deno process calls. Its FFI type names match our vocabulary
+// one for one.
 function denoDef(def: SymbolDef): Deno.ForeignFunction {
 	return {
-		parameters: def.parameters.map(denoType),
-		result: denoType(def.result),
+		parameters: def.parameters,
+		result: def.result,
 		...(def.nonblocking ? { nonblocking: true } : {}),
 	};
 }
 
 const bridge: PtrBridge<Deno.PointerValue> = {
 	toPtr(p: Deno.PointerValue): Ptr {
-		return p === null ? 0n : BigInt(D.UnsafePointer.value(p));
+		return p === null ? 0n : BigInt(Deno.UnsafePointer.value(p));
 	},
 	fromPtr(p: Ptr): Deno.PointerValue {
-		return D.UnsafePointer.create(p);
+		return Deno.UnsafePointer.create(p);
 	},
 };
 
@@ -35,14 +30,14 @@ const ffi: RuntimeFfi = {
 		for (const [name, def] of Object.entries(defs)) {
 			denoDefs[name] = denoDef(def);
 		}
-		return wrapSymbols(defs, D.dlopen(path, denoDefs).symbols, bridge);
+		return wrapSymbols(defs, Deno.dlopen(path, denoDefs).symbols, bridge);
 	},
 
 	makeCallback(
 		def: SymbolDef,
 		fn: (...args: unknown[]) => unknown,
 	): FfiCallback {
-		const cb = new D.UnsafeCallback(denoDef(def), wrapCallbackFn(def, fn, bridge));
+		const cb = new Deno.UnsafeCallback(denoDef(def), wrapCallbackFn(def, fn, bridge));
 		return {
 			pointer: bridge.toPtr(cb.pointer),
 			close: () => cb.close(),
@@ -54,30 +49,32 @@ const ffi: RuntimeFfi = {
 		// adapter explicitly rather than relying on `UnsafePointer.of` returning
 		// null for a zero-length view.
 		if (buf.byteLength === 0) return 0n;
-		return bridge.toPtr(D.UnsafePointer.of(buf));
+		return bridge.toPtr(Deno.UnsafePointer.of(buf));
 	},
 
 	readMemory(ptr: Ptr, len: number): ArrayBuffer {
-		if (ptr === 0n || len === 0) return new ArrayBuffer(0);
+		const source = bridge.fromPtr(ptr);
+		if (source === null || len === 0) return new ArrayBuffer(0);
 		// One copy, straight from FFI memory into a buffer this side owns.
 		// `getArrayBuffer` would hand back a live view over the FFI bytes
 		// (as `writeMemory` below relies on), so a copy is what makes the
 		// result safe to keep past the call that lent the pointer.
 		const owned = new Uint8Array(len);
-		D.UnsafePointerView.copyInto(bridge.fromPtr(ptr), owned);
+		Deno.UnsafePointerView.copyInto(source, owned);
 		return owned.buffer;
 	},
 
 	writeMemory(ptr: Ptr, bytes: Uint8Array): void {
-		if (ptr === 0n || bytes.length === 0) return;
+		const target = bridge.fromPtr(ptr);
+		if (target === null || bytes.length === 0) return;
 		// getArrayBuffer here is a live view over the FFI memory, so writing
 		// through it writes the pointer's bytes directly.
-		const view = new D.UnsafePointerView(bridge.fromPtr(ptr));
-		new Uint8Array(view.getArrayBuffer(bytes.length) as ArrayBuffer).set(bytes);
+		const view = new Deno.UnsafePointerView(target);
+		new Uint8Array(view.getArrayBuffer(bytes.length)).set(bytes);
 	},
 
 	libSuffix() {
-		return D.build.os === "darwin" ? "dylib" : D.build.os === "windows" ? "dll" : "so";
+		return Deno.build.os === "darwin" ? "dylib" : Deno.build.os === "windows" ? "dll" : "so";
 	},
 };
 

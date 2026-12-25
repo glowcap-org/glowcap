@@ -61,11 +61,11 @@ export function wrapSymbols<NP>(
 		}
 		// deno-lint-ignore no-explicit-any
 		out[name] = (...args: any[]) => {
-			for (const i of params) args[i] = bridge.fromPtr(args[i] as Ptr);
+			for (const i of params) args[i] = bridge.fromPtr(args[i]);
 			const r = fn(...args);
 			// A runtime that runs the call inline returns its value, not a promise.
 			if (holds && r instanceof Promise) return holdUntilSettled(args, r);
-			return result ? bridge.toPtr(r as NP) : r;
+			return result ? bridge.toPtr(r) : r;
 		};
 	}
 	return out;
@@ -76,15 +76,16 @@ export function wrapSymbols<NP>(
  * `wrapSymbols`, for the JS function an FFI callback invokes. */
 export function wrapCallbackFn<NP>(
 	def: SymbolDef,
-	fn: (...args: unknown[]) => unknown,
+	// deno-lint-ignore no-explicit-any
+	fn: (...args: any[]) => any,
 	bridge: PtrBridge<NP>,
 	// deno-lint-ignore no-explicit-any
 ): (...args: any[]) => any {
 	const { params, result } = ptrPlan(def);
 	// deno-lint-ignore no-explicit-any
 	return (...args: any[]) => {
-		for (const i of params) args[i] = bridge.toPtr(args[i] as NP);
+		for (const i of params) args[i] = bridge.toPtr(args[i]);
 		const r = fn(...args);
-		return result ? bridge.fromPtr(r as Ptr) : r;
+		return result ? bridge.fromPtr(r) : r;
 	};
 }

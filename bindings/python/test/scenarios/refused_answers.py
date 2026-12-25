@@ -53,7 +53,8 @@ async def _first_failures(host: Host) -> list:
 
 async def _a_gift_id_that_cannot_be_drawn_is_journaled() -> None:
     """A tell that hands one partner's capability to another has no answer to
-    break, so the C Host journals a gift id the binding could not draw."""
+    break, so the C Host journals a gift id the binding could not draw. The
+    binding records the reason first."""
 
     class NoEntropy:
         @staticmethod
@@ -64,9 +65,11 @@ async def _a_gift_id_that_cannot_be_drawn_is_journaled() -> None:
         with patch.object(_action, "secrets", NoEntropy):
             await to_recipient.tell(target, "keep", [gift])
             failures = await _first_failures(host)
-        assert [failure.operation for failure in failures] == ["handoff.gift"], failures
-        assert failures[0].layer is FailureLayer.CORE, failures
-        assert failures[0].primary_name == "EntropyUnavailable", failures
+        assert [failure.operation for failure in failures] == ["host.action", "handoff.gift"], failures
+        reason, gift_failure = failures
+        assert reason.primary_message == "entropy unavailable", failures
+        assert gift_failure.layer is FailureLayer.CORE, failures
+        assert gift_failure.primary_name == "EntropyUnavailable", failures
 
 
 async def _a_refused_gift_id_settles_its_ticket() -> None:

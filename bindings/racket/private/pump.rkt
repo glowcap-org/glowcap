@@ -56,8 +56,6 @@
          HANDSHAKE-TIMEOUT-MS
          await-session-written!
          feed-bytes!
-         host-feed-bytes
-         host-resume-feed
          handle-transport-loss!
          session-reader-died?
          session-reader-died-evt
@@ -193,11 +191,8 @@
 ;; callbacks fire inside), then the actions the dispatch queued drain. The
 ;; library owns the unconsumed tail (a partial frame straddling two reads
 ;; stays buffered in the session), so one call moves the whole read. The serve
-;; loop resumes any retained tail through `resume-feed!`. On a refused
-;; stream the peer has already projected a typed op:abort; write it so the
-;; partner hears why, then raise the typed failure carrying the
-;; connection's `abort-info`. The FFI pin (`pin-immobile`) is a named Racket
-;; collector cost on every feed.
+;; loop resumes any retained tail through `resume-feed!`. The FFI pin (`pin-immobile`)
+;; is a named Racket collector cost on every feed.
 (define (feed-bytes! c got)
   (define buf (pin-immobile got))
   (drive-feed! c
@@ -228,30 +223,22 @@
         ;; live here, not before lock acquisition, or close can free the
         ;; FFI handle while this thread is waiting to feed it.
         (guard-retained 'session-serve c)
-        ;; A session that ended before this feed refuses it, which says nothing new. The
-        ;; report of its transport names why it ended.
-        (define input-was-closed? (session-terminated? c))
         (define-values (callback-failure rc)
           (call-latching-callbacks feed))
-        (define refusal
-          (and (not callback-failure)
-               (not (= rc OK))
-               (not (= rc WOULD-BLOCK))
-               (not (and (= rc ERR-CLOSED) input-was-closed?))
-               (capture-feed-refusal c rc)))
-        (cond
-          [(= rc WOULD-BLOCK) (void)]
-          [(eq? refusal 'no-memory)
-           (set-box! (async-connection-refeed (session-async c)) (retry-later! m))]
+        ;; A callback that raised is why the call failed, unless the Host had no room.
+        (define answer
+          (if (and callback-failure (not (= rc WOULD-BLOCK))) 'taken (read-feed-answer! c rc)))
+        (case answer
+          [(no-room) (void)]
+          [(no-memory) (set-box! (async-connection-refeed (session-async c)) (retry-later! m))]
           [else (spend!)])
         (host-drain-parked-releases! m)
         (define fx
           (merge-drain-effects (drain-effects '() #f #t callback-failure) (drain-host-actions! m)))
         (define (covering) (outbound-request! (session-outbound c)))
         (values fx
-                (cond
-                  [(exn? refusal) (cons refusal (covering))]
-                  [(= rc WOULD-BLOCK) (cons 'retry (covering))]
+                (case answer
+                  [(no-room refused) (cons answer (covering))]
                   [else 'done])))))
   (let loop () (feed-outcome! c (try-feed!) loop)))
 
@@ -268,18 +255,18 @@
 ;; writer must take those frames before the same bytes feed again. This thread
 ;; may be the only one driving the Host, so it keeps draining while it waits, and
 ;; calls held for room run although the partner is slow to read. A refusal
-;; ends the session once its abort is written, whichever verb was reading, because the
-;; Host never took the rest of that input and the stream cannot go on without it.
-;; `again` repeats the feed.
+;; lets the transport go once what the Host queued is written, whichever verb was reading,
+;; because the Host takes no more of the stream. The Host then names the session's failure,
+;; which is raised here. It names none for input that came after the session ended, and
+;; that input is dropped. `again` repeats the feed.
 (define (feed-outcome! c result again)
   (cond
     [(eq? result 'done) (void)]
-    [(eq? (car result) 'retry)
+    [(eq? (car result) 'no-room)
      (await-session-written! c (cdr result) 'session-serve drain-host!)
      (again)]
     [else
-     ;; tolerant: the writer keeps the failure of a lost abort as the consequence
-     ;; of the refusal raised here.
+     ;; tolerant: the writer keeps the failure of a lost frame on the session.
      (with-handlers ([exn:fail? void])
        (await-session-written! c (cdr result) 'session-serve))
      ((lose-session-transport! c))

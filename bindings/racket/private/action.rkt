@@ -45,18 +45,17 @@
   (release-kept!)])
 
 (provide drain-host-actions!
-         current-memory-retry-ms
          retry-later!
-         host-pump-drain
          host-commit!
          spawn-dial-worker
          cancel-dial-worker!)
 
-(struct dial-worker (thread cancelled?))
+(struct dial-worker (thread cancelled? cancelled))
 
 ;; A dial worker runs `body` (which owns its own unwind guard) in a fresh
 ;; thread once `start` is posted, then runs `on-exit` with breaks disabled
-;; however the thread ends, passing it a reader of the cancellation flag.
+;; however the thread ends, passing it a reader of the cancellation flag. `body` also
+;; takes an event that is ready once the dial is cancelled.
 ;; Cancellation is cooperative: it sets the flag and breaks the thread, so the
 ;; break unwinds through `run-dial!`'s dynamic-wind guard, which closes an
 ;; opened session and skips the failure report. `kill-thread` would skip that
@@ -68,6 +67,7 @@
 ;; of whichever thread happened to drain the DIAL would hold the Host's close.
 (define (spawn-dial-worker start body #:on-exit [on-exit void])
   (define cancelled? (box #f))
+  (define cancelled (make-semaphore 0))
   (define (cancelled-now?) (unbox cancelled?))
   (dial-worker
    (kept-thread
@@ -83,9 +83,10 @@
             (parameterize-break
              #t
              (park 'connect start)
-             (body cancelled-now?)))
+             (body cancelled-now? (semaphore-peek-evt cancelled))))
           (lambda () (on-exit cancelled-now?)))))))
-   cancelled?))
+   cancelled?
+   cancelled))
 
 ;; Mark `worker` cancelled and break it, once however often this runs. Returns
 ;; without waiting for it.
@@ -94,6 +95,7 @@
    (lambda ()
      (unless (unbox (dial-worker-cancelled? worker))
        (set-box! (dial-worker-cancelled? worker) #t)
+       (semaphore-post (dial-worker-cancelled worker))
        (break-thread (dial-worker-thread worker))))))
 
 ;; The Host's worker table is keyed by one integer for each attempt, so it needs
@@ -200,7 +202,7 @@
       (define worker
         (spawn-dial-worker
          start
-         (lambda (cancelled?) (run-dial! m ticket route-index cancelled?))
+         (lambda (cancelled? cancelled) (run-dial! m ticket route-index cancelled? cancelled))
          ;; The worker leaves the table and reads its cancellation in one
          ;; locked step, so exactly one of it and the canceller reports.
          #:on-exit

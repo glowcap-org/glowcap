@@ -9,7 +9,8 @@ import { hostS } from "./internal/ffi/host.ts";
 import { L } from "./internal/layout.ts";
 import { ab, outPointer } from "./internal/seam.ts";
 import { type Locator, OwnedLocator } from "./locator.ts";
-import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
+import { HANDSHAKE_TIMEOUT_MS } from "./pump.ts";
+import { Session } from "./session.ts";
 import { NULL } from "./internal/ffi/runtime.ts";
 import type { Connector, ConnectorRequest } from "./transport.ts";
 import {
@@ -90,6 +91,16 @@ export async function dialExporter(
 	});
 }
 
+/** Copy out the locator a borrowed view describes. */
+function locatorAt(view: Uint8Array<ArrayBuffer>): Locator {
+	const owned = OwnedLocator.cloneView(view);
+	try {
+		return owned.value();
+	} finally {
+		owned.release();
+	}
+}
+
 /** Execute one byte-fed Host DIAL action and report its terminal result. */
 export async function runDialTicket(
 	host: Host,
@@ -100,7 +111,6 @@ export async function runDialTicket(
 	let session: Session | null = null;
 	try {
 		if (host.released || signal?.aborted) return;
-		let locator: Locator;
 		let view = new Uint8Array(L.LOCATOR_VIEW_SIZE);
 		let count = new Uint8Array(L.ptrSize);
 		let hints: Uint8Array | null = null;
@@ -129,17 +139,12 @@ export async function runDialTicket(
 			);
 		}
 		checkHost(rc);
-		const owned = OwnedLocator.cloneView(view);
-		try {
-			locator = owned.value();
-		} finally {
-			owned.release();
-		}
+		const locator = locatorAt(view);
 		const source = new Uint8Array(L.ptrSize);
 		checkHost(hostS.glowcap_host_pending_dial_introducer(host.raw, ticket, routeIndex, ab(source)));
 		const sourcePtr = outPointer(source);
 		const introducer = sourcePtr === NULL ? null : host.getSession(sourcePtr) ?? null;
-		session = await dialExporter(locator!, host, { ticket, routeIndex }, signal, introducer);
+		session = await dialExporter(locator, host, { ticket, routeIndex }, signal, introducer);
 		const adopted = new Uint8Array(1);
 		const established = session;
 		const committed = await submitDialReport(host, signal, () => {
@@ -154,22 +159,15 @@ export async function runDialTicket(
 		// A reported dial retires close-relevant pending work; wake any parked
 		// close driver.
 		host.signalCloseActivity();
-		const reported = session;
-		void reported.serve().catch(async (error) => {
-			host.recordBackgroundFailure(error);
-			try {
-				await reported.closeTransport();
-			} catch (cleanup) {
-				host.recordBackgroundFailure(cleanup);
-			}
-		});
+		// No caller holds this session, so its failure is the DIAL action's.
+		void session.serve().catch((error) => host.recordCallerlessBindingFailure("host.action", error));
 		session = null;
 	} catch (error) {
 		if (session != null) {
 			try {
 				await session.closeTransport();
 			} catch (cleanup) {
-				host.recordBackgroundFailure(cleanup);
+				host.recordCallerlessBindingFailure("host.action", cleanup);
 			}
 		}
 		if (host.released || signal?.aborted) return;

@@ -62,10 +62,7 @@ export class OnionServer extends DriverServer {
 /** Host CapTP on a Tor onion service through the generic driver.
  * Tor's control exchange and constructor-release barrier complete before this returns. */
 export async function listen(options: NetlayerOptions, host?: Host): Promise<OnionServer> {
-	const existingLoop = host?.driverLoop;
-	const loop = existingLoop == null
-		? host == null ? DriverLoop.open() : DriverLoop.takeHost(host)
-		: existingLoop as DriverLoop;
+	const loop = host == null ? DriverLoop.open() : DriverLoop.of(host);
 	let listener: DriverListener | null = null;
 	try {
 		await installProvider(loop, options);

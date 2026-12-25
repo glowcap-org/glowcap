@@ -90,13 +90,14 @@ pub fn glowcap_host_session_close_progress(
 /// close action crossed its delivery boundary. Release remains separate and
 /// frees the retained shell.
 ///
-/// Binding close-input observation names one call-scoped u32 projection in
-/// Python, TypeScript, and Racket. Only a locally closing pump asks before dispatch:
-/// FINISH still admits input that can fail, while TERMINATING does not. The
-/// storage dies before feed begins. Reusing writer scratch could overwrite a
-/// prefix borrowed across an asynchronous write, and retaining another field
-/// charges every live session for a close-only observation. Active feeds skip
-/// the query and Rust keeps its out slot on the stack.
+/// Binding ended-session observation names one call-scoped u32 projection in
+/// Python, TypeScript, and Racket. Only a failed action drain asks, for the
+/// sessions that ended and cannot get their CLOSE until a drain succeeds. No
+/// feed asks, because a session that has ended refuses it. The storage dies in
+/// the call. Reusing writer scratch could overwrite a prefix borrowed across an
+/// asynchronous write, and retaining another field charges every live session
+/// for an observation of a failed drain. Rust keeps its out slot on the stack, and
+/// asks also in `handshake_live`, for a dial whose Host is finishing.
 pub fn glowcap_host_session_lifecycle_state(raw: ?*GlowcapHostSession, out_state: ?*u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

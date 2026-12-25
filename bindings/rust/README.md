@@ -412,14 +412,18 @@ After a channel is transferred to the Host, the Host owns closing it:
   failure. `take_failures()` lists it once, no session reports it, and the Host
   tries again every 250 ms. An open session keeps its output and waits. One
   that has ended closes with a timeout if the Host still cannot deliver its
-  close after 5 seconds. `Host::close` waits until a drain works. An action that
-  fails and a reference the Host refuses to release for good are listed there
-  too, and neither is retried.
+  close after 5 seconds. `Host::close` waits until a drain works.
+- `take_failures()` also lists an action that fails, a reference the Host
+  refuses to release for good, and the failure of a session the Host dialed for
+  itself. None of them is retried.
 - A reference the Host has no memory to release yet is not listed. The Host
   tries it again every 250 ms, and its other work goes on.
 - Input the Host has no memory to take does not end its session. The session
   reads nothing more and offers the same bytes every 250 ms, until the Host
   takes them or the session closes.
+- Input the Host refuses for good, such as a malformed frame, ends the session
+  with an `ErrorKind::Session` error whose abort names the cause. Input read
+  after a session has ended is dropped.
 - A stream that ends inside a frame fails the session, and the error's abort
   names `TruncatedFrame`. An unfinished handshake returns the same error. After
   a close, the partial frame counts for nothing.

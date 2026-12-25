@@ -8,17 +8,24 @@
          "../../private/session.rkt"
          "../../private/host.rkt"
          "../../private/constants.rkt"
-         (only-in "../../private/action.rkt" current-memory-retry-ms host-commit! host-pump-drain)
+         (only-in "../../private/action.rkt" host-commit!)
          "../../private/errors.rkt"
          "../../private/ffi-shared.rkt"
          (only-in "../../private/host-action-gen.rkt" HOST-ACTION-FAIL HOST-ACTION-SETTLE)
          (only-in "../../private/gc.rkt"
-                  discard-host-argument! drain-host-gc! host-ref-release park-vow-release!
-                  release-retain!)
+                  discard-host-argument! drain-host-gc! park-vow-release!
+                  release-resolver! release-retain!)
          (only-in "../../private/value.rkt" make-ref/internal)
-         (only-in "../../private/host/state.rkt" call-with-host host-drain-failing? host-ptr host-vows)
+         (only-in "../../private/host/state.rkt" call-with-host host-drain-failing? host-ptr
+                  host-retry-tick host-vows)
          (only-in "../../private/promise.rkt" release-vow! session-vow-id)
          "support.rkt")
+
+(define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
+(define host-pump-drain (test-hook "action.rkt" 'host-pump-drain))
+(define host-ref-release (test-hook "gc.rkt" 'host-ref-release))
+(define host-resolver-abandon (test-hook "gc.rkt" 'host-resolver-abandon))
+(define library-dial-failed (test-hook "host.rkt" 'library-dial-failed))
 
 (define unknown-id #xFFFFFFFFFFFF)
 (define (recorded-operations m) (map failure-event-operation (host-take-failures! m)))
@@ -185,6 +192,29 @@
   (void (within 5 "a Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a dial report the Host had no memory for is repeated\n")
 
+;; Section: the Host never has memory for the report of a failed dial. The report waits on
+;; the Host's one timer, and a close that cancels the dial ends that wait at once.
+(let ()
+  (define m (make-fresh-host))
+  (define report (unbox library-dial-failed))
+  (define reported (make-semaphore 0))
+  (define refusing
+    (make-byte-connector (list TRANSPORT-TCP) (lambda _args (error "no route"))))
+  (set-box! library-dial-failed (lambda _arguments (semaphore-post reported) ERR-INTERNAL))
+  (parameterize ([current-memory-retry-ms 60000])
+    (void
+     (thread
+      (lambda ()
+        (with-handlers ([exn:fail? void])
+          (host-enliven m "ocapn://127.0.0.1%3A1.tcp/s/c3Zj" #:connector refusing)))))
+    (await "a refused dial report" reported))
+  (sync-idle!)
+  (expect (unbox (host-retry-tick m)) "a refused dial report waits on a clock of its own")
+  (define closed (within 5 "a Host close over a refused dial report" (lambda () (host-close! m))))
+  (set-box! library-dial-failed report)
+  (expect (void? closed) (format "a close over a refused dial report: ~s" closed)))
+(printf "racket test OK: a close ends the wait of a dial report\n")
+
 ;; Section: a Host keeps a release while its drain fails too. One timer tries both, the
 ;; drain first, so an interval never holds two rounds. Only the drain is a failure.
 (let ()
@@ -222,3 +252,35 @@
           (format "only the failed drain is recorded: ~s" recorded))
   (void (within 5 "a Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: one timer tries a failed drain and a kept release\n")
+
+;; Section: a worker gives up a deferred answer the Host has no memory to end. The Host
+;; tries again at its retry interval and records nothing, and the caller then hears the
+;; reason. An answer the Host never minted is refused for good and recorded once.
+(parameterize ([current-memory-retry-ms 20])
+  (define m (make-fresh-host))
+  (define parked #f)
+  (define worker (host-spawn m (lambda _ (set! parked (host-defer-turn m)) (void))))
+  (define waiting (host-send-promise m worker 'work))
+  (define library-abandon (unbox host-resolver-abandon))
+  (define tries 0)
+  (set-box! host-resolver-abandon
+            (lambda arguments
+              (set! tries (add1 tries))
+              (if (<= tries 2) ERR-INTERNAL (apply library-abandon arguments))))
+  (define gave-up
+    (within 5 "giving up a deferred answer" (lambda () (resolver-abandon! parked "worker dropped"))))
+  (expect (void? gave-up) (format "an abandon that waits for memory raises nothing: ~s" gave-up))
+  (define heard (within 5 "the abandoned answer" (lambda () (host-await m waiting))))
+  (set-box! host-resolver-abandon library-abandon)
+  (expect (and (exn:fail? heard) (regexp-match? #rx"worker dropped" (exn-message heard)))
+          (format "the caller of an abandoned answer hears why: ~s" heard))
+  (expect (= tries 3) (format "an abandon refused twice was made ~a times" tries))
+  (define silent (recorded-operations m))
+  (expect (null? silent) (format "an abandon that waits for memory is no failure: ~s" silent))
+  (release-resolver! m unknown-id "unknown")
+  (drain-host-gc! m)
+  (define recorded (recorded-operations m))
+  (expect (equal? recorded '("host.release"))
+          (format "an abandon refused for good is one record: ~s" recorded))
+  (expect (void? (within 5 "a Host close" (lambda () (host-close! m)))) "the Host closes cleanly"))
+(printf "racket test OK: an abandoned answer is given up when the Host has memory\n")

@@ -19,8 +19,6 @@ import {
 } from "../../runtime/mod.ts";
 
 import { entryFor } from "../../runtime/trampoline.ts";
-import { hostError } from "../../runtime/errors.ts";
-import { type PumpHandle, raiseFeedRefusal } from "../../runtime/pump.ts";
 import { _connectIroh } from "../../iroh/impl.ts";
 
 import { recordCallerlessFailure, reportFailure } from "../../runtime/context.ts";
@@ -126,31 +124,6 @@ export async function run(): Promise<void> {
 				!bounded.at(-2)!.operation.includes("�"),
 			"the process fallback truncates UTF-8 at the shared byte bound",
 		);
-	}
-
-	{
-		const projectionFailure = new Error("abort write failed");
-		let retained: unknown;
-		const handle = {
-			released: true,
-			recordWireFailure: (error: unknown) => retained = error,
-			kickActions: () => {
-				assert(retained instanceof GlowcapError, "feed refusal is retained before draining effects");
-				return Promise.reject(projectionFailure);
-			},
-		} as unknown as PumpHandle;
-		try {
-			await raiseFeedRefusal(handle, hostError(INVALID_ARGUMENT));
-			assert(false, "feed refusal must throw");
-		} catch (error) {
-			assert(error instanceof GlowcapError, "feed refusal stays typed");
-			assert(error === retained, "feed refusal preserves its retained identity");
-			assert(
-				error.cause === projectionFailure,
-				"feed refusal retains the exact effect-drain failure as its cause",
-			);
-		}
-		ok("feed refusal retains a secondary effect-drain failure");
 	}
 
 	const parsedSturdyRef = parseSturdyRef(

@@ -29,7 +29,8 @@
 import type { Host } from "./host.ts";
 import type { Timer } from "./timer.ts";
 import { FirstFailure } from "./errors.ts";
-import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
+import { HANDSHAKE_TIMEOUT_MS } from "./pump.ts";
+import { Session } from "./session.ts";
 import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "./locator.ts";
 import type { Locator } from "./locator.ts";
 import { type WebSocketByteChannel, webSocketChannel } from "./websocket.ts";

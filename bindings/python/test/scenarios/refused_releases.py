@@ -38,7 +38,7 @@ async def _a_release_refused_for_good_is_recorded_once_and_dropped() -> None:
     await with_pair(body)
 
 
-async def _with_driven_dialer(body) -> None:
+async def with_driven_dialer(body) -> None:
     listener = await tcp.listen("127.0.0.1", 0)
     listener.host.publish("echo", lambda _verb, args: args[0])
     try:
@@ -114,8 +114,49 @@ async def _a_release_refused_for_now_is_made_again() -> None:
 
     for code in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
         await run(with_pair, code)
-        await run(_with_driven_dialer, code)
+        await run(with_driven_dialer, code)
         await run(with_pair, code, failed_drains=2)
+
+
+async def _a_refused_break_of_an_answer_follows_the_release_rule() -> None:
+    abandon = _gc._host.glowcap_host_resolver_abandon
+
+    async def run(pair, code: int, clears: bool) -> None:
+        async def body(accepted, dialed, _end) -> None:
+            tried: list[int] = []
+
+            def refuse(*args) -> int:
+                tried.append(code)
+                return code if not clears or len(tried) < 3 else abandon(*args)
+
+            async def fail(_verb, _args) -> None:
+                raise RuntimeError("no answer")
+
+            accepted.host.publish("failing", fail)
+            failing = await dialed.fetch("failing")
+            with (
+                patch.object(_gc._host, "glowcap_host_resolver_abandon", refuse),
+                patch.object(_abi, "HOST_MEMORY_RETRY_MS", 20),
+            ):
+                asked = asyncio.ensure_future(dialed.send(failing, "ask", []))
+                await asyncio.wait((asked,), timeout=3 if clears else 0.1)
+            recorded = [(f.operation, f.primary_result) for f in accepted.host.take_failures()]
+            if clears:
+                assert asked.done() and "no answer" in str(asked.exception()), asked
+                assert len(tried) == 3 and recorded == [], (tried, recorded)
+            else:
+                assert not asked.done(), asked
+                assert tried == [code] and recorded == [("host.release", code)], (tried, recorded)
+                asked.cancel()
+                await asyncio.gather(asked, return_exceptions=True)
+            assert accepted.host.terminal_failures == (), accepted.host.terminal_failures
+
+        await pair(body)
+
+    for pair in (with_pair, with_driven_dialer):
+        await run(pair, _abi.ERR_INTERNAL, True)
+        await run(pair, _abi.WOULD_BLOCK, True)
+        await run(pair, _abi.ERR_NOT_FOUND, False)
 
 
 async def _a_refused_session_release_is_recorded_and_never_repeated() -> None:
@@ -148,11 +189,13 @@ async def _a_refused_session_release_is_recorded_and_never_repeated() -> None:
                 patch.object(_pump._host, "glowcap_host_session_release", refuse),
                 patch.object(_pump._host, "glowcap_host_session_close_progress", close_progress),
             ):
-                failure = await raised(accepted.close())
-                assert await raised(accepted.close()) is failure
+                accepted.host.take_failures()
+                assert await raised(accepted.close()) is None
+                assert await raised(accepted.close()) is None
             assert not stale, "the close driver read a released handle"
-            assert isinstance(failure, GlowcapError) and failure.code == -abs(code), failure
-            assert accepted.released
+            recorded = [(f.operation, f.primary_result) for f in accepted.host.take_failures()]
+            assert recorded == [("host.release", -abs(code))], recorded
+            assert accepted.released and accepted.terminal_failures == ()
             # A late drain retry or transport report has no handle to give the Host.
             accepted.host._retry_waiting()
             await turns()
@@ -168,5 +211,6 @@ async def _a_refused_session_release_is_recorded_and_never_repeated() -> None:
 async def run() -> None:
     await _a_release_refused_for_good_is_recorded_once_and_dropped()
     await _a_release_refused_for_now_is_made_again()
+    await _a_refused_break_of_an_answer_follows_the_release_rule()
     await _a_refused_session_release_is_recorded_and_never_repeated()
     print("python test OK: a refused release is kept or dropped by its cause")

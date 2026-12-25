@@ -110,6 +110,19 @@ pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
         session.served.port.peer.recordSecondaryFailure(cleanup_err);
 }
 
+/// End `session` when its Peer closed itself over an answer it could not send
+/// (`Peer.failClosed`), with the cause the Peer recorded. No verb met that
+/// failure, so the pump looks for it on each visit. False for any other
+/// session.
+pub fn endFailedPeer(self: *Host, session: *HostSession) bool {
+    const peer = session.served.port.peer;
+    if (!peer.sessionIsClosed() or session.lifecyclePhase().condemned() or ended.failed(session)) return false;
+    const cause = peer.lastAbort() orelse return false;
+    ended.mark(session, .failed);
+    retire(self, session, session.served.closeReason(cause.error_name)) catch |err| peer.recordSecondaryFailure(err);
+    return true;
+}
+
 /// `session`'s Peer failed with `err`, and it is closed after this. When the
 /// engine already projected `err` on its way out, nothing is recorded or sent
 /// again. Otherwise `Peer.failClosed` records the cause, sends the abort the
@@ -147,9 +160,9 @@ pub fn condemnExhausted(self: *Host, session: *HostSession, err: anyerror, messa
     condemnAndClose(self, session, .resource_exhausted, message);
 }
 
-/// Whether the Peer's recorded cause is `err`. An open Peer can carry an older
-/// cause, a forwarded answer it could not complete (`ForwardContext.complete`),
-/// so only the same error is this failure.
+/// Whether the Peer's recorded cause is `err`. An open Peer can carry the
+/// record of a failure that did not close it (`Peer.emitFailure`), so only the
+/// same error is this failure.
 fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
     const cause = peer.lastAbort() orelse return false;
     return std.mem.eql(u8, cause.error_name, @errorName(err));

@@ -93,7 +93,9 @@ def _gift_id_completion_preserves_ffi_refusal() -> None:
     def unexpected_provide(_gift_id: bytes) -> None:
         raise AssertionError("entropy failure reached provide")
 
-    _answer_gift_id(refuse_entropy, unexpected_provide, mark_failed)
+    recorded: list[tuple[BaseException, int]] = []
+    _answer_gift_id(refuse_entropy, unexpected_provide, mark_failed, lambda error: recorded.append((error, failed)))
+    assert recorded == [(entropy_failure, 0)], recorded
     assert failed == 1, failed
 
     refusal = RuntimeError("ticket refused")
@@ -102,7 +104,7 @@ def _gift_id_completion_preserves_ffi_refusal() -> None:
         raise refusal
 
     try:
-        _answer_gift_id(lambda: bytes(32), refuse_provide, mark_failed)
+        _answer_gift_id(lambda: bytes(32), refuse_provide, mark_failed, recorded.append)
     except RuntimeError as observed:
         assert observed is refusal
     else:

@@ -52,8 +52,6 @@ impl SessionShared {
 			sys::SESSION_END_TRANSPORT => (error, None),
 			sys::SESSION_END_TRANSPORT_DISCARDED => (error, Some(self.host_failure())),
 			sys::SESSION_END_SESSION => {
-				// After a refused feed this names the failure the feed already
-				// recorded, and the first record stands.
 				self.record_wire_failure(self.host_failure());
 				(error, None)
 			}
@@ -79,7 +77,7 @@ impl SessionShared {
 	}
 
 	/// The failure the Host recorded for this session, as an error.
-	pub(crate) fn host_failure(&self) -> Error {
+	fn host_failure(&self) -> Error {
 		match crate::pump::last_abort(self) {
 			Ok(Some(abort)) => {
 				Error::with_detail(sys::ERR_SESSION, format!("host: {}", abort.error_name)).with_abort(Some(abort))

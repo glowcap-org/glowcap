@@ -82,10 +82,7 @@ export class RtcPeer {
 	readonly #pc: RTCPeerConnection;
 	#dc: RTCDataChannel | null = null;
 	#channel: ReturnType<typeof rtcChannel> | null = null;
-	readonly #open: Promise<void>;
-	#markOpen!: () => void;
-	#markOpenFailed!: (reason: unknown) => void;
-	#openSettled = false;
+	readonly #open = Promise.withResolvers<void>();
 	readonly #pendingLocal: RTCIceCandidateInit[] = [];
 	#pendingLocalBytes = 0;
 	#candidateSink: ((candidate: RTCIceCandidateInit) => void) | null = null;
@@ -98,20 +95,8 @@ export class RtcPeer {
 
 	constructor(init: RtcPeerInit) {
 		this.#pc = new RTCPeerConnection({ iceServers: init.iceServers ?? [] });
-		this.#open = new Promise((resolve, reject) => {
-			this.#markOpen = () => {
-				if (this.#openSettled) return;
-				this.#openSettled = true;
-				resolve();
-			};
-			this.#markOpenFailed = (reason) => {
-				if (this.#openSettled) return;
-				this.#openSettled = true;
-				reject(reason);
-			};
-		});
 		// best-effort: `waitOpen()` returns this same promise to its caller, who reads the failure.
-		void this.#open.catch(() => {});
+		void this.#open.promise.catch(() => {});
 		this.#pc.onicecandidate = (event) => {
 			if (this.#remoteDescriptionState === "closed" || !event.candidate) return;
 			let queued: IceCandidateSnapshot;
@@ -174,16 +159,16 @@ export class RtcPeer {
 		// closes the RTCPeerConnection, or its ICE agent and DTLS transport
 		// would outlive the session.
 		this.#channel = rtcChannel(dc, () => this.close());
-		if (dc.readyState === "open") this.#markOpen();
-		else dc.addEventListener("open", () => this.#markOpen(), { once: true });
+		if (dc.readyState === "open") this.#open.resolve();
+		else dc.addEventListener("open", () => this.#open.resolve(), { once: true });
 		dc.addEventListener(
 			"close",
-			() => this.#markOpenFailed(new Error("webrtc: data channel closed before opening")),
+			() => this.#open.reject(new Error("webrtc: data channel closed before opening")),
 			{ once: true },
 		);
 		dc.addEventListener(
 			"error",
-			() => this.#markOpenFailed(new Error("webrtc: data channel failed before opening")),
+			() => this.#open.reject(new Error("webrtc: data channel failed before opening")),
 			{ once: true },
 		);
 	}
@@ -332,7 +317,7 @@ export class RtcPeer {
 
 	/** Resolves when the data channel opens. */
 	waitOpen(): Promise<void> {
-		return this.#open;
+		return this.#open.promise;
 	}
 
 	/** The open channel a keyed session runs over. Call after `waitOpen`
@@ -355,7 +340,7 @@ export class RtcPeer {
 		this.#pendingLocal.length = 0;
 		this.#pendingLocalBytes = 0;
 		this.#candidateSink = null;
-		this.#markOpenFailed(closed);
+		this.#open.reject(closed);
 		try {
 			this.#channel?.close();
 		} finally {

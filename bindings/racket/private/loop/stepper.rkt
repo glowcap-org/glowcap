@@ -60,7 +60,6 @@
          listener-closed-exn
          loop-step-wait-ms
          loop-session-release!
-         driver-session-release
          loop-claim-reference-exporter)
 
 ;; ── The loop ─────────────────────────────────────────────────────────────────

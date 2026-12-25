@@ -1,6 +1,6 @@
 //! `glowcap_host_ref_release` states which refusals of a release clear with
 //! time, `glowcap_host_next_action` states it for an action's answer, and
-//! `glowcap_host_session_resume_feed` for held input. A binding keeps a
+//! `glowcap_host_session_feed` and its siblings for input. A binding keeps a
 //! released occurrence for those two codes and drops it for every other, so an
 //! error the core retries (`host/pump.retriesLater`) with another code would leak
 //! what it names, and a final error with one of the two would be retried forever.
@@ -16,49 +16,96 @@ const core = glowcap.driver.core;
 const stream_framing = glowcap.foundation.stream_framing;
 const expectOk = harness.expectOk;
 
-/// Final errors that share a retry code and that no release raises. A release
-/// issues no capability id and adds no proxy recipient: those two are in its
-/// type because a GC message is sent through the engine's one send. A session
-/// is released only outside a turn, where no ingress is busy.
-const unraised = [_]anyerror{ error.CapabilitySpaceExhausted, error.ProxyRecipientCapExceeded, error.IngressBusy };
-
-/// Check each error `release` can return, and count the ones that clear.
-fn expectRetryCodes(comptime release: anytype) !usize {
-    const Refusal = @typeInfo(@typeInfo(@TypeOf(release)).@"fn".return_type.?).error_union.error_set;
+/// Check each error `verb` can return: one the core retries has a retry code,
+/// and the final ones that share such a code are exactly `coincident`. A name
+/// the type gains or loses fails here until this file says what it means.
+/// Returns how many errors the core retries.
+fn expectRetryCodes(comptime verb: anytype, comptime coincident: []const anyerror) !usize {
+    const Refusal = @typeInfo(@typeInfo(@TypeOf(verb)).@"fn".return_type.?).error_union.error_set;
     const names = @typeInfo(Refusal).error_set.error_names.?;
     var retried: usize = 0;
+    var shared: usize = 0;
+    var failed = false;
     inline for (names) |name| {
         const err = @field(Refusal, name);
         const code = cd.testing.error_projection.fromError(err);
         const clears = code == c.GLOWCAP_ERR_INTERNAL or code == c.GLOWCAP_ERR_WOULD_BLOCK;
         const retries = core.testing.retriesLater(err);
-        errdefer std.debug.print("{s}: code {d}, retries {}\n", .{ name, code, retries });
-        if (std.mem.findScalar(anyerror, &unraised, err) == null)
-            try std.testing.expectEqual(retries, clears);
         retried += @intFromBool(retries);
+        const listed = std.mem.findScalar(anyerror, coincident, err) != null;
+        shared += @intFromBool(listed);
+        if (clears != (retries or listed) or (retries and listed)) {
+            std.debug.print("{s}: code {d}, retries {}, listed {}\n", .{ name, code, retries, listed });
+            failed = true;
+        }
     }
+    if (failed) return error.RetryCodeMismatch;
+    try std.testing.expectEqual(coincident.len, shared);
     return retried;
 }
 
+/// In the type of every verb that sends, because the engine has one send. A
+/// release's GC message issues no capability id and adds no proxy recipient,
+/// so a release raises neither.
+const send_only = [_]anyerror{ error.CapabilitySpaceExhausted, error.ProxyRecipientCapExceeded };
+
 test "a refused release has a retry code exactly when the core retries its error" {
-    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.releaseCapability));
-    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.vowRelease));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.releaseCapability, &send_only));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.vowRelease, &send_only));
     // A session's release takes no memory and sends nothing. The two refusals a
     // caller can meet are misuse. The rest name a Vat or an ingress that is gone,
-    // which no live session handle has.
+    // which no live session handle has. A session is released only outside a
+    // turn, where no ingress is busy.
     for ([_]anyerror{ error.ReenteredHost, error.WrongThread }) |err|
         try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.testing.error_projection.fromError(err));
-    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.releaseSession));
+    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.releaseSession, &.{error.IngressBusy}));
+    // Abandoning a deferred answer takes memory for its message and sends
+    // nothing itself. Its type is the Vat's whole refusal set, and a settle
+    // raises none of the three listed.
+    try std.testing.expectEqual(@as(usize, 1), try expectRetryCodes(core.Host.resolverAbandon, &.{ error.IngressBusy, error.NotQuiescent, error.ResourceExhausted }));
 }
+
+/// Final errors in the type of every verb that can serve an event. A feed or a
+/// resume meets them only in input it already took, and that ends the session
+/// with a last-abort, which is how the header tells them from a refusal that
+/// clears.
+const served = [_]anyerror{
+    error.CapabilitySpaceExhausted,
+    error.ProxyRecipientCapExceeded,
+    error.SessionOperationLimitReached,
+    error.HandshakeIncomplete,
+    error.PromisePending,
+    error.IngressBusy,
+    error.PreparedSettlementConsumed,
+    error.NotQuiescent,
+    error.ResourceExhausted,
+    error.EventServeOutOfMemory,
+};
 
 test "only a dial answer has a retry code" {
     // A gift id or a cancelled dial is answered on memory the Host already
     // holds, so its refusals are misuse and a binding never repeats the call.
-    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.provideGiftId));
-    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.giftIdFailed));
-    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.dialCancelled));
+    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.provideGiftId, &.{}));
+    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.giftIdFailed, &.{}));
+    try std.testing.expectEqual(@as(usize, 0), try expectRetryCodes(core.Host.dialCancelled, &.{}));
     // Queueing the ticket's next route can meet a lack of memory.
-    try std.testing.expectEqual(@as(usize, 1), try expectRetryCodes(core.Host.dialFailed));
+    try std.testing.expectEqual(@as(usize, 1), try expectRetryCodes(core.Host.dialFailed, &.{}));
+    // An answer that names a session not open yet is refused until it opens,
+    // and one at its operation limit until an operation settles.
+    _ = try expectRetryCodes(core.Host.exporterDialed, &.{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending });
+    // An open serves no event, and the Host's session limit clears when a
+    // session is released.
+    _ = try expectRetryCodes(core.Host.openPendingDial, &(served ++ .{ error.SessionLimitReached, error.RetainOverflow }));
+}
+
+test "a refused feed, resume or take has a retry code exactly when the core retries its error" {
+    _ = try expectRetryCodes(core.Host.feed, &served);
+    const streamed = served ++ .{error.StreamTailOutOfMemory};
+    _ = try expectRetryCodes(core.Host.feedBytes, &streamed);
+    _ = try expectRetryCodes(core.Host.feedTransportPacket, &streamed);
+    _ = try expectRetryCodes(core.HostSession.resumeFeed, &streamed);
+    // A take returns the Host's whole refusal set and raises none of these.
+    _ = try expectRetryCodes(core.HostSession.takeTransportOutbound, &.{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending });
 }
 
 /// A server whose session opened on a chunk that also carried a fetch, which

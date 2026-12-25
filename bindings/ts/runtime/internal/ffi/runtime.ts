@@ -54,7 +54,7 @@ export type FfiType =
  * copy-back. Undefined means every buffer is copied back, the safe default
  * for an unannotated table. */
 export interface SymbolDef {
-	parameters: readonly FfiType[];
+	parameters: readonly Exclude<FfiType, "void">[];
 	result: FfiType;
 	nonblocking?: boolean;
 	outBuffers?: readonly number[];
@@ -124,22 +124,26 @@ export interface RuntimeAdapter {
 
 // The two runtime globals this binding probes for. Bun and Deno each expose a
 // namesake global; anything else is unsupported and fails loud.
-const g = globalThis as { Bun?: unknown; Deno?: { dlopen?: unknown } };
+const bun: unknown = Reflect.get(globalThis, "Bun");
+const hasDenoFfi = typeof Deno !== "undefined" && typeof Deno.dlopen === "function";
 
 /** The detected host runtime. */
 export type RuntimeName = "deno" | "bun";
 
 function detectRuntime(): RuntimeName {
-	if (typeof g.Bun !== "undefined") return "bun";
-	if (typeof g.Deno !== "undefined" && typeof g.Deno.dlopen === "function") {
-		return "deno";
-	}
+	if (typeof bun !== "undefined") return "bun";
+	if (hasDenoFfi) return "deno";
 	throw new Error("unsupported runtime (Deno and Bun are supported)");
 }
 
 /** The browser installs its Wasm adapter under this key before it imports
  * `@glowcap/runtime`. An injected adapter bypasses native runtime detection. */
 export const injected_adapter_key = Symbol.for("glowcap.runtime.adapter");
+
+/** The adapter the browser installed, or undefined. */
+export function injectedAdapter(): RuntimeAdapter | undefined {
+	return Reflect.get(globalThis, injected_adapter_key);
+}
 
 /** The active adapter, resolved without a top-level await. An injected
  * adapter (the wasm browser binding) and Deno resolve here synchronously; Bun
@@ -148,11 +152,9 @@ export const injected_adapter_key = Symbol.for("glowcap.runtime.adapter");
  * flattens every module's top-level await, and the runtime's import graph
  * deadlocks around one. */
 function resolveSync(): RuntimeAdapter | undefined {
-	const injected = (globalThis as Record<symbol, unknown>)[injected_adapter_key];
-	if (injected !== undefined) return injected as RuntimeAdapter;
-	if (typeof g.Bun === "undefined" && typeof g.Deno?.dlopen === "function") {
-		return denoAdapter;
-	}
+	const injected = injectedAdapter();
+	if (injected !== undefined) return injected;
+	if (typeof bun === "undefined" && hasDenoFfi) return denoAdapter;
 	return undefined;
 }
 
@@ -181,10 +183,10 @@ let readying: Promise<RuntimeAdapter> | undefined;
 // Both the synchronous `active()` and the async `ensureRuntimeReady()` resolve
 // through here. Idempotent once the injected adapter is the selected one.
 function adoptInjectedAdapter(): void {
-	const injected = (globalThis as Record<symbol, unknown>)[injected_adapter_key];
+	const injected = injectedAdapter();
 	if (injected === undefined || selected === injected) return;
 	if (selected !== undefined && committed) return;
-	selected = injected as RuntimeAdapter;
+	selected = injected;
 	setActiveLayout(selected.layout ?? layout64);
 }
 
@@ -280,8 +282,9 @@ export function lazySymbols(
 		opened = symbols;
 		return symbols;
 	};
-	return new Proxy({} as Symbols, {
-		get: (_t, prop) => open()[prop as string],
+	const unopened: Symbols = {};
+	return new Proxy(unopened, {
+		get: (_t, prop) => Reflect.get(open(), prop),
 		has: (_t, prop) => prop in open(),
 	});
 }

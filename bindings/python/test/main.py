@@ -52,6 +52,7 @@ from scenarios import (
     iroh_failures,
     lifecycle,
     loop_fairness,
+    one_failure,
     reference_ownership,
     refused_answers,
     refused_releases,
@@ -156,6 +157,7 @@ def main() -> int:
     print("python test OK: local tell failure enters its Host diagnostic seam")
     asyncio.run(failures._a_released_host_refuses_a_gift_id())
     asyncio.run(refused_answers.run())
+    asyncio.run(one_failure.run())
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()

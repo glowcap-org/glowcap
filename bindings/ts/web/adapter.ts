@@ -182,15 +182,16 @@ export function makeWebAdapter(
 	function lowerArg(type: FfiType, value: unknown): unknown {
 		switch (type) {
 			case "buffer": {
-				if (value === null || value === undefined) return 0;
-				return stage(value as Uint8Array).ptr;
+				if (value == null) return 0;
+				if (!(value instanceof Uint8Array)) throw new TypeError("a buffer argument is not a Uint8Array");
+				return stage(value).ptr;
 			}
 			case "pointer":
 			case "usize":
 				return Number(value ?? 0);
 			case "u64":
 			case "i64":
-				return BigInt((value ?? 0n) as bigint | number);
+				return typeof value === "bigint" ? value : BigInt(Number(value ?? 0));
 			default:
 				return Number(value ?? 0);
 		}
@@ -205,7 +206,7 @@ export function makeWebAdapter(
 				return BigInt((Number(value) >>> 0) >>> 0);
 			case "u64":
 			case "i64":
-				return value as bigint;
+				return value;
 			default:
 				return Number(value);
 		}
@@ -236,8 +237,8 @@ export function makeWebAdapter(
 				for (let i = 0; i < def.parameters.length; i++) {
 					if (def.parameters[i] !== "buffer") continue;
 					if (def.outBuffers !== undefined && !def.outBuffers.includes(i)) continue;
-					const buf = args[i] as Uint8Array | null | undefined;
-					if (buf === null || buf === undefined || buf.length === 0) continue;
+					const buf = args[i];
+					if (!(buf instanceof Uint8Array) || buf.length === 0) continue;
 					const slot = memo.get(buf);
 					if (slot !== undefined && slot.ptr !== 0) {
 						buf.set(mem.subarray(slot.ptr, slot.ptr + slot.len));

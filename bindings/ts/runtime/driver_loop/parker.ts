@@ -50,8 +50,7 @@ export class Parker {
 	}
 
 	join(loop: ParkedDriverLoop, dup: number, failed: (error: unknown) => void): Promise<void> {
-		let exited!: () => void;
-		const gone = new Promise<void>((resolve) => (exited = resolve));
+		const { promise: gone, resolve: exited } = Promise.withResolvers<void>();
 		this.#rows.push({ loop, dup, exited, failed });
 		if (!this.#running) {
 			this.#running = true;

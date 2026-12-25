@@ -220,12 +220,15 @@ fn driveClose(self: *Host) void {
 
 /// The close's drive failed in a way no retry clears and no one session owns.
 /// Every session still open ends with `err` as its cause, as after any
-/// committed verb (`finishCommittedVerb`), and the close terminates.
+/// committed verb (`finishCommittedVerb`), and the close terminates. A drive
+/// can close the Host and then fail. A closed Host holds no session and keeps
+/// how it closed.
 fn failClose(self: *Host, err: anyerror) void {
     host_sessions.condemnRemainingSessions(self, err, "host closing");
     switch (self.lifecycle) {
         .terminating => |*terminal| terminal.abort_kind = .other,
-        else => startTermination(self, .other, false),
+        .active, .finishing => startTermination(self, .other, false),
+        .closed => return,
     }
     _ = advanceCloseLifecycle(self);
 }

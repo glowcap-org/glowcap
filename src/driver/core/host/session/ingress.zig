@@ -37,9 +37,18 @@ pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !vo
     }{ .c = session, .f = frame });
 }
 
+/// Refuse input for a session that has ended, with `SessionCondemned` however
+/// it did. One that refused a frame has ended too, before its embedder reports
+/// the transport. The refusal takes no input and records nothing, so the caller
+/// drops what it read and the end the session reports stands.
+pub fn checkServesInput(self: *Host, session: *HostSession) !void {
+    try self.checkSession(session);
+    if (session.sessionClosed()) return error.SessionCondemned;
+}
+
 /// The preflight every fed frame passes, and the only retryable refusal.
 fn admitFeed(self: *Host, session: *HostSession) !void {
-    try self.checkSession(session);
+    try checkServesInput(self, session);
     // A sealed session's wire is the sealed byte stream; a whole plaintext
     // frame fed around the channel would bypass what the channel proves, so it
     // is refused rather than admitted unsealed.
@@ -89,8 +98,7 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 /// success. Whole-frame callers continue to use `feed`.
 /// Intrinsically message-framed transports do not add this envelope.
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
-    try self.checkOwnedSession(session);
-    try Host.checkLive(session);
+    try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
     if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
     if (bytes.len == 0 and !session.feed_tail.isActive()) return;
@@ -180,6 +188,9 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                         return;
                     };
                     s.channel.releasePlaintext();
+                    // The record ended the session, so the ciphertext behind
+                    // it is dropped unopened.
+                    if (!s.c.canServeInput()) break;
                     // The opening hello is the pause boundary, as on the
                     // unsealed arm. Own later ciphertext before the caller's
                     // borrowed receive buffer expires.
@@ -229,7 +240,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
 
 /// Serve one already-polled event under the host. This is the per-event verb
 /// for an embedder loop that polls its sessions' peers itself (a completion
-/// loop's serve hook). Shares the `feed`/`feedBytes` latch and `finishDispatch`
+/// loop's serve hook). Shares the `feed`/`feedBytes` latch and committed
 /// tail: the crossed-hellos hook and the resolve interceptor run, settle
 /// listeners fire under the callback latch, and the node pump runs at the
 /// unwind.

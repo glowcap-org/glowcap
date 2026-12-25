@@ -5,7 +5,7 @@
 (require "../../glowcap.rkt"
          "../../private/session.rkt"
          (only-in "../../private/session/transport-end.rkt"
-                  arm-session-close-deadline! current-transport-close-ms)
+                  arm-session-close-deadline!)
          (only-in "../../private/session/state.rkt"
                   session-close-deadline session-outbound session-released? session-wire-failure)
          (only-in "../../private/session/outbound.rkt" outbound-settled?)
@@ -17,6 +17,9 @@
          (only-in "../../private/session/verdict.rkt" report-transport-closed!)
          (only-in "../../private/promise.rkt" session-vow-listen! session-vow-state)
          "support.rkt")
+
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
 
 ;; Section: the partner calls, ends its stream at once, and still receives every
 ;; frame. The first write waits until the end of the stream was read and every

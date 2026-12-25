@@ -118,8 +118,7 @@ async fn finishing_preserves_a_new_sealed_channel_failure() {
 			// An all-zero responder handshake has an invalid identity element.
 			// 8,947 bytes is one whole second handshake message.
 			let refusal = crate::pump::feed(&shared, &[0; 8947]).await.unwrap_err();
-			assert_eq!(refusal.code(), sys::ERR_CLOSED);
-			assert!(refusal.to_string().contains("IdentityElement"));
+			assert_eq!(refusal.abort().unwrap().error_name, "IdentityElement");
 			assert_eq!(closing.await.unwrap_err(), refusal);
 			assert_eq!(session.closed().await.unwrap_err(), refusal);
 			host.close(crate::PendingWork::Cancel).await.unwrap();
@@ -188,9 +187,9 @@ async fn local_cancellation_does_not_become_a_wire_failure() {
 async fn refused_feed_precedes_abort_delivery_failure() {
 	LocalSet::new()
 		.run_until(async {
-			for (chunk, code) in [
-				(b"this is not a frame".as_slice(), sys::ERR_CODEC),
-				(b"2000000:".as_slice(), sys::ERR_FRAME_TOO_LARGE),
+			for (chunk, cause) in [
+				(b"this is not a frame".as_slice(), "MalformedFrame"),
+				(b"2000000:".as_slice(), "FrameTooLarge"),
 			] {
 				let host = Host::new_host();
 				let locator = crate::Locator::bare(crate::abi_constants::TRANSPORT_TCP, "127.0.0.1:1");
@@ -223,10 +222,7 @@ async fn refused_feed_precedes_abort_delivery_failure() {
 						.await
 						.expect("refused feed must retire")
 						.unwrap_err();
-				assert_eq!(refusal.code(), code);
-				if code == sys::ERR_CODEC {
-					assert_eq!(refusal.abort().unwrap().error_name, "MalformedFrame");
-				}
+				assert_eq!(refusal.abort().unwrap().error_name, cause);
 				for _ in 0..2 {
 					assert_eq!(
 						shared.terminal_result().unwrap_err(),

@@ -83,7 +83,7 @@ async fn a_failed_action_is_recorded_once_and_stops_no_other_work() {
 				})
 				.unwrap();
 			let cancels =
-				[1, 2].map(|ticket| crate::host_action_gen::HostAction::CancelDial { ticket, route_index: 0 });
+				[1, 2].map(|ticket| Ok(crate::host_action_gen::HostAction::CancelDial { ticket, route_index: 0 }));
 			shared.kicks.planted.borrow_mut().extend(cancels);
 			// Leaves neither action a task to run in.
 			let owned = shared.owned_tasks.replace(usize::MAX);

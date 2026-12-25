@@ -13,12 +13,15 @@ from __future__ import annotations
 
 import ctypes
 import secrets
+from typing import NamedTuple
 
 from . import _constants as _abi
 from ._errors import GlowcapError, _check_host, _host_error, _retain_cleanup_failure, _vow_failure
 from ._ffi_host import _host, _HostPumpArmFn, _HostPumpHooks
 from ._ffi_ocapn import _byte_buf
 from ._host_action_gen import (
+    HOST_ACTION_FAIL,
+    HOST_ACTION_SETTLE,
     CancelDial,
     Close,
     Dial,
@@ -35,12 +38,14 @@ from ._host_action_gen import (
 _OK = _abi.OK
 
 
-def _answer_gift_id(draw, provide, failed) -> None:
-    """Answer with a drawn gift id, or say that none could be. The two refusals
-    that leave the ticket open settle it as failed before they reach the caller."""
+def _answer_gift_id(draw, provide, failed, record) -> None:
+    """Answer with a drawn gift id, or say that none could be. The Host is not
+    told why a draw failed, so that is recorded first. The two refusals that
+    leave the ticket open settle it as failed before they reach the caller."""
     try:
         gift_id = draw()
-    except Exception:
+    except Exception as undrawn:
+        record(undrawn)
         failed()
         return
     try:
@@ -54,23 +59,35 @@ def _answer_gift_id(draw, provide, failed) -> None:
         raise
 
 
-def _park_actions(host) -> tuple[list[HostAction], bool, GlowcapError | None]:
+class _Unread(NamedTuple):
+    """An action this binding could not read, and the vow it would have settled."""
+
+    ticket: int | None
+    error: GlowcapError
+
+
+def _unread(action, cause: BaseException) -> _Unread:
+    error = GlowcapError(_abi.ERR_INTERNAL, f"glowcap ABI returned an invalid host action: {cause}")
+    error.__cause__ = cause
+    return _Unread(action.ticket if action.kind in (HOST_ACTION_SETTLE, HOST_ACTION_FAIL) else None, error)
+
+
+def _park_actions(host) -> tuple[list[HostAction | _Unread], bool, GlowcapError | None]:
     """Run ``glowcap_host_pump_drain`` with park-only arms. Return decoded
     actions in queue order, whether the Host yielded, and the failure that
     ended the drain early. The actions parked before a failure are already
     popped, so the caller runs them whatever the failure. Views are copied inside
-    ``decode`` before the next pop frees them."""
-    parked: list[HostAction] = []
-    callback_failure: BaseException | None = None
+    ``decode`` before the next pop frees them. An action that cannot be read is
+    accepted too, because the Host offers a refused one again ahead of all the
+    others."""
+    parked: list[HostAction | _Unread] = []
 
     @_HostPumpArmFn
     def park(_ctx, _host_ptr, action, out_progressed) -> int:
-        nonlocal callback_failure
         try:
             parked.append(decode(action.contents))
         except BaseException as error:
-            callback_failure = error
-            return _abi.ERR_INTERNAL
+            parked.append(_unread(action.contents, error))
         if out_progressed:
             out_progressed[0] = 1
         return _OK
@@ -81,13 +98,7 @@ def _park_actions(host) -> tuple[list[HostAction], bool, GlowcapError | None]:
     acted = ctypes.c_uint32(0)
     yielded = ctypes.c_uint32(0)
     rc = _host.glowcap_host_pump_drain(host.raw, ctypes.byref(hooks), ctypes.byref(acted), ctypes.byref(yielded))
-    failure: GlowcapError | None = None
-    if callback_failure is not None:
-        failure = GlowcapError(_abi.ERR_INTERNAL, f"glowcap ABI returned an invalid host action: {callback_failure}")
-        failure.__cause__ = callback_failure
-    elif rc != _OK:
-        failure = _host_error(rc)
-    return parked, yielded.value != 0, failure
+    return parked, yielded.value != 0, None if rc == _OK else _host_error(rc)
 
 
 class _Handlers:
@@ -139,6 +150,7 @@ class _Handlers:
             lambda: secrets.token_bytes(32),
             provide,
             lambda: _check_host(_host.glowcap_host_gift_id_failed(self._host.raw, a.ticket)),
+            lambda undrawn: self._host._record_callerless_failure("host.action", undrawn),
         )
 
     async def settle(self, a: Settle) -> None:
@@ -153,5 +165,9 @@ class _Handlers:
         _ = a
 
 
-async def _run_action(host, action: HostAction) -> None:
+async def _run_action(host, action: HostAction | _Unread) -> None:
+    if isinstance(action, _Unread):
+        if action.ticket is not None:
+            host.settle_vow(action.ticket, False, action.error)
+        raise action.error
     await dispatch(action, host.action_handlers)

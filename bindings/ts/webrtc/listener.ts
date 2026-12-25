@@ -106,7 +106,10 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 		try {
 			assertSignalBytes("SDP offer", sdp);
 		} catch (error) {
-			throw new GlowcapError(INVALID_ARGUMENT, `webrtc provide_offer: ${(error as Error).message}`);
+			throw new GlowcapError(
+				INVALID_ARGUMENT,
+				`webrtc provide_offer: ${error instanceof Error ? error.message : String(error)}`,
+			);
 		}
 		if (this.#accepts.size + this.#ready.length >= WEBRTC_MAX_ACCEPTS_IN_FLIGHT) {
 			throw new GlowcapError(

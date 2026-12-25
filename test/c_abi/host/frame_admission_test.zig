@@ -42,7 +42,7 @@ fn expectEmptyFrameAborts(raw: ?*host.GlowcapHost, bytes: ?[*]const u8) !void {
     try harness.expectOk(host.glowcap_host_session_last_abort(session, &abort_info));
     try std.testing.expect(abort_info.has_kind != 0);
     try std.testing.expectEqualStrings("MalformedFrame", abort_info.kind_name.?[0..abort_info.kind_name_len]);
-    try std.testing.expectEqual(c.GLOWCAP_ERR_SESSION, host.glowcap_host_session_feed(session, &empty));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, host.glowcap_host_session_feed(session, &empty));
 }
 
 test "libglowcap_host: whole-frame feed hands a zero-length frame to the codec, NULL or not" {

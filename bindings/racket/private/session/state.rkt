@@ -15,7 +15,7 @@
          "../claim.rkt"
          "../host/state.rkt")
 
-(provide (all-defined-out))
+(provide (except-out (all-defined-out) library-partner-abort))
 
 ;; A session carries its pump state, vat, Host, FFI handle, the writer that alone
 ;; writes its frames, and lifecycle barriers. Handoff redemption, routed sends, and
@@ -95,41 +95,51 @@
          (park 'session-close! (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
+;; The library's read of the partner's abort. A test replaces it with one that fails.
+(define library-partner-abort (box glowcap_host_session_partner_abort))
+
 ;; Read the partner's retained op:abort from a live session handle, or #f when
 ;; none arrived. The first call reads the message length, and the second copies
 ;; exactly that many bytes.
 (define (read-partner-abort ptr)
   (define-values (rc kind-ptr kind-len message-len)
-    (glowcap_host_session_partner_abort ptr #f 0))
+    ((unbox library-partner-abort) ptr #f 0))
   (cond
     [(= rc WOULD-BLOCK) #f]
     [else
      (check/host rc)
      (define out (out-immobile message-len))
      (define-values (copy-rc _kind _kind-len _len)
-       (glowcap_host_session_partner_abort ptr out message-len))
+       ((unbox library-partner-abort) ptr out message-len))
      (check/host copy-rc)
      (partner-abort (bytes->string/utf-8 (bytes<-c kind-ptr kind-len) #\uFFFD)
                     (bytes->string/utf-8 (bytes<-c out message-len) #\uFFFD))]))
 
 ;; Keep the partner abort before an owner release frees the handle that holds
-;; it. The caller holds the host lock. A failed read is recorded on the session
-;; and never blocks the release.
+;; it. The caller holds the host lock. A failed read never blocks the release. It is the
+;; Host's and no session's, and it is kept in place of the abort for whoever asks.
 (define (retain-partner-abort! c)
   (unless (session-released? c)
-    (with-handlers ([exn:fail? (lambda (error) (record-session-wire-failure! c error))])
-      (set-box! (session-retained-partner-abort c) (read-partner-abort (session-ptr c))))))
+    (define abort
+      (with-handlers ([exn:fail?
+                       (lambda (error)
+                         (host-record-binding-failure! (session-host c) "host.release" error)
+                         error)])
+        (read-partner-abort (session-ptr c))))
+    (set-box! (session-retained-partner-abort c) abort)))
 
 ;; The partner's op:abort kind and diagnostic as a `partner-abort`, or #f when
 ;; the partner sent none. It stays readable after the session or Host releases.
 (define (session-partner-abort c)
-  (define retained (session-retained-partner-abort c))
+  (define (retained)
+    (define abort (unbox (session-retained-partner-abort c)))
+    (if (exn? abort) (raise abort) abort))
   (call-with-host*
    (session-host c)
-   (lambda () (unbox retained))
+   retained
    (lambda ()
      (if (session-released? c)
-         (unbox retained)
+         (retained)
          (read-partner-abort (session-ptr c))))))
 
 (define (guard-open who c)

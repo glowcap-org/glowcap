@@ -15,6 +15,9 @@
          "../../private/errors.rkt"
          "support.rkt")
 
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
+
 ;; Wait until the socket under `out` takes no more bytes, so a write still under
 ;; way has parked. The kernel can grow its buffers while they fill, so the socket
 ;; must stay full for 100 looks in a row.

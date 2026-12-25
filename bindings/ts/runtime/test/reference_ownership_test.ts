@@ -1,6 +1,8 @@
 // Every native retain goes back to its Host. Failed adoption queues it, and a
 // refused release is kept or dropped by the rule `glowcap_host_ref_release`
 // states.
+import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, WOULD_BLOCK } from "@glowcap/abi";
+import { real, replacing } from "../../test/host_calls.ts";
 import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
 import { secondaryFailures } from "../errors.ts";
@@ -25,9 +27,6 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 			released: false,
 			hostRaw: 0n,
 			kick() {},
-			recordFailure(error) {
-				throw error;
-			},
 			insideTurn: false,
 			recordRelease(error) {
 				throw error;
@@ -192,4 +191,38 @@ Deno.test("a behavior that a release runs makes no release twice", async () => {
 		assertEquals(nested, 1);
 		assertDeepEquals(recorded(host), []);
 	});
+});
+
+Deno.test("a deferred answer's refused break follows the release rule", async () => {
+	for (const [code, clears] of [[INTERNAL, true], [WOULD_BLOCK, true], [NOT_FOUND, false]] as const) {
+		await withRig(async ({ accepted, dialed }) => {
+			const { host } = dialed;
+			host.publish("failing", () => Promise.reject(new Error("no answer")));
+			const failing = await accepted.fetch("failing");
+			assert(failing instanceof Ref, "the fetch settled without a capability");
+			let tries = 0;
+			const calls = {
+				glowcap_host_resolver_abandon(...args: unknown[]) {
+					tries++;
+					return clears && tries === 3 ? real.glowcap_host_resolver_abandon(...args) : code;
+				},
+			};
+			await replacing(calls, async () => {
+				const waited = await withVirtualClock(async () => {
+					const asked = accepted.send(failing, "ask", []);
+					const settled = asked.then(() => "an answer", String);
+					if (clears) {
+						const outcome = await within(settled, 3_000, "the break that waited to be made");
+						assert(outcome.includes("no answer"), `the caller saw ${outcome}`);
+					} else {
+						await new Promise((resolve) => setTimeout(resolve, 1_000));
+					}
+				});
+				// The Host's own drains try it too, and only its tick is left at the end.
+				if (clears) assert(Math.round(waited) >= HOST_MEMORY_RETRY_MS, `the retry took ${waited} ms`);
+			});
+			assertEquals(tries, clears ? 3 : 1);
+			assertDeepEquals(recorded(host), clears ? [] : ["host.release"]);
+		});
+	}
 });

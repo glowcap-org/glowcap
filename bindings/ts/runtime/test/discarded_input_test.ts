@@ -607,3 +607,34 @@ class RelayedSocket {
 		this.end();
 	}
 }
+
+Deno.test("bytes behind the partner's abort are no failure while the close waits for a drain", async () => {
+	const exporter = new BusyHost();
+	await withRig(
+		async ({ accepted, acceptSide, acceptedServing, dialed }) => {
+			const { read } = acceptSide;
+			let behind = 0;
+			acceptSide.read = async () => {
+				const chunk = await read();
+				if (chunk === null || !new TextDecoder().decode(chunk).includes("op:abort")) return chunk;
+				exporter.failingPops = 1;
+				acceptSide.read = () => {
+					acceptSide.read = read;
+					behind++;
+					return Promise.resolve(new TextEncoder().encode("3:abc"));
+				};
+				return chunk;
+			};
+			// The parked read is the channel's own, and this call replaces it.
+			await dialed.fetch("service");
+			await dialed.close();
+			const served = await within(acceptedServing, 2_000, "serve past the partner's abort");
+			assert(behind === 1, `the bytes behind the abort were read ${behind} times`);
+			assert(served.status === "fulfilled", `serve failed: ${served.status === "rejected" && served.reason}`);
+			assert(accepted.partnerAbort() !== null, "the partner's abort was lost");
+		},
+		undefined,
+		undefined,
+		exporter,
+	);
+});

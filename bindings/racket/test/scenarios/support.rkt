@@ -25,10 +25,12 @@
                   glowcap_host_session_open_dialed_locator
                   glowcap_host_session_open_accepted)
          racket/random
+         racket/runtime-path
          racket/tcp)
 
 (provide expect
          fail
+         test-hook
          open-test-session
          open-dialed-over
          open-accepted-over
@@ -48,6 +50,20 @@
 
 ;; A failure must not swallow the successful boundaries that preceded it.
 (file-stream-buffer-mode (current-output-port) 'line)
+
+(define-runtime-path private-modules "../../private")
+(define-namespace-anchor here)
+
+;; The value of `name` in the private module `file`, which a test replaces or binds: a box
+;; around a library call, or a parameter that holds a time. The module must not provide it,
+;; so no program that requires the module can.
+(define (test-hook file name)
+  (define path (build-path private-modules file))
+  (parameterize ([current-namespace (namespace-anchor->empty-namespace here)])
+    (dynamic-require path #f)
+    (when (dynamic-require path name (lambda () #f))
+      (fail (format "~a provides ~a, which only a test may reach" file name)))
+    (namespace-variable-value name #f #f (module->namespace path))))
 
 ;; Each call models a distinct peer unless it explicitly supplies a Host.
 ;; Accordingly each helper call opens one test-owned Runtime; sharing one here

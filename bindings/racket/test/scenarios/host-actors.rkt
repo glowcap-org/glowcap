@@ -194,7 +194,7 @@
 (define dw
   (spawn-dial-worker
    (make-semaphore 1)
-   (lambda (cancelled?)
+   (lambda (cancelled? _cancelled)
      (dynamic-wind
       void
       (lambda () (semaphore-post dw-parked) (sync never-evt))
@@ -218,7 +218,7 @@
 (define dwc
   (spawn-dial-worker
    (make-semaphore 1)
-   (lambda (_cancelled?)
+   (lambda (_cancelled? _cancelled)
      (parameterize-break #f
        (semaphore-post dwc-in-c)
        (semaphore-wait dwc-c-returns)))

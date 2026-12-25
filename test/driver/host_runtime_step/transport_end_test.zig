@@ -170,6 +170,17 @@ test "a closed wire reports what the table says for every state and every end of
     }
 }
 
+test "a feed refused after its session was cancelled closes the wire with no cause" {
+    const rig = try reach(.cancelled, false);
+    defer rig.destroy();
+    // A drain held for memory leaves the close to the refused feed.
+    testing.carrier.closeTailFailed(&rig.runtime, error.OutOfMemory);
+    testing.held_input.closeWireForRefusedFeed(&rig.runtime, rig.wire(), error.MalformedFrame) catch |err|
+        try std.testing.expectEqual(error.OutOfMemory, err);
+    try std.testing.expect(rig.wire().closed);
+    try expectFailure(rig, null, null);
+}
+
 fn stepUntilClosed(rig: *Rig) !void {
     for (0..@import("pressure_rig.zig").max_rounds) |_| {
         _ = try rig.step();

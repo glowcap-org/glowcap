@@ -11,16 +11,20 @@
          "../../private/errors.rkt"
          (only-in "../../private/ffi-host.rkt" glowcap_host_session_close)
          (only-in "../../private/async.rkt" port-transport)
-         (only-in "../../private/host/state.rkt" call-with-host host-bump-progress! monotonic-ms)
+         (only-in "../../private/host/state.rkt" call-with-host host-bump-progress! host-retry-tick
+                  monotonic-ms)
          (only-in "../../private/pump.rkt" feed-bytes! handle-transport-loss!)
          (only-in "../../private/session/establish.rkt" establish-accepted-session)
-         (only-in "../../private/action.rkt" current-memory-retry-ms)
-         (only-in "../../private/session/outbound.rkt" outbound-close-delivered?)
-         (only-in "../../private/session/write.rkt" host-take-outbound)
-         (only-in "../../private/session/transport-end.rkt" current-transport-close-ms)
+         (only-in "../../private/session/outbound.rkt"
+                  outbound-close-delivered? outbound-written-state)
          (only-in "../../private/session/state.rkt" session-outbound session-ptr session-released?
                   session-wire-failure)
          "support.rkt")
+
+(define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
+(define host-take-outbound (test-hook "session/write.rkt" 'host-take-outbound))
 
 (define read-error (make-glowcap-error ERR-IO "the read failed"))
 (define close-error (make-glowcap-error ERR-IO "the transport's close failed"))
@@ -293,6 +297,30 @@
   (close-rig! r)
   (expect (and (sync/timeout 5 serving) (void? (unbox served))) "the partner's serve is clean"))
 (printf "racket test OK: a frame the library had no memory for is taken again\n")
+
+;; Section: the library never has memory for the next frame, and the session is closed. The
+;; writer waits on the Host's one timer, and it exits as soon as its transport has closed.
+(let ()
+  ;; The writer keeps the parameters its session was made under.
+  (define r (parameterize ([current-memory-retry-ms 60000]) (open-rig void)))
+  (define c (rig-accepted r))
+  (define silent (fetch-while-serving c (rig-dialed r) "silent"))
+  (sync-idle!)
+  (define takes (fail-takes! c ERR-INTERNAL +inf.0))
+  ;; A call returns once its frame is written, so this one waits with the writer.
+  (define calling
+    (thread (lambda () (with-handlers ([exn:fail? void]) (session-send-promise c silent 'wait)))))
+  (sync-idle!)
+  (expect (= (length (takes)) 1) (format "a frame was taken again early: ~s" (takes)))
+  (expect (unbox (host-retry-tick (rig-exporter r))) "a refused take waits on a clock of its own")
+  (define closed (within 5 "a close over a refused take" (lambda () (handle-transport-loss! c))))
+  (set-box! host-take-outbound library-take)
+  (sync-idle!)
+  (expect (eq? (outbound-written-state (session-outbound c) +inf.0) 'exited)
+          (format "a writer outlived its session: ~s" closed))
+  (expect (sync/timeout 5 calling) "a call whose frame was never taken returns")
+  (close-rig! r))
+(printf "racket test OK: the end of a session ends the wait of its writer\n")
 
 ;; Section: the library refuses a take without ending the session. The refusal ends it,
 ;; with no consequence, because nothing was written.

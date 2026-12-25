@@ -10,8 +10,10 @@ import {
 	LIFECYCLE_CLOSED,
 	LIFECYCLE_FINISHING,
 	LIFECYCLE_TERMINATING,
+	OK,
 	PENDING_CANCEL,
 	PENDING_FINISH,
+	TIMEOUT,
 } from "@glowcap/abi";
 import { GlowcapError } from "./errors.ts";
 import { L } from "./internal/layout.ts";
@@ -28,6 +30,11 @@ export type CloseOptions =
 		readonly pending: "finish";
 		readonly graceMs: number | null;
 	};
+
+/** The failure of a finish that ran out of its grace. */
+export function finishGraceSpent(): GlowcapError {
+	return new GlowcapError(TIMEOUT, "finish close exhausted its grace period");
+}
 
 /** Decode the closed/not-closed fact without allowing a future or corrupted
  * FFI discriminant to masquerade as ordinary progress forever. */
@@ -79,4 +86,10 @@ export function encodeCloseOptions(options: CloseOptions = {}): Uint8Array {
 
 export function monotonicNowMs(): bigint {
 	return BigInt(Math.trunc(performance.now()));
+}
+
+/** The failure a CLOSE action's result reports, or null. */
+export function closeFailure(result: number): GlowcapError | null {
+	if (result === OK) return null;
+	return result === TIMEOUT ? finishGraceSpent() : new GlowcapError(result);
 }

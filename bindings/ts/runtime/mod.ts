@@ -111,11 +111,11 @@ export {
 	currentSession,
 	durableIdentityAuthenticated,
 	type DurableProvenance,
-	HANDSHAKE_TIMEOUT_MS,
 	type PartnerIdentity,
 	type SendRedeemingResult,
 	Session,
 } from "./session.ts";
+export { HANDSHAKE_TIMEOUT_MS } from "./pump.ts";
 export {
 	FAILURE_TRUNCATED_OPERATION,
 	FAILURE_TRUNCATED_PRIMARY_MESSAGE,

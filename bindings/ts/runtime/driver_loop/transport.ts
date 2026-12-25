@@ -9,28 +9,21 @@ import type { DriverLoop } from "../driver_loop.ts";
  * on. */
 export class LoopTransport implements LoopChannel {
 	readonly driverLoop: DriverLoop;
-	readonly #closed: Promise<void>;
-	#markClosed!: () => void;
-	#markFailed!: (error: GlowcapError) => void;
-	#settled = false;
+	readonly #closed = Promise.withResolvers<void>();
 
 	constructor(driverLoop: DriverLoop) {
 		this.driverLoop = driverLoop;
-		this.#closed = new Promise<void>((resolve, reject) => {
-			this.#markClosed = resolve;
-			this.#markFailed = reject;
-		});
 		// A session may close after its event is committed but before the
 		// application adopts and serves it. Keep the rejection observable later
 		// without making that ownership window an unhandled rejection.
 		// best-effort: a close failure nobody waits for is dropped; `waitClosed` returns this same promise.
-		void this.#closed.catch(() => {});
+		void this.#closed.promise.catch(() => {});
 	}
 
 	/** Never read by the loop arms; resolves the clean EOF at close so a
 	 * stray pump read cannot park forever. */
 	read(): Promise<Uint8Array | null> {
-		return this.#closed.then(() => null);
+		return this.#closed.promise.then(() => null);
 	}
 
 	write(_data: Uint8Array): Promise<void> {
@@ -44,13 +37,12 @@ export class LoopTransport implements LoopChannel {
 	}
 
 	finishClosed(error: GlowcapError | null): void {
-		if (this.#settled) return;
-		this.#settled = true;
-		if (error == null) this.#markClosed();
-		else this.#markFailed(error);
+		// The first settlement stands.
+		if (error == null) this.#closed.resolve();
+		else this.#closed.reject(error);
 	}
 
 	waitClosed(): Promise<void> {
-		return this.#closed;
+		return this.#closed.promise;
 	}
 }

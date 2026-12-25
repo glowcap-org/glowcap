@@ -1,22 +1,24 @@
 // Session writes over bounded channels, retirement callbacks, and task failures.
 import {
 	CLOSED,
-	CODEC,
 	DESIGNATOR_SCHEME_ADDRESS,
 	DESIGNATOR_SCHEME_KEY,
-	FRAME_TOO_LARGE,
 	HOST_TRANSPORT_CLOSE_MS,
+	INVALID_ARGUMENT,
+	SESSION,
 	TIMEOUT,
 } from "@glowcap/abi";
 import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
+import type { Ptr } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
 import { encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
 import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
 import { Connector } from "../transport.ts";
-import { assert } from "../../test/assert.ts";
+import { assert, assertDeepEquals } from "../../test/assert.ts";
+import { real, replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 import { deliverTogether, failReadUnderClose, holdWrites, outcome, withRig } from "../../test/ending_rig.ts";
 
@@ -206,7 +208,7 @@ Deno.test("graceful finishing preserves a new sealed-channel failure", async () 
 			"graceful finishing hid a new sealed-channel failure",
 		);
 		assert(
-			result.reason.code === CLOSED && result.reason.message.includes("DecryptFailed"),
+			result.reason.code === SESSION && result.reason.message.includes("DecryptFailed"),
 			"finish lost the native sealed-channel cause",
 		);
 		await pending;
@@ -249,7 +251,7 @@ Deno.test("local cancellation before the reader starts remains a clean close", a
 });
 
 Deno.test("a feed refusal precedes failure to deliver its abort", async () => {
-	for (const [chunk, code] of [["this is not a frame", CODEC], ["2000000:", FRAME_TOO_LARGE]] as const) {
+	for (const [chunk, name] of [["this is not a frame", "MalformedFrame"], ["2000000:", "FrameTooLarge"]] as const) {
 		for (const failWrite of [false, true]) {
 			const exporter = new Host();
 			const dialer = new Host();
@@ -277,8 +279,8 @@ Deno.test("a feed refusal precedes failure to deliver its abort", async () => {
 					"feed refusal lost its type",
 				);
 				const refusal = result.reason;
-				assert(refusal.code === code, "abort delivery replaced the refused feed");
-				if (code === CODEC) assert(refusal.abort?.errorName === "MalformedFrame", "typed abort disappeared");
+				assert(refusal.code === SESSION, "the refused feed's code became the session's");
+				assert(refusal.abort?.errorName === name, `the Host named ${refusal.abort?.errorName}`);
 				for (let repeat = 0; repeat < 2; repeat++) {
 					const [closed] = await Promise.allSettled([within(dialed.close(), 1_000, "terminal close")]);
 					assert(
@@ -367,66 +369,55 @@ Deno.test("a throwing close listener cannot strand a bounded channel or skip ano
 			throw failure;
 		});
 		dialed.onClose(() => later++);
-		let observed: unknown;
-		try {
-			await within(dialed.close(), 1_000, "session retirement");
-		} catch (error) {
-			observed = error;
-		}
-		try {
-			dialer.drainGc();
-		} catch (error) {
-			observed = error;
-		}
+		await within(dialed.close(), 1_000, "session retirement");
+		dialer.drainGc();
 		assert(first === 1 && later === 1, `close listeners ran ${first} and ${later} times`);
 		assert(retired === 1, "the listener prevented channel retirement");
-		assert(observed === failure, "the exact listener failure was lost");
+		assertDeepEquals(dialer.takeFailures().map((event) => [event.operation, event.primaryMessage]), [
+			["session.on-close", failure.message],
+		]);
 		await dialed.close();
 		assert(first === 1 && later === 1, "repeated close reran listeners");
 		assert(retired === 1, "repeated close retired the channel again");
 	} finally {
 		removeListener();
-		await dialer.close().catch(() => {});
+		await dialer.close();
 		await exporter.close().catch(() => {});
 		await Promise.all(serving);
 	}
 });
 
-Deno.test("the Host retains an unexpected writer task failure", async () => {
-	for (const closeHost of [false, true]) {
-		for (const failure of [new Error("unexpected writer sentinel"), null, undefined, false, 0, -0, NaN, ""]) {
-			const host = new Host();
-			try {
-				const writer = Promise.reject(failure);
-				host.trackSessionWriter(writer);
-				await writer.catch(() => {});
-				let caught = false;
-				let observed: unknown;
-				try {
-					if (closeHost) await host.close();
-					else host.drainGc();
-				} catch (error) {
-					caught = true;
-					observed = error;
-				}
-				assert(caught && Object.is(observed, failure), `the writer failure ${String(failure)} was lost`);
-				if (closeHost) {
-					assert(host.released, "the writer failure interrupted Host release");
-					let repeated: unknown;
-					let repeatedCaught = false;
-					try {
-						await host.close();
-					} catch (error) {
-						repeatedCaught = true;
-						repeated = error;
-					}
-					assert(repeatedCaught && Object.is(repeated, failure), "repeated Host close lost its outcome");
-				}
-			} finally {
-				await host.close().catch(() => {});
-			}
-		}
-	}
+Deno.test("a refused feed waits only until the deadline for a partner that never reads", async () => {
+	await withRig(async ({ accepted, acceptSide, acceptedServing, dialed }) => {
+		const unread = holdWrites(acceptSide);
+		const session = accepted.raw;
+		const asking = outcome(accepted.fetch("name").then(() => {}));
+		await within(unread.parked, 2_000, "the write the partner does not read");
+		const calls = {
+			glowcap_host_session_feed_packet(fed: Ptr, ...packet: unknown[]) {
+				return fed === session ? INVALID_ARGUMENT : real.glowcap_host_session_feed_packet(fed, ...packet);
+			},
+		};
+		await replacing(calls, async () => {
+			const waited = await withVirtualClock(async () => {
+				const fetched = outcome(dialed.fetch("name").then(() => {}));
+				const served = await within(acceptedServing, 3_000, "serve past the deadline");
+				assert(
+					served.status === "rejected" && served.reason instanceof GlowcapError &&
+						served.reason.code === TIMEOUT,
+					"serve hid the deadline that ended it",
+				);
+				const kept = secondaryFailures(served.reason);
+				assert(
+					kept.some((error) => error instanceof GlowcapError && error.code === INVALID_ARGUMENT),
+					"serve lost the refusal that stopped its reading",
+				);
+				await within(Promise.all([asking, fetched]), 2_000, "the calls the session carried");
+			});
+			assert(waited <= HOST_TRANSPORT_CLOSE_MS + 1, `the refused feed waited ${waited} ms`);
+		});
+		unread.resume();
+	});
 });
 
 Deno.test("Host close retains a falsy transport retirement failure", async () => {
@@ -468,18 +459,12 @@ Deno.test("a close listener failure cannot interrupt Host teardown", async () =>
 			Session.establishDialedLocator(dialer, bareLocator("tcp", designator), dialSide, 5_000, null),
 		]);
 		serving.push(accepted.serve().catch(() => {}), dialed.serve().catch(() => {}));
-		const failure = new Error("Host close listener sentinel");
 		dialed.onClose(() => {
-			throw failure;
+			throw new Error("Host close listener sentinel");
 		});
-		let observed: unknown;
-		try {
-			await within(dialer.close(), 1_000, "Host retirement despite callback failure");
-		} catch (error) {
-			observed = error;
-		}
+		await within(dialer.close(), 1_000, "Host retirement despite callback failure");
 		assert(dialer.released, "the callback failure interrupted FFI Host retirement");
-		assert(observed === failure, "Host close did not report the exact callback failure");
+		assertDeepEquals(dialer.takeFailures().map((event) => event.operation), ["session.on-close"]);
 	} finally {
 		await dialer.close().catch(() => {});
 		await exporter.close().catch(() => {});
@@ -592,57 +577,5 @@ Deno.test("a read that fails under a cancelling close is never its result", asyn
 	for (let turns = 0; turns < 60; turns++) {
 		const { closed } = await failReadUnderClose("cancel", false, turns);
 		assert(closed.status === "fulfilled", `turn ${turns}: the close reported the read`);
-	}
-});
-
-Deno.test("a failed read is a close's result only while that close still owes output", async () => {
-	const closes = [
-		{ whole: true, options: { pending: "cancel" }, wait: 0, owes: false, breaks: false },
-		{ whole: false, options: { pending: "cancel" }, wait: 0, owes: false, breaks: true },
-		{ whole: true, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
-		{ whole: false, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
-		{ whole: true, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
-		{ whole: false, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
-	] as const;
-	for (const { whole, options, wait, owes, breaks } of closes) {
-		await withRig(async (rig) => {
-			const { accepted, acceptSide, dialed } = rig;
-			const at = `${whole ? "Host" : "session"} ${JSON.stringify(options)}`;
-			const lost = new Error("the read failed");
-			const read = Promise.withResolvers<never>();
-			const reading = Promise.withResolvers<void>();
-			const readLost = () => {
-				reading.resolve();
-				return read.promise;
-			};
-			// A finish runs out of its grace waiting for this answer.
-			dialed.host.publish("ask", () => new Promise<null>(() => {}));
-			const asking = wait > 0 ? accepted.send(await accepted.fetch("ask"), "ask", []) : Promise.resolve();
-			const asked = outcome(asking.then(() => {}));
-			await new Promise((resolve) => setTimeout(resolve, 1));
-			const broken = new Error("the write failed");
-			if (breaks) acceptSide.write = () => Promise.reject(broken);
-			const held = holdWrites(acceptSide);
-			accepted.host.publish("last", () => null);
-			deliverTogether(rig, "last", () => acceptSide.read = readLost);
-			const fetched = outcome(dialed.fetch("last").then(() => {}));
-			await within(Promise.all([held.parked, reading.promise]), 2_000, `the held reply: ${at}`);
-			const closing = outcome(whole ? accepted.host.close(options) : accepted.close(options));
-			if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-			read.reject(lost);
-			await new Promise((resolve) => setTimeout(resolve, 5));
-			// The frame in flight is decided by its own write.
-			held.resume();
-			const served = await within(rig.acceptedServing, 2_000, `serve: ${at}`);
-			if (owes || breaks) {
-				const cause = breaks ? broken : lost;
-				assert(served.status === "rejected" && served.reason === cause, `${at}: serve hid ${cause}`);
-			} else assert(served.status === "fulfilled", `${at}: serve reported the failed read`);
-			const closed = await within(closing, 2_000, `close: ${at}`);
-			assert(closed.status === "fulfilled" || closed.reason !== lost || owes, `${at}: close reported the read`);
-			// best-effort: the partner may still be writing to the channel that closed.
-			await outcome(dialed.close());
-			await within(Promise.all([fetched, asked]), 2_000, "the calls the close cut short");
-		});
 	}
 });

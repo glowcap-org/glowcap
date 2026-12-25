@@ -10,7 +10,7 @@ import re
 from contextvars import ContextVar
 
 from glowcap import Context, GlowcapError, Host, Keyword, Locator, Ref, Runtime, VowBroken, tcp
-from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_FRAME_TOO_LARGE, TRANSPORT_TCP
+from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_SESSION, TRANSPORT_TCP
 
 from scenarios.runtime import tcp_connect
 
@@ -468,13 +468,23 @@ async def _feed_one_frame(host: Host, frame: bytes) -> GlowcapError | None:
         await host.close()
 
 
+def _is_over_cap(failure: GlowcapError | None) -> bool:
+    return (
+        failure is not None
+        and failure.code == ERR_SESSION
+        and failure.abort is not None
+        and failure.abort.error_name == "FrameTooLarge"
+    )
+
+
 async def _feed_refusals_are_typed() -> None:
-    """Over-cap frames refuse during the scan. A malformed frame carries its typed abort."""
+    """Over-cap frames refuse during the scan. The session's error carries the typed abort."""
     oversized = await _feed_one_frame(Host(), b"2000000:")
-    assert oversized is not None and oversized.code == ERR_FRAME_TOO_LARGE, oversized
+    assert _is_over_cap(oversized), oversized
 
     malformed = await _feed_one_frame(Host(), b"this is not a frame")
-    assert malformed is not None and malformed.abort is not None, "the refused frame carries its typed cause"
+    assert malformed is not None and malformed.code == ERR_SESSION, malformed
+    assert malformed.abort is not None, "the refused frame carries its typed cause"
     abort = malformed.abort
     assert abort.domain == "codec", abort
     assert abort.kind == "MalformedFrame", abort
@@ -493,7 +503,7 @@ async def _tightened_admission_cap_refuses() -> None:
     tightened.set_ingress_limits(max_pending_turns=4096, max_pending_bytes=1024 * 1024, max_chunk_bytes=128 * 1024)
     tightened.set_session_limits(max_frame_bytes=1024, max_retained_sent_answer_bytes=8 * 1024 * 1024)
     refusal = await _feed_one_frame(tightened, prefix)
-    assert refusal is not None and refusal.code == ERR_FRAME_TOO_LARGE, refusal
+    assert _is_over_cap(refusal), refusal
 
 
 async def _runtime_frame_cap_refuses_over_cap() -> None:
@@ -512,14 +522,14 @@ async def _runtime_frame_cap_refuses_over_cap() -> None:
         await _pump._feed(session, b"4000:")
         raise AssertionError("a Runtime frame_cap must refuse an over-cap frame")
     except GlowcapError as exc:
-        assert exc.code == ERR_FRAME_TOO_LARGE, exc.code
+        assert _is_over_cap(exc), exc
     finally:
         session.close_transport()
     # The refused session is a retained terminal failure, so close reports it.
     try:
         await runtime.close()
     except GlowcapError as exc:
-        assert exc.code == ERR_FRAME_TOO_LARGE, exc.code
+        assert _is_over_cap(exc), exc
     else:
         raise AssertionError("close hid the refused session's terminal failure")
 

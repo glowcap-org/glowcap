@@ -1,11 +1,9 @@
 #lang racket/base
-;; Internal: what the library says of a session that failed. It reads the typed cause
-;; of a refused feed before another verb can replace it, and it reports a lost transport
-;; and records what the library discarded with it. Nothing here waits, drains, or ends a
-;; session.
+;; Internal: what the library says of a session that failed. It reads what a feed's answer
+;; means, and it reports a lost transport and records the failure the library names for it.
+;; Nothing here waits, drains, or ends a session.
 
-(require racket/string
-         "../constants.rkt"
+(require "../constants.rkt"
          "../ffi-host.rkt"
          "../ffi-shared.rkt"
          "../errors.rkt"
@@ -15,7 +13,7 @@
 
 (provide session-last-abort
          read-last-abort
-         capture-feed-refusal
+         read-feed-answer!
          report-transport-closed!)
 
 ;; The typed cause of this CapTP session's most recent local dispatch failure, or
@@ -75,70 +73,36 @@
         (values error (make-glowcap-error
                        ERR-INTERNAL (format "ABI returned unknown session end: ~a" outcome)))])]))
 
-;; The failure the library ended `c` with, or #f when a refused feed has recorded it.
+;; The failure the library ended `c` with.
 (define (session-end-failure c)
   (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
-  (define known (unbox (session-wire-failure c)))
   (cond
     [(not abort)
      (make-glowcap-error ERR-INTERNAL "the library named no failure for the session it ended")]
     [(not (abort-info? abort)) abort]
-    [(and (exn:fail:glowcap? known) (exn:fail:glowcap-abort known)) #f]
-    [else (aborted-session-failure abort)]))
+    [else
+     (make-glowcap-error ERR-SESSION
+                         (format "glowcap error ~a: ~a: ~a" ERR-SESSION
+                                 (abort-info-error-name abort) (abort-info-message abort))
+                         #:abort abort)]))
 
-(define (aborted-session-failure abort)
-  (make-glowcap-error ERR-SESSION
-                      (format "glowcap error ~a: ~a: ~a" ERR-SESSION
-                              (abort-info-error-name abort) (abort-info-message abort))
-                      #:abort abort))
-
-;; The feed refusal choreography, split around the host lock. Under the lock
-;; (`capture-feed-refusal`): read the typed cause before another verb can
-;; clobber the last-error slot. The feed then wakes the writer, which takes the
-;; projected op:abort with every frame queued before it, and `feed-outcome!`
-;; raises the session's failure once that pass is written or has failed. Returns that
-;; failure. A refusal that names no cause records nothing: 'no-memory when the Host took
-;; nothing and wants the same input again, or #f when the session was already ending.
-;; ERR-CLOSED says only that the session is over, so its failure is the recorded cause.
-(define (capture-feed-refusal c rc)
-  (define msg (host-last-error))
-  (define cause (host-last-error-cause))
-  (define abort #f)
-  (define diagnostics '())
-  (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (set! diagnostics (cons error diagnostics)))])
-    (set! abort (session-last-abort c)))
+;; What a feed or a resume that answered `rc` means for `c`. The Host took the input, or it
+;; wants the same input again for lack of room or of memory, or it takes no more from this
+;; session. The report of the transport says what a refusal costs the session, and its own
+;; code says nothing. Only a call the Host could not accept is a failure to record here,
+;; because the Host knows of none. Call this before another library call replaces the
+;; Host's last error.
+(define (read-feed-answer! c rc)
   (cond
-    [(and (= rc ERR-INTERNAL) (not abort) (null? diagnostics)) 'no-memory]
-    [(and (= rc ERR-CLOSED) (null? diagnostics))
-     (define failure (and abort (aborted-session-failure abort)))
-     (when failure (record-session-wire-failure! c failure))
-     failure]
-    [else (record-feed-refusal! c rc msg cause abort diagnostics)]))
-
-(define (record-feed-refusal! c rc msg cause abort diagnostics)
-  (define base
-    (if msg (format "glowcap error ~a: ~a" rc msg) (format "glowcap error ~a" rc)))
-  (define detail
-    (if (null? diagnostics)
-        base
-        (format "~a [while projecting refusal: ~a]"
-                base
-                (string-join
-                 (map (lambda (diagnostic)
-                        (if (exn? diagnostic)
-                            (exn-message diagnostic)
-                            (format "~a" diagnostic)))
-                      (reverse diagnostics))
-                 "; "))))
-  (define failure
-    (make-glowcap-error rc (if abort
-         (format "~a [~a~a: ~a]" detail (abort-info-domain abort)
-                 (if (abort-info-kind abort) (format " ~a" (abort-info-kind abort)) "")
-                 (abort-info-message abort))
-         detail)
-      #:abort abort
-      #:cause cause))
-  (record-session-wire-failure! c failure)
-  failure)
+    [(= rc OK) 'taken]
+    [(= rc WOULD-BLOCK) 'no-room]
+    [(memv rc (list ERR-INTERNAL ERR-INVALID-ARGUMENT ERR-NULL-POINTER))
+     (define refusal (host-failure rc))
+     (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
+     (cond
+       [(abort-info? abort) 'refused]
+       [(and (not abort) (= rc ERR-INTERNAL)) 'no-memory]
+       [else
+        (record-session-wire-failure! c (or abort refusal))
+        'refused])]
+    [else 'refused]))

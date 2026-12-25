@@ -117,11 +117,7 @@ export async function denoTcpChannel(
 // Iroh is dialed through @glowcap/iroh, imported lazily so a TCP-only relay run
 // never loads the iroh FFI. Cache the promise, not the result, so concurrent
 // dials load the module once.
-type IrohRelayModule = {
-	dialLocatorForRelay: (locator: string, reachability: unknown) => Promise<RelayChannel>;
-	Reachability: Record<string, unknown>;
-};
-let irohModulePromise: Promise<IrohRelayModule> | null = null;
+let irohModulePromise: Promise<typeof import("@glowcap/iroh")> | null = null;
 
 /** How the relay resolves an iroh target. `direct` trusts the locator's
  * advertised addresses (a conformance host on loopback), while `discovery`
@@ -130,8 +126,13 @@ export type IrohReach = "direct" | "discovery";
 
 /** Open an iroh byte channel to `locator`, resolving it under `reach`. */
 export async function denoIrohChannel(locator: string, reach: IrohReach): Promise<RelayChannel> {
-	irohModulePromise ??= import("@glowcap/iroh") as Promise<IrohRelayModule>;
+	irohModulePromise ??= import("@glowcap/iroh");
 	const iroh = await irohModulePromise;
 	const reachability = reach === "discovery" ? iroh.Reachability.Discovery : iroh.Reachability.Direct;
-	return await iroh.dialLocatorForRelay(locator, reachability);
+	const channel = await iroh.dialLocatorForRelay(locator, reachability);
+	return {
+		read: () => channel.read(),
+		write: (chunk) => channel.write(chunk),
+		close: async () => await channel.close(),
+	};
 }

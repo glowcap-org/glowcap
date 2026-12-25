@@ -7,8 +7,8 @@ import { throwIfCancelled } from "./internal/cancellation.ts";
 import { ensureRuntimeReady } from "./internal/ffi/runtime.ts";
 import type { CloseOptions } from "./lifecycle.ts";
 import type { Locator } from "./locator.ts";
-import { handshakeBudgetMs } from "./pump.ts";
-import { HANDSHAKE_TIMEOUT_MS, Session } from "./session.ts";
+import { HANDSHAKE_TIMEOUT_MS, handshakeBudgetMs } from "./pump.ts";
+import { Session } from "./session.ts";
 import type { Connector, DriverProvider, TransportOperationOptions } from "./transport.ts";
 import { INVALID_ARGUMENT } from "@glowcap/abi";
 
@@ -83,10 +83,7 @@ export class Runtime {
 		if (options.providers != null) {
 			const createdHost = options.adoptHost == null;
 			const host = options.adoptHost ?? new Host(options.seed, options);
-			const existingLoop = host.driverLoop;
-			const loop = existingLoop == null
-				? DriverLoop.takeHost(host, { handshakeMs: handshakeTimeoutMs ?? 0 })
-				: existingLoop as DriverLoop;
+			const loop = DriverLoop.of(host, { handshakeMs: handshakeTimeoutMs ?? 0 });
 			try {
 				// Adoption is durable for caller-owned Hosts. Starting before provider
 				// setup ensures a failed setup still leaves a usable loop for retry.

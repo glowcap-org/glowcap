@@ -130,10 +130,11 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 		// `glowcap_host_dialed` commits, failure is not retryable as a dial, and
 		// this gate keeps task admission on the refusal side of that boundary.
 		let (serve_tx, serve_rx) = tokio::sync::oneshot::channel::<Session>();
+		let owner = Rc::clone(host);
 		if !try_spawn_local(async move {
 			if let Ok(session) = serve_rx.await {
-				let serving = session.serve();
-				if serving.await.is_err() {
+				if let Err(error) = session.serve().await {
+					owner.report_host_failure("host.action", &error);
 					session.close_transport();
 				}
 				drop(session);
@@ -215,7 +216,7 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 }
 
 pub(crate) async fn report_dial_failure(
-	host: &HostShared,
+	host: &Rc<HostShared>,
 	ticket: u64,
 	route_index: usize,
 	cause: crate::RouteFailure,
@@ -241,7 +242,7 @@ pub(crate) async fn report_dial_failure(
 	.map(|_| ())
 }
 
-pub(crate) async fn submit_dial_report(host: &HostShared, mut submit: impl FnMut() -> Result<i32>) -> Result<bool> {
+pub(crate) async fn submit_dial_report(host: &Rc<HostShared>, mut submit: impl FnMut() -> Result<i32>) -> Result<bool> {
 	while !host.raw().is_null() {
 		let result = submit()?;
 		if result != sys::ERR_INTERNAL {
@@ -249,7 +250,7 @@ pub(crate) async fn submit_dial_report(host: &HostShared, mut submit: impl FnMut
 			return Ok(true);
 		}
 		// An allocation refusal leaves the exact report uncommitted.
-		crate::execution::sleep(Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64)).await;
+		host.next_tick().await;
 	}
 	Ok(false)
 }

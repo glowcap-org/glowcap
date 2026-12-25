@@ -22,7 +22,7 @@ pub(crate) struct Kicks {
 	loam: Cell<bool>,
 	/// Actions the next drain runs ahead of the Host's own.
 	#[cfg(test)]
-	pub(crate) planted: RefCell<Vec<crate::host_action_gen::HostAction>>,
+	pub(crate) planted: RefCell<Vec<crate::action::Parked>>,
 	/// The Host has no memory to hand out an action.
 	#[cfg(test)]
 	pub(crate) starved: Cell<bool>,
@@ -376,14 +376,18 @@ impl HostShared {
 		});
 	}
 
-	/// Wait for the next tick, and start it when none is running. Its callers
-	/// run on a session's `LocalSet`, which the tick needs too.
+	/// Wait for the next tick, and start it when none is running.
 	pub(crate) async fn next_tick(self: &Rc<Self>) {
 		let ticked = self.kicks.ticked.notified();
 		tokio::pin!(ticked);
 		ticked.as_mut().enable();
 		self.start_tick();
-		ticked.await;
+		if self.kicks.tick.get() {
+			ticked.await;
+		} else {
+			// No `LocalSet` can run the tick, so this caller waits alone.
+			crate::execution::sleep(Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64)).await;
+		}
 	}
 
 	/// Run the shared C action drain, then honor each parked arm. Overlapping

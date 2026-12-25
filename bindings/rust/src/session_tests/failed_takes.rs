@@ -37,18 +37,19 @@ impl crate::ChannelClose for Nothing {
 	}
 }
 
-/// Run the writer's next pass with no memory for the Host.
-async fn starved_pass(session: &Session, left: &AtomicUsize) {
+/// Run the writer's next pass with no memory for the Host. Returns whether the
+/// pass is still waiting for memory.
+async fn starved_pass(session: &Session, left: &AtomicUsize) -> bool {
 	left.store(0, Ordering::Relaxed);
 	let covering = crate::pump::writer::request_flush(&session.shared).unwrap();
-	// A pass that waits for memory, or that ended the session, is seen by the
-	// caller.
-	let _ = tokio::time::timeout(
+	// The caller sees a pass that ended the session.
+	let pass = tokio::time::timeout(
 		Duration::from_millis(1),
 		crate::pump::writer::written(&session.shared, covering),
 	)
 	.await;
 	left.store(usize::MAX, Ordering::Relaxed);
+	pass.is_err()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,6 +121,49 @@ async fn a_frame_that_could_not_be_sealed_is_the_hosts_failure() {
 				let _ = client.close(PendingWork::Cancel).await;
 				let _ = server.close(PendingWork::Cancel).await;
 			}
+		})
+		.await;
+}
+
+/// The `op:abort` that ends a FINISH is not output the session owes. When it
+/// cannot be sealed it is lost, the next take finds nothing, and the close
+/// ends clean at the Host's next tick.
+#[tokio::test(start_paused = true)]
+async fn a_finish_ends_when_its_abort_cannot_be_sealed() {
+	LocalSet::new()
+		.run_until(async {
+			let (client, _, left) = sealed_host();
+			let (server, locator, _) = sealed_host();
+			let (near, far) = tokio::io::duplex(1 << 16);
+			let (dialed, accepted) = tokio::join!(
+				Session::dial_over(&client, &locator, near, Some(Duration::from_secs(5))),
+				accept(&server, &locator, far)
+			);
+			let (dialed, accepted) = (dialed.unwrap(), accepted.unwrap());
+			tokio::time::sleep(Duration::from_secs(1)).await;
+
+			let shared = client.shared();
+			shared.kicks.starved.set(true);
+			let mut closing = std::pin::pin!(dialed.close(PendingWork::Finish { grace: None }));
+			std::future::poll_fn(|cx| {
+				assert!(std::future::Future::poll(closing.as_mut(), cx).is_pending());
+				std::task::Poll::Ready(())
+			})
+			.await;
+			// The Host queues the abort in this drain, which runs before the
+			// writer can, so the pass below is the first to ask for it.
+			shared.kicks.starved.set(false);
+			shared.drain().await.unwrap();
+			let started = tokio::time::Instant::now();
+			assert!(starved_pass(&dialed, &left).await, "the pass asked for no abort");
+			assert_eq!(closing.await, Ok(()));
+			assert_eq!(dialed.closed().await, Ok(()));
+			let interval = Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64);
+			assert!(started.elapsed() <= interval * 2, "{:?}", started.elapsed());
+			client.close(PendingWork::Cancel).await.unwrap();
+			drop(accepted);
+			// The partner saw its stream end with no abort.
+			let _ = server.close(PendingWork::Cancel).await;
 		})
 		.await;
 }

@@ -5,13 +5,9 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
-const sealed_pair = @import("../../support/sealed_pair.zig");
-const capture = @import("../../support/capture.zig");
 const harness = @import("harness.zig");
 
 const driver = glowcap.driver;
-const actors = glowcap.actors;
-const model = glowcap.ocapn.model;
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const testing = driver.core.testing;
@@ -69,49 +65,58 @@ test "a session that refused a frame keeps that cause through every later failur
     }
 }
 
-/// Cancels its own session from inside a call.
-const Canceller = struct {
-    host: *Host,
-    session: *HostSession,
+test "a closed Host keeps how it closed when a drive of it fails" {
+    var host = test_host.init(std.testing.allocator, @splat(0x53), Host.Options.init(.unchecked, harness.frame_cap));
+    defer host.deinit();
+    host.beginClose(.{ .finish = .{ .ms = 0 } }, 0);
+    try host.progressClose(0);
+    try std.testing.expectEqual(Host.LifecyclePhase.closed, host.lifecyclePhase());
+    const closed = host.lifecycle;
+    testing.failCloseDrive(&host, error.VatReleased);
+    try std.testing.expectEqualDeep(closed, host.lifecycle);
+    try std.testing.expectEqual(driver.CloseOutcome.timed_out, host.closeOutcome(true));
+}
 
-    pub fn handle(self: *Canceller, _: *actors.Turn, _: actors.Delivery) !model.Argument {
-        try self.host.beginSessionClose(self.session, .cancel, 0);
+/// Leaves the Vat refusing every later admission, as one being torn down does.
+const Releasing = struct {
+    host: *Host,
+
+    pub fn handle(self: *Releasing, _: *glowcap.actors.Turn, _: glowcap.actors.Delivery) !glowcap.ocapn.model.Argument {
+        self.host.vat.tearing_down = true;
         return .{ .void = {} };
     }
 };
 
-test "a bad record after a cancel made in a call leaves the session cancelled" {
-    const allocator = std.testing.allocator;
-    const seed_a: [32]u8 = @splat(0x53);
-    const seed_b: [32]u8 = @splat(0x54);
-    const options = Host.Options.init(.unchecked, harness.frame_cap);
-    var a = sealed_pair.sealedHost(allocator, seed_a, 0xa8, options);
-    defer a.deinit();
-    var b = sealed_pair.sealedHost(allocator, seed_b, 0xb8, options);
-    defer b.deinit();
-    const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
-    _ = try pair.b.served.publish(&b.vat, "canceller", Canceller, .{ .host = &b, .session = pair.b });
-    var fetched = capture.CapturedRef{};
-    try a.vowOn(try a.fetch(pair.a, "canceller"), .{ .ctx = &fetched, .func = capture.CapturedRef.record });
-    try sealed_pair.pumpSealedPair(allocator, pair, null, null);
-    try a.tell(pair.a, try fetched.require(), .{ .verb = "cancel", .args = &.{} });
+/// Queues Host work that the tail of its own dispatch runs.
+const Queuing = struct {
+    host: *Host,
+    releasing: glowcap.actors.Ref,
 
-    var wire: std.ArrayList(u8) = .empty;
-    defer wire.deinit(allocator);
-    while (try pair.a.takeOutbound()) |frame_value| {
-        var frame = frame_value;
-        defer frame.deinit();
-        try wire.appendSlice(allocator, frame.bytes());
+    pub fn handle(self: *Queuing, _: *glowcap.actors.Turn, _: glowcap.actors.Delivery) !glowcap.ocapn.model.Argument {
+        for (0..2) |_| try self.host.vat.tell(self.releasing, .{ .verb = "go", .args = &.{} });
+        return .{ .void = {} };
     }
-    // One more record, with a body no key opens.
-    const bad = wire.items.len;
-    try pair.a.sealed.?.sealBytes(allocator, &wire, "x");
-    wire.items[wire.items.len - 1] ^= 0xff;
-    try std.testing.expect(wire.items.len > bad);
+};
 
-    try std.testing.expectError(error.DecryptFailed, b.feedBytes(pair.b, wire.items));
-    try std.testing.expect(pair.b.lifecyclePhase().condemned());
-    try std.testing.expectEqual(driver.core.SessionEnd.clean, try b.transportClosed(pair.b, "transport gone", .ended, 0));
+test "a Host failure behind a served frame ends the session, and the feed took the frame" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    const session = rig.pair.b;
+    const releasing = try rig.server.vat.spawn(Releasing, .{ .host = &rig.server });
+    _ = try session.served.publish(&rig.server.vat, "queuing", Queuing, .{ .host = &rig.server, .releasing = releasing });
+    var fetched: harness.CapturedRef = .{};
+    try rig.client.vowOn(try rig.client.fetch(rig.pair.a, "queuing"), .{ .ctx = &fetched, .func = harness.CapturedRef.record });
+    try harness.host_pair.shuttleUntilQuiet(&.{rig.pair});
+    try rig.client.tell(rig.pair.a, try fetched.require(), .{ .verb = "go", .args = &.{} });
+    var frame = (try rig.pair.a.takeOutbound()) orelse return error.MissingCall;
+    defer frame.deinit();
+    const fed = rig.server.feed(session, frame.view());
+    rig.server.vat.tearing_down = false;
+    try fed;
+    try std.testing.expect(session.isTerminating());
+    // The same Vat refused the cancel of the session's queued turns.
+    try expectEnd(&rig.server, session, .session, "VatReleased", "VatReleased");
 }
 
 test "a Host whose close meets a failure no retry clears names it on every session" {

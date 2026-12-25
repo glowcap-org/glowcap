@@ -237,8 +237,8 @@
      (check rc))))
 
 ;; Keep what work of `m` failed with: "host.drain" for the library's drain,
-;; "host.action" for one action a drain took, or "host.release" for a release. That work
-;; serves every session of the Host, so its failure is raised to no caller.
+;; "host.action" for one action a drain took, with the session a DIAL opened, or
+;; "host.release" for a release. No caller waits on that work, so none is raised its failure.
 (define (host-record-binding-failure! m operation error)
   (host-record-callerless-failure! m operation error
                                    #:layer FAILURE-LAYER-BINDING #:layer-name 'binding))

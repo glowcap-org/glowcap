@@ -273,7 +273,7 @@ export function isReference(v: unknown): v is Ref {
 // ── Capability layer: `Ref`, `Behavior`, and `Forward` over the one value
 // vocabulary above. There is no second application tree to lower or lift.
 
-let mintRef!: (id: bigint) => Ref;
+let mintRef: (id: bigint) => Ref;
 
 /** A capability, a reference to an object you can `send` to, wherever it lives.
  *

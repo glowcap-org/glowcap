@@ -386,7 +386,8 @@ impl SessionShared {
 	}
 
 	/// Keep the partner abort before an owner release frees this handle. A
-	/// failed read is recorded on the session and never blocks the release.
+	/// failed read is the Host's failure and no session's, and never blocks the
+	/// release.
 	pub(crate) fn retain_partner_abort(&self) {
 		let ptr = self.ptr.get();
 		if self.released.get() || ptr.is_null() {
@@ -394,7 +395,7 @@ impl SessionShared {
 		}
 		match crate::session::read_partner_abort(ptr) {
 			Ok(abort) => *self.partner_abort.borrow_mut() = abort,
-			Err(error) => self.record_wire_consequence(error),
+			Err(error) => self.host.report_host_failure("host.release", &error),
 		}
 	}
 

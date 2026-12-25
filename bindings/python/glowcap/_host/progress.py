@@ -181,13 +181,25 @@ class _ProgressMixin(HostMixinBase):
         task = session._start_terminal_coordinator()
 
         def done(finished: asyncio.Task[None]) -> None:
-            self._session_retirements.discard(session)
             if not finished.cancelled():
                 finished.exception()
-            for error in session.terminal_failures:
-                self._track_session_retirement_failure(error)
+            self._session_retired(session)
 
         task.add_done_callback(done)
+
+    def _session_retired(self, session: Session) -> None:
+        """Give a retired session's failures their owner once. No caller holds a
+        session the Host dialed for itself, so the first is its DIAL action's."""
+        if session not in self._session_retirements:
+            return
+        self._session_retirements.discard(session)
+        failures = session.terminal_failures
+        if session.host_dialed:
+            if failures:
+                self._record_callerless_failure("host.action", failures[0])
+            return
+        for error in failures:
+            self._track_session_retirement_failure(session, error)
 
     async def _join_session_retirements(self) -> None:
         """Join each Session's shared outcome without cancelling its effects."""
@@ -195,9 +207,7 @@ class _ProgressMixin(HostMixinBase):
             pending = tuple(self._session_retirements)
             await asyncio.gather(*(session._await_terminal() for session in pending), return_exceptions=True)
             for session in pending:
-                for error in session.terminal_failures:
-                    self._record_terminal_failure(error)
-            self._session_retirements.difference_update(pending)
+                self._session_retired(session)
 
     async def _join_action_drains(self) -> None:
         current = asyncio.current_task()

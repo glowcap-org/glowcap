@@ -5,7 +5,10 @@
 //! the recorded cause as a consequence. A deadline that expires, a shared
 //! drive that fails, or a refused seal afterwards changes neither.
 
+const std = @import("std");
+const engine = @import("engine");
 const HostSession = @import("../../host.zig").HostSession;
+const CondemnError = @import("../pump/condemn.zig").CondemnError;
 
 pub const Ended = enum(u3) {
     /// It is open, or ended in a way no verdict asks about: a cancel, the
@@ -36,11 +39,23 @@ pub fn failed(session: *const HostSession) bool {
 }
 
 /// The Host ends `session` for its own failure `err`. The first one is the
-/// recorded cause, in place of any cleanup failure recorded before it, and
-/// every later one is a consequence.
+/// recorded cause, every later one is a consequence, and so is the failure of
+/// a cleanup recorded before it.
 pub fn fail(session: *HostSession, err: anyerror) void {
     const peer = session.served.port.peer;
     if (failed(session)) return peer.recordSecondaryFailure(err);
     mark(session, .failed);
+    const earlier = earlierFailure(peer);
     peer.recordFailure(err);
+    if (earlier) |cleanup| peer.recordSecondaryFailure(cleanup);
+}
+
+/// The failure recorded on a session the Host did not end for it: the last
+/// `op:abort` could not be encoded, or a cleanup was refused. The record keeps
+/// a name, so this finds the error among those a condemn reports.
+pub fn earlierFailure(peer: *const engine.Peer) ?CondemnError {
+    const recorded = peer.lastAbort() orelse return null;
+    inline for (@typeInfo(CondemnError).error_set.error_names.?) |name|
+        if (std.mem.eql(u8, recorded.error_name, name)) return @field(CondemnError, name);
+    return null;
 }

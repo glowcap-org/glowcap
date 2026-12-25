@@ -194,13 +194,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		if (!this._listeners.has(listener)) return Promise.resolve();
 		let close = this._listenerCloses.get(listener);
 		if (close == null) {
-			let resolve!: () => void;
-			let reject!: (error: GlowcapError) => void;
-			const promise = new Promise<void>((resolvePromise, rejectPromise) => {
-				resolve = resolvePromise;
-				reject = rejectPromise;
-			});
-			close = { promise, resolve, reject };
+			close = Promise.withResolvers<void>();
 			this._listenerCloses.set(listener, close);
 		}
 		try {

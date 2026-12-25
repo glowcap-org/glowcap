@@ -118,7 +118,7 @@ Deno.test("Host and loop close report failures raised during wrapper retirement"
 			host.registerSession(host.raw, {
 				retainPartnerAbort: () => {},
 				ffiOwnerDidRelease: () => {
-					host.recordBackgroundFailure(failure);
+					host.recordRetirementFailure(failure);
 					return Promise.resolve();
 				},
 			} as Session);
@@ -156,11 +156,11 @@ Deno.test("Host and loop close retain callback and transport consequences", asyn
 		const primary = new Error("retained writer sentinel");
 		const callback = new Error("retirement callback sentinel");
 		const transport = new Error("transport close sentinel");
-		host.recordBackgroundFailure(primary);
 		host.registerSession(host.raw, {
 			retainPartnerAbort: () => {},
 			ffiOwnerDidRelease: () => {
-				host.recordBackgroundFailure(callback);
+				host.recordRetirementFailure(primary);
+				host.recordRetirementFailure(callback);
 				return Promise.reject(transport);
 			},
 		} as Session);

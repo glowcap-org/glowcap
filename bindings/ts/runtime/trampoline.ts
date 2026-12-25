@@ -56,7 +56,7 @@ type BehaviorResult = Argument | Forward | void | PromiseLike<Argument | void>;
 
 /** Whether a behavior's result is an async behavior's pending promise. */
 function isThenable(result: BehaviorResult): result is PromiseLike<Argument | void> {
-	return typeof (result as { then?: unknown } | null | undefined)?.then === "function";
+	return typeof result === "object" && result !== null && "then" in result && typeof result.then === "function";
 }
 
 function chaseLocalForwards(
@@ -77,7 +77,7 @@ function chaseLocalForwards(
 		const inner = entry.resolveLocal !== null ? entry.resolveLocal(id) : undefined;
 		if (inner === undefined) return result;
 		entry = inner;
-		result = inner.run(result.verb, result.args) as BehaviorResult;
+		result = inner.run(result.verb, result.args);
 	}
 	return result;
 }

@@ -1,3 +1,4 @@
+import { INVALID_ARGUMENT } from "@glowcap/abi";
 import { FRAME_BYTES_OFF, FRAME_LEN_OFF } from "../internal/constants.ts";
 import { ffi, NULL } from "../internal/ffi/runtime.ts";
 import { HostGc } from "../gc.ts";
@@ -8,7 +9,8 @@ import {
 	checkedMaxFrameBytes,
 	FrameDescriptorScratch,
 } from "../transport/ffi_frame.ts";
-import { assertRejects, deferred } from "../../test/assert.ts";
+import { assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
+import { replacing } from "../../test/host_calls.ts";
 
 Deno.test("AsyncFfiFrame snapshots caller bytes before a queued FFI write", () => {
 	const caller = new Uint8Array([1, 2, 3, 4]);
@@ -113,7 +115,6 @@ Deno.test("HostGc retirement discards queues and ignores late finalizers", () =>
 		hostRaw: NULL,
 		insideTurn: false,
 		kick: () => {},
-		recordFailure: () => {},
 		recordRelease: () => {},
 		releaseKept: () => {},
 		abandonVow: () => {
@@ -141,7 +142,6 @@ Deno.test("HostGc retries scheduler refusal without duplicating a vow release", 
 		hostRaw: NULL,
 		insideTurn: false,
 		kick: () => {},
-		recordFailure: () => {},
 		recordRelease: () => {},
 		releaseKept: () => {},
 		abandonVow: () => {},
@@ -168,21 +168,21 @@ Deno.test("HostGc retries scheduler refusal without duplicating a vow release", 
 	if (scheduled !== 1) throw new Error("retained vow release was not rescheduled");
 });
 
-Deno.test("Host surfaces one exact detached runtime failure at the next verb head", async () => {
+Deno.test("failed work of one action is on the Host's list, and fails no other call", async () => {
 	const host = new Host();
-	const failure = new Error("detached task failed");
-	try {
-		await host.startDialTask(1n, 0n, () => Promise.reject(failure));
-		let surfaced: unknown;
-		try {
-			host.drainGc();
-		} catch (error) {
-			surfaced = error;
-		}
-		if (surfaced !== failure) throw new Error(`lost exact detached failure: ${String(surfaced)}`);
-		host.drainGc();
-	} finally {
-		await host.close();
+	host.startDialTask(1n, 0n, () => Promise.reject(new Error("the dial task failed")));
+	host.trackSessionWriter(Promise.reject(new Error("the writer task failed")));
+	await replacing({ glowcap_host_dial_cancelled: () => INVALID_ARGUMENT }, async () => {
+		host.startDialCancellation(1n, 0n);
+		await new Promise((resolve) => setTimeout(resolve, 1));
+	});
+	host.spawn(() => null);
+	await host.close();
+	const failures = host.takeFailures();
+	assertDeepEquals(failures.map((failure) => failure.operation), ["host.action", "host.action", "host.action"]);
+	const messages = failures.map((failure) => failure.primaryMessage);
+	for (const message of ["the dial task failed", "the writer task failed"]) {
+		assertEquals(messages.filter((kept) => kept === message).length, 1);
 	}
 });
 

@@ -11,16 +11,19 @@
          (only-in "../../private/host/state.rkt" host-bump-progress!)
          "../../private/constants.rkt"
          "../../private/errors.rkt"
-         (only-in "../../private/action.rkt" current-memory-retry-ms)
          (only-in "../../private/async.rkt" async-connection-tail-resumed? async-transport
                   async-transport-read-some! async-transport-write-frame! port-transport)
-         (only-in "../../private/pump.rkt" host-feed-bytes host-resume-feed)
          (only-in "../../private/promise.rkt" session-vow-state)
          (only-in "../../private/session/outbound.rkt" outbound-close-delivered?)
-         (only-in "../../private/session/transport-end.rkt" current-transport-close-ms)
          (only-in "../../private/session/state.rkt" session-async session-outbound session-ptr
                   session-released?)
          "support.rkt")
+
+(define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
+(define host-feed-bytes (test-hook "pump.rkt" 'host-feed-bytes))
+(define host-resume-feed (test-hook "pump.rkt" 'host-resume-feed))
 
 (define read-error (make-glowcap-error ERR-IO "the read failed"))
 (define (close-to-finish! c) (session-close! c #:pending 'finish #:grace-ms #f))
@@ -409,8 +412,9 @@
     (within 5 "a Host close after a malformed tail" (lambda () (host-close! m)))))
 (printf "racket test OK: held input that ends its session names the cause\n")
 
-;; Section: the resume of held input is refused with no cause recorded. A closed session was
-;; already ending, which is no failure, and a Host with no memory is asked again.
+;; Section: the resume of held input is refused, and the library names no failure for it. A
+;; closed session takes no more, so its reading ends clean. A Host with no memory is asked
+;; again.
 (for ([code (in-list (list ERR-CLOSED ERR-INTERNAL))]
       [resumes (in-list '(1 2))])
   (define-values (r echo) (open-echo))
@@ -425,12 +429,19 @@
                  (set! asked (add1 asked))
                  (if (= asked 1) code (library-resume ptr))]
                 [else (library-resume ptr)])))
-  (define-values (_serving served) (serve-accepted r))
+  (define-values (serving served) (serve-accepted r))
   (define answer
     (within 5 "a call after a refused resume"
             (lambda () (session-send (rig-dialed r) echo 'echo 7))))
   (set-box! host-resume-feed library-resume)
-  (expect (equal? answer 7) (format "resume refused with ~a: ~s ~s" code answer (unbox served)))
+  (cond
+    [(= code ERR-CLOSED)
+     (expect (exn:fail? answer) (format "a closed session answered: ~s" answer))
+     (expect (sync/timeout 5 serving) "a serve whose resume was refused returns")
+     (expect (and (void? (unbox served)) (session-released? c))
+             (format "input after the end is dropped with its session: ~s" (unbox served)))]
+    [else
+     (expect (equal? answer 7) (format "resume refused with ~a: ~s ~s" code answer (unbox served)))])
   (expect (= asked resumes) (format "resume refused with ~a came ~a times" code asked))
   (close-rig! r))
 (printf "racket test OK: a resume refused without a cause is no failure\n")

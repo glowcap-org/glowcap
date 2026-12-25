@@ -41,11 +41,11 @@
      (session-close! c)]
     [(finish)
      (expect (and (exn:fail:glowcap? failure)
-                  (= ERR-CLOSED (exn:fail:glowcap-code failure))
+                  (= ERR-SESSION (exn:fail:glowcap-code failure))
                   (regexp-match? #rx"IdentityElement" (exn-message failure)))
              "FINISH preserves the native sealed-channel failure")
      (define repeated (with-handlers ([exn:fail:glowcap? values]) (session-close! c) #f))
-     (expect (eq? failure repeated) "close retains the exact refused-feed cause")])
+     (expect (eq? failure repeated) "close retains the exact failure of the refused feed")])
   (with-handlers ([exn:fail:glowcap? void]) (host-close! m))
   (host-close! remote))
 

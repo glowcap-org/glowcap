@@ -633,13 +633,7 @@
                                                (pin-immobile rb) (bytes-length rb)))
       (drain-host-actions! m))))
 
-;; Relinquish deferred work; prior settlement or session retirement is complete
-;; cleanup. Strict manual settlement remains resolver-fulfill! / resolver-break!.
+;; Relinquish deferred work. Prior settlement or session retirement is complete
+;; cleanup, and a refusal follows the rule of a release. Strict manual settlement remains resolver-fulfill! / resolver-break!.
 (define (resolver-abandon! r reason)
-  (define m (resolver-host r))
-  (with-host-drain m
-    (lambda ()
-      (define rb (string->bytes/utf-8 reason))
-      (check/host (glowcap_host_resolver_abandon (host-ptr m) (resolver-id r)
-                                               (pin-immobile rb) (bytes-length rb)))
-      (drain-host-actions! m))))
+  (release-resolver! (resolver-host r) (resolver-id r) reason))

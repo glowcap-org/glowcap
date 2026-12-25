@@ -15,7 +15,7 @@
                   loop-listener-restoration-state loop-listener-advertise!
                   loop-listener-select! loop-listener-close!)
          (only-in "../../private/loop/stepper.rkt"
-                  driver-session-release loop-listener loop-listener-id loop-listener-state
+                  loop-listener loop-listener-id loop-listener-state
                   listener-failed! driver-loop-state)
          (only-in "../../private/loop/listeners.rkt" make-loop-server loop-server-close!)
          (only-in "../../private/driver-failure.rkt" driver-failure)
@@ -23,6 +23,8 @@
          "../../private/constants.rkt"
          "../../private/errors.rkt"
          "support.rkt")
+
+(define driver-session-release (test-hook "loop/stepper.rkt" 'driver-session-release))
 
 (define (refusal-code thunk)
   (with-handlers ([exn:fail:glowcap? exn:fail:glowcap-code])

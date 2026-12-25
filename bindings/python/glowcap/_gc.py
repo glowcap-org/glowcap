@@ -17,6 +17,7 @@ from . import _constants as _abi
 from ._abi_value import _ref_to_c
 from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
+from ._ffi_ocapn import _byte_buf
 from ._value import Argument, Ref, Struct, Tagged, _ref_from_id
 
 
@@ -59,6 +60,7 @@ class _HostGcHandle:
     def kick(self) -> None:
         host = self._s()
         if host is not None:
+            host.signal_close_activity()
             host.schedule_kick()
 
     def schedule_drain(self) -> None:
@@ -120,6 +122,8 @@ class HostGc:
         self.pending: list[int] = []
         self.pending_vows: list[int] = []
         self._pending_vow_ids: set[int] = set()
+        # The deferred answers to break, each with its reason.
+        self.pending_answers: list[tuple[int, bytes]] = []
         self._h: GcHandle | None = None
         self._lock = threading.RLock()
 
@@ -135,6 +139,7 @@ class HostGc:
             self.pending.clear()
             self.pending_vows.clear()
             self._pending_vow_ids.clear()
+            self.pending_answers.clear()
 
     def adopt_ref(self, token: int) -> Ref:
         """Own an explicit retain regardless of the Session GC setting."""
@@ -253,10 +258,16 @@ class HostGc:
                 self.pending_vows.append(vow)
         h.schedule_drain()
 
+    def park_answer(self, resolver: int, reason: bytes) -> None:
+        """Keep a deferred answer to break until the Host takes it."""
+        with self._lock:
+            if self._h is not None:
+                self.pending_answers.append((resolver, reason))
+
     def drain_gc(self) -> bool:
-        """Make the parked releases on the loop thread, then kick so their
-        op:gc-exports flush. Return whether the Host refused any that a later
-        pass can make, which stay parked.
+        """Make the parked releases on the loop thread, then kick so what they
+        queued leaves. Return whether the Host refused any that a later pass can
+        make, which stay parked. Breaking a deferred answer releases it.
 
         ``glowcap_host_ref_release`` states what each refusal means. Bound the
         pass to the releases present at entry, because a finalizer may append
@@ -265,19 +276,14 @@ class HostGc:
             h = self._h
             if h is None or h.released:
                 return False
-            work = [(self.pending, token) for token in self.pending]
-            work += [(self.pending_vows, vow) for vow in self.pending_vows]
+            refs, vows, answers = tuple(self.pending), tuple(self.pending_vows), tuple(self.pending_answers)
         kept = released = False
-        for parked, item in work:
-            if parked is self.pending:
-                ref = _ref_to_c(_ref_from_id(item))
-                rc = _host.glowcap_host_ref_release(h.host_raw, ctypes.byref(ref), 1)
-            else:
-                h.abandon_vow(item)
-                rc = _host.glowcap_host_vow_release(h.host_raw, item)
+
+        def settle(rc: int, parked: list, item) -> None:
+            nonlocal kept, released
             if rc in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
                 kept = True
-                continue
+                return
             if rc != _abi.OK:
                 h.release_dropped(_host_error(_abi.release_result_code(rc)))
             with self._lock:
@@ -285,6 +291,17 @@ class HostGc:
                 if parked is self.pending_vows:
                     self._pending_vow_ids.discard(item)
             released = True
+
+        for token in refs:
+            ref = _ref_to_c(_ref_from_id(token))
+            settle(_host.glowcap_host_ref_release(h.host_raw, ctypes.byref(ref), 1), self.pending, token)
+        for vow in vows:
+            h.abandon_vow(vow)
+            settle(_host.glowcap_host_vow_release(h.host_raw, vow), self.pending_vows, vow)
+        for answer in answers:
+            _buf, reason = _byte_buf(answer[1])
+            rc = _host.glowcap_host_resolver_abandon(h.host_raw, answer[0], reason, len(answer[1]))
+            settle(rc, self.pending_answers, answer)
         if released:
             h.kick()
         return kept

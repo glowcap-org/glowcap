@@ -143,7 +143,7 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
     const verdict = transportVerdict(session, how, frames_unwritten, &.{});
     // The first is the failure, and each later one its consequence. A cleanup
     // failure recorded before the discard comes after them.
-    const earlier = earlierFailure(peer);
+    const earlier = ended.earlierFailure(peer);
     var recorded = false;
     for ([_]bool{ verdict.truncated, verdict.input, verdict.output }, [_]anyerror{
         error.TruncatedFrame, error.ReceivedInputDiscarded, error.QueuedOutputDiscarded,
@@ -226,16 +226,6 @@ fn hostAbandonsOutput(self: *const Host) bool {
 /// costs only the output it takes along (`discardsOutput`).
 fn closing(session: *const HostSession) bool {
     return session.host.lifecyclePhase() != .active or session.lifecyclePhase() != .active;
-}
-
-/// The failure recorded on a session the Host did not end for it: the last
-/// `op:abort` could not be encoded, or a cleanup was refused. The record keeps
-/// a name, so this finds the error among those a condemn reports.
-fn earlierFailure(peer: *const engine.Peer) ?host_pump.CondemnError {
-    const recorded = peer.lastAbort() orelse return null;
-    inline for (@typeInfo(host_pump.CondemnError).error_set.error_names.?) |name|
-        if (std.mem.eql(u8, recorded.error_name, name)) return @field(host_pump.CondemnError, name);
-    return null;
 }
 
 /// Whether an earlier report recorded a discard on this session.

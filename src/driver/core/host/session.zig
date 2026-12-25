@@ -358,7 +358,7 @@ pub const HostSession = struct {
     /// for that call.
     pub fn resumeFeed(self: *HostSession) !void {
         try self.host.refuseReentry();
-        try self.host.checkSession(self);
+        try @import("session/ingress.zig").checkServesInput(self.host, self);
         if (self.holdsAcceptedEvents() and !self.outboundAtWaterline())
             try stream_feed.resumeEvents(self.host, self);
         if (!self.canResumeStreamInput()) return;

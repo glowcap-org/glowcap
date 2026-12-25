@@ -10,7 +10,7 @@ class _HostStub:
     def _assert_owner(self) -> None:
         pass
 
-    def _track_session_retirement_failure(self, _error) -> None:
+    def _track_session_retirement_failure(self, _session, _error) -> None:
         pass
 
     def _own_session_writer(self, _task) -> None:

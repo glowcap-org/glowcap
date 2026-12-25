@@ -247,13 +247,12 @@ def _host_failure_cause() -> tuple[int, int, int]:
     return raw.origin, raw.reason, raw.context
 
 
-def _host_error(code: int, *, placeholder: bool = True) -> GlowcapError:
+def _host_error(code: int) -> GlowcapError:
     """A failed ``glowcap_host_*`` call as a typed error, its diagnostic and
     typed cause read from the driver archive's own slots. An empty message
-    slot reads as a placeholder naming the code unless ``placeholder`` is
-    false."""
+    slot reads as a placeholder naming the code."""
     message = _host_last_error()
-    if message is None and placeholder:
+    if message is None:
         message = f"host call failed (code {code})"
     return GlowcapError(code, message, cause=_host_failure_cause())
 

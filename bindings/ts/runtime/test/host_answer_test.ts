@@ -1,5 +1,4 @@
-// What this binding does with an answer a real Host gives rarely or never. Each
-// test replaces the Host call that gives it.
+// What this binding does with an answer a real Host gives rarely or never.
 import {
 	CLOSED,
 	DESIGNATOR_SCHEME_ADDRESS,
@@ -7,6 +6,7 @@ import {
 	HOST_MEMORY_RETRY_MS,
 	INTERNAL,
 	INVALID_ARGUMENT,
+	NULL_POINTER,
 	OK,
 	SESSION,
 	SESSION_END_CLEAN,
@@ -22,72 +22,15 @@ import { DriverLoop } from "../driver_loop.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { ffi, type Ptr, type Symbols } from "../internal/ffi/runtime.ts";
-import { hostS } from "../internal/ffi/host.ts";
 import { L } from "../internal/layout.ts";
 import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
 import { Connector } from "../transport.ts";
 import { refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
+import { real, replacing, type Report, reporting } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 import { deliverTogether, endBehind, outcome, StarvingAllocator, withRig } from "../../test/ending_rig.ts";
-
-/** The Host calls a test replaces while it runs. */
-let replaced: Symbols = {};
-
-/** The Host calls as the archive has them. */
-let real: Symbols = {};
-
-/** Calls a test makes around the real take. */
-let beforeTake = (_session: Ptr) => {};
-let afterTake = (_result: number) => {};
-
-const dlopen = ffi.dlopen;
-Object.assign(ffi, {
-	dlopen(...opening: Parameters<typeof dlopen>): Symbols {
-		const opened = dlopen(...opening);
-		const take = opened.glowcap_host_session_take_packet;
-		if (take != null) real = opened;
-		const symbols: Symbols = take == null ? opened : {
-			...opened,
-			glowcap_host_session_take_packet(session: Ptr, ...rest: unknown[]) {
-				beforeTake(session);
-				const result = take(session, ...rest);
-				afterTake(result);
-				return result;
-			},
-		};
-		return new Proxy(symbols, {
-			get: (_target, name) => typeof name === "string" ? replaced[name] ?? symbols[name] : undefined,
-		});
-	},
-});
-
-/** Run `body` with some Host calls replaced. */
-async function replacing(calls: Symbols, body: () => Promise<void>): Promise<void> {
-	replaced = calls;
-	try {
-		await body();
-	} finally {
-		replaced = {};
-	}
-}
-
-interface Report {
-	readonly session: Ptr;
-	readonly end: number;
-}
-
-/** Record each transport report, and answer it with `answer`. */
-function reporting(reports: Report[], answer: number): Symbols {
-	return {
-		glowcap_host_session_transport_closed(session: Ptr, _text, _length, end: number, _unwritten, out: Uint8Array) {
-			reports.push({ session, end });
-			new DataView(out.buffer, out.byteOffset).setUint32(0, answer, true);
-			return OK;
-		},
-	};
-}
 
 Deno.test("each session reports the end of its transport once", async () => {
 	for (const how of ["ended", "read failed", "closed"] as const) {
@@ -233,37 +176,37 @@ async function withSealedPair(
 	const refused: number[] = [];
 	let armed = starvesHello;
 	let target: Ptr | null = null;
-	beforeTake = (session) => {
+	const starvingTake = (session: Ptr, ...rest: unknown[]) => {
 		target ??= session;
 		allocator.starving = armed && session === target;
-	};
-	afterTake = (result) => {
+		const result = real.glowcap_host_session_take_packet(session, ...rest);
 		if (allocator.starving && result !== WOULD_BLOCK) {
 			refused.push(result);
 			armed = false;
 		}
 		allocator.starving = false;
+		return result;
 	};
 	try {
-		// No handshake budget: a virtual clock would spend it before the retry.
-		const designator = accepter.sealedDesignator();
-		accepter.setAdvertisedLocator(bareLocator("noise-tcp", designator));
-		dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.sealedDesignator()));
-		const [dialSide, acceptSide] = channelPair(1 << 16);
-		const [dialed, accepted] = await Promise.all([
-			Session.establishDialedLocator(dialer, bareLocator("noise-tcp", designator), dialSide, null, null),
-			Session.establishAccepted(accepter, {
-				transport: "noise-tcp",
-				designatorScheme: DESIGNATOR_SCHEME_KEY,
-				serverDesignator: designator,
-				channel: acceptSide,
-				verifiedChannelKey: null,
-			}, null),
-		]);
-		await check({ dialed, accepted, refused, starve: () => armed = true });
+		await replacing({ glowcap_host_session_take_packet: starvingTake }, async () => {
+			// No handshake budget: a virtual clock would spend it before the retry.
+			const designator = accepter.sealedDesignator();
+			accepter.setAdvertisedLocator(bareLocator("noise-tcp", designator));
+			dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.sealedDesignator()));
+			const [dialSide, acceptSide] = channelPair(1 << 16);
+			const [dialed, accepted] = await Promise.all([
+				Session.establishDialedLocator(dialer, bareLocator("noise-tcp", designator), dialSide, null, null),
+				Session.establishAccepted(accepter, {
+					transport: "noise-tcp",
+					designatorScheme: DESIGNATOR_SCHEME_KEY,
+					serverDesignator: designator,
+					channel: acceptSide,
+					verifiedChannelKey: null,
+				}, null),
+			]);
+			await check({ dialed, accepted, refused, starve: () => armed = true });
+		});
 	} finally {
-		beforeTake = () => {};
-		afterTake = () => {};
 		// best-effort: the test already asserted each session's own outcome.
 		await dialer.close().catch(() => {});
 		await accepter.close().catch(() => {});
@@ -338,8 +281,7 @@ Deno.test("a dial report refused for want of memory is made again at the interva
 	const calls: Symbols = {
 		glowcap_host_dial_failed(...report: unknown[]) {
 			if (refusedAt.length < 3) return refusedAt.push(performance.now()), INTERNAL;
-			replaced = {};
-			return hostS.glowcap_host_dial_failed(...report);
+			return real.glowcap_host_dial_failed(...report);
 		},
 	};
 	try {
@@ -519,61 +461,29 @@ Deno.test("held input the Host has no memory to resume waits for the next try", 
 	assertEquals(refusedAt.length, 3);
 });
 
-Deno.test("a resume over an ended session takes its failure from the last abort alone", async () => {
+Deno.test("a refused resume leaves the session's failure to the transport report", async () => {
 	const named = new TextEncoder().encode("MalformedFrame");
-	for (const ended of [false, true]) {
-		let refusing: Ptr | null = null;
-		let resumes = 0;
-		const calls: Symbols = {
-			glowcap_host_session_resume_feed(session: Ptr) {
-				return session === refusing && resumes++ === 0
-					? CLOSED
-					: real.glowcap_host_session_resume_feed(session);
-			},
-			glowcap_host_session_last_abort(session: Ptr, out: Uint8Array) {
-				if (!ended || session !== refusing || resumes === 0) {
-					return real.glowcap_host_session_last_abort(session, out);
-				}
-				const record = new DataView(out.buffer, out.byteOffset);
-				L.setPtr(record, L.LAST_ABORT_ERROR_NAME_OFF, ffi.pointerOf(named));
-				L.setUsize(record, L.LAST_ABORT_ERROR_NAME_LEN_OFF, named.length);
-				return OK;
-			},
-		};
-		const host = new Host();
-		const [channel, partner] = channelPair(1 << 16);
-		const accepter = new Host();
-		try {
-			const [dialed, accepted] = await Promise.all([
-				Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:9"), channel, 1_000, null),
-				Session.establishAccepted(accepter, {
-					transport: "tcp",
-					designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
-					serverDesignator: "127.0.0.1:9",
-					channel: partner,
-					verifiedChannelKey: null,
-				}, 1_000),
-			]);
-			refusing = dialed.raw;
-			const acceptedServing = outcome(accepted.serve());
-			await replacing(calls, async () => {
-				const serving = outcome(dialed.serve());
-				if (!ended) partner.endWrites();
-				const served = await within(serving, 2_000, "serve");
-				if (ended) {
-					assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the end was lost");
-					assertEquals(served.reason.code, SESSION);
-					assertEquals(served.reason.abort?.errorName, "MalformedFrame");
-					assert(served.reason.message.includes("MalformedFrame"), served.reason.message);
-				} else assertEquals(served.status, "fulfilled");
-				assertEquals(resumes, 1);
-			});
-			await within(acceptedServing, 2_000, "the partner's serve");
-		} finally {
-			await outcome(host.close());
-			await outcome(accepter.close());
-		}
-	}
+	const reports: Report[] = [];
+	const calls: Symbols = {
+		...reporting(reports, SESSION_END_SESSION),
+		glowcap_host_session_resume_feed: () => CLOSED,
+		glowcap_host_session_last_abort(_session: Ptr, out: Uint8Array) {
+			const record = new DataView(out.buffer, out.byteOffset);
+			L.setPtr(record, L.LAST_ABORT_ERROR_NAME_OFF, ffi.pointerOf(named));
+			L.setUsize(record, L.LAST_ABORT_ERROR_NAME_LEN_OFF, named.length);
+			return OK;
+		},
+	};
+	await withSealedPair(false, async ({ dialed, accepted }) => {
+		await replacing(calls, async () => {
+			const served = await within(outcome(dialed.serve()), 2_000, "serve");
+			assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the end was lost");
+			assertEquals(served.reason.code, SESSION);
+			assertEquals(served.reason.abort?.errorName, "MalformedFrame");
+		});
+		assertDeepEquals(reports.map((report) => report.end), [TRANSPORT_ABANDONED]);
+		await within(outcome(accepted.serve()), 2_000, "the partner's serve");
+	});
 });
 
 Deno.test("a close ends the wait to feed a chunk again", async () => {
@@ -609,7 +519,7 @@ Deno.test("a feed that failed the session is not made again", async () => {
 		const reports: Report[] = [];
 		let feeds = 0;
 		const calls: Symbols = {
-			...reporting(reports, SESSION_END_CLEAN),
+			...reporting(reports, SESSION_END_SESSION),
 			glowcap_host_session_feed_packet(fed: Ptr, ...packet: unknown[]) {
 				if (fed !== session) return real.glowcap_host_session_feed_packet(fed, ...packet);
 				feeds++;
@@ -621,11 +531,106 @@ Deno.test("a feed that failed the session is not made again", async () => {
 			const fetched = outcome(dialed.fetch("name").then(() => {}));
 			const served = await within(acceptedServing, 2_000, "serve");
 			assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the refusal was lost");
-			assertEquals(served.reason.code, INTERNAL);
+			assertEquals(served.reason.code, SESSION);
 			assertEquals(feeds, 1);
 			const own = reports.filter((report) => report.session === session);
 			assertDeepEquals(own.map((report) => report.end), [TRANSPORT_ABANDONED]);
 			await within(fetched, 2_000, "the call the failed session never answered");
 		});
 	});
+});
+
+/** Refuse every feed of `session`, and read no lifecycle for it. */
+function refusingEveryFeed(session: Ptr, refusal: number, reports: Report[], asked: { lifecycles: number }): Symbols {
+	return {
+		glowcap_host_session_transport_closed(ended: Ptr, ...report: unknown[]) {
+			if (ended === session) reports.push({ session, end: Number(report[2]) });
+			return real.glowcap_host_session_transport_closed(ended, ...report);
+		},
+		glowcap_host_session_feed_packet(fed: Ptr, ...packet: unknown[]) {
+			return fed === session ? refusal : real.glowcap_host_session_feed_packet(fed, ...packet);
+		},
+		glowcap_host_session_lifecycle_state(state: Ptr, ...out: unknown[]) {
+			if (state === session) asked.lifecycles++;
+			return real.glowcap_host_session_lifecycle_state(state, ...out);
+		},
+	};
+}
+
+Deno.test("a refused feed ends the reading, and only a misused call is a failure of its own", async () => {
+	for (const refusal of [CLOSED, INVALID_ARGUMENT, NULL_POINTER]) {
+		await withRig(async ({ accepted, acceptedServing, dialed }) => {
+			const reports: Report[] = [];
+			const asked = { lifecycles: 0 };
+			await replacing(refusingEveryFeed(accepted.raw, refusal, reports, asked), async () => {
+				const fetched = outcome(dialed.fetch("name").then(() => {}));
+				const served = await within(acceptedServing, 2_000, `serve past the refusal ${refusal}`);
+				if (refusal === CLOSED) assertEquals(served.status, "fulfilled");
+				else {
+					assert(
+						served.status === "rejected" && served.reason instanceof GlowcapError,
+						"the misuse was lost",
+					);
+					assertEquals(served.reason.code, refusal);
+					assertEquals(secondaryFailures(served.reason).length, 0);
+				}
+				await within(fetched, 2_000, "the call the refused feed carried");
+			});
+			assertDeepEquals(reports.map((report) => report.end), [TRANSPORT_ABANDONED]);
+			assertEquals(asked.lifecycles, 0);
+		});
+	}
+});
+
+Deno.test("a partner abort the Host cannot read is the Host's failure, recorded once", async () => {
+	for (const closes of ["session", "host"] as const) {
+		await withRig(async ({ accepted, acceptedServing }) => {
+			const { host } = accepted;
+			await replacing({ glowcap_host_session_partner_abort: () => INTERNAL }, async () => {
+				await (closes === "session" ? accepted.close() : host.close());
+			});
+			assertEquals((await within(acceptedServing, 2_000, "serve")).status, "fulfilled");
+			assertDeepEquals(host.takeFailures().map((failure) => failure.operation), ["host.release"]);
+			if (closes === "session") host.spawn(() => null);
+			await host.close();
+		});
+	}
+});
+
+Deno.test("a session a handoff dialed fails on the Host's list, and fails no other call", async () => {
+	const lost = new Error("the read failed");
+	const exporter = new Host();
+	exporter.publish("name", () => null);
+	const [dialSide, acceptSide] = channelPair(1 << 16);
+	const reading = Promise.withResolvers<never>();
+	const { read } = dialSide;
+	dialSide.read = () => Promise.race([read(), reading.promise]);
+	const host = new Host();
+	host.installConnectors([
+		new Connector(["tcp"], async (owner, locator, request) => {
+			const accepting = Session.establishAccepted(exporter, {
+				transport: "tcp",
+				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+				serverDesignator: "127.0.0.1:9",
+				channel: acceptSide,
+				verifiedChannelKey: null,
+			}, 1_000);
+			const dialing = Session.establishDialedLocator(owner, locator, dialSide, 1_000, null, request);
+			// best-effort: losing the dialed side also ends this one.
+			void accepting.then((session) => outcome(session.serve()));
+			return await dialing;
+		}),
+	]);
+	try {
+		await within(host.fetchAt(bareLocator("tcp", "127.0.0.1:9"), "name"), 2_000, "the fetch that dialed");
+		reading.reject(lost);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		host.spawn(() => null);
+		const failures = host.takeFailures();
+		assertDeepEquals(failures.map((failure) => failure.operation), ["host.action"]);
+		assert(failures[0].primaryMessage.includes(lost.message), failures[0].primaryMessage);
+	} finally {
+		await within(host.close(), 2_000, "the close of the Host that dialed");
+		await exporter.close();
+	}
 });

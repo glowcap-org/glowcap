@@ -17,8 +17,7 @@
          "state.rkt"
          "verdict.rkt")
 
-(provide current-transport-close-ms
-         arm-session-close-deadline!
+(provide arm-session-close-deadline!
          report-before-close!
          close-session-transport!
          loop-owner-failed!)

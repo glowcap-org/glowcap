@@ -32,7 +32,7 @@
          "kept-thread.rkt"
          (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
-(provide (all-defined-out))
+(provide (except-out (all-defined-out) library-dial-failed))
 
 ;; Every session's maximum admissible frame; mirrors GLOWCAP_DEFAULT_FRAME_CAP.
 (define HOST-FRAME-CAP DEFAULT-FRAME-CAP)

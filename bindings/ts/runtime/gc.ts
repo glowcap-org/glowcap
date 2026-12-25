@@ -8,7 +8,7 @@
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { INTERNAL, OK, releaseResultCode, WOULD_BLOCK } from "@glowcap/abi";
-import { type GlowcapError, hostError, retainSecondaryFailure } from "./errors.ts";
+import { hostError, retainSecondaryFailure } from "./errors.ts";
 import { refStruct } from "./abi_value.ts";
 import { ab } from "./internal/seam.ts";
 import { type Argument, isReference, PSet, PStruct, Ref, refFromId, Tagged } from "./value.ts";
@@ -20,14 +20,19 @@ export interface GcHandle {
 	/** Whether a behavior is running, when the Host refuses a vow's release. */
 	readonly insideTurn: boolean;
 	kick(): void;
-	recordFailure(failure: unknown): void;
 	/** Record a release that failed for good, which has no caller. */
-	recordRelease(failure: GlowcapError): void;
+	recordRelease(failure: unknown): void;
 	/** Drain again later: a refused release still waits in its queue. */
 	releaseKept(): void;
 	abandonVow(vow: bigint): void;
 	/** Park a drain on the event loop (finalizer path must not call host FFI). */
 	scheduleDrain(run: () => void): void;
+}
+
+/** A deferred answer to break, with the reason its caller sees. */
+interface ResolverBreak {
+	readonly resolver: bigint;
+	readonly reason: Uint8Array;
 }
 
 /** Host-wide GC state. A projected Ref may be homed on a sibling session, and it
@@ -38,6 +43,7 @@ export class HostGc {
 	#vowRegistry: FinalizationRegistry<bigint> | null = null;
 	readonly pending: bigint[] = [];
 	readonly pendingVows: bigint[] = [];
+	readonly #pendingBreaks: ResolverBreak[] = [];
 	readonly #pendingVowIds = new Set<bigint>();
 	#h: GcHandle | null = null;
 	#scheduled = false;
@@ -53,6 +59,7 @@ export class HostGc {
 		this.#scheduled = false;
 		this.pending.length = 0;
 		this.pendingVows.length = 0;
+		this.#pendingBreaks.length = 0;
 		this.#pendingVowIds.clear();
 	}
 
@@ -115,7 +122,7 @@ export class HostGc {
 			try {
 				this.#schedule(h);
 			} catch (failure) {
-				h.recordFailure(failure);
+				h.recordRelease(failure);
 			}
 		}
 	}
@@ -162,11 +169,12 @@ export class HostGc {
 	}
 
 	/** Drain parked GC releases: one release delta per reclaimed token, then
-	 * a kick so the op:gc-exports flushes. Vows wait for a running behavior to
-	 * return. */
+	 * a kick so the op:gc-exports flushes. Vows and deferred answers wait for a
+	 * running behavior to return. */
 	drainGc(): void {
 		const h = this.#h;
-		if (h === null || (this.pending.length === 0 && this.pendingVows.length === 0) || h.released) return;
+		if (h === null || h.released) return;
+		if (this.pending.length === 0 && this.pendingVows.length === 0 && this.#pendingBreaks.length === 0) return;
 		const refs = this.#releaseEach(h, this.pending, (token) => releaseRef(h.hostRaw, refFromId(token)));
 		const vows = !h.insideTurn && this.#releaseEach(h, this.pendingVows, (vow) => {
 			h.abandonVow(vow);
@@ -174,7 +182,16 @@ export class HostGc {
 			if (!isKept(rc)) this.#pendingVowIds.delete(vow);
 			return rc;
 		});
-		if (refs || vows) h.kick();
+		// The awaitable can finish after its calling session retired the answer,
+		// which the Host accepts.
+		const breaks = !h.insideTurn &&
+			this.#releaseEach(
+				h,
+				this.#pendingBreaks,
+				({ resolver, reason }) =>
+					hostS.glowcap_host_resolver_abandon(h.hostRaw, resolver, ab(reason), BigInt(reason.length)),
+			);
+		if (refs || vows || breaks) h.kick();
 	}
 
 	/** Make each queued release, by the rule `glowcap_host_ref_release` states.
@@ -183,12 +200,12 @@ export class HostGc {
 	 * recorded, and that release is dropped. A release can run a behavior whose
 	 * own call drains these queues, so the batch leaves the queue before the
 	 * first one. Returns whether any release is over. */
-	#releaseEach(h: GcHandle, queue: bigint[], release: (id: bigint) => number): boolean {
+	#releaseEach<T>(h: GcHandle, queue: T[], release: (entry: T) => number): boolean {
 		let over = false;
-		for (const id of queue.splice(0)) {
-			const rc = release(id);
+		for (const entry of queue.splice(0)) {
+			const rc = release(entry);
 			if (isKept(rc)) {
-				queue.push(id);
+				queue.push(entry);
 				h.releaseKept();
 				continue;
 			}
@@ -207,6 +224,12 @@ export class HostGc {
 			this.pendingVows.push(vow);
 		}
 		this.#schedule(h);
+	}
+
+	/** Break a deferred answer whose behavior failed, by the same rule. */
+	breakResolver(resolver: bigint, reason: string): void {
+		this.#pendingBreaks.push({ resolver, reason: new TextEncoder().encode(reason) });
+		this.drainGc();
 	}
 
 	#parkRef(token: bigint): void {
@@ -234,7 +257,7 @@ export class HostGc {
 		try {
 			this.drainGc();
 		} catch (failure) {
-			this.#h?.recordFailure(failure);
+			this.#h?.recordRelease(failure);
 		}
 	}
 }

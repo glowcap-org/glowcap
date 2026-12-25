@@ -37,7 +37,8 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// that frame committed. Only receive/admission errors escape as retryable for
 /// the caller's bytes. Once `recvBorrowed` succeeds, local allocator or
 /// outbound pressure parks the remaining drive on the Host dirty queue instead
-/// of making an applied frame look unconsumed.
+/// of making an applied frame look unconsumed. A drive that the end of the
+/// session interrupts is no failure of its Peer.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
     try session.served.port.peer.recvBorrowed(frame);
     session.served.driveFed(&session.host.vat) catch |err| {
@@ -46,7 +47,10 @@ pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView)
             host_pump.markDirty(session.host, session.peer_handle);
             return;
         }
+        if (host_pump.interruptedByEnd(session, err)) return;
         if (err == error.EventServeOutOfMemory) return err;
+        if (session.lifecyclePhase().condemned())
+            return session.served.port.peer.recordSecondaryFailure(err);
         // The frame is authoritative and cannot be replayed, so the Peer
         // fails with the abort the table gives, if any, and closes.
         host_pump.peerFailed(session, err);
@@ -152,11 +156,14 @@ fn dispatchBody(session: *HostSession, body: []const u8) !void {
 
 /// Dispatch whole outer frames from the front of `bytes`. `committed` says a
 /// frame of this same call already dispatched, so pressure on the first frame
-/// here keeps the unread suffix instead of returning a retryable error.
+/// here keeps the unread suffix instead of returning a retryable error. The
+/// bytes behind a frame that ended the session are consumed unread, because
+/// nothing can resume them.
 fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !StreamParse {
     var consumed: usize = 0;
     while (consumed < bytes.len) {
         const dispatched = committed or consumed != 0;
+        if (dispatched and !session.canServeInput()) return .{ .consumed = bytes.len };
         // The opening hello is the pause boundary: later frames wait in the
         // tail until the session's own drive resumes them.
         if (dispatched and !was_open and session.served.port.peer.sessionIsOpen()) break;

@@ -81,10 +81,14 @@ progress task:
 
 Inbound byte streams go through `glowcap_host_session_feed_bytes`, which owns
 framing, split input, and the declared-body limit, so a binding adds no scanner
-or tail buffer. `GLOWCAP_ERR_WOULD_BLOCK` from `feed_bytes` or
+or tail buffer. `GLOWCAP_ERR_WOULD_BLOCK` from a feed or from
 `glowcap_host_session_resume_feed` is outbound backpressure, not a protocol
 refusal: drain actions, wait until the session's writer has written the frames
-queued so far, then retry the call, with the same byte chunk for `feed_bytes`.
+queued so far, then make the call again, with the same bytes for a feed.
+`GLOWCAP_ERR_INTERNAL` with no last abort is a lack of memory that consumed
+nothing: make the same call again on the Host's one retry, and read nothing
+new meanwhile. Any other refusal ends the session, and its cause is what the
+transport report answers, never the refusal's code.
 On output, prefix each bare `take_outbound` frame with its decimal byte length
 and `:`. Write the prefix and frame separately.
 
@@ -109,14 +113,12 @@ transport's buffer is full, and two peers doing that over one bounded channel
 each wait for the other to read. The feed refusal above already bounds each
 session's outbound queue, so the reader needs no second bound.
 
-While closing locally, observe `glowcap_host_session_lifecycle_state` before
-feeding. `TERMINATING` or `CLOSED` already refuses ingress. `FINISHING` still
-admits input, so its failures remain new terminal causes.
-
-For a new failure, retain its typed refusal before looking up diagnostics or
-draining the abort. Those effects can themselves fail or retire the session.
-Retain their failures as consequences and preserve the original cause for all
-terminal observers.
+A session that has ended refuses a feed and records nothing, so a binding
+asks nothing before it feeds. After a refused feed it stops reading, writes
+what the Host queued, and reports `GLOWCAP_TRANSPORT_ABANDONED`. The answer
+names the session's failure, and a clean answer means the bytes arrived after
+the end and are dropped. A failure of the binding's own on that path, such as
+a write that fails, is kept as a consequence of the one the Host names.
 
 A clean end of the partner's stream ends only the partner's direction. Drain
 actions and let the session's writer finish what the Host queued, and repeat

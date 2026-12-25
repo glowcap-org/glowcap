@@ -541,8 +541,9 @@ pub fn glowcap_host_session_set_exporter_location(raw: ?*GlowcapHostSession, loc
 /// names the failure family. This names the member.
 ///
 /// The failure that ended a session stays the cause, and later ones are counted
-/// as secondary. A failure can also be recorded beside a CLEAN end, when a cleanup
-/// was refused after something else closed the session. It is then no error of the
+/// as secondary. A failure can also be recorded beside a CLEAN end, when
+/// something failed after another cause had closed the session, such as a cleanup.
+/// It is then no error of the
 /// session, so read it only where `glowcap_host_session_transport_closed` says to.
 pub fn glowcap_host_session_last_abort(raw: ?*GlowcapHostSession, out: ?*shared.GlowcapLastAbort) callconv(.c) i32 {
     shared.lastErrorClear();

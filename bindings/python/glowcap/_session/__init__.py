@@ -70,6 +70,9 @@ class Session(_LifecycleMixin, _VerbsMixin):
         # close is in flight. The terminal coordinator drains every request.
         self._loop_close_tasks: set[asyncio.Task[None]] = set()
         self._close_request_signature: tuple[int, int, int] | None = None
+        # Whether the Host dialed this session for itself, so no caller holds it.
+        # Pump-internal.
+        self.host_dialed = False
         # Set once the Host accepts a report of the closed transport. Pump-internal.
         self.transport_reported = False
         # Set while the writer holds a frame it took and has not finished

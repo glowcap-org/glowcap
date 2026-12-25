@@ -1,11 +1,12 @@
 #lang racket/base
 ;; Internal: distributed GC (ADR-0025), opt-in and off by default. Owns
 ;; `session-with-gc!` / recursive value tracking / `drain-gc!`, the weak per-Host
-;; state table, the finalizer park, and the Host release verbs for references
-;; and vows. Session keeps CapTP verbs that call these.
+;; state table, the finalizer park, and the Host release verbs for references,
+;; vows, and deferred answers. Session keeps CapTP verbs that call these.
 
 (require ffi/unsafe
          ffi/unsafe/atomic
+         racket/match
          "constants.rkt"
          "ffi-host.rkt"
          "errors.rkt"
@@ -32,6 +33,7 @@
          track-ref!
          track-vow!
          park-vow-release!
+         release-resolver!
          track-host-argument!
          discard-host-argument!
          track-argument!
@@ -39,8 +41,7 @@
          drain-gc!
          drain-host-gc!
          host-gc-pending?
-         release-kept!
-         host-ref-release)
+         release-kept!)
 
 ;; A Host with an opted-in connection carries a gc-state in this weak table.
 ;; A projected ref may be homed on a sibling session and outlive the session
@@ -209,8 +210,22 @@
 ;; that turn to end. The vow is spent either way, so the Host owns any later failure.
 (define (release-vow-unit! m id armed)
   (park-vow-release! m id armed)
+  (drain-parked! m))
+
+;; Give up a deferred answer, whose caller hears `reason`. It goes through the same queue,
+;; so the Host owns any later failure.
+(define (release-resolver! m id reason)
+  (queue-release! (make-weak-box m) (host-gc-state m)
+                  (list 'resolver id (string->bytes/utf-8 reason)))
+  (drain-parked! m))
+
+(define (drain-parked! m)
   (with-handlers ([raised-failure? (lambda (failure) (void (record-host-runtime-failure! m failure)))])
-    (drain-host-gc! m)))
+    (drain-host-gc! m)
+    (void)))
+
+;; The library's end of a deferred answer. A test replaces it with one that is refused.
+(define host-resolver-abandon (box glowcap_host_resolver_abandon))
 
 ;; Give back one retain that no wrapper owns. The caller holds the Host lock.
 (define (release-retain! m id)
@@ -377,7 +392,7 @@
     [else
      (define released
        (release-pending! pending (gc-state-kept gs) #:limit SECTION-ITEMS
-                         (lambda (release) (release-parked! m (car release) (cdr release)))))
+                         (lambda (release) (release-parked! m release))))
      (unless (or (pair? (unbox pending)) (null? (unbox (gc-state-kept gs))))
        (retry-later! m))
      (merge-drain-effects
@@ -389,14 +404,16 @@
           (continue-drain m (lambda (_prepared) (release-gc-section! m gs)))))]))
 
 ;; Make one parked release and return whether it is over.
-(define (release-parked! m kind id)
-  (case kind
-    [(ref) (host-release-done? m (release-reference m id))]
-    [(vow)
+(define (release-parked! m release)
+  (match release
+    [(cons 'ref id) (host-release-done? m (release-reference m id))]
+    [(list 'resolver id reason)
+     (host-release-done? m ((unbox host-resolver-abandon)
+                            (host-ptr m) id (pin-immobile reason) (bytes-length reason)))]
+    [(cons 'vow id)
      (define over? (host-release-done? m (glowcap_host_vow_release (host-ptr m) id)))
      (when over? (hash-remove! (host-vows m) id))
-     over?]
-    [else (error 'drain-host-gc! "unknown release kind: ~a" kind)]))
+     over?]))
 
 (define (drain-gc! c)
   (drain-host-gc! (session-host c)))

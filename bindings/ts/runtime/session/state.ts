@@ -27,7 +27,14 @@ import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
 import { L } from "../internal/layout.ts";
-import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
+import {
+	closeFailure,
+	type CloseOptions,
+	encodeCloseOptions,
+	finishGraceSpent,
+	lifecycleClosed,
+	monotonicNowMs,
+} from "../lifecycle.ts";
 import { type MintAwaitHandle, type PromiseFactoryHandle } from "../promise.ts";
 import {
 	flushOutbound as pumpFlushOutbound,
@@ -49,7 +56,7 @@ import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
 
 function isLoopChannel(transport: Channel): transport is LoopChannel {
-	return (transport as { driverLoop?: unknown }).driverLoop != null;
+	return "driverLoop" in transport && transport.driverLoop != null;
 }
 
 // One object per Session replaces the pump and writer-owner objects. Consumers
@@ -67,6 +74,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	#closing = false;
 	#released = false;
 	#partnerAbort: PartnerAbort | null = null;
+	#partnerAbortLost = false;
 	#releasePending = false;
 	#transportClose: Promise<void> | null = null;
 	#closePromise: Promise<void> | null = null;
@@ -274,7 +282,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			try {
 				listener();
 			} catch (error) {
-				this.#host.recordBackgroundFailure(error);
+				this.#host.recordCallerlessFailure("session.on-close", error);
 			}
 		}
 	}
@@ -313,7 +321,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			this.#ended.reject(failure);
 			void settled(this.closeTransport(TRANSPORT_WRITE_FAILED, failure));
 			// No writer settles an explicit close whose CLOSE was never delivered.
-			if (!this.closeDelivered) this.finishClose(TIMEOUT);
+			if (!this.closeDelivered) this.finishClose(TIMEOUT, failure);
 		}, this.#closeTimeLeft());
 	}
 
@@ -422,16 +430,11 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			await this.#joinCloseBarrier(transport.driverLoop.closeSession(this.#ptr, options));
 			return;
 		}
-		let closeResolve: (() => void) | null = null;
-		let closeReject: ((error: unknown) => void) | null = null;
-		const closePromise = new Promise<void>((resolve, reject) => {
-			closeResolve = resolve;
-			closeReject = reject;
-		});
+		const { promise: closePromise, resolve, reject } = Promise.withResolvers<void>();
 		this.#beginClose(encoded);
 		this.#closePromise = closePromise;
-		this.#closeResolve = closeResolve;
-		this.#closeReject = closeReject;
+		this.#closeResolve = resolve;
+		this.#closeReject = reject;
 		const begin = () => this.#driveClose();
 		void (insideTurn() ? Promise.resolve().then(begin) : begin());
 		if (this.#serving !== null) {
@@ -499,26 +502,28 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		}
 	}
 
-	finishClose(result: number): void {
+	/** Settle an explicit close with `result`. A refused one, such as a spent
+	 * grace, is the session's `failure`, so serve and every close report it. */
+	finishClose(result: number, failure = closeFailure(result)): void {
 		if (this.#closeTimer !== null) clearTimeout(this.#closeTimer);
 		const resolve = this.#closeResolve;
 		const reject = this.#closeReject;
 		this.#closeResolve = null;
 		this.#closeReject = null;
+		if (failure !== null) this.recordWireFailure(failure);
 		if (this.#wireFailure !== null) reject?.(this.#wireFailure.error);
-		else if (result === TIMEOUT) reject?.(new GlowcapError(TIMEOUT, "finish close exhausted its grace period"));
-		else if (result !== 0) reject?.(new GlowcapError(result));
 		else resolve?.();
 	}
 
 	/** Keep the partner abort before a release frees the handle that holds
-	 * it. A failed read is recorded and never blocks the release. */
+	 * it. A failed read fails no session and never blocks the release. */
 	retainPartnerAbort(): void {
-		if (this.#released) return;
+		if (this.#released || this.#partnerAbortLost) return;
 		try {
 			this.#partnerAbort = readPartnerAbort(this.#ptr);
 		} catch (error) {
-			this.#host.recordBackgroundFailure(error);
+			this.#partnerAbortLost = true;
+			this.#host.recordCallerlessBindingFailure("host.release", error);
 		}
 	}
 
@@ -568,6 +573,15 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		}
 		this.#notifyCloseListeners();
 		return this.#transportClose;
+	}
+
+	/** The spent grace that a loop session's serve and closes all report. */
+	graceSpent(): GlowcapError {
+		const first = this.#wireFailure?.error;
+		if (first instanceof GlowcapError) return first;
+		const spent = finishGraceSpent();
+		this.recordWireConsequence(spent);
+		return spent;
 	}
 
 	ffiTransportDidClose(error: GlowcapError | null): Promise<void> {

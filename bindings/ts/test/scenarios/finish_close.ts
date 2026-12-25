@@ -183,4 +183,29 @@ export async function runFinishClosePolicy(): Promise<void> {
 		listener.close();
 		ok("a loop finish close that outlives its finite grace reports the typed TIMEOUT");
 	}
+	// A finish that spends its grace is one failure, whichever tier drives the
+	// session: serve and close both report it.
+	{
+		const host = new Host();
+		host.publish("ask", () => new Promise<null>(() => {}));
+		const server = await tcp.listen("127.0.0.1", 0, { host });
+		const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
+		const accepting = server[Symbol.asyncIterator]().next();
+		const session = await runtime.connect(tcp.locator("127.0.0.1", server.port));
+		const incoming = await accepting;
+		assert(!incoming.done, "the finish proof accepted its partner");
+		const partner = Promise.allSettled([incoming.value.serve()]);
+		const serving = Promise.allSettled([session.serve()]);
+		const asked = Promise.allSettled([session.send(await session.fetch("ask"), "ask", [])]);
+		const closing = Promise.allSettled([session.close({ pending: "finish", graceMs: 20 })]);
+		const [[served], [closed]] = await within(Promise.all([serving, closing]), 5_000, "loop finish close");
+		assert(closed.status === "rejected" && closed.reason.code === TIMEOUT, "the loop close hid its spent grace");
+		assert(served.status === "rejected" && served.reason === closed.reason, "the loop serve hid the spent grace");
+		await within(asked, 2_000, "the call the finish gave up on");
+		await runtime.close();
+		await within(partner, 5_000, "the partner of the finished session");
+		await server.close();
+		await host.close();
+		ok("a loop session's serve and close report one spent grace");
+	}
 }

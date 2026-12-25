@@ -412,8 +412,12 @@ pub fn glowcap_host_resolver_break(
 }
 
 /// Abandon a deferred answer, top-level. A resolver already consumed by session
-/// teardown or settlement is complete cleanup. Unminted ids remain errors.
-/// Every other refusal leaves the operation retryable.
+/// teardown or settlement is complete cleanup. The rule of
+/// `glowcap_host_ref_release` covers a negative result. `GLOWCAP_ERR_INTERNAL`
+/// (no memory) clears with time and keeps the resolver, so abandon it again
+/// later. No other result clears: an unminted id is `GLOWCAP_ERR_NOT_FOUND`, and
+/// a call inside a callback is `GLOWCAP_ERR_INVALID_ARGUMENT`. Nothing is sent
+/// before this returns, so it never returns `GLOWCAP_ERR_WOULD_BLOCK`.
 pub fn glowcap_host_resolver_abandon(
     host: ?*GlowcapHost,
     resolver_id: u64,
