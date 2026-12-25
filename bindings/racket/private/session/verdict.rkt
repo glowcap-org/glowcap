@@ -11,18 +11,12 @@
          "../errors.rkt"
          "../value.rkt"
          "../host/state.rkt"
-         (only-in "../host.rkt" host-close-begun?)
          "state.rkt")
 
-(provide session-close-begun?
-         session-last-abort
+(provide session-last-abort
+         read-last-abort
          capture-feed-refusal
          report-transport-closed!)
-
-;; Whether the application asked this session or its whole Host to close, or the
-;; session is already ending.
-(define (session-close-begun? c)
-  (or (session-closing? c) (host-close-begun? (session-host c))))
 
 ;; The typed cause of this CapTP session's most recent local dispatch failure, or
 ;; #f. It is the host counterpart of the Zig `Peer.lastAbort`, read through the
@@ -45,10 +39,9 @@
 
 ;; Tell the library that the transport of `c` ended `how`, a `TRANSPORT-` constant, and
 ;; record the failure it answers with. Without one, this side let go of a transport that
-;; had not failed. A missed close deadline is a failed write, however the caller came
-;; here. `error` is what the transport raised, or #f. The library alone decides whether
-;; that error is the session's. The caller is in the locked half of a drain bracket, so
-;; terminal FAIL completions drain in order.
+;; had not failed. `error` is what the transport raised, or #f. The library alone decides
+;; whether that error is the session's. The caller holds the Host lock in an atomic
+;; section, and the FAIL completions the report queues leave in the Host's next drain.
 ;;
 ;; Only the first report asks. After it only a write still in flight can fail, and that
 ;; failure is the session's. A driver reports for its own sessions.
@@ -56,7 +49,7 @@
   (define-values (failure consequence)
     (if (or (unbox (session-transport-reported? c)) (host-loop-of (session-host c)))
         (values error #f)
-        (ask-session-end! c (if (session-deadline-missed? c) TRANSPORT-WRITE-FAILED how) error)))
+        (ask-session-end! c how error)))
   (for ([each (in-list (list failure consequence))] #:when each)
     (record-session-wire-consequence! c each)))
 
@@ -91,17 +84,22 @@
      (make-glowcap-error ERR-INTERNAL "the library named no failure for the session it ended")]
     [(not (abort-info? abort)) abort]
     [(and (exn:fail:glowcap? known) (exn:fail:glowcap-abort known)) #f]
-    [else
-     (make-glowcap-error ERR-SESSION
-                         (format "glowcap error ~a: ~a: ~a" ERR-SESSION
-                                 (abort-info-error-name abort) (abort-info-message abort))
-                         #:abort abort)]))
+    [else (aborted-session-failure abort)]))
+
+(define (aborted-session-failure abort)
+  (make-glowcap-error ERR-SESSION
+                      (format "glowcap error ~a: ~a: ~a" ERR-SESSION
+                              (abort-info-error-name abort) (abort-info-message abort))
+                      #:abort abort))
 
 ;; The feed refusal choreography, split around the host lock. Under the lock
 ;; (`capture-feed-refusal`): read the typed cause before another verb can
 ;; clobber the last-error slot. The feed then wakes the writer, which takes the
 ;; projected op:abort with every frame queued before it, and `feed-outcome!`
-;; raises the session's failure once that pass is written or has failed.
+;; raises the session's failure once that pass is written or has failed. Returns that
+;; failure. A refusal that names no cause records nothing: 'no-memory when the Host took
+;; nothing and wants the same input again, or #f when the session was already ending.
+;; ERR-CLOSED says only that the session is over, so its failure is the recorded cause.
 (define (capture-feed-refusal c rc)
   (define msg (host-last-error))
   (define cause (host-last-error-cause))
@@ -111,6 +109,15 @@
                    (lambda (error)
                      (set! diagnostics (cons error diagnostics)))])
     (set! abort (session-last-abort c)))
+  (cond
+    [(and (= rc ERR-INTERNAL) (not abort) (null? diagnostics)) 'no-memory]
+    [(and (= rc ERR-CLOSED) (null? diagnostics))
+     (define failure (and abort (aborted-session-failure abort)))
+     (when failure (record-session-wire-failure! c failure))
+     failure]
+    [else (record-feed-refusal! c rc msg cause abort diagnostics)]))
+
+(define (record-feed-refusal! c rc msg cause abort diagnostics)
   (define base
     (if msg (format "glowcap error ~a: ~a" rc msg) (format "glowcap error ~a" rc)))
   (define detail

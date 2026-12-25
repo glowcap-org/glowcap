@@ -95,6 +95,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		prefixLen: new Uint8Array(8),
 	};
 	frameUnwritten = false;
+	transportReported = false;
 	// Distributed GC (ADR-0025), opt-in and off by default (see `gc.ts`).
 	gcEnabled = false;
 
@@ -163,6 +164,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 	tryActions(): Promise<void> {
 		return this.#host.tryActions();
+	}
+	waitForMemory(): Promise<void> {
+		return this.withinCloseDeadline(this.#host.retryTick());
 	}
 	signalCloseActivity(): void {
 		this.#host.signalCloseActivity();
@@ -234,28 +238,25 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 
 	// ── The pump (choreography in pump.ts) ──────────────────────────────────────
 
-	#attendInbound(): void {
-		if (this.#serving === null) {
-			const transport = this.#transport;
-			if (isLoopChannel(transport)) {
-				// Post-open setup is done: tell the loop to start delivering
-				// this session's inbound, the same contract the byte-fed arm
-				// states by resuming retained input before reading.
-				transport.driverLoop.serveSession(this.#ptr);
-				this.#serving = transport.waitClosed();
-			} else {
-				this.#serving = serveLoop(this);
-			}
+	#attendInbound(): Promise<void> {
+		if (this.#serving !== null) return this.#serving;
+		const transport = this.#transport;
+		if (isLoopChannel(transport)) {
+			// Post-open setup is done: tell the loop to start delivering
+			// this session's inbound, the same contract the byte-fed arm
+			// states by resuming retained input before reading.
+			transport.driverLoop.serveSession(this.#ptr);
+			return this.#serving = transport.waitClosed();
 		}
+		return this.#serving = serveLoop(this);
 	}
 
 	serve(): Promise<void> {
 		try {
-			this.#attendInbound();
+			return this.#attendInbound();
 		} catch (error) {
 			return Promise.reject(error);
 		}
-		return this.#serving!;
 	}
 
 	onClose(listener: () => void): () => void {
@@ -340,10 +341,11 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			// The driver reports its own transport's end, so a refused step is
 			// this session's failure as it stands.
 			if (isLoopChannel(transport) && !this.transportClosing) this.recordWireConsequence(error);
-			// The taken frame cannot be replayed, and may have left a prefix on
-			// the stream. A session whose transport already closed caused this
-			// failure itself, so `closeTransport` reports nothing more.
-			this.closeTransport(TRANSPORT_WRITE_FAILED, error);
+			// A taken frame cannot be replayed, and may have left a prefix on
+			// the stream. A failed take wrote nothing. A session whose transport
+			// already closed caused this failure itself, so `closeTransport`
+			// reports nothing more.
+			this.closeTransport(this.frameUnwritten ? TRANSPORT_WRITE_FAILED : TRANSPORT_ABANDONED, error);
 			throw error;
 		}
 	}

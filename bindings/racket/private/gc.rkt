@@ -38,7 +38,9 @@
          track-arguments!
          drain-gc!
          drain-host-gc!
-         host-gc-pending?)
+         host-gc-pending?
+         release-kept!
+         host-ref-release)
 
 ;; A Host with an opted-in connection carries a gc-state in this weak table.
 ;; A projected ref may be homed on a sibling session and outlive the session
@@ -52,9 +54,10 @@
 ;; The Host-wide GC state: finalizers park ids on `queued`, newest first. A
 ;; Host-owner thread moves them to `pending`, oldest first, and performs the FFI
 ;; release. `kept` holds the ones the Host had no memory or room for, and the next
-;; drain tries them again. Every change is one short atomic section, so a thread killed
-;; in a drain leaves the queue open to the next one, and no token can land after
-;; retirement has consumed its FFI owner.
+;; drain tries them again. An idle Host has no next drain, so the Host's retry timer
+;; tries them too. Every change is one short atomic section, so a thread killed in a drain
+;; leaves the queue open to the next one, and no token can land after retirement has
+;; consumed its FFI owner.
 (struct gc-state (queued pending kept retired?))
 
 (define (make-gc-state)
@@ -211,11 +214,19 @@
 
 ;; Give back one retain that no wrapper owns. The caller holds the Host lock.
 (define (release-retain! m id)
-  (unless (host-release-done? m (release-reference m id))
-    (queue-release! (make-weak-box m) (host-gc-state m) (cons 'ref id))))
+  (call-as-atomic
+   (lambda ()
+     (unless (host-release-done? m (release-reference m id))
+       (define gs (host-gc-state m))
+       (define kept (gc-state-kept gs))
+       (set-box! kept (cons (cons 'ref id) (unbox kept)))
+       (retry-later! m)))))
+
+;; The library's release of a reference. A test replaces it with one that is refused.
+(define host-ref-release (box glowcap_host_ref_release))
 
 (define (release-reference m id)
-  (glowcap_host_ref_release (host-ptr m) (make-GlowcapReference id) 1))
+  ((unbox host-ref-release) (host-ptr m) (make-GlowcapReference id) 1))
 
 ;; An explicit retain owns a fresh wrapper and mandatory finalizer. Breaks
 ;; stay disabled from C acquisition until adoption or transfer to the queue.
@@ -334,11 +345,23 @@
                     (list (gc-state-queued gs) (gc-state-pending gs) (gc-state-kept gs))))
     ;; A pass that releases nothing changes nothing, so it wakes nobody.
     (with-host-drain m #:allow-released? #t #:idle-silent? #t
-      (lambda ()
-        (define kept (unbox (gc-state-kept gs)))
-        (set-box! (gc-state-kept gs) '())
-        (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
-        (release-gc-section! m gs)))))
+      (lambda () (release-kept-and-queued! m gs)))))
+
+;; Try the kept releases again, ahead of the ones queued since. The caller is in the
+;; locked half of a drain.
+(define (release-kept-and-queued! m gs)
+  (define kept (unbox (gc-state-kept gs)))
+  (set-box! (gc-state-kept gs) '())
+  (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
+  (release-gc-section! m gs))
+
+;; Try the releases the Host has kept, if any, for its retry timer. The caller is in the
+;; locked half of a drain.
+(define (release-kept! m)
+  (define gs (hash-ref gc-states m #f))
+  (if (and gs (pair? (unbox (gc-state-kept gs))))
+      (release-kept-and-queued! m gs)
+      no-drain-effects))
 
 ;; Release up to SECTION-ITEMS tokens in the caller's atomic section, and continue
 ;; in another one while tokens remain. A collection may queue thousands at once.
@@ -355,6 +378,8 @@
      (define released
        (release-pending! pending (gc-state-kept gs) #:limit SECTION-ITEMS
                          (lambda (release) (release-parked! m (car release) (cdr release)))))
+     (unless (or (pair? (unbox pending)) (null? (unbox (gc-state-kept gs))))
+       (retry-later! m))
      (merge-drain-effects
       (if (zero? released)
           no-drain-effects

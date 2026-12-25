@@ -457,13 +457,16 @@ impl HostShared {
 	/// loop's own `glowcap_driver_session_release` for a loop-minted session
 	/// (which also drops queued events naming it), `glowcap_host_session_release`
 	/// for a byte-fed one. A loop already released frees its sessions itself,
-	/// so the loop arm is a no-op then.
-	pub(crate) fn release_ffi_session(&self, session: *mut ffi::GlowcapHostSession) -> Result<()> {
-		self.release_session_handle(session)?;
+	/// so the loop arm is a no-op then. No refusal clears with time, so one is
+	/// recorded and the handle stays with the Host or loop that owns it. The
+	/// caller is outside every callback, where either verb refuses.
+	pub(crate) fn release_ffi_session(&self, session: *mut ffi::GlowcapHostSession) {
+		if let Err(error) = self.release_session_handle(session) {
+			self.report_host_failure("host.release", &error);
+		}
 		// A released session retires its pending close work, so a driver
 		// parked on host activity must re-check progress.
 		self.note_close_activity();
-		Ok(())
 	}
 
 	fn release_session_handle(&self, session: *mut ffi::GlowcapHostSession) -> Result<()> {
@@ -474,12 +477,7 @@ impl HostShared {
 		// SAFETY: `session` is a byte-fed session handle this Host minted and its owner hands over for its one release,
 		// which runs before the Host's own.
 		let rc = unsafe { ffi::glowcap_host_session_release(session) };
-		match crate::gc::Released::from_result(rc) {
-			crate::gc::Released::Done(Ok(())) => {}
-			crate::gc::Released::Done(Err(error)) => self.report_host_failure("host.release", &error),
-			crate::gc::Released::Kept(error) => return Err(error),
-		}
-		Ok(())
+		check_host(sys::release_result_code(rc))
 	}
 
 	/// The raw `GlowcapHost` handle.

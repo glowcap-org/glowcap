@@ -53,6 +53,8 @@ from scenarios import (
     lifecycle,
     loop_fairness,
     reference_ownership,
+    refused_answers,
+    refused_releases,
     runtime,
     transport_ends,
     transports,
@@ -127,6 +129,7 @@ def main() -> int:
     asyncio.run(vow_lifetime.promise_adoption_releases_every_post_mint_failure())
     print("python test OK: a dropped promise abandons its local completion row")
     asyncio.run(transport_ends.run())
+    asyncio.run(refused_releases.run())
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")
     asyncio.run(iroh_failures._iroh_read_returns_one_chunk())
@@ -152,8 +155,7 @@ def main() -> int:
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")
     asyncio.run(failures._a_released_host_refuses_a_gift_id())
-    asyncio.run(failures._a_gift_id_that_cannot_be_drawn_is_journaled())
-    print("python test OK: a gift id that cannot be drawn enters its Host's failure journal")
+    asyncio.run(refused_answers.run())
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()

@@ -241,7 +241,7 @@ pub(crate) async fn report_dial_failure(
 	.map(|_| ())
 }
 
-async fn submit_dial_report(host: &HostShared, mut submit: impl FnMut() -> Result<i32>) -> Result<bool> {
+pub(crate) async fn submit_dial_report(host: &HostShared, mut submit: impl FnMut() -> Result<i32>) -> Result<bool> {
 	while !host.raw().is_null() {
 		let result = submit()?;
 		if result != sys::ERR_INTERNAL {
@@ -249,7 +249,7 @@ async fn submit_dial_report(host: &HostShared, mut submit: impl FnMut() -> Resul
 			return Ok(true);
 		}
 		// An allocation refusal leaves the exact report uncommitted.
-		crate::execution::sleep(Duration::from_millis(10)).await;
+		crate::execution::sleep(Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64)).await;
 	}
 	Ok(false)
 }

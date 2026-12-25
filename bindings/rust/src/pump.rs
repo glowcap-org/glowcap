@@ -104,7 +104,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 			"the connection's read half is already taken".to_string(),
 		));
 	};
-	let mut outcome: Result<()> = async {
+	let outcome: Result<()> = async {
 		resume_feed(&shared).await?;
 		loop {
 			if shared.released.get() || shared.close_delivered() {
@@ -154,9 +154,10 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 		}
 		// Route the broken calls' FAIL completions before `serve` returns.
 		shared.host.drain_for_session().await;
-		outcome = shared.terminal_result();
 	}
-	outcome
+	// Once the session has ended, what stopped the reader only follows from
+	// that end, so this returns the one failure that every close does.
+	shared.terminal_result()
 }
 
 /// Wait for a drain to finish, or for this session to close.
@@ -215,9 +216,9 @@ pub(crate) async fn feed(shared: &Rc<SessionShared>, chunk: &[u8]) -> Result<()>
 		}
 		if rc == sys::WOULD_BLOCK {
 			await_outbound_room(shared).await?;
-			continue;
+		} else {
+			feed_refused(shared, rc).await?;
 		}
-		return Err(feed_refusal(shared, rc).await);
 	}
 	shared.host.drain_for_session().await;
 	Ok(())
@@ -245,16 +246,17 @@ async fn resume_feed(shared: &Rc<SessionShared>) -> Result<()> {
 		let rc = unsafe { ffi::glowcap_host_session_resume_feed(shared.ptr.get()) };
 		crate::finalizer::drain();
 		shared.host.note_close_activity();
-		// Cancellation can condemn ingress before its CLOSE action is delivered.
-		// That pre-existing admission barrier is not a new wire failure.
-		if rc == sys::OK || (rc == sys::ERR_CLOSED && input_was_closed) {
+		// A session that was already ending answers CLOSED too. The held input
+		// failed only when the Host names a cause.
+		if rc == sys::OK || (rc == sys::ERR_CLOSED && (input_was_closed || last_abort(shared)?.is_none())) {
 			break;
 		}
-		if rc == sys::WOULD_BLOCK {
-			await_outbound_room(shared).await?;
-			continue;
+		match rc {
+			sys::WOULD_BLOCK => await_outbound_room(shared).await?,
+			// The code says only that the session is over.
+			sys::ERR_CLOSED => end_refused(shared, shared.host_failure()).await?,
+			_ => feed_refused(shared, rc).await?,
 		}
-		return Err(feed_refusal(shared, rc).await);
 	}
 	shared.host.drain_for_session().await;
 	Ok(())
@@ -269,11 +271,11 @@ fn input_already_closed(shared: &SessionShared) -> Result<bool> {
 	shared.ended()
 }
 
-/// The feed refusal choreography: capture last_error / last_abort before
-/// another verb can clobber them, then run the shared action drain so the
-/// projected op:abort (and any CLOSE/FAIL queued with it) leave through the
-/// same spine as a steady FLUSH: not a private output-drain path.
-async fn feed_refusal(shared: &Rc<SessionShared>, rc: i32) -> Error {
+/// Act on a refused feed. An internal error with no last-abort took no input
+/// for want of memory, so this returns `Ok` at the Host's next tick and the
+/// caller feeds the same bytes again. Any other refusal ends the session, and
+/// last_error / last_abort are captured before another verb can clobber them.
+async fn feed_refused(shared: &Rc<SessionShared>, rc: i32) -> Result<()> {
 	let message = host_last_error();
 	let mut cause = crate::sys::GlowcapBreakCause::default();
 	// SAFETY: writes the live local descriptor from this thread's slot.
@@ -282,12 +284,23 @@ async fn feed_refusal(shared: &Rc<SessionShared>, rc: i32) -> Error {
 		Ok(abort) => (abort, None),
 		Err(error) => (None, Some(error)),
 	};
+	if rc == sys::ERR_INTERNAL && abort.is_none() && abort_failure.is_none() {
+		return await_memory(shared).await;
+	}
 	let mut primary = Error::with_transport_detail(rc, message)
 		.with_raw_cause(cause)
 		.with_abort(abort);
 	if let Some(error) = abort_failure {
 		primary = primary.with_secondary(error);
 	}
+	end_refused(shared, primary).await
+}
+
+/// End the session with `primary`, the failure of the input the Host refused.
+/// The shared action drain runs first, so the projected op:abort (and any
+/// CLOSE/FAIL queued with it) leave through the same spine as a steady FLUSH:
+/// not a private output-drain path.
+async fn end_refused(shared: &Rc<SessionShared>, primary: Error) -> Result<()> {
 	// Publish before the final drain can retire the Session. Terminal observers
 	// must see this refusal even when abort delivery fails on the writer task.
 	shared.record_wire_failure(primary);
@@ -299,9 +312,19 @@ async fn feed_refusal(shared: &Rc<SessionShared>, rc: i32) -> Error {
 	if let Some(error) = unwritten {
 		shared.record_wire_consequence(error);
 	}
-	shared
+	Err(shared
 		.terminal_result()
-		.expect_err("the refused feed recorded its cause")
+		.expect_err("the refused feed recorded its cause"))
+}
+
+/// Wait for the Host's next tick, to ask again for what it had no memory for.
+/// Fails when the transport closes first.
+async fn await_memory(shared: &SessionShared) -> Result<()> {
+	tokio::select! {
+		biased;
+		() = shared.closed.notified() => Err(Error::from_code(sys::ERR_CLOSED)),
+		() = shared.host.next_tick() => Ok(()),
+	}
 }
 
 /// The typed cause of this CapTP session's most recent local dispatch failure,
@@ -400,7 +423,10 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 		if rc == sys::WOULD_BLOCK {
 			break;
 		}
-		check_host(rc)?;
+		if let Err(refused) = check_host(rc) {
+			failed_take(shared, rc, refused).await?;
+			continue;
+		}
 		let frame = FrameGuard(raw);
 		channel.unwritten.set(channel.unwritten.get().saturating_add(1));
 		let Some(sink) = guard.inner.as_mut() else {
@@ -422,6 +448,25 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 		channel.unwritten.set(0);
 	}
 	Ok(())
+}
+
+/// Act on a failed take, by the rule stated at
+/// `glowcap_host_session_take_packet`. Returns `Ok` when the frame is still
+/// queued and the pass should ask again, at the Host's next tick. Any other
+/// failure ends the session. Nothing was written, so this side lets go of a
+/// transport that did not fail, and the Host's answer to that names the failure
+/// when the session has one.
+async fn failed_take(shared: &Rc<SessionShared>, rc: i32, refused: Error) -> Result<()> {
+	match rc {
+		sys::ERR_INTERNAL if last_abort(shared)?.is_none() => return await_memory(shared).await,
+		// The Host refused the call itself and holds no failure to name.
+		sys::ERR_NULL_POINTER | sys::ERR_INVALID_ARGUMENT | sys::ERR_BUFFER_TOO_SMALL => {
+			shared.record_wire_failure(refused.clone());
+		}
+		_ => {}
+	}
+	shared.close_transport();
+	Err(refused)
 }
 
 async fn write_or_closed(

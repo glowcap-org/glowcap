@@ -13,9 +13,17 @@
 import { hostS } from "./internal/ffi/host.ts";
 import { ab } from "./internal/seam.ts";
 import { L } from "./internal/layout.ts";
-import { HOST_ACTION_FAIL, HOST_ACTION_RESUME, HOST_ACTION_SETTLE, INTERNAL, WOULD_BLOCK } from "@glowcap/abi";
+import {
+	HOST_ACTION_FAIL,
+	HOST_ACTION_RESUME,
+	HOST_ACTION_SETTLE,
+	INTERNAL,
+	INVALID_ARGUMENT,
+	NULL_POINTER,
+	WOULD_BLOCK,
+} from "@glowcap/abi";
 import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
-import { checkHost, GlowcapError, vowFailure } from "./errors.ts";
+import { checkHost, GlowcapError, retainSecondaryFailure, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
 import type { Argument } from "./value.ts";
 
@@ -29,9 +37,10 @@ export interface ActionHost {
 	recordCallerlessBindingFailure(operation: string, error: unknown): void;
 }
 
-/** Complete one gift-id effect without letting a rejected FFI completion
- * masquerade as entropy failure. Package-internal and exported for the pure
- * binding-boundary regression. */
+/** Answer one gift-id action, by the rule `glowcap_host_provide_gift_id`
+ * states. A misused call leaves the ticket pending, so `failed` settles it. Any
+ * other refusal has settled it already. Throws the refusal. Package-internal and
+ * exported for the pure binding-boundary regression. */
 export function answerGiftId(
 	draw: () => Uint8Array,
 	provide: (id: Uint8Array) => void,
@@ -44,7 +53,18 @@ export function answerGiftId(
 		failed();
 		return;
 	}
-	provide(id);
+	try {
+		provide(id);
+	} catch (refusal) {
+		if (refusal instanceof GlowcapError && (refusal.code === INVALID_ARGUMENT || refusal.code === NULL_POINTER)) {
+			try {
+				failed();
+			} catch (error) {
+				retainSecondaryFailure(refusal, error);
+			}
+		}
+		throw refusal;
+	}
 }
 
 /** One drain's popped actions. `failure` is the refused pop that stopped the

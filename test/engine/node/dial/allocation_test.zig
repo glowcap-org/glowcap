@@ -40,6 +40,38 @@ test "dial failure settles every waiter when diagnostics cannot allocate" {
     try std.testing.expect(node.pendingDial(dial.dial.pending, 0) == null);
 }
 
+test "a route failure refused for memory leaves the route to be reported again" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const allocator = failing.allocator();
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x44)));
+    defer node.deinit();
+
+    const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x45))).publicKey().toDesignator();
+    const id_locator = try std.testing.allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh&alt-locators=ocapn%3A%2F%2F127.0.0.1%253A9055.tcp",
+        .{ key[0..], key[0..] },
+    );
+    defer std.testing.allocator.free(id_locator);
+    const ticket = (try node.stageDial(id_locator)).pending;
+    try std.testing.expectEqual(@as(usize, 0), node.nextAction().?.dial.route_index);
+
+    // Promise every seat the action queue holds, so the next route needs a new one.
+    failing.fail_index = failing.alloc_index;
+    var promised: usize = 0;
+    while (true) : (promised += 1) node.reservePromiseSettlement() catch |err| {
+        try std.testing.expectEqual(error.OutOfMemory, err);
+        break;
+    };
+    try std.testing.expectError(error.OutOfMemory, node.dialFailed(ticket, 0, .peer_unreachable, "unreachable"));
+    try std.testing.expect(node.nextAction() == null);
+    try std.testing.expect(node.pendingDial(ticket, 0) != null);
+
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expectEqual(engine.Node.DialFailure.retry, try node.dialFailed(ticket, 0, .peer_unreachable, "unreachable"));
+    try std.testing.expectEqual(@as(usize, 1), node.nextAction().?.dial.route_index);
+    while (promised != 0) : (promised -= 1) node.releasePromiseSettlement();
+}
+
 test "exporter completion settles the whole batch across outbound allocation failure" {
     var fail_offset: usize = 0;
     var exercised_partial_batch = false;

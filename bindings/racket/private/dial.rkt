@@ -306,7 +306,7 @@
                   (set! reported? #t)))
                (if reported? (drain-host-actions! m) no-drain-effects)))
            (unless reported?
-             (park 'connect #:ms 10)
+             (park 'connect #:ms (current-memory-retry-ms))
              (retry))))
        (void)))
    (lambda ()
@@ -342,7 +342,7 @@
                               (values (drain-host-actions! m) #t)
                               (values no-drain-effects #f)))))
                     (unless committed?
-                      (park 'connect #:ms 10)
+                      (park 'connect #:ms (current-memory-retry-ms))
                       (retry)))))))))))))
 
 

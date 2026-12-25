@@ -53,14 +53,17 @@
 ;; flush can reach the host from the pump handle alone.
 ;; `unfed` boxes input a reader took from the transport that the Host has not
 ;; yet taken, so a reader interrupted between the two leaves it for the next.
+;; `refeed` boxes the event before which nobody feeds or reads, because the Host had no
+;; memory for the input it was given, or #f.
 ;; `serve-hook` is a box holding a thunk `session-serve` runs once before its
 ;; first pump: how a loop-backed session announces post-open setup is done so
 ;; the driver loop starts delivering its inbound. Byte-fed connections keep
 ;; the default no-op; their serve loop resumes retained input directly.
-(struct async-connection (transport tail-resumed? reader closed? released? session serve-hook unfed) #:transparent)
+(struct async-connection (transport tail-resumed? reader closed? released? session serve-hook unfed refeed)
+  #:transparent)
 
 (define (make-async-connection transport)
-  (async-connection transport (box #f) (make-claim) (box #f) (box #f) (box #f) (box void) (box #f)))
+  (async-connection transport (box #f) (make-claim) (box #f) (box #f) (box #f) (box void) (box #f) (box #f)))
 
 ;; Whether the caller of a read that runs with breaks off had them on. The
 ;; pump reads that way so the input it takes always reaches the session.

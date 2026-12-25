@@ -99,6 +99,39 @@ async fn a_held_call_answers_a_slow_partner_that_ended_its_stream() {
 		.await;
 }
 
+/// The Host refuses the last call's bytes for want of room, so the reader still
+/// has them when the partner ends its stream. They are fed before that end is
+/// reported, and the call is answered.
+#[tokio::test(start_paused = true)]
+async fn bytes_the_host_refused_are_fed_before_the_end_of_the_stream() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client) = (limited_host(), Host::new_host());
+			let runs = publish_count(&server);
+			let ending = connect_ending(&client, &server, LAST).await;
+			let count = ending.dialed.fetch("count").await.unwrap();
+			ending.end.set(End::Unread);
+			let mut calls = Vec::new();
+			// Each call is a read of its own. One reply is in the write, and the
+			// next fills the queue behind it.
+			for verb in [LAST, "queued", "held"] {
+				calls.push(ending.dialed.send(&count, verb, &[]));
+				tokio::time::sleep(Duration::from_secs(1)).await;
+			}
+			assert_eq!(runs.get(), 2, "the Host had room for the last call");
+			ending.turn(End::Stalled);
+			tokio::time::sleep(Duration::from_secs(1)).await;
+			ending.turn(End::Reading);
+			ending.accepted.serve().await.unwrap();
+			for (call, run) in calls.into_iter().zip(1..) {
+				assert_eq!(call.await.unwrap(), numbered(run).into());
+			}
+			server.close(crate::PendingWork::Cancel).await.unwrap();
+			client.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
 /// The write fails while the stream is still open and the last call is held.
 #[tokio::test(start_paused = true)]
 async fn a_failed_write_reports_the_held_call_it_discards() {
@@ -125,6 +158,51 @@ async fn a_failed_write_reports_the_held_call_it_discards() {
 			// The Host retains the session's failure as its own close result.
 			let _ = server.close(crate::PendingWork::Cancel).await;
 			client.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// The reader waits for room behind a write in flight when that write fails,
+/// or misses the deadline of a close. `serve` and `close` give one failure.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_ends_a_waiting_reader_gives_serve_and_close_one_failure() {
+	LocalSet::new()
+		.run_until(async {
+			for (end, cause) in [
+				(End::Unwritable, "the partner is gone"),
+				(End::Unread, "before its deadline"),
+			] {
+				let (server, client) = (limited_host(), Host::new_host());
+				let runs = publish_count(&server);
+				let ending = connect_ending(&client, &server, LAST).await;
+				let count = ending.dialed.fetch("count").await.unwrap();
+				ending.end.set(End::Unread);
+				let mut calls = Vec::new();
+				// One reply is in the write, the next fills the queue behind it,
+				// and the last call is held.
+				for verb in [LAST, "queued", "held"] {
+					calls.push(ending.dialed.send(&count, verb, &[]));
+					tokio::time::sleep(Duration::from_secs(1)).await;
+				}
+				assert_eq!(runs.get(), 2, "the last call is held");
+				let serving = ending.accepted.serve();
+				ending.turn(end);
+				let failure = if end == End::Unread {
+					ending.accepted.close(crate::PendingWork::Cancel).await
+				} else {
+					ending.accepted.closed().await
+				}
+				.unwrap_err();
+				assert!(failure.to_string().contains(cause), "{cause}: {failure:?}");
+				assert_eq!(serving.await.unwrap_err(), failure, "{cause}");
+				assert_eq!(ending.accepted.closed().await.unwrap_err(), failure, "{cause}");
+				for call in calls {
+					call.await.unwrap_err();
+				}
+				// The Host may retain the failure this test already asserted.
+				let _ = server.close(crate::PendingWork::Cancel).await;
+				client.close(crate::PendingWork::Cancel).await.unwrap();
+			}
 		})
 		.await;
 }

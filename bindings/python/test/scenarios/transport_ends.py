@@ -1,5 +1,4 @@
-"""Which failure ``serve`` raises for each way a session ends, and what a
-refused release costs."""
+"""Which failure ``serve`` raises for each way a session ends."""
 
 from __future__ import annotations
 
@@ -7,13 +6,13 @@ import asyncio
 import ctypes
 from unittest.mock import patch
 
-from glowcap import Context, GlowcapError, Host, PendingWork, _action, _gc, _pump
+from glowcap import Context, GlowcapError, Host, Locator, PendingWork, _action, _pump
 from glowcap import _constants as _abi
-from glowcap._value import _ref_from_id
+from glowcap._session import Session
 from held_channel import accept, dial, held_pair, retire, turns
 
 
-async def _with_pair(body, *, context: Context | None = None, high_water: int = 0) -> None:
+async def with_pair(body, *, context: Context | None = None, high_water: int = 0) -> None:
     server, client = Host(context=context), Host()
     server.set_session_limits(outbound_high_water_bytes=high_water)
     server.publish("echo", lambda _verb, args: args[0])
@@ -28,7 +27,7 @@ async def _with_pair(body, *, context: Context | None = None, high_water: int = 
         await retire((server, client), ends, pending)
 
 
-async def _raised(work) -> BaseException | None:
+async def raised(work) -> BaseException | None:
     try:
         await asyncio.wait_for(work, 3)
     except (Exception, asyncio.CancelledError) as error:
@@ -39,10 +38,10 @@ async def _raised(work) -> BaseException | None:
 async def _a_clean_end_raises_nothing() -> None:
     async def body(accepted, _dialed, end) -> None:
         end.inbound.put_nowait(None)
-        assert await _raised(accepted.serve()) is None
+        assert await raised(accepted.serve()) is None
         assert accepted.terminal_failures == (), accepted.terminal_failures
 
-    await _with_pair(body)
+    await with_pair(body)
 
 
 async def _a_failed_read_or_write_is_raised_as_it_was() -> None:
@@ -50,19 +49,19 @@ async def _a_failed_read_or_write_is_raised_as_it_was() -> None:
 
     async def failed_read(accepted, _dialed, end) -> None:
         end.inbound.put_nowait(lost)
-        assert await _raised(accepted.serve()) is lost
+        assert await raised(accepted.serve()) is lost
         assert getattr(lost, "secondary", ()) == (), lost.secondary
 
     async def failed_write(accepted, _dialed, end) -> None:
         notes = await accepted.fetch("notes")
         end.broken = lost
         await accepted.tell(notes, "last", [])
-        assert await _raised(accepted.serve()) is lost
+        assert await raised(accepted.serve()) is lost
         (discard,) = lost.secondary
         assert discard.abort.error_name == "QueuedOutputDiscarded", discard
 
-    await _with_pair(failed_read)
-    await _with_pair(failed_write)
+    await with_pair(failed_read)
+    await with_pair(failed_write)
 
 
 _CUT = b"9:ab"
@@ -75,7 +74,7 @@ async def _letting_go_is_no_failure() -> None:
     async def cancel(accepted) -> None:
         served = accepted.serve()
         served.cancel()
-        assert isinstance(await _raised(served), asyncio.CancelledError)
+        assert isinstance(await raised(served), asyncio.CancelledError)
         assert served.cancelled()
 
     async def release(accepted) -> None:
@@ -92,11 +91,11 @@ async def _letting_go_is_no_failure() -> None:
             await turns()
             await way(accepted)
             assert accepted.released, way
-            assert await _raised(accepted.closed()) is None
-            assert await _raised(accepted.close()) is None
+            assert await raised(accepted.closed()) is None
+            assert await raised(accepted.close()) is None
             assert accepted.terminal_failures == (), (way, owing, cut, accepted.terminal_failures)
 
-        await _with_pair(body)
+        await with_pair(body)
 
     for way in (cancel, release):
         for owing in (False, True):
@@ -108,7 +107,7 @@ async def _a_finish_still_answers_for_its_output() -> None:
     """Each way the reading ends while a finish waits for the partner to read,
     after part of a frame has arrived."""
 
-    async def run(stop, *, written: bool) -> None:
+    async def run(stop, *, written: bool, close_host: bool = False) -> None:
         async def body(accepted, _dialed, end) -> None:
             notes = await accepted.fetch("notes")
             end.unread = asyncio.Event()
@@ -116,15 +115,16 @@ async def _a_finish_still_answers_for_its_output() -> None:
             unanswered = asyncio.ensure_future(accepted.fetch("unanswered"))
             await accepted.tell(notes, "last-note", [])
             await turns()
-            closing = asyncio.ensure_future(accepted.close(pending=PendingWork.FINISH, grace_ms=5_000))
+            closed = accepted.host if close_host else accepted
+            closing = asyncio.ensure_future(closed.close(pending=PendingWork.FINISH, grace_ms=5_000))
             await turns()
             sent = end.partner.inbound
             assert not accepted.close_delivered and sent.empty()
             await stop(accepted, end)
             if written:
                 end.unread.set()
-            failure = await _raised(closing)
-            assert isinstance(await _raised(unanswered), GlowcapError)
+            failure = await raised(closing)
+            assert isinstance(await raised(unanswered), GlowcapError)
             assert accepted.released
             if written:
                 assert failure is None and accepted.terminal_failures == (), accepted.terminal_failures
@@ -133,27 +133,25 @@ async def _a_finish_still_answers_for_its_output() -> None:
                 assert failure.abort.error_name == "QueuedOutputDiscarded", failure
                 assert accepted.terminal_failures == (failure,), accepted.terminal_failures
 
-        await _with_pair(body)
+        await with_pair(body)
 
     async def end_stream(_accepted, end) -> None:
         end.inbound.put_nowait(None)
         await turns()
 
     async def cancel(accepted, _end) -> None:
-        accepted.serve().cancel()
+        served = accepted.serve()
+        served.cancel()
         await turns()
-
-    async def cancel_twice(accepted, end) -> None:
-        await cancel(accepted, end)
-        await cancel(accepted, end)
+        assert served.cancelled(), served
 
     async def release(accepted, _end) -> None:
         accepted.close_transport()
 
-    await run(end_stream, written=True)
-    await run(cancel, written=True)
-    await run(cancel_twice, written=False)
-    await run(release, written=False)
+    for close_host in (False, True):
+        await run(end_stream, written=True, close_host=close_host)
+        await run(cancel, written=False, close_host=close_host)
+        await run(release, written=False, close_host=close_host)
 
 
 async def _a_finish_that_breaks_names_the_output_it_owed() -> None:
@@ -164,25 +162,146 @@ async def _a_finish_that_breaks_names_the_output_it_owed() -> None:
         await accepted.tell(notes, "last", [])
         await turns()
         with patch.object(_pump._host, "glowcap_host_session_close_progress", lambda *_args: _abi.ERR_INTERNAL):
-            failure = await _raised(accepted.close(pending=PendingWork.FINISH, grace_ms=5_000))
+            failure = await raised(accepted.close(pending=PendingWork.FINISH, grace_ms=5_000))
         assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_INTERNAL, failure
         (discard,) = failure.secondary
         assert discard.abort.error_name == "QueuedOutputDiscarded", discard
-        assert isinstance(await _raised(unanswered), GlowcapError)
+        assert isinstance(await raised(unanswered), GlowcapError)
 
-    await _with_pair(body)
+    await with_pair(body)
 
 
 async def _a_stream_cut_inside_a_frame_is_a_failure() -> None:
     async def body(accepted, _dialed, end) -> None:
         end.inbound.put_nowait(_CUT)
         end.inbound.put_nowait(None)
-        failure = await _raised(accepted.serve())
+        failure = await raised(accepted.serve())
         assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_SESSION, failure
         assert failure.abort is not None and failure.abort.error_name == "TruncatedFrame", failure
         assert accepted.terminal_failures == (failure,), accepted.terminal_failures
 
-    await _with_pair(body)
+    await with_pair(body)
+
+
+async def _refused_bytes_are_fed_before_the_end_is_reported() -> None:
+    """The cut frame is in bytes the Host first refused for want of room."""
+    feed = _pump._host.glowcap_host_session_feed_bytes
+
+    async def body(accepted, dialed, end) -> None:
+        raw = accepted.raw
+        codes: list[int] = []
+
+        def watched(session, *rest) -> int:
+            code = feed(session, *rest)
+            if session is raw:
+                codes.append(code)
+            return code
+
+        end.partner.held = bytearray()
+        end.unread = asyncio.Event()
+        with patch.object(_pump._host, "glowcap_host_session_feed_bytes", watched):
+            fetches = []
+            for tail in (b"", _CUT):
+                fetches.append(asyncio.ensure_future(dialed.fetch("echo")))
+                await turns()
+                end.inbound.put_nowait(bytes(end.partner.held) + tail)
+                end.partner.held.clear()
+            end.inbound.put_nowait(None)
+            await turns()
+            assert codes == [_abi.OK, _abi.WOULD_BLOCK], codes
+            end.unread.set()
+            failure = await raised(accepted.serve())
+            assert isinstance(failure, GlowcapError) and failure.abort is not None, failure
+            assert failure.abort.error_name == "TruncatedFrame", failure
+            await asyncio.wait_for(asyncio.gather(*fetches), 3)
+
+    await with_pair(body, high_water=1)
+
+
+async def _a_feed_without_memory_is_made_again() -> None:
+    """A feed that failed with no last abort took nothing, so its chunk waits for
+    the Host's one timer, in the handshake and after it, and a close ends the
+    wait."""
+    feed = _pump._host.glowcap_host_session_feed_bytes
+    refusals = 0
+    chunks: list[bytes] = []
+
+    def refuse(session, data, size) -> int:
+        nonlocal refusals
+        if refusals == 0:
+            return feed(session, data, size)
+        refusals -= 1
+        chunks.append(ctypes.string_at(data, size))
+        return _abi.ERR_INTERNAL
+
+    async def again(accepted, _dialed, _end) -> None:
+        nonlocal refusals
+        assert refusals == 0 and len(chunks) == 2, chunks
+        chunks.clear()
+        refusals = 2
+        assert await asyncio.wait_for(accepted.fetch("notes"), 3) is not None
+        assert len(chunks) == 2, chunks
+        assert accepted.host.take_failures() == () and accepted.terminal_failures == ()
+
+    async def closes(owner, accepted, end) -> None:
+        nonlocal refusals
+        with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000):
+            refusals = 1
+            for chunk in (_CUT, b"unread"):
+                end.inbound.put_nowait(chunk)
+                await turns()
+            assert refusals == 0 and end.inbound.qsize() == 1, "the reader read past a chunk it still holds"
+            assert accepted.host._retry_timer is not None, "the feed waits on a clock of its own"
+            assert not accepted.released and accepted.terminal_failures == ()
+            assert await raised(owner.close()) is None
+            assert accepted.released
+
+    with (
+        patch.object(_pump._host, "glowcap_host_session_feed_bytes", refuse),
+        patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5),
+    ):
+        refusals = 2
+        await with_pair(again)
+        await with_pair(lambda accepted, _dialed, end: closes(accepted, accepted, end))
+        await with_pair(lambda accepted, _dialed, end: closes(accepted.host, accepted, end))
+
+
+async def _a_closed_resume_is_named_by_the_last_abort() -> None:
+    """The Host resumes what arrived behind the hello, and its code says only that
+    the session is over."""
+    resume = _pump._host.glowcap_host_session_resume_feed
+
+    async def run(tail: bytes) -> BaseException | None:
+        server, client = Host(), Host()
+        ends = held_pair()
+        resumed: list[int] = []
+
+        def closed(session) -> int:
+            resumed.append(resume(session))
+            return _abi.ERR_CLOSED
+
+        ends[1].held = bytearray()
+        accepting = asyncio.ensure_future(accept(server, ends[0]))
+        dialed = await asyncio.wait_for(dial(client, ends[1]), 3)
+        ends[0].inbound.put_nowait(bytes(ends[1].held) + tail)
+        accepted = await asyncio.wait_for(accepting, 3)
+        try:
+            with patch.object(_pump._host, "glowcap_host_session_resume_feed", closed):
+                served = accepted.serve()
+                await turns()
+            assert len(resumed) == 1 and (resumed[0] != _abi.OK) == bool(tail), resumed
+            if not tail:
+                await asyncio.wait_for(accepted.close(), 3)
+            failure = await raised(served)
+            assert accepted.terminal_failures == (() if failure is None else (failure,)), accepted.terminal_failures
+            return failure
+        finally:
+            await retire((server, client), ends, [dialed.serve()])
+
+    assert await run(b"") is None
+    failure = await run(b"x")
+    assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_SESSION, failure
+    assert failure.abort is not None and failure.abort.error_name in str(failure), failure
 
 
 async def _an_opener_raises_the_cut_hello() -> None:
@@ -193,7 +312,7 @@ async def _an_opener_raises_the_cut_hello() -> None:
             end.inbound.put_nowait(hello)
         end.inbound.put_nowait(None)
         try:
-            return await _raised(dial(host, end))
+            return await raised(dial(host, end))
         finally:
             await asyncio.wait_for(host.close(), 3)
 
@@ -203,6 +322,79 @@ async def _an_opener_raises_the_cut_hello() -> None:
     closed = await opened(b"")
     assert isinstance(closed, GlowcapError) and closed.code == _abi.ERR_CLOSED, closed
     assert closed.abort is None, closed.abort
+
+
+async def _a_handshake_read_that_fails_is_reported() -> None:
+    report = _pump._host.glowcap_host_session_transport_closed
+    ends: list[int] = []
+
+    def reported(session, message, size, how, *rest) -> int:
+        ends.append(how)
+        return report(session, message, size, how, *rest)
+
+    host = Host()
+    end, _partner = held_pair()
+    lost = OSError("the transport failed")
+    end.inbound.put_nowait(lost)
+    with patch.object(_pump._host, "glowcap_host_session_transport_closed", reported):
+        assert await raised(dial(host, end)) is lost
+    assert getattr(lost, "secondary", ()) == (), lost.secondary
+    assert ends == [_abi.TRANSPORT_READ_FAILED], ends
+    await asyncio.wait_for(host.close(), 3)
+
+
+async def _a_write_that_fails_after_the_report_ends_the_close() -> None:
+    """The Host has answered for the failed read, so it is not asked again."""
+    report = _pump._host.glowcap_host_session_transport_closed
+    lost = OSError("the write failed")
+
+    async def body(accepted, _dialed, end) -> None:
+        ends: list[int] = []
+
+        def reported(session, message, size, how, *rest) -> int:
+            if session is raw:
+                ends.append(how)
+            return report(session, message, size, how, *rest)
+
+        raw = accepted.raw
+        end.unread = asyncio.Event()
+        with patch.object(_pump._host, "glowcap_host_session_transport_closed", reported):
+            closing = asyncio.ensure_future(accepted.close())
+            await turns()
+            assert accepted.close_delivered
+            end.inbound.put_nowait(OSError("the read failed"))
+            await turns()
+            assert not closing.done()
+            end.broken = lost
+            end.unread.set()
+            assert await raised(closing) is lost
+        assert accepted.terminal_failures == (lost,), accepted.terminal_failures
+        assert ends == [_abi.TRANSPORT_READ_FAILED], ends
+
+    await with_pair(body)
+
+
+async def _an_answer_no_one_can_read_is_a_failure() -> None:
+    async def run(answer: int) -> None:
+        async def body(accepted, _dialed, end) -> None:
+            raw = accepted.raw
+            report = _pump._host.glowcap_host_session_transport_closed
+
+            def misreport(session, *rest) -> int:
+                rc = report(session, *rest)
+                if session is raw:
+                    rest[-1]._obj.value = answer
+                return rc
+
+            with patch.object(_pump._host, "glowcap_host_session_transport_closed", misreport):
+                end.inbound.put_nowait(None)
+                failure = await raised(accepted.serve())
+            assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_INTERNAL, (answer, failure)
+
+        await with_pair(body)
+
+    for answer in (_abi.SESSION_END_TRANSPORT, _abi.SESSION_END_TRANSPORT_DISCARDED, _abi.SESSION_END_SESSION, 99):
+        await run(answer)
 
 
 async def _this_sides_own_close_cuts_no_frame() -> None:
@@ -225,7 +417,7 @@ async def _this_sides_own_close_cuts_no_frame() -> None:
         end.stuck = True
         await accepted.tell(notes, "last", [])
         with patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 20):
-            failure = await _raised(accepted.close(pending=PendingWork.FINISH, grace_ms=5_000))
+            failure = await raised(accepted.close(pending=PendingWork.FINISH, grace_ms=5_000))
         assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_TIMEOUT, failure
 
     for way in (close, finish, release_in_a_callback, deadline):
@@ -243,7 +435,7 @@ async def _this_sides_own_close_cuts_no_frame() -> None:
                 accepted.terminal_failures,
             )
 
-        await _with_pair(body)
+        await with_pair(body)
 
 
 class _Memory:
@@ -295,132 +487,125 @@ async def _a_session_its_host_ends_raises_the_hosts_failure() -> None:
         assert waiting == _abi.WOULD_BLOCK, f"no input was held: {waiting}"
         with patch.object(_action._host, "glowcap_host_pump_drain", drain_without_memory):
             end.unread.set()
-            failure = await _raised(accepted.serve())
+            failure = await raised(accepted.serve())
         assert memory.refused, "no allocation was refused"
         assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_SESSION, failure
         assert failure.abort is not None and "OutOfMemory" in failure.abort.error_name, failure
-        assert await _raised(accepted.close()) is failure
+        assert await raised(accepted.close()) is failure
         await asyncio.gather(*calls, return_exceptions=True)
 
     with Context.with_allocator(memory.alloc, memory.free) as context:
-        await _with_pair(body, context=context, high_water=1024)
+        await with_pair(body, context=context, high_water=1024)
 
 
-async def _a_release_refused_for_good_is_recorded_once_and_dropped() -> None:
-    async def body(_accepted, dialed, _end) -> None:
-        host = dialed.host
-        kept = host.spawn(lambda _verb, _args: None)
-        host.gc.disarm(kept)
-        host.gc._on_capability_dropped(1 << 60)
-        host.gc._on_capability_dropped(kept.id)
-        await turns()
-        # The refusal is no failure of the verbs that follow it.
-        for _ in range(2):
-            await asyncio.wait_for(dialed.fetch("echo"), 3)
-        assert host.gc.pending == [], host.gc.pending
-        operations = [failure.operation for failure in host.take_failures()]
-        assert operations == ["host.release"], operations
-        try:
-            host.retain(_ref_from_id(kept.id))
-        except GlowcapError as error:
-            assert error.code == _abi.ERR_NOT_FOUND, error
-        else:
-            raise AssertionError("a refused release held back the one behind it")
+async def _a_take_without_memory_is_made_again_or_ends_the_session() -> None:
+    """A handshake message waits for memory. A later frame that cannot be
+    sealed is lost, and the Host ends the session for it."""
+    memory = _Memory()
+    take = _pump._host.glowcap_host_session_take_outbound
+    report = _pump._host.glowcap_host_session_transport_closed
+    refusals = 0
+    ends: list[int] = []
 
-    await _with_pair(body)
+    async def run(context: Context, pending_work: PendingWork | None) -> None:
+        nonlocal refusals
+        server, client = Host(), Host(context=context)
+        server.publish("notes", lambda _verb, _args: None)
+        for host in (server, client):
+            host.set_advertised_locator(
+                Locator(_abi.TRANSPORT_NOISE_TCP, host.sealed_designator(), {}, "boolean-false")
+            )
+        ends.clear()
+        dialed = None
 
-
-async def _a_release_refused_for_now_is_made_again() -> None:
-    release = _gc._host.glowcap_host_ref_release
-
-    async def run(code: int, operations: list[str]) -> None:
-        async def body(_accepted, dialed, _end) -> None:
-            host = dialed.host
-            refs = [host.spawn(lambda _verb, _args: None) for _ in range(2)]
-            for ref in refs:
-                host.gc.disarm(ref)
-            tried: list[int] = []
-
-            def refuse(raw, ref, delta) -> int:
-                token = ref._obj.id
-                tried.append(token)
-                refused = token == refs[0].id and tried.count(token) < 3
-                return code if refused else release(raw, ref, delta)
-
-            with (
-                patch.object(_gc._host, "glowcap_host_ref_release", refuse),
-                patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5),
-            ):
-                for ref in refs:
-                    host.gc._on_capability_dropped(ref.id)
-                await turns()
-                assert host.gc.pending == [refs[0].id] or not host.gc.pending, host.gc.pending
-                assert tried[:2] == [ref.id for ref in refs], "a refused release held back the one behind it"
-                async with asyncio.timeout(3):
-                    while host.gc.pending:
-                        if code == _abi.WOULD_BLOCK:
-                            await dialed.fetch("echo")
-                        await asyncio.sleep(0.001)
-            assert tried.count(refs[0].id) == 3, tried
-            observed = [failure.operation for failure in host.take_failures()]
-            assert observed == operations, observed
-
-        await _with_pair(body)
-
-    await run(_abi.ERR_INTERNAL, ["host.drain"])
-    await run(_abi.WOULD_BLOCK, [])
-
-
-async def _a_refused_session_release_is_recorded_and_never_repeated() -> None:
-    release = _pump._host.glowcap_host_session_release
-    progress = _pump._host.glowcap_host_session_close_progress
-
-    async def run(code: int) -> None:
-        async def body(accepted, _dialed, _end) -> None:
-            raw = accepted.raw
-            calls: list[int] = []
-            stale: list[int] = []
-
-            def refuse(session) -> int:
-                if session is not raw:
-                    return release(session)
-                calls.append(code)
-                if _abi.release_result_consumed(code) and len(calls) == 1:
-                    release(session)
-                return code
-
-            def close_progress(session, *rest) -> int:
-                # The driver of an explicit close polls the handle until the
-                # session is released.
-                if session is raw and calls:
-                    stale.append(code)
-                    return _abi.ERR_CLOSED
-                return progress(session, *rest)
-
-            with (
-                patch.object(_pump._host, "glowcap_host_session_release", refuse),
-                patch.object(_pump._host, "glowcap_host_session_close_progress", close_progress),
-            ):
-                failure = await _raised(accepted.close())
-                assert await _raised(accepted.close()) is failure
-            assert not stale, "the close driver read a released handle"
-            assert isinstance(failure, GlowcapError) and failure.code == -abs(code), failure
-            assert accepted.released
-            # A late drain retry or transport report has no handle to give the Host.
-            accepted.host._retry_drain()
-            await turns()
-            refused = None
+        def take_without_memory(session, *rest) -> int:
+            nonlocal refusals
+            mine = dialed is None or session is dialed._ptr
+            memory.refusing = mine and refusals > 0
             try:
-                _pump.report_transport_closed(accepted, _abi.TRANSPORT_WRITE_FAILED)
-            except GlowcapError as error:
-                refused = error.code
-            assert refused == _abi.ERR_CLOSED, refused
-            assert calls == [code], calls
+                rc = take(session, *rest)
+            finally:
+                memory.refusing = False
+            if rc == _abi.ERR_INTERNAL:
+                refusals -= 1
+            return rc
 
-        await _with_pair(body)
+        def reported(session, message, size, how, *rest) -> int:
+            if dialed is not None and session is dialed._ptr:
+                ends.append(how)
+            return report(session, message, size, how, *rest)
 
-    await run(-_abi.ERR_INTERNAL)
-    await run(_abi.ERR_INVALID_ARGUMENT)
+        server_end, client_end = held_pair()
+        server_end.designator_scheme = _abi.DESIGNATOR_SCHEME_KEY
+        locator = Locator(_abi.TRANSPORT_NOISE_TCP, server.sealed_designator(), {}, "boolean-false")
+        pending: list[asyncio.Future] = []
+        with (
+            patch.object(_pump._host, "glowcap_host_session_take_outbound", take_without_memory),
+            patch.object(_pump._host, "glowcap_host_session_transport_closed", reported),
+            patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5),
+        ):
+            try:
+                refusals = 2
+                accepting = Session.establish_accepted(
+                    server, _abi.TRANSPORT_NOISE_TCP, server.sealed_designator(), server_end, verified_channel_key=None
+                )
+                dialing = Session.establish_dialed_locator(client, locator, client_end, verified_channel_key=None)
+                accepted, dialed = await asyncio.wait_for(asyncio.gather(accepting, dialing), 3)
+                assert refusals == 0, refusals
+                pending += [accepted.serve(), dialed.serve()]
+                notes = await asyncio.wait_for(dialed.fetch("notes"), 3)
+                await turns()
+                refusals = 1
+                await dialed.tell(notes, "last", [])
+                if pending_work is None:
+                    failure = await raised(dialed.serve())
+                else:
+                    failure = await raised(dialed.close(pending=pending_work, grace_ms=5_000))
+                assert ends == [_abi.TRANSPORT_ABANDONED], ends
+                assert isinstance(failure, GlowcapError) and failure.abort is not None, failure
+                assert "OutOfMemory" in (failure.abort.error_name, failure.abort.secondary_error_name), failure.abort
+                assert getattr(failure, "secondary", ()) == (), failure.secondary
+                assert dialed.terminal_failures == (failure,), dialed.terminal_failures
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+    with Context.with_allocator(memory.alloc, memory.free) as context:
+        await run(context, None)
+        await run(context, PendingWork.FINISH)
+
+
+async def _a_close_ends_the_wait_for_take_memory() -> None:
+    """The wait is for the Host's one timer, here a minute away."""
+    take = _pump._host.glowcap_host_session_take_outbound
+
+    async def run(close_host: bool) -> None:
+        host = Host()
+        end, _partner = held_pair()
+        refused = asyncio.Event()
+
+        def refuse_once(*args) -> int:
+            if refused.is_set():
+                return take(*args)
+            refused.set()
+            return _abi.ERR_INTERNAL
+
+        with (
+            patch.object(_pump._host, "glowcap_host_session_take_outbound", refuse_once),
+            patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000),
+        ):
+            dialing = asyncio.ensure_future(dial(host, end))
+            async with asyncio.timeout(3):
+                await refused.wait()
+                await turns()
+                assert host._retry_timer is not None, "the take waits on a clock of its own"
+                if not close_host:
+                    dialing.cancel()
+                    await asyncio.gather(dialing, return_exceptions=True)
+                await host.close()
+                await asyncio.gather(dialing, return_exceptions=True)
+
+    await run(close_host=False)
+    await run(close_host=True)
 
 
 async def run() -> None:
@@ -430,11 +615,15 @@ async def run() -> None:
     await _a_finish_still_answers_for_its_output()
     await _a_finish_that_breaks_names_the_output_it_owed()
     await _a_stream_cut_inside_a_frame_is_a_failure()
+    await _refused_bytes_are_fed_before_the_end_is_reported()
+    await _a_feed_without_memory_is_made_again()
+    await _a_closed_resume_is_named_by_the_last_abort()
     await _an_opener_raises_the_cut_hello()
+    await _a_handshake_read_that_fails_is_reported()
+    await _a_write_that_fails_after_the_report_ends_the_close()
+    await _an_answer_no_one_can_read_is_a_failure()
     await _this_sides_own_close_cuts_no_frame()
     await _a_session_its_host_ends_raises_the_hosts_failure()
+    await _a_take_without_memory_is_made_again_or_ends_the_session()
+    await _a_close_ends_the_wait_for_take_memory()
     print("python test OK: a session ends with the failure its Host names")
-    await _a_release_refused_for_good_is_recorded_once_and_dropped()
-    await _a_release_refused_for_now_is_made_again()
-    await _a_refused_session_release_is_recorded_and_never_repeated()
-    print("python test OK: a refused release is kept or dropped by its cause")

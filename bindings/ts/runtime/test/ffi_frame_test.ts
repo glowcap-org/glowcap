@@ -115,6 +115,7 @@ Deno.test("HostGc retirement discards queues and ignores late finalizers", () =>
 		kick: () => {},
 		recordFailure: () => {},
 		recordRelease: () => {},
+		releaseKept: () => {},
 		abandonVow: () => {
 			throw new Error("retired GC touched vow state");
 		},
@@ -142,6 +143,7 @@ Deno.test("HostGc retries scheduler refusal without duplicating a vow release", 
 		kick: () => {},
 		recordFailure: () => {},
 		recordRelease: () => {},
+		releaseKept: () => {},
 		abandonVow: () => {},
 		scheduleDrain: () => {
 			if (refuse) {

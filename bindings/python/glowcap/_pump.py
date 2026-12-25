@@ -52,7 +52,12 @@ async def _run_handshake(session) -> None:
     # Session._establish.
     await session.host.kick_actions()
     while not session.session_open:
-        chunk = await session.transport.read()
+        try:
+            chunk = await session.transport.read()
+        except Exception as error:
+            if not session.transport_close_started:
+                report_transport_closed(session, _abi.TRANSPORT_READ_FAILED, error)
+            raise
         if chunk is None:
             if not session.transport_close_started and not report_transport_closed(session, _abi.TRANSPORT_ENDED):
                 session.raise_wire_failure()
@@ -90,20 +95,7 @@ async def _serve_loop(session) -> None:
                 break
             await _feed(session, chunk)
     except asyncio.CancelledError as error:
-        # A cancelled read says nothing about the channel, so what the Host
-        # queued for an ending session can still be written.
-        if session.close_requested or session.close_delivered:
-            try:
-                await _write_queued_output(session)
-            except asyncio.CancelledError:
-                # This drops the second cancellation. The Host names the output
-                # that a finish loses to it.
-                pass
-            except BaseException as failed:
-                if not session.transport_close_started:
-                    session.record_wire_failure(failed)
-        else:
-            end, cancelled = _abi.TRANSPORT_ABANDONED, error
+        end, cancelled = _abi.TRANSPORT_ABANDONED, error
     except BaseException as error:
         if not session.transport_close_started:
             session.record_wire_failure(error)
@@ -111,7 +103,6 @@ async def _serve_loop(session) -> None:
     # A delivered CLOSE retired the session, and the writer closes the
     # transport after its last frames, so only a failed read is news here.
     if not session.released and (end == _abi.TRANSPORT_READ_FAILED or not session.close_delivered):
-        was_requested = session.close_requested
         session.closing_flag = True
         session.arm_close_deadline()
         clean = report_transport_closed(session, end, lost)
@@ -120,11 +111,10 @@ async def _serve_loop(session) -> None:
         # drain it before the release drops the session's actions.
         try:
             await session.host.drain_for(session)
+        except asyncio.CancelledError as error:
+            cancelled = error
         except BaseException as error:
-            # An application close raises its own result, so under one this
-            # task's cancellation is lost.
-            if not was_requested:
-                session.record_wire_consequence(error)
+            session.record_wire_consequence(error)
         if end == _abi.TRANSPORT_ABANDONED or not (clean and session.close_delivered):
             session.close_transport()
     # Any other end that lost nothing leaves a frame in flight to its own write.
@@ -138,11 +128,15 @@ async def _serve_loop(session) -> None:
 def report_transport_closed(session, end: int, lost: BaseException | None = None) -> bool:
     """Tell the Host how this session's transport ended, record the failure it
     names, and return whether it named none. ``lost`` is what the transport
-    raised. A write that fails after an earlier report makes another, because
-    a frame in flight is decided by its own write.
+    raised. The Host answers once. A write that fails after that is a failure of
+    its own, or the consequence of an earlier one.
 
     A refused report is a defect of its caller. It is recorded, and the release
     reports again."""
+    if session.transport_reported:
+        if lost is not None:
+            session.record_wire_consequence(lost)
+        return False
     message = b"connection closed"
     _buf, ptr = _byte_buf(message)
     outcome = ctypes.c_uint32()
@@ -156,8 +150,10 @@ def report_transport_closed(session, end: int, lost: BaseException | None = None
         session.transport_reported = True
         if outcome.value == _abi.SESSION_END_CLEAN:
             return True
-        if outcome.value != _abi.SESSION_END_TRANSPORT:
+        if outcome.value in (_abi.SESSION_END_TRANSPORT_DISCARDED, _abi.SESSION_END_SESSION):
             own = session.unrecorded_abort()
+        elif outcome.value != _abi.SESSION_END_TRANSPORT or lost is None:
+            own = GlowcapError(_abi.ERR_INTERNAL, f"glowcap ABI returned unexpected session end {outcome.value}")
     for failure in (own, lost) if outcome.value == _abi.SESSION_END_SESSION else (lost, own):
         if failure is not None:
             session.record_wire_consequence(failure)
@@ -209,7 +205,7 @@ async def _feed(session, chunk: bytes) -> None:
         if rc == _WOULD_BLOCK:
             await _await_outbound_room(session)
             continue
-        await _raise_feed_refusal(session, rc)
+        await _answer_feed_refusal(session, rc)
     await session.host.kick_actions()
 
 
@@ -221,18 +217,17 @@ async def _resume_feed(session) -> None:
     while True:
         if session.released:
             return
-        input_was_closed = _input_already_closed(session)
         rc = _host.glowcap_host_session_resume_feed(session.raw)
         session.host.drain_parked_releases()
         session.host.signal_close_activity()
-        # Cancellation may seal ingress before its CLOSE action is delivered.
-        # A pre-existing close barrier is not a new wire failure.
-        if rc == _OK or (rc == _ERR_CLOSED and input_was_closed):
+        # CLOSED says only that the session is over. Its CLOSE follows, and the
+        # Host names a failure of its own when the end is reported.
+        if rc in (_OK, _ERR_CLOSED):
             break
         if rc == _WOULD_BLOCK:
             await _await_outbound_room(session)
             continue
-        await _raise_feed_refusal(session, rc)
+        await _answer_feed_refusal(session, rc)
     await session.host.kick_actions()
 
 
@@ -261,21 +256,37 @@ def core_ended(session) -> bool:
     return _lifecycle_closed(state.value) or state.value == _abi.LIFECYCLE_TERMINATING
 
 
-async def _raise_feed_refusal(session, rc: int) -> None:
-    # Capture last_error / last_abort before another verb can clobber them,
+async def _await_memory(session) -> None:
+    # The Host's one timer paces every retry. A release or a delivered CLOSE
+    # ends the wait early.
+    closed = session.close_delivered
+    await session.host.wait_for_retry(lambda: session.released or session.close_delivered != closed)
+
+
+async def _answer_feed_refusal(session, rc: int) -> None:
+    # A feed that ran out of memory and left no last abort took nothing. Wait,
+    # and return for the caller to feed the same bytes again. Every other
+    # refusal ends the session.
+    #
+    # Capture last_error and last_abort before another verb can clobber them,
     # then run the shared action drain so the projected op:abort (and any
     # CLOSE/FAIL queued with it) leave through the same spine as a steady
     # FLUSH: not a private take_outbound path. The serve loop reports the
     # transport closed next, so the abort must be written first.
     refusal = _host_error(rc, placeholder=False)
-    # The feed already failed. Publish its cause before diagnostic lookup or
-    # abort delivery can fail and retire the Session on another task.
-    session.record_wire_failure(refusal)
+    # Publish the cause before the abort delivery can fail and retire the
+    # Session on another task.
     try:
         refusal.abort = last_abort(session)
     except BaseException as error:
+        session.record_wire_failure(refusal)
         _retain_cleanup_failure(refusal, error)
         session.record_wire_failure(error)
+    else:
+        if rc == _abi.ERR_INTERNAL and refusal.abort is None:
+            await _await_memory(session)
+            return
+        session.record_wire_failure(refusal)
     try:
         await session.host.drain_for(session)
         if not session.released:
@@ -362,7 +373,18 @@ async def flush_outbound(session) -> None:
         )
         if rc == _WOULD_BLOCK:
             return
-        _check_host(rc)
+        if rc != _OK:
+            refusal = _host_error(rc)
+            if last_abort(session) is None:
+                if rc == _abi.ERR_INTERNAL:
+                    # No memory for a handshake message, which is still queued.
+                    await _await_memory(session)
+                    continue
+                session.record_wire_failure(refusal)
+            # The Host could not seal the frame and ended the session, so no
+            # write failed. The release records the failure the Host names.
+            session.close_transport()
+            raise refusal
         session.frame_unwritten = True
         frame = _copy_managed_frame(scratch.frame)
         # The taken frame can make room for work the Host held, and that work

@@ -1,15 +1,22 @@
 #lang racket/base
 ;; What a Host records when a release or an action fails. A release that can never
-;; succeed is recorded once and dropped. No verb hears of either failure, and neither
-;; holds back the work behind it.
+;; succeed is recorded once and dropped, and one the Host had no memory for is tried
+;; again. No verb hears of either failure, and neither holds back the work behind it.
 
-(require "../../glowcap.rkt"
+(require ffi/unsafe
+         "../../glowcap.rkt"
          "../../private/session.rkt"
          "../../private/host.rkt"
          "../../private/constants.rkt"
-         (only-in "../../private/gc.rkt" discard-host-argument! drain-host-gc! park-vow-release! release-retain!)
+         (only-in "../../private/action.rkt" current-memory-retry-ms host-commit! host-pump-drain)
+         "../../private/errors.rkt"
+         "../../private/ffi-shared.rkt"
+         (only-in "../../private/host-action-gen.rkt" HOST-ACTION-FAIL HOST-ACTION-SETTLE)
+         (only-in "../../private/gc.rkt"
+                  discard-host-argument! drain-host-gc! host-ref-release park-vow-release!
+                  release-retain!)
          (only-in "../../private/value.rkt" make-ref/internal)
-         (only-in "../../private/host/state.rkt" call-with-host host-vows)
+         (only-in "../../private/host/state.rkt" call-with-host host-drain-failing? host-ptr host-vows)
          (only-in "../../private/promise.rkt" release-vow! session-vow-id)
          "support.rkt")
 
@@ -74,3 +81,144 @@
   (expect (equal? recorded '("host.action")) (format "a failed action is one record: ~s" recorded))
   (void (within 5 "a Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a failed action is recorded and the next one runs\n")
+;; Section: a settlement this binding cannot read, one whose value has an unknown kind and
+;; one whose failure has an unknown result. The vow fails with that error, the Host keeps
+;; it once as an action's, and the settlement behind it still arrives.
+(define library-drain (unbox host-pump-drain))
+(define ((drain-spoiling-first spoil! spoiled?) ptr hooks)
+  ;; Every hook is the same arm, and the first one follows the context.
+  (define arm (ptr-ref hooks _GlowcapHostPumpArmFn 1))
+  (define (spoiling-arm ctx host action progressed)
+    (when (and (not (unbox spoiled?))
+               (memv (GlowcapHostAction-kind action) (list HOST-ACTION-SETTLE HOST-ACTION-FAIL)))
+      (spoil! action)
+      (set-box! spoiled? #t))
+    (arm ctx host action progressed))
+  (define spoiling (function-ptr spoiling-arm _GlowcapHostPumpArmFn))
+  (begin0 (library-drain ptr (make-GlowcapHostPumpHooks #f spoiling spoiling spoiling
+                                                        spoiling spoiling))
+          (void/reference-sink hooks spoiling-arm spoiling)))
+(for ([method (in-list '(answer fail))]
+      [spoil! (in-list
+               (list (lambda (action)
+                       (set-GlowcapArgument-kind! (GlowcapHostAction-value action) #xFFFF))
+                     (lambda (action) (set-GlowcapHostAction-result! action ERR-IO))))])
+  (define m (make-fresh-host))
+  (define actor
+    (host-spawn m (lambda (method . _args) (if (eq? method 'fail) (error "refused") 7))))
+  (define spoiled? (box #f))
+  (set-box! host-pump-drain (drain-spoiling-first spoil! spoiled?))
+  (define unread (host-send-promise m actor method))
+  (define outcome (within 5 "a settlement nobody could read" (lambda () (host-await m unread))))
+  (define behind (within 5 "the settlement behind" (lambda () (host-send m actor 'answer))))
+  (set-box! host-pump-drain library-drain)
+  (expect (unbox spoiled?) "no settlement was spoiled")
+  (expect (and (exn:fail:glowcap? outcome) (= (exn:fail:glowcap-code outcome) ERR-INTERNAL))
+          (format "a vow whose ~a could not be read fails: ~s" method outcome))
+  (expect (equal? behind 7) (format "an unread ~a held back the one behind it: ~s" method behind))
+  (define recorded (recorded-operations m))
+  (expect (equal? recorded '("host.action"))
+          (format "an unread ~a is one record, an action's: ~s" method recorded))
+  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+(printf "racket test OK: a settlement that cannot be read fails its vow\n")
+
+;; Section: the Host has no memory for two tries of a release, and nothing else happens on
+;; it. The release is tried again at the retry interval until the Host takes it, both for
+;; a retain given back at once and for one from the queue.
+(define library-release (unbox host-ref-release))
+(define retry-ms 20)
+(for ([release! (in-list
+                 (list (lambda (m) (call-with-host m (lambda () (release-retain! m unknown-id))))
+                       (lambda (m)
+                         (discard-host-argument! m (make-ref/internal unknown-id))
+                         (drain-host-gc! m))))]
+      [what (in-list '("given back" "queued"))])
+  (define m (make-fresh-host))
+  (void (host-retain-reference m (host-spawn m void)))
+  (define tries '())
+  (define taken (make-semaphore 0))
+  (set-box! host-ref-release
+            (lambda (_ptr _reference _count)
+              (set! tries (cons (current-inexact-monotonic-milliseconds) tries))
+              (cond
+                [(< (length tries) 3) ERR-INTERNAL]
+                [else (semaphore-post taken) OK])))
+  (define paused?
+    (parameterize ([current-memory-retry-ms retry-ms])
+      (release! m)
+      (unbox (host-drain-failing? m))))
+  (await (format "the release of a ~a retain on an idle Host" what) taken)
+  (set-box! host-ref-release library-release)
+  (for ([later (in-list tries)] [earlier (in-list (cdr tries))])
+    (expect (>= (- later earlier) retry-ms)
+            (format "a ~a release was tried again after ~a ms" what (- later earlier))))
+  (expect (not paused?) (format "a ~a release that waits paused the Host's actions" what))
+  (define recorded (recorded-operations m))
+  (expect (null? recorded) (format "a release tried again fails nothing: ~s" recorded))
+  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+(printf "racket test OK: an idle Host tries a refused release again\n")
+
+;; Section: the Host has no memory for two reports of a failed dial. The report is repeated
+;; at the retry interval until the Host takes it, and then the waiting call fails.
+(let ()
+  (define m (make-fresh-host))
+  (define report (unbox library-dial-failed))
+  (define tries '())
+  (define refusing
+    (make-byte-connector (list TRANSPORT-TCP) (lambda _args (error "no route"))))
+  (set-box! library-dial-failed
+            (lambda arguments
+              (set! tries (cons (current-inexact-monotonic-milliseconds) tries))
+              (if (< (length tries) 3) ERR-INTERNAL (apply report arguments))))
+  (define outcome
+    (parameterize ([current-memory-retry-ms 50])
+      (within 5 "a call whose failed dial waits for memory"
+              (lambda ()
+                (host-enliven m "ocapn://127.0.0.1%3A1.tcp/s/c3Zj" #:connector refusing)))))
+  (set-box! library-dial-failed report)
+  (expect (glowcap-exporter-unreachable? outcome)
+          (format "a call whose dial failed says so: ~s" outcome))
+  (expect (= (length tries) 3) (format "the dial was reported ~a times" (length tries)))
+  (for ([later (in-list tries)] [earlier (in-list (cdr tries))])
+    (expect (>= (- later earlier) 50)
+            (format "a refused dial report came again after ~a ms" (- later earlier))))
+  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+(printf "racket test OK: a dial report the Host had no memory for is repeated\n")
+
+;; Section: a Host keeps a release while its drain fails too. One timer tries both, the
+;; drain first, so an interval never holds two rounds. Only the drain is a failure.
+(let ()
+  (define m (make-fresh-host))
+  (define events '())
+  (define taken (make-semaphore 0))
+  (define (note! kind)
+    (set! events (cons (cons kind (current-inexact-monotonic-milliseconds)) events))
+    (for/sum ([event (in-list events)]) (if (eq? (car event) kind) 1 0)))
+  (set-box! host-ref-release
+            (lambda (_ptr _reference _count)
+              (cond
+                [(< (note! 'release) 3) ERR-INTERNAL]
+                [else (semaphore-post taken) OK])))
+  (set-box! host-pump-drain
+            (lambda (ptr hooks)
+              (if (and (ptr-equal? ptr (host-ptr m)) (< (note! 'drain) 3))
+                  (values ERR-INTERNAL 0 0)
+                  (library-drain ptr hooks))))
+  ;; The drain fails halfway through the wait the release began.
+  (parameterize ([current-memory-retry-ms 200])
+    (call-with-host m (lambda () (release-retain! m unknown-id)))
+    (sleep 0.1)
+    (host-commit! m void))
+  (await "the release of a Host whose drain fails" taken)
+  (set-box! host-ref-release library-release)
+  (set-box! host-pump-drain library-drain)
+  (define rounds (for/list ([event (in-list (reverse events))] [_ (in-range 6)]) event))
+  (expect (equal? (map car rounds) '(release drain drain release drain release))
+          (format "one timer tries the drain and then the release: ~s" rounds))
+  (expect (>= (- (cdr (list-ref rounds 4)) (cdr (list-ref rounds 2))) 200)
+          (format "two rounds came within one interval: ~s" rounds))
+  (define recorded (recorded-operations m))
+  (expect (equal? recorded '("host.drain"))
+          (format "only the failed drain is recorded: ~s" recorded))
+  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+(printf "racket test OK: one timer tries a failed drain and a kept release\n")

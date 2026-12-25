@@ -30,6 +30,7 @@
          "session/state.rkt"
          "session/verdict.rkt"
          "session/outbound.rkt"
+         "session/transport-end.rkt"
          "callback.rkt"
          "kept-thread.rkt"
          (only-in "turn.rkt" inside-turn? park refuse-wait-in-turn))
@@ -43,7 +44,7 @@
  ["session.rkt"
   (abandon-session!)]
  ["action.rkt"
-  (drain-host-actions!)]
+  (drain-host-actions! retry-later!)]
  ["gc.rkt"
   (drain-host-gc!)])
 
@@ -55,11 +56,13 @@
          HANDSHAKE-TIMEOUT-MS
          await-session-written!
          feed-bytes!
+         host-feed-bytes
+         host-resume-feed
          handle-transport-loss!
-         write-closing-output!
          session-reader-died?
          session-reader-died-evt
          end-unread-session!
+         end-failed-take!
          end-failed-write!
          pump-read-once!
          pump-until
@@ -178,6 +181,11 @@
   (check/host (glowcap_host_session_break_far_vows
                (session-ptr c) (pin-immobile bs) (bytes-length bs))))
 
+;; The library's feed of one chunk and its resume of held input. A test replaces either
+;; with one that is refused.
+(define host-feed-bytes (box glowcap_host_session_feed_bytes))
+(define host-resume-feed (box glowcap_host_session_resume_feed))
+
 ;; Feed freshly read bytes into the host through the core's stream delimiter
 ;; (`glowcap_host_session_feed_bytes`): the session's codec splits each
 ;; complete frame off the front (both codecs, both frame shapes, the frame
@@ -193,12 +201,8 @@
 (define (feed-bytes! c got)
   (define buf (pin-immobile got))
   (drive-feed! c
-    (lambda ()
-      (define rc (glowcap_host_session_feed_bytes (session-ptr c) buf (bytes-length got)))
-      ;; The Host took these bytes unless it refused them for room.
-      (unless (= rc WOULD-BLOCK)
-        (box-cas-strong! (async-connection-unfed (session-async c)) got #f))
-      rc)))
+    (lambda () ((unbox host-feed-bytes) (session-ptr c) buf (bytes-length got)))
+    (lambda () (box-cas-strong! (async-connection-unfed (session-async c)) got #f))))
 
 ;; Resume input the Host retained: frames held behind the handshake open, or
 ;; input held while the session sat at its outbound high-water mark. The session
@@ -207,16 +211,15 @@
 ;; hidden tail.
 (define (resume-feed! c)
   (drive-feed! c
-    (lambda ()
-      (define rc (glowcap_host_session_resume_feed (session-ptr c)))
-      (unless (= rc WOULD-BLOCK)
-        (set-box! (async-connection-tail-resumed? (session-async c)) #t))
-      rc)))
+    (lambda () ((unbox host-resume-feed) (session-ptr c)))
+    (lambda () (set-box! (async-connection-tail-resumed? (session-async c)) #t))))
 
 ;; Run `feed`, one library call that gives the session input, and drain what it
-;; queued in the same locked half, whatever the call answers. A callback's failure
-;; is raised once that work has run.
-(define (drive-feed! c feed)
+;; queued in the same locked half, whatever the call answers. `spend!` runs there unless
+;; the Host still wants the same input. For lack of room it waits for the writer, and for
+;; lack of memory it waits for the Host's retry timer. A callback's failure is raised once
+;; that work has run.
+(define (drive-feed! c feed spend!)
   (define m (session-host c))
   (define (try-feed!)
     (with-host-drain m
@@ -225,7 +228,9 @@
         ;; live here, not before lock acquisition, or close can free the
         ;; FFI handle while this thread is waiting to feed it.
         (guard-retained 'session-serve c)
-        (define input-was-closed? (input-already-closed? c))
+        ;; A session that ended before this feed refuses it, which says nothing new. The
+        ;; report of its transport names why it ended.
+        (define input-was-closed? (session-terminated? c))
         (define-values (callback-failure rc)
           (call-latching-callbacks feed))
         (define refusal
@@ -234,37 +239,38 @@
                (not (= rc WOULD-BLOCK))
                (not (and (= rc ERR-CLOSED) input-was-closed?))
                (capture-feed-refusal c rc)))
+        (cond
+          [(= rc WOULD-BLOCK) (void)]
+          [(eq? refusal 'no-memory)
+           (set-box! (async-connection-refeed (session-async c)) (retry-later! m))]
+          [else (spend!)])
         (host-drain-parked-releases! m)
         (define fx
           (merge-drain-effects (drain-effects '() #f #t callback-failure) (drain-host-actions! m)))
         (define (covering) (outbound-request! (session-outbound c)))
         (values fx
                 (cond
-                  [refusal (cons refusal (covering))]
+                  [(exn? refusal) (cons refusal (covering))]
                   [(= rc WOULD-BLOCK) (cons 'retry (covering))]
                   [else 'done])))))
   (let loop () (feed-outcome! c (try-feed!) loop)))
 
-;; Observe the core before dispatch while holding its Host lock. FINISH
-;; still admits input and its new failures must not become clean cancellation.
-;; The call-scoped u32 projection is named in the memory ledger.
-(define (input-already-closed? c)
-  (and (session-close-begun? c) (session-terminated? c)))
-
-;; Whether the library has ended `c`, delivered its CLOSE or not. The caller holds the
-;; Host lock.
+;; Whether the library has ended `c`, delivered its CLOSE or not. FINISH still admits
+;; input, so it has not ended one that is finishing. The caller holds the Host lock. The
+;; call-scoped u32 projection is named in the memory ledger.
 (define (session-terminated? c)
-  (define-values (rc state) (glowcap_host_session_lifecycle_state (session-ptr c)))
+  (define-values (rc phase) (glowcap_host_session_lifecycle_state (session-ptr c)))
   (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
-  (or (lifecycle-closed? state) (= state LIFECYCLE-TERMINATING)))
+  (or (lifecycle-closed? phase) (= phase LIFECYCLE-TERMINATING)))
 
 ;; Act on one feed's outcome outside the host lock. A refused input waits
 ;; until the core drains its outbound queue below the high-water mark, so the
 ;; writer must take those frames before the same bytes feed again. This thread
 ;; may be the only one driving the Host, so it keeps draining while it waits, and
 ;; calls held for room run although the partner is slow to read. A refusal
-;; is reported once its abort is written, because the serve loop retires the
-;; transport next. `again` repeats the feed.
+;; ends the session once its abort is written, whichever verb was reading, because the
+;; Host never took the rest of that input and the stream cannot go on without it.
+;; `again` repeats the feed.
 (define (feed-outcome! c result again)
   (cond
     [(eq? result 'done) (void)]
@@ -276,25 +282,8 @@
      ;; of the refusal raised here.
      (with-handlers ([exn:fail? void])
        (await-session-written! c (cdr result) 'session-serve))
+     ((lose-session-transport! c))
      (raise-session-wire-failure! c)]))
-
-;; Write what `c` has queued if a close is running, before a failed `session-serve` lets
-;; the transport go. That close promised it. The close deadline bounds the wait, and it
-;; or a failed write leaves its own failure on the session.
-(define (write-closing-output! c)
-  (when (session-close-begun? c)
-    (define m (session-host c))
-    (define covering
-      (with-host-drain m #:allow-released? #t
-        (lambda ()
-          (cond
-            [(or (session-released? c) (unbox (host-released? m))) (values no-drain-effects #f)]
-            [else
-             (arm-session-close-deadline! c)
-             (values (drain-host-actions! m) (outbound-request! (session-outbound c)))]))))
-    (when covering
-      (with-handlers ([raised-failure? void])
-        (await-session-written! c covering 'session-serve)))))
 
 ;; The transport is lost, and nothing more is written: break every far vow still parked
 ;; here (their resolutions can never arrive, with the partner's retained abort
@@ -450,6 +439,14 @@
      (define next (end-failed-transport! c TRANSPORT-WRITE-FAILED error))
      ((if (pair? next) (cdr next) (lose-session-transport! c))))))
 
+;; End a session whose next frame could not be taken, on its writer thread. Nothing was
+;; written, so no write failed and this side only lets the transport go. The library names
+;; the failure when it ended the session inside the take. `error` is a refusal that ended
+;; nothing, which only this binding can report, or #f.
+(define (end-failed-take! c error)
+  (when error (record-session-wire-failure! c error))
+  (call-with-drain-claim (lambda () ((lose-session-transport! c)))))
+
 ;; Report a read or a write of `c` that raised `error`, and return what its thread does
 ;; next. A wake is a value and never raises, so either this side closed the transport,
 ;; and whoever closed it ends the session, or the transport failed. The library then
@@ -477,7 +474,9 @@
 
 ;; One reader step. The first step on an open session resumes the frames the
 ;; Host held behind the handshake hello and returns without
-;; waiting, so the resume's deferred effects run before any park. Every later
+;; waiting, so the resume's deferred effects run before any park. Input the Host had no
+;; memory for is fed again once its retry timer ends, and until then a step only waits for
+;; that or `wake`, so a close or a deadline is seen at once. Every later
 ;; step waits on the transport and `wake`, the wake event the caller
 ;; snapshotted before it last checked its predicate. 'woke means another
 ;; thread moved the host or the deadline passed, so the caller re-checks.
@@ -488,7 +487,12 @@
 ;; the answer it is waiting for.
 (define (pump-read-once! c wake)
   (define ac (session-async c))
+  (define refeed (unbox (async-connection-refeed ac)))
+  (when refeed
+    (park 'read refeed wake)
+    (when (sync/timeout 0 refeed) (set-box! (async-connection-refeed ac) #f)))
   (cond
+    [(unbox (async-connection-refeed ac)) (void)]
     [(and (session-open? c) (not (unbox (async-connection-tail-resumed? ac))))
      (resume-feed! c)]
     [else

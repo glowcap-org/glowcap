@@ -60,6 +60,8 @@ pub(crate) fn park(host: &HostShared) -> (Vec<HostAction>, Result<bool>) {
 		return (Vec::new(), Err(refused));
 	}
 	let mut parked: Vec<HostAction> = Vec::new();
+	#[cfg(test)]
+	parked.append(&mut host.kicks.planted.borrow_mut());
 	let hooks = ffi::GlowcapHostPumpHooks {
 		ctx: &mut parked as *mut Vec<HostAction> as *mut core::ffi::c_void,
 		flush: Some(park_arm),
@@ -82,15 +84,19 @@ struct Handlers<'a> {
 	host: &'a Rc<HostShared>,
 }
 
+/// Answer one gift ticket, once. The Host settles the ticket whatever it
+/// returns, except when it finds the answer malformed. That ticket is failed
+/// here, so its waiter settles too.
 fn answer_gift_id<E>(
 	draw: impl FnOnce() -> core::result::Result<[u8; 32], E>,
 	provide: impl FnOnce(&[u8; 32]) -> Result<()>,
 	failed: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-	match draw() {
-		Ok(gift_id) => provide(&gift_id),
-		Err(_) => failed(),
-	}
+	let Ok(gift_id) = draw() else { return failed() };
+	provide(&gift_id).map_err(|refused| match refused.code() {
+		sys::ERR_INVALID_ARGUMENT | sys::ERR_NULL_POINTER => crate::retain_cleanup_failure(refused, failed()),
+		_ => refused,
+	})
 }
 
 /** A detached Host-progress task has no caller to return an error to. Settle
@@ -119,45 +125,17 @@ impl HostActionHandlers for Handlers<'_> {
 				retain_detached_failure(&host, "progress failed after dial completion", error);
 			}
 		});
-		match spawned {
-			Ok(true) => Ok(()),
-			Ok(false) => {
-				let reason = b"dial executor unavailable";
-				// SAFETY: `self.host.raw()` is the `GlowcapHost` handle `HostShared` owns from `glowcap_host_new_in`,
-				// released only by its teardown, and the `&Rc<HostShared>` borrow keeps it for the call; `reason` is a
-				// `'static` byte string whose pointer and length stay live for the call.
-				check_host(unsafe {
-					ffi::glowcap_host_dial_failed(
-						self.host.raw(),
-						ticket,
-						route_index,
-						crate::RouteFailure::PeerUnreachable as u32,
-						reason.as_ptr(),
-						reason.len(),
-					)
-				})
-			}
-			Err(primary) => {
-				let reason = primary.to_string();
-				// SAFETY: `self.host.raw()` is the `GlowcapHost` handle `HostShared` owns from `glowcap_host_new_in`,
-				// released only by its teardown, and the `&Rc<HostShared>` borrow keeps it for the call; `reason` is a
-				// local `String` whose pointer and length stay live for the call.
-				let report = check_host(unsafe {
-					ffi::glowcap_host_dial_failed(
-						self.host.raw(),
-						ticket,
-						route_index,
-						crate::RouteFailure::PeerUnreachable as u32,
-						reason.as_ptr(),
-						reason.len(),
-					)
-				});
-				match report {
-					Ok(()) => Ok(()),
-					Err(cleanup) => Err(primary.with_secondary(cleanup)),
-				}
-			}
-		}
+		let (reason, refused) = match spawned {
+			Ok(true) => return Ok(()),
+			Ok(false) => ("dial executor unavailable".to_string(), None),
+			Err(error) => (error.to_string(), Some(error)),
+		};
+		let unreachable = crate::RouteFailure::PeerUnreachable;
+		let report = crate::dial::report_dial_failure(self.host, ticket, route_index, unreachable, &reason).await;
+		report.map_err(|unreported| match refused {
+			Some(primary) => primary.with_secondary(unreported),
+			None => unreported,
+		})
 	}
 
 	async fn flush(&self, session: usize) -> Result<()> {
@@ -252,47 +230,42 @@ impl HostActionHandlers for Handlers<'_> {
 /// The executor is dumb: every decision was already made in the
 /// core. Each arm is pure I/O or marshalling. The kind inventory lives in
 /// generated [`host_action_gen::dispatch`]: a new kind fails compile.
-///
-/// An arm that reports back to the Host can be refused, which leaves its ticket
-/// waiting. The Host then keeps the action for its next drain.
 pub(crate) async fn run(host: &Rc<HostShared>, action: HostAction) -> Result<()> {
-	let again = match action {
-		HostAction::NeedGiftId { ticket } => Some(HostAction::NeedGiftId { ticket }),
-		HostAction::Dial { ticket, route_index } => Some(HostAction::Dial { ticket, route_index }),
-		HostAction::CancelDial { ticket, route_index } => Some(HostAction::CancelDial { ticket, route_index }),
-		_ => None,
-	};
-	let ran = host_action_gen::dispatch(action, &Handlers { host }).await;
-	if ran.is_err() {
-		host.kicks.unrun.borrow_mut().extend(again);
-	}
-	ran
+	host_action_gen::dispatch(action, &Handlers { host }).await
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 
-	#[test]
-	fn gift_id_completion_does_not_reclassify_provide_refusal() {
+	/// Answer a ticket whose id the Host refuses with `code`, and return the
+	/// error beside how often the ticket was failed.
+	fn refuse_gift_id(code: i32) -> (Error, u32) {
 		let mut failed = 0;
-		let observed = answer_gift_id(
+		let refused = answer_gift_id(
 			|| Ok::<_, ()>([0u8; 32]),
-			|_| {
-				Err(Error::with_detail(
-					sys::ERR_INVALID_ARGUMENT,
-					"ticket refused".to_string(),
-				))
-			},
+			|_| Err(Error::with_detail(code, "ticket refused".to_string())),
 			|| {
 				failed += 1;
 				Ok(())
 			},
-		)
-		.expect_err("provide refusal must remain exact");
-		assert_eq!(observed.code(), sys::ERR_INVALID_ARGUMENT);
-		assert_eq!(failed, 0);
+		);
+		(refused.expect_err("the refusal is reported"), failed)
+	}
 
+	/// The Host leaves a ticket pending only when the answer was malformed, so
+	/// that ticket is failed and its waiter settles.
+	#[test]
+	fn a_malformed_gift_id_answer_settles_its_ticket() {
+		for (code, fails) in [
+			(sys::ERR_INVALID_ARGUMENT, 1),
+			(sys::ERR_NULL_POINTER, 1),
+			(sys::ERR_INTERNAL, 0),
+		] {
+			let (refused, failed) = refuse_gift_id(code);
+			assert_eq!((refused.code(), failed), (code, fails));
+		}
+		let mut failed = 0;
 		answer_gift_id(
 			|| Err::<[u8; 32], _>(()),
 			|_| panic!("entropy failure reached provide"),
@@ -303,6 +276,22 @@ mod tests {
 		)
 		.expect("entropy failure report");
 		assert_eq!(failed, 1);
+	}
+
+	/// A dial report refused for want of memory is made again at the Host's
+	/// interval until the Host takes it.
+	#[tokio::test(start_paused = true)]
+	async fn a_dial_report_without_memory_is_made_again() {
+		let host = crate::Host::new_host().shared();
+		let interval = std::time::Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64);
+		let started = tokio::time::Instant::now();
+		let mut tries = 0;
+		let reported = crate::dial::submit_dial_report(&host, || {
+			tries += 1;
+			Ok(if tries < 4 { sys::ERR_INTERNAL } else { sys::OK })
+		});
+		assert!(reported.await.unwrap());
+		assert_eq!((tries, started.elapsed()), (4, interval * 3));
 	}
 
 	#[tokio::test]
@@ -316,10 +305,6 @@ mod tests {
 			.await
 			.expect_err("a released Host must refuse a gift id");
 		assert_eq!(refusal.code(), sys::ERR_NULL_POINTER);
-		assert!(matches!(
-			host.shared().kicks.unrun.take()[..],
-			[HostAction::NeedGiftId { ticket: 1 }]
-		));
 		assert!(host.take_failures().unwrap().is_empty());
 	}
 

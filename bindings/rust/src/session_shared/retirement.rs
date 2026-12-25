@@ -79,7 +79,7 @@ impl SessionShared {
 	}
 
 	/// The failure the Host recorded for this session, as an error.
-	fn host_failure(&self) -> Error {
+	pub(crate) fn host_failure(&self) -> Error {
 		match crate::pump::last_abort(self) {
 			Ok(Some(abort)) => {
 				Error::with_detail(sys::ERR_SESSION, format!("host: {}", abort.error_name)).with_abort(Some(abort))

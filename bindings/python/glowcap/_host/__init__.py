@@ -208,10 +208,14 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._action_drains: set[asyncio.Task] = set()
         # The scheduled drain that has not started, which later kicks share.
         self._waiting_drain: asyncio.Task[None] | None = None
-        # Whether the last action drain failed, the timer for the next try, and
-        # the event that wakes the sessions waiting for one to succeed.
+        # Whether the last action drain failed, whether drains wait for the
+        # timer, the one timer for everything the Host had no memory or room for,
+        # its count of ticks, and the event that wakes whoever waits for a tick
+        # or for a drain to succeed.
         self._drain_failing = False
-        self._drain_retry: asyncio.TimerHandle | None = None
+        self._drain_paused = False
+        self._retry_timer: asyncio.TimerHandle | None = None
+        self._retry_ticks = 0
         self._drain_progress = asyncio.Event()
         # Each session's writer task. A CLOSE leaves the transport close to its
         # writer, so Host release waits for every writer to exit. Live inbound
@@ -411,11 +415,6 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
     @property
     def released(self) -> bool:
         return self._raw is None
-
-    @property
-    def release_started(self) -> bool:
-        """Whether a close of this Host was requested. Binding-internal."""
-        return self._release_started
 
     @property
     def driver_loop(self):

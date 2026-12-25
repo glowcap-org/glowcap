@@ -163,9 +163,10 @@ class _LifecycleMixin:
             return None
         try:
             detail = self.last_abort()
-            assert detail is not None, "the Host named no failure for the session it ended"
         except BaseException as error:
             return error  # Not reading the Host's failure is one too.
+        if detail is None:
+            return GlowcapError(_abi.ERR_INTERNAL, "the Host named no failure for the session it ended")
         return GlowcapError(_abi.ERR_SESSION, f"{detail.error_name}: {detail.message}", detail)
 
     def _record_terminal_failure(self, error: BaseException) -> None:

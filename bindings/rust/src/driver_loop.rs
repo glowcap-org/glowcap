@@ -559,5 +559,7 @@ mod fairness_tests;
 mod finish_tests;
 #[cfg(test)]
 mod kick_tests;
+#[cfg(all(test, feature = "tcp"))]
+mod release_tests;
 #[cfg(test)]
 mod tests;

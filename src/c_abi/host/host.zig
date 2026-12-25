@@ -490,6 +490,14 @@ pub fn glowcap_host_fetch_at(
 /// `glowcap_host_session_transport_closed`. Report `GLOWCAP_TRANSPORT_WRITE_FAILED`
 /// with a timed-out close as the caller's error. No other
 /// session is touched, and the retries go on for the work that is left.
+///
+/// A DIAL, CANCEL_DIAL or NEED_GIFT_ID stays open in the Host until its answer
+/// is accepted, and a refused answer commits nothing. `glowcap_host_dial_failed`
+/// settles a DIAL whatever refused its other calls, `glowcap_host_gift_id_failed`
+/// settles a NEED_GIFT_ID, and only `glowcap_host_dial_cancelled` settles a
+/// CANCEL_DIAL. A dial call that returns `GLOWCAP_ERR_INTERNAL` met a lack of memory:
+/// wait `GLOWCAP_HOST_MEMORY_RETRY_MS` and make it again. The gift and cancel
+/// answers are never refused for memory. Each call names its other refusals.
 pub fn glowcap_host_next_action(host: ?*GlowcapHost, out_action: ?*GlowcapHostAction) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.next(host, out_action);
@@ -510,6 +518,12 @@ pub fn retryBorrowedAction(host: ?*GlowcapHost) bool {
 /// retained for the next action drain. A stale or non-running attempt is a
 /// no-op success with `out_adopted` set to zero. A refused call leaves
 /// `*out_adopted` as the caller set it.
+///
+/// A refused report commits nothing. `GLOWCAP_ERR_WOULD_BLOCK` means the
+/// handshake is unfinished: report again once the session is open. If the session
+/// ends first, its CLOSE says so. `GLOWCAP_ERR_INTERNAL` clears with time, as
+/// `glowcap_host_next_action` states. After any other refusal, or a session that
+/// ended, close and release the session and report `glowcap_host_dial_failed`.
 pub fn glowcap_host_dialed(
     host: ?*GlowcapHost,
     ticket: u64,
@@ -528,6 +542,8 @@ pub fn glowcap_host_dialed(
 /// waiting on the ticket break only after every eligible route fails. The
 /// terminal cause names unavailable transports only when every accepted
 /// failure did. A stale or non-running attempt is a no-op success.
+/// `GLOWCAP_ERR_INTERNAL` means no memory to queue the next route. The attempt is
+/// still open, so report it again as `glowcap_host_next_action` states.
 pub fn glowcap_host_dial_failed(host: ?*GlowcapHost, ticket: u64, route_index: usize, failure: u32, reason: ?[*]const u8, reason_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.dialFailed(host, ticket, route_index, failure, reason, reason_len);
@@ -535,6 +551,8 @@ pub fn glowcap_host_dial_failed(host: ?*GlowcapHost, ticket: u64, route_index: u
 
 /// A CANCEL_DIAL action's physical operation has stopped and its executor
 /// state can be released. Host close remains pending until this acknowledgement.
+/// It takes no memory, and only misuse refuses it. A dial report that returned
+/// GLOWCAP_OK does not stand in for it.
 pub fn glowcap_host_dial_cancelled(host: ?*GlowcapHost, ticket: u64, route_index: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.dialCancelled(host, ticket, route_index);
@@ -545,7 +563,9 @@ pub fn glowcap_host_dial_cancelled(host: ?*GlowcapHost, ticket: u64, route_index
 /// first. A handoff that fails here breaks its answer. One sent without an answer
 /// records its cause as handoff.gift in the failure journal of the Host's Context,
 /// and the call returns GLOWCAP_OK. Without a Context the call returns that cause.
-/// Any other error leaves the ticket pending. A stale ticket is a no-op success.
+/// So `GLOWCAP_ERR_INTERNAL` means the ticket has settled, and no refusal clears
+/// with time. A misused call or a malformed id leaves the ticket pending, and
+/// `glowcap_host_gift_id_failed` settles it. A stale ticket is a no-op success.
 pub fn glowcap_host_provide_gift_id(host: ?*GlowcapHost, ticket: u64, gift_id: ?[*]const u8, gift_id_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.provideGiftId(host, ticket, gift_id, gift_id_len);
@@ -555,8 +575,9 @@ pub fn glowcap_host_provide_gift_id(host: ?*GlowcapHost, ticket: u64, gift_id: ?
 /// claimed handoff settles broken instead of retaining a ticket the embedder
 /// has already consumed. With no answer to break, the failure is recorded
 /// as handoff.gift in the failure journal of the Host's Context, and the call returns
-/// GLOWCAP_OK. Without a Context the call returns that failure. A stale ticket is
-/// a no-op success.
+/// GLOWCAP_OK. Without a Context the call returns that failure, and the ticket has
+/// settled all the same. Only misuse refuses the call. A stale ticket is a no-op
+/// success.
 pub fn glowcap_host_gift_id_failed(host: ?*GlowcapHost, ticket: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.giftIdFailed(host, ticket);
@@ -584,12 +605,13 @@ pub fn glowcap_host_ref_retain(host: ?*GlowcapHost, ref: ?*const shared.GlowcapR
 /// cleanup failure is converted into typed session close and must not invite a
 /// duplicate release. Single-thread affinity applies.
 ///
-/// One rule covers a negative result here, from `glowcap_host_vow_release` and
-/// from `glowcap_host_session_release`. `GLOWCAP_ERR_INTERNAL` (no memory) and
-/// `GLOWCAP_ERR_WOULD_BLOCK` (the session's output is full) clear with time: keep
-/// the occurrence and release it again later. No other result clears, so record it
-/// once and drop the occurrence. Never retry it, and never return it from another
-/// call.
+/// One rule covers a negative result here, from `glowcap_host_vow_release` and from
+/// `glowcap_host_session_release`. `GLOWCAP_ERR_INTERNAL` (no memory) and
+/// `GLOWCAP_ERR_WOULD_BLOCK` (the session's output is full) clear with time: keep the
+/// occurrence and release it again later. No other result clears, so record it once
+/// and drop the occurrence. Never retry it, and never return it from another
+/// call. A session's release takes no memory and sends nothing, so it returns neither
+/// code and is never retried.
 ///
 /// A reference may be released inside a callback, and its message leaves when the
 /// enclosing call unwinds. A vow and a session may not: that is

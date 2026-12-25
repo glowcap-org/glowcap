@@ -3,7 +3,8 @@
 ;; (libglowcap_host, ADR-0011). It owns the application verbs and
 ;; serve path, construction/abandon, and the core-selected terminal effect.
 ;; `session/state.rkt`, `session/identity.rkt`,
-;; `session/establish.rkt`, and `session/close.rkt` own their named siblings.
+;; `session/establish.rkt`, `session/transport-end.rkt`, and `session/close.rkt` own
+;; their named siblings.
 ;; Dial/listen orchestration lives in `dial.rkt` and `tcp-listen.rkt`; pump owns
 ;; the byte path and shared drain choreography; action, promise, and
 ;; bounded-write-queue subjects live in their named private modules. This module
@@ -46,6 +47,7 @@
          "claim.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
+         "session/transport-end.rkt"
          "session/verdict.rkt"
          "session/write.rkt")
 
@@ -231,6 +233,7 @@
   (define close-error (session-close-code-error result))
   (set-box! (session-close-result c) (or close-error result))
   (when close-error (record-session-wire-failure! c close-error))
+  (report-before-close! c)
   (close-session-transport! c)
   (with-handlers ([raised-failure?
                    (lambda (error) (record-session-wire-consequence! c error))])
@@ -493,7 +496,6 @@
   (with-handlers ([(lambda (raised) (not (exn:break? raised)))
                    (lambda (e)
                      (record-session-wire-failure! c e)
-                     (write-closing-output! c)
                      (retire-session-wire-failure! c)
                      (raise-session-wire-failure! c))])
     (pump-until c

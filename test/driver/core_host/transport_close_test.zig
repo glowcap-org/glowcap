@@ -283,7 +283,15 @@ fn refusedFinishTrial(k: usize, taken: bool, unsaid: *usize) !bool {
         if (taken) {
             try rig.takeOutput();
             try std.testing.expectEqual(SessionEnd.clean, try rig.server.transportClosed(session, "transport gone", .ended, 0));
-        } else try std.testing.expectEqual(SessionEnd.session, try rig.server.transportClosed(session, "transport gone", .ended, 0));
+        } else {
+            // The abort that could not be encoded stays beside the discard.
+            const refused = session.lastAbort();
+            try std.testing.expectEqual(SessionEnd.session, try rig.server.transportClosed(session, "transport gone", .ended, 0));
+            const recorded = session.lastAbort().?;
+            try std.testing.expectEqualStrings("QueuedOutputDiscarded", recorded.error_name);
+            const expected: ?[]const u8 = if (refused) |info| info.error_name else null;
+            try std.testing.expectEqualDeep(expected, @as(?[]const u8, recorded.secondary_error_name.name()));
+        }
     }
     try std.testing.expect(failing.balanced());
     return failing.induced;

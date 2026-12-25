@@ -149,8 +149,11 @@ pub fn glowcap_host_session_open_dialed_locator(
 
 /// Mint the session for one DIAL action the embedder took. A terminating or
 /// closed Host returns `GLOWCAP_ERR_CLOSED`. An inactive route or a route with
-/// a retained opening session returns `GLOWCAP_ERR_INVALID_ARGUMENT`. Neither
-/// writes `out_session`.
+/// a retained opening session returns `GLOWCAP_ERR_INVALID_ARGUMENT`.
+/// `GLOWCAP_ERR_INTERNAL` means no memory: call again as
+/// `glowcap_host_next_action` states, or give the route up. No refusal writes
+/// `out_session` or consumes the attempt. To give the route up, close the channel
+/// and report `glowcap_host_dial_failed`.
 pub fn glowcap_host_session_open_pending_dial(
     host: ?*GlowcapHost,
     ticket: u64,
@@ -215,11 +218,15 @@ pub fn glowcap_host_session_open_accepted(
 /// Release one session: its still-parked far vows break (their FAIL
 /// completions queue inside this call) and the node retires it. Stranded
 /// withdraws fail closed, so *sibling* sessions' vows may break here
-/// too. The shell is freed. Null is a no-op. Refused (last error set,
-/// the session kept) from inside a callback. Once teardown commits this returns
-/// success. Targeted handoff wake work remains queued across allocator pressure.
-/// Another cleanup failure condemns surviving sessions because retrying this
-/// consumed handle would be invalid.
+/// too. The shell is freed. Null is a no-op.
+///
+/// Every refusal is `GLOWCAP_ERR_INVALID_ARGUMENT` and keeps the session: a call from
+/// inside a callback, from the wrong thread, or on a Host a driver loop drives. None
+/// clears with time, so correct the call and never retry it on a later drain.
+///
+/// Once teardown commits this returns success. Targeted handoff wake work remains
+/// queued across allocator pressure. Another cleanup failure condemns surviving
+/// sessions because retrying this consumed handle would be invalid.
 pub fn glowcap_host_session_release(raw: ?*GlowcapHostSession) callconv(.c) i32 {
     shared.lastErrorClear();
     return shared.ReleaseResult.refusingBeforeCommit(result: {

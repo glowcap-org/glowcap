@@ -23,6 +23,8 @@ export interface GcHandle {
 	recordFailure(failure: unknown): void;
 	/** Record a release that failed for good, which has no caller. */
 	recordRelease(failure: GlowcapError): void;
+	/** Drain again later: a refused release still waits in its queue. */
+	releaseKept(): void;
 	abandonVow(vow: bigint): void;
 	/** Park a drain on the event loop (finalizer path must not call host FFI). */
 	scheduleDrain(run: () => void): void;
@@ -168,28 +170,32 @@ export class HostGc {
 		const refs = this.#releaseEach(h, this.pending, (token) => releaseRef(h.hostRaw, refFromId(token)));
 		const vows = !h.insideTurn && this.#releaseEach(h, this.pendingVows, (vow) => {
 			h.abandonVow(vow);
-			this.#pendingVowIds.delete(vow);
-			return hostS.glowcap_host_vow_release(h.hostRaw, vow);
+			const rc = hostS.glowcap_host_vow_release(h.hostRaw, vow);
+			if (!isKept(rc)) this.#pendingVowIds.delete(vow);
+			return rc;
 		});
-		for (const vow of this.pendingVows) this.#pendingVowIds.add(vow);
 		if (refs || vows) h.kick();
 	}
 
 	/** Make each queued release, by the rule `glowcap_host_ref_release` states.
-	 * One refused for want of memory or room stays queued for a later drain and
-	 * holds back no other. Any other failure is recorded, and that release is
-	 * dropped. Returns whether any left the queue. */
+	 * One refused for want of memory or room goes back to the queue for the
+	 * Host's next retry tick, and holds back no other. Any other failure is
+	 * recorded, and that release is dropped. A release can run a behavior whose
+	 * own call drains these queues, so the batch leaves the queue before the
+	 * first one. Returns whether any release is over. */
 	#releaseEach(h: GcHandle, queue: bigint[], release: (id: bigint) => number): boolean {
-		const count = queue.length;
-		let kept = 0;
-		for (let index = 0; index < count; index++) {
-			const id = queue[index];
+		let over = false;
+		for (const id of queue.splice(0)) {
 			const rc = release(id);
-			if (rc === INTERNAL || rc === WOULD_BLOCK) queue[kept++] = id;
-			else if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
+			if (isKept(rc)) {
+				queue.push(id);
+				h.releaseKept();
+				continue;
+			}
+			if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
+			over = true;
 		}
-		queue.splice(kept, count - kept);
-		return kept < count;
+		return over;
 	}
 
 	/** Transfer one callerless vow release to the Host owner loop. */
@@ -231,6 +237,11 @@ export class HostGc {
 			this.#h?.recordFailure(failure);
 		}
 	}
+}
+
+/** Whether a refused release made nothing and can still succeed. */
+function isKept(rc: number): boolean {
+	return rc === INTERNAL || rc === WOULD_BLOCK;
 }
 
 /** Release one application retain, and return the FFI release result. The Host

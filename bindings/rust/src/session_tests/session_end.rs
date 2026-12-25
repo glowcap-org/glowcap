@@ -11,7 +11,7 @@ const LAST: &str = "end-last";
 const REPLY: usize = 2048;
 
 /// An allocator with a number of allocations left to give.
-struct Short(Arc<AtomicUsize>);
+pub(super) struct Short(pub(super) Arc<AtomicUsize>);
 
 // SAFETY: `alloc` returns null or a fresh block of the requested layout, valid until `free`.
 unsafe impl crate::ContextAllocator for Short {
@@ -47,7 +47,7 @@ async fn close(server: Host, client: Host) {
 	client.close(PendingWork::Cancel).await.unwrap();
 }
 
-fn consequences(failure: &crate::Error) -> Vec<String> {
+pub(super) fn consequences(failure: &crate::Error) -> Vec<String> {
 	failure.secondary_errors().iter().map(ToString::to_string).collect()
 }
 
@@ -177,7 +177,7 @@ async fn a_session_the_host_ended_reports_the_hosts_failure_first() {
 				left.store(0, Ordering::Relaxed);
 				let (actions, _) = crate::action::park(&server.shared());
 				left.store(usize::MAX, Ordering::Relaxed);
-				server.shared().kicks.unrun.borrow_mut().extend(actions);
+				server.shared().kicks.planted.borrow_mut().extend(actions);
 				match then {
 					Then::Nothing => {}
 					Then::ReadFails => ending.turn(End::Severed),

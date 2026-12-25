@@ -11,10 +11,11 @@
          "../../private/host.rkt"
          "../../private/session.rkt"
          (only-in "../../private/session/establish.rkt" establish-dialed-locator-session)
-         (only-in "../../private/session/state.rkt" current-transport-close-ms session-released?
+         (only-in "../../private/session/transport-end.rkt" current-transport-close-ms)
+         (only-in "../../private/session/state.rkt" session-released?
                   session-wire-failure)
          (only-in "../../private/promise.rkt" session-vow-state)
-         (only-in "../../private/action.rkt" current-drain-retry-ms host-pump-drain)
+         (only-in "../../private/action.rkt" current-memory-retry-ms host-pump-drain)
          (only-in "../../private/host/state.rkt" host-drain-failing? host-ptr)
          "../../private/constants.rkt"
          "../../private/errors.rkt"
@@ -64,7 +65,7 @@
     (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
   (values r (fetch-while-serving (rig-dialed r) (rig-accepted r) "echo")))
 
-(parameterize ([current-drain-retry-ms retry-ms])
+(parameterize ([current-memory-retry-ms retry-ms])
   ;; Section: either side's drain fails four times and then works, while the sessions
   ;; stay open. The calls that run meanwhile are answered, and neither session has a
   ;; failure. No try comes sooner than the interval, whatever the callers do.

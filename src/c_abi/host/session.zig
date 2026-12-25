@@ -416,19 +416,22 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 ///
 /// `transport_end` says how the transport ended:
 ///
-/// - `GLOWCAP_TRANSPORT_ENDED`: the partner ended its stream. Drain actions and
-///   finish the writer first.
+/// - `GLOWCAP_TRANSPORT_ENDED`: the partner ended its stream. Feed every byte it
+///   carried first, including bytes a feed refused with `GLOWCAP_ERR_WOULD_BLOCK`:
+///   the Host judges only the bytes it was given. Then drain actions and finish the
+///   writer.
 /// - `GLOWCAP_TRANSPORT_READ_FAILED`: a read failed.
 /// - `GLOWCAP_TRANSPORT_WRITE_FAILED`: a write failed. A caller whose read and write
 ///   both failed, or whose deadline closed the transport, reports this one.
 /// - `GLOWCAP_TRANSPORT_ABANDONED`: the caller let go of a transport that had not
-///   failed, also after a refused feed. This abandons what the session still held,
-///   as a CANCEL does, except the output a FINISH promised to send. It needs no
-///   close first.
+///   failed, also after a refused feed or a failed take. This abandons what the
+///   session still held, as a CANCEL does, except the output a FINISH promised to
+///   send. It needs no close first.
 ///
 /// `frames_unwritten` counts the frames the caller took from
 /// `glowcap_host_session_take_outbound` and has not finished writing. A caller
-/// that buffers counts every frame it has not flushed to the transport.
+/// that buffers counts every frame it has not flushed to the transport. A take that
+/// failed gave it no frame to count.
 ///
 /// `GLOWCAP_OK` says the report was accepted, the session is retired, and
 /// `*out_outcome` names its end. The caller keeps its own transport error, which
@@ -444,8 +447,9 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 ///
 /// The first of these rules that applies decides:
 ///
-/// 1. The Host ended the session for its own failure, such as a refused frame or no
-///    memory for held input: SESSION.
+/// 1. The Host ended the session for its own failure, such as a refused frame, a
+///    frame it could not seal, or no memory for held input: SESSION. Nothing later
+///    changes this answer or its cause, a FINISH that runs out of its grace included.
 /// 2. The caller abandoned the transport: CLEAN, or SESSION when a FINISH within its
 ///    grace still owed output.
 /// 3. The session discards received input or queued output: SESSION after
@@ -453,8 +457,9 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 /// 4. A write failed: TRANSPORT.
 /// 5. A read failed: TRANSPORT, unless something had already closed the session. Then
 ///    it is CLEAN: the application closed the session or its Host with a FINISH or a
-///    CANCEL, or the partner's op:abort had ended it. A frame still in flight is
-///    decided by its own write.
+///    CANCEL, the partner's op:abort had ended it, or the Host had dropped it as its
+///    second session with that partner or as one opened only for a handoff that
+///    failed. A frame still in flight is decided by its own write.
 /// 6. Otherwise CLEAN.
 ///
 /// The Host sees whether an ended stream stopped inside a frame, so a caller
@@ -534,6 +539,11 @@ pub fn glowcap_host_session_set_exporter_location(raw: ?*GlowcapHostSession, loc
 /// process-static). Returns `GLOWCAP_OK` when a failure has been recorded, or
 /// `GLOWCAP_ERR_WOULD_BLOCK` when none has. The flat per-feed return code
 /// names the failure family. This names the member.
+///
+/// The failure that ended a session stays the cause, and later ones are counted
+/// as secondary. A failure can also be recorded beside a CLEAN end, when a cleanup
+/// was refused after something else closed the session. It is then no error of the
+/// session, so read it only where `glowcap_host_session_transport_closed` says to.
 pub fn glowcap_host_session_last_abort(raw: ?*GlowcapHostSession, out: ?*shared.GlowcapLastAbort) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

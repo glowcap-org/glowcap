@@ -179,18 +179,11 @@ class LastWriteTest(unittest.TestCase):
     """The read ends while one taken frame is unwritten, and that frame's own
     write then decides the close."""
 
-    def _run(self, *, finish: bool, end_read, close_host: bool = False) -> None:
+    def _run(self, *, end_read, close_host: bool) -> None:
         async def run(outcome: str) -> None:
             server, client = Host(), Host()
             heard: list[str] = []
-            never = asyncio.Event()
-
-            async def notes(verb, _args) -> None:
-                heard.append(verb)
-                if verb == "wait":
-                    await never.wait()
-
-            client.publish("notes", notes)
+            client.publish("notes", lambda verb, _args: heard.append(verb))
             server_end, client_end = held_pair()
             accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             served = accepted.serve()
@@ -198,22 +191,15 @@ class LastWriteTest(unittest.TestCase):
             lost = OSError("write failed")
             try:
                 target = await asyncio.wait_for(accepted.fetch("notes"), 3)
-                if finish:
-                    # The close waits for this call, so no CLOSE is delivered.
-                    pending.append(asyncio.ensure_future(accepted.send(target, "wait", [])))
                 await turns()
                 server_end.unread = asyncio.Event()
                 await accepted.tell(target, "last", [])
                 await turns()
                 self.assertTrue(accepted.frame_unwritten)
-                if finish:
-                    close = accepted.close(pending=PendingWork.FINISH, grace_ms=None)
-                else:
-                    close = server.close() if close_host else accepted.close()
-                closing = asyncio.ensure_future(close)
+                closing = asyncio.ensure_future(server.close() if close_host else accepted.close())
                 pending.append(closing)
                 await turns()
-                self.assertEqual(accepted.close_delivered, not finish)
+                self.assertTrue(accepted.close_delivered)
                 end_read(served, server_end)
                 await turns()
                 self.assertFalse(closing.done(), "the close did not wait for its last write")
@@ -237,7 +223,6 @@ class LastWriteTest(unittest.TestCase):
                     await turns()
                     self.assertEqual(heard[-1:], ["last"])
             finally:
-                never.set()
                 await retire((server, client), (server_end, client_end), pending)
 
         for outcome in ("written", "failed", "unread"):
@@ -253,10 +238,7 @@ class LastWriteTest(unittest.TestCase):
 
         for close_host in (False, True):
             with self.subTest(close_host=close_host):
-                self._run(finish=False, end_read=fail_read, close_host=close_host)
-
-    def test_a_cancelled_serve_under_a_finishing_close_leaves_its_last_write_to_decide(self) -> None:
-        self._run(finish=True, end_read=lambda served, _channel: served.cancel())
+                self._run(end_read=fail_read, close_host=close_host)
 
     def test_a_failed_read_that_costs_no_owed_output_is_a_clean_close(self) -> None:
         async def run(ending: str, written: bool) -> None:

@@ -116,7 +116,9 @@ a stream that stopped inside a message, `serve` raises a `GlowcapError` whose
 
 Cancelling `serve` on a byte channel closes the connection at once and drops
 what was still queued, which is no failure. To deliver it, close the session
-with `PendingWork.FINISH`.
+with `PendingWork.FINISH` and let `serve` run until that close returns. If you
+cancel `serve` first, the close raises a `GlowcapError` whose `abort` names
+`QueuedOutputDiscarded` when output was lost.
 
 A Host that runs out of memory while running its queued work keeps that work and
 tries again every 250 ms. `host.take_failures()` lists the outage once, and no

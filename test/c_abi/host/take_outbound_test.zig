@@ -6,6 +6,7 @@ const std = @import("std");
 const c = @import("c_abi");
 const cd = @import("c_abi_host");
 const harness = @import("harness.zig");
+const SealedPair = @import("sealed_pair.zig").SealedPair;
 const CountingHost = @import("../../support/c_abi_counting_alloc.zig").CountingHost;
 
 /// Enough calls that their answers cross `high_water` several times.
@@ -251,4 +252,16 @@ test "held input a drain cannot resume for memory ends its own session and no ot
         try harness.pump(&hosts, &.{second}, &dials, &watches);
         try std.testing.expectEqual(fed + 1, scene.recorder.total());
     }
+}
+
+test "a take with no memory for a sealed handshake message keeps it for the next take" {
+    const sealed = try SealedPair.create();
+    defer sealed.destroy();
+    try sealed.refuseTake();
+    // No last-abort is what tells the caller to take again.
+    var info: c.GlowcapLastAbort = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_session_last_abort(sealed.pair.a, &info));
+    try sealed.pump();
+    try std.testing.expect(cd.glowcap_host_session_is_open(sealed.pair.a) != 0);
+    try std.testing.expect(cd.glowcap_host_session_is_open(sealed.pair.b) != 0);
 }

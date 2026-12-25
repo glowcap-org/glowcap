@@ -15,7 +15,7 @@
                   loop-listener-restoration-state loop-listener-advertise!
                   loop-listener-select! loop-listener-close!)
          (only-in "../../private/loop/stepper.rkt"
-                  loop-listener loop-listener-id loop-listener-state
+                  driver-session-release loop-listener loop-listener-id loop-listener-state
                   listener-failed! driver-loop-state)
          (only-in "../../private/loop/listeners.rkt" make-loop-server loop-server-close!)
          (only-in "../../private/driver-failure.rkt" driver-failure)
@@ -77,6 +77,33 @@
           (format "released session: published-ref answered ~s instead of ERR-CLOSED" code))
   (server-close! server))
 (printf "racket test OK: a released session's verbs refuse with ERR-CLOSED\n")
+
+;; A driver release that fails is over, whether it took the handle or refused it. The
+;; session is released, the Host keeps the failure, and nothing releases that handle again.
+(for ([consumes? (in-list '(#t #f))])
+  (define server (listen "127.0.0.1" 0))
+  (define c (open-test-session (tcp-locator "127.0.0.1" (server-port server))))
+  (define m (session-host c))
+  (define library-release (unbox driver-session-release))
+  (define releases 0)
+  (set-box! driver-session-release
+            (lambda (handle ptr)
+              (set! releases (add1 releases))
+              (cond
+                [consumes? (library-release handle ptr) (- ERR-IO)]
+                [else ERR-INVALID-ARGUMENT])))
+  (with-handlers ([exn:fail? void]) (session-close! c))
+  (define code (refusal-code (lambda () (session-published-ref c "anything"))))
+  (with-handlers ([exn:fail? void]) (session-close! c))
+  (set-box! driver-session-release library-release)
+  (expect (equal? code ERR-CLOSED)
+          (format "a session whose release failed answered ~s instead of ERR-CLOSED" code))
+  (expect (= releases 1) (format "one session was released ~a times" releases))
+  (define recorded (map failure-event-operation (host-take-failures! m)))
+  (expect (equal? recorded '("host.release"))
+          (format "a failed release is one record: ~s" recorded))
+  (server-close! server))
+(printf "racket test OK: a failed session release is recorded once and never repeated\n")
 
 ;; A listener that fails while it serves queues its failure for the next
 ;; accept. Closing its server passes over that failure and still retires the

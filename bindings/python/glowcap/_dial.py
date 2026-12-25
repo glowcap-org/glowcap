@@ -345,7 +345,7 @@ async def _submit_dial_report(host: Host, ticket: int, route_index: int, submit:
             return True
         # An allocation refusal leaves the exact report uncommitted.
         try:
-            await asyncio.sleep(0.01)
+            await host.wait_for_retry(lambda: host.released)
         except asyncio.CancelledError:
             if host.dial_cancel_requested(ticket, route_index):
                 raise

@@ -48,6 +48,8 @@ class _LifecycleMixin(HostMixinBase):
         self._finalizer.detach()
         self._finalizer = None
         self._driver_loop = loop
+        # The loop drains this Host from here on and retries its own failures.
+        self._drain_ended(None)
         assert self._finalizer_state is not None
         return self._finalizer_state
 
@@ -68,7 +70,7 @@ class _LifecycleMixin(HostMixinBase):
         if self._raw is None:
             return
         self._release_started = True
-        self._retire_drain_retry()
+        self._retire_retry_timer()
         for session in list(self._sessions.values()):
             session._ffi_owner_did_release()
         self._sessions.clear()
@@ -182,7 +184,7 @@ class _LifecycleMixin(HostMixinBase):
         # A loop-adopted host has no finalizer: the FFI handle belongs to
         # the DriverLoop, and `_begin_release` already refused this path.
         assert self._finalizer is not None and self._finalizer_state is not None
-        self._retire_drain_retry()
+        self._retire_retry_timer()
         finalizer = self._finalizer
         state = self._finalizer_state
 

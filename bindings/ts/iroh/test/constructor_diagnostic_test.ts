@@ -17,6 +17,7 @@ import { GlowcapError, secondaryFailures } from "@glowcap/runtime";
 import { _ensureIrohProvider } from "../impl.ts";
 import { IrohChannel, IrohLoop } from "../channel.ts";
 import { IrohConnection } from "../ffi_archive.ts";
+import { alignedBlock } from "../../test/aligned_block.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
 
 Deno.test("one iroh readiness signal can supply multiple bounded reads", async () => {
@@ -178,7 +179,7 @@ Deno.test("off-thread iroh construction returns its worker diagnostic", async ()
 
 Deno.test("allocator-aware iroh construction returns its worker diagnostic", async () => {
 	const context = Context.withAllocator({
-		alloc: (size) => new Uint8Array(size),
+		alloc: alignedBlock,
 		free: () => {},
 	});
 	try {

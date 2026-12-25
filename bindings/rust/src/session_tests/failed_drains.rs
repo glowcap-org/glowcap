@@ -366,35 +366,100 @@ async fn a_release_refused_for_good_stops_no_other_work() {
 		.await;
 }
 
-/// A release the Host has no memory for is tried again until it is made, and
-/// holds back no other work meanwhile.
+/// A release the Host has no memory for waits for a later drain. It is no
+/// failure of the Host, and holds back no other work meanwhile.
 #[tokio::test(start_paused = true)]
-async fn a_release_without_memory_is_retried_and_stops_no_other_work() {
+async fn a_release_without_memory_waits_and_stops_no_other_work() {
 	LocalSet::new()
 		.run_until(async {
 			let (server, client, ending) = connected().await;
 			let inbox = ending.accepted.fetch("inbox").await.unwrap();
 			server.shared().kicks.release_starved.set(true);
 			drop(inbox);
-			let again = tokio::time::timeout(DEADLINE, ending.accepted.fetch("inbox"))
+			assert!(server.shared().drain().await.unwrap(), "the drain did not finish");
+			let again = tokio::time::timeout(RETRY / 2, ending.accepted.fetch("inbox"))
 				.await
 				.expect("the refused release holds the Host's work")
 				.unwrap();
-			tokio::time::sleep(4 * RETRY).await;
 			assert!(crate::gc::parked(&server.shared()));
-			assert_recorded_once(&server);
 			server.shared().kicks.release_starved.set(false);
-			tokio::time::sleep(2 * RETRY).await;
-			assert!(!crate::gc::parked(&server.shared()), "no retry made the release");
+			assert!(server.shared().drain().await.unwrap());
+			assert!(!crate::gc::parked(&server.shared()), "no drain made the release");
+			let failures = server.take_failures().unwrap();
+			assert!(failures.is_empty(), "{failures:?}");
 			drop(again);
-			close(server, client).await;
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// Nothing else runs on an idle Host, so it tries a kept release again itself,
+/// once an interval. The partner hears of the release that works.
+#[tokio::test(start_paused = true)]
+async fn an_idle_host_tries_a_kept_release_again() {
+	struct Freed(Rc<Cell<bool>>);
+	impl Drop for Freed {
+		fn drop(&mut self) {
+			self.0.set(true);
+		}
+	}
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected().await;
+			let held = Rc::new(std::cell::RefCell::new(None));
+			let holding = Rc::clone(&held);
+			server
+				.publish("keep", move || {
+					let holding = Rc::clone(&holding);
+					Box::new(move |_, args| {
+						*holding.borrow_mut() = Some(Ref::try_from(&args[0]).unwrap());
+						Ok(Argument::Void)
+					})
+				})
+				.unwrap();
+			let keep = ending.dialed.fetch("keep").await.unwrap();
+			let freed = Rc::new(Cell::new(false));
+			let lent = Freed(Rc::clone(&freed));
+			let actor = ending
+				.dialed
+				.spawn(move |_, _| {
+					let _lent = &lent;
+					Ok(Argument::Void)
+				})
+				.unwrap();
+			ending.dialed.send(&keep, "ask", &[(&actor).into()]).await.unwrap();
+			drop(actor);
+			tokio::time::sleep(RETRY).await;
+			let held = held.take().unwrap();
+			let shared = server.shared();
+			shared.kicks.release_starved.set(true);
+			drop(held);
+			tokio::time::sleep(RETRY * 3 + RETRY / 2).await;
+			assert!(crate::gc::parked(&shared));
+			assert!(shared.drain().await.unwrap(), "a kept release pauses the drains");
+			assert!(crate::gc::parked(&shared));
+			shared.kicks.release_starved.set(false);
+			tokio::time::sleep(RETRY / 4).await;
+			assert!(crate::gc::parked(&shared), "tried before its interval");
+			tokio::time::sleep(RETRY).await;
+			assert!(!crate::gc::parked(&shared), "never tried again");
+			// The partner frees an actor nothing holds at the end of a later turn.
+			let local = ending.dialed.spawn(|_, _| Ok(Argument::Void)).unwrap();
+			ending.dialed.send(&local, "run", &[]).await.unwrap();
+			assert!(freed.get(), "the partner never heard of the release");
+			assert!(!shared.kicks.tick.get(), "the tick outlived its work");
+			let failures = server.take_failures().unwrap();
+			assert!(failures.is_empty(), "{failures:?}");
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
 		})
 		.await;
 }
 
 /// The same on a Host that a driver loop owns, whose drain is a step.
 #[tokio::test]
-async fn a_release_without_memory_is_retried_on_a_driver_loop() {
+async fn a_release_without_memory_waits_on_a_driver_loop() {
 	LocalSet::new()
 		.run_until(async {
 			let server = listen("127.0.0.1:0").await.unwrap();
@@ -410,11 +475,13 @@ async fn a_release_without_memory_is_retried_on_a_driver_loop() {
 				.await
 				.expect("the refused release holds the Host's work");
 			assert_eq!(answer.unwrap(), "here".into());
-			tokio::time::sleep(2 * RETRY).await;
+			assert!(host.drain().await.unwrap(), "the drain did not finish");
 			assert!(crate::gc::parked(&host));
 			host.kicks.release_starved.set(false);
-			tokio::time::sleep(2 * RETRY).await;
-			assert!(!crate::gc::parked(&host), "no retry made the release");
+			tokio::time::sleep(RETRY * 2).await;
+			assert!(!crate::gc::parked(&host), "never tried again");
+			let failure = host.retained_context().next_failure().unwrap();
+			assert!(failure.is_none(), "{failure:?}");
 			assert_eq!(host.take_background_failure(), None);
 			session.close(PendingWork::Cancel).await.unwrap();
 			peer.close(PendingWork::Cancel).await.unwrap();

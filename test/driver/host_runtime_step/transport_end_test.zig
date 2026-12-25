@@ -53,8 +53,8 @@ fn reach(state: State, whole_host: bool) !*Rig {
 
     switch (state) {
         .idle, .failed, .partner_aborted, .finished, .cut, .cut_failed => {},
-        .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .cut_unwritten => try core.tell(session, widget, .{ .verb = "note", .args = &.{} }),
-        .finishing, .finishing_unwritten, .expired, .cut_finishing, .cut_finishing_unwritten => _ = try core.fetch(session, "widget"),
+        .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .take_failed, .finished_take_failed, .cut_unwritten => try core.tell(session, widget, .{ .verb = "note", .args = &.{} }),
+        .finishing, .finishing_unwritten, .expired, .failed_finishing, .failed_expired, .cut_finishing, .cut_finishing_unwritten => _ = try core.fetch(session, "widget"),
         .handshake, .input_held, .cut_handshake => unreachable,
     }
     if (state == .finishing or state == .cut_finishing) _ = try rig.step();
@@ -74,6 +74,20 @@ fn reach(state: State, whole_host: bool) !*Rig {
         .cancelled => try close(rig, .cancel, 100, whole_host),
         .expired => try close(rig, .{ .finish = .{ .ms = 50 } }, 200, whole_host),
         .failed, .cut_failed => driver.core.testing.endSession(core, session, failure),
+        .failed_finishing, .failed_expired => {
+            try close(rig, .{ .finish = if (state == .failed_expired) .{ .ms = 50 } else .unbounded }, 100, whole_host);
+            // One frame of one byte that no codec accepts.
+            try std.testing.expectError(error.MalformedFrame, core.feedBytes(session, "1:\xff"));
+            // The grace runs out, and nothing about the failure changes.
+            if (state == .failed_expired) try progress(rig, 200, whole_host);
+        },
+        .take_failed, .finished_take_failed => {
+            if (state == .finished_take_failed) try close(rig, .{ .finish = .unbounded }, 100, whole_host);
+            // This wire seals nothing, so its take fails here by hand.
+            var frame = (try session.takeOutbound()).?;
+            frame.deinit();
+            driver.core.testing.condemnUnsealed(core, session, error.OutOfMemory);
+        },
         .partner_aborted => {
             try rig.partner.host.beginSessionClose(rig.partner.session, .cancel, 100);
             try rig.partner.host.progressSessionCloses(100);
@@ -90,14 +104,15 @@ fn reach(state: State, whole_host: bool) !*Rig {
 
 fn close(rig: *Rig, pending: driver.PendingWork, now_ms: i64, whole_host: bool) !void {
     const core = rig.runtime.core;
-    if (whole_host) {
-        core.beginClose(pending, 100);
-        // An expired grace is this call's result.
-        core.progressClose(now_ms) catch |err| if (err != error.CloseTimedOut) return err;
-    } else {
-        try core.beginSessionClose(rig.session, pending, 100);
-        try core.progressSessionCloses(now_ms);
-    }
+    if (whole_host) core.beginClose(pending, 100) else try core.beginSessionClose(rig.session, pending, 100);
+    try progress(rig, now_ms, whole_host);
+}
+
+fn progress(rig: *Rig, now_ms: i64, whole_host: bool) !void {
+    const core = rig.runtime.core;
+    if (!whole_host) return core.progressSessionCloses(now_ms);
+    // An expired grace is this call's result.
+    core.progressClose(now_ms) catch |err| if (err != error.CloseTimedOut) return err;
 }
 
 fn expectFailure(rig: *Rig, primary: ?anyerror, consequence: ?anyerror) !void {
@@ -110,6 +125,8 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
     const rig = try reach(state, whole_host);
     defer rig.destroy();
     const wire = rig.wire();
+    const own = rig.session.lastAbort();
+    try std.testing.expectEqual(state.hostFailed(), own != null);
     try std.testing.expect(!wire.closed);
     const unwritten = @intFromBool(wire.link.pending != null);
     const expected = table.expected(state, how);
@@ -129,10 +146,15 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         .clean => try expectFailure(rig, null, null),
         .transport => try expectFailure(rig, transport, null),
         .transport_discarded => try expectFailure(rig, transport, state.discard(how)),
-        .session => if (state.named(how)) |named|
+        .session => if (own) |recorded| {
+            const got = wire.close_failure orelse return error.FailureNotReported;
+            try std.testing.expectEqualStrings(recorded.error_name, got.chain.primaryName());
+            const consequence = recorded.secondary_error_name.name() orelse if (transport) |err| @errorName(err) else null;
+            try std.testing.expectEqualDeep(@as(?[]const u8, consequence), got.chain.secondaryName());
+        } else if (state.named(how)) |named|
             try expectFailure(rig, named, state.discard(how))
         else
-            try expectFailure(rig, state.discard(how) orelse failure, transport),
+            try expectFailure(rig, state.discard(how), transport),
     }
 }
 

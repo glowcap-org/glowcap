@@ -58,15 +58,12 @@ class _ProgressMixin(DriverLoopMixinBase):
 
     def step(self, timeout_ms: int) -> None:
         """Wait up to ``timeout_ms``, then run steps and their events until
-        the loop is idle or the pass reaches ``BINDING_LOOP_STEP_BURST``. This
-        is the whole pump for a loop driven by a plain thread instead of
-        asyncio (a server that never calls :meth:`start`).
+        the loop is idle or the pass reaches ``BINDING_LOOP_STEP_BURST``.
 
         A partner or a local actor that keeps every step productive would
         otherwise hold the thread and starve asyncio's timers and sockets. A
         pass that stops at the bound posts the loop's wake, so the readiness
-        reader continues after the event loop's next turn and a thread-driven
-        caller's next ``step`` returns at once."""
+        reader continues after the event loop's next turn."""
         if self._terminal_failure is not None:
             raise self._terminal_failure
         if self._released or self._stepping or _inside_turn():

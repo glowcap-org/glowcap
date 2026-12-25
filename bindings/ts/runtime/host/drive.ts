@@ -29,10 +29,11 @@ import { HostApplication } from "./application.ts";
 import { MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
 
 async function yieldToRuntime(): Promise<void> {
-	const scheduler = (globalThis as {
-		scheduler?: { yield?: () => Promise<void> };
-	}).scheduler;
-	if (scheduler?.yield != null) return scheduler.yield();
+	const scheduler: unknown = Reflect.get(globalThis, "scheduler");
+	if (scheduler instanceof Object && "yield" in scheduler && typeof scheduler.yield === "function") {
+		await scheduler.yield();
+		return;
+	}
 
 	await new Promise<void>((resolve) => {
 		const channel = new MessageChannel();
@@ -362,16 +363,32 @@ export abstract class HostDrive extends HostApplication {
 		for (const session of this._sessions.values()) session.boundRetainedClose();
 	}
 
+	/** The next tick of this Host's one retry timer, which runs only while
+	 * something waits for it. Each tick makes the kept releases again, and other
+	 * waiters try their own work when it settles. Waiting holds back nothing
+	 * else. Settles early when the Host is released. Binding-internal. */
+	retryTick(): Promise<void> {
+		return this._retryTick ??= new Promise<void>((resolve) => {
+			this._endRetryTick = () => {
+				clearTimeout(timer);
+				this._retryTick = null;
+				resolve();
+			};
+			const timer = setTimeout(() => {
+				this._endRetryTick();
+				try {
+					this._gc.drainGc();
+				} catch (error) {
+					this.recordBackgroundFailure(error);
+				}
+			}, HOST_MEMORY_RETRY_MS);
+		});
+	}
+
 	/** The retry rule `glowcap_host_next_action` states. */
 	private async _retryDrains(): Promise<void> {
 		do {
-			await new Promise<void>((resolve) => {
-				const timer = setTimeout(resolve, HOST_MEMORY_RETRY_MS);
-				this._endDrainWait = () => {
-					clearTimeout(timer);
-					resolve();
-				};
-			});
+			await this.retryTick();
 			this._drainOwed = false;
 			try {
 				if (this._driverLoop == null) await this._drainOnce();

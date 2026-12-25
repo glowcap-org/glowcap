@@ -336,8 +336,8 @@ impl SessionShared {
 	/// stop the transport, tell the Host it is gone, then retire the host's
 	/// entry and free the host handle (its still-parked far vows break inside
 	/// the release), so no foreign call touches a freed session. A release
-	/// refused inside a callback is parked for the next drain, never
-	/// dropped.
+	/// asked for inside a callback, or one whose channel cannot start closing
+	/// yet, is parked for the next drain, never dropped.
 	pub(crate) fn close_transport(self: &Rc<SessionShared>) {
 		self.closing.set(true);
 		if let Some(channel) = self.channel() {
@@ -379,7 +379,7 @@ impl SessionShared {
 		let ptr = self.ptr.get();
 		if !ptr.is_null() {
 			self.retain_partner_abort();
-			self.host.release_ffi_session(ptr)?;
+			self.host.release_ffi_session(ptr);
 		}
 		self.commit_ffi_release();
 		Ok(())

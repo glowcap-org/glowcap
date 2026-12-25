@@ -7,7 +7,7 @@ import { secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { Ref, refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
-import { within } from "../../test/channel_pair.ts";
+import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { StarvingAllocator, withRig } from "../../test/ending_rig.ts";
 
 Deno.test("reference adoption parks its retain when finalizer registration fails", () => {
@@ -32,6 +32,7 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 			recordRelease(error) {
 				throw error;
 			},
+			releaseKept() {},
 			abandonVow() {},
 			scheduleDrain() {
 				if (refusesSchedule) throw cleanup;
@@ -77,7 +78,7 @@ Deno.test("a release refused for good is recorded once and holds back no other",
 	}
 });
 
-Deno.test("a release refused for want of memory waits for a later drain", async () => {
+Deno.test("a release refused for want of memory is made again on an idle Host", async () => {
 	const allocator = new StarvingAllocator();
 	using context = Context.withAllocator(allocator);
 	const host = new Host(undefined, { context });
@@ -97,12 +98,14 @@ Deno.test("a release refused for want of memory waits for a later drain", async 
 				return write(data);
 			};
 			host.discardGcArgument(far);
-			allocator.starving = true;
-			host.drainGc();
-			allocator.starving = false;
-			assertDeepEquals(recorded(host), []);
-			await host.kickActions();
-			await within(released.promise, 2_000, "the release that waited for memory");
+			await withVirtualClock(async () => {
+				allocator.starving = true;
+				host.drainGc();
+				// The drain the discard scheduled finds no memory either.
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				allocator.starving = false;
+				await within(released.promise, 2_000, "the release that waited for memory");
+			});
 			assertEquals(releases, 1);
 			assertDeepEquals(recorded(host), []);
 		},
@@ -165,4 +168,28 @@ Deno.test("a reference released inside a behavior does not wait for the turn", a
 	} finally {
 		await host.close();
 	}
+});
+
+Deno.test("a behavior that a release runs makes no release twice", async () => {
+	await withRig(async ({ accepted, dialed }) => {
+		const { host } = accepted;
+		const names = ["first", "second", "third"];
+		for (const name of names) dialed.host.publish(name, () => null);
+		const far = await Promise.all(names.map((name) => accepted.fetch(name)));
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		let releasing = false;
+		let nested = 0;
+		const inbox = host.spawn(() => {
+			if (releasing) nested++;
+			host.drainGc();
+			return null;
+		});
+		host.tell(inbox, "drain", []);
+		for (const ref of far) host.discardGcArgument(ref);
+		releasing = true;
+		host.drainGc();
+		releasing = false;
+		assertEquals(nested, 1);
+		assertDeepEquals(recorded(host), []);
+	});
 });

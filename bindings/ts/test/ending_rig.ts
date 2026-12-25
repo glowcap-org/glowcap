@@ -7,6 +7,7 @@ import { bareLocator } from "../runtime/locator.ts";
 import type { Ptr } from "../runtime/internal/ffi/runtime.ts";
 import { type Channel, Session } from "../runtime/session.ts";
 import { Ref } from "../runtime/value.ts";
+import { alignedBlock } from "./aligned_block.ts";
 import { assert } from "./assert.ts";
 import { channelPair, type PairedChannel, within } from "./channel_pair.ts";
 
@@ -240,9 +241,9 @@ export class BusyHost extends Host {
 export class StarvingAllocator implements ContextAllocator {
 	starving = false;
 
-	alloc(size: number): Uint8Array {
+	alloc(size: number, alignment: number): Uint8Array {
 		if (this.starving) throw new RangeError("out of memory");
-		return new Uint8Array(size);
+		return alignedBlock(size, alignment);
 	}
 
 	free(): void {}

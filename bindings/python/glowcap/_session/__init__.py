@@ -280,12 +280,6 @@ class Session(_LifecycleMixin, _VerbsMixin):
         return self._closing or self._released
 
     @property
-    def close_requested(self) -> bool:
-        """Whether the application asked this session or its Host to close,
-        so a close raises the result. Pump seam."""
-        return self._close_request_signature is not None or self._host.release_started
-
-    @property
     def transport_close_started(self) -> bool:
         """Whether this side began closing the transport, which ends a pending
         read and write itself. Pump seam."""

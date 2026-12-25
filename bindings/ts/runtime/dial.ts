@@ -24,15 +24,19 @@ import {
 const utf8Encoder = new TextEncoder();
 const fallbackReason = utf8Encoder.encode("connector failed without a diagnostic");
 
+/** Make one dial report. One refused for want of memory committed nothing, so
+ * it is made again at the Host's next retry tick, until the dial is cancelled
+ * or the Host is released. Returns whether the Host accepted it. */
 async function submitDialReport(host: Host, signal: AbortSignal | undefined, submit: () => number): Promise<boolean> {
+	const cancelled = Promise.withResolvers<void>();
+	signal?.addEventListener("abort", () => cancelled.resolve(), { once: true });
 	while (!host.released && !signal?.aborted) {
 		const result = submit();
 		if (result !== INTERNAL) {
 			checkHost(result);
 			return true;
 		}
-		// An allocation refusal leaves the exact report uncommitted.
-		await new Promise<void>((resolve) => setTimeout(resolve, 10));
+		await Promise.race([host.retryTick(), cancelled.promise]);
 	}
 	return false;
 }

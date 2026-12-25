@@ -222,7 +222,7 @@
         "last-abort: successful cleanup has no secondary error")
 (expect (zero? (abort-info-secondary-error-count la-info))
         "last-abort: successful cleanup has no secondary failures")
-(expect (abort-info? (session-last-abort la-session)) "last-abort: the reader reads the same recorded cause")
+(expect (session-closed? la-session) "last-abort: a refused frame ends its session")
 (define la-close-exn
   (with-handlers ([exn:fail:glowcap? values])
     (session-close! la-session)

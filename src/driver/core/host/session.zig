@@ -110,22 +110,7 @@ pub const HostSession = struct {
         unowed_taken: u9 = 0,
     } = .{},
 
-    pub const Ended = enum(u3) {
-        /// It is open, or ended in a way no verdict asks about: a cancel, the
-        /// partner's abort, a duplicate the Host dropped.
-        other,
-        /// The application's finish ran to its end, so what the queue still
-        /// owes the partner is output the finish committed (`discardsOutput`).
-        /// The finish's `op:abort` is the last frame there, or is missing when
-        /// it could not be encoded.
-        finished,
-        /// A finish ran out of its grace.
-        timed_out,
-        /// It ended for a failure the Host names, in `lastAbort`.
-        failed,
-        /// A read of its transport failed while nothing had closed it.
-        read_failed,
-    };
+    pub const Ended = @import("session/ended.zig").Ended;
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
     /// state. A released shell has no observable `closed` phase.
@@ -521,7 +506,7 @@ pub const HostSession = struct {
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
     pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
-    pub const failed = @import("session/transport_close.zig").failed;
+    pub const failed = @import("session/ended.zig").failed;
 
     fn holdsAcceptedEvents(self: *const HostSession) bool {
         return self.canServeInput() and self.served.port.peer.hasEvent();

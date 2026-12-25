@@ -15,7 +15,7 @@ import ctypes
 import secrets
 
 from . import _constants as _abi
-from ._errors import GlowcapError, _check_host, _host_error, _vow_failure
+from ._errors import GlowcapError, _check_host, _host_error, _retain_cleanup_failure, _vow_failure
 from ._ffi_host import _host, _HostPumpArmFn, _HostPumpHooks
 from ._ffi_ocapn import _byte_buf
 from ._host_action_gen import (
@@ -36,13 +36,22 @@ _OK = _abi.OK
 
 
 def _answer_gift_id(draw, provide, failed) -> None:
-    """Complete entropy failure separately from FFI ticket refusal."""
+    """Answer with a drawn gift id, or say that none could be. The two refusals
+    that leave the ticket open settle it as failed before they reach the caller."""
     try:
         gift_id = draw()
     except Exception:
         failed()
         return
-    provide(gift_id)
+    try:
+        provide(gift_id)
+    except GlowcapError as refusal:
+        if refusal.code in (_abi.ERR_INVALID_ARGUMENT, _abi.ERR_NULL_POINTER):
+            try:
+                failed()
+            except GlowcapError as second:
+                _retain_cleanup_failure(refusal, second)
+        raise
 
 
 def _park_actions(host) -> tuple[list[HostAction], bool, GlowcapError | None]:

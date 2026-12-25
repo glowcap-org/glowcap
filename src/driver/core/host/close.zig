@@ -18,6 +18,8 @@ const host_mod = @import("../host.zig");
 const close_mod = @import("../close.zig");
 const host_pump = @import("pump.zig");
 const host_action = @import("action.zig");
+const host_sessions = @import("../sessions.zig");
+const session_ended = @import("session/ended.zig");
 const enliven_mod = @import("../enliven.zig");
 
 const Host = host_mod.Host;
@@ -148,7 +150,7 @@ pub const SessionFinishes = struct {
     fn ends(self: *const SessionFinishes, session: *HostSession, now_ms: i64, cancel: bool) bool {
         const seat = self.rows.get(session.peer_handle).?.seat orelse return cancel;
         const due = now_ms >= self.deadlines.items[seat].at;
-        if (due) session.flow.ended = .timed_out;
+        if (due) session_ended.mark(session, .timed_out);
         return due or cancel;
     }
 
@@ -157,7 +159,7 @@ pub const SessionFinishes = struct {
             if (deadline > now_ms) return;
             const session = host.sessions.get(self.deadlines.items[0].peer).?;
             std.debug.assert(session.lifecyclePhase() == .finishing);
-            session.flow.ended = .timed_out;
+            session_ended.mark(session, .timed_out);
             startSessionCancellation(host, session);
         }
     }
@@ -213,16 +215,19 @@ fn startTermination(self: *Host, abort_kind: model.AbortKind, timed_out: bool) v
 }
 
 fn driveClose(self: *Host) void {
-    host_pump.finishVerb(self) catch |err| {
-        // tolerant: the drain left its work parked, so a later pump or close
-        // progress continues the close.
-        if (host_pump.retriesLater(err)) return;
-        switch (self.lifecycle) {
-            .terminating => |*terminal| terminal.abort_kind = .other,
-            else => startTermination(self, .other, false),
-        }
-        _ = advanceCloseLifecycle(self);
-    };
+    host_pump.pumpCommitted(self) catch |err| failClose(self, err);
+}
+
+/// The close's drive failed in a way no retry clears and no one session owns.
+/// Every session still open ends with `err` as its cause, as after any
+/// committed verb (`finishCommittedVerb`), and the close terminates.
+fn failClose(self: *Host, err: anyerror) void {
+    host_sessions.condemnRemainingSessions(self, err, "host closing");
+    switch (self.lifecycle) {
+        .terminating => |*terminal| terminal.abort_kind = .other,
+        else => startTermination(self, .other, false),
+    }
+    _ = advanceCloseLifecycle(self);
 }
 
 /// Apply the caller's monotonic time to the Host close policy. Expiry is a
@@ -425,4 +430,6 @@ pub const testing = if (builtin.is_test) struct {
     pub fn startAbnormalTermination(self: *Host) void {
         startTermination(self, .other, false);
     }
+
+    pub const failDrive = failClose;
 } else struct {};

@@ -4,9 +4,10 @@
 
 (require "../../glowcap.rkt"
          "../../private/session.rkt"
+         (only-in "../../private/session/transport-end.rkt"
+                  arm-session-close-deadline! current-transport-close-ms)
          (only-in "../../private/session/state.rkt"
-                  arm-session-close-deadline! session-close-deadline session-released?
-                  session-wire-failure current-transport-close-ms session-outbound)
+                  session-close-deadline session-outbound session-released? session-wire-failure)
          (only-in "../../private/session/outbound.rkt" outbound-settled?)
          "../../private/host.rkt"
          "../../private/constants.rkt"

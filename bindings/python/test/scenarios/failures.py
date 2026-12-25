@@ -11,10 +11,9 @@ import threading
 from contextvars import ContextVar
 
 import glowcap
-import glowcap._action as _action_module
 import glowcap._driver.finalizer as _driver_finalizer
 import glowcap._host as _host_module
-from glowcap import FailureLayer, GlowcapError, Host, Runtime, tcp
+from glowcap import FailureLayer, GlowcapError, Host, Runtime
 from glowcap._action import _answer_gift_id, _Handlers
 from glowcap._archive_contract import require_archive_fingerprint
 from glowcap._constants import (
@@ -297,53 +296,6 @@ async def _a_released_host_refuses_a_gift_id() -> None:
     else:
         raise AssertionError("a released Host accepted a gift id")
     assert host.take_failures() == ()
-
-
-async def _a_gift_id_that_cannot_be_drawn_is_journaled() -> None:
-    """A tell that hands one partner's capability to another has no answer to
-    break, so the C Host journals a gift id the binding could not draw."""
-
-    class NoEntropy:
-        @staticmethod
-        def token_bytes(_size: int) -> bytes:
-            raise OSError("entropy unavailable")
-
-    async def accept_all(server) -> None:
-        async for session in server:
-            session.serve()
-
-    exporter = await tcp.listen("127.0.0.1", 0)
-    recipient = await tcp.listen("127.0.0.1", 0)
-    accepting = [asyncio.ensure_future(accept_all(server)) for server in (exporter, recipient)]
-    # A byte-fed Host draws its own gift ids. A driver would draw them in C.
-    host = Host()
-    runtime = await Runtime.open(adopt_host=host, connectors=[tcp.connector()], handshake_timeout_ms=10_000)
-    drawn = _action_module.secrets
-    try:
-        held = []
-        for server in (exporter, recipient):
-            server.host.publish("cap", lambda _verb, _args: None)
-            session = await runtime.connect(tcp.locator("127.0.0.1", server.port))
-            session.serve()
-            held.append((session, await session.fetch("cap")))
-        (_, gift), (to_recipient, target) = held
-        _action_module.secrets = NoEntropy
-        await to_recipient.tell(target, "keep", [gift])
-        failures = ()
-        async with asyncio.timeout(10):
-            while not failures:
-                await asyncio.sleep(0.01)
-                failures = host.take_failures()
-        assert [failure.operation for failure in failures] == ["handoff.gift"], failures
-        assert failures[0].layer is FailureLayer.CORE, failures
-        assert failures[0].primary_name == "EntropyUnavailable", failures
-    finally:
-        _action_module.secrets = drawn
-        await runtime.close()
-        for task in accepting:
-            task.cancel()
-        await recipient.close()
-        await exporter.close()
 
 
 async def _local_tell_failure_belongs_to_host() -> None:

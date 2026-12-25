@@ -7,6 +7,7 @@
          "../../private/session/close.rkt"
          "../../private/session/outbound.rkt"
          "../../private/session/state.rkt"
+         "../../private/session/transport-end.rkt"
          "../../private/host.rkt"
          (only-in "../../private/host/state.rkt" host-take-failures!)
          "../../private/async.rkt"

@@ -369,41 +369,53 @@ impl DriverLoop {
 		Ok(fd)
 	}
 
-	/// One step plus a drain of the event queue into owned events.
-	pub fn step(&self, timeout_ms: i32) -> Result<Option<Vec<LoopEvent>>> {
+	/// Run one step. Returns whether it did any work, which may have queued
+	/// events for [`DriverLoop::next_event`].
+	pub(super) fn advance(&self, timeout_ms: i32) -> Result<bool> {
 		let handle = self.live()?;
 		// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call
 		let rc = unsafe { ffi::glowcap_driver_step(handle.as_ptr(), timeout_ms) };
 		if rc == sys::WOULD_BLOCK {
+			return Ok(false);
+		}
+		check(rc).map(|()| true)
+	}
+
+	/// Take the oldest event as an owned value. Act on a session it names
+	/// before taking the next. The driver skips the events of a session that was
+	/// released, and one taken earlier would name a freed handle.
+	pub(super) fn next_event(&self) -> Result<Option<LoopEvent>> {
+		let handle = self.live()?;
+		// SAFETY: `GlowcapDriverEvent` is a plain C struct of integers and null pointers; all-zero is a valid
+		// value, and the callee fills it before it is read.
+		let mut event: GlowcapDriverEvent = unsafe { core::mem::zeroed() };
+		// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call;
+		// `event` is an out-parameter the callee fills.
+		let rc = unsafe { ffi::glowcap_driver_next_event(handle.as_ptr(), &mut event) };
+		if rc == sys::WOULD_BLOCK {
 			return Ok(None);
 		}
 		check(rc)?;
-		Ok(Some(self.drain_events()?))
+		decode_event(&event).map(Some)
 	}
 
-	pub(super) fn drain_events(&self) -> Result<Vec<LoopEvent>> {
-		let handle = self.live()?;
-		let mut out = Vec::new();
-		loop {
-			// SAFETY: `GlowcapDriverEvent` is a plain C struct of integers and null pointers; all-zero is a valid
-			// value, and the callee fills it before it is read.
-			let mut event: GlowcapDriverEvent = unsafe { core::mem::zeroed() };
-			// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call;
-			// `event` is an out-parameter the callee fills.
-			let rc = unsafe { ffi::glowcap_driver_next_event(handle.as_ptr(), &mut event) };
-			if rc == sys::WOULD_BLOCK {
-				return Ok(out);
-			}
-			check(rc)?;
-			out.push(decode_event(&event)?);
+	/// One step and every event it queued.
+	#[cfg(test)]
+	pub fn step(&self, timeout_ms: i32) -> Result<Option<Vec<LoopEvent>>> {
+		if !self.advance(timeout_ms)? {
+			return Ok(None);
 		}
+		core::iter::from_fn(|| self.next_event().transpose())
+			.collect::<Result<_>>()
+			.map(Some)
 	}
 
 	pub(super) fn session_release(&self, session: *mut ffi_host::GlowcapHostSession) -> Result<()> {
 		let handle = self.live()?;
 		// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call;
 		// `session` is a Host session handle the caller passes for the Host this loop wraps.
-		check(unsafe { ffi::glowcap_driver_session_release(handle.as_ptr(), session) })
+		let rc = unsafe { ffi::glowcap_driver_session_release(handle.as_ptr(), session) };
+		check(sys::release_result_code(rc))
 	}
 
 	pub(super) fn session_serve(&self, session: *mut ffi_host::GlowcapHostSession) -> Result<()> {

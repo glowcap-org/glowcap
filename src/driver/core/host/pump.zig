@@ -16,6 +16,7 @@ const handoff = @import("../handoff.zig");
 const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
 const pump_condemn = @import("pump/condemn.zig");
+const session_ended = @import("session/ended.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
@@ -432,10 +433,10 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             if (!self.node.claimExporterRetirement(peer_handle)) return .done;
             const session = self.sessions.get(peer_handle) orelse return .done;
             // The retirement commits before its ingress cancel, and a cancel
-            // refusal is never pressure. The session keeps the cause, and its
-            // release cancels the ingress again.
+            // refusal is never pressure. It is a cleanup failure and not why
+            // the session ended. Its release cancels the ingress again.
             retireRedeemOnlyExporter(self, session) catch |err| switch (err) {
-                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordFailure(err),
+                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordSecondaryFailure(err),
             };
         },
         .need_gift_id => |n| if (self.node.hasPendingGift(n.ticket))
@@ -493,7 +494,7 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                     // The engine refused the frame, recorded why, and closed
                     // the Peer. A later frame meets the same closed Peer and
                     // adds nothing.
-                    if (session.flow.ended != .failed) pump_condemn.peerFailed(session, err);
+                    if (!session_ended.failed(session)) pump_condemn.peerFailed(session, err);
                     self.unindexSession(session);
                     return failDispatch(self, session.peer_handle, err);
                 }
@@ -558,11 +559,7 @@ pub fn retireTransportClosed(self: *Host, session: *HostSession, reason: []const
 /// verb-tail failure is retained on the condemned peer while the channel's own
 /// refusal remains the caller-visible cause.
 pub fn retireSealedSession(self: *Host, session: *HostSession, cause: anyerror) void {
-    pump_condemn.failSession(session, cause);
-    const hold = self.callback_latch.hold();
-    retireQuietly(self, session, "sealed channel refused") catch |err|
-        session.served.port.peer.recordSecondaryFailure(err);
-    hold.release();
+    pump_condemn.retireUnsealed(self, session, cause);
     // Under an outer hold this returns at once and the outer tail pumps.
     finishVerb(self) catch |err| session.served.port.peer.recordSecondaryFailure(err);
 }

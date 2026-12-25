@@ -102,6 +102,7 @@ export abstract class HostState {
 	abstract tryActions(): Promise<void>;
 	abstract drainParkedReleases(): void;
 	abstract recordBackgroundFailure(failure: unknown): void;
+	abstract retryTick(): Promise<void>;
 	abstract vowMinted(vow: bigint, trackGc?: boolean): void;
 	abstract awaitVow(vow: bigint): Promise<Argument>;
 	abstract abandonVow(vow: bigint): void;
@@ -168,8 +169,9 @@ export abstract class HostState {
 	// A failed drain left work, and its retry is waiting to try again.
 	protected _drainOwed = false;
 	protected _drainRetry: Promise<void> | null = null;
-	// Ends that wait once the Host is released and nothing is left to drain.
-	protected _endDrainWait = () => {};
+	protected _retryTick: Promise<void> | null = null;
+	// Ends the tick early once the Host is released and nothing is left to retry.
+	protected _endRetryTick = () => {};
 	// Batches of popped actions that have not all run.
 	protected _runningBatches = 0;
 	// Async behaviors a tell started that have not settled. No answer bounds
@@ -357,6 +359,7 @@ export abstract class HostState {
 				},
 				recordFailure: (failure) => host.recordBackgroundFailure(failure),
 				recordRelease: (failure) => host.recordCallerlessBindingFailure("host.release", failure),
+				releaseKept: () => void host.retryTick(),
 				abandonVow: (vow) => host.abandonVow(vow),
 				scheduleDrain: (run) => queueMicrotask(run),
 			});

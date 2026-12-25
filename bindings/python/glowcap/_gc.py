@@ -253,9 +253,10 @@ class HostGc:
                 self.pending_vows.append(vow)
         h.schedule_drain()
 
-    def drain_gc(self) -> GlowcapError | None:
+    def drain_gc(self) -> bool:
         """Make the parked releases on the loop thread, then kick so their
-        op:gc-exports flush. Return the first the Host had no memory for.
+        op:gc-exports flush. Return whether the Host refused any that a later
+        pass can make, which stay parked.
 
         ``glowcap_host_ref_release`` states what each refusal means. Bound the
         pass to the releases present at entry, because a finalizer may append
@@ -263,11 +264,10 @@ class HostGc:
         with self._lock:
             h = self._h
             if h is None or h.released:
-                return None
+                return False
             work = [(self.pending, token) for token in self.pending]
             work += [(self.pending_vows, vow) for vow in self.pending_vows]
-        no_memory: GlowcapError | None = None
-        released = False
+        kept = released = False
         for parked, item in work:
             if parked is self.pending:
                 ref = _ref_to_c(_ref_from_id(item))
@@ -275,10 +275,8 @@ class HostGc:
             else:
                 h.abandon_vow(item)
                 rc = _host.glowcap_host_vow_release(h.host_raw, item)
-            if rc == _abi.WOULD_BLOCK:
-                continue  # The writer's next frame makes room and starts a drain.
-            if rc == _abi.ERR_INTERNAL:
-                no_memory = no_memory or _host_error(rc)
+            if rc in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
+                kept = True
                 continue
             if rc != _abi.OK:
                 h.release_dropped(_host_error(_abi.release_result_code(rc)))
@@ -289,7 +287,7 @@ class HostGc:
             released = True
         if released:
             h.kick()
-        return no_memory
+        return kept
 
 
 def release_ref(host_raw, ref: Ref) -> GlowcapError | None:

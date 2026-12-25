@@ -5,12 +5,12 @@
 ;; Entropy comes from a port, which nothing in atomic mode may read. The ticket
 ;; therefore waits on the Host while a drain leaves its atomic section, draws, and
 ;; enters the next one. It is dropped in one atomic section with the library call
-;; that answers it. A call the library refuses leaves the ticket pending there, so
-;; it stays here too.
+;; that answers it, whatever that call returns.
 
 (require racket/random
          "../ffi-shared.rkt"
          "../ffi-host.rkt"
+         "../constants.rkt"
          "../errors.rkt"
          "state.rkt")
 
@@ -44,24 +44,31 @@
   (answer-tickets!
    (host-gift-tickets m)
    ids
-   (lambda (ticket id)
-     (check/host (glowcap_host_provide_gift_id ptr ticket (pin-immobile id) 32)))
-   (lambda (ticket)
-     (check/host (glowcap_host_gift_id_failed ptr ticket)))))
+   (lambda (ticket id) (glowcap_host_provide_gift_id ptr ticket (pin-immobile id) 32))
+   (lambda (ticket) (glowcap_host_gift_id_failed ptr ticket))
+   (lambda (rc) (host-record-binding-failure! m "host.action" (host-failure rc)))))
 
-(define (answer-tickets! tickets ids provide failed)
+;; No refused answer clears with time, so none is repeated, and a ticket's first refusal is
+;; recorded. ERR-INTERNAL is the cause of a handoff the library has already settled. It
+;; refuses any other answer without settling the ticket, and hears that the gift failed
+;; instead.
+(define (answer-tickets! tickets ids provide failed record!)
   (for ([id (in-list ids)]
         #:when (pair? (unbox tickets)))
     (define ticket (car (unbox tickets)))
-    (if id (provide ticket id) (failed ticket))
-    (set-box! tickets (cdr (unbox tickets)))))
+    (set-box! tickets (cdr (unbox tickets)))
+    (define provided (if id (provide ticket id) (failed ticket)))
+    (unless (= provided OK) (record! provided))
+    (when (and id (not (memv provided (list OK ERR-INTERNAL))))
+      (void (failed ticket)))))
 
 (module+ test
   (require rackunit)
   (define calls '())
   (define (note! call) (set! calls (append calls (list call))))
-  (define (note-provide ticket id) (note! (list 'provide ticket (bytes-length id))))
-  (define (note-failed ticket) (note! (list 'failed ticket)))
+  (define (note-provide ticket id) (note! (list 'provide ticket (bytes-length id))) OK)
+  (define (note-failed ticket) (note! (list 'failed ticket)) OK)
+  (define (note-refusal rc) (note! (list 'record rc)))
   (define (draw) (make-bytes 32))
 
   (define tickets (box '(1 2)))
@@ -70,10 +77,10 @@
   ;; A ticket that arrives after the draw waits for the next one, and an id with
   ;; no ticket left is dropped.
   (set-box! tickets '(1 2 3))
-  (answer-tickets! tickets ids note-provide note-failed)
+  (answer-tickets! tickets ids note-provide note-failed note-refusal)
   (check-equal? calls '((provide 1 32) (provide 2 32)))
   (check-equal? (unbox tickets) '(3))
-  (answer-tickets! tickets (list (draw) (draw)) note-provide note-failed)
+  (answer-tickets! tickets (list (draw) (draw)) note-provide note-failed note-refusal)
   (check-equal? calls '((provide 1 32) (provide 2 32) (provide 3 32)))
 
   ;; A thread killed while it draws has answered nothing, so the ticket waits.
@@ -88,14 +95,19 @@
 
   (set! calls '())
   (answer-tickets! tickets (draw-ids tickets (lambda () (error 'entropy "unavailable")))
-                   note-provide note-failed)
+                   note-provide note-failed note-refusal)
   (check-equal? calls '((failed 3)))
 
-  ;; A refused ticket raises the refusal and waits for the next drain.
-  (set-box! tickets '(4 5))
-  (define refusal (exn:fail "ticket refused" (current-continuation-marks)))
-  (check-exn (lambda (error) (eq? error refusal))
-             (lambda ()
-               (answer-tickets! tickets (draw-ids tickets draw)
-                                (lambda (_ticket _id) (raise refusal)) note-failed)))
-  (check-equal? (unbox tickets) '(4 5)))
+  ;; A refused answer is recorded once and never repeated, and the ticket behind it is
+  ;; answered. Only a refusal that settled nothing is followed by a failed gift.
+  (for ([code (in-list (list ERR-INTERNAL ERR-INVALID-ARGUMENT))]
+        [then (in-list '(() ((failed 4))))])
+    (set! calls '())
+    (set-box! tickets '(4 5))
+    (answer-tickets! tickets (draw-ids tickets draw)
+                     (lambda (ticket id)
+                       (note-provide ticket id)
+                       (if (= ticket 4) code OK))
+                     note-failed note-refusal)
+    (check-equal? calls `((provide 4 32) (record ,code) ,@then (provide 5 32)))
+    (check-equal? (unbox tickets) '())))
