@@ -218,7 +218,7 @@ pub const HostSession = struct {
             self.traceOutboundFrame(&frame);
             return frame;
         };
-        if (channel.takeWire(self.host.allocator) catch return error.OutOfMemory) |wire| return wire;
+        if (try channel.takeWire(self.host.allocator)) |wire| return wire;
         if (!channel.isOpen()) return null;
         var frame = self.takeEncoded() orelse return null;
         self.wakePressured();
@@ -297,13 +297,11 @@ pub const HostSession = struct {
         }
     };
 
-    pub const StreamOutbound = TransportOutbound;
-
     /// The next outbound frame with its outer prefix, or null when none is
     /// queued.
-    pub fn takeStreamOutbound(self: *HostSession) HostError!?StreamOutbound {
+    pub fn takeStreamOutbound(self: *HostSession) HostError!?TransportOutbound {
         const payload = try self.takeOutbound() orelse return null;
-        var outbound = StreamOutbound{ .payload = payload };
+        var outbound: TransportOutbound = .{ .payload = payload };
         if (self.sealed == null) {
             outbound.prefix_len = foundation.stream_framing.renderPrefix(
                 &outbound.prefix,
