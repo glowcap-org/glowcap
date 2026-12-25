@@ -229,10 +229,7 @@ pub fn fulfill(self: *Host, id: capability.PromiseId, route_id: model.Capability
     };
     const lifted = switch (row.state) {
         .pending => blk: {
-            const lifted = liftRoute(self, route_id) catch |err| {
-                if (host_pump.retriesLater(err)) return err;
-                return breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
-            };
+            const lifted = liftRoute(self, route_id) catch |err| return breakUnlessRetried(self, id, err);
             row.state = .{ .settling = lifted };
             settledPending(self, row);
             self.commitCapabilityLift(lifted);
@@ -479,6 +476,16 @@ pub fn breakPromise(self: *Host, id: capability.PromiseId, reason: engine.Broken
     return breakPromiseImpl(self, id, reason, false);
 }
 
+/// The answer to a refusal met while settling `id`, before its row changed
+/// state. One that clears with time (`host_pump.retriesLater`) returns, so the
+/// action stays for a later pass. Any other breaks the promise with its name,
+/// since repeating the action could not change it. The refusal keeps its own
+/// error set, so the caller's set gains only what it could already return.
+pub fn breakUnlessRetried(self: *Host, id: capability.PromiseId, err: anytype) !host_pump.ActionOutcome {
+    if (host_pump.retriesLater(err)) return err;
+    return breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
+}
+
 /// Finish the break a row holds in its `breaking` state: one a vow staged,
 /// or one a refused settle began and a full recipient has yet to hear.
 pub fn resumeBreak(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
@@ -507,27 +514,20 @@ fn breakPromiseImpl(
         } else return .done,
         .fulfilled, .fulfilled_data => return .done,
     }
-    var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
     const was_pending = row.state == .pending;
     const origin_peer = row.origin.peer();
     var next = row.projections.items.len;
     while (nextOwedProjection(self, id, row, &next)) |owed| {
-        const projection = owed.projection;
-        const recipient = owed.recipient;
-        recipient.served.port.peer.sendAnswerTargetResolutionCopying(
-            projection.answer_target,
-            .{ .@"break" = .{ .message = reason.render(&buffer) } },
-        ) catch |err| {
+        breakProjection(self, owed.recipient, owed.projection, reason) catch |err| {
             // A terminal break has no later pump, so even pressure ends it.
-            const refusal = if (terminal) err else switch (try promise_pressure.settleRefusal(self, id, projection.peer_handle, &.{}, err)) {
+            const refusal = if (terminal) err else switch (try promise_pressure.settleRefusal(self, id, owed.projection.peer_handle, &.{}, err)) {
                 .waits => continue,
                 .lasting => |cause| cause,
             };
             // One recipient that can never hear keeps no other from hearing.
-            row = endProjection(self, id, row, &next, recipient, refusal) orelse return .done;
+            row = endProjection(self, id, row, &next, owed.recipient, refusal) orelse return .done;
             continue;
         };
-        host_pump.markDirty(self, projection.peer_handle);
         _ = promise_projection.removeAt(self, id, row, next);
     }
     const failure = Row.Failure.init(reason);
@@ -623,7 +623,7 @@ pub fn deinit(self: *Host) void {
         row.operations().deinit(self.allocator);
         row.projections.deinit(self.allocator);
         switch (row.state) {
-            .settling_data, .fulfilled_data => |*data| data.arena.deinit(),
+            .settling_data, .fulfilled_data => |*data| data.storage.promote(self.allocator).deinit(),
             .pending, .settling, .breaking, .fulfilled, .broken => {},
         }
     }

@@ -168,15 +168,11 @@ fn drainWork(self: *Host) !void {
                             pump_condemn.condemnExhausted(self, session, err, "event serve failed under memory pressure");
                             continue :work;
                         },
-                        error.OutOfMemory => {
-                            // No event was consumed at this boundary, or the failure
-                            // occurred during resumable local driving/encoding.
+                        // No event was consumed at this boundary, or the failure
+                        // occurred during resumable local driving and encoding.
+                        error.OutOfMemory, error.OutboundBackpressure => |retried| {
                             markDirty(self, peer_handle);
-                            return error.OutOfMemory;
-                        },
-                        error.OutboundBackpressure => {
-                            markDirty(self, peer_handle);
-                            return error.OutboundBackpressure;
+                            return retried;
                         },
                         error.LocalTurnLimitExceeded => {
                             // Latch the cause so the embedder's CLOSE carries why.
