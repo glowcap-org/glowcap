@@ -338,7 +338,9 @@
         (semaphore-post closed)
         ((async-transport-close! ports))))
      (port-transport replies-in calls-out)))
-  (rig exporter dialer accepted dialed (lambda () (close-output-port calls-out))
+  (rig exporter dialer accepted dialed
+       ;; `cut` is the start of a frame the partner never completes.
+       (lambda ([cut #""]) (write-bytes cut calls-out) (close-output-port calls-out))
        on-write on-read at-end closed closes on-close unanswered))
 
 (define (close-rig! r)

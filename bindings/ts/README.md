@@ -59,8 +59,20 @@ the channel, either a WebSocket relay or a WebRTC DataChannel.
 On a byte-fed session, when the partner ends its stream, the session writes what
 the Host already queued before it closes the channel. `serve()` rejects if a
 write fails, or with a timeout if frames are still unwritten at the close
-deadline. A read that fails while a finishing close still has output to write is
-the result of that close. With only its final abort left, the close is clean.
+deadline. A read that fails on an open session fails `serve()`. Under a finishing
+close it counts only if output the partner is owed was still unwritten. After a
+cancelling close or the partner's abort it does not count.
+
+When the Host itself ends the session, `serve()` rejects with the Host's reason,
+and the error's `abort` names it. A partner that ends its stream inside a
+frame is such a failure, `TruncatedFrame`, unless the session was already
+closing. A dial or accept whose handshake it cuts rejects with it too.
+
+A Host that runs out of memory while it takes its queued work tries again every
+250 ms, and `takeFailures()` reports the shortage once. The connections stay
+open meanwhile, and one that is closing still ends at its close deadline.
+`takeFailures()` also reports an action that failed (`host.action`) and a release
+the Host refused for good (`host.release`), and neither stops the work behind it.
 
 ## Run the tests
 

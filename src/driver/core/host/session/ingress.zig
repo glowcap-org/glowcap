@@ -64,11 +64,11 @@ fn dispatchFed(self: *Host, session: *HostSession, body: anytype) !void {
 /// for outbound pressure.
 fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @TypeOf(err)!void {
     if (err == error.EventServeOutOfMemory) {
-        host_pump.condemnAndClose(self, session, .resource_exhausted, "event serve failed under memory pressure");
+        host_pump.condemnExhausted(self, session, err, "event serve failed under memory pressure");
         return;
     }
     if (err == error.StreamTailOutOfMemory) {
-        host_pump.condemnAndClose(self, session, .resource_exhausted, "stream input could not be retained under memory pressure");
+        host_pump.condemnExhausted(self, session, err, "stream input could not be retained under memory pressure");
         return;
     }
     if (err == error.OutboundBackpressure) {
@@ -154,7 +154,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
         /// owned: replaying ciphertext would advance the receive nonce twice.
         fn parkSuffix(s: @This(), consumed: usize) !void {
             s.channel.park(s.host.allocator, s.bytes[consumed..]) catch |err| {
-                host_pump.retireSealedSession(s.host, s.c);
+                host_pump.retireSealedSession(s.host, s.c, err);
                 return err;
             };
         }
@@ -205,7 +205,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                     // call's bytes. The slice is the caller's to retry only
                     // while no record in it has opened.
                     if (err != error.OutOfMemory) {
-                        host_pump.retireSealedSession(s.host, s.c);
+                        host_pump.retireSealedSession(s.host, s.c, err);
                         return err;
                     }
                     if (consumed == 0) return err;
@@ -261,7 +261,7 @@ pub fn serveEvent(self: *Host, session: *HostSession, event: *engine.Event) !voi
             // The caller already transferred this event with `pollEvent`;
             // there is no safe replay after a hook or Port may have
             // committed before allocation failed.
-            host_pump.condemnAndClose(self, session, .resource_exhausted, "event serve failed under memory pressure");
+            host_pump.condemnExhausted(self, session, err, "event serve failed under memory pressure");
             return;
         }
         // The caller already removed this event from the Peer. Never make

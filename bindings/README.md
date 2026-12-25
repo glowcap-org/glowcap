@@ -174,7 +174,7 @@ Runtime becomes the shutdown barrier for the Host it adopts.
 
 A closing session writes its last frames and then closes its channel, and both
 can wait on the partner. One deadline covers the two together,
-<!-- value ../src/driver/host_runtime/contract.zig transport_close_ms milliseconds -->5 seconds<!-- /value --> from the moment the close
+<!-- value ../src/driver/core/vocab.zig transport_close_ms milliseconds -->5 seconds<!-- /value --> from the moment the close
 reaches the session's writer. At the deadline the binding ends the channel,
 releases the session, and fails with a timeout.
 

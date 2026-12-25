@@ -197,6 +197,11 @@ pub const Row = struct {
             /// The session the delivery rides, or null for a local actor.
             dispatched: ?engine.PeerHandle,
         } = .queued,
+        /// How many session finishes had begun on this Host when the
+        /// operation queued. Only the settlement names the session it goes
+        /// to, and that session refuses it when its own finish is one of them
+        /// (`SessionFinishes.carries`).
+        finishes_seen: u64,
         action: Action,
 
         /// Who queued the operation. A session is charged for it and hears

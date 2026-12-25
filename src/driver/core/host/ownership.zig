@@ -150,7 +150,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     enliven.deinitParkedEnlivens(self);
     self.pending_flush.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
-    self.session_close_timing.deinit(self.allocator);
+    self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);
     self.capabilities.deinit(self.allocator);
     // Every session key, ephemeral, and wire salt derived from the root.

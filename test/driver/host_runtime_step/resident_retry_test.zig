@@ -199,10 +199,10 @@ test "a joining debt does not postpone an armed epoch in either domain" {
     try std.testing.expectEqual(due, try armed(runtime));
 
     // The core's armed deadline is never postponed either.
-    HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
     const core_due = runtime.core.memory_retry_due_ms.?;
     rig.clock.advanceMs(50);
-    HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
     try std.testing.expectEqual(core_due, runtime.core.memory_retry_due_ms.?);
 }
 
@@ -223,7 +223,7 @@ test "the resident deadline reconciles on every attempt exit and at the flush ta
         switch (which) {
             // The core's not-due return.
             0 => {
-                HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+                HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
                 try std.testing.expectEqual(HostRuntime.testing.Drain.retained, try attemptWith(runtime, .operational, .turn, FlushIdle));
             },
             // A flush error other than memory.
@@ -396,7 +396,7 @@ test "a borrowed core keeps no deadline a detached runtime armed on it" {
         .settle = .{ .ms = 10_000 },
     });
     _ = try adopted.addResident(.{ .symbol = Debt.transport, .designator_scheme = .address }, debt.multiplexedResident());
-    HostRuntime.testing.closeTailFailed(&adopted, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(&adopted, error.OutOfMemory);
     HostRuntime.testing.flushResidents(&adopted, .park);
     _ = try armed(&adopted);
     try std.testing.expect(core.memory_retry_due_ms != null);

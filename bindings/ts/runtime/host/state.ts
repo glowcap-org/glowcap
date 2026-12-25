@@ -35,7 +35,7 @@ import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab, outPointer, outU32, outU64 } from "../internal/seam.ts";
 import { type DriverLoopHandle, Session } from "../session.ts";
 import { traceAttachHost, traceDetachHost } from "../trace.ts";
-import { type BehaviorEntry } from "../trampoline.ts";
+import { type BehaviorEntry, insideTurn } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
 import {
 	type Argument,
@@ -168,6 +168,8 @@ export abstract class HostState {
 	// A failed drain left work, and its retry is waiting to try again.
 	protected _drainOwed = false;
 	protected _drainRetry: Promise<void> | null = null;
+	// Ends that wait once the Host is released and nothing is left to drain.
+	protected _endDrainWait = () => {};
 	// Batches of popped actions that have not all run.
 	protected _runningBatches = 0;
 	// Async behaviors a tell started that have not settled. No answer bounds
@@ -347,10 +349,14 @@ export abstract class HostState {
 				get hostRaw() {
 					return host._raw;
 				},
+				get insideTurn() {
+					return insideTurn();
+				},
 				kick: () => {
 					host.scheduleKick();
 				},
 				recordFailure: (failure) => host.recordBackgroundFailure(failure),
+				recordRelease: (failure) => host.recordCallerlessBindingFailure("host.release", failure),
 				abandonVow: (vow) => host.abandonVow(vow),
 				scheduleDrain: (run) => queueMicrotask(run),
 			});
@@ -395,11 +401,6 @@ export abstract class HostState {
 	/** Whether terminal Host teardown has invalidated the FFI handle. */
 	get released(): boolean {
 		return this._raw === NULL;
-	}
-
-	/** Whether the application asked this Host to close. Binding-internal. */
-	get closing(): boolean {
-		return this._releaseStarted;
 	}
 
 	/** Claim callerless failures retained by this Host's Context. */

@@ -397,10 +397,13 @@ After a channel is transferred to the Host, the Host owns closing it:
   receive the error. Unrelated sessions keep running.
 - `serve()` reports a previously retained outbound failure instead of clean
   EOF.
-- However the channel ends, `serve()` fails if the Host then discards input or
-  output. After a finishing close only discarded output counts, and after a
+- When the partner ends the channel or it fails, `serve()` fails if the Host
+  then discards input or output. After a finishing close only discarded output counts, and after a
   cancelling close neither does. When something else failed first, `serve()`
   reports that error and keeps the discard in its `secondary_errors()`.
+- When the Host itself ends the session, as one without memory for its input
+  does, `serve()` reports that failure first, and what the channel did after it
+  in `secondary_errors()`.
 - A read that fails after you asked for a close matters only if the Host
   discards output for it, and is then the result of that close. The close's
   own last frame and reference releases do not count. Otherwise the close is
@@ -409,7 +412,14 @@ After a channel is transferred to the Host, the Host owns closing it:
   failure. `take_failures()` lists it once, no session reports it, and the Host
   tries again every 250 ms. An open session keeps its output and waits. One
   that has ended closes with a timeout if the Host still cannot deliver its
-  close after 5 seconds. `Host::close` waits until a drain works.
+  close after 5 seconds. `Host::close` waits until a drain works. A reference
+  the Host refuses to release for good is listed there too, and not retried.
+- A stream that ends inside a frame fails the session, and the error's abort
+  names `TruncatedFrame`. An unfinished handshake returns the same error. After
+  a close, the partial frame counts for nothing.
+- Dropping the session or its handshake abandons what was not read or written,
+  and that is no failure. To have queued output delivered, close with
+  `PendingWork::Finish`. Dropping the `serve()` future only stops watching.
 - When the partner ends its stream, the session writes what the Host already
   queued before it closes the channel. `serve()` fails if a write fails, or
   with a timeout if frames are still unread at the close deadline.

@@ -4,46 +4,89 @@
 use super::*;
 
 impl SessionShared {
-	/// Tell the Host this session's channel is gone, once, however the channel
-	/// ended. The Host retires the session, breaks its pending calls, and
-	/// judges whether that discarded input or output. The discard follows an
-	/// earlier failure, or is the session's failure when there was none. The
-	/// driver reports its own transports.
+	/// Tell the Host this session's channel is gone, once, and record the
+	/// failure the Host says the session ended with. The Host retires the
+	/// session and breaks its pending calls. The driver reports its own
+	/// transports.
 	///
-	/// `failed_read` is the read that ended the channel. It is the session's
-	/// failure, unless the application asked for the close and the Host
-	/// discarded nothing.
+	/// `end` is a `TRANSPORT_*` constant, and `error` the transport's own error
+	/// when it has one. After the report only a write still in flight can fail,
+	/// and that failure is the session's.
 	///
 	/// Fails only when the Host refuses the report, as it does inside a
 	/// callback. A refusal retires nothing, so the release waits and reports
 	/// again.
-	pub(crate) fn report_transport_closed(&self, failed_read: Option<Error>) -> Result<()> {
+	pub(crate) fn report_transport_closed(&self, end: u32, error: Option<Error>) -> Result<()> {
 		let Some(channel) = self.channel() else { return Ok(()) };
 		if channel.close_reported.get() || self.released.get() {
+			if let Some(error) = error {
+				self.record_wire_consequence(error);
+			}
 			return Ok(());
 		}
 		let message = b"connection closed";
+		let mut outcome = sys::SESSION_END_CLEAN;
 		// SAFETY: `self.ptr` is this session's `GlowcapHostSession` handle, live because `released` is false just above,
-		// with no await since. `message` is a `'static` byte string whose pointer and length stay live for the call.
+		// with no await since. `message` is a `'static` byte string whose pointer and length stay live for the call, and
+		// `outcome` is a local out-parameter the callee writes.
 		let reported = check_host(unsafe {
 			ffi::glowcap_host_session_transport_closed(
 				self.ptr.get(),
 				message.as_ptr(),
 				message.len(),
+				end,
 				channel.unwritten.get(),
+				&mut outcome,
 			)
 		});
-		if let Err(error) = &reported
-			&& error.code() == sys::ERR_INVALID_ARGUMENT
-		{
-			return reported;
+		if let Err(refused) = reported {
+			// The next report has no error to give, so this one stands now.
+			if let Some(error) = error {
+				self.record_wire_consequence(error);
+			}
+			return Err(refused);
 		}
 		channel.close_reported.set(true);
-		let failed_read = failed_read.filter(|_| reported.is_err() || !self.closing());
-		for error in failed_read.into_iter().chain(reported.err()) {
-			self.record_wire_consequence(error);
+		let (transport, session) = match outcome {
+			sys::SESSION_END_CLEAN => (None, None),
+			sys::SESSION_END_TRANSPORT => (error, None),
+			sys::SESSION_END_TRANSPORT_DISCARDED => (error, Some(self.host_failure())),
+			sys::SESSION_END_SESSION => {
+				// After a refused feed this names the failure the feed already
+				// recorded, and the first record stands.
+				self.record_wire_failure(self.host_failure());
+				(error, None)
+			}
+			other => (
+				error,
+				Some(Error::with_detail(
+					sys::ERR_INTERNAL,
+					format!("glowcap ABI returned unknown session end {other}"),
+				)),
+			),
+		};
+		for failure in transport.into_iter().chain(session) {
+			self.record_wire_consequence(failure);
 		}
 		Ok(())
+	}
+
+	/// End the session because output cannot be written, and close its transport.
+	pub(crate) fn fail_write(self: &Rc<Self>, error: Error) {
+		// A refused report has recorded `error`, and the release reports again.
+		let _ = self.report_transport_closed(sys::TRANSPORT_WRITE_FAILED, Some(error));
+		self.close_transport();
+	}
+
+	/// The failure the Host recorded for this session, as an error.
+	fn host_failure(&self) -> Error {
+		match crate::pump::last_abort(self) {
+			Ok(Some(abort)) => {
+				Error::with_detail(sys::ERR_SESSION, format!("host: {}", abort.error_name)).with_abort(Some(abort))
+			}
+			Ok(None) => Error::with_detail(sys::ERR_INTERNAL, "the Host named no session failure".to_string()),
+			Err(error) => error,
+		}
 	}
 
 	pub(super) fn retire_channel(self: &Rc<Self>) -> Result<bool> {

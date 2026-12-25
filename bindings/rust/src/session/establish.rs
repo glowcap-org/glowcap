@@ -249,7 +249,7 @@ impl Session {
 				// idempotent (`released`), so that drop is a no-op.
 				self.shared.close_transport();
 				let cleanup = self.closed().await;
-				Err(crate::retain_cleanup_failure(error, cleanup))
+				Err(super::join_retained(error, cleanup))
 			}
 		}
 	}

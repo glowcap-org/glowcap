@@ -211,10 +211,15 @@ impl Session {
 				"capability already released".to_string(),
 			));
 		}
-		crate::gc::release_ref(self.shared.host.raw(), cap.id())?;
-		crate::gc::disarm(&cap);
-		cap.mark_released();
-		Ok(())
+		match crate::gc::release_ref(self.shared.host.raw(), cap.id()) {
+			crate::gc::Released::Done(result) => {
+				crate::gc::disarm(&cap);
+				cap.mark_released();
+				result
+			}
+			// Dropping `cap` parks the release for a later drain.
+			crate::gc::Released::Kept(error) => Err(error),
+		}
 	}
 
 	/// Spawn a local actor and return a capability to it. Pass the returned `Ref`
@@ -440,16 +445,9 @@ impl Session {
 					.await
 					.map_err(|error| Error::with_detail(sys::ERR_INTERNAL, format!("{CONTEXT}: {error}")))?;
 				let retired = observer.closed().await;
-				return match (outcome, retired) {
-					// The session retained this failure and adds what followed it.
-					(Err(primary), Err(retained))
-						if primary.code() == retained.code() && primary.message() == retained.message() =>
-					{
-						Err(retained)
-					}
-					(Err(primary), Err(secondary)) if primary != secondary => Err(primary.with_secondary(secondary)),
-					(Err(primary), _) => Err(primary),
-					(Ok(()), retired) => retired,
+				return match outcome {
+					Err(primary) => Err(join_retained(primary, retired)),
+					Ok(()) => retired,
 				};
 			}
 			Ok(())
@@ -462,6 +460,16 @@ impl Session {
 
 	pub(crate) fn close_transport(&self) {
 		self.shared.close_transport();
+	}
+}
+
+/// Join the failure that ended a session with what the session's own close
+/// returned. A session that retained the same failure adds what followed it.
+#[cfg(any(test, feature = "async"))]
+fn join_retained(primary: Error, closed: Result<()>) -> Error {
+	match closed {
+		Err(retained) if primary.code() == retained.code() && primary.message() == retained.message() => retained,
+		closed => crate::retain_cleanup_failure(primary, closed),
 	}
 }
 

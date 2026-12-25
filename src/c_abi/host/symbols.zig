@@ -251,7 +251,7 @@ pub const symbols = [_]Symbol{
         .name = "glowcap_host_session_break_far_vows",
         .out_params = &.{},
     },
-    .{ .name = "glowcap_host_session_transport_closed", .out_params = &.{} },
+    .{ .name = "glowcap_host_session_transport_closed", .out_params = &.{5} },
     .{
         .name = "glowcap_host_session_set_exporter_location",
         .out_params = &.{},

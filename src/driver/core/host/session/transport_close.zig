@@ -15,6 +15,102 @@ const host_pump = @import("../pump.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
+/// How a session's transport ended, as its adapter saw it.
+pub const TransportEnd = enum(u32) {
+    /// The partner ended its stream, and the Host sees whether it stopped
+    /// inside a frame. The driver loop also closes a session that ended by
+    /// itself this way, which still answers for the output it owes.
+    ended,
+    /// A read failed.
+    read_failed,
+    /// A write failed, or output could not leave in the time it had.
+    write_failed,
+    /// The adapter let go of a transport that had not failed. That abandons
+    /// what the session still held, as a cancel does, except the output a
+    /// finish promised to send.
+    abandoned,
+};
+
+/// Which failure a session ended with once its transport is gone.
+pub const SessionEnd = enum(u32) {
+    /// None. A read's error under a close that lost nothing is no failure.
+    clean,
+    /// The transport's.
+    transport,
+    /// The transport's, with the discard `lastAbort` names as its consequence.
+    transport_discarded,
+    /// The session's own, which `lastAbort` names. A failure of the transport
+    /// is its consequence.
+    session,
+};
+
+pub const Verdict = struct {
+    end: SessionEnd,
+    /// The stream ended inside a frame, which only the Host can tell its
+    /// adapter: `error.TruncatedFrame` is the session's failure.
+    truncated: bool = false,
+    /// What this end of the transport discards. A repeated report finds
+    /// nothing new.
+    input: bool = false,
+    output: bool = false,
+};
+
+/// Decide which failure `session` ends with when its transport ends `how`. The
+/// byte-fed report (`transportClosed`) and the driver loop both ask here.
+///
+/// A failure the Host ended the session for comes first, whatever the
+/// transport did. Discarded input or output comes next: the session's own
+/// failure when the transport did not fail, and the consequence when it did.
+/// An adapter that let the transport go abandoned what the session held, so it
+/// discards only the output a finish promised. A failed write is then always
+/// the session's error. A failed read is too, unless something had already
+/// closed the session (`closing`). A stream whose end cuts a frame
+/// (`endCutsFrame`) is a failed read that the adapter did not see, so the
+/// session names the failure.
+///
+/// `frames_unwritten` counts the frames the adapter took and has not finished
+/// writing, which the session no longer counts. `unfed` is what it read and
+/// has not fed.
+pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_unwritten: u32, unfed: []const u8) Verdict {
+    if (failed(session)) return .{ .end = .session };
+    if (how == .ended and endCutsFrame(session, unfed)) {
+        var verdict = transportVerdict(session, .read_failed, frames_unwritten, unfed);
+        verdict.end = .session;
+        verdict.truncated = true;
+        return verdict;
+    }
+    // A discard already recorded keeps the consequence recorded with it.
+    const recorded = discardRecorded(session.served.port.peer);
+    const abandoned = how == .abandoned;
+    const input = !recorded and !abandoned and !closing(session) and session.owesInput();
+    // Of the closes, only a finish still owes output (`discardsOutput`).
+    const output = !recorded and (!abandoned or closing(session)) and discardsOutput(session, frames_unwritten);
+    if (recorded or input or output)
+        return .{ .end = if (how == .ended or abandoned) .session else .transport_discarded, .input = input, .output = output };
+    return .{ .end = switch (how) {
+        .ended, .abandoned => .clean,
+        .write_failed => .transport,
+        .read_failed => if (closing(session) and session.flow.ended != .read_failed) .clean else .transport,
+    } };
+}
+
+/// Whether the end of `session`'s stream costs it a frame that was still
+/// arriving: the bytes in its tail, then those its adapter read and has not
+/// fed, stop inside one. Once something closed the session (`closing`) its
+/// input counts for nothing, a partial frame included. On a sealed session
+/// a Noise message or record is cut the same way. What a sealed unit still
+/// unopened holds is unknown, so one leaves the answer no. A message-framed
+/// session receives only whole packets.
+pub fn endCutsFrame(session: *const HostSession, unfed: []const u8) bool {
+    if (closing(session)) return false;
+    if (session.wire_framing != .byte_stream) return false;
+    if (session.sealed) |channel| {
+        if (unfed.len != 0 or channel.canMoveInbound()) return false;
+        if (channel.hasStagedInbound()) return true;
+    }
+    return foundation.stream_framing.endsMidFrame(&.{ session.feed_tail.bytes(), unfed }, session.served.port.peer.limits().max_frame_bytes);
+}
+
 /// Apply the core-owned terminal consequences of an adapter-observed physical
 /// transport loss. The adapter reports the fact. The Host seals admission,
 /// retires routing authority, breaks pending work, and queues the idempotent
@@ -22,36 +118,47 @@ const HostSession = host_mod.HostSession;
 ///
 /// Retirement discards input the session still owes (`HostSession.owesInput`)
 /// and output it still holds (`discardsOutput`). `ReceivedInputDiscarded` or
-/// `QueuedOutputDiscarded` is then the session's recorded failure and is
-/// returned once the session is retired. Input counts only when the
-/// application asked for no close. Output counts through a finish, which
-/// promised to send it, and not through a cancel.
+/// `QueuedOutputDiscarded` is then the session's recorded failure. Input counts
+/// only while nothing has closed the session. Output counts through a finish,
+/// which promised to send it, and not through a cancel.
 /// When both are discarded the input is the failure and the output its first
-/// consequence, because only the input is unknown to the application. A
-/// repeated report returns the same failure, so a caller that lost the first
-/// answer learns the same outcome.
+/// consequence, because only the input is unknown to the application. A stream
+/// whose end cut a frame comes before both, as `TruncatedFrame`. A
+/// repeated report of the same end returns the same answer.
 ///
 /// An answer not yet produced is not output, so a partner that ends its stream
 /// before a deferred call settles leaves a clean close. Until the session is
 /// released a settle of that call succeeds and reaches no one, and the release
 /// breaks a call still unsettled.
 ///
-/// `frames_unwritten` counts the frames the embedder took and has not finished
-/// writing, which the session no longer counts. The error that stopped the
-/// write is the embedder's to keep, with this verdict as its consequence.
-pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, frames_unwritten: u32) !void {
+/// An error returned retired nothing. Once the session is retired, a failure of
+/// its cleanup is recorded beside its cause, and work that waits for memory
+/// stays queued for the next drain.
+pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, how: TransportEnd, frames_unwritten: u32) !SessionEnd {
     try self.refuseReentry();
     try self.checkOwnedSession(session);
     const peer = session.served.port.peer;
-    const input = !session.closing() and session.owesInput();
-    const output = discardsOutput(session, frames_unwritten);
-    if (input) {
-        peer.recordFailure(error.ReceivedInputDiscarded);
-        if (output) peer.recordSecondaryFailure(error.QueuedOutputDiscarded);
-    } else if (output) peer.recordFailure(error.QueuedOutputDiscarded);
-    const discarded = recordedDiscard(peer) orelse return retireTransport(self, session, message);
-    retireTransport(self, session, message) catch |err| peer.recordSecondaryFailure(err);
-    return discarded;
+    const verdict = transportVerdict(session, how, frames_unwritten, &.{});
+    // The first is the failure, and each later one its consequence.
+    var recorded = false;
+    for ([_]bool{ verdict.truncated, verdict.input, verdict.output }, [_]anyerror{
+        error.TruncatedFrame, error.ReceivedInputDiscarded, error.QueuedOutputDiscarded,
+    }) |applies, cause| {
+        if (!applies) continue;
+        if (recorded) peer.recordSecondaryFailure(cause) else peer.recordFailure(cause);
+        recorded = true;
+    }
+    if (verdict.truncated) session.flow.ended = .failed;
+    // The retirement below closes the session, which a repeated report must
+    // not mistake for a close that came before the read failed. A session the
+    // Host failed keeps that end, and can still be active here.
+    if (how == .read_failed and session.flow.ended == .other and !closing(session)) session.flow.ended = .read_failed;
+    const hold = self.callback_latch.hold();
+    host_pump.retireTransportClosed(self, session, session.served.closeReason(message)) catch |err|
+        peer.recordSecondaryFailure(err);
+    hold.release();
+    host_pump.finishCommittedVerb(self, "transport close cleanup failed");
+    return verdict.end;
 }
 
 /// Whether the end of `session`'s transport discards output it committed to
@@ -64,7 +171,7 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
 /// the promise to send what was queued. A frame the partner is not owed, a
 /// release or the `op:abort`, is no discard, queued or taken.
 pub fn discardsOutput(session: *const HostSession, taken: u32) bool {
-    if (!session.flow.finished and (hostAbandonsOutput(session.host) or !session.wireLive())) return false;
+    if (session.flow.ended != .finished and (hostAbandonsOutput(session.host) or !session.wireLive())) return false;
     return taken > session.flow.unowed_taken or owesOutput(session);
 }
 
@@ -113,20 +220,26 @@ fn hostAbandonsOutput(self: *const Host) bool {
 /// application asked the session or its Host to close, or the session already
 /// ended. Its remaining input then counts for nothing, so a read that fails
 /// costs only the output it takes along (`discardsOutput`).
-pub fn closing(session: *const HostSession) bool {
+fn closing(session: *const HostSession) bool {
     return session.host.lifecyclePhase() != .active or session.lifecyclePhase() != .active;
 }
 
-/// The discard this session's transport close recorded, or null when it
-/// discarded nothing. Only `transportClosed` records these causes on a Peer.
-fn recordedDiscard(peer: *const engine.Peer) ?error{ ReceivedInputDiscarded, QueuedOutputDiscarded } {
-    const recorded = peer.lastAbort() orelse return null;
-    inline for (.{ error.ReceivedInputDiscarded, error.QueuedOutputDiscarded }) |cause|
-        if (std.mem.eql(u8, recorded.error_name, @errorName(cause))) return cause;
-    return null;
+/// Whether the Host ended `session` for its own failure, which `lastAbort`
+/// names.
+pub fn failed(session: *const HostSession) bool {
+    return session.flow.ended == .failed;
 }
 
-/// `transportClosed` for the driver, which reports how the stream ended itself.
+/// Whether an earlier report recorded a discard on this session.
+fn discardRecorded(peer: *const engine.Peer) bool {
+    const recorded = peer.lastAbort() orelse return false;
+    inline for (.{ error.ReceivedInputDiscarded, error.QueuedOutputDiscarded }) |cause|
+        if (std.mem.eql(u8, recorded.error_name, @errorName(cause))) return true;
+    return false;
+}
+
+/// The retirement of `transportClosed` for the driver, which asks for the
+/// verdict before it closes the wire and keeps the failures itself.
 pub fn retireTransport(self: *Host, session: *HostSession, message: []const u8) !void {
     try self.refuseReentry();
     try self.checkOwnedSession(session);

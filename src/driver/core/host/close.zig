@@ -55,108 +55,126 @@ pub const Lifecycle = union(LifecyclePhase) {
     closed: struct { timed_out: bool },
 };
 
-/// Finite finishes alone pay for a heap entry and a reverse index. Keeping
-/// the index lets cancellation remove any deadline without a search, a
-/// tombstone, or a later allocation. Ordinary turns read the minimum
-/// without walking sessions. The session owns its close outcome.
-pub const SessionTimers = struct {
-    const Timer = struct { peer: engine.PeerHandle, deadline: i64 };
-    const Positions = std.AutoHashMapUnmanaged(engine.PeerHandle, u32);
-    positions: Positions = .empty,
-    heap: std.ArrayList(Timer) = .empty,
+/// The finishing sessions of one Host. An active session has no row here and
+/// pays nothing. Each finishing session has one: its place in the order the
+/// finishes began, and the seat of its deadline. A finite finish alone also
+/// pays for that heap seat, which lets cancellation remove any deadline
+/// without a search, a tombstone, or a later allocation. Ordinary turns read
+/// the minimum without walking sessions. The session owns its close outcome.
+pub const SessionFinishes = struct {
+    const Deadline = struct { peer: engine.PeerHandle, at: i64 };
+    const Finish = struct {
+        /// How many finishes began before this one, on this Host.
+        order: u64,
+        /// How many Node actions will have left the queue once the one this
+        /// finish waits for has run (`pump/owed.finishWaits`).
+        awaits_taken: u64 = 0,
+        /// The deadline's seat in `deadlines`, or null for an unbounded finish.
+        seat: ?u32,
+    };
+    const Rows = std.AutoHashMapUnmanaged(engine.PeerHandle, Finish);
+    /// How many finishes have begun. An operation queued on a promise keeps
+    /// the count it saw (`Row.PendingOperation.finishes_seen`), which tells
+    /// the session it goes to whether it queued before that session's finish.
+    begun: u64 = 0,
+    rows: Rows = .empty,
+    deadlines: std.ArrayList(Deadline) = .empty,
 
-    pub fn deinit(self: *SessionTimers, allocator: std.mem.Allocator) void {
-        self.positions.deinit(allocator);
-        self.heap.deinit(allocator);
+    pub fn deinit(self: *SessionFinishes, allocator: std.mem.Allocator) void {
+        self.rows.deinit(allocator);
+        self.deadlines.deinit(allocator);
     }
 
-    // Reserve before changing phase. Only finishing sessions may enter
-    // the heap, and an allocation failure must leave admission open.
-    fn beginFinish(self: *SessionTimers, allocator: std.mem.Allocator, session: *HostSession, deadline: ?i64) !void {
+    // Reserve before changing phase. Only finishing sessions may have a row,
+    // and an allocation failure must leave admission open.
+    fn begin(self: *SessionFinishes, allocator: std.mem.Allocator, session: *HostSession, deadline: ?i64) !void {
         const peer = session.peer_handle;
-        const index = self.heap.items.len;
-        if (deadline != null) {
-            try self.heap.ensureUnusedCapacity(allocator, 1);
-            try self.positions.putNoClobber(allocator, peer, @intCast(index));
-        }
+        const seat = self.deadlines.items.len;
+        if (deadline != null) try self.deadlines.ensureUnusedCapacity(allocator, 1);
+        try self.rows.putNoClobber(allocator, peer, .{
+            .order = self.begun,
+            .seat = if (deadline != null) @intCast(seat) else null,
+        });
+        self.begun += 1;
         session.control.phase = .finishing;
         if (deadline) |at| {
-            _ = self.heap.addOneAssumeCapacity();
-            self.place(index, .{ .peer = peer, .deadline = at });
+            _ = self.deadlines.addOneAssumeCapacity();
+            self.place(seat, .{ .peer = peer, .at = at });
         }
     }
 
-    fn nearest(self: *const SessionTimers) ?i64 {
-        return if (self.heap.items.len == 0) null else self.heap.items[0].deadline;
+    /// Whether finishing session `peer` still carries an operation that saw
+    /// `finishes_seen` finishes begin before it queued: one queued before its
+    /// own finish began.
+    pub fn carries(self: *const SessionFinishes, peer: engine.PeerHandle, finishes_seen: u64) bool {
+        return finishes_seen <= self.rows.get(peer).?.order;
     }
 
-    fn put(self: *SessionTimers, index: usize, timer: Timer) void {
-        self.heap.items[index] = timer;
-        self.positions.getPtr(timer.peer).?.* = @intCast(index);
+    fn nearest(self: *const SessionFinishes) ?i64 {
+        return if (self.deadlines.items.len == 0) null else self.deadlines.items[0].at;
     }
 
-    // Fill a hole after insertion or removal. Move each displaced timer
+    fn put(self: *SessionFinishes, seat: usize, deadline: Deadline) void {
+        self.deadlines.items[seat] = deadline;
+        self.rows.getPtr(deadline.peer).?.seat = @intCast(seat);
+    }
+
+    // Fill a hole after insertion or removal. Move each displaced deadline
     // once. Equal deadlines stay put, including during mass cancellation.
-    fn place(self: *SessionTimers, start: usize, timer: Timer) void {
-        const items = self.heap.items;
+    fn place(self: *SessionFinishes, start: usize, deadline: Deadline) void {
+        const items = self.deadlines.items;
         var index = start;
         while (index > 0) {
             const parent = (index - 1) / 2;
-            if (items[parent].deadline <= timer.deadline) break;
+            if (items[parent].at <= deadline.at) break;
             self.put(index, items[parent]);
             index = parent;
         }
         if (index == start) {
             while (index < items.len / 2) {
                 var child = index * 2 + 1;
-                if (child + 1 < items.len and items[child + 1].deadline < items[child].deadline) child += 1;
-                if (items[child].deadline >= timer.deadline) break;
+                if (child + 1 < items.len and items[child + 1].at < items[child].at) child += 1;
+                if (items[child].at >= deadline.at) break;
                 self.put(index, items[child]);
                 index = child;
             }
         }
-        self.put(index, timer);
+        self.put(index, deadline);
     }
 
-    fn retire(self: *SessionTimers, allocator: std.mem.Allocator, entry: Positions.Entry) void {
-        const index = entry.value_ptr.*;
-        self.positions.removeByPtr(entry.key_ptr);
-        const last = self.heap.pop().?;
-        if (index < self.heap.items.len) self.place(index, last);
-        if (self.heap.items.len == 0) {
-            sparse_index.trimEmptyList(&self.heap, allocator);
-            sparse_index.settleEmptied(&self.positions, allocator);
-        }
+    /// Whether a repeated close ends the finish now. Repeating a finish
+    /// preserves its original deadline. Expiry wins over cancellation at the
+    /// same instant. An unbounded finish never expires.
+    fn ends(self: *const SessionFinishes, session: *HostSession, now_ms: i64, cancel: bool) bool {
+        const seat = self.rows.get(session.peer_handle).?.seat orelse return cancel;
+        const due = now_ms >= self.deadlines.items[seat].at;
+        if (due) session.flow.ended = .timed_out;
+        return due or cancel;
     }
 
-    /// Repeating a finish preserves its original deadline. Expiry wins
-    /// over cancellation at the same instant. Unbounded finishes have no row.
-    fn endFinish(self: *SessionTimers, allocator: std.mem.Allocator, session: *HostSession, now_ms: i64, cancel: bool) bool {
-        const entry = self.positions.getEntry(session.peer_handle) orelse return cancel;
-        const index = entry.value_ptr.*;
-        const due = now_ms >= self.heap.items[index].deadline;
-        if (!due and !cancel) return false;
-        session.flow.close_timed_out = due;
-        self.retire(allocator, entry);
-        return true;
-    }
-
-    fn expireDue(self: *SessionTimers, host: *Host, now_ms: i64) void {
+    fn expireDue(self: *SessionFinishes, host: *Host, now_ms: i64) void {
         while (self.nearest()) |deadline| {
             if (deadline > now_ms) return;
-            const peer = self.heap.items[0].peer;
-            const session = host.sessions.get(peer).?;
+            const session = host.sessions.get(self.deadlines.items[0].peer).?;
             std.debug.assert(session.lifecyclePhase() == .finishing);
-            session.flow.close_timed_out = true;
+            session.flow.ended = .timed_out;
             startSessionCancellation(host, session);
         }
     }
 
-    pub fn release(self: *SessionTimers, allocator: std.mem.Allocator, peer: engine.PeerHandle) void {
-        const entry = self.positions.getEntry(peer) orelse return;
-        self.retire(allocator, entry);
+    /// Drop the row of a session that finishes no longer. One without a row
+    /// was not finishing.
+    pub fn release(self: *SessionFinishes, allocator: std.mem.Allocator, peer: engine.PeerHandle) void {
+        const removed = self.rows.fetchRemove(peer) orelse return;
+        if (removed.value.seat) |seat| {
+            const last = self.deadlines.pop().?;
+            if (seat < self.deadlines.items.len) self.place(seat, last);
+            if (self.deadlines.items.len == 0) sparse_index.trimEmptyList(&self.deadlines, allocator);
+        }
+        if (self.rows.count() == 0) sparse_index.settleEmptied(&self.rows, allocator);
     }
 };
+
 /// Seal application admission and begin terminal Host close. Finish waits for
 /// already-admitted vows, deferred answers, and actions. Cancel moves directly
 /// to terminal session shutdown. A later cancel escalates finish. Recording the
@@ -264,11 +282,11 @@ pub fn beginSessionClose(
         .active => switch (pending) {
             .cancel => startSessionCancellation(self, session),
             .finish => |budget| {
-                try self.session_close_timing.beginFinish(self.allocator, session, close_mod.deadlineFor(budget, now_ms));
+                try self.session_finishes.begin(self.allocator, session, close_mod.deadlineFor(budget, now_ms));
                 if (session.pendingOperations() == 0) host_pump.markDirty(self, session.peer_handle);
             },
         },
-        .finishing => if (self.session_close_timing.endFinish(self.allocator, session, now_ms, pending == .cancel))
+        .finishing => if (self.session_finishes.ends(session, now_ms, pending == .cancel))
             startSessionCancellation(self, session),
         .cancel_pending, .terminating => return,
     }
@@ -280,7 +298,7 @@ pub fn beginSessionClose(
 /// A finishing session's deadline ends here, because only a finishing session
 /// can time out.
 pub fn startSessionCancellation(self: *Host, session: *HostSession) void {
-    self.session_close_timing.release(self.allocator, session.peer_handle);
+    self.session_finishes.release(self.allocator, session.peer_handle);
     session.control.phase = .cancel_pending;
     self.finishSessionOpen(session);
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);
@@ -290,7 +308,7 @@ pub fn startSessionCancellation(self: *Host, session: *HostSession) void {
 /// can advance close.
 pub fn nearestCloseDeadline(self: *const Host) ?i64 {
     var nearest = closeDeadline(self);
-    if (self.session_close_timing.nearest()) |deadline| {
+    if (self.session_finishes.nearest()) |deadline| {
         if (nearest == null or deadline < nearest.?) nearest = deadline;
     }
     return nearest;
@@ -306,10 +324,10 @@ pub fn closeWaitMs(self: *const Host, now_ms: i64) i64 {
     return std.math.sub(i64, deadline, now_ms) catch std.math.maxInt(i64);
 }
 
-/// Expire due session closes. With nothing due the heap needs one check.
+/// Expire due session closes. With nothing due the deadlines need one check.
 pub fn progressSessionCloses(self: *Host, now_ms: i64) !void {
     try self.refuseReentry();
-    self.session_close_timing.expireDue(self, now_ms);
+    self.session_finishes.expireDue(self, now_ms);
     // A failed close drive leaves its work in the core-owned queues. Retry from
     // that authoritative state; adapters must not infer or recreate the missing
     // transition after OutOfMemory or backpressure.
@@ -322,7 +340,7 @@ pub fn sessionCloseOutcome(
     completion_reached: bool,
 ) close_mod.CloseOutcome {
     if (!completion_reached or session.lifecyclePhase() != .terminating) return .pending;
-    return if (session.flow.close_timed_out) .timed_out else .closed;
+    return if (session.flow.ended == .timed_out) .timed_out else .closed;
 }
 
 /// Whether the byte-fed terminal CLOSE action has crossed its retryable
@@ -341,7 +359,7 @@ pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSessio
 /// terminal path discards a live deadline without changing the outcome.
 pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []const u8) void {
     if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .origin = .{ .peer = session.peer_handle } });
-    self.session_close_timing.release(self.allocator, session.peer_handle);
+    self.session_finishes.release(self.allocator, session.peer_handle);
     session.control.phase = .terminating;
     session.flow.feed_resume_pending = false;
     // The pump visits this session no more. A parked settle also owes other

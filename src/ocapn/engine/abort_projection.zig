@@ -64,6 +64,7 @@ pub fn classify(err: anyerror) Classification {
         error.InvalidFrameShape,
         error.MalformedView,
         error.Truncated,
+        error.TruncatedFrame,
         error.InvalidPointer,
         error.UnsupportedSegmentCount,
         => .{ .domain = .codec, .abort = .{

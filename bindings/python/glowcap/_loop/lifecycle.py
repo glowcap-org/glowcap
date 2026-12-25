@@ -7,10 +7,10 @@ import ctypes
 from typing import TYPE_CHECKING
 
 from .. import _constants as _c
-from .._errors import GlowcapError
+from .._errors import GlowcapError, _release_failure
 from .._ffi_driver import _driver
 from .._lifecycle import PendingWork, _close_options, _lifecycle_closed
-from .errors import _check
+from .errors import _check, _driver_error
 from .listeners import _ACCEPTS_CLOSED
 from .state import DriverLoopMixinBase
 
@@ -64,16 +64,23 @@ class _LifecycleMixin(DriverLoopMixinBase):
         """Observed terminal failures, including unretained overflow."""
         return self._failure_ledger.count
 
-    def _ffi_session_release(self, ptr: ctypes.c_void_p) -> None:
+    def _discard_session(self, handle: int) -> None:
+        """Release a session handle no Session wraps."""
+        failure = self._ffi_session_release(ctypes.c_void_p(handle))
+        if failure is not None:
+            raise failure
+
+    def _ffi_session_release(self, ptr: ctypes.c_void_p) -> GlowcapError | None:
         value = ptr.value
         if self._released:
-            return
-        _check(_driver.glowcap_driver_session_release(self._h, ptr))
+            return None
+        failure = _release_failure(_driver.glowcap_driver_session_release(self._h, ptr), _driver_error)
         if value is not None:
             self._unclaimed_sessions.pop(value, None)
         # The final application-owned release is what lets a retiring loop
         # reach CLOSED; wake any parked close driver to re-read progress.
         self._signal_loop_activity()
+        return failure
 
     def request_close(self) -> None:
         """Retire this loop after its application-owned sessions close.

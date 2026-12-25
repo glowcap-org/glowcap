@@ -348,7 +348,7 @@ pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
             pump_schedule.queueResumeAction(self) catch {};
             return;
         },
-        else => sessions_mod.condemnRemainingSessions(self, "host action cleanup failed"),
+        else => sessions_mod.condemnRemainingSessions(self, err, "host action cleanup failed"),
     };
 }
 

@@ -73,3 +73,6 @@ mod last_look;
 
 #[path = "session_tests/lost_write.rs"]
 mod lost_write;
+
+#[path = "session_tests/session_end.rs"]
+mod session_end;

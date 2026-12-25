@@ -381,7 +381,8 @@ done:
 /* The partner ends its stream cleanly while this side still has output queued.
    The end closes only the partner's direction, so the drain and the writer run
    until nothing is left, and only then is the transport reported closed. A
-   report made earlier discards the output and returns GLOWCAP_ERR_SESSION. */
+   report made earlier discards the output and answers
+   GLOWCAP_SESSION_END_SESSION. */
 static int scene_transport_closed(void) {
     GlowcapHost *client = new_host(0xc1, GLOWCAP_DEFAULT_FRAME_CAP);
     GlowcapHost *server = new_host(0xc2, GLOWCAP_DEFAULT_FRAME_CAP);
@@ -431,8 +432,14 @@ static int scene_transport_closed(void) {
         goto done;
     }
     const char msg[] = "connection closed";
-    if (glowcap_host_session_transport_closed(accepted, (const uint8_t *)msg, sizeof msg - 1, 0) != GLOWCAP_OK) {
+    uint32_t outcome = 0;
+    if (glowcap_host_session_transport_closed(accepted, (const uint8_t *)msg, sizeof msg - 1,
+            GLOWCAP_TRANSPORT_ENDED, 0, &outcome) != GLOWCAP_OK) {
         (void)fail("transport_closed");
+        goto done;
+    }
+    if (outcome != GLOWCAP_SESSION_END_CLEAN) {
+        fprintf(stderr, "host_embedder_pump: the session ended with outcome %u\n", (unsigned)outcome);
         goto done;
     }
     printf("host_embedder_pump: transport_closed retired the session after its output was written\n");

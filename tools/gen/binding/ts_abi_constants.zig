@@ -239,6 +239,24 @@ pub const groups = [_]Group{
         },
     },
     .{
+        .doc = "How a session's transport ended: the `transport_end` that `glowcap_host_session_transport_closed` takes.",
+        .entries = &.{
+            kd("TRANSPORT_ENDED", "GLOWCAP_TRANSPORT_ENDED"),
+            kd("TRANSPORT_READ_FAILED", "GLOWCAP_TRANSPORT_READ_FAILED"),
+            kd("TRANSPORT_WRITE_FAILED", "GLOWCAP_TRANSPORT_WRITE_FAILED"),
+            kd("TRANSPORT_ABANDONED", "GLOWCAP_TRANSPORT_ABANDONED"),
+        },
+    },
+    .{
+        .doc = "Whose failure a session ended with: the `out_outcome` that `glowcap_host_session_transport_closed` answers.",
+        .entries = &.{
+            kd("SESSION_END_CLEAN", "GLOWCAP_SESSION_END_CLEAN"),
+            kd("SESSION_END_TRANSPORT", "GLOWCAP_SESSION_END_TRANSPORT"),
+            kd("SESSION_END_TRANSPORT_DISCARDED", "GLOWCAP_SESSION_END_TRANSPORT_DISCARDED"),
+            kd("SESSION_END_SESSION", "GLOWCAP_SESSION_END_SESSION"),
+        },
+    },
+    .{
         .doc = "The `local_turn_budget` value that applies the Host's finite default cap on local-turn amplification.",
         .entries = &.{
             kd("LOCAL_TURN_BUDGET_DEFAULT", "GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT"),
@@ -276,7 +294,7 @@ pub const groups = [_]Group{
         },
     },
     .{
-        .doc = "A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials.",
+        .doc = "A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes.",
         .entries = &.{
             kd("MAX_LOCAL_FORWARD_HOPS", "GLOWCAP_MAX_LOCAL_FORWARD_HOPS"),
             kd("HANDSHAKE_TIMEOUT_MS", "GLOWCAP_HANDSHAKE_TIMEOUT_MS"),
@@ -285,6 +303,8 @@ pub const groups = [_]Group{
             kd("MAX_HANDSHAKE_CONCURRENCY", "GLOWCAP_MAX_HANDSHAKE_CONCURRENCY"),
             kd("DISCOVERY_DIAL_RETRY_MS", "GLOWCAP_DISCOVERY_DIAL_RETRY_MS"),
             kd("DISCOVERY_DIAL_MAX_ATTEMPTS", "GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS"),
+            kd("HOST_TRANSPORT_CLOSE_MS", "GLOWCAP_HOST_TRANSPORT_CLOSE_MS"),
+            kd("HOST_MEMORY_RETRY_MS", "GLOWCAP_HOST_MEMORY_RETRY_MS"),
         },
     },
     .{
@@ -299,8 +319,6 @@ pub const groups = [_]Group{
             kdr("DRIVER_DEFAULT_HANDSHAKE_MS", "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS"),
             kdr("DRIVER_DEFAULT_LISTENER_SETUP_MS", "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS"),
             kdr("DRIVER_DEFAULT_SETTLE_MS", "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS"),
-            kdr("DRIVER_TRANSPORT_CLOSE_MS", "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS"),
-            kdr("DRIVER_MEMORY_RETRY_MS", "GLOWCAP_DRIVER_MEMORY_RETRY_MS"),
             kdr("DRIVER_DEFAULT_BUSY_POLL_NS", "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS"),
             kdr("DRIVER_MAX_BUSY_POLL_NS", "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS"),
         },

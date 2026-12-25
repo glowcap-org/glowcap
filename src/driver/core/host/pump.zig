@@ -35,6 +35,7 @@ pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
 pub const condemnDeferred = pump_condemn.condemnDeferred;
+pub const condemnExhausted = pump_condemn.condemnExhausted;
 pub const condemnUnsealed = pump_condemn.condemnUnsealed;
 pub const endSession = pump_condemn.endSession;
 pub const peerFailed = pump_condemn.peerFailed;
@@ -68,7 +69,7 @@ pub fn finishVerb(self: *Host) !void {
 /// failure (`drainWork`). No one session owns those, so every session closes
 /// with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
-    pumpCommitted(self) catch host_sessions.condemnRemainingSessions(self, reason);
+    pumpCommitted(self) catch |err| host_sessions.condemnRemainingSessions(self, err, reason);
 }
 
 /// `finishVerb` for a caller whose own effect already committed. Memory or
@@ -159,7 +160,7 @@ fn drainWork(self: *Host) !void {
                             // The event was already removed from Peer.events before
                             // serveEvent failed; retrying would silently lose it.
                             // Condemn instead of replaying a partially applied event.
-                            condemnAndClose(self, session, .resource_exhausted, "event serve failed under memory pressure");
+                            pump_condemn.condemnExhausted(self, session, err, "event serve failed under memory pressure");
                             continue :work;
                         },
                         error.OutOfMemory => {
@@ -174,8 +175,7 @@ fn drainWork(self: *Host) !void {
                         },
                         error.LocalTurnLimitExceeded => {
                             // Latch the cause so the embedder's CLOSE carries why.
-                            session.served.port.peer.recordFailure(err);
-                            condemnAndClose(self, session, .resource_exhausted, "local turn budget exceeded");
+                            pump_condemn.condemnExhausted(self, session, err, "local turn budget exceeded");
                             continue :work;
                         },
                         // The shared Vat refused admission, which no one
@@ -213,7 +213,7 @@ fn drainWork(self: *Host) !void {
                         // A queued action bound for this partner is owed
                         // until it runs. The finish waits for it and looks
                         // again.
-                        if (owed.queued(self, peer_handle)) {
+                        if (owed.finishWaits(self, peer_handle)) {
                             if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
                             scheduleDeferredSessionWork(self, peer_handle);
                             continue :work;
@@ -490,6 +490,10 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                     // the queued close reaches the embedder.
                     try retirePartnerAbortedSession(self, session);
                 } else {
+                    // The engine refused the frame, recorded why, and closed
+                    // the Peer. A later frame meets the same closed Peer and
+                    // adds nothing.
+                    if (session.flow.ended != .failed) pump_condemn.peerFailed(session, err);
                     self.unindexSession(session);
                     return failDispatch(self, session.peer_handle, err);
                 }
@@ -553,28 +557,14 @@ pub fn retireTransportClosed(self: *Host, session: *HostSession, reason: []const
 /// and every later verb refuses `SessionCondemned`. Any ingress cancellation or
 /// verb-tail failure is retained on the condemned peer while the channel's own
 /// refusal remains the caller-visible cause.
-pub fn retireSealedSession(self: *Host, session: *HostSession) void {
-    var cleanup_failed = false;
+pub fn retireSealedSession(self: *Host, session: *HostSession, cause: anyerror) void {
+    pump_condemn.failSession(session, cause);
     const hold = self.callback_latch.hold();
     retireQuietly(self, session, "sealed channel refused") catch |err|
-        recordRetirementFailure(session.served.port.peer, &cleanup_failed, err);
+        session.served.port.peer.recordSecondaryFailure(err);
     hold.release();
     // Under an outer hold this returns at once and the outer tail pumps.
-    finishVerb(self) catch |err|
-        recordRetirementFailure(session.served.port.peer, &cleanup_failed, err);
-}
-
-/// Start one fresh cleanup diagnostic chain for this retirement, then retain
-/// later consequences behind it. A peer may carry an older abort before the
-/// channel refuses. That unrelated record must not turn this retirement's first
-/// cleanup failure into a secondary.
-fn recordRetirementFailure(peer: *engine.Peer, failed: *bool, err: anyerror) void {
-    if (failed.*) {
-        peer.recordSecondaryFailure(err);
-    } else {
-        peer.recordFailure(err);
-        failed.* = true;
-    }
+    finishVerb(self) catch |err| session.served.port.peer.recordSecondaryFailure(err);
 }
 
 /// Outbound verb tail: note encode work, then pump to quiescence.

@@ -30,7 +30,8 @@ export function connector(
 					// Directory signaling was scoped to this designator, and DTLS binds
 					// the channel to the SDP that exchange ferried (ADR-0028).
 					locator.designator,
-					request.pendingDial,
+					// `bringUp` owns the abort, which closes the peer.
+					{ pendingDial: request.pendingDial },
 				),
 		});
 	});

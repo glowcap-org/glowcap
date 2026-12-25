@@ -69,11 +69,18 @@
        [(eq? cause error) (void)]
        [else (set-box! (session-wire-failure c) (retain-cleanup-failure cause error))]))))
 
-;; A write that fails once this side has begun closing the transport is that
-;; close's doing. The partner ending its own stream excuses no failure.
-(define (record-session-outbound-failure! c error)
-  (unless (or (session-released? c) (claim-taken? (session-transport-close-claim c)))
-    (record-session-wire-failure! c error)))
+;; Whether this side has begun to end the transport of `c`, by closing it or by
+;; aborting a close that missed its deadline. A write that fails after that is this
+;; side's doing. The partner ending its own stream excuses no failure.
+(define (session-transport-ending? c)
+  (or (session-released? c)
+      (claim-taken? (session-transport-close-claim c))
+      (session-deadline-missed? c)))
+
+;; Whether the close deadline of `c` passed and is what ends its transport.
+(define (session-deadline-missed? c)
+  (define wait (unbox (session-close-deadline c)))
+  (and wait (close-wait-missed wait) #t))
 
 (define (raise-session-wire-failure! c)
   (define failure (unbox (session-wire-failure c)))
@@ -81,7 +88,7 @@
 
 ;; How long a closing session waits for its partner to read. Every close takes the
 ;; library's bound, and a test sets a shorter one.
-(define current-transport-close-ms (make-parameter DRIVER-TRANSPORT-CLOSE-MS))
+(define current-transport-close-ms (make-parameter HOST-TRANSPORT-CLOSE-MS))
 
 ;; Bound how long a closing session waits for its partner to read. The
 ;; writer's last pass and the transport's own close both wait on that partner,
@@ -95,7 +102,7 @@
     (unless (park 'session-close! #:ms timeout-ms (semaphore-peek-evt (close-wait-done wait)))
       (dynamic-wind
        void
-       (lambda () (set-close-wait-missed! wait (abort-overdue-close! c)))
+       (lambda () (abort-overdue-close! c wait))
        (lambda () (semaphore-post (close-wait-done wait))))))
   (call-as-atomic
    (lambda ()
@@ -114,10 +121,11 @@
          (park 'session-close! (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
-;; End the transport of a close that missed its deadline, and return the failure.
-;; It names what did not finish: the transport's own close, the output still being
-;; written, or the work the session runs once its output is written.
-(define (abort-overdue-close! c)
+;; End the transport of a close that missed its deadline, and keep the failure in
+;; `wait` before the abort can fail a write. It names what did not finish: the
+;; transport's own close, the output still being written, or the work the session runs
+;; once its output is written.
+(define (abort-overdue-close! c wait)
   (define failure
     (make-glowcap-error
      ERR-TIMEOUT
@@ -128,13 +136,13 @@
         "the session's remaining work, such as a listener, did not finish before its close deadline"]
        [else "the session's queued output was not written before its close deadline"])))
   (record-session-wire-failure! c failure)
+  (set-close-wait-missed! wait failure)
   (define transport (async-connection-transport (session-async c)))
   (when (abortable-transport? transport)
     (with-handlers ([raised-failure?
                      (lambda (error) (record-session-wire-consequence! c error))])
       ((abortable-transport-abort! transport))))
-  (close-session-transport! c)
-  failure)
+  (close-session-transport! c))
 
 ;; Close the physical byte channel exactly once. A close refusal is terminal
 ;; evidence, but never skips FFI retirement or replaces an earlier cause. The

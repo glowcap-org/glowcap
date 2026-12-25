@@ -49,7 +49,7 @@ def _park_actions(host) -> tuple[list[HostAction], bool, GlowcapError | None]:
     """Run ``glowcap_host_pump_drain`` with park-only arms. Return decoded
     actions in queue order, whether the Host yielded, and the failure that
     ended the drain early. The actions parked before a failure are already
-    popped, so the caller runs them and then raises it. Views are copied inside
+    popped, so the caller runs them whatever the failure. Views are copied inside
     ``decode`` before the next pop frees them."""
     parked: list[HostAction] = []
     callback_failure: BaseException | None = None

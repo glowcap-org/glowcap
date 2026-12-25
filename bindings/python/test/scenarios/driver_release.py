@@ -175,6 +175,41 @@ async def _raw_release_of_a_wrapped_handle_retires_its_session() -> None:
         await asyncio.wait_for(listener.close(), timeout=10)
 
 
+async def _a_session_release_that_failed_after_its_commit_is_never_repeated() -> None:
+    """The handle is freed whatever a consuming release reports."""
+    release = _loop_module._driver.glowcap_driver_session_release
+    listener = await tcp.listen("127.0.0.1", 0)
+    try:
+        async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.plain,)))]) as runtime:
+            await asyncio.wait_for(runtime.connect(tcp.locator("127.0.0.1", listener.port)), timeout=10)
+            accepted = await asyncio.wait_for(listener.__anext__(), timeout=10)
+            handle = accepted._key
+            freed: list[int] = []
+
+            def fail_after_commit(loop, session) -> int:
+                if session.value != handle:
+                    return release(loop, session)
+                freed.append(session.value)
+                if len(freed) > 1:
+                    return -ERR_IO  # the handle is gone, so this never reaches the driver
+                assert release(loop, session) == 0
+                return -ERR_IO
+
+            _loop_module._driver.glowcap_driver_session_release = fail_after_commit
+            try:
+                accepted.close_transport()
+                assert accepted.released, "a consumed release left its Session holding a freed handle"
+                accepted.close_transport()
+                assert listener.host.get_session(handle) is None
+                assert freed == [handle], freed
+                (failure,) = accepted.terminal_failures
+                assert isinstance(failure, GlowcapError) and failure.code == ERR_IO, failure
+            finally:
+                _loop_module._driver.glowcap_driver_session_release = release
+    finally:
+        await asyncio.wait_for(asyncio.gather(listener.close(), return_exceptions=True), timeout=10)
+
+
 async def _released_loop_refuses_listener_verbs() -> None:
     # A Host close releases its driver loop, but a Server still names its
     # listener. Every loop verb then refuses before reaching freed memory.
@@ -202,4 +237,5 @@ def run() -> None:
     asyncio.run(_deferred_consuming_failure_retires_once_and_stays_ordered())
     asyncio.run(_released_session_handle_never_reenters_the_loop())
     asyncio.run(_raw_release_of_a_wrapped_handle_retires_its_session())
+    asyncio.run(_a_session_release_that_failed_after_its_commit_is_never_repeated())
     asyncio.run(_released_loop_refuses_listener_verbs())

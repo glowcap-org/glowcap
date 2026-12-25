@@ -23,10 +23,15 @@ def _last_driver_cause() -> tuple[int, int, int]:
     return raw.origin, raw.reason, raw.context
 
 
+def _driver_error(code: int) -> GlowcapError:
+    """A failed driver call as a typed error, read before a later call clobbers
+    its message and cause."""
+    return GlowcapError(code, _last_driver_error(), cause=_last_driver_cause())
+
+
 def _check(rc: int) -> None:
     if rc != _c.OK:
-        # Capture message and cause now, before any later call clobbers them.
-        raise GlowcapError(rc, _last_driver_error(), cause=_last_driver_cause())
+        raise _driver_error(rc)
 
 
 def _as_driver_error(error: BaseException) -> GlowcapError:

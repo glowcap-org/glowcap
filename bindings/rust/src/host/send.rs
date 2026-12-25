@@ -44,8 +44,8 @@ impl Host {
 		// borrowed for the call, and `args`/`count` come from `arena`, a live local `SendArena`; the header says the
 		// host copies what it queues. A current turn belongs to this Host and remains
 		// borrowed for this callback; its operations commit with the turn.
-		arena.finish(check_host(unsafe {
-			if let Some(turn) = current_turn_for(Rc::as_ptr(&self.shared) as usize) {
+		check_host(unsafe {
+			if let Some(turn) = current_turn_for(&self.shared) {
 				ffi::glowcap_host_turn_tell(
 					turn,
 					&target,
@@ -64,7 +64,7 @@ impl Host {
 					count,
 				)
 			}
-		}))?;
+		})?;
 		Ok(())
 	}
 	/// Admit an eventual send using the target's actual local or foreign home.
@@ -82,8 +82,8 @@ impl Host {
 			// SAFETY: as `tell` above, for `self.shared.raw()`, `target`, `verb`, and the `arena` views; `vow` is a
 			// local out-parameter the callee fills. A current turn belongs to this Host and
 			// remains borrowed for this callback; its operations commit with the turn.
-			arena.finish(check_host(unsafe {
-				if let Some(turn) = current_turn_for(Rc::as_ptr(&self.shared) as usize) {
+			check_host(unsafe {
+				if let Some(turn) = current_turn_for(&self.shared) {
 					ffi::glowcap_host_turn_send(
 						turn,
 						&target,
@@ -104,7 +104,7 @@ impl Host {
 						&mut vow,
 					)
 				}
-			}))?;
+			})?;
 			self.shared.owned_vow_minted(vow);
 			Ok(vow)
 		})();

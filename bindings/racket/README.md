@@ -79,11 +79,22 @@ itself, over a registered connector, then writes everything it still owes before
 it closes. `session-serve` returns once that is written. It raises if a write
 fails, or if the partner does not read the rest within five seconds.
 
-On the same kind of session, a read that fails while a finishing close still has
-frames to write is the result of that close. The close is clean when nothing is left
-to write, or only the abort that ends the session. A cancelling close ignores the
-failed read, and so does one whose grace period ran out. Either raises if a write it
-had begun fails or misses the close deadline.
+On the same kind of session, a read that fails during a finishing close is that
+close's error only when it loses output the partner was owed. A close that cancels, or
+whose grace period ran out, ignores the failed read, and raises only if a write it had
+begun fails or misses the close deadline.
+
+When the library ends a session for a failure of its own, `session-serve` and
+`session-close!` raise that failure. A stream that stops inside a frame is one, named
+`TruncatedFrame`.
+
+When the library runs out of memory while it hands out a Host's work, the Host tries
+again every quarter second for as long as it lives, and `host-take-failures!` returns
+one `host.drain` record. Open sessions wait and raise nothing, and a session that is
+already ending has five seconds before it raises a timed-out close.
+
+An action that fails is one `host.action` record, and a release the library refuses for
+good is one `host.release` record. No verb raises either.
 
 `session-serve` raises when its session ends in failure. Catching that inside
 the loop keeps the server accepting the next session.

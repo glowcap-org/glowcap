@@ -65,14 +65,19 @@ progress task:
 
 - Capability-GC finalizers only park opaque Host ref IDs. They never call the C
   ABI.
-- The pumping thread calls `glowcap_host_ref_release`, removes a token only
-  after `GLOWCAP_OK`, and keeps the refused token and the unattempted tail for
-  retry.
-- A scheduled drain has no immediate caller, so the Host wrapper retains its
-  exact failure and reports it at the next verb head or terminal close barrier.
-- Bindings do not classify release failures or define release semantics. The C
-  ABI guarantees that a non-OK release committed nothing, and the core defines
-  what a release means.
+- The pumping thread calls `glowcap_host_ref_release`. It keeps a token only
+  for the two refusals the header comment on that call says to retry. Any
+  other refusal can never succeed: record it once as `host.release` and drop
+  the token. One refused token never holds back the ones behind it.
+- A drain that fails is the Host's failure and no session's. Record it once on
+  the Host's failure list and retry as the comment on `glowcap_host_next_action`
+  says, one try per `GLOWCAP_HOST_MEMORY_RETRY_MS`. Every path that drains
+  uses that one retry.
+- An action that fails inside a drain goes on the same list, and the drain
+  goes on to the next action.
+- Bindings define no release semantics of their own. The C ABI guarantees
+  that a refused release committed nothing, and the core defines what a
+  release means and which refusals clear with time.
 
 Inbound byte streams go through `glowcap_host_session_feed_bytes`, which owns
 framing, split input, and the declared-body limit, so a binding adds no scanner
@@ -121,10 +126,22 @@ yet is not queued output, so do not wait for it. The partner left without it,
 the close stays clean, and releasing the session breaks the call.
 
 Then call `glowcap_host_session_transport_closed` before releasing the session,
-so the core retires the connection and settles pending calls. That call returns
-`GLOWCAP_ERR_SESSION` when it discards received input the application never saw
-or queued output the writer never took. Finish the whole teardown, then fail the
-serve loop with that error.
+so the core retires the connection and settles pending calls. Say how the
+transport ended and pass `frames_unwritten`, the count of frames the writer
+took and has not finished writing:
+
+- `GLOWCAP_TRANSPORT_ENDED`: the partner ended its stream.
+- `GLOWCAP_TRANSPORT_READ_FAILED` or `GLOWCAP_TRANSPORT_WRITE_FAILED`: a read
+  or a write failed. A missed write deadline is a failed write.
+- `GLOWCAP_TRANSPORT_ABANDONED`: this side let go of a transport that had not
+  failed.
+
+Report what happened and keep no record of your own of how the session was
+asked to close. The Host alone decides what the end cost, and its outcome says
+which error the session ended with: none, the transport error you hold, that
+error with a discard as its consequence, or the session's own failure with
+your error as its consequence. The header comment on the call holds the rule.
+Finish the whole teardown, then fail the serve loop with that error.
 
 ## Shared module structure
 

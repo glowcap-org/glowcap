@@ -43,15 +43,7 @@ impl LoopShared {
 				// `Ref`'s op:gc-exports flushes in the very step this kick runs.
 				crate::finalizer::drain();
 				let gc_result = host.as_ref().map_or(Ok(()), crate::gc::drain);
-				let result = match gc_result {
-					Ok(()) => {
-						// The step is the deliver: behaviors fire inside it, and the
-						// bracket latches their turns to this loop's wrapper Host.
-						let _bracket = host.as_ref().map(DeliverGuard::enter_host);
-						self.driver.step(0)
-					}
-					Err(error) => Err(error),
-				};
+				let result = gc_result.and_then(|()| self.driver.step(0));
 				self.stepping.set(false);
 				result
 			};

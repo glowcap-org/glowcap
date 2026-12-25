@@ -2,6 +2,8 @@
 //! driver classifies failures. Observers project the category into their
 //! public error vocabulary without reinterpreting Zig error names.
 
+const std = @import("std");
+
 const foundation = @import("foundation");
 const net = @import("net");
 const engine = @import("engine");
@@ -35,6 +37,31 @@ pub const OperationFailure = struct {
     /// the carrier named. A report that named no phase keeps none.
     pub fn fromReport(report: net.carrier_failure.Report) OperationFailure {
         return .{ .chain = classified(report.chain), .carrier_phase = report.phase, .carrier_detail = report.detail };
+    }
+
+    /// The failure the core ended a session for, under the name it recorded.
+    /// A record keeps no error value, so `cause` is the one the pump gives
+    /// that failure (`net.classifyApplyError`), or the Host's own when the
+    /// Host table calls it internal. The Host's names for memory that ran out
+    /// at a point no retry can return to are `OutOfMemory` to a caller. The
+    /// record's first consequence follows.
+    pub fn fromAbort(info: engine.AbortInfo) OperationFailure {
+        var failure: OperationFailure = .{ .chain = classified(.initNamed(errorNamed(info.error_name), info.error_name)) };
+        if (info.secondary_error_name.name()) |name| failure.noteNamed(errorNamed(name), name);
+        return failure;
+    }
+
+    fn errorNamed(name: []const u8) anyerror {
+        for ([_]anyerror{ error.EventServeOutOfMemory, error.StreamTailOutOfMemory }) |shortage|
+            if (std.mem.eql(u8, name, @errorName(shortage))) return error.OutOfMemory;
+        inline for (HostFailure.named_rows) |row| if (row.kind == .internal) {
+            inline for (row.causes) |cause| if (std.mem.eql(u8, name, @errorName(cause))) return cause;
+        };
+        for ([_]anyerror{ error.QueuedOutputDiscarded, error.ReceivedInputDiscarded }) |cause|
+            if (std.mem.eql(u8, name, @errorName(cause))) return cause;
+        for ([_]anyerror{ error.MalformedFrame, error.InvalidFrameShape, error.MalformedView, error.FrameTooLarge }) |cause|
+            if (std.mem.eql(u8, name, @errorName(cause))) return net.classifyApplyError(cause);
+        return error.ProtocolAbort;
     }
 
     pub fn fromDialFailure(failure: net.netlayer.DialFailure) OperationFailure {

@@ -124,6 +124,9 @@ pub const State = struct {
     /// Queue seats promised to the `.flush` each pressure-latched Peer queues
     /// when it falls under its budget (`Peer.latchOutboundRelief`).
     relief_reservations: usize = 0,
+    /// How many actions have left the queue. Actions leave in order, so one
+    /// at index `i` has left once this has grown by `i + 1`.
+    taken: u64 = 0,
     last: ?Action = null,
     next_ticket: redeem_dials.PendingId = 0,
 };
@@ -142,6 +145,13 @@ fn free(self: *Node, action: Action) void {
         },
         .dial, .cancel_dial, .flush, .settle, .retire_exporter, .need_gift_id, .release_capability, .promise_settled => {},
     }
+}
+
+/// Every action leaves the queue here, so `taken` counts them all.
+fn pop(self: *Node) ?Action {
+    const action = self.actions.queue.pop(self.allocator) orelse return null;
+    self.actions.taken += 1;
+    return action;
 }
 
 /// Preserve every already-promised terminal consequence plus the immediate
@@ -165,7 +175,7 @@ pub fn reserve(self: *Node, immediate: usize) !void {
 /// never allocate.
 pub fn parkPeekedAction(self: *Node) !Action {
     try reserve(self, 1);
-    const action = self.actions.queue.pop(self.allocator) orelse return error.NoPendingAction;
+    const action = pop(self) orelse return error.NoPendingAction;
     self.actions.parked_reservations += 1;
     return action;
 }
@@ -297,8 +307,7 @@ pub fn peekAction(self: *const Node) ?Action {
 
 /// Commit the action returned by `peekAction`, freeing any owned payload.
 pub fn consumePeekedAction(self: *Node) error{NoPendingAction}!void {
-    const action = self.actions.queue.pop(self.allocator) orelse
-        return error.NoPendingAction;
+    const action = pop(self) orelse return error.NoPendingAction;
     free(self, action);
 }
 
@@ -311,7 +320,7 @@ pub fn nextAction(self: *Node) ?Action {
         free(self, last);
         self.actions.last = null;
     }
-    while (self.actions.queue.pop(self.allocator)) |action| {
+    while (pop(self)) |action| {
         if (action == .dial and
             !self.beginDialEffect(action.dial.pending, action.dial.route_index))
         {

@@ -44,7 +44,7 @@ fn unread_channel() -> crate::Channel {
 /// Await `closing`, which must refuse with a timeout naming `cause` within one
 /// close deadline.
 async fn missed_deadline(closing: impl std::future::Future<Output = crate::Result<()>>, cause: &str) {
-	let deadline = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
+	let deadline = Duration::from_millis(sys::HOST_TRANSPORT_CLOSE_MS as u64);
 	let started = tokio::time::Instant::now();
 	let missed = tokio::time::timeout(deadline * 4, closing)
 		.await

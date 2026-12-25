@@ -12,9 +12,8 @@ import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outU64 } from "./internal/seam.ts";
 import { INVALID_ARGUMENT, UNSUPPORTED_VALUE } from "@glowcap/abi";
-import { checkHost, FetchFailed, FirstFailure, GlowcapError, retainSecondaryFailure } from "./errors.ts";
+import { checkHost, FetchFailed, GlowcapError, retainSecondaryFailure } from "./errors.ts";
 import { encodeArgs, forEachPromise, refStruct } from "./abi_value.ts";
-import { releaseRef } from "./gc.ts";
 import { type Argument, isReference, promiseArgument, Ref, refFromId } from "./value.ts";
 
 /** The Session callbacks every vow wait needs, named here so this module stays
@@ -50,12 +49,11 @@ export interface PromiseFactoryHandle extends VowWaitHandle {
 	readonly hostOwner: VowOutcomeOwner;
 	trackVow(handle: object, vow: bigint): void;
 	scheduleProgress(): void;
-	recordBackgroundFailure(failure: unknown): void;
 }
 
 /** What far-argument encoding needs: the Host that mints promise capabilities
- * and receives a release failure after an admitted call. */
-export type FarArgsHandle = Pick<PromiseFactoryHandle, "hostRaw" | "hostOwner" | "recordBackgroundFailure">;
+ * and takes back their retains. */
+export type FarArgsHandle = Pick<PromiseFactoryHandle, "hostRaw" | "hostOwner">;
 
 /** The Host owns tracking for occurrences projected from its FFI outcomes. */
 export interface VowOutcomeOwner extends UnexposedOutcomeOwner {
@@ -247,10 +245,11 @@ export function retainPromiseId(hostRaw: Ptr, hostOwner: object, promise: Remote
 }
 
 /** Far send or tell arguments encoded for the FFI, with each promise among
- * them lowered to the capability its Host mints (ADR-0068). The Host's queue holds its own retain once the call is
- * admitted, so `release` gives every minted retain back right after the FFI
- * call, admitted or refused. A promise another Host returned, an await-only
- * one, and a plain Promise are refused before any frame moves. */
+ * them lowered to the capability its Host mints (ADR-0068). The Host's queue
+ * holds its own retain once the call is admitted, so `release` hands every
+ * minted one to the Host's release queue, admitted or refused. A promise
+ * another Host returned, an await-only one, and a plain Promise are refused
+ * before any frame moves. */
 function encodeFarArgs(
 	h: FarArgsHandle,
 	args: Argument[],
@@ -258,15 +257,7 @@ function encodeFarArgs(
 ): { readonly buf: Uint8Array; release(): void } {
 	const minted: Ref[] = [];
 	const release = () => {
-		const failures = new FirstFailure();
-		for (const ref of minted.splice(0)) {
-			try {
-				releaseRef(h.hostRaw, ref);
-			} catch (error) {
-				failures.add(error);
-			}
-		}
-		failures.throwIfAny();
+		for (const ref of minted.splice(0)) h.hostOwner.discardGcArgument(ref);
 	};
 	try {
 		let lowered: Map<Promise<unknown>, Ref> | undefined;
@@ -284,19 +275,13 @@ function encodeFarArgs(
 		});
 		return { buf: encodeArgs(args, keep, lowered), release };
 	} catch (failure) {
-		try {
-			release();
-		} catch (cleanup) {
-			retainSecondaryFailure(failure, cleanup);
-		}
+		release();
 		throw failure;
 	}
 }
 
 /** Run one FFI call over far arguments and give their minted retains back on
- * every exit. Beside a refusal, a release failure rides it as a secondary.
- * After an admitted call, whose effect stands, a release failure is the
- * Host's to report. */
+ * every exit. */
 export function withFarArgs<T>(
 	h: FarArgsHandle,
 	args: Argument[],
@@ -304,23 +289,11 @@ export function withFarArgs<T>(
 ): T {
 	const keep: Uint8Array[] = [];
 	const encoded = encodeFarArgs(h, args, keep);
-	let result: T;
 	try {
-		result = call(encoded.buf);
-	} catch (failure) {
-		try {
-			encoded.release();
-		} catch (cleanup) {
-			retainSecondaryFailure(failure, cleanup);
-		}
-		throw failure;
-	}
-	try {
+		return call(encoded.buf);
+	} finally {
 		encoded.release();
-	} catch (cleanup) {
-		h.recordBackgroundFailure(cleanup);
 	}
-	return result;
 }
 
 /** Far-send mint→`RemotePromise`: encode args, mint the host vow

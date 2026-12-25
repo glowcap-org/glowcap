@@ -269,7 +269,7 @@ class _ListenersMixin(DriverLoopMixinBase):
             except asyncio.QueueEmpty:
                 return
             if isinstance(item, int):
-                self._ffi_session_release(ctypes.c_void_p(item))
+                self._discard_session(item)
 
     def completion(self, vow: int) -> asyncio.Future[bool]:
         """A future settled by the vow's COMPLETION event (True on SETTLE.

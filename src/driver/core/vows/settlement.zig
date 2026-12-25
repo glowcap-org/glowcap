@@ -222,8 +222,8 @@ pub const PendingCancel = union(enum) {
     /// named here without a dependency loop through this type, so it is
     /// spelled from its steps. An implementor that raises anything else fails
     /// to compile.
-    pub const CancelError = error{ UnknownCapability, ReleaseExceedsRetains } ||
-        foundation.error_sets.Of(capability.Registry.release) ||
+    pub const CancelError = capability.Registry.ReleaseError ||
+        foundation.error_sets.Of(host_admission.claimOwner) ||
         foundation.error_sets.Of(host_admission.checkOwnedSession) ||
         foundation.error_sets.Of(engine.Peer.sendBorrowed);
 };

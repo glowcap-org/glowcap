@@ -88,6 +88,7 @@ class _ProgressMixin(DriverLoopMixinBase):
                 self._advance_closing_listeners()
                 if self._wrapper is not None:
                     self._wrapper.drain_parked_releases()
+                    self._wrapper.drain_gc()
                 if self._released:
                     return
                 steps += 1
@@ -205,7 +206,7 @@ class _ProgressMixin(DriverLoopMixinBase):
                 future.set_result(event.session)
             elif event.session is not None:
                 self._unclaimed_sessions[event.session] = (False, None)
-                self._ffi_session_release(ctypes.c_void_p(event.session))
+                self._discard_session(event.session)
         elif event.kind == _c.DRIVER_EVENT_OPEN_FAILED:
             future = self._pending_dials.pop(event.operation_id, None)
             if future is not None and not future.done():
@@ -232,7 +233,7 @@ class _ProgressMixin(DriverLoopMixinBase):
                     accepts.put_nowait(event.session)
                 else:
                     self._unclaimed_sessions[event.session] = (False, None)
-                    self._ffi_session_release(ctypes.c_void_p(event.session))
+                    self._discard_session(event.session)
                     raise GlowcapError(_c.ERR_INTERNAL, f"accepted session names unknown listener {event.listener_id}")
         elif event.kind == _c.DRIVER_EVENT_SESSION_CLOSED:
             if event.session is not None:
@@ -259,7 +260,7 @@ class _ProgressMixin(DriverLoopMixinBase):
                     self._unclaimed_sessions[event.session] = (True, session_failure)
                 else:
                     self._unclaimed_sessions[event.session] = (True, session_failure)
-                    self._ffi_session_release(ctypes.c_void_p(event.session))
+                    self._discard_session(event.session)
         elif event.kind == _c.DRIVER_EVENT_COMPLETION:
             if self._wrapper is not None and isinstance(event.decoded, (Settle, Fail)):
                 host = self._wrapper

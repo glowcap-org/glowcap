@@ -154,7 +154,7 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
 /// A failed offer closes the wire with its own failure. Output that is left,
 /// a frame part written or anything the session still owes, can reach no one
 /// after the close. Unless the application cancelled the session, the close is
-/// then `error.QueuedOutputDiscarded` (`HostSession.discardsOutput`) instead of
+/// then `error.QueuedOutputDiscarded` (`HostSession.transportVerdict`) instead of
 /// clean.
 ///
 /// A session still in its handshake has no such output, and no hello can open
@@ -183,8 +183,7 @@ fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
         Internal.listHeldInput(self, wire);
         return .{ .fed = 0 };
     }
-    const discarded = session.discardsOutput(@intFromBool(wire.link.pending != null));
-    Internal.closeWire(self, wire, if (discarded) error.QueuedOutputDiscarded else null);
+    Internal.closeWire(self, wire, null);
     return .closed;
 }
 

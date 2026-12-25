@@ -4,8 +4,8 @@ import {
 	CODEC,
 	DESIGNATOR_SCHEME_ADDRESS,
 	DESIGNATOR_SCHEME_KEY,
-	DRIVER_TRANSPORT_CLOSE_MS,
 	FRAME_TOO_LARGE,
+	HOST_TRANSPORT_CLOSE_MS,
 	TIMEOUT,
 } from "@glowcap/abi";
 import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
@@ -74,7 +74,7 @@ async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
 		`the Host close reported ${String(closed.reason)}`,
 	);
 	assert(host.released, "the missed deadline left the Host unreleased");
-	assert(waited <= DRIVER_TRANSPORT_CLOSE_MS + 1, `the Host close took ${waited} ms`);
+	assert(waited <= HOST_TRANSPORT_CLOSE_MS + 1, `the Host close took ${waited} ms`);
 }
 
 /** Run `check` over an established session's dialing Host and channel. */
@@ -562,6 +562,30 @@ Deno.test("a read that fails under a finishing close is its result exactly while
 		}
 		assert(failed > output, `waiting=${waiting}: only ${failed} turns had output to write`);
 	}
+});
+
+Deno.test("a session this side abandons loses no output, even a frame it was writing", async () => {
+	await withRig(async (rig) => {
+		const { accepted, acceptSide, dialed } = rig;
+		const write = acceptSide.write;
+		let replies = 0;
+		acceptSide.write = (data) => {
+			const text = new TextDecoder().decode(data);
+			if (text.includes("op:deliver")) replies++;
+			// Only the second reply is left to take, and taking it runs the release.
+			if (text.includes("op:gc-exports") && replies === 1) {
+				accepted.host.parkRelease(() => void accepted.closeTransport());
+			}
+			return write(data);
+		};
+		accepted.host.publish("last", () => null);
+		deliverTogether(rig, "last");
+		const fetched = outcome(Promise.all([dialed.fetch("service"), dialed.fetch("last")]).then(() => {}));
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(replies === 1, `the abandoned session wrote ${replies} replies`);
+		assert(served.status === "fulfilled", "serve reported output this side gave up");
+		await within(fetched, 2_000, "the unanswered fetch");
+	});
 });
 
 Deno.test("a read that fails under a cancelling close is never its result", async () => {

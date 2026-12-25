@@ -459,8 +459,8 @@ fn closeBeforeFetchAnswered(source: *h.Hosted, source_backend: *h.loam.Volatile,
         };
         if (sent) break;
     } else return error.FetchNotSent;
-    try source.host.transportClosed(pair.a, "transport closed in this scenario", 0);
-    try target.host.transportClosed(pair.b, "transport closed in this scenario", 0);
+    _ = try source.host.transportClosed(pair.a, "transport closed in this scenario", .ended, 0);
+    _ = try target.host.transportClosed(pair.b, "transport closed in this scenario", .ended, 0);
     try retireSession(&source.host, pair.a);
     try retireSession(&target.host, pair.b);
     for (0..256) |_| {

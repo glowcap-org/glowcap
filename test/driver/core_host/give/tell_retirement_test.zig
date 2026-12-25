@@ -6,6 +6,7 @@ const glowcap = @import("glowcap");
 const h = @import("../harness.zig");
 const support = @import("../../../support/core_host.zig");
 const signedGive = @import("../../../engine/node/harness.zig").testGiveBytes;
+const fixture = @import("../pending_fixture.zig");
 const Host = glowcap.driver.core.Host;
 const model = glowcap.ocapn.model;
 const a = std.testing.allocator;
@@ -66,5 +67,40 @@ test "core host: broken deferred tell retires a finishing source distinct from i
                 }
             }
         }
+    }
+}
+
+test "core host: a session's end reports the tells others queued on its promises, and none of its own" {
+    for ([_]enum { release, transport }{ .release, .transport }) |end| {
+        var f: fixture.Fixture = undefined;
+        try f.init(0xaa, "127.0.0.1:7975");
+        defer f.deinit();
+        var undelivered: fixture.Undelivered = .{ .expected = error.PromiseBroken };
+        f.host.vat.told_failure_observer = &undelivered.observer;
+        var third = support.init(a, @splat(0xac), .{ .thread_policy = .unchecked });
+        defer third.deinit();
+        const other = (try h.host_pair.openPair(&f.host, &third, "127.0.0.1:7976")).a;
+        const ending = f.pair.a;
+        const arena = f.arena.allocator();
+
+        // A promise for the partner's answer, which the session's end breaks.
+        var resolver: u64 = 0;
+        const holder = try fixture.spawn(&f.partner, fixture.Holder, .{ .resolver = &resolver });
+        defer f.partner.releaseCapabilityTerminal(holder);
+        const far = try f.carry(holder, 0x4b);
+        const promise = try f.host.vowCapability(try f.host.sendValues(ending, far, "hold", &.{}, arena));
+        try f.pump();
+
+        try f.host.tellValues(ending, promise, "own", &.{}, arena);
+        try f.host.tellValues(other, promise, "other", &.{}, arena);
+        try std.testing.expectEqual(@as(usize, 0), undelivered.named + undelivered.other);
+        if (end == .transport) _ = try f.host.transportClosed(ending, "transport gone", .ended, 0);
+        try f.host.releaseSession(ending);
+        while (try f.host.nextAction()) |_| {}
+        try std.testing.expectEqual(@as(usize, 1), undelivered.named);
+        try std.testing.expectEqual(@as(usize, 0), undelivered.other);
+        try std.testing.expectEqual(@as(u24, 0), other.pendingOperations());
+        f.host.releaseCapabilityTerminal(promise);
+        f.host.releaseCapabilityTerminal(far);
     }
 }

@@ -42,6 +42,10 @@ pub const testing = if (builtin.is_test) struct {
         host_pump.endSession(core_host, session, err);
     }
 
+    pub fn condemnRemainingSessions(core_host: *host.Host, err: anyerror, message: []const u8) void {
+        @import("sessions.zig").condemnRemainingSessions(core_host, err, message);
+    }
+
     pub fn markDirty(core_host: *host.Host, peer_handle: @import("engine").PeerHandle) void {
         host_pump.testing.markDirty(core_host, peer_handle);
     }
@@ -50,6 +54,7 @@ pub const testing = if (builtin.is_test) struct {
         host_pump.finishCommittedWork(core_host, session);
     }
 
+    pub const retriesLater = host_pump.retriesLater;
     pub const retainFailureMessage = host_action.retainFailureMessage;
 } else struct {};
 pub const drainActions = action_drain.drainActions;
@@ -70,6 +75,10 @@ pub const default_max_sessions = Host.default_max_sessions;
 // the C ABI's `libglowcap_host` are its embedders.
 pub const Host = host.Host;
 pub const HostSession = host.HostSession;
+/// How a session's transport ended, and which failure the session ends with
+/// (`HostSession.transportVerdict`).
+pub const TransportEnd = @import("host/session/transport_close.zig").TransportEnd;
+pub const SessionEnd = @import("host/session/transport_close.zig").SessionEnd;
 pub const sealedDesignatorFromSeed = @import("sessions/secrets.zig").sealedDesignatorFromSeed;
 pub const Broken = @import("engine").Broken;
 pub const BreakCause = @import("engine").BreakCause;
@@ -117,6 +126,8 @@ pub const default_handshake_timeout_ms = vocab.default_handshake_timeout_ms;
 pub const default_handshake_budget = vocab.default_handshake_budget;
 pub const discovery_retry_ms = vocab.discovery_retry_ms;
 pub const discovery_max_attempts = vocab.discovery_max_attempts;
+pub const transport_close_ms = vocab.transport_close_ms;
+pub const memory_retry_ms = vocab.memory_retry_ms;
 pub const max_local_forward_hops = vocab.max_local_forward_hops;
 pub const Budget = vocab.Budget;
 pub const SettleCapture = vocab.SettleCapture;

@@ -54,6 +54,7 @@ from scenarios import (
     loop_fairness,
     reference_ownership,
     runtime,
+    transport_ends,
     transports,
     value_ownership,
     verbs,
@@ -119,13 +120,13 @@ def main() -> int:
     failures._publication_miss_query_respects_provenance()
     failures._driver_failure_preserves_carrier_detail()
     failures._gift_id_completion_preserves_ffi_refusal()
-    vow_lifetime.gc_release_refusal_stays_owned()
     vow_lifetime.retired_gc_ignores_late_finalizers()
     asyncio.run(vow_lifetime.abandoned_vow_drops_pending_completion())
     asyncio.run(vow_lifetime.late_outcomes_count_only_live_rows())
     asyncio.run(vow_lifetime.refused_observation_reclaims_a_delivered_result())
     asyncio.run(vow_lifetime.promise_adoption_releases_every_post_mint_failure())
     print("python test OK: a dropped promise abandons its local completion row")
+    asyncio.run(transport_ends.run())
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")
     asyncio.run(iroh_failures._iroh_read_returns_one_chunk())

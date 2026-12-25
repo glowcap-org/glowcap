@@ -40,10 +40,6 @@ typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 #define GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS 10000
 /* Default GlowcapDriverOptions.settle_ms. */
 #define GLOWCAP_DRIVER_DEFAULT_SETTLE_MS 10000
-/* Milliseconds a session has to close once its partner ends its stream or the session itself ends. The work the Host still owes the partner and the partner's reading of the final frames share it, and then the loop ends the transport. */
-#define GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS 5000
-/* Milliseconds between two tries of a drain that ran out of memory. The interval is fixed. glowcap_host_next_action states the whole retry rule, which the loop follows and a caller of the byte-fed Host repeats. */
-#define GLOWCAP_DRIVER_MEMORY_RETRY_MS 250
 /* Default GlowcapDriverOptions.busy_poll_ns. */
 #define GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS 0
 /* Longest GlowcapDriverOptions.busy_poll_ns the loop adopts; a longer window is refused. */

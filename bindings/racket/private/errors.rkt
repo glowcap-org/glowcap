@@ -106,6 +106,11 @@
 
 (define (check/host code) (check-with code host-last-error host-last-error-cause))
 
+;; The failure `check/host` would raise for `code`, for a caller that records it.
+(define (host-failure code)
+  (define message (host-last-error))
+  (cause-failure code message (host-last-error-cause)))
+
 ;; Predicates establish provenance before interpreting diagnostic text.
 (define (glowcap-application-message failure)
   (and (exn:fail:glowcap:broken? failure)

@@ -209,23 +209,23 @@ export class Session {
 	 * partner key the transport itself authenticated (a WebRTC designator the
 	 * DTLS handshake bound, an iroh node id), bound before the first partner
 	 * byte, or `null` for a transport with no channel proof. Every caller
-	 * states it, so a transport with a proof cannot drop it in silence.
-	 * Binding-internal. */
+	 * states it, so a transport with a proof cannot drop it in silence. An
+	 * abort of `request.signal` closes the session. Binding-internal. */
 	static async establishDialedLocator(
 		host: Host,
 		locator: Locator,
 		transport: Channel,
 		handshakeTimeoutMs: number | null,
 		verifiedChannelKey: string | null,
-		pendingDial?: ConnectorRequest["pendingDial"],
+		request: Pick<ConnectorRequest, "pendingDial" | "signal"> = {},
 	): Promise<Session> {
 		let session: Session | null = null;
 		try {
-			session = new Session(openDialed(host.raw, locator, pendingDial), host, transport);
+			session = new Session(openDialed(host.raw, locator, request.pendingDial), host, transport);
 			// Before the first partner byte, which is the only window a realizer's
 			// proof can be weighed in.
 			if (verifiedChannelKey) session.bindVerifiedChannelKey(verifiedChannelKey);
-			await session.#state.establish(handshakeTimeoutMs);
+			await session.#state.establish(handshakeTimeoutMs, request.signal);
 			return session;
 		} catch (error) {
 			await retainCleanupFailures(error, [() => session == null ? transport.close() : session.closeTransport()]);

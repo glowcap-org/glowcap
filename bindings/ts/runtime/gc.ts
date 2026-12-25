@@ -7,7 +7,8 @@
 
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { checkHost, retainSecondaryFailure } from "./errors.ts";
+import { INTERNAL, OK, releaseResultCode, WOULD_BLOCK } from "@glowcap/abi";
+import { type GlowcapError, hostError, retainSecondaryFailure } from "./errors.ts";
 import { refStruct } from "./abi_value.ts";
 import { ab } from "./internal/seam.ts";
 import { type Argument, isReference, PSet, PStruct, Ref, refFromId, Tagged } from "./value.ts";
@@ -16,8 +17,12 @@ import { type Argument, isReference, PSet, PStruct, Ref, refFromId, Tagged } fro
 export interface GcHandle {
 	readonly released: boolean;
 	readonly hostRaw: Ptr;
+	/** Whether a behavior is running, when the Host refuses a vow's release. */
+	readonly insideTurn: boolean;
 	kick(): void;
 	recordFailure(failure: unknown): void;
+	/** Record a release that failed for good, which has no caller. */
+	recordRelease(failure: GlowcapError): void;
 	abandonVow(vow: bigint): void;
 	/** Park a drain on the event loop (finalizer path must not call host FFI). */
 	scheduleDrain(run: () => void): void;
@@ -155,38 +160,36 @@ export class HostGc {
 	}
 
 	/** Drain parked GC releases: one release delta per reclaimed token, then
-	 * a kick so the op:gc-exports flushes. A token leaves the queue only after
-	 * its FFI release commits. A scheduled drain has no immediate caller,
-	 * so its exact failure is retained and raised by the next observable drain. */
+	 * a kick so the op:gc-exports flushes. Vows wait for a running behavior to
+	 * return. */
 	drainGc(): void {
 		const h = this.#h;
 		if (h === null || (this.pending.length === 0 && this.pendingVows.length === 0) || h.released) return;
-		let refsCommitted = 0;
-		let vowsCommitted = 0;
-		try {
-			for (const token of this.pending) {
-				checkHost(
-					hostS.glowcap_host_ref_release(
-						h.hostRaw,
-						ab(refStruct(refFromId(token))),
-						1n,
-					),
-				);
-				refsCommitted += 1;
-			}
-			for (const vow of this.pendingVows) {
-				h.abandonVow(vow);
-				checkHost(hostS.glowcap_host_vow_release(h.hostRaw, vow));
-				vowsCommitted += 1;
-			}
-		} finally {
-			this.pending.splice(0, refsCommitted);
-			for (let index = 0; index < vowsCommitted; index += 1) {
-				this.#pendingVowIds.delete(this.pendingVows[index]);
-			}
-			this.pendingVows.splice(0, vowsCommitted);
+		const refs = this.#releaseEach(h, this.pending, (token) => releaseRef(h.hostRaw, refFromId(token)));
+		const vows = !h.insideTurn && this.#releaseEach(h, this.pendingVows, (vow) => {
+			h.abandonVow(vow);
+			this.#pendingVowIds.delete(vow);
+			return hostS.glowcap_host_vow_release(h.hostRaw, vow);
+		});
+		for (const vow of this.pendingVows) this.#pendingVowIds.add(vow);
+		if (refs || vows) h.kick();
+	}
+
+	/** Make each queued release, by the rule `glowcap_host_ref_release` states.
+	 * One refused for want of memory or room stays queued for a later drain and
+	 * holds back no other. Any other failure is recorded, and that release is
+	 * dropped. Returns whether any left the queue. */
+	#releaseEach(h: GcHandle, queue: bigint[], release: (id: bigint) => number): boolean {
+		const count = queue.length;
+		let kept = 0;
+		for (let index = 0; index < count; index++) {
+			const id = queue[index];
+			const rc = release(id);
+			if (rc === INTERNAL || rc === WOULD_BLOCK) queue[kept++] = id;
+			else if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
 		}
-		h.kick();
+		queue.splice(kept, count - kept);
+		return kept < count;
 	}
 
 	/** Transfer one callerless vow release to the Host owner loop. */
@@ -230,11 +233,8 @@ export class HostGc {
 	}
 }
 
-/** Release one import deterministically, because the application says it is
- * done with the capability rather than because a collector reclaimed it.
- *
- * Lives here beside the finalizer path because both release the same opaque
- * Host identity; the Host resolves whether any wire GC is required. */
-export function releaseRef(hostRaw: Ptr, ref: Ref): void {
-	checkHost(hostS.glowcap_host_ref_release(hostRaw, ab(refStruct(ref)), 1n));
+/** Release one application retain, and return the FFI release result. The Host
+ * resolves whether any wire GC is required. */
+export function releaseRef(hostRaw: Ptr, ref: Ref): number {
+	return hostS.glowcap_host_ref_release(hostRaw, ab(refStruct(ref)), 1n);
 }

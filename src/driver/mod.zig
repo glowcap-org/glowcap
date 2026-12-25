@@ -102,8 +102,8 @@ pub const default_handshake_budget = driver_core.default_handshake_budget;
 pub const default_wire_buffer_bytes = host_runtime.default_wire_buffer_bytes;
 pub const default_listener_setup_ms = host_runtime.default_listener_setup_ms;
 pub const default_settle_ms = host_runtime.default_settle_ms;
-pub const transport_close_ms = host_runtime.transport_close_ms;
-pub const memory_retry_ms = host_runtime.memory_retry_ms;
+pub const transport_close_ms = driver_core.transport_close_ms;
+pub const memory_retry_ms = driver_core.memory_retry_ms;
 pub const default_settle_budget: driver_core.Budget = .{ .ms = @intCast(host_runtime.default_settle_ms) };
 pub const default_max_pending_opens = host_runtime.default_max_pending_opens;
 /// The owning, one-call application session `connect`/`listen` hand back

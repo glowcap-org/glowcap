@@ -37,7 +37,7 @@ class _DialingMixin(DriverLoopMixinBase):
         except asyncio.CancelledError as cancelled:
             if future.done() and not future.cancelled() and future.exception() is None:
                 try:
-                    self._ffi_session_release(ctypes.c_void_p(future.result()))
+                    self._discard_session(future.result())
                 except BaseException as cleanup:
                     _retain_cleanup_failure(cancelled, cleanup)
             raise

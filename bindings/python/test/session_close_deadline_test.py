@@ -7,9 +7,10 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from glowcap import Host, Locator, PendingWork, _action, tcp
+from glowcap import Host, Locator, PendingWork, _action, _pump, tcp
 from glowcap import _constants as _abi
 from glowcap._errors import GlowcapError
+from glowcap._host import progress as _progress
 from glowcap._session import Session
 from held_channel import accept, dial, held_pair, retire, turns
 
@@ -78,7 +79,7 @@ class SessionCloseDeadlineTest(unittest.TestCase):
             await host.kick_actions()
             session.request_flush()
             await asyncio.wait_for(channel.write_started.wait(), 3)
-            with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
+            with patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 20):
                 with self.assertRaises(GlowcapError) as closed:
                     await asyncio.wait_for((session if close_session else host).close(), 3)
             self.assertEqual(closed.exception.code, _abi.ERR_TIMEOUT)
@@ -103,7 +104,7 @@ class SessionCloseDeadlineTest(unittest.TestCase):
                 await host.kick_actions()
                 session.request_flush()
                 await asyncio.wait_for(channel.write_started.wait(), 3)
-                with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
+                with patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 20):
                     with self.assertRaises(GlowcapError) as closed:
                         await asyncio.wait_for(host.close(), 3)
                 self.assertEqual(closed.exception.code, _abi.ERR_TIMEOUT)
@@ -123,7 +124,7 @@ class SessionCloseDeadlineTest(unittest.TestCase):
             session = Session._open_dialed_locator(
                 host, Locator(_abi.TRANSPORT_TCP, tcp.address_designator("127.0.0.1", 1), {}, "boolean-false"), channel
             )
-            with patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20):
+            with patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 20):
                 session.close_transport()
                 await asyncio.wait_for(session._await_terminal(), 3)
             deadline = session._close_deadline
@@ -242,7 +243,7 @@ class LastWriteTest(unittest.TestCase):
         for outcome in ("written", "failed", "unread"):
             with (
                 self.subTest(outcome=outcome),
-                patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 100 if outcome == "unread" else 5000),
+                patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 100 if outcome == "unread" else 5000),
             ):
                 asyncio.run(run(outcome))
 
@@ -325,6 +326,99 @@ class LastWriteTest(unittest.TestCase):
                 with self.subTest(ending=ending, written=written):
                     asyncio.run(run(ending, written))
 
+    def test_a_read_that_fails_after_the_session_closed_is_no_failure(self) -> None:
+        async def run(asked: bool) -> None:
+            server, client = Host(), Host()
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            served = accepted.serve()
+            read_failure = OSError("read failed")
+            deliver_close = accepted.close_after_flush
+
+            def deliver_close_as_the_read_fails(result: int) -> None:
+                server_end.inbound.put_nowait(read_failure)
+                deliver_close(result)
+
+            try:
+                await turns()
+                with patch.object(accepted, "close_after_flush", deliver_close_as_the_read_fails):
+                    if asked:
+                        await asyncio.wait_for(accepted.close(), 3)
+                    else:
+                        # The partner's abort reaches the Host outside the serve
+                        # loop, so the Host's CLOSE finds the loop in its read.
+                        client_end.held = bytearray()
+                        client_end.close = lambda: None
+                        await asyncio.wait_for(dialed.close(), 3)
+                        abort = bytes(client_end.held)
+                        rc = _pump._host.glowcap_host_session_feed_bytes(accepted.raw, abort, len(abort))
+                        self.assertEqual(rc, _abi.OK)
+                        server.schedule_kick()
+                    await asyncio.wait((served,), timeout=3)
+                self.assertTrue(accepted.close_delivered)
+                self.assertIsNone(served.exception())
+                self.assertEqual(accepted.terminal_failures, ())
+            finally:
+                await retire((server, client), (server_end, client_end), [served])
+
+        for asked in (True, False):
+            with self.subTest(asked=asked):
+                asyncio.run(run(asked))
+
+
+class TransportReportTest(unittest.TestCase):
+    """What the Host is told when a session's transport ends."""
+
+    def _end(self, body) -> None:
+        async def run() -> None:
+            server, client = Host(), Host()
+            client.publish("notes", lambda _verb, _args: None)
+            ends = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
+            pending: list[asyncio.Future] = [accepted.serve(), dialed.serve()]
+            try:
+                target = await asyncio.wait_for(accepted.fetch("notes"), 3)
+                await turns()
+                await body(accepted, target)
+            finally:
+                await retire((server, client), ends, pending)
+
+        asyncio.run(run())
+
+    def test_a_taken_frame_that_cannot_be_copied_counts_as_unwritten(self) -> None:
+        async def body(accepted, target) -> None:
+            lost = MemoryError("no room for the frame")
+            with patch.object(_pump, "_copy_managed_frame", side_effect=lost):
+                await accepted.tell(target, "last", [])
+                with self.assertRaises(MemoryError) as raised:
+                    await asyncio.wait_for(accepted.serve(), 3)
+            self.assertIs(raised.exception, lost)
+            (verdict,) = getattr(lost, "secondary", ())
+            self.assertIn("QueuedOutputDiscarded", str(verdict))
+
+        self._end(body)
+
+    def test_a_refused_report_is_made_again_at_release(self) -> None:
+        async def body(accepted, _target) -> None:
+            report = _pump._host.glowcap_host_session_transport_closed
+            raw = accepted.raw
+            answers: list[int] = []
+
+            def refuse_once(*args) -> int:
+                if args[0] is not raw:
+                    return report(*args)
+                answers.append(report(*args) if answers else _abi.ERR_INVALID_ARGUMENT)
+                return answers[-1]
+
+            with patch.object(_pump._host, "glowcap_host_session_transport_closed", refuse_once):
+                accepted.transport.inbound.put_nowait(None)
+                with self.assertRaises(GlowcapError) as raised:
+                    await asyncio.wait_for(accepted.serve(), 3)
+            self.assertEqual(raised.exception.code, _abi.ERR_INVALID_ARGUMENT)
+            self.assertEqual(answers, [_abi.ERR_INVALID_ARGUMENT, _abi.OK])
+
+        self._end(body)
+
 
 class _FailingDrains:
     """Fails one Host's action drains: the first ``refusals`` of them, or all
@@ -346,8 +440,8 @@ class _FailingDrains:
 
         self._patches = (
             patch.object(_action._host, "glowcap_host_pump_drain", refuse),
-            patch.object(_abi, "DRIVER_MEMORY_RETRY_MS", self.RETRY_MS),
-            patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", close_ms),
+            patch.object(_abi, "HOST_MEMORY_RETRY_MS", self.RETRY_MS),
+            patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", close_ms),
         )
 
     def __enter__(self) -> _FailingDrains:
@@ -451,6 +545,34 @@ class FailedDrainTest(unittest.TestCase):
 
             with self.subTest(ending=ending):
                 self._with_pair(body)
+
+    def test_a_failed_action_is_listed_once_and_stays_off_the_close(self) -> None:
+        failure = RuntimeError("the action failed")
+
+        async def fail(*_args) -> None:
+            raise failure
+
+        async def run(arm: str) -> None:
+            host = Host()
+            if arm == "cancel dial":
+                with patch.object(host, "cancel_dial_task", fail):
+                    host.start_dial_cancellation(1, 0)
+                    await turns()
+            else:
+                parked: list = [([None], False, None), ([], False, None)]
+                with (
+                    patch.object(_progress, "_park_actions", lambda _host: parked.pop(0)),
+                    patch.object(_progress, "_run_action", fail),
+                ):
+                    await host.kick_actions()
+            events = [(event.operation, event.primary_message) for event in host.take_failures()]
+            self.assertEqual(events, [("host.action", str(failure))])
+            await asyncio.wait_for(host.close(), 3)
+            self.assertEqual(host.take_failures(), ())
+
+        for arm in ("drained", "cancel dial"):
+            with self.subTest(arm=arm):
+                asyncio.run(run(arm))
 
     def test_a_handshake_keeps_its_own_deadline(self) -> None:
         async def run(refusals: int | None) -> None:

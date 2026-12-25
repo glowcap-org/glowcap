@@ -473,7 +473,13 @@ impl HostShared {
 		}
 		// SAFETY: `session` is a byte-fed session handle this Host minted and its owner hands over for its one release,
 		// which runs before the Host's own.
-		check_host(unsafe { ffi::glowcap_host_session_release(session) })
+		let rc = unsafe { ffi::glowcap_host_session_release(session) };
+		match crate::gc::Released::from_result(rc) {
+			crate::gc::Released::Done(Ok(())) => {}
+			crate::gc::Released::Done(Err(error)) => self.report_host_failure("host.release", &error),
+			crate::gc::Released::Kept(error) => return Err(error),
+		}
+		Ok(())
 	}
 
 	/// The raw `GlowcapHost` handle.

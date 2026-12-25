@@ -466,7 +466,9 @@ unsafe extern "C" {
 		session: *mut GlowcapHostSession,
 		message: *const c_uchar,
 		message_len: usize,
+		transport_end: c_uint,
 		frames_unwritten: c_uint,
+		out_outcome: *mut u32,
 	) -> c_int;
 	pub fn glowcap_host_session_set_exporter_location(
 		session: *mut GlowcapHostSession,

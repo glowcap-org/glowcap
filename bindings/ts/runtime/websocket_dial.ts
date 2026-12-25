@@ -25,13 +25,6 @@ export async function dialWebSocketSession(
 	const started = performance.now();
 	const channel = await openWithin(url, budgetMs, request.signal);
 	const remainingMs = budgetMs ? Math.max(1, Math.ceil(budgetMs - (performance.now() - started))) : budgetMs;
-	const cancel = (): void => {
-		// The enclosing refused dial awaits this exact idempotent barrier and
-		// attaches its failure to that primary.
-		// best-effort: that dial reads the same barrier, so only the abort listener's copy is dropped.
-		void channel.close().catch(() => {});
-	};
-	request.signal?.addEventListener("abort", cancel, { once: true });
 	try {
 		return await abortable(
 			Session.establishDialedLocator(
@@ -40,7 +33,7 @@ export async function dialWebSocketSession(
 				channel,
 				remainingMs,
 				verifiedChannelKey,
-				request.pendingDial,
+				request,
 			),
 			request.signal,
 			(error) => host.recordCallerlessBindingFailure("websocket.session.cancel.cleanup", error),
@@ -49,8 +42,6 @@ export async function dialWebSocketSession(
 	} catch (error) {
 		await retainCleanupFailures(error, [() => channel.close()]);
 		throw error;
-	} finally {
-		request.signal?.removeEventListener("abort", cancel);
 	}
 }
 

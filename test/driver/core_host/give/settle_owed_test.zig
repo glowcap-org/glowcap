@@ -26,8 +26,7 @@ test "core host: a transport close reports a tell whose settle has not run" {
         defer f.deinit();
         // The withdraw's own answer release is not output the close reports.
         if (told) try tellPending(&f);
-        const closed = f.recipient.transportClosed(f.dialed, "transport gone", 0);
-        if (told) try std.testing.expectError(error.QueuedOutputDiscarded, closed) else try closed;
+        try std.testing.expectEqual(if (told) @import("glowcap").driver.core.SessionEnd.session else .clean, try f.recipient.transportClosed(f.dialed, "transport gone", .ended, 0));
         try std.testing.expect(f.dialed.isTerminating());
     }
 }

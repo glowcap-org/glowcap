@@ -8,6 +8,7 @@ test {
     _ = @import("core_host/borrowed_lift_answers_test.zig");
     _ = @import("core_host/settled_data_bounds_test.zig");
     _ = @import("core_host/finish_test.zig");
+    _ = @import("core_host/finish_order_test.zig");
     _ = @import("core_host/pressure_test.zig");
     _ = @import("core_host/committed_send_test.zig");
     _ = @import("core_host/reply_bound_test.zig");

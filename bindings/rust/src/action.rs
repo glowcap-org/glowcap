@@ -54,6 +54,11 @@ unsafe extern "C" fn park_arm(
 /// only the rest for the next drain. The hooks struct and the parked vec stay
 /// alive for the duration of the C call.
 pub(crate) fn park(host: &HostShared) -> (Vec<HostAction>, Result<bool>) {
+	#[cfg(test)]
+	if host.kicks.starved.get() {
+		let refused = Error::with_detail(sys::ERR_INTERNAL, "host: OutOfMemory".to_string());
+		return (Vec::new(), Err(refused));
+	}
 	let mut parked: Vec<HostAction> = Vec::new();
 	let hooks = ffi::GlowcapHostPumpHooks {
 		ctx: &mut parked as *mut Vec<HostAction> as *mut core::ffi::c_void,
@@ -162,8 +167,7 @@ impl HostActionHandlers for Handlers<'_> {
 				// The session's writer task owns the write, so this drain, and the
 				// serve loop running it, keeps reading while the partner is slow to.
 				if let Err(error) = crate::pump::writer::request_flush(&session) {
-					session.record_wire_failure(error);
-					session.close_transport();
+					session.fail_write(error);
 				}
 				// The serve result and pending vows carry this session-scoped
 				// failure. It is handled here so an unrelated Host drain does not
@@ -179,8 +183,7 @@ impl HostActionHandlers for Handlers<'_> {
 		if let Some(session) = target {
 			session.record_close_result(result);
 			if let Err(error) = crate::pump::writer::close_after_flush(&session) {
-				session.record_wire_failure(error);
-				session.close_transport();
+				session.fail_write(error);
 			}
 		}
 		Ok(())

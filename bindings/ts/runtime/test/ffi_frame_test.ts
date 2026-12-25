@@ -1,7 +1,6 @@
 import { FRAME_BYTES_OFF, FRAME_LEN_OFF } from "../internal/constants.ts";
 import { ffi, NULL } from "../internal/ffi/runtime.ts";
 import { HostGc } from "../gc.ts";
-import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
 import {
 	AsyncFfiFrame,
@@ -107,53 +106,15 @@ Deno.test("checkedMaxFrameBytes refuses values a usize waterline cannot represen
 	}
 });
 
-Deno.test("HostGc retains a release token until the FFI release commits", () => {
-	const gc = new HostGc();
-	const abandoned: bigint[] = [];
-	gc.bind({
-		released: false,
-		hostRaw: NULL,
-		kick: () => {},
-		recordFailure: () => {},
-		abandonVow: (vow) => abandoned.push(vow),
-		scheduleDrain: () => {},
-	});
-	gc.pending.push(17n);
-	let first: unknown;
-	try {
-		gc.drainGc();
-	} catch (failure) {
-		first = failure;
-	}
-	if (!(first instanceof GlowcapError)) {
-		throw new Error(`expected exact null-host refusal, got ${String(first)}`);
-	}
-	if (gc.pending.length !== 1 || gc.pending[0] !== 17n) {
-		throw new Error(`refused release discarded its token: ${gc.pending}`);
-	}
-
-	gc.pending.length = 0;
-	gc.pendingVows.push(19n);
-	try {
-		gc.drainGc();
-	} catch {
-		// The null Host is the deliberate FFI refusal.
-	}
-	if (gc.pendingVows.length !== 1 || gc.pendingVows[0] !== 19n) {
-		throw new Error(`refused vow release discarded its token: ${gc.pendingVows}`);
-	}
-	if (abandoned.length !== 1 || abandoned[0] !== 19n) {
-		throw new Error(`vow release did not abandon local observation: ${abandoned}`);
-	}
-});
-
 Deno.test("HostGc retirement discards queues and ignores late finalizers", () => {
 	const gc = new HostGc();
 	gc.bind({
 		released: false,
 		hostRaw: NULL,
+		insideTurn: false,
 		kick: () => {},
 		recordFailure: () => {},
+		recordRelease: () => {},
 		abandonVow: () => {
 			throw new Error("retired GC touched vow state");
 		},
@@ -177,8 +138,10 @@ Deno.test("HostGc retries scheduler refusal without duplicating a vow release", 
 	gc.bind({
 		released: false,
 		hostRaw: NULL,
+		insideTurn: false,
 		kick: () => {},
 		recordFailure: () => {},
+		recordRelease: () => {},
 		abandonVow: () => {},
 		scheduleDrain: () => {
 			if (refuse) {

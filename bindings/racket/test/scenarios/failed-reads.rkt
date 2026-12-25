@@ -186,8 +186,7 @@
 (printf "racket test OK: a cancelled close is decided by the frame in flight\n")
 
 ;; Section: a finish that ran out of its grace period is cancelled by the library. A read
-;; that fails after that leaves the missed grace as the close's error, and the serve of
-;; a session that its Host closed returns.
+;; that fails after that leaves the missed grace as the close's error.
 (for ([scope (in-list '(session host))])
   (define-values (r silent _call) (open-waiting-rig))
   (define read-failed (make-semaphore 0))
@@ -207,7 +206,9 @@
                (not (regexp-match? #rx"the read failed" (exn-message closed)))
                (zero? (exn:fail:glowcap-secondary-count closed)))
           (format "a ~a finish out of grace keeps that error: ~s" scope closed))
-  (expect (not (and (exn? served) (regexp-match? #rx"the read failed" (exn-message served))))
+  ;; The missed grace is the result of what was asked to finish, so the serve raises
+  ;; the session's own and says nothing of its Host's.
+  (expect (if (eq? scope 'session) (eq? served closed) (void? served))
           (format "the serve of a ~a finish out of grace: ~s" scope served))
   (close-rig! r))
 (printf "racket test OK: a finish out of grace is a cancelled close\n")

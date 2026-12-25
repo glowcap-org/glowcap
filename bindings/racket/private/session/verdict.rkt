@@ -17,7 +17,6 @@
 (provide session-close-begun?
          session-last-abort
          capture-feed-refusal
-         raise-feed-refusal
          report-transport-closed!)
 
 ;; Whether the application asked this session or its whole Host to close, or the
@@ -44,52 +43,65 @@
     [(= rc WOULD-BLOCK) #f]
     [else (check/host rc) (abort-info<-c out)]))
 
-;; Report that `c` lost its transport, and return whether the library discarded
-;; anything with it. The caller is in the locked half of a drain bracket, so terminal
-;; FAIL completions drain in order. `read-failure` is what a read raised when that is
-;; how the transport ended. It is the session's error, except under a close that lost
-;; nothing. What the library discards is its consequence, or the error itself when
-;; there is no other.
+;; Tell the library that the transport of `c` ended `how`, a `TRANSPORT-` constant, and
+;; record the failure it answers with. Without one, this side let go of a transport that
+;; had not failed. A missed close deadline is a failed write, however the caller came
+;; here. `error` is what the transport raised, or #f. The library alone decides whether
+;; that error is the session's. The caller is in the locked half of a drain bracket, so
+;; terminal FAIL completions drain in order.
 ;;
-;; A repeated report would answer the same discard, so only the first one asks. The
-;; library refuses a report, without ending the session, only inside a callback or for
-;; a transport its driver owns. No callback reaches a locked half, and the driver's
-;; sessions skip the report.
-(define (report-transport-closed! c #:read-failure [read-failure #f])
-  (define asked? (session-close-begun? c))
-  (define discard
-    (and (not (unbox (session-transport-reported? c)))
-         (not (host-loop-of (session-host c)))
-         (report-and-read-discard! c)))
-  (when (and read-failure (or discard (not asked?)))
-    (record-session-wire-failure! c read-failure))
-  (when discard (record-session-wire-consequence! c discard))
-  (and discard #t))
+;; Only the first report asks. After it only a write still in flight can fail, and that
+;; failure is the session's. A driver reports for its own sessions.
+(define (report-transport-closed! c #:end [how TRANSPORT-ABANDONED] #:error [error #f])
+  (define-values (failure consequence)
+    (if (or (unbox (session-transport-reported? c)) (host-loop-of (session-host c)))
+        (values error #f)
+        (ask-session-end! c (if (session-deadline-missed? c) TRANSPORT-WRITE-FAILED how) error)))
+  (for ([each (in-list (list failure consequence))] #:when each)
+    (record-session-wire-consequence! c each)))
 
-;; Make the report, and return the failure that names what was discarded, or #f.
-(define (report-and-read-discard! c)
-  (set-box! (session-transport-reported? c) #t)
+;; Make the report. Return the failure the session ended with and the consequence of
+;; that failure, each #f when there is none. A refused report retired nothing, so the
+;; next one asks again.
+(define (ask-session-end! c how error)
   (define message #"connection closed")
-  (define rc
+  (define-values (rc outcome)
     (glowcap_host_session_transport_closed
      (session-ptr c) (pin-immobile message) (bytes-length message)
-     (if (unbox (session-frame-in-hand? c)) 1 0)))
+     how (if (unbox (session-frame-in-hand? c)) 1 0)))
   (cond
-    [(= rc OK) #f]
+    [(not (= rc OK)) (values error (host-failure rc))]
     [else
-     (define text (host-last-error))
-     (define cause (host-last-error-cause))
-     ;; tolerant: without its abort record the failure still says what was
-     ;; discarded, and only its short name as a consequence is lost.
-     (define abort (with-handlers ([raised-failure? (lambda (_) #f)]) (read-last-abort c)))
-     (make-glowcap-error rc (failure-display rc text cause) #:abort abort #:cause cause)]))
+     (set-box! (session-transport-reported? c) #t)
+     (cond
+       [(= outcome SESSION-END-CLEAN) (values #f #f)]
+       [(= outcome SESSION-END-TRANSPORT) (values error #f)]
+       [(= outcome SESSION-END-TRANSPORT-DISCARDED) (values error (session-end-failure c))]
+       [(= outcome SESSION-END-SESSION) (values (session-end-failure c) error)]
+       [else
+        (values error (make-glowcap-error
+                       ERR-INTERNAL (format "ABI returned unknown session end: ~a" outcome)))])]))
+
+;; The failure the library ended `c` with, or #f when a refused feed has recorded it.
+(define (session-end-failure c)
+  (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
+  (define known (unbox (session-wire-failure c)))
+  (cond
+    [(not abort)
+     (make-glowcap-error ERR-INTERNAL "the library named no failure for the session it ended")]
+    [(not (abort-info? abort)) abort]
+    [(and (exn:fail:glowcap? known) (exn:fail:glowcap-abort known)) #f]
+    [else
+     (make-glowcap-error ERR-SESSION
+                         (format "glowcap error ~a: ~a: ~a" ERR-SESSION
+                                 (abort-info-error-name abort) (abort-info-message abort))
+                         #:abort abort)]))
 
 ;; The feed refusal choreography, split around the host lock. Under the lock
 ;; (`capture-feed-refusal`): read the typed cause before another verb can
 ;; clobber the last-error slot. The feed then wakes the writer, which takes the
 ;; projected op:abort with every frame queued before it, and `feed-outcome!`
-;; raises once that pass is written. `raise-feed-refusal` only raises and
-;; never writes.
+;; raises the session's failure once that pass is written or has failed.
 (define (capture-feed-refusal c rc)
   (define msg (host-last-error))
   (define cause (host-last-error-cause))
@@ -123,6 +135,3 @@
       #:cause cause))
   (record-session-wire-failure! c failure)
   failure)
-
-(define (raise-feed-refusal refusal)
-  (raise refusal))

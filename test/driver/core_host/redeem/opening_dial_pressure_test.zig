@@ -303,7 +303,7 @@ test "core host: a session ended for memory settles its calls, waiters, and turn
     while (try client.nextAction()) |action| closes += @intFromBool(action == .close);
     try std.testing.expectEqual(@as(usize, 1), closes);
     try std.testing.expect(accepted.sessionOpen());
-    try server.transportClosed(accepted, "stream ended", 0);
+    try std.testing.expectEqual(@import("glowcap").driver.core.SessionEnd.clean, try server.transportClosed(accepted, "stream ended", .ended, 0));
     try std.testing.expect(accepted.served.partnerAbort() == null);
     try std.testing.expect(accepted.lastAbort() == null);
 }
@@ -362,7 +362,7 @@ test "core host: opening dial: backpressured waiters retain their transport clos
     try std.testing.expectEqual(@as(usize, 2), client.pending_enliven_count);
 
     // The fetch that fills the queue is discarded with the session.
-    try std.testing.expectError(error.QueuedOutputDiscarded, client.transportClosed(first.session, "relay disconnected", 0));
+    try std.testing.expectEqual(@import("glowcap").driver.core.SessionEnd.session, try client.transportClosed(first.session, "relay disconnected", .ended, 0));
     try std.testing.expect(joined.result() == .failed);
     try std.testing.expectEqualStrings("relay disconnected", joined.result().failed.message);
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);

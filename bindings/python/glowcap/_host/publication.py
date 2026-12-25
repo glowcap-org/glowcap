@@ -44,9 +44,11 @@ class _PublicationMixin(HostMixinBase):
 
     def release(self, ref: Ref) -> None:
         """Give back one occurrence, spending this wrapper after success."""
-        release_ref(self.raw, ref._live())
+        failure = release_ref(self.raw, ref._live())
         self._gc.disarm(ref)
         ref._mark_released()
+        if failure is not None:
+            raise failure
 
     def register_connector(self, connector: Connector) -> None:
         """Retain an explicit byte-fed connector for future handoff dials.

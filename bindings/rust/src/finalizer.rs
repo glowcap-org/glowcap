@@ -170,7 +170,7 @@ pub(crate) fn drain_host_sessions(host: &Rc<HostShared>) -> Result<()> {
 /// for the next boundary and therefore cannot spin this turn. Returns whether
 /// it released anything, because a release can queue Host work.
 pub(crate) fn drain() -> bool {
-	if crate::trampoline::inside_turn() {
+	if crate::trampoline::inside_callback() {
 		return false;
 	}
 	let count = pending_count();
@@ -335,7 +335,7 @@ fn drain_batch(count: usize) -> bool {
 /// borrows or callbacks finish, and retry here. The queue retains ownership.
 /// An exit with outstanding releases keeps their owners alive for process safety.
 pub fn finish_thread_releases() -> Result<()> {
-	if crate::trampoline::inside_turn() || DRAINING.with(|active| active.try_borrow().is_err()) {
+	if crate::trampoline::inside_callback() || DRAINING.with(|active| active.try_borrow().is_err()) {
 		return Err(Error::with_detail(
 			sys::WOULD_BLOCK,
 			"finish thread releases outside callbacks and finalizers".into(),

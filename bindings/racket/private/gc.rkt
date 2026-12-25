@@ -16,6 +16,7 @@
          "action.rkt"
          (only-in "promise.rkt" session-vow? retain-vow-id)
          "pump.rkt"
+         (only-in "turn.rkt" inside-turn?)
          "session/state.rkt")
 
 ;; Session state supplies `session-host`; pump owns the shared drain helpers.
@@ -26,7 +27,8 @@
          adopt-host-reference
          host-retain-reference
          host-release-reference!
-         release-host-unit!
+         release-vow-unit!
+         release-retain!
          track-ref!
          track-vow!
          park-vow-release!
@@ -49,13 +51,14 @@
 
 ;; The Host-wide GC state: finalizers park ids on `queued`, newest first. A
 ;; Host-owner thread moves them to `pending`, oldest first, and performs the FFI
-;; release. Every change is one short atomic section, so a thread killed in a
-;; drain leaves the queue open to the next one, and no token can land after
+;; release. `kept` holds the ones the Host had no memory or room for, and the next
+;; drain tries them again. Every change is one short atomic section, so a thread killed
+;; in a drain leaves the queue open to the next one, and no token can land after
 ;; retirement has consumed its FFI owner.
-(struct gc-state (queued pending retired?))
+(struct gc-state (queued pending kept retired?))
 
 (define (make-gc-state)
-  (gc-state (box '()) (box '()) (box #f)))
+  (gc-state (box '()) (box '()) (box '()) (box #f)))
 
 (define (host-gc-state m)
   (hash-ref! gc-states m make-gc-state))
@@ -84,6 +87,7 @@
     (call-as-atomic
      (lambda ()
        (set-box! (gc-state-retired? gs) #t)
+       (set-box! (gc-state-kept gs) '())
        (set-box! (gc-state-pending gs) '())
        (set-box! (gc-state-queued gs) '())))
     (hash-remove! gc-states m)))
@@ -197,25 +201,21 @@
   (for-each (lambda (value) (track-argument! c value)) values)
   values)
 
-;; One explicit release transaction. The internal commit thunk performs FFI
-;; release and spends its binding token in the drain's atomic section, so neither a
-;; break nor a kill separates them. After success, the Host owns
-;; any drain failure: the caller must never retry an already-spent FFI unit.
-;; A break is the operator interrupting the program, not the Host failing, so
-;; it escapes like everywhere else in this binding: the commit is already
-;; spent, and the drained work stays in the FFI queue for the next pass.
-(define (release-host-unit! m commit)
-  (define committed? #f)
-  (with-handlers ([(lambda (raised) (not (exn:break? raised)))
-                   (lambda (failure)
-                     (if committed?
-                         (begin (record-host-runtime-failure! m failure) (void))
-                         (raise failure)))])
-    (with-host-drain m
-      (lambda ()
-        (commit)
-        (set! committed? #t)
-        (drain-host-actions! m)))))
+;; Release one vow on the thread that is done with it. It goes through the queue, so one
+;; the Host has no memory for is tried again, and one released inside a turn waits for
+;; that turn to end. The vow is spent either way, so the Host owns any later failure.
+(define (release-vow-unit! m id armed)
+  (park-vow-release! m id armed)
+  (with-handlers ([raised-failure? (lambda (failure) (void (record-host-runtime-failure! m failure)))])
+    (drain-host-gc! m)))
+
+;; Give back one retain that no wrapper owns. The caller holds the Host lock.
+(define (release-retain! m id)
+  (unless (host-release-done? m (release-reference m id))
+    (queue-release! (make-weak-box m) (host-gc-state m) (cons 'ref id))))
+
+(define (release-reference m id)
+  (glowcap_host_ref_release (host-ptr m) (make-GlowcapReference id) 1))
 
 ;; An explicit retain owns a fresh wrapper and mandatory finalizer. Breaks
 ;; stay disabled from C acquisition until adoption or transfer to the queue.
@@ -252,48 +252,64 @@
 
 ;; Give a capability back to the partner, now, because this application is
 ;; done holding it. The Host owns whether that retain corresponds to a local
-;; object, a remote import, or a routed handoff. `capability` is spent afterwards.
+;; object, a remote import, or a routed handoff. `capability` is spent afterwards, so a
+;; failure of the drain that follows is the Host's and raises nothing. A break is the
+;; operator interrupting the program, and it escapes after the release as well.
 (define (session-release! c capability)
   (host-release-reference! (session-host c) capability))
 
 (define (host-release-reference! m capability)
   (unless (ref? capability)
     (error 'host-release-reference! "takes a capability reference"))
-  (release-host-unit! m
-    (lambda ()
-      (when (ref-released? capability)
-        (error 'host-release-reference! "capability already released"))
-      (check/host (glowcap_host_ref_release
-                   (host-ptr m) (make-GlowcapReference (ref-id capability)) 1))
-      ;; FFI success spends this occurrence even if draining its effects
-      ;; fails. Publish that fact under the same lock as the FFI release.
-      (define token (hash-ref ref-gc-tokens capability #f))
-      (when token (set-box! token #f))
-      (set-ref-released?! capability #t)))
-  (void))
+  (define spent? #f)
+  (with-handlers ([raised-failure?
+                   (lambda (failure)
+                     (unless spent? (raise failure))
+                     (void (record-host-runtime-failure! m failure)))])
+    (with-host-drain m
+      (lambda ()
+        (spend-reference! m capability)
+        (set! spent? #t)
+        (drain-host-actions! m)))))
 
-;; Release up to `limit` tokens from the front of the Host-owned FIFO. The pending
-;; box advances in the same atomic section that commits one FFI release, so a kill
-;; cannot repeat it, and a refusal preserves the exact token and tail in front of
-;; capabilities collected concurrently.
-(define (release-pending! pending release-one #:limit [limit +inf.0])
-  (let loop ([released 0])
+;; Release the occurrence `capability` owns. A refusal is raised and leaves the caller
+;; its owner. The release and the token it spends share the caller's atomic section, so
+;; neither a break nor a kill separates them.
+(define (spend-reference! m capability)
+  (when (ref-released? capability)
+    (error 'host-release-reference! "capability already released"))
+  (define rc (release-reference m (ref-id capability)))
+  (unless (release-result-consumed? rc) (check/host rc))
+  (void (host-release-done? m rc))
+  (define token (hash-ref ref-gc-tokens capability #f))
+  (when token (set-box! token #f))
+  (set-ref-released?! capability #t))
+
+;; Make up to `limit` releases from the front of `pending`, and return how many are over.
+;; `release-one` answers whether its release is over, and one that is not moves to
+;; `kept`, so it holds back none behind it. Both boxes change in the atomic section that
+;; commits the FFI release, so a kill cannot repeat it.
+(define (release-pending! pending kept release-one #:limit [limit +inf.0])
+  (let loop ([tried 0] [over 0])
     (define remaining (unbox pending))
-    (unless (or (null? remaining) (>= released limit))
-      (call-as-atomic
-       (lambda ()
-         (release-one (car remaining))
-         (set-box! pending (cdr remaining))))
-      (loop (add1 released)))))
+    (cond
+      [(or (null? remaining) (>= tried limit)) over]
+      [else
+       (define over?
+         (call-as-atomic
+          (lambda ()
+            (define over? (release-one (car remaining)))
+            (unless over? (set-box! kept (cons (car remaining) (unbox kept))))
+            (set-box! pending (cdr remaining))
+            over?)))
+       (loop (add1 tried) (if over? (add1 over) over))])))
 
-;; Whether a Host owner must make another GC drain pass. The driver loop checks
+;; Whether a finalizer queued a release that no drain has seen. The driver loop checks
 ;; this after snapshotting Host progress, so an enqueue immediately before the
-;; wait cannot be lost.
+;; wait cannot be lost. A kept release waits for the progress that makes room.
 (define (host-gc-pending? m)
   (define gs (hash-ref gc-states m #f))
-  (and gs
-       (or (pair? (unbox (gc-state-queued gs)))
-           (pair? (unbox (gc-state-pending gs))))))
+  (and gs (pair? (unbox (gc-state-queued gs)))))
 
 ;; Move every queued token into the Host-owned FIFO.
 (define (collect-queued! gs)
@@ -305,14 +321,24 @@
        (set-box! pending (append (unbox pending) (reverse (unbox queued))))
        (set-box! queued '())))))
 
-;; Drain the parked GC releases on the calling Host-owner thread: one release
-;; delta per reclaimed token, then flush. Called at every session verb head, so
-;; a sibling can drain a release after the arrival session has closed.
+;; Drain the parked releases on the calling Host-owner thread: one release delta per
+;; reclaimed token, then flush. Called at every session verb head and by every pump
+;; round, so a sibling can drain a release after the arrival session has closed. A
+;; refused release is never the caller's failure. Inside a turn the Host refuses to
+;; release a vow, so there they all wait for the drain that follows it.
 (define (drain-host-gc! m)
   (define gs (hash-ref gc-states m #f))
-  (when (and gs (host-gc-pending? m))
-    (with-host-drain m (lambda () (release-gc-section! m gs))
-                     #:allow-released? #t)))
+  (when (and gs
+             (not (inside-turn?))
+             (ormap (lambda (tokens) (pair? (unbox tokens)))
+                    (list (gc-state-queued gs) (gc-state-pending gs) (gc-state-kept gs))))
+    ;; A pass that releases nothing changes nothing, so it wakes nobody.
+    (with-host-drain m #:allow-released? #t #:idle-silent? #t
+      (lambda ()
+        (define kept (unbox (gc-state-kept gs)))
+        (set-box! (gc-state-kept gs) '())
+        (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
+        (release-gc-section! m gs)))))
 
 ;; Release up to SECTION-ITEMS tokens in the caller's atomic section, and continue
 ;; in another one while tokens remain. A collection may queue thousands at once.
@@ -325,26 +351,27 @@
      ;; binding queue as a successful no-op.
      (set-box! pending '())
      no-drain-effects]
-    [(null? (unbox pending)) no-drain-effects]
     [else
-     (release-pending!
-      pending
-      #:limit SECTION-ITEMS
-      (lambda (release)
-        (case (car release)
-          [(ref)
-           (check/host
-            (glowcap_host_ref_release
-             (host-ptr m) (make-GlowcapReference (cdr release)) 1))]
-          [(vow)
-           (check/host (glowcap_host_vow_release (host-ptr m) (cdr release)))
-           (hash-remove! (host-vows m) (cdr release))]
-          [else (error 'drain-host-gc! "unknown release kind: ~a" (car release))])))
+     (define released
+       (release-pending! pending (gc-state-kept gs) #:limit SECTION-ITEMS
+                         (lambda (release) (release-parked! m (car release) (cdr release)))))
      (merge-drain-effects
-      (drain-host-actions! m)
+      (if (zero? released)
+          no-drain-effects
+          (merge-drain-effects (drain-effects '() #f #t #f) (drain-host-actions! m)))
       (if (null? (unbox pending))
           no-drain-effects
           (continue-drain m (lambda (_prepared) (release-gc-section! m gs)))))]))
+
+;; Make one parked release and return whether it is over.
+(define (release-parked! m kind id)
+  (case kind
+    [(ref) (host-release-done? m (release-reference m id))]
+    [(vow)
+     (define over? (host-release-done? m (glowcap_host_vow_release (host-ptr m) id)))
+     (when over? (hash-remove! (host-vows m) id))
+     over?]
+    [else (error 'drain-host-gc! "unknown release kind: ~a" kind)]))
 
 (define (drain-gc! c)
   (drain-host-gc! (session-host c)))
@@ -353,19 +380,17 @@
 
 (module+ test
   (require rackunit)
+  ;; A release the Host has no memory for is kept, and the ones behind it still run.
   (define pending (box '((ref . 11) (ref . 12) (ref . 13))))
-  (define refusal (exn:fail "release refused" (current-continuation-marks)))
+  (define kept (box '()))
   (define attempted '())
-  (check-exn
-   (lambda (raised) (eq? raised refusal))
-   (lambda ()
-     (release-pending!
-      pending
-      (lambda (release)
-        (set! attempted (cons release attempted))
-        (when (= (cdr release) 12) (raise refusal))))))
-  (check-equal? (reverse attempted) '((ref . 11) (ref . 12)))
-  (check-equal? (unbox pending) '((ref . 12) (ref . 13)))
+  (define (attempt release)
+    (set! attempted (cons (cdr release) attempted))
+    (not (= (cdr release) 12)))
+  (check-equal? (release-pending! pending kept attempt) 2)
+  (check-equal? (reverse attempted) '(11 12 13))
+  (check-equal? (unbox pending) '())
+  (check-equal? (unbox kept) '((ref . 12)))
 
   ;; An interrupt requested during FFI release may escape only after its
   ;; queue token is consumed. Otherwise the next drain repeats that release.
@@ -374,15 +399,16 @@
   (check-exn
    exn:break?
    (lambda ()
-     (release-pending! interrupted
+     (release-pending! interrupted kept
                        (lambda (unit)
                          (set! committed (cons unit committed))
-                         (when (= (cdr unit) 21) (break-thread (current-thread)))))
+                         (when (= (cdr unit) 21) (break-thread (current-thread)))
+                         #t))
      ;; Delivery may be delayed until the next break-enabled wait. Which
      ;; prefix completed does not matter; no committed unit may remain queued.
      (sync/enable-break never-evt)))
   (check-equal? (append (reverse committed) (unbox interrupted)) '((ref . 21) (ref . 22)))
-  (release-pending! interrupted (lambda (unit) (set! committed (cons unit committed))))
+  (release-pending! interrupted kept (lambda (unit) (set! committed (cons unit committed)) #t))
   (check-equal? (reverse committed) '((ref . 21) (ref . 22)))
   (check-equal? (unbox interrupted) '())
 

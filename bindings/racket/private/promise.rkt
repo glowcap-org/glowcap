@@ -27,7 +27,7 @@
 (late-require
  ["session.rkt" (session-flush!)]
  ["pump.rkt" (pump-until)]
- ["gc.rkt" (session-gc-enabled? discard-host-argument! track-vow! park-vow-release! release-host-unit! adopt-host-reference track-host-argument!)])
+ ["gc.rkt" (session-gc-enabled? discard-host-argument! track-vow! park-vow-release! release-vow-unit! release-retain! adopt-host-reference track-host-argument!)])
 
 (provide (struct-out session-vow)
          retain-vow-id
@@ -133,16 +133,8 @@
 (define (release-vow-from-host! m v)
   (define armed (session-vow-release-armed v))
   (when (and armed (unbox armed))
-    (release-host-unit!
-     m
-     (lambda ()
-       ;; Recheck under the Host lock, then spend only after FFI success.
-       ;; A refusal needs no rollback, and a later interruption cannot rearm.
-       (when (unbox armed)
-         (check/host (glowcap_host_vow_release
-                      (host-ptr m) (session-vow-id v)))
-         (set-box! armed #f)
-         (hash-remove! (host-vows m) (session-vow-id v)))))))
+    (refuse-released-host m)
+    (release-vow-unit! m (session-vow-id v) armed)))
 
 (define (vow-entry-value entry)
   (cond
@@ -409,43 +401,23 @@
   (check/host rc)
   (GlowcapReference-id capability))
 
-(define (lower-vow m v minted)
-  (define ref (make-ref/internal (retain-vow-id m v 'session-send)))
-  (set-box! minted (cons ref (unbox minted)))
-  ref)
-
-;; Run `thunk` with the promises among `args` lowered, then give every minted
-;; retain back. The Host's queue holds its own retain once the call is
-;; admitted. Beside a refusal, a release failure rides it as a secondary. After
-;; an admitted call, whose effect stands, a release failure is the Host's to
-;; report. The caller is in the atomic section of the mint, so every retain it
-;; takes here is given back before a kill or a break can land.
+;; Run `thunk` with the promises among `args` lowered, then give every minted retain
+;; back, however `thunk` ends. The Host's queue holds its own retain once the call is
+;; admitted. The caller is in the atomic section of the mint, so every retain it takes
+;; here is given back before a kill or a break can land.
 (define (call-with-far-args m args keep thunk)
-  (define minted (box '()))
+  (define minted '())
   (define (lower a)
-    (and (session-vow? a) (lower-vow m a minted)))
-  (define (release!)
-    (define refs (unbox minted))
-    (set-box! minted '())
-    (define failure
-      (for/fold ([failure #f]) ([ref (in-list refs)])
-        (with-handlers ([exn:fail? (lambda (cleanup)
-                                     (if failure (retain-cleanup-failure failure cleanup) cleanup))])
-          (check/host (glowcap_host_ref_release (host-ptr m) (ref->c ref) 1))
-          failure)))
-    (when failure (raise failure)))
-  (define result
-    (with-handlers ([(lambda (raised) #t)
-                     (lambda (primary)
-                       (with-handlers ([exn:fail? (lambda (cleanup)
-                                                    (raise (retain-cleanup-failure primary cleanup)))])
-                         (release!))
-                       (raise primary))])
-      (define-values (aptr acnt) (args->c args keep lower))
-      (thunk aptr acnt)))
-  (with-handlers ([exn:fail? (lambda (cleanup) (record-host-runtime-failure! m cleanup))])
-    (release!))
-  result)
+    (and (session-vow? a)
+         (let ([id (retain-vow-id m a 'session-send)])
+           (set! minted (cons id minted))
+           (make-ref/internal id))))
+  (dynamic-wind
+   void
+   (lambda ()
+     (define-values (aptr acnt) (args->c args keep lower))
+     (thunk aptr acnt))
+   (lambda () (for ([id (in-list minted)]) (release-retain! m id)))))
 
 (define (session-far-send c target verb args answer?)
   (guard-open 'session-send c)

@@ -440,6 +440,8 @@ test "event serve OOM condemns the consumed event instead of retrying it" {
     try std.testing.expectEqual(@as(usize, 1), serve_attempts);
     try std.testing.expect(!pair.b.served.port.peer.hasEvent());
     try std.testing.expect(pair.b.isTerminating());
+    try std.testing.expectEqualStrings("EventServeOutOfMemory", pair.b.lastAbort().?.error_name);
+    try std.testing.expectEqual(driver.core.SessionEnd.session, pair.b.transportVerdict(.ended, 0, &.{}).end);
 
     var saw_close = false;
     while (try host.nextAction()) |action| switch (action) {
@@ -591,6 +593,7 @@ test "a fed connection flooding a sibling condemns the sibling with a close acti
     const cause = pair_b.b.served.port.peer.lastAbort() orelse return error.NoCauseRecorded;
     try std.testing.expectEqualStrings("LocalTurnLimitExceeded", cause.error_name);
     try std.testing.expectEqual(model.AbortKind.resource_exhausted, cause.kind.?);
+    try std.testing.expectEqual(driver.core.SessionEnd.session, pair_b.b.transportVerdict(.ended, 0, &.{}).end);
     try std.testing.expectError(
         driver.core.HostError.SessionCondemned,
         server.fetch(pair_b.b, "amp"),

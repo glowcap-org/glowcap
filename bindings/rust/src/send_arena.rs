@@ -48,60 +48,8 @@ impl SendArena {
 		Ok(reference)
 	}
 
-	/// The C views of `args`, every promise among them minted through the
-	/// Host. A refused build gives its minted retains back first, a release
-	/// failure riding the refusal as a secondary.
+	/// The C views of `args`, every promise among them minted through the Host.
 	pub(crate) fn build(&mut self, args: &[Argument]) -> Result<(*const sys::GlowcapArgument, usize)> {
-		match self.items(args) {
-			Ok(built) => Ok(built),
-			Err(primary) => Err(self.release_beside(primary)),
-		}
-	}
-
-	/// The FFI call's verdict over this arena's arguments, with every minted
-	/// retain given back: the Host's queue holds its own once the call is
-	/// admitted, and a refused call left nothing that needs them. Beside a
-	/// refusal a release failure rides it as a secondary. After an admitted
-	/// call, whose effect stands, it is the Host's to report.
-	pub(crate) fn finish<T>(&mut self, verdict: Result<T>) -> Result<T> {
-		match verdict {
-			Ok(admitted) => {
-				let host = self.host.clone();
-				if let (Err(cleanup), Some(host)) = (self.release_minted(), host) {
-					host.record_background_failure(cleanup);
-				}
-				Ok(admitted)
-			}
-			Err(primary) => Err(self.release_beside(primary)),
-		}
-	}
-
-	fn release_beside(&mut self, primary: Error) -> Error {
-		match self.release_minted() {
-			Ok(()) => primary,
-			Err(cleanup) => primary.with_secondary(cleanup),
-		}
-	}
-
-	/// Give every minted retain back, the first failure carrying the rest.
-	fn release_minted(&mut self) -> Result<()> {
-		let Some(host) = &self.host else {
-			debug_assert!(self.minted.is_empty());
-			return Ok(());
-		};
-		let mut failure: Option<Error> = None;
-		for id in self.minted.drain(..) {
-			if let Err(cleanup) = crate::gc::release_ref(host.raw(), id) {
-				failure = Some(match failure {
-					None => cleanup,
-					Some(first) => first.with_secondary(cleanup),
-				});
-			}
-		}
-		failure.map_or(Ok(()), Err)
-	}
-
-	fn items(&mut self, args: &[Argument]) -> Result<(*const sys::GlowcapArgument, usize)> {
 		if args.is_empty() {
 			return Ok((core::ptr::null(), 0));
 		}
@@ -149,13 +97,13 @@ impl SendArena {
 			}
 			Argument::List(items) => {
 				c.kind = sys::ARG_LIST;
-				let (ptr, len) = self.items(items)?;
+				let (ptr, len) = self.build(items)?;
 				c.items = ptr;
 				c.items_len = len;
 			}
 			Argument::Set(items) => {
 				c.kind = sys::ARG_SET;
-				let (ptr, len) = self.items(items)?;
+				let (ptr, len) = self.build(items)?;
 				c.items = ptr;
 				c.items_len = len;
 			}
@@ -202,14 +150,9 @@ impl SendArena {
 
 impl Drop for SendArena {
 	fn drop(&mut self) {
-		// Retains `finish` never saw, left by a caller that returned before its FFI call. A drop has no caller to
-		// tell, so the failure waits where the Host's close reports it.
-		if self.minted.is_empty() {
-			return;
-		}
-		let host = self.host.clone();
-		if let (Err(error), Some(host)) = (self.release_minted(), host) {
-			host.record_background_failure(error);
+		if let Some(host) = self.host.as_ref().filter(|_| !self.minted.is_empty()) {
+			host.gc_pending.borrow_mut().extend(self.minted.drain(..));
+			host.release_dropped();
 		}
 	}
 }

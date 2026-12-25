@@ -246,16 +246,13 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
         raise drain_failure
 
     host._action_drains = set()
+    # Without a Context, the process queue holds what the Host lists.
+    host._context = None
     drain = asyncio.create_task(fail_drain())
     host._own_action_drain(drain)
     await asyncio.gather(drain, return_exceptions=True)
-    assert host.terminal_failures == (failure, consequence, drain_failure), host.terminal_failures
-    try:
-        host._raise_terminal_failure()
-    except BaseException as observed:
-        assert observed is failure, "a later drain failure replaced the first cause"
-    else:
-        raise AssertionError("Host shutdown lost its ordered terminal failures")
+    listed = [(event.operation, event.primary_message) for event in glowcap.take_runtime_failures()]
+    assert listed == [("host.action", str(drain_failure))], listed
 
     from glowcap._transport import _rollback_failed_provider, _rollback_failed_transport
 
@@ -276,7 +273,7 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
     assert transport.closed, "connector rollback did not start transport close"
     assert connector_primary.secondary == (rollback_failure,)
     assert connector_primary.secondary_count == 1
-    assert host.terminal_failures == (failure, consequence, drain_failure), host.terminal_failures
+    assert host.terminal_failures == (failure, consequence), host.terminal_failures
 
     provider_failure = RuntimeError("provider rollback failed")
     provider_primary = GlowcapError(ERR_INTERNAL, "provider install failed")
@@ -287,7 +284,7 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
     _rollback_failed_provider(provider_primary, fail_provider_rollback)
     assert provider_primary.secondary == (provider_failure,)
     assert provider_primary.secondary_count == 1
-    assert host.terminal_failures == (failure, consequence, drain_failure), host.terminal_failures
+    assert host.terminal_failures == (failure, consequence), host.terminal_failures
 
 
 async def _a_released_host_refuses_a_gift_id() -> None:

@@ -12,9 +12,9 @@
 // `pump.ts`; the dial executor lives in `dial.ts`. `session.ts` owns the
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
-import { CLOSED, DRIVER_MEMORY_RETRY_MS } from "@glowcap/abi";
+import { CLOSED, HOST_MEMORY_RETRY_MS, OK, releaseResultCode, releaseResultConsumed } from "@glowcap/abi";
 import { parkActions, runAction } from "../action.ts";
-import { checkHost, GlowcapError, retainSecondaryFailure } from "../errors.ts";
+import { checkHost, GlowcapError, hostError, retainSecondaryFailure } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
 import { refStruct } from "../abi_value.ts";
 import { releaseRef } from "../gc.ts";
@@ -169,7 +169,7 @@ export abstract class HostDrive extends HostApplication {
 
 	// ── The action drain (the one loop rule) ──────────────────────────────────
 
-	/** Park a C release the host refused inside a behavior callback; the next
+	/** Park a session's release, which the Host refuses inside a behavior; the next
 	 * drain (the head of `kickActions`, or the feed's unwind) runs it where
 	 * it is legal. Binding-internal. */
 	parkRelease(release: () => void): void {
@@ -199,7 +199,12 @@ export abstract class HostDrive extends HostApplication {
 
 	/** Give back one occurrence. A successful release spends only this wrapper. */
 	release(ref: Ref): void {
-		releaseRef(this.raw, ref);
+		const rc = releaseRef(this.raw, ref);
+		if (rc !== OK) {
+			const failure = hostError(releaseResultCode(rc));
+			if (!releaseResultConsumed(rc)) throw failure;
+			this.recordCallerlessBindingFailure("host.release", failure);
+		}
 		this._gc.disarm(ref);
 		ref.markReleased();
 	}
@@ -247,7 +252,13 @@ export abstract class HostDrive extends HostApplication {
 		const ranAny = this._parkedReleases.length > 0;
 		while (this._parkedReleases.length > 0) {
 			const pending = this._parkedReleases.splice(0);
-			for (const release of pending) release();
+			for (const release of pending) {
+				try {
+					release();
+				} catch (error) {
+					this.recordCallerlessBindingFailure("host.release", error);
+				}
+			}
 		}
 		// A parked release retires an FFI session or Host handle, which is
 		// close-relevant state; wake any parked close driver to re-check.
@@ -354,7 +365,13 @@ export abstract class HostDrive extends HostApplication {
 	/** The retry rule `glowcap_host_next_action` states. */
 	private async _retryDrains(): Promise<void> {
 		do {
-			await new Promise<void>((resolve) => setTimeout(resolve, DRIVER_MEMORY_RETRY_MS));
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, HOST_MEMORY_RETRY_MS);
+				this._endDrainWait = () => {
+					clearTimeout(timer);
+					resolve();
+				};
+			});
 			this._drainOwed = false;
 			try {
 				if (this._driverLoop == null) await this._drainOnce();
@@ -388,28 +405,23 @@ export abstract class HostDrive extends HostApplication {
 		// queue: both are host effects the embedder pops, and popping them
 		// together is what keeps a queued fact from waiting on the next verb.
 		traceDrainHost(this._raw);
+		// A release refused for want of memory or room is tried again here.
+		this._gc.drainGc();
 		while (true) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first
 			// external action, so behaviors may run inside this call.
-			const parked = parkActions(this);
-			const { actions, yielded } = parked;
-			let firstFailure = parked.failure ?? null;
-			if (actions.length === 0 && !yielded && firstFailure === null) return;
+			const { actions, yielded, failure } = parkActions(this);
+			if (actions.length === 0 && !yielded && failure == null) return;
 			this._runningBatches++;
 			for (const action of actions) {
 				if (this._raw === NULL) break;
-				// One failing action must not strand the rest of the drain: a
-				// FLUSH to a session whose socket just died throws here while
-				// the actions behind it belong to other, live sessions. The
-				// failed session tears itself down through its own serve loop
-				// (a DIAL failure is reported to the core inside the arm).
+				// The pop consumed this action, so no retry runs it again. The
+				// actions behind it belong to other, live sessions.
 				try {
 					await runAction(this, action);
 				} catch (error) {
-					// Finish this already-popped batch, then report its first
-					// refusal through the kick promise the caller observes.
-					if (firstFailure === null) firstFailure = { error };
+					this.recordCallerlessBindingFailure("host.action", error);
 				}
 			}
 			this._runningBatches--;
@@ -418,7 +430,7 @@ export abstract class HostDrive extends HostApplication {
 			// Signaling only when work ran keeps a close driver's own no-op
 			// kicks from waking the waiter it just armed.
 			if (actions.length > 0) this.signalCloseActivity();
-			if (firstFailure !== null) throw firstFailure.error;
+			if (failure != null) throw failure.error;
 			if (yielded) {
 				if (this._raw === NULL) return;
 				this._drainWaiting = true;

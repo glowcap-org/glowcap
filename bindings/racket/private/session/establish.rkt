@@ -61,8 +61,9 @@
   retained)
 
 ;; Release the session whose establishment `error` ended, and return the failure to
-;; raise. Nobody else holds the session, so what its end discarded travels with
-;; `error`. A break has no room for that, so the runtime failure journal keeps it.
+;; raise. Giving a session up abandons what it held, which is no failure. One that the
+;; library ended it for travels with `error`, because nobody else holds the session. A
+;; break has no room for that, so the runtime failure journal keeps it.
 (define (abandon-establishment! c error)
   (define before (unbox (session-wire-failure c)))
   (abandon-session! c)

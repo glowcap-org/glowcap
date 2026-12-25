@@ -123,18 +123,28 @@ A take runs no behavior. When it makes room for calls the session held, their
 work runs in the next drain, so drain again after a take that returned a frame.
 
 When the partner ends its stream, write every queued frame before you call
-`glowcap_host_session_transport_closed`. Its last argument counts
-the frames you took and have not finished writing, including any you have
-buffered and not flushed to the transport. The call returns
-`GLOWCAP_ERR_SESSION` when received input or output for the partner is
-discarded. A frame that only releases, and the `op:abort` that ends a finish,
+`glowcap_host_session_transport_closed`. Tell it how the transport ended (a
+clean end, a failed read, or a failed write) and how many frames you took and
+have not finished writing, including any you have buffered and not flushed. When
+you let go of a working transport yourself, report `GLOWCAP_TRANSPORT_ABANDONED`,
+which abandons what the session still held, except the output a FINISH promised.
+The Host answers with the session's end, so you keep no record of who closed
+what:
+
+| `out_outcome` | Report |
+| --- | --- |
+| `GLOWCAP_SESSION_END_CLEAN` | nothing, and drop a read error |
+| `GLOWCAP_SESSION_END_TRANSPORT` | your read or write error |
+| `GLOWCAP_SESSION_END_TRANSPORT_DISCARDED` | your error, with the discard `glowcap_host_session_last_abort` names as its consequence |
+| `GLOWCAP_SESSION_END_SESSION` | the failure `glowcap_host_session_last_abort` names, with your error, if you have one, as its consequence |
+
+A discard is received input the application never saw, or output the partner
+never got. A frame that only releases, and the `op:abort` that ends a finish,
 cost the partner nothing when they are lost, so neither is discarded output.
-After a failed read or write, that error stays yours to report, with
-the discard as its consequence.
 
 A failed `glowcap_host_pump_drain` belongs to the Host, not to the session
 whose task ran it. Nothing is lost, so keep the session and drain again after
-`GLOWCAP_DRIVER_MEMORY_RETRY_MS`. The declaration of `glowcap_host_next_action`
+`GLOWCAP_HOST_MEMORY_RETRY_MS`. The declaration of `glowcap_host_next_action`
 states the whole retry rule: what bounds it for each session, and what to report
 when a bound passes.
 

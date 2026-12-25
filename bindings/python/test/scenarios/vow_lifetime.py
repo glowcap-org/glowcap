@@ -6,7 +6,7 @@ import threading
 from unittest.mock import patch
 
 from glowcap import FetchFailed, GlowcapError, Host
-from glowcap._constants import BINDING_UNOBSERVED_OUTCOME_CAP, ERR_CLOSED, ERR_NULL_POINTER
+from glowcap._constants import BINDING_UNOBSERVED_OUTCOME_CAP, ERR_CLOSED
 from glowcap._gc import HostGc
 from glowcap._host.vows import VowTable
 from glowcap._promise import _classify_live_ref, _observe_vow, _promise_for
@@ -132,36 +132,6 @@ async def promise_adoption_releases_every_post_mint_failure() -> None:
         assert parked == [19], (failing, parked)
 
 
-def gc_release_refusal_stays_owned() -> None:
-    """A scheduled GC refusal remains queued and reaches the next verb head."""
-
-    class RefusingHost:
-        released = False
-        host_raw = None
-
-        def kick(self) -> None:
-            raise AssertionError("a refused release must not kick")
-
-        def schedule_drain(self, _run) -> None:
-            pass
-
-    host_gc = HostGc()
-    host_gc.bind(RefusingHost())
-    host_gc.pending.append(17)
-    host_gc._drain_scheduled()
-    background_failure = host_gc._background_failure
-    assert isinstance(background_failure, GlowcapError), background_failure
-    assert background_failure.code == ERR_NULL_POINTER, background_failure
-    assert host_gc.pending == [17], host_gc.pending
-    try:
-        host_gc.drain_gc()
-    except GlowcapError as surfaced:
-        assert surfaced is background_failure
-    else:
-        raise AssertionError("scheduled GC refusal did not reach the next drain")
-    assert host_gc.pending == [17], host_gc.pending
-
-
 def retired_gc_ignores_late_finalizers() -> None:
     """A consumed FFI Host leaves no queue for late wrapper collection."""
 
@@ -175,7 +145,7 @@ def retired_gc_ignores_late_finalizers() -> None:
         def kick(self) -> None:
             pass
 
-        def schedule_drain(self, _run) -> None:
+        def schedule_drain(self) -> None:
             self.scheduled += 1
 
         def abandon_vow(self, _vow: int) -> None:
@@ -222,11 +192,11 @@ def retired_gc_ignores_late_finalizers() -> None:
             super().__init__()
             self.refuse = True
 
-        def schedule_drain(self, _run) -> None:
+        def schedule_drain(self) -> None:
             if self.refuse:
                 self.refuse = False
                 raise RuntimeError("scheduler refused")
-            super().schedule_drain(_run)
+            super().schedule_drain()
 
     retry_gc = HostGc()
     retry_host = RefusingSchedule()

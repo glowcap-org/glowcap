@@ -177,7 +177,7 @@ def driver_sigs(
         "glowcap_host_ref_release": ([P, ctypes.POINTER(_Reference), u64], i32),
         "glowcap_host_session_published_ref": ([P, P, size, ctypes.POINTER(_Reference)], i32),
         "glowcap_host_session_break_far_vows": ([P, P, size], i32),
-        "glowcap_host_session_transport_closed": ([P, P, size, u32], i32),
+        "glowcap_host_session_transport_closed": ([P, P, size, u32, u32, u32_p], i32),
         "glowcap_host_session_set_exporter_location": ([P, ctypes.POINTER(_LocatorView)], i32),
         "glowcap_host_session_last_abort": ([P, ctypes.POINTER(_LastAbort)], i32),
         "glowcap_host_session_partner_abort": ([P, ctypes.POINTER(P), size_p, P, size, size_p], i32),

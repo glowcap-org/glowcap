@@ -232,7 +232,7 @@ async fn frames_unread_at_the_close_deadline_fail_serve() {
 		.run_until(async {
 			for end in [End::Stalled, End::Unflushed] {
 				let mut burst = burst(end).await;
-				let deadline = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
+				let deadline = Duration::from_millis(sys::HOST_TRANSPORT_CLOSE_MS as u64);
 				let started = tokio::time::Instant::now();
 				let failure = tokio::time::timeout(deadline * 4, burst.ending.accepted.serve())
 					.await
@@ -263,7 +263,7 @@ async fn a_drain_that_keeps_going_after_the_end_stops_at_the_close_deadline() {
 	LocalSet::new()
 		.run_until(async {
 			let burst = burst(End::Stalled).await;
-			let deadline = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
+			let deadline = Duration::from_millis(sys::HOST_TRANSPORT_CLOSE_MS as u64);
 			tokio::time::sleep(deadline / 5).await;
 			let shared = Rc::clone(&burst.ending.accepted.shared);
 			assert!(!shared.closing.get(), "the writes left still have time");

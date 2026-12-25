@@ -143,6 +143,18 @@ pub const default_handshake_budget: Budget = .{ .ms = default_handshake_timeout_
 pub const discovery_retry_ms: u64 = 3_000;
 pub const discovery_max_attempts: u32 = 24;
 
+/// How long a session has to close once its partner ends its stream or the
+/// session itself ends, in milliseconds. The Host's remaining work for the
+/// partner and the partner's reading of the final frames share it, and then
+/// the transport is ended.
+pub const transport_close_ms: i32 = 5_000;
+/// How long work that failed for lack of memory waits before the next drain
+/// tries it, in milliseconds. Memory comes back when other work finishes,
+/// which takes milliseconds, so this is far shorter than a dial's network
+/// interval. The interval is fixed and bounds idle wake-ups while the work
+/// waits.
+pub const memory_retry_ms: i32 = 250;
+
 /// Bound on one synchronous local `Forward` chase in a Host turn or binding
 /// trampoline. The wire path defers each hop onto a fresh turn. Local proxy
 /// composition needs a finite loop guard.

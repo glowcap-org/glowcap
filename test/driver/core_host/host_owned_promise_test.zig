@@ -47,15 +47,6 @@ test "core host owned promise: a local send's vow is a promise a session call wa
     try f.host.vowRelease(vow);
 }
 
-/// The first Host's handle on `home`, an actor of the partner's.
-fn carry(f: *Fixture, home: core.Capability, seed: u8) !core.Capability {
-    const swiss = try f.partner.publishDurableCapability(@splat(seed), home);
-    var fetched: h.CapturedRef = .{};
-    try f.host.vowOn(try f.host.fetch(f.pair.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
-    try f.pump();
-    return f.host.liftCapability(f.pair.a, try fetched.require());
-}
-
 /// Sends and tells from inside a turn that rides no session.
 const Relay = struct {
     target: core.Capability,
@@ -176,7 +167,7 @@ fn expectReachesFar(finishing: bool) !void {
     }
     const home = try fixture.spawn(&f.partner, fixture.Target, .{ .log = &far_log });
     defer f.partner.releaseCapabilityTerminal(home);
-    const far = try carry(&f, home, 0x47);
+    const far = try f.carry(home, 0x47);
     defer f.host.releaseCapabilityTerminal(far);
 
     var promise: Promise = undefined;
@@ -505,7 +496,7 @@ fn refusedAt(offset: usize, far: bool, recover: bool) !bool {
     }
     const home = try fixture.spawn(&f.partner, fixture.Target, .{ .log = &far_log });
     defer f.partner.releaseCapabilityTerminal(home);
-    const carried = try carry(&f, home, 0x4a);
+    const carried = try f.carry(home, 0x4a);
     defer f.host.releaseCapabilityTerminal(carried);
 
     var promise: Promise = undefined;

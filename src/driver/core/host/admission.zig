@@ -118,10 +118,10 @@ pub const PendingWorkLease = struct {
 pub const WorkAdmission = union(enum) {
     application,
     retained: *const PendingWorkLease,
-    /// An operation that waited on a promise under this lease. It was admitted
-    /// when it queued, so its home may have begun to finish since
-    /// (`routing.routeQueued`).
-    queued: *const PendingWorkLease,
+    /// An operation that waited on a promise under this lease
+    /// (`routing.routeQueued`). It was admitted when it queued, after
+    /// `finishes_seen` session finishes had begun.
+    queued: struct { lease: *const PendingWorkLease, finishes_seen: u64 },
     /// A child effect of the actual wire turn being served. Finish preserves
     /// this admission. Cancellation does not. The proof lasts only for the turn.
     served: struct { session: *HostSession, turn: *@import("actors").Turn },
@@ -132,7 +132,8 @@ pub const WorkAdmission = union(enum) {
                 try claimOwner(host);
                 try admitApplicationOperation(host);
             },
-            .retained, .queued => |lease| try lease.checkHost(host),
+            .retained => |lease| try lease.checkHost(host),
+            .queued => |waited| try waited.lease.checkHost(host),
             .served => |source| {
                 try claimOwner(host);
                 if (source.turn.vat != &host.vat or source.turn.port() != &source.session.served.port)
@@ -246,14 +247,14 @@ pub fn withinCallback(self: *const Host) bool {
     return self.callback_latch.isHeld() or self.vat.isExecuting();
 }
 
-pub fn checkLive(session: *const HostSession) HostError!void {
+pub fn checkLive(session: *const HostSession) error{SessionCondemned}!void {
     if (session.lifecyclePhase().condemned()) return error.SessionCondemned;
 }
 
 /// Prove both halves of the application boundary: the session belongs to this
 /// Host, then it is still usable. A peer handle alone is insufficient. Every
 /// Host starts its own handle space at the same value.
-pub fn checkSession(self: *const Host, session: *const HostSession) HostError!void {
+pub fn checkSession(self: *const Host, session: *const HostSession) error{ ForeignSession, SessionCondemned }!void {
     try checkOwnedSession(self, session);
     return checkLive(session);
 }
@@ -269,18 +270,35 @@ pub fn checkOutboundAdmission(self: *Host, session: *HostSession) HostError!void
 /// Admit application work on one session. Protocol ingress and teardown
 /// bypass this gate so finish can continue driving already-admitted work.
 pub fn admitSessionOperation(self: *const Host, session: *const HostSession) HostError!void {
-    try checkSessionAdmission(self, session, false);
+    try checkSessionAdmission(self, session, .application);
 }
 
 /// Reserve capacity for a consequence of an admitted operation. Callers must
 /// hold that operation's proof. This does not admit new application work.
 pub fn admitSessionContinuation(self: *const Host, session: *const HostSession) HostError!void {
-    try checkSessionAdmission(self, session, true);
+    try checkSessionAdmission(self, session, .continuation);
 }
 
-fn checkSessionAdmission(self: *const Host, session: *const HostSession, comptime continuation: bool) HostError!void {
+/// The work that asks a session for admission.
+pub const SessionWork = union(enum) {
+    /// New application work. A finishing session refuses it.
+    application,
+    /// A consequence of work the session already admitted.
+    continuation,
+    /// An operation that waited on a promise, queued after this many session
+    /// finishes had begun. A session that began to finish later still carries
+    /// it. One already finishing then refuses it, as it would have refused
+    /// that work sent to it directly, so new work never prolongs a finish.
+    queued: u64,
+};
+
+pub fn checkSessionAdmission(self: *const Host, session: *const HostSession, work: SessionWork) HostError!void {
     try checkOwnedSession(self, session);
-    if (!continuation and session.lifecyclePhase() == .finishing) return error.SessionClosing;
+    if (session.lifecyclePhase() == .finishing and switch (work) {
+        .application => true,
+        .continuation => false,
+        .queued => |finishes_seen| !self.session_finishes.carries(session.peer_handle, finishes_seen),
+    }) return error.SessionClosing;
     if (session.lifecyclePhase() == .cancel_pending or session.lifecyclePhase() == .terminating)
         return error.SessionCondemned;
     if (session.pendingOperations() == std.math.maxInt(u24))
@@ -353,7 +371,7 @@ pub fn admitApplicationOperation(self: *const Host) error{HostClosing}!void {
 
 /// Ownership-only half for teardown and condemned-session no-op paths,
 /// which must remain legal after ordinary verbs start refusing the session.
-pub fn checkOwnedSession(self: *const Host, session: *const HostSession) HostError!void {
+pub fn checkOwnedSession(self: *const Host, session: *const HostSession) error{ForeignSession}!void {
     if (session.host != self) return error.ForeignSession;
 }
 

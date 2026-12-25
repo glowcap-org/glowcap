@@ -95,13 +95,13 @@ pub fn routeCapability(
     ref: capability.Ref,
     gate: Gate,
 ) !RoutedSend {
-    return routeUnder(self, session, ref, gate, host_admission.admitSessionOperation);
+    return routeUnder(self, session, ref, gate, .application);
 }
 
-/// Route an operation that waited on a promise. It was admitted when it
-/// queued, so a session that began to finish since still carries it.
-pub fn routeQueued(self: *Host, session: *HostSession, ref: capability.Ref) !RoutedSend {
-    return routeUnder(self, session, ref, .any_target, host_admission.admitSessionContinuation);
+/// Route an operation that waited on a promise. A session that began to finish
+/// after it queued still carries it (`SessionWork.queued`).
+pub fn routeQueued(self: *Host, session: *HostSession, ref: capability.Ref, finishes_seen: u64) !RoutedSend {
+    return routeUnder(self, session, ref, .any_target, .{ .queued = finishes_seen });
 }
 
 fn routeUnder(
@@ -109,10 +109,10 @@ fn routeUnder(
     session: *HostSession,
     ref: capability.Ref,
     gate: Gate,
-    comptime admit: @TypeOf(host_admission.admitSessionOperation),
+    work: host_admission.SessionWork,
 ) !RoutedSend {
     try self.claimOwner();
-    try admit(self, session);
+    try host_admission.checkSessionAdmission(self, session, work);
     try self.checkSession(session);
     const target = try self.capabilities.liveTarget(ref);
     return switch (target) {
@@ -123,7 +123,7 @@ fn routeUnder(
         .remote => |remote| blk: {
             if (gate == .object_only and remote.far.kind != .object) return error.UncallableTarget;
             const home = self.sessions.get(remote.peer_handle) orelse return error.CapabilityClosed;
-            if (home != session) try admit(self, home);
+            if (home != session) try host_admission.checkSessionAdmission(self, home, work);
             try self.checkSession(home);
             if (!home.served.port.peer.session_state.holdsImport(remote.far.import_position) or
                 home.served.port.peer.session_state.hostCapabilityFor(remote.far.import_position) != ref.raw())
@@ -135,7 +135,7 @@ fn routeUnder(
             session,
             try capability_promise.resolvedRef(self, id),
             gate,
-            admit,
+            work,
         ),
     };
 }

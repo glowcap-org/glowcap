@@ -99,7 +99,7 @@ class _SessionsMixin(DriverLoopMixinBase):
             return
         if session not in self._unclaimed_sessions:
             raise GlowcapError(_c.ERR_CLOSED, "the session handle was already released")
-        self._ffi_session_release(ctypes.c_void_p(session))
+        self._discard_session(session)
 
     def claim_reference_exporter(self, reference) -> int | None:
         """Resolve and claim the exporter session named by one Host capability.

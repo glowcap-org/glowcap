@@ -186,6 +186,16 @@ const constants = [_]Const{
     con("LIFECYCLE_FINISHING", cd, "GLOWCAP_LIFECYCLE_FINISHING", .uint, null),
     con("LIFECYCLE_TERMINATING", cd, "GLOWCAP_LIFECYCLE_TERMINATING", .uint, null),
     con("LIFECYCLE_CLOSED", cd, "GLOWCAP_LIFECYCLE_CLOSED", .uint, null),
+    // glowcap_host_session_transport_closed: how the transport ended, and the
+    // outcome it answers with (c_uint).
+    con("TRANSPORT_ENDED", cd, "GLOWCAP_TRANSPORT_ENDED", .uint, null),
+    con("TRANSPORT_READ_FAILED", cd, "GLOWCAP_TRANSPORT_READ_FAILED", .uint, null),
+    con("TRANSPORT_WRITE_FAILED", cd, "GLOWCAP_TRANSPORT_WRITE_FAILED", .uint, null),
+    con("TRANSPORT_ABANDONED", cd, "GLOWCAP_TRANSPORT_ABANDONED", .uint, null),
+    con("SESSION_END_CLEAN", cd, "GLOWCAP_SESSION_END_CLEAN", .uint, null),
+    con("SESSION_END_TRANSPORT", cd, "GLOWCAP_SESSION_END_TRANSPORT", .uint, null),
+    con("SESSION_END_TRANSPORT_DISCARDED", cd, "GLOWCAP_SESSION_END_TRANSPORT_DISCARDED", .uint, null),
+    con("SESSION_END_SESSION", cd, "GLOWCAP_SESSION_END_SESSION", .uint, null),
     con("DESIGNATOR_SCHEME_ADDRESS", cd, "GLOWCAP_DESIGNATOR_SCHEME_ADDRESS", .uint, null),
     con("DESIGNATOR_SCHEME_KEY", cd, "GLOWCAP_DESIGNATOR_SCHEME_KEY", .uint, null),
     // GlowcapPartnerIdentity.provenance: how the partner's advertised durable
@@ -215,6 +225,8 @@ const constants = [_]Const{
     con("MAX_HANDSHAKE_CONCURRENCY", cd, "GLOWCAP_MAX_HANDSHAKE_CONCURRENCY", .usize, null),
     con("DISCOVERY_DIAL_RETRY_MS", cd, "GLOWCAP_DISCOVERY_DIAL_RETRY_MS", .usize, null),
     con("DISCOVERY_DIAL_MAX_ATTEMPTS", cd, "GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS", .usize, null),
+    con("HOST_TRANSPORT_CLOSE_MS", cd, "GLOWCAP_HOST_TRANSPORT_CLOSE_MS", .uint, null),
+    con("HOST_MEMORY_RETRY_MS", cd, "GLOWCAP_HOST_MEMORY_RETRY_MS", .uint, null),
     // Iroh reachability postures and the redeem knob's starting value (c_uint,
     // libglowcap_net_transport_iroh, reflected through the sidecar stub so this
     // stays cargo-free). Each binding's `Reachability` surface and its
@@ -249,8 +261,6 @@ const constants = [_]Const{
     con("DRIVER_DEFAULT_HANDSHAKE_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS", .uint, null),
     con("DRIVER_DEFAULT_LISTENER_SETUP_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS", .uint, null),
     con("DRIVER_DEFAULT_SETTLE_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS", .uint, null),
-    con("DRIVER_TRANSPORT_CLOSE_MS", cdr, "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS", .uint, null),
-    con("DRIVER_MEMORY_RETRY_MS", cdr, "GLOWCAP_DRIVER_MEMORY_RETRY_MS", .uint, null),
     con("DRIVER_DEFAULT_BUSY_POLL_NS", cdr, "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS", .u64, null),
     con("DRIVER_MAX_BUSY_POLL_NS", cdr, "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS", .u64, null),
     con("DRIVER_EVENT_OPENED", cdr, "GLOWCAP_DRIVER_EVENT_OPENED", .uint, null),

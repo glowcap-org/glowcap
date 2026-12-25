@@ -3,14 +3,24 @@
 
 import {
 	CLOSED,
-	DRIVER_TRANSPORT_CLOSE_MS,
 	HANDSHAKE_TIMEOUT_MS,
 	HOST_OUTBOUND_PREFIX_CAP,
+	HOST_TRANSPORT_CLOSE_MS,
 	INVALID_ARGUMENT,
 	OK,
+	releaseResultCode,
 	TIMEOUT,
+	TRANSPORT_ABANDONED,
+	TRANSPORT_WRITE_FAILED,
 } from "@glowcap/abi";
-import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainSecondaryFailure } from "../errors.ts";
+import {
+	type AbortDetail,
+	checkHost,
+	GlowcapError,
+	hostError,
+	type PartnerAbort,
+	retainSecondaryFailure,
+} from "../errors.ts";
 import type { Host } from "../host.ts";
 import { recordProcessBindingFailure } from "../context.ts";
 import { hostS } from "../internal/ffi/host.ts";
@@ -25,6 +35,7 @@ import {
 	lastAbort as pumpLastAbort,
 	type PumpHandle,
 	readPartnerAbort,
+	reportTransportClosed,
 	runHandshake,
 	serveLoop,
 	sessionEnded,
@@ -36,8 +47,6 @@ import { settled } from "../settled.ts";
 import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
-
-const utf8Encoder = new TextEncoder();
 
 function isLoopChannel(transport: Channel): transport is LoopChannel {
 	return (transport as { driverLoop?: unknown }).driverLoop != null;
@@ -53,9 +62,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	readonly #host: Host;
 	readonly #transport: Channel;
 	#serving: Promise<void> | null = null;
-	// Set the moment teardown begins (an application close, or the transport
-	// reporting EOF), so a read cancelled by our own close is clean and the
-	// adapter reports transport loss to the core only once.
+	// Set the moment teardown begins: an application close, or the transport
+	// reporting EOF.
 	#closing = false;
 	#released = false;
 	#partnerAbort: PartnerAbort | null = null;
@@ -68,8 +76,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// terminal wire fault does not fail an unrelated Host drain. Retain the
 	// exact first value here for both observable Session boundaries.
 	#wireFailure: { readonly error: unknown } | null = null;
-	// The Host was told once that this session's transport is gone.
-	#closeReported = false;
 	// The `performance.now()` instant by which this session's close ends. The
 	// wait for the partner and the wait for the channel's own close share it.
 	#closeDeadline: number | null = null;
@@ -182,9 +188,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	scheduleProgress(): void {
 		this.#host.scheduleKick();
 	}
-	recordBackgroundFailure(failure: unknown): void {
-		this.#host.recordBackgroundFailure(failure);
-	}
 	registerBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
 		return this.#host.registerHostedBehavior(entry, ffiOwned);
 	}
@@ -205,6 +208,10 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return this.#closing || this.#released;
 	}
 
+	get transportClosing(): boolean {
+		return this.#transportClose !== null;
+	}
+
 	get sessionOpen(): boolean {
 		return !this.#released &&
 			hostS.glowcap_host_session_is_open(this.#ptr) === 1;
@@ -221,8 +228,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	// The construction boundary in Session retires the connection on failure.
-	establish(budget: HandshakeBudget = HANDSHAKE_TIMEOUT_MS): Promise<void> {
-		return runHandshake(this, budget);
+	establish(budget: HandshakeBudget = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<void> {
+		return runHandshake(this, budget, signal);
 	}
 
 	// ── The pump (choreography in pump.ts) ──────────────────────────────────────
@@ -287,7 +294,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	 * sets. */
 	#closeTimeLeft(): number {
 		const now = performance.now();
-		this.#closeDeadline ??= now + DRIVER_TRANSPORT_CLOSE_MS;
+		this.#closeDeadline ??= now + HOST_TRANSPORT_CLOSE_MS;
 		return Math.max(0, this.#closeDeadline - now);
 	}
 
@@ -301,10 +308,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				? "the partner did not read the session's close"
 				: "the session did not write what it queued";
 			const failure = new GlowcapError(TIMEOUT, `${late} before its deadline`);
-			this.recordWireConsequence(failure);
 			this.#host.recordRetirementFailure(failure);
 			this.#ended.reject(failure);
-			void settled(this.closeTransport());
+			void settled(this.closeTransport(TRANSPORT_WRITE_FAILED, failure));
 			// No writer settles an explicit close whose CLOSE was never delivered.
 			if (!this.closeDelivered) this.finishClose(TIMEOUT);
 		}, this.#closeTimeLeft());
@@ -326,19 +332,18 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	async flushOutbound(): Promise<void> {
+		const transport = this.#transport;
 		try {
-			const transport = this.#transport;
-			if (isLoopChannel(transport)) {
-				transport.driverLoop.stepNow();
-				return;
-			}
-			await pumpFlushOutbound(this);
+			if (isLoopChannel(transport)) transport.driverLoop.stepNow();
+			else await pumpFlushOutbound(this);
 		} catch (error) {
-			// The pump records before retiring a byte stream; this also owns a
-			// loop-step refusal, where no byte pump exists. First-cause retention
-			// makes the repeated byte-pump call idempotent.
-			this.recordOutboundFailure(error);
-			this.closeTransport();
+			// The driver reports its own transport's end, so a refused step is
+			// this session's failure as it stands.
+			if (isLoopChannel(transport) && !this.transportClosing) this.recordWireConsequence(error);
+			// The taken frame cannot be replayed, and may have left a prefix on
+			// the stream. A session whose transport already closed caused this
+			// failure itself, so `closeTransport` reports nothing more.
+			this.closeTransport(TRANSPORT_WRITE_FAILED, error);
 			throw error;
 		}
 	}
@@ -350,33 +355,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	recordWireConsequence(error: unknown): void {
 		if (this.#wireFailure === null) this.recordWireFailure(error);
 		else retainSecondaryFailure(this.#wireFailure.error, error);
-	}
-
-	recordReadFailure(error: unknown): void {
-		if (this.#released || this.#transportClose !== null) return;
-		// Read before the report, which itself ends the session.
-		if (!this.#closing && !this.#host.closing && !this.closeDelivered) this.recordWireConsequence(error);
-		this.reportTransportClosed(error);
-	}
-
-	reportTransportClosed(cause?: unknown): void {
-		if (this.#closeReported) return;
-		this.#closeReported = true;
-		const text = utf8Encoder.encode("connection closed");
-		const unwritten = this.frameUnwritten ? 1 : 0;
-		try {
-			checkHost(hostS.glowcap_host_session_transport_closed(this.#ptr, ab(text), BigInt(text.length), unwritten));
-		} catch (error) {
-			// The core retires the session whatever it returns, so teardown goes on.
-			if (cause !== undefined) this.recordWireConsequence(cause);
-			this.recordWireConsequence(error);
-		}
-	}
-
-	recordOutboundFailure(error: unknown): void {
-		// Local teardown caused a write refusal that arrives after the release.
-		if (this.#released || this.#transportClose !== null) return;
-		this.recordWireConsequence(error);
 	}
 
 	throwWireFailure(): void {
@@ -393,9 +371,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		} catch (error) {
 			if (first === null) first = { error };
 		}
-		const retirement = this.#transportClose ?? (this.#released ? Promise.resolve() : this.closeTransport());
 		try {
-			await retirement;
+			await (this.#transportClose ?? this.closeTransport());
 		} catch (error) {
 			if (first === null) first = { error };
 		}
@@ -512,6 +489,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			// only when unrelated activity happened by.
 			traceDrainHost(this.#host.raw);
 		} catch (error) {
+			// Recorded before the release names the output this close leaves behind.
+			this.recordWireConsequence(error);
 			this.#closeReject?.(error);
 			this.#closeResolve = null;
 			this.#closeReject = null;
@@ -598,7 +577,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return this.closeTransport();
 	}
 
-	closeTransport(): Promise<void> {
+	closeTransport(end: number = TRANSPORT_ABANDONED, error?: unknown): Promise<void> {
 		this.#closing = true;
 		this.#outbound.stop();
 		if (this.#transportClose == null) {
@@ -616,8 +595,12 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				this.retainPartnerAbort();
 				if (isLoopChannel(transport)) transport.driverLoop.ffiSessionRelease(ptr);
 				else {
-					this.reportTransportClosed();
-					checkHost(hostS.glowcap_host_session_release(ptr));
+					reportTransportClosed(this, end, error);
+					const rc = hostS.glowcap_host_session_release(ptr);
+					// A refused release never succeeds later, so this session retires.
+					if (rc !== OK) {
+						this.#host.recordCallerlessBindingFailure("host.release", hostError(releaseResultCode(rc)));
+					}
 				}
 			} catch (error) {
 				this.#releasePending = false;

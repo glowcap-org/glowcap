@@ -379,13 +379,13 @@ impl Drop for HostShared {
 		}
 		// The release is refused inside a callback; park it for the next drain
 		// rather than dropping it on the floor.
-		if inside_turn() {
+		if crate::trampoline::inside_callback() {
 			self.raw.set(core::ptr::null_mut());
 			crate::finalizer::park_host(raw, self.retained_context(), false);
 		} else {
 			crate::trace::detach_host(raw);
 			// SAFETY: `raw` is the non-null handle read from `self.raw` above, from `glowcap_host_new_in`; `Drop` runs
-			// once, outside any behavior turn (`inside_turn` is false), and a consumed release clears `self.raw` while
+			// once, outside any callback (`inside_callback` is false), and a consumed release clears `self.raw` while
 			// a refused one parks the handle for a later release.
 			let rc = unsafe { ffi::glowcap_host_release(raw) };
 			if crate::sys::release_result_consumed(rc) {

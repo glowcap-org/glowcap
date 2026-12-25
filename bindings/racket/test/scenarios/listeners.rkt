@@ -172,7 +172,7 @@
 (expect (equal? (sym "alive")
                 (session-send idle-client (session-fetch idle-client "svc") 'ping))
         "the idle-server probe did not answer")
-(sleep 0.1)
+(sync-idle!)
 (define idle-bumps
   (for/fold ([seen (unbox (host-progress idle-host))] [bumps 0] #:result bumps)
             ([_ (in-range 40)])

@@ -104,6 +104,25 @@ replies and tells already queued for it before closing the channel. It raises if
 a write fails or the partner stops reading. An async behavior still running then
 loses its answer.
 
+A read that fails ends the session, and `serve` raises that error with whatever
+the Host then discarded in its `secondary`. Once you, your Host, or the partner's
+abort has closed the session, a failed read counts only if the Host discards
+output the partner was still owed. Otherwise the close is clean, unless a write
+already begun fails or misses the close deadline.
+
+When the Host finds the failure itself, such as no memory for input it held or
+a stream that stopped inside a message, `serve` raises a `GlowcapError` whose
+`abort` names the cause.
+
+Cancelling `serve` on a byte channel closes the connection at once and drops
+what was still queued, which is no failure. To deliver it, close the session
+with `PendingWork.FINISH`.
+
+A Host that runs out of memory while running its queued work keeps that work and
+tries again every 250 ms. `host.take_failures()` lists the outage once, and no
+open session reports it. A session that has ended gets 5 seconds, and then its
+close raises a `GlowcapError` with the code `ERR_TIMEOUT`.
+
 ## Sessions and actors
 
 Python values map directly to glowcap values: integers, floats, booleans,

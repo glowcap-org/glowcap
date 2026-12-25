@@ -481,14 +481,14 @@ pub fn glowcap_host_fetch_at(
 /// no session's, so keep the session whose task ran the drain, with its output.
 ///
 /// One rule covers every retry of a drain that ran out of memory. Wait
-/// `GLOWCAP_DRIVER_MEMORY_RETRY_MS` and make one try, at that
+/// `GLOWCAP_HOST_MEMORY_RETRY_MS` and make one try, at that
 /// fixed interval, for as long as the Host lives. An open session puts no bound on
 /// it and hears nothing of it. A session in its handshake keeps its handshake
 /// deadline, and a FINISH its grace. A session whose partner ended its stream, or
-/// that ended with its CLOSE still queued, has `GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS`
+/// that ended with its CLOSE still queued, has `GLOWCAP_HOST_TRANSPORT_CLOSE_MS`
 /// from the first failed drain that found it so. Then close its transport and call
-/// `glowcap_host_session_transport_closed`. That session's error is a timed-out
-/// close, with what the call says was discarded as its consequence. No other
+/// `glowcap_host_session_transport_closed`. Report `GLOWCAP_TRANSPORT_WRITE_FAILED`
+/// with a timed-out close as the caller's error. No other
 /// session is touched, and the retries go on for the work that is left.
 pub fn glowcap_host_next_action(host: ?*GlowcapHost, out_action: ?*GlowcapHostAction) callconv(.c) i32 {
     shared.lastErrorClear();
@@ -580,10 +580,21 @@ pub fn glowcap_host_ref_retain(host: ?*GlowcapHost, ref: ?*const shared.GlowcapR
 /// resolves the owning session itself. Callers never pair a handle with a
 /// session-local wire position. If that session already closed, its
 /// already-issued application units remain releaseable as wire-free success.
-/// Every other use is stale. A non-OK return commits no release, so the same
-/// `(ref, delta)` may be retried. OK consumes the release. Any later pump
+/// Every other use is stale. OK consumes the release. Any later pump
 /// cleanup failure is converted into typed session close and must not invite a
 /// duplicate release. Single-thread affinity applies.
+///
+/// One rule covers a negative result here, from `glowcap_host_vow_release` and
+/// from `glowcap_host_session_release`. `GLOWCAP_ERR_INTERNAL` (no memory) and
+/// `GLOWCAP_ERR_WOULD_BLOCK` (the session's output is full) clear with time: keep
+/// the occurrence and release it again later. No other result clears, so record it
+/// once and drop the occurrence. Never retry it, and never return it from another
+/// call.
+///
+/// A reference may be released inside a callback, and its message leaves when the
+/// enclosing call unwinds. A vow and a session may not: that is
+/// `GLOWCAP_ERR_INVALID_ARGUMENT` and releases nothing, so release them after the
+/// callback returns.
 pub fn glowcap_host_ref_release(host: ?*GlowcapHost, ref: ?*const shared.GlowcapReference, delta: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     return shared.ReleaseResult.refusingBeforeCommit(result: {

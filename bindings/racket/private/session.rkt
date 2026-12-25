@@ -131,8 +131,9 @@
 ;; killed on the way leaves the session either untouched or released, and the
 ;; next caller can finish. The connection reads as closed from the same moment.
 ;; Every release of a byte-fed session comes through here, so this is where the Host
-;; hears that the transport is gone, unless an earlier step of the end told it. A
-;; released Host freed the handle itself, so only the marks are left to change.
+;; hears that this side let the transport go, unless an earlier step of the end told it
+;; how the transport ended. A released Host freed the handle itself, so only the marks
+;; are left to change.
 (define (abandon-session! c)
   (define m (session-host c))
   (define ac (session-async c))
@@ -185,7 +186,10 @@
      ;; after the writer has been asked, so the session stays whole.
      (with-handlers ([raised-failure?
                       (lambda (error)
-                        (record-session-outbound-failure! c error)
+                        ;; The writer keeps its own failure, so one raised here
+                        ;; after another says nothing more.
+                        (unless (session-transport-ending? c)
+                          (record-session-wire-failure! c error))
                         (retire-session-wire-failure! c)
                         (raise-session-wire-failure! c)
                         (unless result (raise error)))])
@@ -489,6 +493,7 @@
   (with-handlers ([(lambda (raised) (not (exn:break? raised)))
                    (lambda (e)
                      (record-session-wire-failure! c e)
+                     (write-closing-output! c)
                      (retire-session-wire-failure! c)
                      (raise-session-wire-failure! c))])
     (pump-until c

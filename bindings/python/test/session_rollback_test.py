@@ -41,8 +41,8 @@ class _Loop(_DialingMixin):
     def _rearm_progress_timer(self) -> None:
         pass
 
-    def _ffi_session_release(self, ptr) -> None:
-        self.released.append(ptr.value)
+    def _discard_session(self, handle: int) -> None:
+        self.released.append(handle)
 
 
 class SessionRollbackTests(unittest.TestCase):

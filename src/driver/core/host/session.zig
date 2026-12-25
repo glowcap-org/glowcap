@@ -99,20 +99,33 @@ pub const HostSession = struct {
         releases_held: bool = false,
         /// The next wake for this session's parked fetches.
         enliven: enum(u2) { idle, ready, pressured } = .idle,
-        /// The timeout verdict lives until shell release. ControlWord is
-        /// full, so keep it here beside the other one-bit session facts.
-        close_timed_out: bool = false,
-        /// The application's finish closed this session, so what its queue
-        /// still owes the partner is output the finish committed
-        /// (`discardsOutput`).
-        finished: bool = false,
+        /// How the session ended, when that decides a later verdict. It lives
+        /// until shell release, here because ControlWord is full.
+        ended: Ended = .other,
         /// How many of the newest frames taken, in an unbroken run, the
         /// partner was not owed. Frames leave in order, so the ones a writer
         /// has not finished are the newest, and more of them than this include
         /// one the partner is owed (`discardsOutput`). A longer run than the
         /// field counts reads as owed.
-        unowed_taken: u10 = 0,
+        unowed_taken: u9 = 0,
     } = .{},
+
+    pub const Ended = enum(u3) {
+        /// It is open, or ended in a way no verdict asks about: a cancel, the
+        /// partner's abort, a duplicate the Host dropped.
+        other,
+        /// The application's finish ran to its end, so what the queue still
+        /// owes the partner is output the finish committed (`discardsOutput`).
+        /// The finish's `op:abort` is the last frame there, or is missing when
+        /// it could not be encoded.
+        finished,
+        /// A finish ran out of its grace.
+        timed_out,
+        /// It ended for a failure the Host names, in `lastAbort`.
+        failed,
+        /// A read of its transport failed while nothing had closed it.
+        read_failed,
+    };
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
     /// state. A released shell has no observable `closed` phase.
@@ -201,7 +214,8 @@ pub const HostSession = struct {
     /// null once the handshake bytes drain. A frame that cannot be sealed is
     /// unrecoverable (it has left the queue and no plaintext may follow),
     /// so the session is condemned without an abort echo and the caller sees
-    /// `SealedChannelFailed` (or the allocation failure that forced it).
+    /// `SealedChannelFailed` (or the allocation failure that forced it). When
+    /// a finish owed that frame, its loss is recorded too (`condemnUnsealed`).
     ///
     /// A take runs no behavior and no listener. Work the taken frame makes
     /// room for is queued for the next action drain (`wakePressured`).
@@ -476,14 +490,13 @@ pub const HostSession = struct {
     /// the front of `feed_tail` is a whole, malformed, or oversize outer
     /// frame, which a resume dispatches or refuses, or a sealed session holds
     /// an opened record or a whole staged unit (ADR-0041). Such bytes already
-    /// left the kernel, so no readiness wait reports them. The front of a
-    /// frame whose rest has not arrived is not resumable, because the bytes
-    /// that complete it raise readiness themselves. A message-framed session
-    /// holds no such input. The answer comes from the session's own fields
-    /// and disregards the waterline, so `resumeFeed` still refuses
-    /// `error.OutboundBackpressure` while the session is pressured. The
-    /// stepped runtime's sweep asks this. Accepted events are left out
-    /// because the Host's own pump drives them.
+    /// left the kernel, so no readiness wait reports them. The front of a frame
+    /// is not resumable, because the bytes that complete it raise readiness
+    /// (`endCutsFrame`). A message-framed session holds no such input. The
+    /// answer comes from the session's own fields and disregards the waterline,
+    /// so `resumeFeed` still refuses `error.OutboundBackpressure` while the
+    /// session is pressured. The stepped runtime's sweep asks this. Accepted
+    /// events are left out because the Host's own pump drives them.
     pub fn inboundResumable(self: *const HostSession) bool {
         return self.canResumeStreamInput() and self.hasCompleteStreamInput();
     }
@@ -491,8 +504,8 @@ pub const HostSession = struct {
     /// Whether the session still owes received input to the application:
     /// bytes a resume can move (`inboundResumable`), or events accepted from
     /// frames already consumed, which wait behind the outbound waterline or
-    /// for the pump's next slice. The end of the partner's stream is not this
-    /// session's end while it answers true. `resumeFeed` moves both.
+    /// for the pump's next slice. The partner's stream has not ended the
+    /// session while it is true. `resumeFeed` moves both.
     pub fn owesInput(self: *const HostSession) bool {
         return self.holdsAcceptedEvents() or self.inboundResumable();
     }
@@ -506,7 +519,9 @@ pub const HostSession = struct {
     pub const owesDrive = @import("session/transport_close.zig").owesDrive;
     pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
-    pub const closing = @import("session/transport_close.zig").closing;
+    pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
+    pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
+    pub const failed = @import("session/transport_close.zig").failed;
 
     fn holdsAcceptedEvents(self: *const HostSession) bool {
         return self.canServeInput() and self.served.port.peer.hasEvent();

@@ -1,8 +1,14 @@
-// Failed reference adoption returns its native retain to the Host release queue.
+// Every native retain goes back to its Host. Failed adoption queues it, and a
+// refused release is kept or dropped by the rule `glowcap_host_ref_release`
+// states.
+import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
 import { secondaryFailures } from "../errors.ts";
-import type { Ref } from "../value.ts";
-import { assert, assertEquals } from "../../test/assert.ts";
+import { Host } from "../host.ts";
+import { Ref, refFromId } from "../value.ts";
+import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
+import { within } from "../../test/channel_pair.ts";
+import { StarvingAllocator, withRig } from "../../test/ending_rig.ts";
 
 Deno.test("reference adoption parks its retain when finalizer registration fails", () => {
 	for (const refusesSchedule of [false, true]) {
@@ -22,6 +28,10 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 			recordFailure(error) {
 				throw error;
 			},
+			insideTurn: false,
+			recordRelease(error) {
+				throw error;
+			},
 			abandonVow() {},
 			scheduleDrain() {
 				if (refusesSchedule) throw cleanup;
@@ -37,5 +47,122 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 		assertEquals(gc.pending.length, 1);
 		assertEquals(gc.pending[0], 19n);
 		if (refusesSchedule) assert(secondaryFailures(failure).includes(cleanup), "cleanup failure was lost");
+	}
+});
+
+/** The operations a Host recorded a failure for since the last call. */
+function recorded(host: Host): string[] {
+	return host.takeFailures().map((failure) => failure.operation);
+}
+
+Deno.test("a release refused for good is recorded once and holds back no other", async () => {
+	const host = new Host();
+	try {
+		const spawned = host.spawn(() => null);
+		const { id } = spawned;
+		// The Host never issued this id, so no later release can succeed.
+		host.discardGcArgument(refFromId(0xffff_ffff_ffffn));
+		host.discardGcArgument(spawned);
+		host.drainGc();
+		await host.kickActions();
+		// The Host knows no capability whose every retain is back.
+		await assertRejects(async () => await host.retain(refFromId(id)), "UnknownCapability");
+		assertDeepEquals(recorded(host), ["host.release"]);
+		// The scheduled drain and a later verb have nothing left to try.
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		host.drainGc();
+		assertDeepEquals(recorded(host), []);
+	} finally {
+		await host.close();
+	}
+});
+
+Deno.test("a release refused for want of memory waits for a later drain", async () => {
+	const allocator = new StarvingAllocator();
+	using context = Context.withAllocator(allocator);
+	const host = new Host(undefined, { context });
+	await withRig(
+		async ({ accepted, acceptSide, dialed }) => {
+			dialed.publish("inbox", () => null);
+			const far = await accepted.fetch("inbox");
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			let releases = 0;
+			const released = Promise.withResolvers<void>();
+			const write = acceptSide.write;
+			acceptSide.write = (data) => {
+				if (new TextDecoder().decode(data).includes("op:gc-exports")) {
+					releases++;
+					released.resolve();
+				}
+				return write(data);
+			};
+			host.discardGcArgument(far);
+			allocator.starving = true;
+			host.drainGc();
+			allocator.starving = false;
+			assertDeepEquals(recorded(host), []);
+			await host.kickActions();
+			await within(released.promise, 2_000, "the release that waited for memory");
+			assertEquals(releases, 1);
+			assertDeepEquals(recorded(host), []);
+		},
+		undefined,
+		undefined,
+		host,
+	);
+});
+
+Deno.test("a release drained inside a behavior waits for the turn to end", async () => {
+	await withRig(async ({ accepted, acceptSide, dialed }) => {
+		const { host } = accepted;
+		dialed.publish("inbox", () => null);
+		const far = await accepted.fetch("inbox");
+		assert(far instanceof Ref, "the fetch settled without a capability");
+		const answer = accepted.send(far, "ask", []);
+		await answer;
+		let releases = 0;
+		const write = acceptSide.write;
+		acceptSide.write = (data) => {
+			if (new TextDecoder().decode(data).includes("op:gc-answers")) releases++;
+			return write(data);
+		};
+		const drained = Promise.withResolvers<void>();
+		const inbox = host.spawn(() => {
+			// The Host refuses a promise's release inside a callback.
+			host.parkVowRelease(answer.farVow(host));
+			host.drainGc();
+			drained.resolve();
+			return null;
+		});
+		host.tell(inbox, "drain", []);
+		await within(drained.promise, 2_000, "the drain inside the behavior");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		assertDeepEquals(recorded(host), []);
+		assertEquals(releases, 1);
+	});
+});
+
+Deno.test("a reference released inside a behavior does not wait for the turn", async () => {
+	const host = new Host();
+	try {
+		const spawned = host.spawn(() => null);
+		const { id } = spawned;
+		const retained = Promise.withResolvers<unknown>();
+		const inbox = host.spawn(() => {
+			host.discardGcArgument(spawned);
+			host.drainGc();
+			try {
+				retained.resolve(host.retain(refFromId(id)));
+			} catch (error) {
+				retained.resolve(error);
+			}
+			return null;
+		});
+		host.tell(inbox, "drain", []);
+		const observed = await within(retained.promise, 2_000, "the drain inside the behavior");
+		assert(String(observed).includes("UnknownCapability"), `the reference outlived its release: ${observed}`);
+		assertDeepEquals(recorded(host), []);
+	} finally {
+		await host.close();
 	}
 });

@@ -89,8 +89,9 @@ class GlowcapError(Exception):
     time (the message is thread-local and may be overwritten by a later call)
     and shown by ``str(err)``. ``cause`` records the core's typed diagnosis;
     partner text cannot establish a local cause. When the
-    failure was a refused inbound frame, ``abort`` carries the typed
-    :class:`AbortDetail` naming which layer refused and why.
+    Host refused an inbound frame or ended the session for a failure of its
+    own, ``abort`` carries the typed :class:`AbortDetail` naming which layer
+    failed and why.
     """
 
     def __init__(
@@ -255,6 +256,17 @@ def _host_error(code: int, *, placeholder: bool = True) -> GlowcapError:
     if message is None and placeholder:
         message = f"host call failed (code {code})"
     return GlowcapError(code, message, cause=_host_failure_cause())
+
+
+def _release_failure(result: int, error: Callable[[int], GlowcapError] = _host_error) -> GlowcapError | None:
+    """The failure of a release that consumed its handle, or ``None``. A
+    refusal raises, because the caller still owns the handle."""
+    if result == _OK:
+        return None
+    failure = error(_abi.release_result_code(result))
+    if not _abi.release_result_consumed(result):
+        raise failure
+    return failure
 
 
 def _check_host(code: int) -> None:

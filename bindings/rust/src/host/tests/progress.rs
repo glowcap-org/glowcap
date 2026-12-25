@@ -65,3 +65,31 @@ fn a_tell_refused_for_want_of_a_local_set_queues_nothing() {
 		host.close(crate::PendingWork::Cancel).await.unwrap();
 	});
 }
+
+/// An action that fails in a drain is recorded under its own name, once, and
+/// runs again.
+#[tokio::test(start_paused = true)]
+async fn a_failed_action_is_recorded_under_its_own_name() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let shared = host.shared();
+			// Leaves the action no task to run in.
+			shared.owned_tasks.set(usize::MAX);
+			let cancel = crate::host_action_gen::HostAction::CancelDial {
+				ticket: 1,
+				route_index: 0,
+			};
+			shared.kicks.unrun.borrow_mut().push(cancel);
+			assert!(!shared.drain().await.unwrap());
+			let failures = host.take_failures().unwrap();
+			assert_eq!(failures.len(), 1, "{failures:?}");
+			assert_eq!(failures[0].operation, "host.action");
+			shared.owned_tasks.set(0);
+			tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+			assert!(shared.kicks.unrun.borrow().is_empty(), "no retry ran the action");
+			assert!(host.take_failures().unwrap().is_empty());
+			host.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}

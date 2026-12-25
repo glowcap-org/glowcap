@@ -32,10 +32,6 @@ const Tally = struct {
     indexes: usize = 0,
     /// Wires that closed with `OutOfMemory` as their cause.
     closed_for_memory: usize = 0,
-    /// Wires the core condemned for a frame it could not retain.
-    closed_condemned: usize = 0,
-    /// Wires that closed with no cause, after the core's own abort.
-    closed_clean: usize = 0,
     /// Runs where the rig's wire stayed open and answered in order.
     stayed_open: usize = 0,
     /// Steps that returned with core work retained behind the retry deadline.
@@ -43,21 +39,14 @@ const Tally = struct {
     /// Failed steps after which a wire held input the sweep had not counted.
     stale_hold: usize = 0,
 
-    /// Count a closed wire by its cause: its own `OutOfMemory`, the core's
-    /// `SessionCondemned` for a frame it could not retain, or none when the
-    /// core condemned the session, sent its abort, and the close action ran
-    /// clean. No workload ends a stream or breaks a transport, so any other
-    /// cause is a defect.
+    /// Count a closed wire, whose cause is `OutOfMemory` whichever layer
+    /// could not retain the input. No workload ends a stream, breaks a
+    /// transport or asks for a close, so a close without that cause is a
+    /// defect.
     fn noteClose(self: *Tally, cause: ?anyerror) !void {
-        const got = cause orelse {
-            self.closed_clean += 1;
-            return;
-        };
-        if (got == error.OutOfMemory) {
-            self.closed_for_memory += 1;
-        } else if (got == error.SessionCondemned) {
-            self.closed_condemned += 1;
-        } else return error.ClosedForAnotherCause;
+        const got = cause orelse return error.ClosedWithNoCause;
+        if (got != error.OutOfMemory) return error.ClosedForAnotherCause;
+        self.closed_for_memory += 1;
     }
 };
 
@@ -336,7 +325,7 @@ test "a close tail that runs out of memory arms the retry, and backpressure arms
     const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = std.time.ns_per_us });
     defer rig.destroy();
     const runtime = &rig.runtime;
-    const closeTailFailed = HostRuntime.testing.closeTailFailed;
+    const closeTailFailed = HostRuntime.testing.carrier.closeTailFailed;
 
     closeTailFailed(runtime, error.OutboundBackpressure);
     try std.testing.expect(runtime.core.memory_retry_due_ms == null);
