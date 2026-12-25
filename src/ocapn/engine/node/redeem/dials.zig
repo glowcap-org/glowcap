@@ -125,12 +125,18 @@ pub fn pendingDial(self: *const Node, pending: PendingId, route_index: usize) ?P
     return dialView(self, pending, route_index, false);
 }
 
-fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime issued: bool) ?PendingDialView {
+/// The dial `pending` still runs. Null for a ticket never issued, and for one
+/// whose dial settled and only waits for its losing routes to report.
+fn dialingRow(self: *const Node, pending: PendingId) ?*Dialing {
     const row = self.redeems.dials.pending.getPtr(pending) orelse return null;
-    const entry = switch (row.*) {
+    return switch (row.*) {
         .dialing => |*dialing| dialing,
-        .retiring => return null,
+        .retiring => null,
     };
+}
+
+fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime issued: bool) ?PendingDialView {
+    const entry = dialingRow(self, pending) orelse return null;
     if (entry.cancel_requested or route_index >= entry.plan.paths.len) return null;
     const eligible = if (issued) entry.attempts.acceptsCompletion(route_index) else entry.attempts.admitsReport(route_index);
     if (!eligible) return null;
@@ -155,9 +161,7 @@ pub fn pendingDialForCompletion(self: *const Node, pending: PendingId, route_ind
 pub const HandshakeAdmission = enum { ready, wait, stale };
 
 fn issuedRoute(self: *const Node, pending: PendingId, route_index: usize) ?*Dialing {
-    const entry = self.redeems.dials.pending.getPtr(pending) orelse return null;
-    if (entry.* != .dialing) return null;
-    const dial = &entry.dialing;
+    const dial = dialingRow(self, pending) orelse return null;
     if (dial.cancel_requested or route_index >= dial.plan.paths.len or
         !dial.attempts.acceptsCompletion(route_index)) return null;
     return dial;
@@ -199,19 +203,14 @@ pub fn pendingDialForOpen(self: *const Node, pending: PendingId, route_index: us
 /// cancellation, exhaustion, and retirement each drop the identity index
 /// entry, so this turns false at once even while losing routes settle.
 pub fn servesIdentity(self: *const Node, pending: PendingId) bool {
-    const state = &self.redeems.dials;
-    const row = state.pending.getPtr(pending) orelse return false;
-    return switch (row.*) {
-        .dialing => |*dialing| state.by_identity.get(dialing.plan.identity) == pending,
-        .retiring => false,
-    };
+    const dialing = dialingRow(self, pending) orelse return false;
+    return self.redeems.dials.by_identity.get(dialing.plan.identity) == pending;
 }
 
 /// Commit delivery of one dial effect to an external executor.
 pub fn beginEffect(self: *Node, pending: PendingId, route_index: usize) bool {
     if (!effectBeginnable(self, pending, route_index)) return false;
-    const entry = &self.redeems.dials.pending.getPtr(pending).?.dialing;
-    std.debug.assert(entry.attempts.begin(route_index));
+    std.debug.assert(dialingRow(self, pending).?.attempts.begin(route_index));
     return true;
 }
 
@@ -219,11 +218,7 @@ pub fn beginEffect(self: *Node, pending: PendingId, route_index: usize) bool {
 /// it. A queued dial whose pending row retired, was cancelled, or already
 /// began is dead, and the action drain drops it before it is taken.
 pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usize) bool {
-    const row = self.redeems.dials.pending.getPtr(pending) orelse return false;
-    const entry = switch (row.*) {
-        .dialing => |*dialing| dialing,
-        .retiring => return false,
-    };
+    const entry = dialingRow(self, pending) orelse return false;
     return !entry.cancel_requested and entry.attempts.beginnable(route_index);
 }
 
@@ -231,15 +226,9 @@ pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usiz
 /// A dial cancelled meanwhile has no effect left to stop, so the rollback is
 /// that route's cancellation report.
 pub fn rollbackEffect(self: *Node, pending: PendingId, route_index: usize) void {
-    const row = self.redeems.dials.pending.getPtr(pending) orelse return;
-    switch (row.*) {
-        .dialing => |*entry| if (entry.cancel_requested)
-            cancellation.cancelled(self, pending, route_index)
-        else {
-            _ = entry.attempts.clearFlight(route_index);
-        },
-        .retiring => {},
-    }
+    const entry = dialingRow(self, pending) orelse return;
+    if (entry.cancel_requested) return cancellation.cancelled(self, pending, route_index);
+    _ = entry.attempts.clearFlight(route_index);
 }
 
 pub fn count(self: *const Node) usize {
@@ -361,11 +350,7 @@ pub fn exporterCompleted(
     exporter_peer: PeerHandle,
     completion: ExporterCompletion,
 ) !bool {
-    const row = self.redeems.dials.pending.get(pending) orelse return false;
-    const pending_view = switch (row) {
-        .dialing => |dialing| dialing,
-        .retiring => return false,
-    };
+    const pending_view = dialingRow(self, pending) orelse return false;
     if (route_index >= pending_view.plan.paths.len) return error.PeerIdentityMismatch;
     if (!pending_view.attempts.acceptsCompletion(route_index)) return false;
     const exporter = self.peer(exporter_peer) orelse return error.UnknownConnection;
@@ -406,7 +391,7 @@ fn exporterReady(
         .retiring => return false,
     };
     if (pending_ptr.cancel_requested) return false;
-    const ready = try prepareReady(self, pending_ptr.*, route_index, exporter_peer, selected, authenticated_identity);
+    const ready = try prepareReady(self, pending_ptr, route_index, exporter_peer, selected, authenticated_identity);
 
     var entry = pending_ptr.*;
     if (ready.losing_flights == 0)
@@ -458,7 +443,7 @@ fn exporterReady(
 /// action per waiter, losing flight, and redeem-only retirement.
 fn prepareReady(
     self: *Node,
-    pending_view: Dialing,
+    pending_view: *const Dialing,
     route_index: usize,
     exporter_peer: PeerHandle,
     selected: bool,
