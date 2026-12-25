@@ -102,6 +102,9 @@ test "JSONC normalization preserves comment markers inside strings" {
     );
 }
 
+/// The workspace `check` task: every TypeScript module beneath `bindings/ts`.
+const workspace_check_task = "deno check '**/*.ts'";
+
 fn commandHasToken(command: []const u8, token: []const u8) bool {
     var words = std.mem.tokenizeAny(u8, command, " \t\r\n");
     while (words.next()) |word| if (std.mem.eql(u8, word, token)) return true;
@@ -216,6 +219,14 @@ pub fn checkTsPackagePublishSurface(
             return;
         },
     };
+    // The workspace task takes every module, so no entry, test, or harness
+    // waits to be listed. `test_wiring.zig` counts on that for `bindings/ts`.
+    if (!std.mem.eql(u8, root_check, workspace_check_task)) try appendViolation(
+        gpa,
+        violations,
+        "{s}: task `check` must be `{s}`, which type-checks every module in the workspace",
+        .{ workspace_path, workspace_check_task },
+    );
 
     const banned_suffixes = [_][]const u8{
         "_test.ts",
@@ -345,17 +356,6 @@ pub fn checkTsPackagePublishSurface(
                 gpa,
                 violations,
                 "{s}: exported entry `{s}` is absent from the package `check` task",
-                .{ deno_path, target },
-            );
-            var root_target_buf: [160]u8 = undefined;
-            const root_target = std.mem.print(&root_target_buf, "{s}/{s}", .{ pkg, relative }) catch {
-                try appendViolation(gpa, violations, "{s}/{s}: the entry path overflows the publish-surface buffer; grow it", .{ pkg, relative });
-                continue;
-            };
-            if (!commandHasToken(root_check, root_target)) try appendViolation(
-                gpa,
-                violations,
-                "{s}: exported entry `{s}` is absent from the workspace `check` task",
                 .{ deno_path, target },
             );
         }

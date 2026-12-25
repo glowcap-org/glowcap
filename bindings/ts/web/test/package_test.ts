@@ -7,7 +7,7 @@ const archive = Deno.args[0];
 if (!archive) throw new Error("package_test needs the browser bundle archive");
 const extracted = await Deno.makeTempDir({ prefix: "glowcap-browser-consumer-" });
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-let server: Deno.HttpServer | undefined;
+let server: Deno.HttpServer<Deno.NetAddr> | undefined;
 try {
 	const extraction = await new Deno.Command("tar", {
 		args: ["-xzf", archive, "-C", extracted],
