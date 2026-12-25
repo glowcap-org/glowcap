@@ -112,7 +112,7 @@ fn ownMessage(self: *Host, verb: ?[]const u8, values: []const value_mod.Value) !
     const owned_verb = if (verb) |method| try arena.allocator().dupe(u8, method) else null;
     const owned_values = try promise_values.cloneForSend(self, arena.allocator(), values, &retained);
     return .{
-        .arena = arena,
+        .storage = arena.state,
         .verb = owned_verb,
         .values = owned_values,
         .retained_capabilities = retained.items,
@@ -133,7 +133,7 @@ fn queueMessage(
     var message = try ownMessage(self, verb, values);
     errdefer {
         promise_values.rollbackRetains(self, message.retained_capabilities);
-        message.arena.deinit();
+        message.storage.promote(self.allocator).deinit();
     }
     const result_vow = switch (kind) {
         .send => try self.mintDeferredVow(source, queuedCancel(id)),
@@ -234,15 +234,15 @@ fn cancelQueuedVow(self: *Host, vow_id: u64, owner: u64) PendingCancel.CancelErr
     var row = self.capability_promises.getPtr(id) orelse unreachable;
     var index = row.operationForVow(vow_id);
     const pending = &row.operations().unpoppedMut()[index];
-    std.debug.assert(pending.stage != .dispatched);
+    std.debug.assert(pending.stage.waits());
     if (pending.retainedMessage()) |message| {
         try releaseRetainedCapabilities(self, message);
         row = self.capability_promises.getPtr(id) orelse unreachable;
         index = row.operationForVow(vow_id);
     }
     var owned = row.removeOperation(self, id, index);
-    std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
-    owned.deinit();
+    std.debug.assert(owned.stage.waits() and owned.resultVow() == vow_id);
+    owned.deinit(self.allocator);
 }
 
 fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
@@ -250,9 +250,9 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
     const row = self.capability_promises.getPtr(id) orelse return;
     const index = row.operationForVow(vow_id);
     var owned = row.removeOperation(self, id, index);
-    std.debug.assert(owned.stage != .dispatched and owned.resultVow() == vow_id);
+    std.debug.assert(owned.stage.waits() and owned.resultVow() == vow_id);
     releaseRetainedCapabilitiesTerminal(self, &owned);
-    owned.deinit();
+    owned.deinit(self.allocator);
 }
 
 /// Tell whoever waits on an operation that it will never be delivered. A
@@ -298,7 +298,7 @@ pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reas
     releaseRetainedCapabilitiesTerminal(self, pending);
     failAnswer(self, pending, reason);
     finishTell(self, pending);
-    pending.deinit();
+    pending.deinit(self.allocator);
 }
 
 pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation) void {
@@ -368,7 +368,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             }
         };
         finishTell(self, pending);
-        pending.deinit();
+        pending.deinit(self.allocator);
         current.advanceOperation(self, id);
     }
 }
@@ -421,7 +421,7 @@ fn dispatchQueued(self: *Host, id: capability.PromiseId, current: *Row, pending:
         self.moveDeferredVow(vow_id, routed.session);
         var prepared = try self.prepareCapability(routed.session, resolved);
         defer prepared.deinit();
-        pending.deinit();
+        pending.deinit(self.allocator);
         current.advanceOperation(self, id);
         const reference = prepared.commit();
         self.fireVow(vow_id, .{ .fulfilled = .{ .reference = reference } });
@@ -435,7 +435,11 @@ fn dispatchQueued(self: *Host, id: capability.PromiseId, current: *Row, pending:
     errdefer if (transfer) self.promise_queues.remove(self.allocator, home, id);
     switch (pending.action) {
         .send => |*message| try dispatchQueuedSend(self, routed, message, pending.resultVow().?),
-        .tell => |*message| try host_delivery.tellRouted(self, routed, message.verb, message.values, message.arena.allocator()),
+        .tell => |*message| {
+            var arena = message.storage.promote(self.allocator);
+            defer message.storage = arena.state;
+            try host_delivery.tellRouted(self, routed, message.verb, message.values, arena.allocator());
+        },
         .listen => {
             const wire = switch (routed.target) {
                 .local => return error.InvalidReference,
@@ -464,7 +468,7 @@ fn dispatchedOn(self: *Host, pending: *Row.PendingOperation, home: ?engine.PeerH
         self.node.exporterApplicationOwned(peer_handle);
         host_pump.markDirty(self, peer_handle);
     }
-    pending.stage = .{ .dispatched = home };
+    pending.stage = if (home) |peer_handle| .{ .dispatched = peer_handle } else .dispatched_local;
     return .dispatched;
 }
 
@@ -472,7 +476,9 @@ fn dispatchedOn(self: *Host, pending: *Row.PendingOperation, home: ?engine.PeerH
 /// listener, and a far target also reserves the observer release the vow's
 /// settlement will send.
 fn dispatchQueuedSend(self: *Host, routed: Host.RoutedSend, message: *Row.PendingOperation.OwnedMessage, result_vow: u64) !void {
-    var prepared = try self.prepareValues(routed.session, message.arena.allocator(), message.values);
+    var arena = message.storage.promote(self.allocator);
+    defer message.storage = arena.state;
+    var prepared = try self.prepareValues(routed.session, arena.allocator(), message.values);
     defer prepared.deinit();
     try capability_lower.holdForTurn(self, &prepared);
     const location: actors.VowLocation = switch (routed.target) {
