@@ -114,3 +114,20 @@ test "a hello, then the front of a frame parked behind it, and the partner's dep
     try stepThroughClose(rig);
     try expectClosedOnceAfterOpen(rig, error.TruncatedFrame);
 }
+
+test "session accounting: unattended close names a complete frame parked after the hello" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 1, .opens_on_read = true, .unattended_on_open = true });
+    defer rig.destroy();
+    const hello = [_][]const u8{rig.burst[0][0..rig.hello_len]};
+    rig.resident.offer(&hello);
+    for (0..4) |_| _ = try rig.step();
+    try std.testing.expect(rig.observed.did_open);
+    rig.resident.offer(rig.packets.items[0..1]);
+    rig.resident.read_result = 0;
+    try stepThroughClose(rig);
+    try expectClosedOnceAfterOpen(rig, null);
+    const session = rig.observed.session.?;
+    const discard = session.lastAbort() orelse return error.MissingDiscard;
+    try std.testing.expectEqualStrings("ReceivedInputDiscarded", discard.error_name);
+    try std.testing.expect(!session.failed());
+}

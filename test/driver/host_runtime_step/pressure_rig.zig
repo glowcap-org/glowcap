@@ -77,7 +77,7 @@ pub const Rig = struct {
     frames: std.ArrayList(u8) = .empty,
     packets: std.ArrayList([]const u8) = .empty,
     ids: std.ArrayList(u64) = .empty,
-    hello: [1][]const u8 = undefined,
+    hello_len: usize = 0,
     opening: std.ArrayList(u8) = .empty,
     burst: [1][]const u8 = undefined,
     /// The next fetch the partner has not yet offered the resident.
@@ -150,10 +150,8 @@ pub const Rig = struct {
         errdefer rig.frames.deinit(allocator);
         errdefer rig.packets.deinit(allocator);
         errdefer rig.ids.deinit(allocator);
-        var hello: std.ArrayList(u8) = .empty;
-        defer hello.deinit(allocator);
-        try rig.takeFrames(&hello);
-        rig.hello = .{hello.items};
+        try rig.takeFrames(&rig.opening);
+        rig.hello_len = rig.opening.items.len;
         try rig.runtime.startAdoptExternal(Fixture.transport, Fixture.conn_id, .accepted, 7, .{
             .ctx = &rig.observed,
             .reserve = residents.ObservedOpen.reserve,
@@ -164,7 +162,8 @@ pub const Rig = struct {
         if (spec.opens_on_read) {
             _ = try rig.runtime.stepAny(0);
         } else {
-            rig.resident.offer(&rig.hello);
+            rig.burst = .{rig.opening.items};
+            rig.resident.offer(&rig.burst);
             _ = try rig.resident.wake.nudge();
             _ = try rig.runtime.stepAny(0);
             rig.session = rig.observed.session orelse return error.NeverOpened;
@@ -194,7 +193,6 @@ pub const Rig = struct {
             start = end;
         }
         if (spec.opens_on_read) {
-            try rig.opening.appendSlice(allocator, rig.hello[0]);
             try rig.opening.appendSlice(allocator, rig.frames.items);
             rig.burst = .{rig.opening.items};
         }

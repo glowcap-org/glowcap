@@ -239,14 +239,14 @@ pub fn refuseDuplicatePartnerKey(self: *Host, session: *HostSession, ss: model.v
     // Only the proved peer can open an accepted session under its durable
     // key, so a second one is its reconnect, and the older session is what
     // an ended incarnation left open.
-    if (durable_dup != null and session.dialed_designator == null and other.dialed_designator == null) {
+    if (durable_dup != null and session.dialedDesignator() == null and other.dialedDesignator() == null) {
         try host_pump.condemn(self, other, .connection_lost, "superseded by the peer's newer session");
         return indexPartnerKey(self, session, partner_key.bytes, proved);
     }
 
     const loser: *HostSession = blk: {
-        const session_accepted = session.dialed_designator == null;
-        const other_accepted = other.dialed_designator == null;
+        const session_accepted = session.dialedDesignator() == null;
+        const other_accepted = other.dialedDesignator() == null;
         if (session_accepted != other_accepted) {
             // Both endpoints must compare the same two initiators, as
             // crossed hellos do (ADR-0028). Comparing this connection's
@@ -312,7 +312,7 @@ pub fn provedNameFor(self: *const Host, session: *const HostSession, transport: 
 /// map borrows its key bytes from the same shell it points to. Unique dials
 /// allocate no links, and unindexing splices the chain before freeing a shell.
 pub fn indexDialedSession(self: *Host, session: *HostSession) void {
-    const dial_target = target(session.transport, session.dialed_designator.?);
+    const dial_target = target(session.transport, session.dialedDesignator().?);
     const entry = self.dial_targets.heads.getOrPutAssumeCapacityContext(dial_target, self.dial_targets.context);
     if (entry.found_existing) self.dial_targets.predecessors.putAssumeCapacityNoClobber(session.peer_handle, entry.value_ptr.*);
     entry.key_ptr.* = dial_target;
@@ -333,7 +333,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
     }
     if (session.served.port.peer.verifiedChannelName()) |name|
         self.durable_peers.removeOwned(name, session.peer_handle);
-    if (session.dialed_designator) |designator| {
+    if (session.dialedDesignator()) |designator| {
         const dial_target = target(session.transport, designator);
         const entry = self.dial_targets.heads.getEntryContext(dial_target, self.dial_targets.context) orelse return;
         const peer = session.peer_handle;
@@ -343,7 +343,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         if (head == peer) {
             if (self.dial_targets.predecessors.fetchRemove(peer)) |link| {
                 const previous = self.sessions.get(link.value).?;
-                entry.key_ptr.* = target(previous.transport, previous.dialed_designator.?);
+                entry.key_ptr.* = target(previous.transport, previous.dialedDesignator().?);
                 entry.value_ptr.* = link.value;
             } else {
                 self.dial_targets.heads.removeByPtr(entry.key_ptr);

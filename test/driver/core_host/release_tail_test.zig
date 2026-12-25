@@ -25,7 +25,7 @@ const Seen = struct {
         const session = seen.session orelse return;
         seen.turns += 1;
         seen.open += @intFromBool(session.sessionOpen());
-        std.testing.expectEqualStrings("127.0.0.1:7298", session.dialed_designator.?) catch {
+        std.testing.expectEqualStrings("127.0.0.1:7298", session.dialedDesignator().?) catch {
             seen.other += 1;
         };
         host.tell(session, target, .{ .verb = "poke", .args = &.{} }) catch |err| switch (err) {
@@ -83,7 +83,7 @@ const Watching = struct {
         self.seen.turns += 1;
         self.seen.open += @intFromBool(session.sessionOpen());
         self.seen.condemned += @intFromBool(session.lifecyclePhase().condemned());
-        std.testing.expectEqualStrings("127.0.0.1:7299", session.dialed_designator.?) catch {
+        std.testing.expectEqualStrings("127.0.0.1:7299", session.dialedDesignator().?) catch {
             self.seen.other += 1;
         };
     }

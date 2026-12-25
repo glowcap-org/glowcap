@@ -243,7 +243,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
     errdefer self.allocator.destroy(channel);
     channel.* = switch (role) {
         .initiator => blk: {
-            const remote = crypto.HybridPeerKey.fromDesignator(session.dialed_designator.?) orelse
+            const remote = crypto.HybridPeerKey.fromDesignator(session.dialedDesignator().?) orelse
                 return error.InvalidAddress;
             break :blk sealed.SealedChannel.initInitiator(
                 self.allocator,
@@ -503,21 +503,15 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
     const identity = try self.allocator.alloc(u8, identity_len);
     errdefer self.allocator.free(identity);
     @memcpy(identity[0..transport.len], transport);
-    const owned_transport = identity[0..transport.len];
-    const dialed_designator: ?[]const u8 = switch (spec) {
-        .dialed => |designator| blk: {
-            @memcpy(identity[transport.len..], designator);
-            break :blk identity[transport.len..];
-        },
-        .accepted => null,
-    };
+    if (spec == .dialed) @memcpy(identity[transport.len..], spec.dialed);
     session.* = .{
         .host = self,
         .peer_handle = peer_handle,
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
-        .transport = owned_transport,
-        .dialed_designator = dialed_designator,
+        .transport = identity[0..transport.len],
+        .identity_len = identity.len,
+        .flow = .{ .dialed = spec == .dialed },
         .wire_framing = profile.wire_framing,
     };
     // A refused mint frees the shell, so its seed is wiped first, as
@@ -563,7 +557,7 @@ fn enroll(self: *Host, session: *HostSession) void {
     self.beginSessionOperation(session);
     // Index before the hello leaves. Crossed hellos consult open_pending
     // on this same shell until finishSessionOpen retires the attempt.
-    if (session.dialed_designator != null) directory.indexDialedSession(self, session);
+    if (session.dialedDesignator() != null) directory.indexDialedSession(self, session);
 }
 
 /// Retire one admitted session-open operation after either handshake success
@@ -608,8 +602,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
         self.allocator.destroy(channel);
         session.sealed = null;
     }
-    const identity_len = session.transport.len + (if (session.dialed_designator) |target_bytes| target_bytes.len else 0);
-    self.allocator.free(session.transport.ptr[0..identity_len]);
+    self.allocator.free(session.transport.ptr[0..session.identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
 }
