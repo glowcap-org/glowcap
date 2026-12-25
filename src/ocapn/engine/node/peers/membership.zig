@@ -35,6 +35,8 @@ pub const Slot = struct {
     ownership: Ownership,
     /// Opened only to redeem a handoff and not yet selected by an application.
     provisional_exporter: bool = false,
+    /// The session waits in `Node.visits`.
+    visit_requested: bool = false,
     /// Head of this session's exporter-cache rows, chained through
     /// `exporter_cache.Row.next`. Borrows the cache's key bytes.
     cached_identity: ?[]const u8 = null,
@@ -105,6 +107,7 @@ pub fn chainsOf(self: *Node, peer_handle: PeerHandle) *Chains {
 /// commits last, so a failed registration spends no handle.
 pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerHandle {
     if (self.peers.full()) return error.CapabilitySpaceExhausted;
+    try self.visits.ensureTotalCapacity(self.allocator, self.peers.count() + 1);
     const new_peer = try self.allocator.create(engine.Peer);
     new_peer.* = engine.Peer.initNegotiatingWith(self.allocator, options);
     errdefer {
@@ -131,6 +134,7 @@ pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerH
 /// Node detaches services and membership but never frees the peer itself.
 pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
     if (self.peers.full()) return error.CapabilitySpaceExhausted;
+    try self.visits.ensureTotalCapacity(self.allocator, self.peers.count() + 1);
     try export_ranges.applyExportRange(self, adopted);
     errdefer export_ranges.recycleExportBase(self, adopted.session_state.exports.base);
     const handle = try self.peers.mint(self.allocator, .{ .peer = adopted, .ownership = .borrowed });
@@ -150,9 +154,44 @@ pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
 /// The handle's generation is spent with the row, so a stale routed reference
 /// can only fail closed and can never acquire a later session's meaning.
 pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
+    freeDetached(self, detachPeer(self, peer_handle) orelse return);
+}
+
+/// Free a Peer `detachPeer` returned.
+pub fn freeDetached(self: *Node, detached: *engine.Peer) void {
+    detached.deinit();
+    self.allocator.destroy(detached);
+}
+
+/// Queue `peer_handle` for the driver's next visit, once however often it is
+/// asked. This cannot fail or lose the request: registration reserved a seat for
+/// every live Peer, a take keeps that storage, and a Peer holds one seat at most.
+pub fn requestVisit(self: *Node, peer_handle: PeerHandle) void {
+    const slot = self.peers.getPtr(peer_handle) orelse return;
+    if (slot.visit_requested) return;
+    slot.visit_requested = true;
+    self.visits.pushReserved(peer_handle);
+}
+
+/// The next session that asked for a visit, or null.
+pub fn takeVisit(self: *Node) ?PeerHandle {
+    const peer_handle = self.visits.pop(self.allocator) orelse return null;
+    self.peers.getPtr(peer_handle).?.visit_requested = false;
+    return peer_handle;
+}
+
+pub fn hasVisit(self: *const Node) bool {
+    return self.visits.peek() != null;
+}
+
+/// End a session's membership as `removePeer` does. A Peer the Node owned is
+/// closed and returned for a holder that still reads it, which frees it with
+/// `freeDetached`. An adopted Peer stays as its owner has it, so this returns
+/// null for one.
+pub fn detachPeer(self: *Node, peer_handle: PeerHandle) ?*engine.Peer {
     // Nothing this call reaches removes a peer.
     std.debug.assert(self.removing == null);
-    const live = (self.peers.getPtr(peer_handle) orelse return).peer;
+    const live = (self.peers.getPtr(peer_handle) orelse return null).peer;
     // A recipient batch carries a reservation charged on this exact Peer.
     // Retire it while the Peer is still alive; exporter-side failures are
     // projected only after liveness disappears, so a retry cannot route back
@@ -161,7 +200,11 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // Receiver-side dependencies must leave while the services back-pointer
     // is valid. This also makes an adopted peer safe to deinit later.
     live.detachNodeServices();
-    var removed = self.peers.fetchRemove(peer_handle) orelse return;
+    var removed = self.peers.fetchRemove(peer_handle) orelse return null;
+    if (removed.visit_requested) {
+        const waiting = std.mem.findScalar(PeerHandle, self.visits.unpopped(), peer_handle).?;
+        _ = self.visits.removeUnpopped(waiting);
+    }
     const removing: Removing = .{ .peer = peer_handle, .chains = &removed.chains };
     self.removing = &removing;
     defer self.removing = null;
@@ -172,10 +215,6 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // record of the range this session held. Reclamation makes the slot bound
     // live sessions rather than all sessions over the Node's lifetime.
     export_ranges.recycleExportBase(self, removed.peer.session_state.exports.base);
-    if (removed.ownership == .node_owned) {
-        removed.peer.deinit();
-        self.allocator.destroy(removed.peer);
-    }
     gift_recipe.removeForPeer(self, peer_handle);
 
     exporter_cache.evictChain(self, removed.cached_identity);
@@ -189,6 +228,10 @@ pub fn removePeer(self: *Node, peer_handle: PeerHandle) void {
     // Proxies are last: their retirement may inspect route liveness, and no
     // later home fire may relay onto a peer or route generation now gone.
     Internal.sweepPromiseProxiesForPeer(self, peer_handle);
+    if (removed.ownership != .node_owned) return null;
+    // Its services are gone, so this close reaches no table of the Node.
+    removed.peer.closeSession();
+    return removed.peer;
 }
 
 /// The live peer for `peer_handle`, or null after membership retirement. Presence

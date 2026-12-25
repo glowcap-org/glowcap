@@ -238,16 +238,18 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Drive the bounded signed handshake and abandon on every failure."""
         try:
             _validate_handshake_timeout(handshake_timeout_ms)
-            if handshake_timeout_ms:
-                await asyncio.wait_for(_pump._run_handshake(self), handshake_timeout_ms / 1000)
-            else:
-                await _pump._run_handshake(self)
+            deadline = asyncio.timeout(handshake_timeout_ms / 1000 if handshake_timeout_ms else None)
+            try:
+                async with deadline:
+                    await _pump._run_handshake(self)
+            except TimeoutError:
+                # The transport can raise the same type, and that error stays its own.
+                if not deadline.expired():
+                    raise
+                raise GlowcapError(
+                    _ERR_TIMEOUT, f"the partner did not finish the OCapN handshake within {handshake_timeout_ms}ms"
+                ) from None
             return self
-        except TimeoutError:
-            self.close_transport()
-            raise GlowcapError(
-                _ERR_TIMEOUT, f"the partner did not finish the OCapN handshake within {handshake_timeout_ms}ms"
-            ) from None
         except BaseException:
             self.close_transport()
             raise

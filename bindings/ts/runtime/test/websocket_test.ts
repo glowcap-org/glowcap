@@ -283,6 +283,25 @@ Deno.test("webSocketChannel keeps an I/O error primary while joining physical cl
 	assertEquals(settled, true);
 });
 
+Deno.test("webSocketChannel delivers what arrived before a failure, then the failure", async () => {
+	const failures: [(ws: FakeWebSocket) => void, string][] = [
+		[(ws) => ws.finishClose(false, 1006, "connection lost"), "connection lost"],
+		[(ws) => ws.error(), "WebSocket error"],
+		[(ws) => ws.text("words"), "text messages"],
+		[(ws) => ws.message(11), "inbound queue exceeded"],
+	];
+	for (const [fail, message] of failures) {
+		const ws = new FakeWebSocket();
+		const channel = webSocketChannel(ws as unknown as WebSocket, { inboundHighWaterBytes: 10 });
+		ws.message(3);
+		ws.message(2);
+		fail(ws);
+		assertEquals((await channel.read())?.byteLength, 3);
+		assertEquals((await channel.read())?.byteLength, 2);
+		for (let repeat = 0; repeat < 2; repeat++) await assertRejects(() => channel.read(), message);
+	}
+});
+
 Deno.test("webSocketChannel returns a close refusal to its lifecycle owner", async () => {
 	takeRuntimeFailures();
 	const refusal = new Error("close refused");

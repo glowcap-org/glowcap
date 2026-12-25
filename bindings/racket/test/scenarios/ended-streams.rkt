@@ -65,7 +65,7 @@
   (resolver-fulfill! parked "late")
   (semaphore-post writable)
   (within 5 "the partner reading to the end"
-          (lambda () (with-handlers ([exn:fail? void]) (session-serve (rig-dialed r)))))
+          (lambda () (unfailing (session-serve (rig-dialed r)))))
   (expect (equal? (reverse heard) '(0 1 2 3 4))
           (format "a partner that ended its stream hears every tell: ~s" (reverse heard)))
   (expect (equal? (session-vow-state reply) '(ok . "reply"))
@@ -130,7 +130,7 @@
           (format "the stream ended with calls still held: ~a of 6 ran" (unbox answered)))
   (semaphore-post writable)
   (within 5 "the partner reading its replies"
-          (lambda () (with-handlers ([exn:fail? void]) (session-serve (rig-dialed r)))))
+          (lambda () (unfailing (session-serve (rig-dialed r)))))
   (expect (= (unbox answered) 6) (format "every held call runs: ~a of 6" (unbox answered)))
   (for ([reply (in-list replies)])
     (expect (equal? (session-vow-state reply) (cons 'ok held-reply))
@@ -167,7 +167,7 @@
   (void
    (thread
     (lambda ()
-      (with-handlers ([exn:fail? void]) (session-tell (rig-accepted r) silent 'first)))))
+      (unfailing (session-tell (rig-accepted r) silent 'first)))))
   (await "the parked write" writing)
   (send-calls! 2)
   (define-values (_serving _outcome) (serve-accepted r))
@@ -232,7 +232,7 @@
    call
    (lambda (_value _broken?)
      (semaphore-post entered)
-     (with-handlers ([exn:fail? void]) (session-send (rig-accepted r) silent 'more))
+     (failing ERR-CLOSED (session-send (rig-accepted r) silent 'more))
      (semaphore-post left)))
   (define writing (make-semaphore 0))
   (define writable (make-semaphore 0))
@@ -241,7 +241,7 @@
   (void
    (thread
     (lambda ()
-      (with-handlers ([exn:fail? void]) (session-tell (rig-accepted r) silent 'first)))))
+      (unfailing (session-tell (rig-accepted r) silent 'first)))))
   (await "the parked write" writing)
   (define owner (make-custodian))
   ((rig-end-stream! r))
@@ -338,7 +338,7 @@
   (void
    (thread
     (lambda ()
-      (with-handlers ([exn:fail? void]) (session-tell (rig-accepted r) silent 'first)))))
+      (unfailing (session-tell (rig-accepted r) silent 'first)))))
   (await "the parked write" writing)
   ((rig-end-stream! r))
   (define owner (make-custodian))
@@ -515,7 +515,7 @@
           (format "most calls are held behind the parked write: ~a ran" answered))
   (semaphore-post writable)
   (within 5 "the partner reading every reply"
-          (lambda () (with-handlers ([exn:fail? void]) (session-serve (rig-dialed r)))))
+          (lambda () (unfailing (session-serve (rig-dialed r)))))
   (define delivered
     (for/sum ([reply (in-list replies)] [n (in-naturals)])
       (if (equal? (session-vow-state reply) (list 'ok n (make-bytes 1024 7))) 1 0)))

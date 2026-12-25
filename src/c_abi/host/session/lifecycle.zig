@@ -126,6 +126,8 @@ pub fn glowcap_host_session_lifecycle_state(raw: ?*GlowcapHostSession, out_state
 /// the Host's unique per-session seed under a separate KDF domain. Callers do
 /// not branch on transport policy or supply per-open entropy.
 /// `*out_session` is host-owned. Release with `glowcap_host_session_release`.
+/// `GLOWCAP_ERR_WOULD_BLOCK` means the Host holds as many sessions as its limit
+/// admits, and clears when one is released.
 pub fn glowcap_host_session_open_dialed_locator(
     host: ?*GlowcapHost,
     locator: ?*const shared.GlowcapLocatorView,
@@ -152,7 +154,9 @@ pub fn glowcap_host_session_open_dialed_locator(
 /// closed Host returns `GLOWCAP_ERR_CLOSED`. An inactive route or a route with
 /// a retained opening session returns `GLOWCAP_ERR_INVALID_ARGUMENT`.
 /// `GLOWCAP_ERR_INTERNAL` means no memory: call again as
-/// `glowcap_host_next_action` states, or give the route up. No refusal writes
+/// `glowcap_host_next_action` states, or give the route up.
+/// `GLOWCAP_ERR_WOULD_BLOCK` means the Host is at its session limit: call again
+/// once a session is released, or give the route up. No refusal writes
 /// `out_session` or consumes the attempt. To give the route up, close the channel
 /// and report `glowcap_host_dial_failed`.
 pub fn glowcap_host_session_open_pending_dial(
@@ -184,7 +188,8 @@ pub fn glowcap_host_session_open_pending_dial(
 /// A refused open removes the route and selection it added.
 /// The session signs the selected snapshot even when it names another
 /// transport. Sealed-channel entropy follows the dialed half's Host-owned
-/// derivation.
+/// derivation. `GLOWCAP_ERR_WOULD_BLOCK` is the Host's session limit, as for the
+/// dialed half.
 pub fn glowcap_host_session_open_accepted(
     host: ?*GlowcapHost,
     transport: ?[*]const u8,
@@ -220,6 +225,9 @@ pub fn glowcap_host_session_open_accepted(
 /// completions queue inside this call) and the node retires it. Stranded
 /// withdraws fail closed, so *sibling* sessions' vows may break here
 /// too. The shell is freed. Null is a no-op.
+///
+/// The handle is valid until this returns success: a behavior the release runs can
+/// still name it, and every verb that needs a live session refuses it `GLOWCAP_ERR_CLOSED`.
 ///
 /// Every refusal is `GLOWCAP_ERR_INVALID_ARGUMENT` and keeps the session: a call from
 /// inside a callback, from the wrong thread, or on a Host a driver loop drives. None

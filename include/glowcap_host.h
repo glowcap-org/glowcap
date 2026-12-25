@@ -71,7 +71,41 @@ extern "C" {
    GLOWCAP_ERR_INVALID_ARGUMENT. A verb reaching the host from a thread
    other than the one driving it is refused the same way before it touches
    host state, with glowcap_host_last_error naming WrongThread; two calls
-   racing each other are still a data race. */
+   racing each other are still a data race.
+
+   WHEN A SESSION HAS ENDED. A session ends when it refuses a frame, when its
+   partner aborts, when it is cancelled, when its FINISH runs to its end, or
+   when the Host ends it. Its glowcap_host_session_lifecycle_state is
+   TERMINATING, then CLOSED once you have taken the one CLOSE action that names
+   it. That CLOSE and a feed refused with GLOWCAP_ERR_CLOSED ask for the same
+   steps, whichever you meet first:
+
+   1. Drop the input you hold for it. No feed or resume takes any.
+   2. Take and write the output it still has queued: the last frames of a
+      FINISH, or an op:abort. Reporting before that loses them.
+   3. Call glowcap_host_session_transport_closed with how the transport ended:
+      ENDED, READ_FAILED or WRITE_FAILED when it did, and ABANDONED when you
+      are the one closing it.
+   4. Release the session.
+
+   WHAT A REFUSED FEED MEANS. Every feed call answers in the same terms:
+
+   - GLOWCAP_ERR_WOULD_BLOCK: the session has too much output queued, and the
+     call took nothing. Drain actions, write the output, and feed the same
+     bytes again before any behind them.
+   - GLOWCAP_ERR_INTERNAL with no glowcap_host_session_last_abort: no memory,
+     and the call took nothing. Wait GLOWCAP_HOST_MEMORY_RETRY_MS and feed the
+     same bytes again before any behind them.
+   - GLOWCAP_ERR_INVALID_ARGUMENT or GLOWCAP_ERR_NULL_POINTER: the call was
+     misplaced or malformed, and took nothing.
+   - GLOWCAP_ERR_CLOSED: the session has ended. Either it had ended before the
+     call, which then changes nothing it reports, or its sealed channel refused
+     these bytes, which glowcap_host_session_last_abort names.
+   - Any other failure: these bytes ended the session, and
+     glowcap_host_session_last_abort names why.
+
+   A feed can also succeed and leave its session ended, over input it took and
+   could not serve. The CLOSE says so. */
 
 /* A byte-fed multi-session CapTP host: one identity, one routing and
    redeem authority, many sessions. Created by glowcap_host_new /
@@ -494,15 +528,19 @@ int32_t glowcap_host_set_ingress_limits(GlowcapHost *host, uint32_t max_pending_
    per-open entropy. The keyed op:start-session is signed under the host identity
    and encoded before this returns, so drain take_outbound (a FLUSH action is
    queued) and drive the handshake byte-fed. Host-wide aliases remain lazily
-   discoverable through the new session. *out_session is host-owned; release with
-   glowcap_host_session_release. */
+   discoverable through the new session. *out_session is host-owned.
+   Release
+   with glowcap_host_session_release. GLOWCAP_ERR_WOULD_BLOCK means the Host holds
+   as many sessions as its session limit admits, and clears when one is released. */
 int32_t glowcap_host_session_open_dialed_locator(GlowcapHost *host, const GlowcapLocatorView *locator, GlowcapHostSession **out_session);
 /* Mint the dialing half for a running DIAL action after opening its byte channel.
    The ticket and route associate the session with that action while it handshakes.
    A terminating or closed host returns GLOWCAP_ERR_CLOSED. An inactive route or a
    route with a retained opening session returns GLOWCAP_ERR_INVALID_ARGUMENT.
    GLOWCAP_ERR_INTERNAL means no memory: call again as glowcap_host_next_action
-   states, or give the route up. No refusal writes *out_session or consumes the
+   states, or give the route up. GLOWCAP_ERR_WOULD_BLOCK means the Host
+   holds as many sessions as its session limit admits: call again once one is
+   released, or give the route up. No refusal writes *out_session or consumes the
    attempt. To give the route up, close the channel and report
    glowcap_host_dial_failed.
    On success drive the handshake, then report glowcap_host_dialed. Release the
@@ -519,8 +557,8 @@ int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticke
    there is none. A refused open removes the route and selection it added. The
    session signs the selected snapshot even when it names
    another transport. Sealed-channel entropy follows the dialed half's Host-owned
-   derivation. Host-wide aliases remain lazily discoverable, with the same flush
-   and release contract as the dialed half. */
+   derivation. Host-wide aliases remain lazily discoverable, with the same flush,
+   session-limit and release contract as the dialed half. */
 int32_t glowcap_host_session_open_accepted(GlowcapHost *host, const uint8_t *transport, size_t transport_len, uint32_t designator_scheme, const uint8_t *server_designator, size_t server_designator_len, const uint8_t *accepted_local_addr, size_t accepted_local_addr_len, GlowcapHostSession **out_session);
 
 /* GlowcapDialPlan.shape: open a TCP socket to host:port (tcp, keyed-tcp). */
@@ -657,6 +695,12 @@ int32_t glowcap_host_session_lifecycle_state(GlowcapHostSession *session, uint32
    withdraws fail closed, so SIBLING sessions' vows may break here too), and
    the shell is freed. NULL is a no-op.
 
+   The handle is valid until the call returns success. Behaviors the release runs
+   can still name it: every verb that needs a live session refuses it with
+   GLOWCAP_ERR_CLOSED, and glowcap_host_session_is_open answers zero. Never pass it
+   to a call after that return. A refused release changed nothing and keeps the
+   handle valid.
+
    Every refusal is GLOWCAP_ERR_INVALID_ARGUMENT and keeps the session: a call from
    inside a callback, from the wrong thread, or on a Host a driver loop drives. None
    clears with time, so correct the call and never retry it on a later drain.
@@ -675,24 +719,15 @@ int32_t glowcap_host_session_trace_id(GlowcapHostSession *session, uint64_t *out
 /* Feed one inbound frame you read from your own transport (borrowed for the
    call): behavior callbacks fire and vow completions queue inside, then the
    node actions the dispatch queued pump and every touched session's outbound
-   encodes. GLOWCAP_ERR_WOULD_BLOCK is the preflight high-water refusal: the frame
-   was not consumed, so drain actions / outbound frames and retry it. Other
-   failures classify through GLOWCAP_ERR_CODEC / _SESSION / _INTERNAL. When
-   glowcap_host_session_last_abort succeeds, the frame was consumed and the
-   session is closing; drain its typed op:abort and release it. GLOWCAP_ERR_INTERNAL
-   with no last-abort is allocation failure before frame admission, so the same
-   borrowed frame remains retryable. A session that has
-   ended, whatever ended it, refuses every later feed and resume with
-   GLOWCAP_ERR_CLOSED. That refusal takes no input, records no last-abort, and
-   changes nothing glowcap_host_session_transport_closed answers, so drop the bytes
-   and report the transport. A session has ended once it refused a frame, its
-   partner aborted, it was cancelled, its FINISH ran to its end, or the Host ended
-   it, whether or not you took its CLOSE action. Frames behind the one that ended a
-   session are dropped unread, and that feed succeeds unless the frame itself
-   failed. A
-   zero-length frame, with NULL bytes or not, is no codec frame: it returns
-   GLOWCAP_ERR_CODEC and aborts the session, as an empty message-framed packet
-   does. NULL bytes under a nonzero length is refused GLOWCAP_ERR_NULL_POINTER. */
+   encodes. "What a refused feed means" in the header preamble reads each
+   failure. A session with a sealed channel takes its bytes only through
+   glowcap_host_session_feed_bytes or glowcap_host_session_feed_packet, and
+   refuses this call with GLOWCAP_ERR_INVALID_ARGUMENT. Frames behind the one that
+   ended a session are dropped unread, and that feed succeeds unless the frame
+   itself failed. A zero-length frame, with NULL bytes or not, is no codec frame:
+   it returns GLOWCAP_ERR_CODEC and aborts the session, as an empty message-framed
+   packet does. NULL bytes under a nonzero length is refused
+   GLOWCAP_ERR_NULL_POINTER. */
 int32_t glowcap_host_session_feed(GlowcapHostSession *session, const GlowcapFrame *frame_in);
 /* Feed a byte-stream chunk you read from your own transport (borrowed for the
    call). The library owns outer framing and the tail: each bare codec frame is
@@ -702,14 +737,13 @@ int32_t glowcap_host_session_feed(GlowcapHostSession *session, const GlowcapFram
    frame that completes the keyed handshake: frames coalesced behind the hello
    wait in the session's tail while you act on the fresh session (publish, fetch),
    and glowcap_host_session_resume_feed feeds them once that post-open authority
-   is installed. GLOWCAP_ERR_WOULD_BLOCK is the preflight high-water refusal and
-   consumes no bytes from this call. Internal pressure after any prefix commits is
-   retained in the session tail and returns success. A tail that cannot hold it
-   closes the session with a resource-exhausted abort and also returns success.
-   GLOWCAP_ERR_INTERNAL with no last-abort therefore means the first direct frame
-   was not admitted and the same chunk is retryable. A recorded last-abort means
-   the input was consumed and the session is closing; drain the typed abort and
-   release it. A declared body exceeding the session's frame cap is
+   is installed.
+
+   "What a refused feed means" in the header preamble reads each failure, for the
+   whole chunk: a refusal that took nothing took none of it. Pressure met after any
+   of the chunk was served keeps the rest in the session tail and returns success.
+   A tail that cannot hold it ends the session with a resource-exhausted abort,
+   and also returns success. A declared body over the session's frame cap is
    GLOWCAP_ERR_FRAME_TOO_LARGE; malformed or non-canonical outer syntax is a codec
    error. */
 int32_t glowcap_host_session_feed_bytes(GlowcapHostSession *session, const uint8_t *bytes, size_t len);
@@ -723,21 +757,18 @@ int32_t glowcap_host_session_feed_bytes(GlowcapHostSession *session, const uint8
 int32_t glowcap_host_session_feed_packet(GlowcapHostSession *session, const uint8_t *bytes, size_t len);
 /* Resume input retained by an earlier feed, without treating an empty transport
    packet as new input. Byte-stream sessions may dispatch a held tail; message-
-   framed sessions have no hidden tail and no-op. GLOWCAP_ERR_WOULD_BLOCK means the
-   session holds input it can dispatch and its queued outbound is at the high-water
-   mark: the input stays held, so drain outbound and call again. Refused inside a
-   callback.
+   framed sessions have no hidden tail and no-op. Refused inside a callback.
 
-   A failed resume is read as a failed feed is, by glowcap_host_session_last_abort:
+   A failed resume reads as a failed feed does, except that the Host holds the
+   input and you have no bytes to feed again:
 
-   - GLOWCAP_ERR_INTERNAL with no last-abort: no memory. The Host still holds
-     the input it has not served, so wait GLOWCAP_HOST_MEMORY_RETRY_MS and call
-     again. You have no bytes to feed again.
+   - GLOWCAP_ERR_WOULD_BLOCK: the session holds input it can dispatch and has too
+     much output queued. Drain the output and call again.
+   - GLOWCAP_ERR_INTERNAL with no last-abort: no memory. Wait
+     GLOWCAP_HOST_MEMORY_RETRY_MS and call again.
    - Any failure with a last-abort: the session has ended, on this input or before
-     it. Drain its
-     typed abort and release it. The code can be GLOWCAP_ERR_CLOSED where a feed
-     of the same bytes names the codec or session failure, so read the cause from
-     the last-abort.
+     it. The code can be GLOWCAP_ERR_CLOSED where a feed of the same bytes names
+     the codec or session failure, so read the cause from the last-abort.
    - GLOWCAP_ERR_CLOSED with no last-abort: the session had already ended, and
      there is nothing to resume. */
 int32_t glowcap_host_session_resume_feed(GlowcapHostSession *session);
@@ -766,20 +797,24 @@ int32_t glowcap_host_session_take_packet(GlowcapHostSession *session, GlowcapMan
    glowcap_host_next_action after taking and before waiting on a write: that drain
    runs the held calls. Refused inside a callback.
 
-   A take that fails hands over no frame, and what it means is one of three:
+   A take that fails hands over no frame, and what it means is one of four:
 
    - GLOWCAP_ERR_INTERNAL with no last-abort: no memory for a message of a sealed
-     session's handshake. It is still queued, so take again later.
-   - Any failure with a last-abort: a sealed session's frame could not be sealed. The
-     frame is lost and the Host has ended the session. Report
+     session's handshake. It is still queued, so take again after
+     GLOWCAP_HOST_MEMORY_RETRY_MS.
+   - The frame of a live session, or one its FINISH still owed, could not be sealed:
+     glowcap_host_session_last_abort names the failure, the frame is lost, and the
+     Host has ended the session. Report
      GLOWCAP_TRANSPORT_ABANDONED, because no write failed, and
      glowcap_host_session_transport_closed answers with the Host's failure.
    - GLOWCAP_ERR_NULL_POINTER, GLOWCAP_ERR_INVALID_ARGUMENT, or
      GLOWCAP_ERR_BUFFER_TOO_SMALL: the call was refused and took nothing.
+   - A frame that a session which had already ended does not owe could not be sealed:
+     anything after a CANCEL or the partner's abort, or the op:abort that ends a
+     FINISH. The call returns a failure and records nothing, and the session's end
+     stands. Take again: the next take finds none.
 
-   A session that ended owes at most the output its FINISH had queued. A frame it does
-   not owe, anything after a CANCEL or the op:abort that ends a FINISH, records
-   nothing when it cannot be sealed, and the next take finds none. */
+   Both failures with no last-abort ask for the same thing, another take. */
 int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapManagedFrame *out_frame, uint8_t *out_prefix, size_t prefix_cap, size_t *out_prefix_len);
 /* Pop the next embedder action into *out_action, or return
    GLOWCAP_ERR_WOULD_BLOCK when none is pending. Queued Host work resumes
@@ -817,8 +852,8 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
 
    A session the Host ended is named by its own CLOSE. Held input that cannot
    resume for lack of memory fails no call: it ends its session,
-   glowcap_host_session_last_abort names OutOfMemory or EventServeOutOfMemory, and
-   that session's CLOSE follows. */
+   glowcap_host_session_last_abort names OutOfMemory, EventServeOutOfMemory or
+   StreamTailOutOfMemory, and that session's CLOSE follows. */
 int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_action);
 /* Opt-in convenience drain over glowcap_host_next_action (ADR-0022). Still pops through the pull-queue internally; does not replace
    it. hooks may be NULL (every action is discarded). *out_acted is 1 when any
@@ -1232,8 +1267,9 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
    transport_end says how the transport ended:
 
    - GLOWCAP_TRANSPORT_ENDED: the partner ended its stream. Feed every byte it
-     carried first, including bytes a feed refused with GLOWCAP_ERR_WOULD_BLOCK:
-     the Host judges only the bytes it was given. Then drain actions and finish the
+     carried first: the Host judges only the bytes it was given. That includes
+     bytes a feed refused with GLOWCAP_ERR_WOULD_BLOCK or for lack of memory, and
+     a tail held behind the hello, which glowcap_host_session_resume_feed serves. Then drain actions and finish the
      writer.
    - GLOWCAP_TRANSPORT_READ_FAILED: a read failed.
    - GLOWCAP_TRANSPORT_WRITE_FAILED: a write failed. A caller whose read and write
@@ -1243,8 +1279,8 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
      session still held, as a CANCEL does, except the output a FINISH promised to
      send. It needs no close first.
 
-   frames_unwritten counts the frames the caller took from
-   glowcap_host_session_take_outbound and has not finished writing. A caller
+   frames_unwritten counts the frames and packets the caller took from
+   glowcap_host_session_take_outbound or glowcap_host_session_take_packet and has not finished writing. A caller
    that buffers counts every frame it has not flushed to the transport. A take that
    failed gave it no frame to count.
 
@@ -1308,16 +1344,17 @@ int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const u
 int32_t glowcap_host_session_transport_closed(GlowcapHostSession *session, const uint8_t *message, size_t message_len, uint32_t transport_end, uint32_t frames_unwritten, uint32_t *out_outcome);
 /* Record the exporter locator to embed in gives whose exporter is session, overriding the session record. Null clears the override; otherwise the Host validates and clones the borrowed locator view. */
 int32_t glowcap_host_session_set_exporter_location(GlowcapHostSession *session, const GlowcapLocatorView *locator);
-/* Read the typed cause of this session's most recent LOCAL dispatch failure
-   into *out (the shared GlowcapLastAbort layout; byte views process-static,
-   never freed). Returns GLOWCAP_OK when a failure has been recorded, or
-   GLOWCAP_ERR_WOULD_BLOCK when none has. The flat per-feed return code names
-   the failure family; this names the member.
+/* Read the failure recorded on this session into *out (the shared
+   GlowcapLastAbort layout; byte views process-static, never freed). Returns
+   GLOWCAP_OK when one has been recorded, or GLOWCAP_ERR_WOULD_BLOCK when none has.
+   The code of a failed call names the failure's family; this names the member.
 
-   The failure that ended a session stays the cause, and later ones are counted
-   as secondary. A failure can also be recorded beside a CLEAN end, when
-   something failed after another cause had closed the session, such as a cleanup. It is then no error of the
-   session, so read it only where glowcap_host_session_transport_closed says to. */
+   The failure that ended the session is the cause, and any other is counted as
+   secondary, whichever came first. After a failed feed, resume or take it says
+   whether that call ended the session, as each of them states. Once the transport
+   is reported, glowcap_host_session_transport_closed says whose failure it is: one
+   can stand beside a CLEAN end, when something failed after another cause had
+   closed the session, such as a cleanup, and it is then no error of the session. */
 int32_t glowcap_host_session_last_abort(GlowcapHostSession *session, GlowcapLastAbort *out);
 /* Read the PARTNER'S retained op:abort: the abort kind's wire name (a
    process-static view, e.g. "ProtocolError") into

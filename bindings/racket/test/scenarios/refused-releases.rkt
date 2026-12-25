@@ -65,7 +65,7 @@
           "a vow released inside a turn was never released")
   (define recorded (recorded-operations m))
   (expect (null? recorded) (format "a release that waited for its turn fails nothing: ~s" recorded))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a vow released inside a turn is released after it\n")
 
 ;; Section: one action a drain took fails, here because its vow's row is not a vow. The
@@ -86,7 +86,7 @@
   (expect (equal? answer 7) (format "a failed action held back the one behind it: ~s" answer))
   (define recorded (recorded-operations m))
   (expect (equal? recorded '("host.action")) (format "a failed action is one record: ~s" recorded))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a failed action is recorded and the next one runs\n")
 ;; Section: a settlement this binding cannot read, one whose value has an unknown kind and
 ;; one whose failure has an unknown result. The vow fails with that error, the Host keeps
@@ -126,7 +126,7 @@
   (define recorded (recorded-operations m))
   (expect (equal? recorded '("host.action"))
           (format "an unread ~a is one record, an action's: ~s" method recorded))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a settlement that cannot be read fails its vow\n")
 
 ;; Section: the Host has no memory for two tries of a release, and nothing else happens on
@@ -162,8 +162,39 @@
   (expect (not paused?) (format "a ~a release that waits paused the Host's actions" what))
   (define recorded (recorded-operations m))
   (expect (null? recorded) (format "a release tried again fails nothing: ~s" recorded))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: an idle Host tries a refused release again\n")
+
+;; Section: an application gives a capability back, and the Host has no memory for it once
+;; or refuses it for good. The verb raises neither, and the capability is spent.
+(for ([refusal (in-list (list ERR-INTERNAL ERR-INVALID-ARGUMENT))]
+      [records (in-list '(() ("host.release")))])
+  (define m (make-fresh-host))
+  (define held (host-retain-reference m (host-spawn m void)))
+  (define tries 0)
+  (define taken (make-semaphore 0))
+  (set-box! host-ref-release
+            (lambda arguments
+              (set! tries (add1 tries))
+              (cond
+                [(= tries 1) refusal]
+                [else (begin0 (apply library-release arguments) (semaphore-post taken))])))
+  (define released
+    (parameterize ([current-memory-retry-ms retry-ms])
+      (within 5 "giving a capability back" (lambda () (host-release-reference! m held)))))
+  (expect (void? released)
+          (format "a release refused with ~a raises nothing: ~s" refusal released))
+  (when (= refusal ERR-INTERNAL) (await "the second try of the release" taken))
+  (sync-idle!)
+  (set-box! host-ref-release library-release)
+  (expect (= tries (if (= refusal ERR-INTERNAL) 2 1))
+          (format "a release refused with ~a was made ~a times" refusal tries))
+  (define recorded (recorded-operations m))
+  (expect (equal? recorded records)
+          (format "a release refused with ~a leaves ~s on its Host" refusal recorded))
+  (failing #rx"already released" (host-release-reference! m held))
+  (expect (void? (within 5 "a Host close" (lambda () (host-close! m)))) "the Host closes cleanly"))
+(printf "racket test OK: giving a capability back raises no refusal of the library\n")
 
 ;; Section: the Host has no memory for two reports of a failed dial. The report is repeated
 ;; at the retry interval until the Host takes it, and then the waiting call fails.
@@ -189,7 +220,7 @@
   (for ([later (in-list tries)] [earlier (in-list (cdr tries))])
     (expect (>= (- later earlier) 50)
             (format "a refused dial report came again after ~a ms" (- later earlier))))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a dial report the Host had no memory for is repeated\n")
 
 ;; Section: the Host never has memory for the report of a failed dial. The report waits on
@@ -205,7 +236,7 @@
     (void
      (thread
       (lambda ()
-        (with-handlers ([exn:fail? void])
+        (failing ERR-CLOSED
           (host-enliven m "ocapn://127.0.0.1%3A1.tcp/s/c3Zj" #:connector refusing)))))
     (await "a refused dial report" reported))
   (sync-idle!)
@@ -250,7 +281,7 @@
   (define recorded (recorded-operations m))
   (expect (equal? recorded '("host.drain"))
           (format "only the failed drain is recorded: ~s" recorded))
-  (void (within 5 "a Host close" (lambda () (host-close! m)))))
+  (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: one timer tries a failed drain and a kept release\n")
 
 ;; Section: a worker gives up a deferred answer the Host has no memory to end. The Host

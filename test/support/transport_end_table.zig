@@ -13,6 +13,8 @@ pub const State = enum {
     idle,
     /// Open, holding received input the application never saw.
     input_held,
+    /// The same, with a message the writer has not taken.
+    input_and_output_held,
     /// Open, with a message the writer has not taken.
     output_queued,
     /// Open, with a message the writer took and has not finished.
@@ -42,6 +44,9 @@ pub const State = enum {
     finished_take_failed,
     /// The partner's `op:abort` ended the session.
     partner_aborted,
+    /// The Host dropped a session nothing was wrong with: a second one to the
+    /// same partner, or one it opened only for a handoff that failed.
+    dropped,
     /// The session has not opened, and its hello is unwritten.
     handshake,
     /// Open, with the front of a frame whose rest never arrived.
@@ -73,10 +78,15 @@ pub const State = enum {
     pub fn discard(state: State, how: TransportEnd) ?anyerror {
         if (how == .abandoned and !state.byClose()) return null;
         return switch (state) {
-            .input_held => error.ReceivedInputDiscarded,
+            .input_held, .input_and_output_held => error.ReceivedInputDiscarded,
             .output_queued, .output_unwritten, .finishing_unwritten, .finished_unwritten, .cut_unwritten, .cut_finishing_unwritten => error.QueuedOutputDiscarded,
             else => null,
         };
+    }
+
+    /// What was discarded beside `discard`, its first consequence.
+    pub fn alsoDiscarded(state: State, how: TransportEnd) ?anyerror {
+        return if (state == .input_and_output_held and how != .abandoned) error.QueuedOutputDiscarded else null;
     }
 
     /// The failure the Host names itself when the transport ended `how`, or
@@ -109,7 +119,7 @@ const open: [3]SessionEnd = .{ .clean, .transport, .transport };
 fn row(state: State) [3]SessionEnd {
     return switch (state) {
         .idle => open,
-        .input_held => lost,
+        .input_held, .input_and_output_held => lost,
         .output_queued => lost,
         .output_unwritten => lost,
         .finishing => over,
@@ -119,7 +129,7 @@ fn row(state: State) [3]SessionEnd {
         .cancelled => over,
         .expired => over,
         .failed, .failed_finishing, .failed_expired, .take_failed, .finished_take_failed, .cut_failed => .{ .session, .session, .session },
-        .partner_aborted => over,
+        .partner_aborted, .dropped => over,
         .handshake => open,
         .cut, .cut_handshake => .{ .session, .transport, .transport },
         .cut_unwritten, .cut_finishing_unwritten => lost,

@@ -135,11 +135,6 @@ def _drain_deferred_finalizer_states() -> None:
     _drain_driver_finalizers()
 
 
-def _pending_finalizer_retry_count() -> int:
-    """Internal test observability for the process finalizer retry owner."""
-    return len(_deferred_finalizer_states)
-
-
 atexit.register(_drain_deferred_finalizer_states)
 
 

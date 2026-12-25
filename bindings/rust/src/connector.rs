@@ -81,7 +81,8 @@ impl Drop for ContainedConnectFuture<'_> {
 		if let Some(future) = self.inner.take()
 			&& let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(future)))
 		{
-			self.host.record_background_failure(connect_panic(payload.as_ref()));
+			let failure = connect_panic(payload.as_ref());
+			self.host.report_host_failure("host.action", &failure);
 		}
 	}
 }
@@ -278,14 +279,13 @@ mod tests {
 				.is_pending()
 		);
 		drop(pending);
-		let error = owner
-			.take_background_failure()
-			.expect("Host retained the destructor failure");
-		assert_eq!(error.code(), sys::ERR_INTERNAL);
+		let failures = Host::from_shared(owner).take_failures().unwrap();
+		assert_eq!(failures.len(), 1, "{failures:?}");
+		assert_eq!(failures[0].operation, "host.action");
+		assert_eq!(failures[0].primary_result, sys::ERR_INTERNAL);
 		assert!(
-			error
-				.message()
-				.unwrap()
+			failures[0]
+				.primary_message
 				.contains("pending connector destructor panicked")
 		);
 	}

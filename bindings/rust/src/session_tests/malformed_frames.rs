@@ -91,9 +91,8 @@ async fn failure_of(malformed: &[u8], together: bool) -> crate::Error {
 		"the partner was sent no abort"
 	);
 	drop((dialed, from_client));
-	// The Host may retain the failure this test asserts.
-	let _ = server.close(crate::PendingWork::Cancel).await;
-	let _ = client.close(crate::PendingWork::Cancel).await;
+	server.close(crate::PendingWork::Cancel).await.unwrap();
+	client.close(crate::PendingWork::Cancel).await.unwrap();
 	failure
 }
 
@@ -140,8 +139,7 @@ async fn bytes_behind_the_partners_abort_are_no_failure() {
 				assert_eq!(carried.accepted.serve().await, Ok(()), "{behind:?}");
 				assert_eq!(carried.accepted.closed().await, Ok(()));
 				carried.server.close(crate::PendingWork::Cancel).await.unwrap();
-				// The Host may retain the failure this test gave it.
-				let _ = carried.client.close(crate::PendingWork::Cancel).await;
+				carried.client.close(crate::PendingWork::Cancel).await.unwrap();
 			}
 		})
 		.await;
@@ -181,8 +179,7 @@ async fn bytes_behind_a_cancel_are_no_failure() {
 						.all(|failure| failure.operation == "host.drain")
 				);
 				carried.server.close(crate::PendingWork::Cancel).await.unwrap();
-				// The Host may retain the end of a session its partner cancelled.
-				let _ = carried.client.close(crate::PendingWork::Cancel).await;
+				carried.client.close(crate::PendingWork::Cancel).await.unwrap();
 			}
 		})
 		.await;

@@ -134,7 +134,8 @@ export async function runAction(host: Host, action: HostAction): Promise<void> {
 				if (signal.aborted) return;
 				const { runDialTicket } = await import("./dial.ts");
 				await runDialTicket(host, a.ticket, a.routeIndex, signal);
-				if (!host.released) await host.kickActions();
+				// A CANCEL_DIAL waits for this task, so it leaves a retry to the Host.
+				if (!host.released) await host.tryActions();
 			});
 		},
 		cancelDial: (a) => {

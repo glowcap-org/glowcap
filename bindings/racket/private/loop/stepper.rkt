@@ -25,7 +25,8 @@
          "../pump.rkt"
          "../action.rkt"
          "../promise.rkt"
-         (combine-in "../session.rkt" "../session/state.rkt" "../session/transport-end.rkt")
+         (combine-in "../session.rkt" "../session/state.rkt" "../session/transport-end.rkt"
+                     (only-in "../session/verdict.rkt" read-last-abort))
          "../transport.rkt"
          "../callback.rkt"
          "accept-queue.rkt"
@@ -463,19 +464,8 @@
      fires]
     [(driver-event-session-closed? e)
      (define ptr (driver-event-session-closed-session e))
-     (define driver-fault (driver-event-session-closed-failure e))
-     (define result (if driver-fault (driver-failure-primary-result driver-fault) OK))
      (define c (host-session-for-ptr m ptr))
-     ;; A driver-side ProtocolAbort is the flat failure family. The Host
-     ;; session still owns the exact local refusal member until release;
-     ;; snapshot it before the retirement fire invalidates the handle.
-     (define abort
-       (and c (= result ERR-SESSION)
-            (with-handlers ([raised-failure? (lambda (_error) #f)])
-              (session-last-abort c))))
-     (define failure
-       (and (not (= result OK))
-            (driver-failure-exn 'session driver-fault abort)))
+     (define failure (closed-session-failure lp ptr c (driver-event-session-closed-failure e)))
      (cond
        [c
         ;; The pump's EOF choreography, one tier up: record local teardown,
@@ -495,15 +485,32 @@
     [(driver-event-completion? e)
      (host-owe-all! m (settle-completion! m (driver-event-completion-action e)) fires)]))
 
+;; What ended the closed session `ptr`, or #f when it ended as asked. `c` is its wrapper or
+;; #f, and `fault` is the driver's own failure or #f. The handle is still live, so the
+;; Host still has the exact cause of a protocol abort, and the driver still says whether
+;; a finish outlasted its grace.
+(define (closed-session-failure lp ptr c fault)
+  (cond
+    [fault
+     (define unread #f)
+     (define abort
+       (and c (= (driver-failure-primary-result fault) ERR-SESSION)
+            (with-handlers ([raised-failure? (lambda (error) (set! unread error) #f)])
+              (read-last-abort c))))
+     (define failure (driver-failure-exn 'session fault abort))
+     (if unread (retain-cleanup-failure failure unread) failure)]
+    [else
+     (define-values (rc _lifecycle)
+       (glowcap_driver_session_lifecycle_state (driver-loop-handle lp) ptr))
+     (or (session-close-code-error rc) (begin (check/driver rc) #f))]))
+
 ;; Record that the driver closed `c`'s wire and return the post-lock fire that
 ;; retires its handle. Both the projection of SESSION_CLOSED to an existing
 ;; wrapper and the wrap of a session closed before any wrapper existed use it,
 ;; so a closed session is released exactly once whichever came first. Call it
 ;; under the host lock; run the fire after the lock is released.
 (define (note-driver-closed-session! c failure)
-  (when failure
-    (set-box! (session-close-result c) failure)
-    (record-session-wire-failure! c failure))
+  (when failure (record-session-wire-failure! c failure))
   (set-box! (session-closing-state c) #t)
   (set-box! (session-read-ended? c) #t)
   (set-box! (async-connection-closed? (session-async c)) #t)

@@ -4,14 +4,26 @@ released session handles."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
+from unittest.mock import patch
 
 import glowcap
-import glowcap._driver.finalizer as _driver_finalizer
 import glowcap._loop as _loop_module
 from glowcap import GlowcapError, Host, Runtime, tcp
-from glowcap._constants import ERR_CLOSED, ERR_INTERNAL, ERR_INVALID_ARGUMENT, ERR_IO
-from glowcap._ffi_driver import _DriverFailure
+from glowcap._constants import (
+    DRIVER_EVENT_COMPLETION,
+    DRIVER_EVENT_OPEN_FAILED,
+    DRIVER_EVENT_OPENED,
+    DRIVER_EVENT_SESSION_CLOSED,
+    ERR_CLOSED,
+    ERR_INTERNAL,
+    ERR_INVALID_ARGUMENT,
+    ERR_IO,
+    WOULD_BLOCK,
+    release_result_consumed,
+)
+from glowcap._ffi_driver import _DriverEvent, _DriverFailure
 from glowcap._loop import DriverLoop
 
 
@@ -47,7 +59,6 @@ async def _refused_live_release_retries_at_public_boundary() -> None:
             raise AssertionError("driver release refusal disappeared from Host.close")
         assert not loop._released, "refusal retired a still-live driver"
         assert not host.released, "refusal retired the adopted Host wrapper"
-        assert _driver_finalizer._pending_driver_finalizer_retry_count() == 1
         assert attempts == 1
 
         # Host construction is a public outside-turn boundary. It claims one
@@ -58,7 +69,6 @@ async def _refused_live_release_retries_at_public_boundary() -> None:
         assert attempts == 2
         assert loop._released
         assert host.released
-        assert _driver_finalizer._pending_driver_finalizer_retry_count() == 0
         assert [failure.code for failure in loop.terminal_failures] == [ERR_INVALID_ARGUMENT]
 
         another = Host()
@@ -93,7 +103,6 @@ async def _deferred_consuming_failure_retires_once_and_stays_ordered() -> None:
         assert attempts == 2
         assert loop._released and host.released
         assert [failure.code for failure in loop.terminal_failures] == [ERR_INTERNAL, ERR_INVALID_ARGUMENT, ERR_IO]
-        assert _driver_finalizer._pending_driver_finalizer_retry_count() == 0
         assert not glowcap.take_runtime_failures(), "live terminal ownership leaked into process finalizer diagnostics"
 
         another = Host()
@@ -175,40 +184,153 @@ async def _raw_release_of_a_wrapped_handle_retires_its_session() -> None:
         await asyncio.wait_for(listener.close(), timeout=10)
 
 
-async def _a_session_release_that_failed_after_its_commit_is_never_repeated() -> None:
-    """The handle is freed whatever a consuming release reports."""
+async def _a_failed_session_release_is_recorded_and_never_repeated(code: int) -> None:
+    """The Session retires whether the driver freed its handle or kept it."""
     release = _loop_module._driver.glowcap_driver_session_release
     listener = await tcp.listen("127.0.0.1", 0)
     try:
         async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.plain,)))]) as runtime:
-            await asyncio.wait_for(runtime.connect(tcp.locator("127.0.0.1", listener.port)), timeout=10)
+            dialed = await asyncio.wait_for(runtime.connect(tcp.locator("127.0.0.1", listener.port)), timeout=10)
             accepted = await asyncio.wait_for(listener.__anext__(), timeout=10)
             handle = accepted._key
             freed: list[int] = []
 
-            def fail_after_commit(loop, session) -> int:
+            def fail(loop, session) -> int:
                 if session.value != handle:
                     return release(loop, session)
                 freed.append(session.value)
-                if len(freed) > 1:
-                    return -ERR_IO  # the handle is gone, so this never reaches the driver
-                assert release(loop, session) == 0
-                return -ERR_IO
+                if release_result_consumed(code) and len(freed) == 1:
+                    assert release(loop, session) == 0
+                return code
 
-            _loop_module._driver.glowcap_driver_session_release = fail_after_commit
+            _loop_module._driver.glowcap_driver_session_release = fail
             try:
                 accepted.close_transport()
-                assert accepted.released, "a consumed release left its Session holding a freed handle"
+                assert accepted.released, "a failed release left its Session open"
                 accepted.close_transport()
                 assert listener.host.get_session(handle) is None
+                await dialed.close()
+                await asyncio.sleep(0.05)
                 assert freed == [handle], freed
                 (failure,) = listener.host.take_failures()
-                assert failure.operation == "host.release" and failure.primary_result == ERR_IO, failure
+                assert failure.operation == "host.release" and failure.primary_result == -abs(code), failure
                 assert accepted.terminal_failures == ()
             finally:
                 _loop_module._driver.glowcap_driver_session_release = release
     finally:
         await asyncio.wait_for(asyncio.gather(listener.close(), return_exceptions=True), timeout=10)
+
+
+async def _a_listener_closes_over_a_session_whose_release_failed(code: int) -> None:
+    """No caller holds a session that was never taken, so the Host records its
+    failed release and the loop goes on."""
+    release = _loop_module._driver.glowcap_driver_session_release
+    host = Host()
+    listener = await tcp.listen("127.0.0.1", 0, host=host)
+    loop = listener._driver_loop
+    refused: list[int] = []
+
+    def fail(raw, session) -> int:
+        refused.append(session.value)
+        if release_result_consumed(code):
+            assert release(raw, session) == 0
+        return code
+
+    async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.plain,)))]) as runtime:
+        await asyncio.wait_for(runtime.connect(tcp.locator("127.0.0.1", listener.port)), timeout=10)
+        async with asyncio.timeout(10):
+            while not loop._unclaimed_sessions:
+                await asyncio.sleep(0.001)
+        with patch.object(_loop_module._driver, "glowcap_driver_session_release", fail):
+            await asyncio.wait_for(listener.close(), timeout=10)
+    assert len(refused) == 1, refused
+    recorded = [(failure.operation, failure.primary_result) for failure in host.take_failures()]
+    assert recorded == [("host.release", -abs(code))], recorded
+    again = await tcp.listen("127.0.0.1", 0, host=host)
+    await asyncio.wait_for(again.close(), timeout=10)
+    await asyncio.wait_for(host.close(), timeout=10)
+
+
+async def _events_ahead_of_an_unreadable_one_are_dispatched() -> None:
+    """The unreadable event ends the loop. A dial that failed before it still
+    raises its own failure."""
+
+    def unknown(event) -> None:
+        event.kind = 99
+
+    def undecodable(event) -> None:
+        event.kind = DRIVER_EVENT_COMPLETION
+        event.action.kind = 99
+
+    for unreadable in (unknown, undecodable):
+        host = Host()
+        loop = DriverLoop.take_host(host)
+        dialing = asyncio.get_running_loop().create_future()
+        loop._pending_dials[77] = dialing
+
+        def failed_dial(event) -> None:
+            event.kind = DRIVER_EVENT_OPEN_FAILED
+            event.operation_id = 77
+            event.primary_result = ERR_IO
+
+        with _scripted_events([failed_dial, unreadable]):
+            loop._step_background()
+        assert isinstance(dialing.exception(), GlowcapError), dialing
+        assert dialing.exception().code == ERR_IO, dialing.exception()
+        assert loop._terminal_failure is not None and loop._terminal_failure.code == ERR_INTERNAL
+        try:
+            await asyncio.wait_for(host.close(), timeout=10)
+        except GlowcapError as error:
+            assert error is loop._terminal_failure, error
+
+
+async def _a_released_session_is_named_by_no_later_event() -> None:
+    """The driver drops the events that name a session it released, so a session
+    no dial waits for is released once even when it has already closed."""
+    host = Host()
+    loop = DriverLoop.take_host(host)
+    released: list[int] = []
+    script = []
+
+    def opened(event) -> None:
+        event.kind = DRIVER_EVENT_OPENED
+        event.operation_id = 77
+        event.session = 4096
+
+    def closed(event) -> None:
+        event.kind = DRIVER_EVENT_SESSION_CLOSED
+        event.session = 4096
+
+    def release(_loop, session) -> int:
+        released.append(session.value)
+        script.clear()
+        return 0
+
+    script += [opened, closed]
+    with _scripted_events(script), patch.object(_loop_module._driver, "glowcap_driver_session_release", release):
+        loop._step_background()
+    assert released == [4096], released
+    await asyncio.wait_for(host.close(), timeout=10)
+
+
+@contextlib.contextmanager
+def _scripted_events(script):
+    """One driver step that leaves these events ready."""
+    steps = iter((0,))
+
+    def next_event(_loop, out) -> int:
+        if not script:
+            return WOULD_BLOCK
+        event = ctypes.cast(out, ctypes.POINTER(_DriverEvent)).contents
+        ctypes.memset(ctypes.addressof(event), 0, ctypes.sizeof(event))
+        script.pop(0)(event)
+        return 0
+
+    with (
+        patch.object(_loop_module._driver, "glowcap_driver_step", lambda *_args: next(steps, WOULD_BLOCK)),
+        patch.object(_loop_module._driver, "glowcap_driver_next_event", next_event),
+    ):
+        yield
 
 
 async def _released_loop_refuses_listener_verbs() -> None:
@@ -238,5 +360,9 @@ def run() -> None:
     asyncio.run(_deferred_consuming_failure_retires_once_and_stays_ordered())
     asyncio.run(_released_session_handle_never_reenters_the_loop())
     asyncio.run(_raw_release_of_a_wrapped_handle_retires_its_session())
-    asyncio.run(_a_session_release_that_failed_after_its_commit_is_never_repeated())
+    for code in (-ERR_IO, ERR_INVALID_ARGUMENT):
+        asyncio.run(_a_failed_session_release_is_recorded_and_never_repeated(code))
+        asyncio.run(_a_listener_closes_over_a_session_whose_release_failed(code))
+    asyncio.run(_events_ahead_of_an_unreadable_one_are_dispatched())
+    asyncio.run(_a_released_session_is_named_by_no_later_event())
     asyncio.run(_released_loop_refuses_listener_verbs())

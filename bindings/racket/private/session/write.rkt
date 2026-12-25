@@ -15,7 +15,7 @@
          "../host/state.rkt"
          "outbound.rkt"
          "state.rkt"
-         (only-in "verdict.rkt" read-last-abort))
+         (only-in "verdict.rkt" misused-call? read-last-abort))
 
 ;; `late-require` breaks the pump ↔ write cycle: session builds each writer
 ;; with this pass, and the writer ends its session through pump.
@@ -30,8 +30,9 @@
 ;; The library's take of one frame. A test replaces it with one that fails.
 (define host-take-outbound (box glowcap_host_session_take_outbound))
 
-;; A take that ended the session, or whose refusal ends it. `error` is that refusal, or #f
-;; when the library ended the session and names its failure itself.
+;; A take that ended the session, or whose refusal ends it. `error` is what only this binding
+;; can report, a call the library could not accept or a cause that could not be read. It is
+;; #f when the report of the transport names the failure.
 (struct failed-take (error))
 
 ;; One writer pass for `c`, run only on its writer thread. A popped frame
@@ -67,7 +68,7 @@
          [(read-last-abort c) (failed-take #f)]
          [(= rc ERR-INTERNAL)
           (call-as-atomic (lambda () (retry-later! (session-host c))))]
-         [else (failed-take error)]))]
+         [else (failed-take (and (misused-call? rc) error))]))]
     [else
      (set-box! (session-frame-in-hand? c) #t)
      (define payload

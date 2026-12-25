@@ -118,7 +118,6 @@
   (set-box! (async-connection-released? ac) #t)
   (set-box! (session-release-pending? c) #f)
   (set-box! (session-closing-state c) #t)
-  (set-box! (session-close-result c) error)
   (record-session-wire-failure! c error)
   (close-session-transport! c)
   (host-bump-progress! (session-host c)))

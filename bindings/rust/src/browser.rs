@@ -10,11 +10,13 @@ mod io;
 pub mod relay;
 mod rtc_peer;
 mod socket;
+mod state;
 pub use rtc_peer::{RtcPeer, RtcRole};
 
 use crate::{Channel, abi_constants::*};
 use socket::Socket;
-use std::{cell::RefCell, collections::VecDeque, io as std_io, rc::Rc, task::Waker};
+use state::{Failure, State};
+use std::{cell::RefCell, io as std_io, rc::Rc};
 use web_sys::{RtcDataChannel, WebSocket};
 
 /// Open a WebSocket and immediately transfer it to a Channel. The Session's
@@ -44,85 +46,18 @@ pub fn data_channel(channel: RtcDataChannel) -> Channel {
 fn data_channel_status(channel: RtcDataChannel) -> (Channel, Rc<Shared>) {
 	let shared = Shared::new(Socket::DataChannel(channel));
 	let close = io::Closer::new(shared.clone());
-	if let Socket::DataChannel(dc) = &shared.socket {
-		if !socket::ordered(dc) || dc.max_retransmits().is_some() || dc.max_packet_life_time().is_some() {
-			shared.fail(
-				std_io::ErrorKind::InvalidInput,
-				"RTCDataChannel must be ordered and reliable",
-			);
-		}
+	if let Socket::DataChannel(dc) = &shared.socket
+		&& (!socket::ordered(dc) || dc.max_retransmits().is_some() || dc.max_packet_life_time().is_some())
+	{
+		shared.fail(
+			std_io::ErrorKind::InvalidInput,
+			"RTCDataChannel must be ordered and reliable",
+		);
 	}
 	(
 		Channel::packets(io::Reader(shared.clone()), io::MessageWriter(shared.clone()), close),
 		shared,
 	)
-}
-
-#[derive(Clone)]
-struct Failure(std_io::ErrorKind, String);
-impl Failure {
-	fn error(&self) -> std_io::Error {
-		std_io::Error::new(self.0, self.1.clone())
-	}
-}
-
-/// Where the channel stands between open and retired. `Unretired` is a close
-/// that failed: the socket refused it, or it outlived the deadline. Only that
-/// answers a close.
-#[derive(Default)]
-enum Phase {
-	#[default]
-	Open,
-	/// A close was requested, and the socket's own close event is awaited.
-	Closing,
-	Closed,
-	Unretired(Failure),
-}
-
-#[derive(Default)]
-struct State {
-	queue: VecDeque<Vec<u8>>,
-	queued_bytes: usize,
-	failure: Option<Failure>,
-	phase: Phase,
-	reader: Option<Waker>,
-	writer: Option<Waker>,
-	closer: Option<Waker>,
-}
-
-impl State {
-	fn wake(&mut self) {
-		for waker in [&mut self.reader, &mut self.writer, &mut self.closer] {
-			if let Some(waker) = waker.take() {
-				waker.wake();
-			}
-		}
-	}
-	fn discard(&mut self) {
-		self.queue.clear();
-		self.queued_bytes = 0;
-	}
-	fn result(&self) -> std_io::Result<()> {
-		self.failure.as_ref().map_or(Ok(()), |failure| Err(failure.error()))
-	}
-	fn ending(&self) -> bool {
-		!matches!(self.phase, Phase::Open)
-	}
-	fn closed(&self) -> bool {
-		matches!(self.phase, Phase::Closed | Phase::Unretired(_))
-	}
-	/// The socket is gone. A retirement that failed keeps saying so.
-	fn retire(&mut self) {
-		if !self.closed() {
-			self.phase = Phase::Closed;
-		}
-	}
-	fn retirement(&self) -> std_io::Result<()> {
-		match &self.phase {
-			Phase::Unretired(failure) => Err(failure.error()),
-			_ => Ok(()),
-		}
-	}
 }
 
 struct Shared {
@@ -138,27 +73,22 @@ impl Shared {
 			state: RefCell::new(State::default()),
 		})
 	}
+	/// End the channel with a failure. Its reader takes what arrived before the
+	/// failure, and then the failure.
 	fn fail(&self, kind: std_io::ErrorKind, message: impl Into<String>) {
-		{
-			let mut state = self.state.borrow_mut();
-			if state.failure.is_none() {
-				state.failure = Some(Failure(kind, message.into()));
-			}
-			state.discard();
-			state.wake();
+		let ends = self.state.borrow_mut().fail(Failure(kind, message.into()));
+		if ends {
+			self.close_socket();
 		}
-		self.request_close();
 	}
+	/// Close the channel from this side, which abandons what nobody has read.
 	fn request_close(&self) {
-		{
-			let mut state = self.state.borrow_mut();
-			if state.ending() {
-				return;
-			}
-			state.phase = Phase::Closing;
-			state.discard();
-			state.wake();
+		let ends = self.state.borrow_mut().close();
+		if ends {
+			self.close_socket();
 		}
+	}
+	fn close_socket(&self) {
 		if let Err(error) = self.socket.close() {
 			// A refusal is terminal for this barrier. Its error explicitly denies
 			// successful physical retirement; the closer detaches all callbacks.
@@ -170,11 +100,7 @@ impl Shared {
 	/// failure stands as its first if it has none, and only this answers the
 	/// closer.
 	fn retirement_failed(&self, kind: std_io::ErrorKind, message: impl Into<String>) {
-		let mut state = self.state.borrow_mut();
-		let failure = Failure(kind, message.into());
-		state.failure.get_or_insert_with(|| failure.clone());
-		state.phase = Phase::Unretired(failure);
-		state.wake();
+		self.state.borrow_mut().unretired(Failure(kind, message.into()));
 	}
 	fn inbound_limit(&self) -> usize {
 		match self.socket {

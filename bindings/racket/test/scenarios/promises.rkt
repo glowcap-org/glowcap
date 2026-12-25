@@ -94,7 +94,7 @@
 (define (fa-serve! server ready role)
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept server))
        (session-publish
         hsession "svc"
@@ -110,7 +110,7 @@
                        "foreign arg: recipient observed the nested handoff promise")
                (sym "received-handoff")])])))
        (semaphore-post ready)
-       (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))))))
+       (unfailing (session-serve hsession))))))
 (void (fa-serve! fa-server-1 fa-ready-1 'exporter))
 (void (fa-serve! fa-server-2 fa-ready-2 'recipient))
 (define fa-session-1 (open-test-session (tcp-locator "127.0.0.1" (server-port fa-server-1))))
@@ -515,7 +515,7 @@
 (define ub-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept ub-server))
        (session-publish hsession "svc"
                      (lambda (bcom)
@@ -544,7 +544,7 @@
 (define dcs-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept dcs-server))
        (session-publish hsession "svc" (lambda (bcom) (methods [(hang) (sym "never")])))
        (semaphore-post dcs-ready)

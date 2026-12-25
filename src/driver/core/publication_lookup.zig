@@ -60,6 +60,16 @@ pub fn uninstall(host: *Host, lookup: *const Lookup) !void {
     host.publication_lookup = null;
 }
 
+/// Tell an installed provider that its matching requests are abandoned. The
+/// caller may be walking the session table, so the hook runs under the callback
+/// latch and any top-level verb it tries is refused.
+pub fn cancel(host: *Host, cancellation: Lookup.Cancellation) void {
+    const lookup = host.publication_lookup orelse return;
+    const hold = host.callback_latch.hold();
+    defer hold.release();
+    lookup.cancel(lookup.context, cancellation);
+}
+
 /// Linear authority to settle one exact inbound fetch. No secret name is
 /// retained here. A reused wire answer position cannot receive this result.
 pub const Fetch = struct {

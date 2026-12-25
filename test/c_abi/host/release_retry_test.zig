@@ -65,10 +65,10 @@ test "a refused release has a retry code exactly when the core retries its error
     try std.testing.expectEqual(@as(usize, 1), try expectRetryCodes(core.Host.resolverAbandon, &.{ error.IngressBusy, error.NotQuiescent, error.ResourceExhausted }));
 }
 
-/// Final errors in the type of every verb that can serve an event. A feed or a
-/// resume meets them only in input it already took, and that ends the session
-/// with a last-abort, which is how the header tells them from a refusal that
-/// clears.
+/// Final errors in the type of every verb that can serve an event. A resume
+/// meets them only in input it already took, and that ends the session with a
+/// last-abort, which is how the header tells them from a refusal that clears. A
+/// feed returns success once it took its frame, and the CLOSE names them.
 const served = [_]anyerror{
     error.CapabilitySpaceExhausted,
     error.ProxyRecipientCapExceeded,
@@ -92,20 +92,23 @@ test "only a dial answer has a retry code" {
     try std.testing.expectEqual(@as(usize, 1), try expectRetryCodes(core.Host.dialFailed, &.{}));
     // An answer that names a session not open yet is refused until it opens,
     // and one at its operation limit until an operation settles.
-    _ = try expectRetryCodes(core.Host.exporterDialed, &.{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending });
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.exporterDialed, &.{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending }));
     // An open serves no event, and the Host's session limit clears when a
     // session is released.
-    _ = try expectRetryCodes(core.Host.openPendingDial, &(served ++ .{ error.SessionLimitReached, error.RetainOverflow }));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.openPendingDial, &(served ++ .{ error.SessionLimitReached, error.RetainOverflow })));
 }
 
 test "a refused feed, resume or take has a retry code exactly when the core retries its error" {
-    _ = try expectRetryCodes(core.Host.feed, &served);
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.feed, &served));
     const streamed = served ++ .{error.StreamTailOutOfMemory};
-    _ = try expectRetryCodes(core.Host.feedBytes, &streamed);
-    _ = try expectRetryCodes(core.Host.feedTransportPacket, &streamed);
-    _ = try expectRetryCodes(core.HostSession.resumeFeed, &streamed);
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.feedBytes, &streamed));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.feedTransportPacket, &streamed));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.HostSession.resumeFeed, &streamed));
     // A take returns the Host's whole refusal set and raises none of these.
-    _ = try expectRetryCodes(core.HostSession.takeTransportOutbound, &.{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending });
+    const unraised = [_]anyerror{ error.SessionOperationLimitReached, error.HandshakeIncomplete, error.PromisePending };
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.HostSession.takeStreamOutbound, &unraised));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.HostSession.takeTransportOutbound, &unraised));
+    try std.testing.expectEqual(@as(usize, 2), try expectRetryCodes(core.Host.nextAction, &unraised));
 }
 
 /// A server whose session opened on a chunk that also carried a fetch, which
@@ -189,6 +192,9 @@ test "a resume refused for memory keeps its input unless a last-abort says the s
         const aborted = cd.glowcap_host_session_last_abort(held.pair.b, &abort);
         errdefer std.debug.print("granted {d}: rc {d}, last_abort {d}\n", .{ granted, rc, aborted });
         if (aborted == c.GLOWCAP_OK) {
+            // What it had already taken could not be served or answered.
+            try std.testing.expectStringEndsWith(abort.error_name.?[0..abort.error_name_len], "OutOfMemory");
+            try std.testing.expectEqual(cd.GLOWCAP_SESSION_END_SESSION, try harness.transportClosed(held.pair.b, "gone", cd.GLOWCAP_TRANSPORT_ENDED, 0));
             ended += 1;
             continue;
         }

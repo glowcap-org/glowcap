@@ -122,7 +122,9 @@ it with a transport connection, and repeats three operations:
 A take runs no behavior. When it makes room for calls the session held, their
 work runs in the next drain, so drain again after a take that returned a frame.
 
-When the partner ends its stream, write every queued frame before you call
+When the partner ends its stream, first feed every byte it carried. That
+includes bytes a feed refused, and frames held behind the opening message, which
+`glowcap_host_session_resume_feed` serves. Then write every queued frame and call
 `glowcap_host_session_transport_closed`. Tell it how the transport ended (a
 clean end, a failed read, or a failed write) and how many frames you took and
 have not finished writing, including any you have buffered and not flushed. When
@@ -150,10 +152,21 @@ when a bound passes.
 
 `feed_bytes` accepts canonical Syrup byte strings (`length:body`) and owns split
 or coalesced input plus the bounded tail. Whole-frame `feed` and
-`take_outbound` stay bare for transports that already frame messages. If `feed`,
-`feed_bytes`, or `resume_feed` returns `GLOWCAP_ERR_WOULD_BLOCK`, the session
-has too many encoded outbound bytes queued. Drain `take_outbound`, write those
-frames, then retry the call.
+`take_outbound` stay bare for transports that already frame messages.
+
+Two refusals of `feed`, `feed_bytes`, or `resume_feed` took nothing, so repeat
+the call before you feed anything newer:
+
+- `GLOWCAP_ERR_WOULD_BLOCK`: the session has too many encoded outbound bytes
+  queued. Drain `take_outbound` and write those frames first.
+- `GLOWCAP_ERR_INTERNAL`, while `glowcap_host_session_last_abort` finds no
+  failure: memory ran out. Wait `GLOWCAP_HOST_MEMORY_RETRY_MS` first.
+
+`GLOWCAP_ERR_CLOSED` says the session has ended, and any failure that
+`glowcap_host_session_last_abort` names ended it. A CLOSE action follows. Drop
+its remaining input, write the output it still has queued, report the transport,
+then release it. The header of `glowcap_host.h` lists these steps and every
+code.
 
 The pump hooks handle flushes, completed promises, handoff dials, and gift-id
 requests. Hosted behavior callbacks run synchronously while the Host is driven,

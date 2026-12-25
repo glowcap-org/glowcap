@@ -75,6 +75,8 @@
 (define (park-notes! r silent count #:parked [parked park-until-closed])
   (define writing (make-semaphore 0))
   (set-box! (rig-on-write r) (lambda () (semaphore-post writing) (parked r)))
+  ;; Each caller ends the session its own way and asserts that failure, which every note
+  ;; still waiting raises too.
   (define (tell!)
     (void
      (thread

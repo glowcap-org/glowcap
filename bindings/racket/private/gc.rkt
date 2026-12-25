@@ -227,7 +227,8 @@
 ;; The library's end of a deferred answer. A test replaces it with one that is refused.
 (define host-resolver-abandon (box glowcap_host_resolver_abandon))
 
-;; Give back one retain that no wrapper owns. The caller holds the Host lock.
+;; Give back one retain, which nothing owns afterwards. One the Host has no memory for is
+;; kept for its retry timer. The caller holds the Host lock.
 (define (release-retain! m id)
   (call-as-atomic
    (lambda ()
@@ -278,8 +279,9 @@
 
 ;; Give a capability back to the partner, now, because this application is
 ;; done holding it. The Host owns whether that retain corresponds to a local
-;; object, a remote import, or a routed handoff. `capability` is spent afterwards, so a
-;; failure of the drain that follows is the Host's and raises nothing. A break is the
+;; object, a remote import, or a routed handoff. `capability` is spent afterwards,
+;; whatever the library answers, so a refused release and a failure of the drain that
+;; follows are the Host's and raise nothing. A break is the
 ;; operator interrupting the program, and it escapes after the release as well.
 (define (session-release! c capability)
   (host-release-reference! (session-host c) capability))
@@ -294,19 +296,18 @@
                      (void (record-host-runtime-failure! m failure)))])
     (with-host-drain m
       (lambda ()
+        (when (ref-released? capability)
+          (error 'host-release-reference! "capability already released"))
         (spend-reference! m capability)
         (set! spent? #t)
-        (drain-host-actions! m)))))
+        (drain-host-actions! m))))
+  (void))
 
-;; Release the occurrence `capability` owns. A refusal is raised and leaves the caller
-;; its owner. The release and the token it spends share the caller's atomic section, so
-;; neither a break nor a kill separates them.
+;; Release the occurrence `capability` owns. A refusal is the Host's, like any release's.
+;; The release and the token it spends share the caller's atomic section, so neither a
+;; break nor a kill separates them.
 (define (spend-reference! m capability)
-  (when (ref-released? capability)
-    (error 'host-release-reference! "capability already released"))
-  (define rc (release-reference m (ref-id capability)))
-  (unless (release-result-consumed? rc) (check/host rc))
-  (void (host-release-done? m rc))
+  (release-retain! m (ref-id capability))
   (define token (hash-ref ref-gc-tokens capability #f))
   (when token (set-box! token #f))
   (set-ref-released?! capability #t))

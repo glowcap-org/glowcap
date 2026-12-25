@@ -32,7 +32,7 @@ fn holdWidget(rig: *Rig) !glowcap.ocapn.model.Reference {
 /// Put the session of a new rig in `state`, with its wire still open. The
 /// closes run on the core alone, because a step would close the wire too.
 fn reach(state: State, whole_host: bool) !*Rig {
-    if (state == .input_held) {
+    if (state == .input_held or state == .input_and_output_held) {
         const rig = try Rig.build(std.testing.allocator, .{ .fetches = 1, .opens_on_read = true, .unattended_on_open = true });
         errdefer rig.destroy();
         rig.resident.offer(&rig.burst);
@@ -41,6 +41,7 @@ fn reach(state: State, whole_host: bool) !*Rig {
         // Attended, and closed before the next step can resume its input.
         rig.wire().attended = true;
         try std.testing.expect(rig.session.owesInput());
+        if (state == .input_and_output_held) _ = try rig.runtime.core.fetch(rig.session, "widget");
         return rig;
     }
     const rig = try Rig.create(std.testing.allocator, 0);
@@ -52,10 +53,10 @@ fn reach(state: State, whole_host: bool) !*Rig {
     try std.testing.expect(!session.owesOutput() and rig.wire().link.pending == null);
 
     switch (state) {
-        .idle, .failed, .partner_aborted, .finished, .cut, .cut_failed => {},
+        .idle, .failed, .partner_aborted, .dropped, .finished, .cut, .cut_failed => {},
         .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .take_failed, .finished_take_failed, .cut_unwritten => try core.tell(session, widget, .{ .verb = "note", .args = &.{} }),
         .finishing, .finishing_unwritten, .expired, .failed_finishing, .failed_expired, .cut_finishing, .cut_finishing_unwritten => _ = try core.fetch(session, "widget"),
-        .handshake, .input_held, .cut_handshake => unreachable,
+        .handshake, .input_held, .input_and_output_held, .cut_handshake => unreachable,
     }
     if (state == .finishing or state == .cut_finishing) _ = try rig.step();
     // The closed window refuses the frame it is offered, which stays pending.
@@ -88,6 +89,7 @@ fn reach(state: State, whole_host: bool) !*Rig {
             frame.deinit();
             driver.core.testing.condemnUnsealed(core, session, error.OutOfMemory);
         },
+        .dropped => try driver.core.testing.retireRedeemOnlyExporter(core, session),
         .partner_aborted => {
             try rig.partner.host.beginSessionClose(rig.partner.session, .cancel, 100);
             try rig.partner.host.progressSessionCloses(100);
@@ -154,7 +156,7 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         } else if (state.named(how)) |named|
             try expectFailure(rig, named, state.discard(how))
         else
-            try expectFailure(rig, state.discard(how), transport),
+            try expectFailure(rig, state.discard(how), transport orelse state.alsoDiscarded(how)),
     }
 }
 

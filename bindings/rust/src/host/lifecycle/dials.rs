@@ -103,15 +103,18 @@ impl HostShared {
 
 	/// The worker may fail after creating a Session without returning it.
 	/// Keep the observer's view installed while waiting for physical close.
-	pub(crate) async fn close_failed_dial_session(&self, attempt: (u64, usize)) -> Result<()> {
+	pub(crate) async fn close_failed_dial_session(&self, attempt: (u64, usize)) {
 		let session = self
 			.dial_tasks
 			.borrow()
 			.get(&attempt)
 			.and_then(|task| task.session.clone());
-		match session {
-			Some(session) if !session.released.get() => close_dial_session(session).await,
-			_ => Ok(()),
+		if let Some(session) = session
+			&& !session.released.get()
+		{
+			// The connector that made this session heard why it ended, and the
+			// dial reports that. Its retirement records a channel that failed to close.
+			let _ = close_dial_session(session).await;
 		}
 	}
 
@@ -198,11 +201,8 @@ impl HostShared {
 					primary.message().unwrap_or("connector task ended"),
 				)
 				.await;
-				let progress = match reported {
-					Ok(()) => observer.drain().await.map(|_| ()),
-					Err(error) => Err(error),
-				};
-				observer.record_background_failure(crate::retain_cleanup_failure(primary, progress));
+				observer.report_host_failure("host.action", &crate::retain_cleanup_failure(primary, reported));
+				observer.drive().await;
 			}
 		});
 		self.dial_tasks.borrow_mut().insert(

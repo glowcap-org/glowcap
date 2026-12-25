@@ -51,6 +51,7 @@ pub(crate) use lifecycle::OwnedTaskRegistration;
 #[cfg(not(target_arch = "wasm32"))]
 mod loop_teardown;
 mod progress;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use progress::Kick;
 mod public;
 mod publication;
@@ -177,11 +178,8 @@ pub(crate) struct HostShared {
 	pub(crate) vow_gc_pending: RefCell<VecDeque<u64>>,
 	// Deferred replies abandoned by their sole Rust owner. Drained off-turn.
 	pub(crate) resolver_abandon_pending: RefCell<VecDeque<u64>>,
-	// The first failure from a detached Host-progress task. Such a task has no
-	// caller result; the next verb head takes this exact typed cause instead.
-	background_failure: RefCell<Option<Error>>,
-	// Session-local retirement failures belong to shutdown, not the next
-	// unrelated verb. The Host retains them through its owned-task barrier.
+	// Channels that failed to close while the Host's close waited for them.
+	// That close returns them once it has released the Host.
 	retirement_failure: RefCell<Option<Error>>,
 	/// The 32-byte Ed25519 identity seed this host was minted with: retained
 	/// so a keyed-tcp listener can derive its public designator without a
@@ -370,7 +368,6 @@ impl HostShared {
 			gc_pending: RefCell::new(VecDeque::new()),
 			vow_gc_pending: RefCell::new(VecDeque::new()),
 			resolver_abandon_pending: RefCell::new(VecDeque::new()),
-			background_failure: RefCell::new(None),
 			retirement_failure: RefCell::new(None),
 			seed,
 			context,

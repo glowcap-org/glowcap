@@ -191,7 +191,7 @@
                                 (if (eq? method 'good) "reply" (current-output-port)))))))
   (define c (rig-accepted r))
   (define answers (fetch-while-serving (rig-dialed r) c "answers"))
-  (define-values (silent call closing _result) (finish-waiting-for-answer! r finish!))
+  (define-values (silent call closing closed) (finish-waiting-for-answer! r finish!))
   (set-box! (rig-on-write r) (lambda () (park-until-closed r)))
   (define reply (session-send-promise (rig-dialed r) answers 'good))
   (define refused (session-send-promise (rig-dialed r) answers 'bad))
@@ -204,6 +204,11 @@
                (regexp-match? #rx"unsupported" (exn-message failure))
                (discard-kept? failure (exn:fail:glowcap-code failure) "QueuedOutputDiscarded"))
           (format "a failed serve raises its failure and then the lost reply: ~s" failure))
+  ;; A request made in the library alone has nobody to raise it to.
+  (expect (if (eq? finish! finish-in-library!)
+              (void? (unbox closed))
+              (eq? (unbox closed) failure))
+          (format "the close the session failed under raises that failure: ~s" (unbox closed)))
   (expect (= (unbox (rig-closes r)) 1) "a failed serve closes its transport once")
   (expect (and silent call reply refused #t) "a call was collected early")
   (close-rig! r))
@@ -309,7 +314,7 @@
   (define takes (fail-takes! c ERR-INTERNAL +inf.0))
   ;; A call returns once its frame is written, so this one waits with the writer.
   (define calling
-    (thread (lambda () (with-handlers ([exn:fail? void]) (session-send-promise c silent 'wait)))))
+    (thread (lambda () (unfailing (session-send-promise c silent 'wait)))))
   (sync-idle!)
   (expect (= (length (takes)) 1) (format "a frame was taken again early: ~s" (takes)))
   (expect (unbox (host-retry-tick (rig-exporter r))) "a refused take waits on a clock of its own")
@@ -322,20 +327,28 @@
   (close-rig! r))
 (printf "racket test OK: the end of a session ends the wait of its writer\n")
 
-;; Section: the library refuses a take without ending the session. The refusal ends it,
-;; with no consequence, because nothing was written.
-(let ()
+;; Section: the library refuses a take without ending the session. The refusal ends it. A
+;; call the library could not accept is raised as itself, with no consequence, because
+;; nothing was written. Any other refusal is the library's to name when it hears that the
+;; transport is abandoned. It names none for this session, so its calls end with the
+;; connection and the close is clean.
+(for ([code (in-list (list ERR-INVALID-ARGUMENT ERR-BROKEN))]
+      [ended-with (in-list (list ERR-INVALID-ARGUMENT ERR-CLOSED))])
   (define r (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
   (define c (rig-dialed r))
   (define echo (fetch-while-serving c (rig-accepted r) "echo"))
   (sync-idle!)
-  (void (fail-takes! c ERR-INVALID-ARGUMENT +inf.0))
+  (void (fail-takes! c code +inf.0))
   (define sent (within 5 "a call whose take is refused" (lambda () (session-send c echo 'echo 7))))
   (define closed (within 5 "closing after a refused take" (lambda () (session-close! c))))
   (set-box! host-take-outbound library-take)
-  (for ([outcome (in-list (list sent closed))])
-    (expect (and (exn:fail:glowcap? outcome)
-                 (= (exn:fail:glowcap-code outcome) ERR-INVALID-ARGUMENT))
-            (format "a refused take ends its session with the refusal: ~s" outcome)))
+  (expect (and (exn:fail:glowcap? sent) (= (exn:fail:glowcap-code sent) ended-with))
+          (format "a take refused with ~a ends its call: ~s" code sent))
+  (expect (if (= code ERR-INVALID-ARGUMENT)
+              (and (exn:fail:glowcap? closed)
+                   (= (exn:fail:glowcap-code closed) code)
+                   (zero? (exn:fail:glowcap-secondary-count closed)))
+              (void? closed))
+          (format "a take refused with ~a ends its session: ~s" code closed))
   (close-rig! r))
 (printf "racket test OK: a refused take ends its session\n")

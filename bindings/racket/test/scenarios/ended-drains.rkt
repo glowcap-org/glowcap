@@ -83,7 +83,7 @@
           "the adopted listener or the turn before it ran twice")
   (kill-thread waiting)
   (kill-thread adopter)
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a drain that ends after adopting work gives it up again\n")
 
 ;; Section: a listener reads its vow's outcome under the Host lock before it
@@ -109,7 +109,7 @@
   (let-go!)
   (within 5 "a wait after an ended settle"
           (lambda () (host-wait-until m (lambda () (= heard 1)) 'ended-drains)))
-  (void (within 5 "the Host close" (lambda () (host-close! m))))
+  (completes 5 "the Host close" (lambda () (host-close! m)))
   (expect (= heard 1) (format "a listener that had not started ran ~a times" heard)))
 (printf "racket test OK: a listener whose thread ends before it starts still runs\n")
 
@@ -137,7 +137,7 @@
   (expect (not (thread-dead? waiting)) "the waiter did not wait for the listener to end")
   (kill-thread firing)
   (await "the waiter behind a killed listener" waiting)
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a listener killed while it runs wakes the Host's waiters\n")
 
 ;; Section: a thread is killed while it waits for the Host lock to cancel a dial.
@@ -156,7 +156,7 @@
   (void
    (thread
     (lambda ()
-      (with-handlers ([exn:fail? void])
+      (failing ERR-CLOSED
         (host-enliven m "ocapn://127.0.0.1%3A1.tcp/s/c3Zj" #:connector hanging)))))
   (await "the dial" dialing)
   (define entered (make-semaphore 0))
@@ -201,7 +201,7 @@
   (define waiting
     (thread
      (lambda ()
-       (with-handlers ([exn:fail? void])
+       (failing ERR-CLOSED
          (host-enliven m "ocapn://127.0.0.1%3A1.tcp/s/c3Zj" #:connector hanging)))))
   (await "the dial" dialing)
   (define counting (host-spawn m (lambda _ (semaphore-post ran) (void))))
@@ -227,7 +227,7 @@
   (for ([_ (in-range (- turns before))]) (await "a turn a killed drain left queued" ran))
   (sync-idle!)
   (expect (not (semaphore-try-wait? ran)) "a turn ran twice")
-  (void (within 5 "the Host close" (lambda () (host-close! m))))
+  (completes 5 "the Host close" (lambda () (host-close! m)))
   (void (await "the end of the waiting thread" waiting)))
 (printf "racket test OK: a killed drain leaves the library's queued turns to a waiter\n")
 
@@ -250,7 +250,7 @@
      #t))
   (expect (equal? order '(deferred between own))
           (format "the effects ran as ~s" (reverse order)))
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a started thread runs the effects of its own drain\n")
 
 ;; Section: a Host is released while a thread fires one of two listeners, and that
@@ -266,7 +266,7 @@
                   (lambda () (semaphore-post ran))))
   (define firing (thread (lambda () (resolver-fulfill! resolver "late"))))
   (await "the first listener" entered)
-  (void (within 5 "the Host close beside a running listener" (lambda () (host-close! m))))
+  (completes 5 "the Host close beside a running listener" (lambda () (host-close! m)))
   (expect (not (semaphore-try-wait? ran)) "the close ran a listener another drain still owned")
   (kill-thread firing)
   (await "the listener a killed drain owed a released Host" ran)
@@ -285,7 +285,7 @@
   (host-bump-progress! m)
   (sync-idle!)
   (for-each kill-thread waiters)
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: idle waiters on one Host do not wake each other\n")
 
 ;; Section: the only thread left waiting on the Host watches a session's end and
@@ -297,7 +297,7 @@
     (sync-idle!)
     (leave-orphan! dialer (lambda () (semaphore-post ran)))
     (await "the listener behind a killed one, with only a passive waiter" ran)
-    (void (within 5 "the Host close" (lambda () (host-close! dialer))))
+    (completes 5 "the Host close" (lambda () (host-close! dialer)))
     (await "the end of the passive waiter" watching)))
 (printf "racket test OK: a passive waiter runs what a killed drain left\n")
 
@@ -343,7 +343,7 @@
                                   (lambda () (drain-host-gc! released))))
   (expect (zero? (hash-count (host-vows released))) "a drain left a parked release")
   (expect (= many (length vows)) "a vow was collected early")
-  (void (within 5 "the Host close" (lambda () (host-close! released))))
+  (completes 5 "the Host close" (lambda () (host-close! released)))
 
   (define runtime (open-tcp-runtime))
   (define m (runtime-host runtime))
@@ -366,7 +366,7 @@
       (runtime-connect runtime (tcp-locator "127.0.0.1" (server-port server)))))
   (define cut (exn:fail "cut" (current-continuation-marks)))
   (define heard 0)
-  (define failing
+  (define waiting
     (let ([actor (host-spawn m (lambda _ (host-defer-turn m) (void)))])
       (for/list ([_ (in-range many)])
         (define v (host-send-promise m actor 'park))
@@ -381,15 +381,15 @@
   (expect-parted! "a loop failure"
                   (samples-during (lambda () (hash-count (host-vows m)))
                                   (lambda () (loop-background-failed! (host-loop-of m) cut))))
-  (expect (andmap (lambda (v) (pair? (session-vow-state v))) failing)
+  (expect (andmap (lambda (v) (pair? (session-vow-state v))) waiting)
           "a loop failure left a vow pending")
   (sync-idle!)
   (expect (= heard many) (format "~s of ~s vow listeners heard the loop failure" heard many))
   (for ([c (in-list sessions)])
     (expect (and (session-released? c) (eq? cut (unbox (session-wire-failure c))))
             "a loop failure left a session without its cause"))
-  (void (within 5 "the runtime close"
-                (lambda () (with-handlers ([exn:fail? void]) (runtime-close! runtime)))))
+  (completes 5 "the runtime close"
+             (lambda () (failing cut (runtime-close! runtime))))
   (for-each server-close! servers))
 (printf "racket test OK: a long drain lets other threads run before it ends\n")
 
@@ -441,7 +441,7 @@
       (close-output-port out)
       #t))
   (expect (not dialed) "a server closed after a killed closer still listens")
-  (void (within 5 "a close after the accept's" (lambda () (server-close! server)))))
+  (completes 5 "a close after the accept's" (lambda () (server-close! server))))
 (printf "racket test OK: a parked accept finishes the close of a killed closer\n")
 
 ;; Section: a listener that dials blocks the loop's own thread, so the dial is the
@@ -493,7 +493,7 @@
   (define session (within 5 "the accept of an ownerless dial" (lambda () (accept server))))
   (expect (not (exn? session)) (format "the accept of an ownerless dial answered ~s" session))
   (define serving
-    (thread (lambda () (with-handlers ([exn:fail? void]) (session-serve session)))))
+    (thread (lambda () (unfailing (session-serve session)))))
   (await "the end of a session whose dialer was killed" serving)
   (runtime-close! runtime)
   (server-close! server))

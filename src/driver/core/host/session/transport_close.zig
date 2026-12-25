@@ -91,7 +91,7 @@ pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_u
     return .{ .end = switch (how) {
         .ended, .abandoned => .clean,
         .write_failed => .transport,
-        .read_failed => if (closing(session) and session.flow.ended != .read_failed) .clean else .transport,
+        .read_failed => if (closing(session) and !ended.is(session, .read_failed)) .clean else .transport,
     } };
 }
 
@@ -141,28 +141,26 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
     try self.checkOwnedSession(session);
     const peer = session.served.port.peer;
     const verdict = transportVerdict(session, how, frames_unwritten, &.{});
-    // The first is the failure, and each later one its consequence. A cleanup
-    // failure recorded before the discard comes after them.
-    const earlier = ended.earlierFailure(peer);
-    var recorded = false;
-    for ([_]bool{ verdict.truncated, verdict.input, verdict.output }, [_]anyerror{
-        error.TruncatedFrame, error.ReceivedInputDiscarded, error.QueuedOutputDiscarded,
-    }) |applies, cause| {
-        if (!applies) continue;
-        if (recorded) peer.recordSecondaryFailure(cause) else peer.recordFailure(cause);
-        recorded = true;
-    }
-    if (recorded) if (earlier) |err| peer.recordSecondaryFailure(err);
-    if (verdict.truncated) ended.mark(session, .failed);
+    recordDiscard(session, verdict);
     // The retirement below closes the session, which a repeated report must
     // not mistake for a close that came before the read failed.
-    if (how == .read_failed and session.flow.ended == .other and !closing(session)) ended.mark(session, .read_failed);
+    if (how == .read_failed and ended.is(session, .other) and !closing(session)) ended.mark(session, .read_failed);
     const hold = self.callback_latch.hold();
     host_pump.retireTransportClosed(self, session, session.served.closeReason(message)) catch |err|
         peer.recordSecondaryFailure(err);
     hold.release();
     host_pump.finishCommittedVerb(self, "transport close cleanup failed");
     return verdict.end;
+}
+
+/// Record what this end of the transport cost `session`, least first, so each
+/// goes ahead of the ones it outranks. A failure recorded before, which ended
+/// nothing, is a consequence of them all.
+pub fn recordDiscard(session: *HostSession, verdict: Verdict) void {
+    const peer = session.served.port.peer;
+    if (verdict.output) peer.recordFailureAhead(error.QueuedOutputDiscarded);
+    if (verdict.input) peer.recordFailureAhead(error.ReceivedInputDiscarded);
+    if (verdict.truncated) ended.fail(session, error.TruncatedFrame);
 }
 
 /// Whether the end of `session`'s transport discards output it committed to
@@ -175,7 +173,7 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
 /// the promise to send what was queued. A frame the partner is not owed, a
 /// release or the `op:abort`, is no discard, queued or taken.
 pub fn discardsOutput(session: *const HostSession, taken: u32) bool {
-    if (session.flow.ended != .finished and (hostAbandonsOutput(session.host) or !session.wireLive())) return false;
+    if (!ended.is(session, .finished) and (hostAbandonsOutput(session.host) or !session.wireLive())) return false;
     return taken > session.flow.unowed_taken or owesOutput(session);
 }
 

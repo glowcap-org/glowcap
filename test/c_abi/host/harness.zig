@@ -516,6 +516,25 @@ pub fn openPair(
     return pair;
 }
 
+/// Feed one hello of `dialer` to two sessions `acceptor` accepted, and return
+/// the second, which the acceptor drops as a duplicate.
+pub fn dropDuplicate(dialer: ?*cd.GlowcapHost, acceptor: ?*cd.GlowcapHost, designator: []const u8) !?*cd.GlowcapHostSession {
+    try ensureAdvertisedLocator(dialer, "tcp");
+    try setAdvertisedLocator(acceptor, tcpLocator(designator));
+    var dialed: ?*cd.GlowcapHostSession = null;
+    try expectOk(openDialed(dialer, "tcp", 3, designator.ptr, designator.len, &dialed));
+    var hello: c.GlowcapManagedFrame = undefined;
+    try expectOk(takeOutbound(dialed, &hello));
+    defer c.glowcap_managed_frame_release(&hello);
+    const borrowed: c.GlowcapFrame = .{ .bytes = hello.bytes, .len = hello.len, .shape = hello.shape };
+    var accepted: [2]?*cd.GlowcapHostSession = @splat(null);
+    for (&accepted) |*session| try expectOk(openAccepted(acceptor, "tcp", 3, session));
+    for (accepted) |session| try expectOk(cd.glowcap_host_session_feed(session, &borrowed));
+    try std.testing.expect(cd.glowcap_host_session_is_open(accepted[0]) != 0);
+    try std.testing.expect(cd.glowcap_host_session_is_open(accepted[1]) == 0);
+    return accepted[1];
+}
+
 /// The advertised `tcp` designator and the selected transport, copied out of
 /// the core Host, for tests that hold a call to leaving both as they were.
 pub const Advertised = struct {

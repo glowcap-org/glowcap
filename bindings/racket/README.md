@@ -91,7 +91,8 @@ begun fails or misses the close deadline.
 When the library ends a session for a failure of its own, `session-serve` and
 `session-close!` raise that failure. A stream that stops inside a frame is one, named
 `TruncatedFrame`. A transport that then fails, or a close that then misses its deadline,
-is a consequence of it.
+is a consequence of it. `host-close!` raises the failure of a session that it ends, unless
+the Host dialed that session for itself.
 
 When the library runs out of memory while it hands out a Host's work, the Host tries
 again every quarter second for as long as it lives, and `host-take-failures!` returns

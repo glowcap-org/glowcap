@@ -26,7 +26,6 @@
                   exn:fail:relay-primary exn:fail:relay-secondary)
          "../../private/pump.rkt"
          "../../private/action.rkt"
-         (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          (only-in "../../private/errors.rkt" retain-cleanup-failure raise-glowcap)
          "../../private/promise.rkt"
          "../../private/gc.rkt"
@@ -101,7 +100,7 @@
      (set-box! tt-vat-box (session-vat hsession))
      (session-publish hsession "counter" ^counter 10)
      (semaphore-post tt-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve hsession)))))
+     (unfailing (session-serve hsession)))))
 (define tt-session (open-test-session (tcp-locator "127.0.0.1" (server-port tt-server))))
 (semaphore-wait tt-ready)
 (define tt-cap (session-fetch tt-session "counter"))
@@ -141,7 +140,7 @@
                       [(first) 1]
                       [(notify) (async-channel-put lf-told 'told) 2])))
      (semaphore-post lf-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve hsession)))))
+     (unfailing (session-serve hsession)))))
 (define lf-session (open-test-session (tcp-locator "127.0.0.1" (server-port lf-server))))
 (semaphore-wait lf-ready)
 (define lf-svc (session-fetch lf-session "svc"))
@@ -176,7 +175,7 @@
 (define up-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        (define hsession (accept up-server))
        (set-box! up-held (session-published-ref hsession "ephemeral"))
        (session-serve hsession)))))
@@ -187,7 +186,7 @@
         "unpublish: removing a live alias reports #t")
 (expect (eq? #f (host-unpublish (server-host up-server) "ephemeral"))
         "unpublish: removing an absent alias reports #f")
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"unknown swissnum") (lambda (_) #t)])
           (session-fetch up-session "ephemeral")
           #f)
         "unpublish: a fetch of the removed alias breaks on the session that fetched it")
@@ -208,7 +207,7 @@
         "durable: removing a live durable name reports #t")
 (expect (eq? #f (host-remove-durable (server-host up-server) up-swiss))
         "durable: removing an absent durable name reports #f")
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"unknown swissnum") (lambda (_) #t)])
           (session-fetch up-session up-swiss)
           #f)
         "durable: a fetch of the removed name breaks")
@@ -298,14 +297,14 @@
 (define rd-e-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        ;; Accept one connection (the gifter's) and serve it so
        ;; the gifter's deposit is read. The second accept waits for the relay
        ;; to open its exporter leg after the stalled-dial assertion.
        (define hsession (accept rd-e-server))
-       (thread (lambda () (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))))
+       (thread (lambda () (unfailing (session-serve hsession))))
        (define rconn (accept rd-e-server))
-       (with-handlers ([(lambda (_) #t) void]) (session-serve rconn))))))
+       (unfailing (session-serve rconn))))))
 (define rd-g-server (listen "127.0.0.1" 0))
 ;; Sibling probe peer: a second listen so the recipient host can hold two
 ;; live sessions without a second dial to the same address designator
@@ -333,7 +332,7 @@
 (define rd-g-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (failing ERR-CLOSED
        (let accept-loop ([first? #t])
          (define hsession (accept rd-g-server))
          (session-publish hsession "intro"
@@ -343,18 +342,18 @@
                           ;; connection makes the host originate a give.
                           [(get-tool) rd-tool])))
          (when first? (semaphore-post rd-g-ready))
-         (thread (lambda () (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))))
+         (thread (lambda () (unfailing (session-serve hsession))))
          (accept-loop #f))))))
 (define rd-ping-ready (make-semaphore 0))
 (define rd-ping-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        (define hsession (accept rd-ping-server))
        (session-publish hsession "ping"
                      (lambda (bcom) (methods [(ping) "pong"])))
        (semaphore-post rd-ping-ready)
-       (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))))))
+       (unfailing (session-serve hsession))))))
 (define rd-r-main (open-test-session (tcp-locator "127.0.0.1" (server-port rd-g-server))))
 (semaphore-wait rd-g-ready)
 (define rd-r-side (open-test-session (tcp-locator "127.0.0.1" (server-port rd-ping-server))
@@ -428,7 +427,7 @@
    ;; A hosted turn must not drive the host, so a separate thread tells the
    ;; caller's inbox and flushes it, exactly as the cross-thread scene above.
    (thread (lambda ()
-             (with-handlers ([(lambda (_) #t) void])
+             (unfailing
                (define d (unbox sr-direct))
                (session-tell d inbox 'note text)
                (session-flush! d))))
@@ -436,7 +435,7 @@
 (define sr-e-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (failing ERR-CLOSED
        (let accept-loop ([n 0])
          (define hsession (accept sr-e-server))
          ;; The first partner is the gifter depositing the gift; the second is
@@ -444,7 +443,7 @@
          (unless (zero? n) (set-box! sr-direct hsession))
          (thread
           (lambda ()
-            (with-handlers ([(lambda (_) #t) void])
+            (unfailing
               (session-serve hsession))))
          (accept-loop (add1 n)))))))
 (define sr-g-server (listen "127.0.0.1" 0))
@@ -455,7 +454,7 @@
 (define sr-g-thread
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        (define hsession (accept sr-g-server))
        ;; Spawned before the turn, not inside it: a hosted method may not drive
        ;; the host, and this is the ordinary-reply control for the scene.

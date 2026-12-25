@@ -124,31 +124,18 @@ fn answer_gift_id<E: core::fmt::Display>(
 	})
 }
 
-/** A detached Host-progress task has no caller to return an error to. Settle
- * binding waiters so none park forever, then retain the exact first cause for
- * the next observable Host verb. */
-fn retain_detached_failure(host: &HostShared, context: &str, error: Error) {
-	let detail = format!("{context}: {error}");
-	host.fail_pending_vows(error.code(), &detail);
-	host.record_background_failure(error);
-}
-
 impl HostActionHandlers for Handlers<'_> {
 	async fn dial(&self, ticket: u64, route_index: usize) -> Result<()> {
 		let spawned = self.host.spawn_dial_task(ticket, route_index, move |host| async move {
 			if let Err(error) = run_dial_ticket(&host, ticket, route_index).await {
-				retain_detached_failure(&host, "dial terminal report failed", error);
+				host.report_host_failure("host.action", &error);
 				return;
 			}
 			// A reported dial outcome can advance close-relevant state even
 			// when the drain below finds nothing queued, so the detached task
 			// wakes the parked close drivers itself.
 			host.note_close_activity();
-			if !host.raw().is_null()
-				&& let Err(error) = host.drain().await
-			{
-				retain_detached_failure(&host, "progress failed after dial completion", error);
-			}
+			host.drive().await;
 		});
 		let (reason, refused) = match spawned {
 			Ok(true) => return Ok(()),
@@ -243,7 +230,7 @@ impl HostActionHandlers for Handlers<'_> {
 		if crate::host::try_spawn_local(async move {
 			let _registration = registration;
 			if let Err(error) = host.cancel_dial_task(ticket, route_index).await {
-				host.record_background_failure(error);
+				host.report_host_failure("host.action", &error);
 			}
 			host.kick_committed();
 		}) {
@@ -428,19 +415,5 @@ mod tests {
 			host.close(crate::PendingWork::Cancel).await.unwrap();
 		};
 		tokio::task::LocalSet::new().run_until(failing).await;
-	}
-
-	#[test]
-	fn detached_failure_retains_the_exact_first_cause() {
-		let owner = crate::Host::new_host();
-		let host = owner.shared();
-		let first = Error::with_detail(sys::ERR_IO, "terminal report refused".to_string());
-		let later = Error::with_detail(sys::ERR_INTERNAL, "follow-up drain refused".to_string());
-
-		retain_detached_failure(&host, "dial terminal report failed", first.clone());
-		retain_detached_failure(&host, "action drain failed after dial completion", later.clone());
-
-		assert_eq!(host.take_background_failure(), Some(first.with_secondary(later)));
-		assert_eq!(host.take_background_failure(), None);
 	}
 }

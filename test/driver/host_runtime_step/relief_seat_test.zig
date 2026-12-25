@@ -1,11 +1,13 @@
 //! A session whose held input waits for its outbound pressure holds one Node
 //! action seat for the relief that lists its wire again. A seat the Node
-//! cannot reserve closes that one wire with `OutOfMemory` while the sweep
+//! cannot reserve is asked for again at the wire's memory retry while the sweep
 //! goes on, and a latched session's seat comes back when it is released,
 //! whether its wire closed first or not.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
+
+const driver = glowcap.driver;
 
 const pressure_rig = @import("pressure_rig.zig");
 const Rig = pressure_rig.Rig;
@@ -16,10 +18,10 @@ const PendingReservation = glowcap.ocapn.engine.Peer.PendingReservation;
 const max_rounds = pressure_rig.max_rounds;
 const disabled = std.math.maxInt(usize);
 
-test "a seat the Node cannot reserve closes that wire with OutOfMemory, and the same sweep moves another wire's input" {
+test "a seat the Node cannot reserve waits for memory, and the same sweep moves another wire's input" {
     const allocator = std.testing.allocator;
     var failing = FailingOnce.init(allocator, disabled);
-    const rig = try Rig.build(allocator, .{ .fetches = 60, .runtime_allocator = failing.allocator() });
+    const rig = try Rig.build(allocator, .{ .fetches = 60, .runtime_allocator = failing.allocator(), .clock_step_ns = std.time.ns_per_us });
     const sibling = try Sibling.attach(rig, true);
     defer {
         rig.destroy();
@@ -65,23 +67,27 @@ test "a seat the Node cannot reserve closes that wire with OutOfMemory, and the 
     failing.lasting = false;
 
     // The sweep visits the rig's wire first, and its latch is refused the
-    // seat. That wire closes, and the sibling's read still moves.
+    // seat. That wire waits, and the sibling's read still moves.
     failing.fail_index = failing.alloc_index;
     _ = try rig.stepQuiet();
     failing.fail_index = disabled;
     try std.testing.expect(failing.induced);
-    try std.testing.expect(hold.wire.closed);
-    try std.testing.expectEqual(error.OutOfMemory, hold.wire.close_failure.?.chain.cause);
+    try std.testing.expect(!hold.wire.closed and hold.wire.memory_retry_due_ms != null and held.contains(hold.wire));
     try std.testing.expect(!other.link.read_deferred and !other.closed);
     try std.testing.expectEqual(@as(usize, 0), sibling.resident.inbound.len);
+    // At the retry the pressure is gone, so the held read moves.
     peer.cancelPendingReservation(again.?);
     again = null;
+    rig.clock.advanceMs(driver.memory_retry_ms);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(hold.wire.memory_retry_due_ms == null and !hold.wire.closed);
+    try std.testing.expect(!hold.wire.link.read_deferred);
 }
 
-test "a latch refused at the listing lists the wire, and the next sweep closes it while another wire's input moves" {
+test "a latch refused at the listing lists the wire, and the sweep asks again at the memory retry" {
     const allocator = std.testing.allocator;
     var failing = FailingOnce.init(allocator, disabled);
-    const rig = try Rig.build(allocator, .{ .fetches = 20, .attended = false, .runtime_allocator = failing.allocator() });
+    const rig = try Rig.build(allocator, .{ .fetches = 20, .attended = false, .runtime_allocator = failing.allocator(), .clock_step_ns = std.time.ns_per_us });
     const sibling = try Sibling.attach(rig, true);
     defer {
         rig.destroy();
@@ -130,16 +136,18 @@ test "a latch refused at the listing lists the wire, and the next sweep closes i
     try std.testing.expect(failing.induced);
     try std.testing.expect(held.contains(wire) and !wire.closed and !peer.relief_latched);
 
-    // The next sweep's `keeps` meets the refusal and closes that wire, and
-    // the sibling's read still moves.
+    // The next sweep's `keeps` meets the refusal and paces the retry, and the
+    // sibling's read still moves.
     failing.induced = false;
     failing.fail_index = failing.alloc_index;
     _ = try rig.stepQuiet();
     failing.fail_index = disabled;
     try std.testing.expect(failing.induced);
-    try std.testing.expect(wire.closed);
-    try std.testing.expectEqual(error.OutOfMemory, wire.close_failure.?.chain.cause);
+    try std.testing.expect(!wire.closed and wire.memory_retry_due_ms != null and held.contains(wire));
     try std.testing.expect(!other.link.read_deferred and !other.closed);
+    rig.clock.advanceMs(driver.memory_retry_ms);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!wire.closed and peer.relief_latched and !held.contains(wire));
 }
 
 test "a latched session gives its seat back at its release, whether its wire closed first or not" {

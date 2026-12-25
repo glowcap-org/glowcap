@@ -465,9 +465,11 @@ class SessionWriterTest(unittest.TestCase):
                 await asyncio.sleep(0)
                 self.assertTrue(session.is_closing)
                 # An all-zero responder handshake has an invalid identity element.
-                await _pump._feed(session, bytes(8947))
+                with self.assertRaises(GlowcapError) as refused:
+                    await _pump._feed(session, bytes(8947))
                 observed = await asyncio.wait_for(asyncio.gather(closing, session.closed(), return_exceptions=True), 3)
                 self.assertIs(observed[0], observed[1])
+                self.assertIs(refused.exception, observed[0])
                 self.assertIsInstance(observed[0], GlowcapError)
                 self.assertEqual(observed[0].code, _abi.ERR_SESSION)
                 self.assertIn("IdentityElement", str(observed[0]))

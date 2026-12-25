@@ -95,11 +95,11 @@ async fn unexposed_raw_outcomes_retire_without_changing_manual_observations() {
 								drop(pending);
 							}
 						}
-						client.shared.drain_gc().unwrap();
+						crate::gc::release_parked(&client.shared.host);
 						// Vow retirement can enqueue capability retirement after
 						// this drain's capability phase. Advance that queue before probing.
 						client.send(&target, "barrier", &[]).await.unwrap();
-						client.shared.drain_gc().unwrap();
+						crate::gc::release_parked(&client.shared.host);
 						client.release(anchor).unwrap();
 						let mut retained = 0;
 						for _ in 0..3 {

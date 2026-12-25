@@ -6,7 +6,7 @@
 //! name when that name is a `DialError` member, which is how every in-tree
 //! provider names a dial fault. The status code is the coarse projection a C
 //! embedder acts on, and it classifies alone only when the name is foreign to
-//! the axis.
+//! the axis. The name itself stays in the failure's chain either way.
 
 const std = @import("std");
 
@@ -17,21 +17,28 @@ const shared = @import("c_abi_shared");
 const carrier_phase = @import("carrier_phase.zig");
 const error_projection = @import("error.zig");
 
+const DialError = net.netlayer.DialError;
+
 /// The stable result vocabulary a provider may report, each with the Zig
-/// cause its report decodes to. A code outside this table is a refused
-/// report, never a guess.
-const statuses = [_]struct { code: i32, cause: anyerror }{
-    .{ .code = shared.GLOWCAP_ERR_NULL_POINTER, .cause = error.ProviderNullPointer },
-    .{ .code = shared.GLOWCAP_ERR_INVALID_ARGUMENT, .cause = error.ProviderInvalidArgument },
-    .{ .code = shared.GLOWCAP_ERR_NOT_FOUND, .cause = error.ProviderNotFound },
-    .{ .code = shared.GLOWCAP_ERR_INTERNAL, .cause = error.ProviderInternal },
-    .{ .code = shared.GLOWCAP_ERR_WOULD_BLOCK, .cause = error.ProviderWouldBlock },
-    .{ .code = shared.GLOWCAP_ERR_CLOSED, .cause = error.ProviderClosed },
-    .{ .code = shared.GLOWCAP_ERR_TIMEOUT, .cause = error.ProviderTimedOut },
-    .{ .code = shared.GLOWCAP_ERR_SESSION, .cause = error.ProviderSession },
-    .{ .code = shared.GLOWCAP_ERR_MALFORMED, .cause = error.ProviderMalformed },
-    .{ .code = shared.GLOWCAP_ERR_FRAME_TOO_LARGE, .cause = error.ProviderFrameTooLarge },
-    .{ .code = shared.GLOWCAP_ERR_IO, .cause = error.ProviderIo },
+/// cause its report decodes to and the dial failure it means when the cause
+/// name decides nothing. A code outside this table is a refused report, never
+/// a guess.
+///
+/// Only a fault time can clear is transient: a transport that broke, closed,
+/// ran out of time, or was busy. A malformed call, a missing target, and a
+/// partner that speaks something else answer the next attempt the same way.
+const statuses = [_]struct { code: i32, cause: anyerror, dial: DialError }{
+    .{ .code = shared.GLOWCAP_ERR_NULL_POINTER, .cause = error.ProviderNullPointer, .dial = error.InvalidOptions },
+    .{ .code = shared.GLOWCAP_ERR_INVALID_ARGUMENT, .cause = error.ProviderInvalidArgument, .dial = error.InvalidAddress },
+    .{ .code = shared.GLOWCAP_ERR_NOT_FOUND, .cause = error.ProviderNotFound, .dial = error.ConnectionRefused },
+    .{ .code = shared.GLOWCAP_ERR_INTERNAL, .cause = error.ProviderInternal, .dial = error.OutOfMemory },
+    .{ .code = shared.GLOWCAP_ERR_WOULD_BLOCK, .cause = error.ProviderWouldBlock, .dial = error.WouldBlock },
+    .{ .code = shared.GLOWCAP_ERR_CLOSED, .cause = error.ProviderClosed, .dial = error.ConnectionLost },
+    .{ .code = shared.GLOWCAP_ERR_TIMEOUT, .cause = error.ProviderTimedOut, .dial = error.TimedOut },
+    .{ .code = shared.GLOWCAP_ERR_SESSION, .cause = error.ProviderSession, .dial = error.ConnectionRefused },
+    .{ .code = shared.GLOWCAP_ERR_MALFORMED, .cause = error.ProviderMalformed, .dial = error.ConnectionRefused },
+    .{ .code = shared.GLOWCAP_ERR_FRAME_TOO_LARGE, .cause = error.ProviderFrameTooLarge, .dial = error.ConnectionRefused },
+    .{ .code = shared.GLOWCAP_ERR_IO, .cause = error.ProviderIo, .dial = error.ConnectionLost },
 };
 
 /// The failure class whose C projection (`error.zig`) is `code`, read back
@@ -54,12 +61,12 @@ comptime {
     }
 }
 
-const Status = struct { cause: anyerror, classification: foundation.FailureClassification };
+const Status = struct { cause: anyerror, classification: foundation.FailureClassification, dial: DialError };
 
 /// A stable status decoded, or null when `code` is outside the vocabulary.
 fn status(code: i32) ?Status {
     inline for (statuses) |row| {
-        if (row.code == code) return .{ .cause = row.cause, .classification = comptime classificationOf(row.code) };
+        if (row.code == code) return .{ .cause = row.cause, .classification = comptime classificationOf(row.code), .dial = row.dial };
     }
     return null;
 }
@@ -128,28 +135,31 @@ pub fn chain(
     return (try carrierReport(code, report)).chain;
 }
 
+/// Causes outside `DialError` that no retry clears. The application gave up on
+/// the exchange, its signaling refused the offer, or the offer does not fit
+/// what signaling carries, and another attempt would only ask it again.
+const refusals = [_]anyerror{ error.SignalingFailed, error.SignalingRefused, error.SignalTooLarge };
+
 /// Project a provider's dial failure onto the `DialError` retry axis. A
 /// primary cause name that is a `DialError` member is that classification, so
 /// a refused connect the provider named stays permanent under ADR-0030
-/// `isTransient` even though it rides the I/O status code. Without such a
-/// name the status code decides. An I/O fault is `ConnectionLost`, unless its
-/// secure handshake failed certificate verification: no retry changes the
-/// certificate or the trust it was checked against, so that one is refused.
-fn dialError(code: i32, failure: driver.OperationFailure) net.netlayer.DialError {
+/// `isTransient` even though it rides the I/O status code. One of `refusals` is
+/// refused. Any other cause is classified by its status code, except that a
+/// lost connection whose secure handshake failed certificate verification is
+/// refused too: no retry changes the certificate or the trust it was checked
+/// against.
+fn dialError(code: i32, failure: driver.OperationFailure) DialError {
     if (failure.chain.cause_name) |named| {
-        inline for (@typeInfo(net.netlayer.DialError).error_set.error_names.?) |member| {
-            if (std.mem.eql(u8, member, named)) return @field(net.netlayer.DialError, member);
+        inline for (@typeInfo(DialError).error_set.error_names.?) |member| {
+            if (std.mem.eql(u8, member, named)) return @field(DialError, member);
         }
+        for (refusals) |refusal| if (std.mem.eql(u8, @errorName(refusal), named)) return error.ConnectionRefused;
     }
+    // `operation` already refused a code outside the table.
+    const coded = (status(code) orelse unreachable).dial;
     const verification_refused = failure.carrier_phase == .secure_handshake and
         failure.carrier_detail.verification_flags != 0;
-    return switch (code) {
-        shared.GLOWCAP_ERR_INVALID_ARGUMENT => error.InvalidAddress,
-        shared.GLOWCAP_ERR_TIMEOUT => error.TimedOut,
-        shared.GLOWCAP_ERR_WOULD_BLOCK => error.WouldBlock,
-        shared.GLOWCAP_ERR_INTERNAL => error.OutOfMemory,
-        else => if (verification_refused) error.ConnectionRefused else error.ConnectionLost,
-    };
+    return if (coded == error.ConnectionLost and verification_refused) error.ConnectionRefused else coded;
 }
 
 pub fn dial(

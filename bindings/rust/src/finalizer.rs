@@ -160,12 +160,10 @@ pub(crate) fn discard_host_sessions(host: &Rc<HostShared>) {
 	reclaim_empty_queue();
 }
 
-/// Release this Host's parked sessions. Inside a callback they stay parked,
-/// because the Host refuses a session release there.
-pub(crate) fn drain_host_sessions(host: &Rc<HostShared>) -> Result<()> {
-	if crate::trampoline::inside_callback() {
-		return Ok(());
-	}
+/// Release this Host's parked sessions before the Host's own release, which
+/// frees any session still open. A refusal therefore stops nothing: it is
+/// listed, and the wrapper lets go of the session.
+pub(crate) fn retire_host_sessions(host: &Rc<HostShared>) {
 	loop {
 		let parked = PENDING.with(|pending| {
 			let mut pending = pending.borrow_mut();
@@ -176,11 +174,11 @@ pub(crate) fn drain_host_sessions(host: &Rc<HostShared>) -> Result<()> {
 		});
 		let Some(PendingRelease::Session(shared)) = parked else {
 			reclaim_empty_queue();
-			return Ok(());
+			return;
 		};
 		if let Err(error) = shared.finish_ffi_release() {
-			park_session(shared);
-			return Err(error);
+			host.report_host_failure("host.release", &error);
+			shared.commit_ffi_release();
 		}
 	}
 }

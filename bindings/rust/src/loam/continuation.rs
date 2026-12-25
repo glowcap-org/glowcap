@@ -137,7 +137,7 @@ impl PendingContinuation {
 			if let Some(value) = self.try_take()? {
 				return Ok(value);
 			}
-			let progress = host.kick_actions().await;
+			let progress = self.owner.drive().await;
 			if let Some(value) = self.try_take()? {
 				return Ok(value);
 			}
@@ -161,7 +161,7 @@ impl Drop for PendingContinuation {
 			// `try_take`, and released exactly once here; its `owner` `Rc<AttachmentInner>` keeps the attachment alive.
 			let code = unsafe { ffi::glowcap_loam_pending_continuation_release(raw) };
 			if let Err(error) = check(code) {
-				self.owner.host.record_background_failure(error);
+				self.owner.host.report_host_failure("host.storage", &error);
 			}
 		}
 	}
@@ -218,7 +218,7 @@ impl Drop for Continuation {
 		// after the borrows of it end.
 		let code = unsafe { ffi::glowcap_loam_continuation_release(self.raw) };
 		if let Err(error) = check(code) {
-			self.owner.host.record_background_failure(error);
+			self.owner.host.report_host_failure("host.storage", &error);
 		}
 	}
 }

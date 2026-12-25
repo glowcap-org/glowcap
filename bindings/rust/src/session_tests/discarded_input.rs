@@ -54,8 +54,7 @@ async fn an_end_of_stream_that_discards_received_input_fails_serve_after_teardow
 				.await
 				.expect("the serve loop left its transport open");
 
-				// The Host retains the session's failure as its own close result.
-				let _ = server.close(crate::PendingWork::Cancel).await;
+				server.close(crate::PendingWork::Cancel).await.unwrap();
 				client.close(crate::PendingWork::Cancel).await.unwrap();
 				for fetch in fetches {
 					fetch.await.unwrap().unwrap_err();

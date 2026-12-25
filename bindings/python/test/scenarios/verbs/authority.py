@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from glowcap import Host, Ref, VowBroken, tcp
+from glowcap._host.finalizer import _parked_releases
 
 from scenarios.runtime import tcp_connect
 
@@ -238,7 +239,7 @@ async def _mid_turn_host_release_orders_sessions_before_host() -> None:
             return None
         host._request_close()
         if not during.done():
-            during.set_result(host.pending_release_count())
+            during.set_result(len(_parked_releases()))
         return "closing"
 
     host.publish("svc", svc)
@@ -268,7 +269,7 @@ async def _mid_turn_host_release_orders_sessions_before_host() -> None:
         assert await asyncio.wait_for(during, timeout=5) == 0, (
             "callback-time FFI close must not park binding teardown policy"
         )
-        assert host.pending_release_count() == 0, "FFI-authoritative close leaves no binding release transaction"
+        assert not _parked_releases(), "FFI-authoritative close leaves no binding release transaction"
         await asyncio.wait_for(hosted, timeout=5)
         await host.close()
         assert host._raw is None, "Host teardown retained FFI authority"

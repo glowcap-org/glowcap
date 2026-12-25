@@ -225,8 +225,8 @@ int32_t glowcap_webrtc_netlayer_provide_candidate(GlowcapWebrtcNetlayer *netlaye
 /* Give up on the exchange because your signaling failed: the peer is
    unreachable, refused, or the channel carrying the offer or answer broke. A
    dial fails with GLOWCAP_ERR_IO and the cause SignalingFailed at the driver's
-   next step instead of at its handshake deadline. An accept ends quietly with
-   done. Same thread as glowcap_webrtc_netlayer_provide_answer, and never from
+   next step instead of at its handshake deadline, and the driver does not dial
+   again. An accept ends quietly with done. Same thread as glowcap_webrtc_netlayer_provide_answer, and never from
    inside a signaling callback: a callback that cannot carry its text returns
    nonzero instead. GLOWCAP_ERR_INVALID_ARGUMENT with no effect when no such
    exchange is in progress or its channel has already opened. */

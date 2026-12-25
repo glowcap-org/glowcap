@@ -126,7 +126,7 @@ impl EffectExecution {
 			if !matches!(result, EffectResult::Pending) {
 				return Ok(result);
 			}
-			let progress = host.kick_actions().await;
+			let progress = self.owner.drive().await;
 			let result = self.result()?;
 			if !matches!(result, EffectResult::Pending) {
 				return Ok(result);
@@ -143,7 +143,7 @@ impl Drop for EffectExecution {
 		let code = unsafe { ffi::glowcap_loam_effect_execution_release(self.raw) };
 		if let Err(error) = check(code) {
 			if code != crate::sys::WOULD_BLOCK {
-				self.owner.host.record_background_failure(error);
+				self.owner.host.report_host_failure("host.storage", &error);
 			}
 			crate::finalizer::park_loam_effect_execution(Rc::clone(&self.owner), self.raw);
 		}

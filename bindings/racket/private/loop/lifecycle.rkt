@@ -53,8 +53,9 @@
       [else (park 'host-close! #:ms wait-ms gen) (loop)])))
 
 ;; Drive one loop-owned session through the same core policy while the loop
-;; remains live. SESSION_CLOSED projection retires the Racket shell; this
-;; function only supplies steps and observes the FFI result beforehand.
+;; remains live. SESSION_CLOSED projection keeps the failure the session ended with and
+;; retires the Racket shell, whichever thread takes that event. This function only
+;; supplies steps until then.
 (define (begin-loop-session-close! lp c options)
   (check/driver
    (glowcap_driver_session_close
@@ -72,27 +73,13 @@
       (with-host-drain m #:idle-silent? #t
         (lambda ()
           (define effects (loop-drain! m lp))
-          ;; Draining parked releases may consume this exact Session before
-          ;; the FFI lifecycle query. Its Racket terminal result was
-          ;; published by that release path, so the consumed handle must not
-          ;; be consulted again.
           (unless (session-released? c)
-            (define-values (rc lifecycle)
-              (glowcap_driver_session_lifecycle_state
-               (driver-loop-handle lp) (session-ptr c)))
-            (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
-            (when (lifecycle-closed? lifecycle)
-              (set-box! (session-close-result c) rc))
-            (unless (lifecycle-closed? lifecycle)
-              (set! wait-ms (loop-step-wait-ms lp))))
+            (set! wait-ms (loop-step-wait-ms lp)))
           effects))
       (unless (session-released? c)
         (park 'session-close! #:ms wait-ms gen)
         (loop))))
-  (define result (unbox (session-close-result c)))
-  (cond
-    [(exn? result) (raise result)]
-    [(not (= result OK)) (check/driver result)]))
+  (raise-session-wire-failure! c))
 
 ;; The pre-teardown stop the Host release worker runs OUTSIDE the host lock after the
 ;; FFI barrier: end Racket-side stepping, join the park thread, and retire

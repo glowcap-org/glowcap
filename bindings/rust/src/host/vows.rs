@@ -187,6 +187,7 @@ impl VowTable {
 		}
 	}
 
+	#[cfg(not(target_arch = "wasm32"))]
 	fn fail_pending(&self, code: i32, detail: &str) {
 		let failure = Error::with_detail(code, detail.to_string());
 		let mut terminal = self.terminal_failure.borrow_mut();
@@ -248,7 +249,7 @@ impl HostShared {
 
 	pub(crate) async fn observe_vow_outcome(self: &Rc<Self>, vow: u64) -> Result<VowOutcome> {
 		let settled = self.await_vow(vow);
-		drive_observation(settled, self.kick_actions()).await
+		drive_observation(settled, async { self.drain().await.map(|_| ()) }).await
 	}
 	// ── The vow table ──────────────────────────────────────────────────────────
 
@@ -314,6 +315,7 @@ impl HostShared {
 	/// it could project C ABI FAIL events. The core Host remains the semantic
 	/// authority. This only prevents its wrapper promises from parking forever
 	/// when the projection path is what died.
+	#[cfg(not(target_arch = "wasm32"))]
 	pub(crate) fn fail_pending_vows(&self, code: i32, detail: &str) {
 		self.vows.fail_pending(code, detail);
 	}

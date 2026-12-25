@@ -21,7 +21,6 @@ import { CLOSED, INTERNAL } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { HostFinalizerState } from "../host/finalizer.ts";
-import { type LoopEvent } from "../internal/driver_event.ts";
 import { driverRelease } from "../internal/driver_failure.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { type CloseOptions } from "../lifecycle.ts";
@@ -71,8 +70,7 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	abstract adoptSession(ptr: Ptr): Session;
 	abstract parkWantsExit(): boolean;
 	abstract parkWake(): void;
-	protected abstract _popEvents(): LoopEvent[];
-	protected abstract _dispatch(events: LoopEvent[]): void;
+	protected abstract _dispatchEvents(): boolean;
 	protected abstract _settleListener(
 		listener: bigint,
 		waiter: ListenerWaiter,

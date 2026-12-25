@@ -227,10 +227,9 @@ pub fn resumeEvents(self: *Host, session: *HostSession) HostError!void {
 /// a session that can still serve input are retryable.
 fn resumeDispatch(self: *Host, session: *HostSession, body: anytype) HostError!void {
     host_pump.dispatchUnderLatch(self, session, body) catch |err| {
-        if (session.sessionClosed() and host_pump.retriesLater(err)) {
-            host_pump.endSession(self, session, err);
+        // The dispatch ended the session with this cause.
+        if (session.sessionClosed() and host_pump.retriesLater(err))
             return if (err == error.OutOfMemory) HostError.OutOfMemory else HostError.SessionCondemned;
-        }
         return switch (err) {
             // `dispatchUnderLatch` has already queued the next FLUSH wake.
             error.OutOfMemory => HostError.OutOfMemory,

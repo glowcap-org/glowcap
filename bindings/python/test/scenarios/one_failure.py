@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 from unittest.mock import patch
 
-from glowcap import Connector, GlowcapError, Host, PendingWork, _action, _pump, tcp
+from glowcap import Connector, GlowcapError, Host, Locator, PendingWork, _action, _pump, tcp
 from glowcap import _constants as _abi
 from glowcap._host_action_gen import HOST_ACTION_SETTLE
+from glowcap._session import Session
 from held_channel import dial, held_pair, turns
 
 from .refused_releases import with_driven_dialer
@@ -128,6 +130,29 @@ async def _a_handshake_read_error_is_second_to_the_hosts_failure() -> None:
     assert failure.abort.error_name == "TruncatedFrame", failure
     assert failure.secondary == (lost,), failure.secondary
     await asyncio.wait_for(host.close(), 3)
+
+
+async def _a_transport_that_times_out_keeps_its_error() -> None:
+    """Only the opener's own deadline says that the handshake took too long."""
+    lost = TimeoutError(errno.ETIMEDOUT, "the network gave up")
+    for queued in (lost, None):
+        host = Host()
+        end, _partner = held_pair()
+        if queued is not None:
+            end.inbound.put_nowait(queued)
+        locator = Locator(_abi.TRANSPORT_TCP, tcp.address_designator("127.0.0.1", 9015), {}, "boolean-false")
+        failure = await raised(
+            Session.establish_dialed_locator(
+                host, locator, end, 3000 if queued is not None else 20, verified_channel_key=None
+            )
+        )
+        if queued is not None:
+            assert failure is lost, repr(failure)
+        else:
+            assert isinstance(failure, GlowcapError) and failure.code == _abi.ERR_TIMEOUT, repr(failure)
+            assert "within 20ms" in str(failure), failure
+        assert end.closed.is_set()
+        await asyncio.wait_for(host.close(), 3)
 
 
 async def _an_unread_partner_abort_fails_no_session() -> None:
@@ -255,6 +280,7 @@ async def run() -> None:
     await _a_missed_grace_is_the_sessions_one_failure()
     await _bytes_after_the_end_are_dropped()
     await _a_handshake_read_error_is_second_to_the_hosts_failure()
+    await _a_transport_that_times_out_keeps_its_error()
     await _an_unread_partner_abort_fails_no_session()
     await _a_feed_asks_nothing_first()
     await _a_handshake_refused_after_its_end_reads_no_more()

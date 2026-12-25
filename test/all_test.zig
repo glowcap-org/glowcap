@@ -234,6 +234,7 @@ comptime {
         _ = @import("engine/pairing/signature_test.zig");
         _ = @import("engine/pairing/resolver_test.zig");
         _ = @import("engine/node/tables_test.zig");
+        _ = @import("engine/node/visits_test.zig");
         _ = @import("engine/node/proxy_test.zig");
         _ = @import("engine/node/proxy/convergence_test.zig");
         _ = @import("engine/node/proxy/lifecycle_test.zig");
@@ -314,6 +315,7 @@ comptime {
         _ = @import("driver/host_runtime_step/transport_end_test.zig");
         _ = @import("driver/host_runtime_step/lost_release_test.zig");
         _ = @import("driver/host_runtime_step/feed_pressure_test.zig");
+        _ = @import("driver/host_runtime_step/memory_hold_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_test.zig");
         _ = @import("driver/host_runtime_step/resident_retry_test.zig");
         _ = @import("driver/host_runtime_multiplexed/completion_rearm_test.zig");
@@ -589,6 +591,7 @@ comptime {
         _ = @import("c_abi/driver_loop/stream_listen_failure_test.zig");
         _ = @import("c_abi/driver_loop/stream_release_failure_test.zig");
         _ = @import("c_abi/driver_loop/live_stream_close_test.zig");
+        _ = @import("c_abi/driver_loop/loop_failure_test.zig");
         _ = @import("c_abi/driver_loop/archive_test.zig");
         _ = @import("c_abi/driver_loop/loopback_test.zig");
         _ = @import("c_abi/driver_loop/session_release_test.zig");

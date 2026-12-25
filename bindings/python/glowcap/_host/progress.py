@@ -92,11 +92,6 @@ class _ProgressMixin(HostMixinBase):
         if ran_any:
             self.signal_close_activity()
 
-    def pending_release_count(self) -> int:
-        """How many releases are parked: test observability for the mid-turn
-        close park. Binding-internal."""
-        return len(_parked_releases())
-
     def schedule_kick(self) -> None:
         """Kick the action drain from a synchronous verb: schedule it as its
         own task, retained until done. A drain that has not started yet covers

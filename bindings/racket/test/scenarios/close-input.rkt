@@ -46,7 +46,7 @@
              "FINISH preserves the native sealed-channel failure")
      (define repeated (with-handlers ([exn:fail:glowcap? values]) (session-close! c) #f))
      (expect (eq? failure repeated) "close retains the exact failure of the refused feed")])
-  (with-handlers ([exn:fail:glowcap? void]) (host-close! m))
+  (host-close! m)
   (host-close! remote))
 
 (printf "racket test OK: close admission preserves new wire failures\n")

@@ -22,14 +22,17 @@
 ;; the outbound queue remain Host-owned.
 (struct session
   (async vat host ffi outbound outbound-frame outbound-prefix
-         release-pending? close-result
+         release-pending?
          closing-state wire-failure read-ended? transport-reported? transport-close-claim
          ;; Whether the writer holds a frame it took and has not flushed. The Host
          ;; stops counting a frame when it is taken, so only the writer knows.
          frame-in-hand?
          ;; #f until a close is armed, then its `close-wait`.
          close-deadline
-         retained-partner-abort))
+         retained-partner-abort
+         ;; #f for a session some caller asked for. A session the Host dialed for itself
+         ;; holds 'unrecorded, then 'recorded once the Host's list has its failure.
+         host-dialed))
 
 (define (session-closed? c) (unbox (async-connection-closed? (session-async c))))
 (define (session-released? c) (unbox (async-connection-released? (session-async c))))
@@ -84,16 +87,29 @@
   (define failure (unbox (session-wire-failure c)))
   (when failure (raise failure)))
 
-;; Wait until this session's armed close has ended and return its missed
-;; deadline's failure, or #f. A session with no armed close has nothing to wait
-;; for. Only Host close calls this, since a session close observes the failure
-;; on the session itself.
+;; Say that the Host dialed `c` for itself, so no caller holds it.
+(define (mark-host-dialed! c)
+  (void (box-cas-strong! (session-host-dialed c) #f 'unrecorded)))
+
+;; Give `failure`, which ended `c`, to the owner of `c`. Nobody holds a session the Host
+;; dialed for itself, so its first failure is one record of its DIAL action. Return
+;; whether the Host dialed it.
+(define (record-host-dialed-failure! c failure)
+  (when (and failure (box-cas-strong! (session-host-dialed c) 'unrecorded 'recorded))
+    (host-record-binding-failure! (session-host c) "host.action" failure))
+  (and (unbox (session-host-dialed c)) #t))
+
+;; Wait until this session's armed close has ended, and return the failure the session
+;; ended with, or #f. A session with no armed close has nothing to wait for. Only Host
+;; close calls this.
 (define (await-armed-close! c)
   (define wait (unbox (session-close-deadline c)))
-  (and wait
-       (begin
-         (park 'session-close! (semaphore-peek-evt (close-wait-done wait)))
-         (close-wait-missed wait))))
+  (when wait (park 'session-close! (semaphore-peek-evt (close-wait-done wait))))
+  (unbox (session-wire-failure c)))
+
+;; One attempt of the Host to dial for itself. The binding that opens its session stores it
+;; here in the section that makes it, so the session has an owner before it is returned.
+(struct pending-dial (ticket route-index [session #:mutable]))
 
 ;; The library's read of the partner's abort. A test replaces it with one that fails.
 (define library-partner-abort (box glowcap_host_session_partner_abort))

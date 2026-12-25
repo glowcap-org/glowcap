@@ -222,6 +222,9 @@ impl Store {
 			progress_changed: Default::default(),
 			storage_jobs: Cell::new(0),
 			release_refusal_reported: Cell::new(false),
+			work_refusal_reported: Cell::new(false),
+			#[cfg(test)]
+			stuck: Cell::new(false),
 			#[cfg(target_arch = "wasm32")]
 			active_restores: Cell::new(0),
 			#[cfg(target_arch = "wasm32")]
@@ -285,6 +288,10 @@ pub(crate) struct AttachmentInner {
 	// them. This count belongs to those physical jobs, not to any caller.
 	storage_jobs: Cell<usize>,
 	release_refusal_reported: Cell<bool>,
+	work_refusal_reported: Cell<bool>,
+	/// The core refuses to advance this attachment.
+	#[cfg(test)]
+	stuck: Cell<bool>,
 	#[cfg(target_arch = "wasm32")]
 	active_restores: Cell<usize>,
 	#[cfg(target_arch = "wasm32")]
@@ -330,7 +337,7 @@ impl Attachment {
 		// so close runs to the pass that leaves nothing in flight.
 		loop {
 			owner.join_progress().await;
-			owner.host.kick_actions().await?;
+			owner.drive().await?;
 			if owner.storage_jobs.get() == 0 {
 				break;
 			}
@@ -376,6 +383,14 @@ impl AttachmentInner {
 			}
 		}
 	}
+	/// Advance this attachment and drain its Host, for a caller waiting on its
+	/// storage. Another attachment's failure is not that caller's.
+	async fn drive(self: &Rc<Self>) -> Result<()> {
+		if !crate::trampoline::inside_turn() && !self.host.raw().is_null() {
+			self.progress()?;
+		}
+		self.host.drain().await.map(|_| ())
+	}
 	async fn join_progress(&self) {
 		loop {
 			let changed = self.progress_changed.notified();
@@ -392,10 +407,17 @@ impl AttachmentInner {
 			Ok(()) => true,
 			Err(error) => {
 				if !self.release_refusal_reported.replace(true) {
-					self.host.record_background_failure(error);
+					self.host.report_host_failure("host.storage", &error);
 				}
 				false
 			}
+		}
+	}
+	/// List a finished work that the core refuses to release. Its retry meets
+	/// the same refusal, so the attachment lists only the first.
+	pub(super) fn report_work_refusal(&self, error: &Error) {
+		if !self.work_refusal_reported.replace(true) {
+			self.host.report_host_failure("host.storage", error);
 		}
 	}
 	pub(crate) fn try_close(&self) -> Result<()> {
@@ -441,6 +463,10 @@ impl AttachmentInner {
 			active: &self.driving,
 			changed: &self.progress_changed,
 		};
+		#[cfg(test)]
+		if self.stuck.get() {
+			return Err(Error::from_code(crate::sys::ERR_INTERNAL));
+		}
 		let mut advanced = 0;
 		check(
 			// SAFETY: `self.raw.get()` is this `AttachmentInner`'s non-null handle from `glowcap_loam_attach`, released
@@ -475,8 +501,8 @@ impl AttachmentInner {
 /// Run one storage work as its own Host-owned task, so no caller's future
 /// owns physical work. A retained observation that stops being polled would
 /// otherwise hold the work and the attachment's drive. A failure the work's
-/// completion could not hand to an operation becomes the Host's background
-/// failure. A refused spawn drops `work`, whose custody retires the work as
+/// completion could not hand to an operation goes on the Host's failure
+/// list. A refused spawn drops `work`, whose custody retires the work as
 /// unstarted.
 fn spawn_work(host: &Rc<HostShared>, work: impl core::future::Future<Output = Result<()>> + 'static) -> Result<()> {
 	let registration = host.start_owned_task()?;
@@ -484,7 +510,7 @@ fn spawn_work(host: &Rc<HostShared>, work: impl core::future::Future<Output = Re
 	if !crate::host::try_spawn_local(async move {
 		let _registration = registration;
 		if let Err(error) = work.await {
-			owner.record_background_failure(error);
+			owner.report_host_failure("host.storage", &error);
 		}
 	}) {
 		return Err(Error::with_detail(
@@ -517,19 +543,18 @@ impl Registry {
 		entries.retain(|entry| entry.strong_count() != 0);
 		entries.push(Rc::downgrade(owner));
 	}
-	/// Run storage to a fixpoint for a close driver that no longer drains:
-	/// join every work in flight and advance what its completion enabled,
-	/// until a pass starts nothing.
-	pub(crate) async fn settle(&self) -> Result<()> {
-		loop {
-			let entries = Rc::clone(&self.entries.borrow());
-			for owner in entries.iter().filter_map(Weak::upgrade) {
-				owner.join_progress().await;
-			}
-			if !self.progress()? {
-				return Ok(());
-			}
+	/// Wait until no attachment has storage work in flight.
+	pub(crate) async fn join_progress(&self) {
+		let entries = Rc::clone(&self.entries.borrow());
+		for owner in entries.iter().filter_map(Weak::upgrade) {
+			owner.join_progress().await;
 		}
+	}
+	/// Whether any attachment has storage work in flight.
+	pub(crate) fn working(&self) -> bool {
+		let entries = self.entries.borrow();
+		let mut owners = entries.iter().filter_map(Weak::upgrade);
+		owners.any(|owner| owner.storage_jobs.get() != 0)
 	}
 	pub(crate) fn close(&self) -> Result<()> {
 		let entries = Rc::clone(&self.entries.borrow());
@@ -552,12 +577,17 @@ impl Registry {
 		}
 		Ok(false)
 	}
-	pub(crate) fn progress(&self) -> Result<bool> {
+	/// Advance every attachment and return whether any advanced. `failed` takes
+	/// each one's own error.
+	pub(crate) fn progress(&self, mut failed: impl FnMut(Error)) -> bool {
 		let entries = Rc::clone(&self.entries.borrow());
 		let mut progressed = false;
 		for owner in entries.iter().filter_map(Weak::upgrade) {
-			progressed |= owner.progress()?;
+			match owner.progress() {
+				Ok(advanced) => progressed |= advanced,
+				Err(error) => failed(error),
+			}
 		}
-		Ok(progressed)
+		progressed
 	}
 }

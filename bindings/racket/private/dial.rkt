@@ -46,7 +46,6 @@
 (provide dial-exporter
          run-dial!
          report-dial-cancelled!
-         retain-host-cleanup-failure!
          runtime?
          runtime-host
          open-runtime
@@ -225,23 +224,26 @@
      (raise (make-glowcap-transport-unavailable
              (format "connect: Host has no explicit connector for transport ~s" transport)))]))
 
-;; Cleanup is a second outcome, not the dial's outcome. Keep its exact first
-;; failure on the owning Host so the close barrier can return it, while letting
-;; the dial executor finish reporting the original refusal to its waiting vow.
-(define (retain-host-cleanup-failure! m cleanup)
-  (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (record-host-runtime-failure! m error)
-                     (void))])
-    (cleanup)))
+;; Run each of `steps` that ends a dial, in order and whatever an earlier one raised. No
+;; caller waits for a dial, so what they raised is one failure of its action on the Host's
+;; list, the first with a later one as its consequence. `c` is the dial's session, or #f.
+(define (finish-dial! m c . steps)
+  (define failure
+    (for/fold ([failure #f]) ([step (in-list steps)])
+      (with-handlers ([raised-failure?
+                       (lambda (error)
+                         (if failure (retain-cleanup-failure failure error) error))])
+        (step)
+        failure)))
+  (when (and failure (not (and c (record-host-dialed-failure! c failure))))
+    (host-record-binding-failure! m "host.action" failure)))
 
 ;; Report that a cancelled dial worker has unwound, from that worker's own
-;; exit. The worker has no caller to raise to, so a refusal stays on the Host
-;; for its close barrier, and a released Host takes no report.
+;; exit. A released Host takes no report.
 (define (report-dial-cancelled! m ticket route-index)
   (unless (unbox (host-released? m))
-    (retain-host-cleanup-failure!
-     m
+    (finish-dial!
+     m #f
      (lambda ()
        (with-host-drain m
          (lambda ()
@@ -262,6 +264,7 @@
   ;; Clone the concrete attempt's parsed locator, then dial. The
   ;; dynamic-wind after-thunk is the terminal guard: a break aimed at the
   ;; executing green thread cannot strand the already-popped ticket.
+  (define attempt (pending-dial ticket route-index #f))
   (define c #f)
   (define reported? #f)
   (define adopted? #f)
@@ -292,7 +295,9 @@
                (glowcap_host_pending_dial_introducer (host-ptr m) ticket route-index))
              (check/host src-rc)
              (values loc (and source (host-session-for-ptr m source)))))))
-       (set! c (dial-exporter m loc introducer (cons ticket route-index)))
+       (set! c (dial-exporter m loc introducer attempt))
+       ;; A connector that ignored the attempt opened a session no less the Host's own.
+       (mark-host-dialed! c)
        (report-dial!
         m cancelled? cancelled
         (lambda ()
@@ -316,21 +321,25 @@
               (thread
                (lambda ()
                  (with-handlers ([converts-to-broken?
-                                  (lambda (error)
-                                    (host-record-binding-failure! m "host.action" error))])
+                                  (lambda (error) (record-host-dialed-failure! c error))])
                    (session-serve c))))
-              (retain-host-cleanup-failure! m (lambda () (session-close! c))))
-          (begin
+              (finish-dial! m c (lambda () (session-close! c))))
+          (let ([opened (or c (abandoned-session attempt))])
             ;; Roll back the opened session before failure is reported, matching
             ;; the transactional C Host contract.
-            (when c
-              (retain-host-cleanup-failure! m (lambda () (session-close! c))))
-            (retain-host-cleanup-failure!
-             m
+            (finish-dial!
+             m opened
+             (lambda () (when opened (session-close! opened)))
              (lambda ()
                (report-dial!
                 m cancelled? cancelled
                 (lambda () (host-dial-failed! m ticket route-index cause failure)))))))))))
+
+;; The session that `attempt` opened and a break kept from being returned, or #f. One
+;; whose handshake failed has been released already, and that failure is the dial's.
+(define (abandoned-session attempt)
+  (define c (pending-dial-session attempt))
+  (and c (not (session-released? c)) c))
 
 ;; Make a dial's `report` until the Host has the memory to take it, once for each tick of
 ;; its retry timer, and drain what the report queued. A cancelled dial reports nothing, and

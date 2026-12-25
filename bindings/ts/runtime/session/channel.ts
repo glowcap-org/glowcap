@@ -1,5 +1,4 @@
 import { DESIGNATOR_SCHEME_ADDRESS, DESIGNATOR_SCHEME_KEY } from "@glowcap/abi";
-import type { GlowcapError } from "../errors.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
 import type { CloseOptions } from "../lifecycle.ts";
 import type { Session } from "../session.ts";
@@ -69,7 +68,6 @@ export interface DriverLoopHandle {
 export interface LoopChannel extends Channel {
 	readonly driverLoop: DriverLoopHandle;
 	waitClosed(): Promise<void>;
-	/** Settle the loop-backed serve boundary from the FFI SESSION_CLOSED
-	 * event before generic transport retirement runs. */
-	finishClosed(error: GlowcapError | null): void;
+	/** Settle the loop-backed serve boundary with the session's failure. */
+	finishClosed(failure: { readonly error: unknown } | null): void;
 }

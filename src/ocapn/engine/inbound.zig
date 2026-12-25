@@ -54,8 +54,12 @@ pub fn dispatchOwnedFrame(self: *Peer, frame_in: foundation.Frame) !void {
 /// (notably allocation failure) leaves nothing to retry, and post-admission
 /// effects may already be committed. Continuing would pretend the input
 /// never existed.
+///
+/// `err` is then what ended the session, unless something closed it earlier.
 pub fn failClosed(self: *Peer, err: anyerror) void {
-    emitAbortForError(self, err);
+    if (self.sessionIsClosed()) return self.recordSecondaryFailure(err);
+    self.recordSessionEnd(err);
+    sendAbortFor(self, err);
     if (!self.sessionIsClosed()) self.closeSession();
 }
 
@@ -75,6 +79,10 @@ pub fn emitAbortForError(self: *Peer, err: anyerror) void {
         return;
     }
     self.recordFailure(err);
+    sendAbortFor(self, err);
+}
+
+fn sendAbortFor(self: *Peer, err: anyerror) void {
     const projected = abort_projection.abortForError(err) orelse return;
     self.commitAbortOutbound(.{
         .kind = projected.kind,

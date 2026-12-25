@@ -104,48 +104,53 @@ fn retireAuthority(self: *Host, session: *HostSession, reason: []const u8) actor
 /// cleanup is recorded beside the cause. A session already ending keeps its
 /// cause and its last word, and `err` is recorded beside that cause.
 pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
-    if (session.lifecyclePhase().condemned()) return session.served.port.peer.recordSecondaryFailure(err);
     peerFailed(session, err);
-    retire(self, session, session.served.closeReason(@errorName(err))) catch |cleanup_err|
-        session.served.port.peer.recordSecondaryFailure(cleanup_err);
+    if (session.lifecyclePhase().condemned()) return;
+    retireFailed(self, session);
 }
 
-/// End `session` when its Peer closed itself over an answer it could not send
-/// (`Peer.failClosed`), with the cause the Peer recorded. No verb met that
-/// failure, so the pump looks for it on each visit. False for any other
-/// session.
-pub fn endFailedPeer(self: *Host, session: *HostSession) bool {
+/// Retire a session a failure ended, whose Peer already closed with it. Every
+/// such end comes through here: its vows break with the cause, its abort
+/// flushes, and the embedder's CLOSE follows. A Peer can also close itself
+/// where no verb meets the failure (`Peer.failClosed`), and the visit its
+/// close asked for calls this.
+pub fn retireFailed(self: *Host, session: *HostSession) void {
     const peer = session.served.port.peer;
-    if (!peer.sessionIsClosed() or session.lifecyclePhase().condemned() or ended.failed(session)) return false;
-    const cause = peer.lastAbort() orelse return false;
-    ended.mark(session, .failed);
-    retire(self, session, session.served.closeReason(cause.error_name)) catch |err| peer.recordSecondaryFailure(err);
-    return true;
+    std.debug.assert(peer.sessionIsClosed() and ended.failed(session));
+    retire(self, session, session.served.closeReason(peer.lastAbort().?.error_name)) catch |err|
+        peer.recordSecondaryFailure(err);
 }
 
 /// `session`'s Peer failed with `err`, and it is closed after this. When the
-/// engine already projected `err` on its way out, nothing is recorded or sent
-/// again. Otherwise `Peer.failClosed` records the cause, sends the abort the
-/// table gives if it gives one, and closes. A session the Host already failed
-/// keeps its cause, and `err` joins it as a consequence.
+/// engine already projected `err` on its way out, that record becomes the end
+/// and nothing is sent again. Otherwise `Peer.failClosed` records the cause,
+/// sends the abort the table gives if it gives one, and closes. A session a
+/// failure already ended keeps its cause, and one that ended before `err`
+/// another way keeps that (`alreadyEnded`).
 pub fn peerFailed(session: *HostSession, err: anyerror) void {
     const peer = session.served.port.peer;
-    const later = ended.failed(session);
-    if (!session.lifecyclePhase().condemned()) ended.mark(session, .failed);
-    if (!holdsCause(peer, err)) {
-        if (!later) return peer.failClosed(err);
-        peer.recordSecondaryFailure(err);
+    const held = holdsCause(peer, err);
+    if (alreadyEnded(session)) {
+        if (!held) peer.recordSecondaryFailure(err);
+        return;
     }
-    // A cause the table gives no abort leaves the Peer recorded and not
-    // closed, so close it without recording again.
+    if (!held and !peer.sessionIsClosed()) return peer.failClosed(err);
+    if (!held or !ended.failed(session)) ended.fail(session, err);
+    // A cause the table gives no abort leaves the Peer open.
     if (!peer.sessionIsClosed()) peer.closeSession();
 }
 
+/// Whether `session` ended before a failure met now. The partner's abort ends
+/// it when it is served, ahead of the retirement that condemns the session.
+fn alreadyEnded(session: *const HostSession) bool {
+    return session.lifecyclePhase().condemned() or session.served.partnerAbort() != null;
+}
+
 /// The Host ends `session` for its own failure `err` (`ended.fail`), and the
-/// caller condemns it. False for a session already condemned: it keeps how it
+/// caller condemns it. False for a session that already ended: it keeps how it
 /// ended, `err` is recorded beside that, and nothing is left to condemn.
 fn failSession(session: *HostSession, err: anyerror) bool {
-    if (session.lifecyclePhase().condemned()) {
+    if (alreadyEnded(session)) {
         session.served.port.peer.recordSecondaryFailure(err);
         return false;
     }
@@ -157,6 +162,8 @@ fn failSession(session: *HostSession, err: anyerror) bool {
 /// unable to go on, and tell its partner `message`.
 pub fn condemnExhausted(self: *Host, session: *HostSession, err: anyerror, message: []const u8) void {
     if (!failSession(session, err)) return;
+    // The Peer closed itself first, so the partner heard that cause.
+    if (session.sessionClosed()) return retireFailed(self, session);
     condemnAndClose(self, session, .resource_exhausted, message);
 }
 
@@ -193,12 +200,14 @@ pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind
 /// left the queue and no plaintext may follow it, so the Peer closes with no
 /// abort. The rest is deferred as in `condemnDeferred`, because a take runs no
 /// listener and no behavior. A session already condemned loses this frame and
-/// every one behind it. When a finish owed the partner any of them, that
+/// every one behind it. When a failure ended it, `cause` is a consequence of
+/// that one. When a finish owed the partner any of them, that
 /// discard is recorded here with `cause` as its consequence, because the frame
 /// is in no queue and in no writer's hands for `transportClosed` to count.
 pub fn condemnUnsealed(self: *Host, session: *HostSession, cause: anyerror) void {
     const peer = session.served.port.peer;
     if (session.lifecyclePhase().condemned()) {
+        if (ended.failed(session)) return peer.recordSecondaryFailure(cause);
         if (!session.discardsOutput(1)) return;
         ended.fail(session, error.QueuedOutputDiscarded);
         return peer.recordSecondaryFailure(cause);

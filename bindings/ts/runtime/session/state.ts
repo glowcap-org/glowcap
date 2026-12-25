@@ -6,7 +6,6 @@ import {
 	HANDSHAKE_TIMEOUT_MS,
 	HOST_OUTBOUND_PREFIX_CAP,
 	HOST_TRANSPORT_CLOSE_MS,
-	INVALID_ARGUMENT,
 	OK,
 	releaseResultCode,
 	TIMEOUT,
@@ -371,21 +370,22 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		if (this.#wireFailure !== null) throw this.#wireFailure.error;
 	}
 
-	/** Join a terminal result to physical retirement without letting a later
-	 * close refusal replace the first cause. If no retirement is in flight,
+	/** Join a terminal result to physical retirement. The session's own failure
+	 * comes first, then the first refusal here. If no retirement is in flight,
 	 * start it so every rejected close still leaves a committed state. */
 	async #joinCloseBarrier(result: Promise<void> = Promise.resolve()): Promise<void> {
-		let first: { readonly error: unknown } | null = this.#wireFailure;
+		let first: { readonly error: unknown } | null = null;
 		try {
 			await result;
 		} catch (error) {
-			if (first === null) first = { error };
+			first = { error };
 		}
 		try {
 			await (this.#transportClose ?? this.closeTransport());
 		} catch (error) {
 			if (first === null) first = { error };
 		}
+		this.throwWireFailure();
 		if (first !== null) throw first.error;
 	}
 
@@ -536,8 +536,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	async #closeChannel(): Promise<void> {
 		if (this.#closeTimer !== null) clearTimeout(this.#closeTimer);
 		const transport = this.#transport;
+		if (isLoopChannel(transport)) return transport.finishClosed(this.#wireFailure);
 		const closing = transport.close();
-		if (closing == null || isLoopChannel(transport)) return closing;
+		if (closing == null) return;
 		let expired = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const deadline = new Promise<void>((_resolve, reject) => {
@@ -585,11 +586,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	ffiTransportDidClose(error: GlowcapError | null): Promise<void> {
-		const transport = this.#transport;
-		if (!isLoopChannel(transport)) {
-			return Promise.reject(new GlowcapError(INVALID_ARGUMENT, "session is not loop-backed"));
-		}
-		transport.finishClosed(error);
+		if (error !== null) this.recordWireConsequence(error);
 		return this.closeTransport();
 	}
 

@@ -127,12 +127,16 @@ async fn dropping_a_resolver_after_its_session_closes_does_not_poison_host_progr
 			client.close(PendingWork::Cancel).await.unwrap();
 			serving.await.unwrap().unwrap();
 			drop(saved.borrow_mut().take());
-			let drained = crate::gc::drain(&host.shared);
+			crate::gc::release_parked(&host.shared);
+			let refused = host.take_failures().unwrap();
 			server.close().await.unwrap();
 			runtime.close(PendingWork::Cancel).await.unwrap();
 			host.close(PendingWork::Cancel).await.unwrap();
 			drop(answer);
-			drained.expect("FFI session retirement already consumed this resolver");
+			assert!(
+				refused.is_empty(),
+				"FFI session retirement consumed this resolver: {refused:?}"
+			);
 		})
 		.await;
 }
@@ -333,7 +337,7 @@ fn cancel_dial_action_joins_its_ticketed_task() {
 }
 
 #[test]
-fn panicking_dial_task_reaches_the_host_close_barrier() {
+fn a_panicking_dial_task_is_listed_and_leaves_the_host_close_clean() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
@@ -351,13 +355,11 @@ fn panicking_dial_task_reaches_the_host_close_barrier() {
 		tokio::task::yield_now().await;
 		tokio::task::yield_now().await;
 
-		let error = host.close(crate::PendingWork::Cancel).await.unwrap_err();
-		assert_eq!(error.code(), sys::ERR_INTERNAL);
-		assert!(
-			error
-				.message()
-				.is_some_and(|message| message.contains("dial executor panic"))
-		);
+		let failures = host.take_failures().unwrap();
+		assert_eq!(failures.len(), 1, "{failures:?}");
+		assert_eq!(failures[0].operation, "host.action");
+		assert!(failures[0].primary_message.contains("dial executor panic"));
+		host.close(crate::PendingWork::Cancel).await.unwrap();
 	});
 }
 

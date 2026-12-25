@@ -37,32 +37,37 @@ const Rig = struct {
     }
 };
 
-fn expectEnd(host: *Host, session: *HostSession, end: driver.core.SessionEnd, cause: ?[]const u8, consequence: ?[]const u8) !void {
-    for (0..2) |_| try std.testing.expectEqual(end, try host.transportClosed(session, "transport gone", .ended, 0));
+/// Report `session`'s transport ended `how`, and check what the session says.
+fn expectEndBy(how: driver.core.TransportEnd, host: *Host, session: *HostSession, end: driver.core.SessionEnd, cause: ?[]const u8, consequence: ?[]const u8) !void {
+    for (0..2) |_| try std.testing.expectEqual(end, try host.transportClosed(session, "transport gone", how, 0));
     const recorded = session.lastAbort() orelse return try std.testing.expectEqualDeep(cause, null);
     try std.testing.expectEqualDeep(cause, @as(?[]const u8, recorded.error_name));
     try std.testing.expectEqualDeep(consequence, @as(?[]const u8, recorded.secondary_error_name.name()));
 }
 
+fn expectEnd(host: *Host, session: *HostSession, end: driver.core.SessionEnd, cause: ?[]const u8, consequence: ?[]const u8) !void {
+    return expectEndBy(.ended, host, session, end, cause, consequence);
+}
+
 test "a session that refused a frame keeps that cause through every later failure" {
     const Later = enum { host_failure, unsealed_frame, stream_channel };
-    for (std.enums.values(Later)) |later| {
-        errdefer std.debug.print("later={t}\n", .{later});
+    for (std.enums.values(Later)) |later| for (std.enums.values(driver.core.TransportEnd)) |how| {
+        errdefer std.debug.print("later={t} how={t}\n", .{ later, how });
         var rig: Rig = undefined;
         try rig.open();
         defer rig.deinit();
         const session = rig.pair.a;
         try std.testing.expectError(error.MalformedFrame, rig.client.feedBytes(session, "1:\xff"));
-        // Refused and closed, and not condemned: its embedder has not reported.
-        try std.testing.expect(session.sessionClosed() and !session.lifecyclePhase().condemned());
+        // The refusal retired it, before its embedder reports.
+        try std.testing.expect(session.sessionClosed() and session.isTerminating());
         const first = session.lastAbort().?.error_name;
         switch (later) {
             .host_failure => testing.condemnRemainingSessions(&rig.client, error.VatReleased, "host failed"),
             .unsealed_frame => testing.condemnUnsealed(&rig.client, session, error.VatReleased),
             .stream_channel => testing.retireSealedSession(&rig.client, session, error.VatReleased),
         }
-        try expectEnd(&rig.client, session, .session, first, "VatReleased");
-    }
+        try expectEndBy(how, &rig.client, session, .session, first, "VatReleased");
+    };
 }
 
 test "a closed Host keeps how it closed when a drive of it fails" {
@@ -75,6 +80,19 @@ test "a closed Host keeps how it closed when a drive of it fails" {
     testing.failCloseDrive(&host, error.VatReleased);
     try std.testing.expectEqualDeep(closed, host.lifecycle);
     try std.testing.expectEqual(driver.CloseOutcome.timed_out, host.closeOutcome(true));
+}
+
+test "a closed Host's failed drive leaves its ended sessions as they ended" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    rig.client.beginClose(.cancel, 0);
+    try rig.client.progressClose(0);
+    while (try rig.client.nextAction()) |_| {}
+    try rig.client.progressClose(0);
+    try std.testing.expectEqual(Host.LifecyclePhase.closed, rig.client.lifecyclePhase());
+    testing.failCloseDrive(&rig.client, error.VatReleased);
+    try std.testing.expect(rig.pair.a.lastAbort() == null);
 }
 
 /// Leaves the Vat refusing every later admission, as one being torn down does.
@@ -140,4 +158,62 @@ test "a Host whose close meets a failure no retry clears names it on every sessi
         // A cancel had already ended the session when its drive failed.
         try expectEnd(&rig.client, session, if (cancels) .clean else .session, "VatReleased", null);
     }
+}
+
+/// The partner heard this cause, because the Peer closed itself with it before
+/// any Host verb met it.
+const peer_cause = "MalformedFrame";
+
+test "a Peer that closed itself names the end, whatever ends the session next" {
+    const Next = enum { transport_end, cancel, expired_finish, host_failure, unsealed_frame, stream_channel };
+    for (std.enums.values(Next)) |next| {
+        errdefer std.debug.print("next={t}\n", .{next});
+        var rig: Rig = undefined;
+        try rig.open();
+        defer rig.deinit();
+        const session = rig.pair.a;
+        const finishing = next == .expired_finish;
+        if (finishing) {
+            // The call keeps the finish waiting.
+            _ = try rig.client.fetch(session, "widget");
+            try rig.client.beginSessionClose(session, .{ .finish = .{ .ms = 5 } }, 0);
+        }
+        // As over an answer the Peer could not send, before the pump visits it.
+        session.served.port.peer.failClosed(error.MalformedFrame);
+        switch (next) {
+            .transport_end => {},
+            .cancel => try rig.client.beginSessionClose(session, .cancel, 0),
+            .expired_finish => try rig.client.beginSessionClose(session, .{ .finish = .{ .ms = 5 } }, 10),
+            .host_failure => testing.condemnRemainingSessions(&rig.client, error.VatReleased, "host failed"),
+            .unsealed_frame => testing.condemnUnsealed(&rig.client, session, error.VatReleased),
+            .stream_channel => testing.retireSealedSession(&rig.client, session, error.VatReleased),
+        }
+        const consequence: ?[]const u8 = switch (next) {
+            .transport_end, .cancel, .expired_finish => null,
+            .host_failure, .unsealed_frame, .stream_channel => "VatReleased",
+        };
+        try expectEnd(&rig.client, session, .session, peer_cause, consequence);
+    }
+}
+
+test "a Host failure recorded on a finished session is the consequence of the output it loses" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    const session = rig.pair.a;
+    var fetched: harness.CapturedRef = .{};
+    _ = try rig.server.publish("widget", harness.Widget, .{});
+    try rig.client.vowOn(try rig.client.fetch(session, "widget"), .{ .ctx = &fetched, .func = harness.CapturedRef.record });
+    try harness.host_pair.shuttleUntilQuiet(&.{rig.pair});
+    try rig.client.tell(session, try fetched.require(), .{ .verb = "poke", .args = &.{} });
+    try rig.client.beginSessionClose(session, .{ .finish = .unbounded }, 0);
+    // The output waits in the queue, because no adapter takes it.
+    while (try rig.client.nextAction()) |_| {}
+    try std.testing.expect(session.isTerminating());
+    testing.condemnRemainingSessions(&rig.client, error.ActorNotFound, "host failed");
+    try std.testing.expectEqualStrings("ActorNotFound", session.lastAbort().?.error_name);
+    for (0..2) |_| try std.testing.expectEqual(driver.core.SessionEnd.transport_discarded, try rig.client.transportClosed(session, "reset", .write_failed, 0));
+    const recorded = session.lastAbort().?;
+    try std.testing.expectEqualStrings("QueuedOutputDiscarded", recorded.error_name);
+    try std.testing.expectEqualStrings("ActorNotFound", recorded.secondary_error_name.name().?);
 }

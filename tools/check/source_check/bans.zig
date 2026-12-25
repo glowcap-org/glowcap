@@ -377,6 +377,36 @@ test "bans: on_missing violates once per file or skips silently" {
     try t.expectMessages(&.{"missing.txt: failed to read for tag check with FileNotFound"});
 }
 
+test "bans: a session's end has one writer for each half of its record" {
+    var t = try TestRun.init();
+    defer t.deinit();
+    const io = std.testing.io;
+    for ([_][3][]const u8{
+        .{ "src/driver/core/host", "src/driver/core/host/pump.zig", "session.flow.ended = .finished;\n" },
+        .{ "src/driver/core/host/session", "src/driver/core/host/session/ended.zig", "session.flow.ended = how; peer.recordSessionEnd(err);\n" },
+        .{ "src/driver/core", "src/driver/core/served.zig", "peer.recordSessionEnd(err);\n" },
+        .{ "src/ocapn/engine/peer", "src/ocapn/engine/peer/session.zig", "abort.ended_session = true;\n" },
+        .{ "src/ocapn/engine/peer", "src/ocapn/engine/peer/failures.zig", "abort.ended_session = true;\n" },
+    }) |plant| {
+        try t.tmp.dir.createDirPath(io, plant[0]);
+        try t.tmp.dir.writeFile(io, .{ .sub_path = plant[1], .data = plant[2] });
+    }
+    try t.run(authority.session_end_owner);
+    // A tree row reports in the order its directory walk met the files.
+    std.mem.sort([]const u8, t.violations.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.lessThan);
+    const how = "record how a session ended through ended.mark so every reader asks ended.is, which a failure overrides";
+    const why = "end a session for a failure through Peer.failClosed or ended.fail, the two owners of the recorded end";
+    try t.expectMessages(&.{
+        "src/driver/core/host/pump.zig: contains `flow.ended = ` — " ++ how,
+        "src/driver/core/served.zig: contains `recordSessionEnd(` — " ++ why,
+        "src/ocapn/engine/peer/session.zig: contains `ended_session = ` — " ++ why,
+    });
+}
+
 test "bans: an attached Rooms controller cannot absorb browser authority" {
     var t = try TestRun.init();
     defer t.deinit();

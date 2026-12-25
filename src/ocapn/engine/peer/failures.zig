@@ -24,7 +24,8 @@ pub fn failClosed(self: *Peer, err: anyerror) void {
     inbound.failClosed(self, err);
 }
 
-/// Most recent typed local dispatch failure, overwritten by the next failure.
+/// The recorded failure: the cause that ended the session once one did, else
+/// the latest one that ended nothing.
 pub fn lastAbort(self: *const Peer) ?abort_info.AbortInfo {
     return self.last_abort;
 }
@@ -32,6 +33,23 @@ pub fn lastAbort(self: *const Peer) ?abort_info.AbortInfo {
 /// Classify and retain one primary failure.
 pub fn recordFailure(self: *Peer, err: anyerror) void {
     abort_info.record(&self.last_abort, err);
+}
+
+/// Record `err` as what ended the session (`abort_info.recordEnd`). Only
+/// `failClosed` and a Host ending its session call this.
+pub fn recordSessionEnd(self: *Peer, err: anyerror) void {
+    abort_info.recordEnd(&self.last_abort, err);
+}
+
+/// Whether the recorded cause ended this session.
+pub fn failedSession(self: *const Peer) bool {
+    const recorded = self.last_abort orelse return false;
+    return recorded.ended_session;
+}
+
+/// Record `err` ahead of a failure that ended nothing, its consequence now.
+pub fn recordFailureAhead(self: *Peer, err: anyerror) void {
+    abort_info.recordAhead(&self.last_abort, err);
 }
 
 /// Retain one exact primary and its bounded cleanup consequences.

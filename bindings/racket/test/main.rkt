@@ -37,6 +37,8 @@
          "scenarios/failed-reads.rkt"
          "scenarios/reported-ends.rkt"
          "scenarios/session-ends.rkt"
+         "scenarios/failure-owners.rkt"
+         "scenarios/unloaded-driver.rkt"
          "scenarios/behavior-turns.rkt"
          "scenarios/verb-turns.rkt"
          "scenarios/unread-close.rkt")

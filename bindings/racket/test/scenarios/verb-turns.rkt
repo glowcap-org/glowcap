@@ -150,11 +150,11 @@
                     (set! inside ran)
                     #t)))
     (set! ran 0)
-    (void (within 5 "the calling turn" (lambda () (host-send elsewhere caller 'go))))
+    (completes 5 "the calling turn" (lambda () (host-send elsewhere caller 'go)))
     (expect (equal? inside 1) (format "the second call ran ~a queued calls" inside))
     (expect (equal? refusals '(#t #t)) "a wait inside two turns was not refused")
     (for ([closing (in-list (list elsewhere m))])
-      (void (within 5 "the Host close" (lambda () (host-close! closing)))))))
+      (completes 5 "the Host close" (lambda () (host-close! closing))))))
 (printf "racket test OK: a behavior run by any library verb runs in a turn\n")
 
 ;; Section: a told behavior that raises leaves exactly one record, whichever tell
@@ -190,5 +190,5 @@
                  (lambda ()
                    (with-vat vat (<-np (vat-resolve-target vat vat-only) 'go))
                    (drive vat)))
-    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+    (completes 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a failed tell is recorded once\n")

@@ -50,7 +50,7 @@ typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 #define GLOWCAP_DRIVER_EVENT_OPEN_FAILED 1
 /* GlowcapDriverEvent.kind: listener accepted session. */
 #define GLOWCAP_DRIVER_EVENT_ACCEPTED 2
-/* GlowcapDriverEvent.kind: the session's physical carrier close barrier completed; failure fields carry a fault, or GLOWCAP_OK for a clean close. */
+/* GlowcapDriverEvent.kind: the session's physical carrier close barrier completed; failure fields carry the failure the session ended with, or GLOWCAP_OK for a clean close. A loop that failed is the failure of every session it dropped (glowcap_driver_step). */
 #define GLOWCAP_DRIVER_EVENT_SESSION_CLOSED 3
 /* GlowcapDriverEvent.kind: action carries a settled or failed vow. */
 #define GLOWCAP_DRIVER_EVENT_COMPLETION 4
@@ -254,6 +254,14 @@ int32_t glowcap_driver_readiness_fd(GlowcapDriverLoop *loop, int32_t *out_fd);
    or stop early and post glowcap_driver_wake first.
    Drain events after every call that returns GLOWCAP_OK. After admission, any
    other result is terminal. Later steps and consuming release preserve its cause.
+
+   A loop that failed ends no session by itself, and each still answers for the work
+   it drops. Call glowcap_driver_close or glowcap_driver_session_close with CANCEL,
+   and keep calling step and draining events: step repeats the failure while it
+   advances the close. Each session gets its SESSION_CLOSED, whose failure fields
+   carry the loop's failure, or its own when it had one, with the loop's behind it.
+   A session or loop released before that drops the event.
+
    A null handle, wrong thread, or reentrant call is refused before admission. */
 int32_t glowcap_driver_step(GlowcapDriverLoop *loop, int32_t timeout_ms);
 /* End the current thread's exclusive claim at a quiescent handoff boundary. */

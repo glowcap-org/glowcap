@@ -61,10 +61,10 @@ async fn host_first_network_work_reuses_exporters_and_releases_owned_occurrences
 					assert!(view.is_open());
 					let stale = Ref::bare_id(first.id());
 					drop(first);
-					owner.shared.drain_gc().unwrap();
+					crate::gc::release_parked(&owner.shared.host);
 					assert_eq!(view.send(&second, "probe", &[]).await.unwrap().as_str(), Some("alive"));
 					drop(second);
-					owner.shared.drain_gc().unwrap();
+					crate::gc::release_parked(&owner.shared.host);
 					assert!(
 						view.send(&stale, "probe", &[]).await.is_err(),
 						"Host result leaked its retain"

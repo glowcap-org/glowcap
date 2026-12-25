@@ -94,9 +94,9 @@
               (cond
                 [consumes? (library-release handle ptr) (- ERR-IO)]
                 [else ERR-INVALID-ARGUMENT])))
-  (with-handlers ([exn:fail? void]) (session-close! c))
+  (session-close! c)
   (define code (refusal-code (lambda () (session-published-ref c "anything"))))
-  (with-handlers ([exn:fail? void]) (session-close! c))
+  (session-close! c)
   (set-box! driver-session-release library-release)
   (expect (equal? code ERR-CLOSED)
           (format "a session whose release failed answered ~s instead of ERR-CLOSED" code))

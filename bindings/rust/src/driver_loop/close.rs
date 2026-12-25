@@ -69,15 +69,8 @@ impl LoopShared {
 			#[cfg(feature = "loam")]
 			let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
 			#[cfg(feature = "loam")]
-			if let Some(host) = host {
-				match host.loam.progress() {
-					Ok(true) => continue,
-					Ok(false) => {}
-					Err(error) => {
-						self.fail_background(error);
-						return;
-					}
-				}
+			if host.is_some_and(|host| host.progress_storage()) {
+				continue;
 			}
 			match self.driver.lifecycle_state() {
 				Ok((true, code)) => break code,
@@ -111,10 +104,7 @@ impl LoopShared {
 			// Storage work still in flight retires and is advanced before its
 			// attachment closes.
 			#[cfg(feature = "loam")]
-			if let Err(error) = host.loam.settle().await {
-				self.fail_close_or_record(error);
-				return;
-			}
+			host.settle_storage().await;
 			#[cfg(feature = "loam")]
 			if let Err(error) = host.loam.close() {
 				self.fail_close_or_record(error);

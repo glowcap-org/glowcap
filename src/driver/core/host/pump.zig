@@ -27,7 +27,7 @@ pub const owed = @import("pump/owed.zig");
 pub const scheduleDeferredSessionWork = pump_schedule.scheduleDeferredSessionWork;
 pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
-pub const removeDirtySession = pump_schedule.removeDirtySession;
+pub const hasSessionWork = pump_schedule.hasSessionWork;
 pub const flushHeldReleases = pump_schedule.flushHeldReleases;
 pub const removeHeldReleases = pump_schedule.removeHeldReleases;
 pub const removeFreshSessionActions = pump_schedule.removeFreshSessionActions;
@@ -154,7 +154,11 @@ fn drainWork(self: *Host) !void {
                     }
                     // An ending session already queued its terminal actions.
                     // Never advance an ingress or encode turn on its Peer again.
-                    if (session.isTerminating() or pump_condemn.endFailedPeer(self, session)) continue :work;
+                    if (session.isTerminating()) continue :work;
+                    if (session_ended.failed(session)) {
+                        pump_condemn.retireFailed(self, session);
+                        continue :work;
+                    }
                     if (session.outboundPressured()) try session.awaitPressureCleared();
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
@@ -192,7 +196,8 @@ fn drainWork(self: *Host) !void {
                             continue :work;
                         },
                     };
-                    if (pump_condemn.endFailedPeer(self, session)) continue :work;
+                    // The close a failure made asked for a visit of its own.
+                    if (session_ended.failed(session)) continue :work;
                     if (session.served.port.peer.holdsAnswerReleases()) pump_schedule.holdReleases(self, session);
                     if (progress == .more_pending) {
                         // The Host quantum is only a scheduler slice. Per-session
@@ -490,14 +495,13 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                     // A partner abort is the successful terminal outcome of
                     // this feed. Keep unwinding through the tail so
                     // the queued close reaches the embedder.
-                    try retirePartnerAbortedSession(self, session);
+                    retirePartnerAbortedSession(self, session);
                 } else {
                     // The engine refused the frame, recorded why, and closed
                     // the Peer. A later frame meets the same closed Peer and
                     // adds nothing.
-                    if (!session_ended.failed(session)) pump_condemn.peerFailed(session, err);
-                    self.unindexSession(session);
-                    return failDispatch(self, session.peer_handle, err);
+                    endSession(self, session, err);
+                    return err;
                 }
             } else {
                 return failDispatch(self, session.peer_handle, err);
@@ -505,7 +509,7 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
         };
         if (session.sessionClosed()) {
             if (session.served.partnerAbort() != null)
-                try retirePartnerAbortedSession(self, session)
+                retirePartnerAbortedSession(self, session)
             else
                 self.unindexSession(session);
         }
@@ -525,15 +529,18 @@ pub fn interruptedByEnd(session: *const HostSession, err: anyerror) bool {
 /// A partner abort is a complete remote verdict, not merely a closed session
 /// bit. Retire every Host-owned consequence while the dispatch latch is still
 /// held, then tell the embedder to close the transport without echoing an
-/// abort. Notification capacity was reserved when the shell was minted.
-fn retirePartnerAbortedSession(self: *Host, session: *HostSession) !void {
-    return retireQuietly(self, session, session.served.closeReason("partner aborted session"));
+/// abort. Notification capacity was reserved when the shell was minted. The
+/// frame that carried the abort was served, so a refused cleanup is recorded
+/// on the session and is no answer to the feed.
+fn retirePartnerAbortedSession(self: *Host, session: *HostSession) void {
+    retireQuietly(self, session, session.served.closeReason("partner aborted session")) catch |err|
+        session.served.port.peer.recordSecondaryFailure(err);
 }
 
 /// Retire a session the Host opened only to redeem a handoff that failed. This
 /// is ownership cleanup, not a partner protocol violation, so it closes the
 /// transport without manufacturing an `op:abort`.
-fn retireRedeemOnlyExporter(self: *Host, session: *HostSession) !void {
+pub fn retireRedeemOnlyExporter(self: *Host, session: *HostSession) !void {
     return retireQuietly(self, session, "handoff redemption failed");
 }
 

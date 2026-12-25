@@ -36,10 +36,10 @@ export class LoopTransport implements LoopChannel {
 		this.finishClosed(null);
 	}
 
-	finishClosed(error: GlowcapError | null): void {
+	finishClosed(failure: { readonly error: unknown } | null): void {
 		// The first settlement stands.
-		if (error == null) this.#closed.resolve();
-		else this.#closed.reject(error);
+		if (failure === null) this.#closed.resolve();
+		else this.#closed.reject(failure.error);
 	}
 
 	waitClosed(): Promise<void> {

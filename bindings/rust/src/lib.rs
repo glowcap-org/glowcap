@@ -68,6 +68,10 @@ mod abi_constants_gen;
 
 #[cfg(all(target_arch = "wasm32", feature = "browser"))]
 pub mod browser;
+// The browser channel's state touches no browser API, so its tests run here.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "browser/state.rs"]
+mod browser_state;
 
 #[cfg(feature = "async")]
 mod execution;

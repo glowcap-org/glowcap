@@ -52,7 +52,7 @@
 (define mc-client
   (thread
    (lambda ()
-     (with-handlers ([exn:fail:glowcap? void])
+     (perhaps-failing ERR-CLOSED
        (session-send mc-session mc-svc 'die)))))
 (define mc-parked (sync/timeout 10 mc-during))
 (expect (equal? 1 mc-parked)
@@ -88,7 +88,7 @@
                                              (host-pending-release-count m)))
                           (sym "closing")])))
      (semaphore-post hr-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve hsession))
+     (unfailing (session-serve hsession))
      ;; Serving ends with the session, and the Host's release follows it on the
      ;; release worker. A second close here would start a release of its own, so
      ;; this only watches for the one the behavior asked for. The caller bounds
@@ -109,7 +109,7 @@
 (define hr-client
   (thread
    (lambda ()
-     (with-handlers ([exn:fail:glowcap? void])
+     (perhaps-failing ERR-CLOSED
        (session-send hr-session hr-svc 'release-host)))))
 (expect (equal? '(#f 1) (sync/timeout 10 hr-during))
         "mid-turn Host close records intent and parks one handle-release barrier")
@@ -250,7 +250,7 @@
 (define rb-acceptor
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        (session-serve (accept rb-server))))))
 (define rb-runtime (open-runtime #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))))
 (define rb-session
@@ -572,7 +572,7 @@
     'ok))
 (expect (eq? ow-late ow-close-result)
         (format "wait-closed: a late observer shares the terminal result (got ~s)" ow-late))
-(with-handlers ([exn? void]) (session-close! ow-host-session))
+(session-close! ow-host-session)
 (server-close! ow-server)
 
 (printf "racket test OK: session-wait-closed observes retirement without serve or close\n")

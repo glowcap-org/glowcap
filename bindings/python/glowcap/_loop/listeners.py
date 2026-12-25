@@ -150,7 +150,7 @@ class _ListenersMixin(DriverLoopMixinBase):
         # A terminal setup event may already be queued while the caller is
         # cancelling its waiter. Consume it before asking FFI code to
         # cancel; a failed setup has already retired its FFI identity.
-        self._dispatch_many(self._pop_events())
+        self._dispatch_events()
         owner = self._listeners.get(listener)
         if owner is None:
             return
@@ -164,7 +164,7 @@ class _ListenersMixin(DriverLoopMixinBase):
             raise
         if closed:
             try:
-                self._dispatch_many(self._pop_events())
+                self._dispatch_events()
             finally:
                 self._finish_listener_close(listener)
             return

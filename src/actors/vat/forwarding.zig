@@ -78,6 +78,9 @@ pub const ForwardContext = struct {
                     .broken => |message| serve.resolveBreak(wire.port, wire.target, message),
                     .give => serve.resolveBreak(wire.port, wire.target, engine.Broken.unnamed("introduction not forwardable")),
                 };
+                // The turn that settled this may be another session's, or the
+                // Host's own, and neither drive reaches this Peer.
+                wire.port.peer.requestVisit();
             },
         }
     }

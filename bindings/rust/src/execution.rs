@@ -30,9 +30,15 @@ impl Deadline {
 	}
 }
 
+/// The Host's clock, which is the one `sleep` and `timeout` wait on.
 pub(crate) fn monotonic_ms() -> i64 {
 	static EPOCH: OnceLock<Instant> = OnceLock::new();
-	i64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(i64::MAX)
+	let epoch = *EPOCH.get_or_init(Instant::now);
+	#[cfg(not(target_arch = "wasm32"))]
+	let now = TimerInstant::now().into_std();
+	#[cfg(target_arch = "wasm32")]
+	let now = TimerInstant::now();
+	i64::try_from(now.saturating_duration_since(epoch).as_millis()).unwrap_or(i64::MAX)
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -417,9 +417,10 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 /// `transport_end` says how the transport ended:
 ///
 /// - `GLOWCAP_TRANSPORT_ENDED`: the partner ended its stream. Feed every byte it
-///   carried first, including bytes a feed refused with `GLOWCAP_ERR_WOULD_BLOCK`:
-///   the Host judges only the bytes it was given. Then drain actions and finish the
-///   writer.
+///   carried first: the Host judges only the bytes it was given. That includes
+///   bytes a feed refused with `GLOWCAP_ERR_WOULD_BLOCK` or for lack of memory, and a
+///   tail held behind the hello, which `glowcap_host_session_resume_feed` serves.
+///   Then drain actions and finish the writer.
 /// - `GLOWCAP_TRANSPORT_READ_FAILED`: a read failed.
 /// - `GLOWCAP_TRANSPORT_WRITE_FAILED`: a write failed. A caller whose read and write
 ///   both failed, or whose deadline closed the transport, reports this one.
@@ -428,8 +429,9 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
 ///   session still held, as a CANCEL does, except the output a FINISH promised to
 ///   send. It needs no close first.
 ///
-/// `frames_unwritten` counts the frames the caller took from
-/// `glowcap_host_session_take_outbound` and has not finished writing. A caller
+/// `frames_unwritten` counts the frames and packets the caller took from
+/// `glowcap_host_session_take_outbound` or `glowcap_host_session_take_packet` and
+/// has not finished writing. A caller
 /// that buffers counts every frame it has not flushed to the transport. A take that
 /// failed gave it no frame to count.
 ///
@@ -534,17 +536,15 @@ pub fn glowcap_host_session_set_exporter_location(raw: ?*GlowcapHostSession, loc
     return GLOWCAP_OK;
 }
 
-/// Read the typed cause of this session's most recent *local* dispatch
-/// failure into `out` (the shared `GlowcapLastAbort` layout, byte views
-/// process-static). Returns `GLOWCAP_OK` when a failure has been recorded, or
-/// `GLOWCAP_ERR_WOULD_BLOCK` when none has. The flat per-feed return code
-/// names the failure family. This names the member.
+/// Read the failure recorded on this session into `out` (the shared
+/// `GlowcapLastAbort` layout, byte views process-static). Returns `GLOWCAP_OK` when
+/// one has been recorded, or `GLOWCAP_ERR_WOULD_BLOCK` when none has. The code of a
+/// failed call names the failure's family. This names the member.
 ///
-/// The failure that ended a session stays the cause, and later ones are counted
-/// as secondary. A failure can also be recorded beside a CLEAN end, when
+/// The failure that ended the session is the cause, and any other is counted as
+/// secondary, whichever came first. One can also stand beside a CLEAN end, when
 /// something failed after another cause had closed the session, such as a cleanup.
-/// It is then no error of the
-/// session, so read it only where `glowcap_host_session_transport_closed` says to.
+/// `glowcap_host_session_transport_closed` then says it is no error of the session.
 pub fn glowcap_host_session_last_abort(raw: ?*GlowcapHostSession, out: ?*shared.GlowcapLastAbort) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

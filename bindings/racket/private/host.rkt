@@ -30,7 +30,8 @@
          "host/state.rkt"
          "drain-effects.rkt"
          "kept-thread.rkt"
-         (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
+         (only-in "session/state.rkt"
+                  await-armed-close! record-host-dialed-failure! retain-partner-abort!))
 
 (provide (except-out (all-defined-out) library-dial-failed))
 
@@ -229,11 +230,17 @@
                        ((unbox host-close-barrier-hook) m)))
              (unless (or (= close-code OK) (= close-code ERR-TIMEOUT))
                (check/host close-code))
+             ;; A finish that outlasted its grace is this close's own failure, so it
+             ;; stands ahead of any session's.
+             (when (= close-code ERR-TIMEOUT)
+               (record-host-runtime-failure! m (host-failure close-code)))
              ;; Each byte-fed session's writer closes its own channel. The
-             ;; close deadline bounds this wait.
+             ;; close deadline bounds this wait. This close ends the sessions an
+             ;; application holds, so it raises what they failed with.
              (for ([c (in-list closing-sessions)])
-               (define missed (await-armed-close! c))
-               (when missed (record-host-runtime-failure! m missed))))
+               (define failure (await-armed-close! c))
+               (when (and failure (not (record-host-dialed-failure! c failure)))
+                 (record-host-runtime-failure! m failure))))
            ;; Stop stepping and join the park thread OUTSIDE the host lock,
            ;; after the FFI barrier projected every terminal event.
            (when lp ((unbox loop-prestop-hook) lp close-sessions?)))
@@ -271,7 +278,6 @@
                 (hash-clear! (host-sessions m)))
               (when release-error (raise release-error))))))
        void)
-      (when (= close-code ERR-TIMEOUT) (check/host close-code))
       (release-result (host-runtime-primary m))))
   (publish-host-release! m barrier outcome)
   (when (unbox (host-released? m)) (run-owed-fires-after-release! m)))

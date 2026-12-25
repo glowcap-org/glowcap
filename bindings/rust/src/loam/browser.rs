@@ -81,13 +81,9 @@ pub(super) async fn retained_on_host<T: 'static>(
 			// must not block Host retirement after physical work has finished.
 			drop(registration);
 			let _ = handoff.await;
-			if let Err(error) = host.kick_actions().await {
-				host.record_background_failure(error);
-			}
+			host.drive().await;
 		} else {
-			if let Err(error) = host.kick_actions().await {
-				host.record_background_failure(error);
-			}
+			host.drive().await;
 			drop(registration);
 		}
 	}) {

@@ -109,7 +109,7 @@ impl Drop for Retirement {
 			if self.completed
 				&& let Err(error) = completion_failure(rc)
 			{
-				self.owner.host.record_background_failure(error);
+				self.owner.host.report_host_failure("host.storage", &error);
 			}
 		}
 		if !self.completed {
@@ -119,7 +119,7 @@ impl Drop for Retirement {
 		// only when `completed` is set, after the worker retired and the core took the result, and a refusal parks the
 		// handle rather than reusing it.
 		} else if let Err(error) = check(unsafe { ffi::glowcap_loam_work_release(self.raw) }) {
-			self.owner.host.record_background_failure(error);
+			self.owner.report_work_refusal(&error);
 			crate::finalizer::park_loam_work(Rc::clone(&self.owner), self.raw);
 		}
 	}
@@ -222,12 +222,12 @@ pub(crate) fn finish_retired(owner: &Rc<AttachmentInner>, raw: *mut ffi::Glowcap
 		return false;
 	}
 	if let Err(error) = completion_failure(code) {
-		owner.host.record_background_failure(error);
+		owner.host.report_host_failure("host.storage", &error);
 	}
 	// SAFETY: as the `glowcap_loam_work_complete` call above for `raw`, which `completed` shows the core took; the
 	// release runs once, and a refusal returns `false` so the handle stays parked.
 	if let Err(error) = check(unsafe { ffi::glowcap_loam_work_release(raw) }) {
-		owner.host.record_background_failure(error);
+		owner.report_work_refusal(&error);
 		return false;
 	}
 	true

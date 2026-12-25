@@ -31,7 +31,10 @@
      l
      (box (namespace-call-with-registry-lock
            (current-namespace)
-           (lambda () (dynamic-require (link-module-path l) (link-name l)))))))
+           ;; Only this resolve loads a module that nothing has loaded yet.
+           (lambda ()
+             (dynamic-require (module-path-index-resolve (link-module-path l) #t)
+                              (link-name l)))))))
   (call-as-atomic (lambda () (set! unresolved (remq l unresolved)))))
 
 (define (link-ref l)

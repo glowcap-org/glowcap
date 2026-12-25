@@ -49,17 +49,6 @@
                      (format "the partner did not finish the OCapN handshake within ~ams"
                              bound)))))
 
-;; Drive a freshly opened connection's keyed handshake to an open session,
-;; abandoning the connection on any failure so a rude partner costs one
-;; accept, never the listener.
-(define (retain-establishment-cleanup! m primary cleanup)
-  (define retained (retain-cleanup-failure primary cleanup))
-  (when (eq? retained primary)
-    ;; An arbitrary foreign exception cannot carry Racket's immutable typed
-    ;; fields. Its cleanup has no return slot, so the Host becomes its owner.
-    (record-host-runtime-failure! m cleanup))
-  retained)
-
 ;; Release the session whose establishment `error` ended, and return the failure to
 ;; raise. Giving a session up abandons what it held, which is no failure. One that the
 ;; library ended it for travels with `error`, because nobody else holds the session. A
@@ -76,10 +65,11 @@
 ;; Claim the raw handle and install its wrapper in one atomic section.
 ;; Once wrapped, the Session owns release. An earlier refusal keeps its raw
 ;; handle in this procedure's cleanup guard.
-(define (establish-session! m transport mint time-travel? timeout-ms verified-channel-key)
+(define (establish-session! m transport mint time-travel? timeout-ms verified-channel-key
+                            [attempt #f])
   (define ptr #f)
   (define c #f)
-  (establish-closing-transport m transport
+  (establish-closing-transport transport
     (lambda ()
       (with-handlers ([(lambda (_) #t)
                        (lambda (error)
@@ -87,8 +77,7 @@
                          (with-handlers ([raised-failure?
                                           (lambda (cleanup-error)
                                             (set! retained
-                                                  (retain-establishment-cleanup!
-                                                   m retained cleanup-error)))])
+                                                  (retain-cleanup-failure retained cleanup-error)))])
                            (cond
                              [c (set! retained (abandon-establishment! c error))]
                              [ptr (call-with-host m (lambda () (ffi-session-release! m ptr)))]))
@@ -98,7 +87,10 @@
             (call-as-atomic
              (lambda ()
                (set! ptr (mint))
-               (set! c (build-session m ptr transport time-travel?))))))
+               (set! c (build-session m ptr transport time-travel?))
+               (when attempt
+                 (mark-host-dialed! c)
+                 (set-pending-dial-session! attempt c))))))
         (when verified-channel-key
           (session-bind-verified-channel-key! c verified-channel-key))
         (run-handshake! c timeout-ms)
@@ -106,15 +98,14 @@
 
 ;; A failed mint/handshake closes its byte channel before the error escapes.
 ;; Every transport close is idempotent, so a surviving Session remains safe.
-(define (establish-closing-transport m transport thunk)
+(define (establish-closing-transport transport thunk)
   (with-handlers ([(lambda (_) #t)
                    (lambda (e)
                      (define retained e)
                      (with-handlers ([raised-failure?
                                       (lambda (cleanup-error)
                                         (set! retained
-                                              (retain-establishment-cleanup!
-                                               m retained cleanup-error)))])
+                                              (retain-cleanup-failure retained cleanup-error)))])
                        ((async-transport-close! transport)))
                      (raise retained))])
     (thunk)))
@@ -135,20 +126,21 @@
 (define (establish-dialed-locator-session m loc transport
                                              #:time-travel? [time-travel? #f]
                                              #:verified-channel-key verified-channel-key
-                                             #:pending-dial [pending-dial #f]
+                                             #:pending-dial [attempt #f]
                                              #:handshake-timeout-ms
                                              [handshake-timeout-ms HANDSHAKE-TIMEOUT-MS])
   (establish-session! m transport
     (lambda ()
       (define-values (rc ptr)
-        (if pending-dial
-            (glowcap_host_session_open_pending_dial (host-ptr m) (car pending-dial) (cdr pending-dial))
+        (if attempt
+            (glowcap_host_session_open_pending_dial
+             (host-ptr m) (pending-dial-ticket attempt) (pending-dial-route-index attempt))
             (call-with-locator-view loc
               (lambda (view)
                 (glowcap_host_session_open_dialed_locator (host-ptr m) view)))))
       (check/host rc)
       ptr)
-    time-travel? handshake-timeout-ms verified-channel-key))
+    time-travel? handshake-timeout-ms verified-channel-key attempt))
 
 ;; Mint the accepting half over a connection the caller's own listener
 ;; produced. `server-designator` is the listener's signing designator (key for

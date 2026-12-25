@@ -22,13 +22,13 @@ async fn gc_releases_fresh_and_cached_enliven_occurrences_independently() {
 			// Retain only the old opaque id as a test probe, not another owned Ref.
 			let stale = Ref::bare_id(first.id());
 			drop(first);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert_eq!(
 				session.send(&second, "probe", &[]).await.unwrap().as_str(),
 				Some("alive")
 			);
 			drop(second);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert!(
 				session.send(&stale, "probe", &[]).await.is_err(),
 				"last enliven occurrence leaked its application retain"
@@ -40,7 +40,7 @@ async fn gc_releases_fresh_and_cached_enliven_occurrences_independently() {
 				Some("alive")
 			);
 			drop(fresh);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			session.close(crate::PendingWork::Cancel).await.unwrap();
 			serving.await.unwrap();
 		})
@@ -75,14 +75,14 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 			let second = first.clone();
 			let stale = Ref::bare_id(first.id());
 			drop(first);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert_eq!(drops.get(), 0);
 			assert_eq!(
 				session.send(&second, "probe", &[]).await.unwrap().as_str(),
 				Some("alive")
 			);
 			drop(second);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert!(session.send(&stale, "probe", &[]).await.is_err());
 			session.send(&fence, "fence", &[]).await.unwrap();
 			assert_eq!(drops.get(), 1);
@@ -94,7 +94,7 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 				})
 				.unwrap();
 			session.release(explicit).unwrap();
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert!(session.send(&stale, "probe", &[]).await.is_err());
 			session.send(&fence, "fence", &[]).await.unwrap();
 			assert_eq!(drops.get(), 2);
@@ -124,7 +124,7 @@ async fn a_dropped_caretaker_or_attenuator_retires_its_proxy_actor() {
 			}
 			drop(caretaker);
 			drop(narrowed);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			for proxy in &stale {
 				assert!(
 					session.send(proxy, "probe", &[]).await.is_err(),

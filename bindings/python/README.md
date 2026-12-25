@@ -126,6 +126,12 @@ tries again every 250 ms. `host.take_failures()` lists the outage once, and no
 open session reports it. A session that has ended gets 5 seconds, and then its
 close raises a `GlowcapError` with the code `ERR_TIMEOUT`.
 
+`host.take_failures()` also returns failed actions and releases. An action that
+fails is one `host.action` record, and if it carried the answer to a call, that
+call fails with the same error. A session the Host dialed for itself is such
+an action too. A release the library refuses for good is one `host.release` record,
+and one it had no memory for is tried again every 250 ms.
+
 ## Sessions and actors
 
 Python values map directly to glowcap values: integers, floats, booleans,

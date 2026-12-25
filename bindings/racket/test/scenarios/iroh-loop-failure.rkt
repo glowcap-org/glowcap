@@ -47,7 +47,7 @@
           (format "iroh loop failure: a later dial ended as ~s" (unbox late)))
   (kill-thread dialer)
   (kill-thread late-dialer)
-  (with-handlers ([exn:fail? void]) ; tolerant: close reports the injected failure again
+  (failing injected
     (iroh-endpoint-close! endpoint))
   (udp-close silent))
 (printf "racket test OK: a failed iroh readiness loop ends its dials\n")
@@ -128,6 +128,6 @@
   (expect (sync/timeout 5 (start-accept late)) "iroh loop failure: a later accept kept waiting")
   (expect (eq? (unbox late) injected)
           (format "iroh loop failure: a later accept ended as ~s" (unbox late)))
-  (with-handlers ([exn:fail? void]) ; tolerant: close reports the injected failure again
+  (failing injected
     (iroh-endpoint-close! endpoint)))
 (printf "racket test OK: a failed iroh readiness loop fails its accepts\n")

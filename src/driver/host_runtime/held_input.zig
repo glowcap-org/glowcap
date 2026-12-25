@@ -1,8 +1,9 @@
 //! Input a wire holds that no readiness source reports: parked bytes, a read
 //! left in the resident, and a tail the core can resume. This file owns which
 //! wires the sweep visits (`HostRuntime.held_wires`), the attend and
-//! replay that deliver parked input, the sweep that moves it, and the park
-//! bound that polls while the sweep has work.
+//! replay that deliver parked input, the sweep that moves it, the retry of
+//! input that memory held back, and the park bound that polls while the sweep
+//! has work.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -59,8 +60,9 @@ pub fn attendSession(self: *HostRuntime, session: *driver_core.HostSession) !voi
 /// not pressured. Input the core took leaves the buffer, and the rest stays
 /// parked for the sweep. A byte stream feeds as one buffer, and the core
 /// keeps a suffix it paused on in its own tail. A message-framed wire feeds
-/// one packet at a time and stops at the first pressured one. A refusal other
-/// than pressure closes the wire.
+/// one packet at a time and stops at the first pressured one. What the core
+/// refuses for memory stays parked for the retry (`holdForMemory`). Any other
+/// refusal closes the wire.
 fn replayParked(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
     if (rl.parked.items.len == 0) return;
@@ -69,7 +71,10 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
             if (heldForPressure(self, wire) or wire.closed) return;
             self.core.feedBytes(wire.session, rl.parked.items) catch |err| switch (err) {
                 error.OutboundBackpressure => return,
-                else => return closeWireForRefusedFeed(self, wire, err),
+                else => {
+                    if (holdForMemory(self, wire, err)) return;
+                    return closeWireForRefusedFeed(self, wire, err);
+                },
             };
             rl.dropParked(self.allocator, rl.parked.items.len);
         },
@@ -82,12 +87,45 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
                 self.core.feedTransportPacket(wire.session, packet) catch |err| switch (err) {
                     // The refused packet stays parked.
                     error.OutboundBackpressure => return,
-                    else => return closeWireForRefusedFeed(self, wire, err),
+                    else => {
+                        if (holdForMemory(self, wire, err)) return;
+                        return closeWireForRefusedFeed(self, wire, err);
+                    },
                 };
                 consumed = rl.parked.items.len - packets.rest.len;
             }
         },
     }
+}
+
+/// Whether `wire` keeps the input `err` refused and moves it again one retry
+/// interval from now (`Wire.memory_retry_due_ms`). It does when memory ran
+/// short and the session can still serve input, because the core then took
+/// nothing. The caller leaves that input where the sweep finds it: parked, in
+/// the resident, or in the core's own tail. Each wire keeps its own deadline,
+/// so other work that waits for memory never postpones its input. A shortage
+/// that lasts holds the input until the session closes.
+pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
+    if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
+    wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
+    return true;
+}
+
+/// Whether `wire` waits for a memory retry that is not due.
+fn waitsForMemory(self: *const HostRuntime, wire: *const Wire) bool {
+    const due = wire.memory_retry_due_ms orelse return false;
+    return self.nowMs() < due;
+}
+
+/// The nearest retry a held wire waits for, which bounds the runtime's wait.
+pub fn nearestMemoryRetry(self: *const HostRuntime) ?i64 {
+    var nearest: ?i64 = null;
+    var next = self.held_wires.first;
+    while (next) |wire| : (next = wire.held_next) {
+        const due = wire.memory_retry_due_ms orelse continue;
+        nearest = @min(nearest orelse due, due);
+    }
+    return nearest;
 }
 
 /// Whether `wire`'s input waits for its session's outbound pressure, once
@@ -121,8 +159,8 @@ pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
 /// runs, because the output is already on the wire's session. The drain's own
 /// failure is the caller's and closes the wire with the feed's cause,
 /// unoffered. A failed offer closes the wire with its own failure, and the
-/// send stays best effort. Every runtime site that meets a relief latch's
-/// `OutOfMemory` closes the wire here.
+/// send stays best effort. A refusal for memory that leaves the session
+/// serving never comes here (`holdForMemory`).
 ///
 /// A session that no longer serves input answers for its own end, a failure
 /// it names or none, and every close of the wire reports that
@@ -151,7 +189,8 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// then the read a hold left in the resident finishes.
 /// A wire whose session is at its outbound waterline moves nothing
 /// (`heldForPressure`).
-/// A refusal closes that wire like any
+/// Input refused for memory stays held, and the visit after its retry is due
+/// moves it (`holdForMemory`). Any other refusal closes that wire like any
 /// dispatch refusal. The drain that follows a refused replay or resume is
 /// host-wide work, so its failure (`closeWireForRefusedFeed`) ends the sweep.
 /// The two `feedReadable` calls pass no owner and never fail, because that
@@ -159,7 +198,7 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// The sweep walks only the listed wires (`HostRuntime.held_wires`), and
 /// each visited wire's place is decided again (`placeHeld`): a wire that is
 /// not movable leaves the list until an event lists it again. A latch that
-/// cannot reserve its seat closes that wire for `OutOfMemory`. A sweep that
+/// cannot reserve its seat keeps the wire listed for the memory retry. A sweep that
 /// ends early leaves the wires behind it listed for the next.
 ///
 /// A wire that leaves `wires` during a visit leaves the list in `dropWire`,
@@ -174,8 +213,10 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// session a handshake pump is itself opening, and any session a pending
 /// open still owns, such as a listener arrival its accept observer has not
 /// yet taken. Resuming either would answer a pipelined fetch before the
-/// object it names exists. An unattended wire dispatches nothing, so the sweep
-/// only finishes the read's end it owes (`endOwed`).
+/// object it names exists. A handshake frame that memory held back moves all
+/// the same, because its session is not open (`heldByOpen`). An unattended wire
+/// dispatches nothing, so the sweep only finishes a read it owes (`endOwed`)
+/// or one that memory held back.
 pub fn resumeFeedTails(self: *HostRuntime, skip: ?*driver_core.HostSession) !bool {
     return self.held_wires.walk(Sweep{ .runtime = self, .skip = skip });
 }
@@ -190,6 +231,7 @@ const Sweep = struct {
 
     pub fn keeps(sweep: Sweep, wire: *Wire) !bool {
         return placeHeld(sweep.runtime, wire) catch |err| {
+            if (holdForMemory(sweep.runtime, wire, err)) return true;
             try closeWireForRefusedFeed(sweep.runtime, wire, err);
             return false;
         };
@@ -198,12 +240,16 @@ const Sweep = struct {
 
 /// One listed wire's turn in the sweep (`resumeFeedTails`): move its held
 /// input oldest first, and report whether it acted. A visit that finds and
-/// leaves the wire waiting for the memory retry did nothing.
+/// leaves the wire waiting for the memory retry did nothing. A visit that
+/// drained may have freed its wire, which is then no longer `visiting`.
 fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !bool {
-    if (wire.session == skip or !sweepHolds(self, wire)) return false;
+    if (waitsForMemory(self, wire) or heldByOpen(wire, wire.session == skip) or !sweepHolds(self, wire)) return false;
     const waited = awaitsMemoryRetry(self, wire);
+    wire.memory_retry_due_ms = null;
     if (!try moveHeld(self, wire)) return false;
-    return !waited or wire.closed or !awaitsMemoryRetry(self, wire);
+    if (self.held_wires.visiting != wire or wire.closed) return true;
+    if (wire.memory_retry_due_ms != null) return false;
+    return !waited or !awaitsMemoryRetry(self, wire);
 }
 
 fn moveHeld(self: *HostRuntime, wire: *Wire) !bool {
@@ -218,7 +264,7 @@ fn moveHeld(self: *HostRuntime, wire: *Wire) !bool {
         // The documented retry: the input stays held.
         error.OutboundBackpressure => {},
         else => {
-            try closeWireForRefusedFeed(self, wire, err);
+            if (!holdForMemory(self, wire, err)) try closeWireForRefusedFeed(self, wire, err);
             return true;
         },
     };
@@ -235,10 +281,10 @@ fn moveHeld(self: *HostRuntime, wire: *Wire) !bool {
 /// `.flush`, including the one a relieved pressure latch queues.
 /// The commit of the wire's open places it (`listOpened`).
 /// A latch that cannot reserve its seat lists the wire, because this has no
-/// result channel, and the sweep's `keeps` meets the failure where it can
-/// close the wire.
+/// result channel, and the sweep's `keeps` meets the failure and paces its
+/// retry.
 pub fn listHeldInput(self: *HostRuntime, wire: *Wire) void {
-    // tolerant: the sweep's decision meets the latch's failure and closes the wire.
+    // tolerant: the sweep's decision meets the latch's failure and retries it.
     if (placeHeld(self, wire) catch true) self.held_wires.add(wire);
 }
 
@@ -306,6 +352,13 @@ fn endOwed(wire: *const Wire) bool {
     return wire.link.resident_closed and wire.link.read_deferred;
 }
 
+/// Whether an open still holds `wire`'s input back. `opening` says its session
+/// belongs to an open that has not committed. A session that is not open yet
+/// has nothing to serve, so the handshake frame memory held back may move.
+fn heldByOpen(wire: *const Wire, opening: bool) bool {
+    return opening and (wire.memory_retry_due_ms == null or wire.session.sessionOpen());
+}
+
 /// Whether `wire` holds input no readiness source will report: bytes the
 /// runtime kept (parked input or a deferred read) or input the core can
 /// resume. The wire's own fields and its session's answer.
@@ -318,10 +371,12 @@ pub fn holdsInput(wire: *const Wire) bool {
 /// park bound share. The wire is live and its open has committed. An attended
 /// wire has work while it holds input (`holdsInput`). An unattended wire
 /// dispatches nothing, so its only work is the read's end it owes
-/// (`endOwed`), which the sweep reads and parks without feeding the core.
+/// (`endOwed`) or a read memory held back, which the sweep reads and parks
+/// without feeding the core.
 fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
-    const holds = if (wire.attended) holdsInput(wire) else endOwed(wire);
-    return holds and !wire.closed and !openPending(self, wire.session);
+    const holds = if (wire.attended) holdsInput(wire) else endOwed(wire) or
+        wire.link.read_deferred and wire.memory_retry_due_ms != null;
+    return holds and !wire.closed and !heldByOpen(wire, openPending(self, wire.session));
 }
 
 /// Whether the next sweep would act on some wire other than `skip`'s: input
@@ -332,11 +387,12 @@ fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
 /// list holds only wires the sweep can move (`listable`), so this reads the
 /// list alone. A wire that became stuck after its listing costs one poll,
 /// and its visit unlists it. A wire that waits for the memory retry stays
-/// listed and does not count, because a deadline ends that park.
+/// listed and does not count, because a deadline ends that park
+/// (`nearestMemoryRetry`, or the core's own).
 pub fn sweepWorkRemains(self: *const HostRuntime, skip: ?*const driver_core.HostSession) bool {
     var next = self.held_wires.first;
     while (next) |wire| : (next = wire.held_next) {
-        if (wire.session != skip and !awaitsMemoryRetry(self, wire)) return true;
+        if (!heldByOpen(wire, wire.session == skip) and !waitsForMemory(self, wire) and !awaitsMemoryRetry(self, wire)) return true;
     }
     return false;
 }

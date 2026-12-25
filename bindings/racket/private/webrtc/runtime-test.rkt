@@ -58,7 +58,8 @@
      (lambda (nl id)
        (log-verb (list 'fail nl id))
        (when fail-code (refusal fail-code)))))
-  (define callbacks (make-exchange-callbacks sig log-error verbs (lambda () open?)))
+  (define callbacks (make-exchange-callbacks
+                     sig (lambda (operation _error) (log-error operation)) verbs (lambda () open?)))
   ((exchange-callbacks-set-netlayer! callbacks) 'nl)
   (values callbacks verbs-seen errors-seen))
 
@@ -148,7 +149,7 @@
                                        (error 'offer "boom")))))
   (check-equal? (offer! cb 4) OK)
   (check-true (wait-dead th))
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.offer"))
   (check-equal? (verbs) '((fail nl 4))))
 
 (test-case "a candidate procedure that raises records once and fails the exchange once"
@@ -163,7 +164,7 @@
   (check-equal? (offer! cb 5) OK)
   (check-equal? (candidate! cb 5) OK)
   (check-true (wait-dead th))
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.candidate"))
   (check-equal? (verbs) '((fail nl 5)))
   (check-equal? (candidate! cb 99) ERR-IO)
   (sync/timeout deadline-seconds (channel-put-evt gate 'go)))
@@ -175,7 +176,7 @@
              #:answer-fails? #t))
   (check-equal? (offer! cb 6) OK)
   (check-true (wait-dead th))
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.offer"))
   (check-equal? (verbs) '((answer nl 6 "answer-sdp") (fail nl 6))))
 
 (test-case "a provide-candidate! verb that raises records once and does not fail the exchange"
@@ -189,7 +190,7 @@
   (check-equal? (offer! cb 8) OK)
   (check-true (wait-until (lambda () (unbox sink-box))))
   ((unbox sink-box) "ice")
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.provide_candidate"))
   (check-equal? (verbs) '((candidate nl 8 "ice")))
   (sync/timeout deadline-seconds (channel-put-evt gate 'go)))
 
@@ -201,10 +202,10 @@
                                               (error 'on-candidate "boom")))))
   (check-equal? (offer! cb 9) OK)
   (check-true (wait-dead th))
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.offer"))
   (check-equal? (verbs) '((fail nl 9)))
   (check-equal? (done! cb 9) (void))
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.offer"))
   (check-equal? (verbs) '((fail nl 9))))
 
 (test-case "a refused start leaves no live exchange"
@@ -213,7 +214,7 @@
   (custodian-shutdown-all dead)
   ;; Starting a thread under a shut-down custodian raises inside the start.
   (check-equal? (parameterize ([current-custodian dead]) (offer! cb 10)) ERR-IO)
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.send_offer"))
   ;; The id is free again and no live entry remains.
   (check-equal? (offer! cb 10) OK)
   (check-true (wait-until (lambda () (= 1 (count-of 'answer (verbs)))))))
@@ -277,13 +278,13 @@
               #:on-candidate (lambda (x t sink)
                                (lambda () (set-box! disposed (add1 (unbox disposed))))))))
   (check-equal? (answer! cb 21) ERR-IO)
-  (check-equal? (length (errors)) 1)
+  (check-equal? (errors) '("webrtc.send_answer"))
   ;; The exchange is gone, so its id is free and no candidate reaches it.
   (check-equal? (candidate! cb 21) ERR-IO)
   (check-true (wait-until (lambda () (= 1 (unbox disposed)))))
   (check-equal? (verbs) '())
   (check-equal? (answer! cb 21) ERR-IO)
-  (check-equal? (length (errors)) 2))
+  (check-equal? (errors) '("webrtc.send_answer" "webrtc.send_answer")))
 
 (test-case "done ends an accept the same way it ends a dial"
   (define disposed (box 0))
@@ -335,10 +336,10 @@
     (check-equal? (offer! cb 26) OK)
     (check-true (wait-dead th))
     (check-true (wait-until (lambda () (= 1 (count-of 'fail (verbs))))))
-    (length (errors)))
+    (errors))
   ;; The offer's own error is recorded either way. A refused give-up adds one.
-  (check-equal? (give-up ERR-INVALID-ARGUMENT) 1)
-  (check-equal? (give-up ERR-IO) 2))
+  (check-equal? (give-up ERR-INVALID-ARGUMENT) '("webrtc.offer"))
+  (check-equal? (give-up ERR-IO) '("webrtc.offer" "webrtc.fail_exchange")))
 
 (test-case "two exchanges with one target get distinct ids passed through"
   (define offered (box '()))

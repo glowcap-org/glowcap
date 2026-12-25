@@ -109,6 +109,10 @@ async def _refuse_connection(*_args):
     raise OSError("no route")
 
 
+async def _never_connect(*_args):
+    await asyncio.Event().wait()
+
+
 _NOWHERE = Locator(_abi.TRANSPORT_TCP, "127.0.0.1:9012", {})
 
 
@@ -183,10 +187,67 @@ async def _a_dial_report_the_host_keeps_refusing_ends_with_the_host() -> None:
     await run(_abi.ERR_INTERNAL, [])
 
 
+async def _a_cancelled_dial_ends_and_still_reports() -> None:
+    """An event loop that shuts down cancels every task and waits for each one.
+    The dial ends at once, and its report waits for memory without it."""
+
+    async def run(connector: Connector, locator: Locator, refused: tuple[str, ...]) -> None:
+        reports = {name: getattr(_dial._host, name) for name in ("glowcap_host_dialed", "glowcap_host_dial_failed")}
+        waiting = asyncio.Event()
+        full = True
+
+        def refuse(name: str):
+            def submit(*args) -> int:
+                if full and name in refused:
+                    waiting.set()
+                    return _abi.ERR_INTERNAL
+                return reports[name](*args)
+
+            return submit
+
+        host = Host()
+        host.install_connectors((connector,))
+        try:
+            with (
+                patch.multiple(_dial._host, **{name: refuse(name) for name in reports}),
+                patch.object(_abi, "HOST_MEMORY_RETRY_MS", 20),
+            ):
+                fetching = asyncio.ensure_future(host.fetch_at(locator, "cap"))
+                async with asyncio.timeout(3):
+                    while not host._dial_tasks:
+                        await asyncio.sleep(0.001)
+                    if connector.realize is not _never_connect:
+                        await waiting.wait()
+                    await asyncio.sleep(0.05)
+                (dialing,) = host._dial_tasks.values()
+                dialing.cancel()
+                await asyncio.wait((dialing,), timeout=1)
+                assert dialing.cancelled(), "a cancelled dial went on waiting"
+                full = False
+                (outcome,) = await asyncio.wait_for(asyncio.gather(fetching, return_exceptions=True), 3)
+            assert isinstance(outcome, GlowcapError) and outcome.is_exporter_unreachable(), outcome
+            assert host.take_failures() == ()
+        finally:
+            await asyncio.wait_for(host.close(), 3)
+
+    server = await tcp.listen("127.0.0.1", 0)
+    server.host.publish("cap", lambda _verb, _args: None)
+    accepting = asyncio.ensure_future(_serve_all(server))
+    both = ("glowcap_host_dialed", "glowcap_host_dial_failed")
+    try:
+        await run(tcp.connector(), server.locator, both)
+        await run(Connector((_abi.TRANSPORT_TCP,), _refuse_connection), _NOWHERE, both)
+        await run(Connector((_abi.TRANSPORT_TCP,), _never_connect), _NOWHERE, both)
+    finally:
+        accepting.cancel()
+        await server.close()
+
+
 async def run() -> None:
     await _a_gift_id_that_cannot_be_drawn_is_journaled()
     await _a_refused_gift_id_settles_its_ticket()
     await _a_gift_id_refused_after_it_settled_is_not_failed_again()
     await _a_dial_report_without_memory_waits_for_the_host_retry()
     await _a_dial_report_the_host_keeps_refusing_ends_with_the_host()
+    await _a_cancelled_dial_ends_and_still_reports()
     print("python test OK: a refused answer settles its action or is made again")

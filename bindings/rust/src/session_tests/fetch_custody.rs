@@ -125,7 +125,7 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 								assert_eq!(result.id(), id);
 								assert_eq!(result.guard().is_some(), automatic);
 								drop(result);
-								client.shared.drain_gc().unwrap();
+								crate::gc::release_parked(&client.shared.host);
 								if !automatic {
 									client.release(Ref::bare_id(id)).unwrap();
 								}
@@ -146,7 +146,7 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 								};
 								if matches!(case, Case::CancelPending) {
 									drop(lookup);
-									client.shared.drain_gc().unwrap();
+									crate::gc::release_parked(&client.shared.host);
 									resolver.fulfill_value(&outcome).unwrap();
 								} else {
 									resolver.fulfill_value(&outcome).unwrap();
@@ -158,7 +158,7 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 							}
 						}
 						client.send(&target, "barrier", &[]).await.unwrap();
-						client.shared.drain_gc().unwrap();
+						crate::gc::release_parked(&client.shared.host);
 						client.release(anchor).unwrap();
 						// Source/export roots cannot keep this client registry
 						// row alive. Only leaked consumer occurrences can do so.

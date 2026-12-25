@@ -31,6 +31,13 @@ pub fn retireClosedAuthority(self: *Peer) void {
     lifecycle.clearPendingWithdraws(self);
     lifecycle.retireGiftRegistry(self);
     if (self.node_services.get()) |services| services.sessionClosed();
+    requestVisit(self);
+}
+
+/// Ask whoever drives this Peer's Node to visit it (`NodeServices.requestVisit`).
+/// A Peer under no Node is driven directly.
+pub fn requestVisit(self: *Peer) void {
+    if (self.node_services.get()) |services| services.requestVisit();
 }
 
 pub fn close(self: *Peer) void {

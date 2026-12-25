@@ -30,7 +30,7 @@
   (thread (lambda () (ffi-parent-release! test-parent))))
 (semaphore-wait child-release-started)
 (kill-thread killed-closer)
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"netlayer is closed") (lambda (_) #t)])
           (ffi-parent-open-child test-parent 'late-child (lambda (_) 'late) void)
           #f)
         "a closing FFI parent admits no child")

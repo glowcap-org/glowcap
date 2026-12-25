@@ -105,7 +105,7 @@
   (expect (equal? "alive" (session-send session resolved 'ping)) "resolve: releasing source preserves resolved occurrence")
   (define foreign (make-fresh-host))
   (for ([owner (list m foreign)] [ref (list held resolved)])
-    (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+    (expect (with-handlers ([(saying #rx"UnknownCapability|was released") (lambda (_) #t)])
               (host-retain-reference owner ref) #f)
             "retain: released and foreign references refuse"))
   (define worker (session-fetch session "worker"))
@@ -156,7 +156,7 @@
   (drain-host-gc! m)
   (expect (not (weak-box-value weak)) "retain: the last wrapper was collected")
   ;; This probe bypasses the binding's spent-wrapper guard and owns no C retain.
-  (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+  (expect (with-handlers ([(saying #rx"UnknownCapability") (lambda (_) #t)])
             (host-retain-reference m (make-ref/internal token)) #f)
           "retain: collection retires the final native occurrence")
   ;; A spawn's own reference is owned too: nothing else holds this actor.
@@ -177,7 +177,7 @@
           "retain: collection leaves the control capability and session usable")
   (host-release-reference! m resolved)
   (host-close! foreign)
-  (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+  (expect (with-handlers ([(saying #rx"host released") (lambda (_) #t)])
             (host-retain-reference foreign resolved) #f)
           "retain: closed Host refuses")
   (session-close! session))

@@ -97,13 +97,13 @@ async fn promise_argument_passes_as_a_capability() {
 			let stale = Ref::bare_id(first.id());
 			drop(pending.await.unwrap());
 			drop(first);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			assert_eq!(
 				session.send(&second, "greet", &[]).await.unwrap().as_str(),
 				Some("hello from the greeter")
 			);
 			drop(second);
-			session.shared.drain_gc().unwrap();
+			crate::gc::release_parked(&session.shared.host);
 			let refused = session.send(&stale, "greet", &[]);
 			assert!(refused.vow().is_none(), "released occurrence was admitted");
 			let failure = refused.retain().unwrap_err();
@@ -171,7 +171,7 @@ async fn retained_outcomes(session: &Session, root: &Ref) {
 					drop(pending);
 					None
 				};
-				session.shared.drain_gc().unwrap();
+				crate::gc::release_parked(&session.shared.host);
 				let result = session.listen(&retained).await;
 				if let Some(original) = original {
 					assert_eq!(result, original);
@@ -185,7 +185,7 @@ async fn retained_outcomes(session: &Session, root: &Ref) {
 				}
 				let stale = Ref::bare_id(retained.id());
 				drop(retained);
-				session.shared.drain_gc().unwrap();
+				crate::gc::release_parked(&session.shared.host);
 				assert!(session.send(&stale, "probe", &[]).vow().is_none());
 				// The release failure above must not be a dead-session false positive.
 				assert_eq!(

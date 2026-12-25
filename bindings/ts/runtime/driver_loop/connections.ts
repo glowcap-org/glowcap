@@ -252,9 +252,8 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	 * this after FFI admission is sealed, so it cannot create a new accept
 	 * while preserving an old one. */
 	protected _dispatchCommittedEvents(): void {
-		const events = this._popEvents();
-		if (events.length > 0) {
-			this._dispatch(events);
+		if (this._dispatchEvents()) {
+			this._wrapper.drainParkedReleases();
 			// A drain outside `stepNow` still advances close-relevant state
 			// (session closes, releases); wake any parked close driver.
 			this._wrapper.signalCloseActivity();

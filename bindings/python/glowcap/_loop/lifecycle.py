@@ -7,7 +7,7 @@ import ctypes
 from typing import TYPE_CHECKING
 
 from .. import _constants as _c
-from .._errors import GlowcapError, _release_failure
+from .._errors import GlowcapError
 from .._ffi_driver import _driver
 from .._lifecycle import PendingWork, _close_options, _lifecycle_closed
 from .errors import _check, _driver_error
@@ -65,22 +65,22 @@ class _LifecycleMixin(DriverLoopMixinBase):
         return self._failure_ledger.count
 
     def _discard_session(self, handle: int) -> None:
-        """Release a session handle no Session wraps."""
-        failure = self._ffi_session_release(ctypes.c_void_p(handle))
-        if failure is not None:
-            raise failure
-
-    def _ffi_session_release(self, ptr: ctypes.c_void_p) -> GlowcapError | None:
-        value = ptr.value
+        """Release a session handle, once. A release that fails is one record on
+        the Host's failure list and nobody's exception. A handle the driver kept
+        stays in the unclaimed set, and the loop's own release frees it."""
         if self._released:
-            return None
-        failure = _release_failure(_driver.glowcap_driver_session_release(self._h, ptr), _driver_error)
-        if value is not None:
-            self._unclaimed_sessions.pop(value, None)
+            return
+        rc = _driver.glowcap_driver_session_release(self._h, ctypes.c_void_p(handle))
+        failure = None if rc == _c.OK else _driver_error(_c.release_result_code(rc))
+        if _c.release_result_consumed(rc):
+            self._unclaimed_sessions.pop(handle, None)
+        else:
+            self._unclaimed_sessions.setdefault(handle, (False, None))
+        if failure is not None:
+            self.wrapper_host()._record_callerless_failure("host.release", failure)
         # The final application-owned release is what lets a retiring loop
         # reach CLOSED; wake any parked close driver to re-read progress.
         self._signal_loop_activity()
-        return failure
 
     def request_close(self) -> None:
         """Retire this loop after its application-owned sessions close.
@@ -182,7 +182,7 @@ class _LifecycleMixin(DriverLoopMixinBase):
                 # work.
                 self._arm_loop_activity()
                 self.step_now()
-                self._dispatch_many(self._pop_events())
+                self._dispatch_events()
                 for session in list(self._session_closes):
                     self._finish_session_close(session)
                 state = ctypes.c_uint32()
