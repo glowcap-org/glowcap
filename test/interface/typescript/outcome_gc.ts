@@ -79,7 +79,7 @@ export async function outcomeGc(): Promise<void> {
 				const refs = () =>
 					Collector.targets().filter((value) => value instanceof Ref && value.id === anchor.id);
 				assert(refs().length === 0, "raw manual reply acquired automatic tracking");
-				assert(finishFetch(anchor, "valid", client.host) === anchor, "valid fetch changed wrapper identity");
+				assert(finishFetch(anchor, "fetch", client.host) === anchor, "valid fetch changed wrapper identity");
 				assert(refs().length === 0, "valid manual fetch changed release policy");
 				await refused(reader_read(client, target).observe());
 				assert(
@@ -127,7 +127,7 @@ export async function outcomeGc(): Promise<void> {
 				const invalidFetch = await client.send(target, "tuple");
 				const beforeFetchDiscard = Collector.registered.length;
 				try {
-					finishFetch(invalidFetch, "bad fetch", client.host);
+					finishFetch(invalidFetch, "fetch", client.host);
 					throw new Error("fetch accepted a compound reply");
 				} catch (error) {
 					assert(error instanceof FetchFailed, "fetch classification changed its failure");
@@ -190,9 +190,11 @@ export async function outcomeGc(): Promise<void> {
 				discardGc.bind({
 					released: false,
 					hostRaw: client.host.raw,
+					insideTurn: false,
 					kick() {},
+					releaseKept() {},
 					abandonVow() {},
-					recordFailure: (failure) => failures.push(failure),
+					recordRelease: (failure) => failures.push(failure),
 					scheduleDrain() {
 						throw rejectedSchedule;
 					},
