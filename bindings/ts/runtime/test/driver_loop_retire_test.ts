@@ -50,6 +50,9 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 	assert(retained[0].primaryMessage === failure.message, "the latched failure is not the loop's");
 });
 
+/** The parker's own wake pipe, for a libc that opens no descriptor. */
+const quietPipe = { pipe: () => 0, read: () => 1n, write: () => 1n };
+
 /** Park one fake loop over a libc whose `poll` answers from `results`, then
  * `-1` for good. The loop asks to leave after `steps` steps. */
 async function parkOver(results: number[], steps: number) {
@@ -58,9 +61,10 @@ async function parkOver(results: number[], steps: number) {
 		dup: () => -1,
 		poll: () => Promise.resolve(seen.polls++ < results.length ? results[seen.polls - 1] : -1),
 		close: () => 0,
+		...quietPipe,
 	}));
 	await parker.join(
-		{ parkWake: () => {}, parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
+		{ parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
 		-1,
 		(error) => seen.failures.push(error),
 	);
@@ -84,7 +88,7 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 	const late: unknown[] = [];
 	let polls = 0;
 	let joined: Promise<void> | null = null;
-	const idle = { parkWake: () => {}, parkWantsExit: () => false, stepFromPark: () => {} };
+	const idle = { parkWantsExit: () => false, stepFromPark: () => {} };
 	const parker: Parker = new Parker(() => ({
 		dup: () => -1,
 		poll: () => {
@@ -92,6 +96,7 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 			return Promise.resolve(-1);
 		},
 		close: () => 0,
+		...quietPipe,
 	}));
 	await parker.join(idle, -1, () => {});
 	assert(joined != null, "the second loop never joined");
@@ -100,8 +105,8 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 });
 
 Deno.test("a loop that joins as soon as the last one leaves is parked", async () => {
-	const parker = new Parker(() => ({ dup: () => -1, poll: () => Promise.resolve(0), close: () => 0 }));
-	const leaving = { parkWake: () => {}, parkWantsExit: () => true, stepFromPark: () => {} };
+	const parker = new Parker(() => ({ dup: () => -1, poll: () => Promise.resolve(0), close: () => 0, ...quietPipe }));
+	const leaving = { parkWantsExit: () => true, stepFromPark: () => {} };
 	await parker.join(leaving, -1, () => {});
 	await parker.join(leaving, -1, () => {});
 });

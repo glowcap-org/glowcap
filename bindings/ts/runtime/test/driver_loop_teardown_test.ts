@@ -57,7 +57,6 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	loop.start();
 	// A status returned here, instead of a promise, is a call no release can overtake.
 	assert(loopS.glowcap_driver_wake(inner._h) === OK, "the wake is still running inside the loop");
-	loop.parkWake();
 	inner._failBackground(failure);
 	let observed: unknown;
 	try {
@@ -67,6 +66,23 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	}
 	assert(observed === failure, "close lost the loop's failure");
 	await inner._parkExited;
+});
+
+Deno.test("a close leaves the parker while steps keep draining the loop's descriptor", async () => {
+	let slowest = 0;
+	for (let round = 0; round < 20; round++) {
+		const loop = DriverLoop.takeHost(new Host());
+		loop.start();
+		// Let the parker's poll start, so the close lands while it is in flight.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const closing = performance.now();
+		const closed = loop.close();
+		// A step in the turn that follows reads whatever the close left on the descriptor.
+		loop.scheduleStep();
+		await closed;
+		slowest = Math.max(slowest, performance.now() - closing);
+	}
+	assert(slowest < 500, `a close waited ${Math.round(slowest)} ms for the parker`);
 });
 
 Deno.test("a session the loop opened is not wrapped after the loop released it", async () => {

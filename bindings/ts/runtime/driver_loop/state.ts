@@ -70,7 +70,6 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	abstract close(options?: CloseOptions): Promise<void>;
 	abstract adoptSession(ptr: Ptr): Session;
 	abstract parkWantsExit(): boolean;
-	abstract parkWake(): void;
 	protected abstract _dispatchEvents(): boolean;
 	protected abstract _settleListener(
 		listener: bigint,

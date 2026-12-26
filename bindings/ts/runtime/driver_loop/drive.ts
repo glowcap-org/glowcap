@@ -35,13 +35,10 @@ import { L } from "../internal/layout.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import { Parker, parkerLibc } from "./parker.ts";
+import { parker } from "./parker.ts";
 
 import { DriverLoopLifecycle } from "./lifecycle.ts";
 import { type ListenerWaiter, loopClosedError, utf8Encoder } from "./state.ts";
-
-/** The process's one parker, shared by every loop. */
-const parker = new Parker(parkerLibc);
 
 export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 	// ── Extension transports ──────────────────────────────────────────────────
@@ -115,19 +112,6 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 	/** Whether the shared parker should retire this loop's row. */
 	parkWantsExit(): boolean {
 		return this._parkStop || this._released;
-	}
-
-	/** Make this loop's readiness descriptor fire, so the shared parker's
-	 * current poll returns and its set rebuilds. The wake is one nonblocking
-	 * send and completes here, so it never outlives the loop it names.
-	 * Binding-internal. */
-	parkWake(): void {
-		if (this._released) return;
-		try {
-			checkDriver(loopS.glowcap_driver_wake(this._h));
-		} catch (error) {
-			this._failBackground(error);
-		}
 	}
 
 	/** Schedule one loop step soon: how a wrapper verb's kick reaches the
