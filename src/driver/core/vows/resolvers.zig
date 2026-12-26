@@ -142,19 +142,12 @@ pub fn fulfillValue(self: *Host, resolver_id: u64, value: @import("../value.zig"
     }
     const peer = row.role.resolverPeer() orelse return HostError.ForeignArgument;
     const session = self.sessions.get(peer) orelse return HostError.ForeignArgument;
-    const local_answer = row.role == .local_resolver;
     // A reply nobody receives gives its capabilities no name on the session.
     if (!self.vat.resolverIsHeard(entry.vat_resolver))
         return settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
     var prepared = try self.prepareValues(session, arena, &.{value});
     defer prepared.deinit();
-    // Only the served wire answer produces outbound occurrences. Local
-    // listeners may enqueue their own sends, each with its own staging scope.
-    const staging: ?*lower.PreparedValues = if (local_answer) null else &prepared;
-    try settle(self, resolver_id, .{ .fulfilled = prepared.values[0] }, staging);
-    // Local listeners have acquired their own canonical retains synchronously.
-    // Only a wire answer transfers a projection into session-owned authority.
-    if (local_answer) prepared.finishLocalBorrow() else _ = prepared.commit();
+    try settle(self, resolver_id, .{ .fulfilled = prepared.values[0] }, &prepared);
 }
 
 /// Break a resolver vow. `reason` is borrowed for this call. Ownership and
@@ -190,7 +183,7 @@ pub fn abandon(self: *Host, resolver_id: u64, reason: []const u8) !void {
     };
 }
 
-fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging: ?*lower.PreparedValues) !void {
+fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, lowering: ?*lower.PreparedValues) !void {
     // An id this Host never minted is a caller defect, distinct from a
     // consumed settle authority.
     if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
@@ -200,6 +193,9 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
     const role = row.role;
     switch (resolution) {
         .fulfilled => |value| {
+            // Only the wire answer stages outbound occurrences. Local
+            // listeners can open their own staging scopes during fulfillment.
+            const staging = if (role == .local_resolver) null else lowering;
             if (staging) |prepared| {
                 prepared.beginStaging();
                 defer prepared.endStaging();
@@ -210,6 +206,11 @@ fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging:
         .give => unreachable,
     }
     retireSettled(self, row, resolver_id);
+    // Fulfillment succeeded. Publish any projection wakes before the pump
+    // drains this settlement, while a refused fulfillment still rolls back.
+    if (lowering) |prepared| {
+        if (role == .local_resolver) prepared.finishLocalBorrow() else _ = prepared.commit();
+    }
 
     if (role == .owning_resolver) {
         role.owning_resolver.producer.release();
