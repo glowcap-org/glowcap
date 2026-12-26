@@ -17,8 +17,8 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
-import { OK, TIMEOUT } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { INTERNAL, OK, TIMEOUT } from "@glowcap/abi";
+import { asGlowcapError, GlowcapError } from "../errors.ts";
 import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
@@ -31,7 +31,7 @@ import { retireDriverLoopFinalizer } from "./finalizer.ts";
 import { parker } from "./parker.ts";
 import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
 
-import { asGlowcapError, DriverLoopState, loopClosedError } from "./state.ts";
+import { DriverLoopState, loopClosedError } from "./state.ts";
 
 export abstract class DriverLoopLifecycle extends DriverLoopState {
 	close(options: CloseOptions = {}): Promise<void> {
@@ -238,7 +238,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (!created) return Promise.reject(error);
 			this._sessionCloses.delete(ptr);
-			waiter.reject(asGlowcapError(error, "session close"));
+			waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
 			return waiter.promise;
 		}
 		// The close call escalates pending-work policy and may install a new
@@ -278,7 +278,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (this._sessionCloses.get(ptr) === waiter) {
 				this._sessionCloses.delete(ptr);
-				waiter.reject(asGlowcapError(error, "session close"));
+				waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
 			}
 		}
 	}

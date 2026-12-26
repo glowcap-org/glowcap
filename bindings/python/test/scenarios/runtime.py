@@ -471,22 +471,35 @@ async def _runtime_open_is_transactional() -> None:
         await finish_install.wait()
         await tcp.provider().install(loop)
 
-    closing_runtime = Runtime.open(providers=[Provider(slow_install)])
-    opening = asyncio.create_task(closing_runtime._ensure_open())
-    await install_started.wait()
-    closing = asyncio.create_task(closing_runtime.close())
-    await asyncio.sleep(0)
-    closing.cancel()
-    finish_install.set()
-    try:
-        await closing
-    except asyncio.CancelledError:
-        pass
-    else:
-        raise AssertionError("cancelled Runtime close hid its cancellation")
-    await asyncio.gather(opening, return_exceptions=True)
-    assert closing_runtime._closed, "cancelled close left its Runtime live"
-    assert slow_loop is not None and slow_loop._released, "cancelled close leaked its installed loop"
+    async def cancel_close(*, at_completion: bool) -> None:
+        nonlocal slow_loop
+        install_started.clear()
+        finish_install.clear()
+        slow_loop = None
+        runtime = Runtime.open(providers=[Provider(slow_install)])
+        opening = asyncio.create_task(runtime._ensure_open())
+        await install_started.wait()
+        closing = asyncio.create_task(runtime.close())
+        await asyncio.sleep(0)
+        if at_completion:
+            # Setup finishes before the cancelled waiter resumes from its shield.
+            assert runtime._opening is not None
+            runtime._opening.add_done_callback(lambda _: closing.cancel())
+        else:
+            closing.cancel()
+        finish_install.set()
+        try:
+            await closing
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("cancelled Runtime close hid its cancellation")
+        await opening
+        assert runtime._closed, "cancelled close left its Runtime live"
+        assert slow_loop is not None and slow_loop._released, "cancelled close leaked its installed loop"
+
+    await cancel_close(at_completion=False)
+    await cancel_close(at_completion=True)
 
     # A cancelled entry gets no exit and leaves the caller no handle, so the
     # entry itself retires whatever its shielded setup goes on to publish.

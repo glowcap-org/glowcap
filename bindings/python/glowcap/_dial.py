@@ -319,8 +319,7 @@ class Runtime:
             try:
                 await asyncio.shield(opening)
             except asyncio.CancelledError as error:
-                if not opening.done():
-                    cancellation = cancellation or error
+                cancellation = cancellation or error
             except BaseException:
                 pass  # Read from the finished task below.
         if opening is not None:

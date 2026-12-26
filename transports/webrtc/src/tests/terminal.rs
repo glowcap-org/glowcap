@@ -3,49 +3,42 @@
 
 use super::*;
 
+fn open_peer(id: usize) -> Arc<PeerShared> {
+	let shared = test_shared(id);
+	shared.open.lock().unwrap().open = true;
+	shared
+}
+
 #[test]
 fn terminal_event_is_published_exactly_once_even_after_a_drain() {
-	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
-	let open = Arc::new(Mutex::new(OpenGate {
-		open: false,
-		closed: false,
-		failed: false,
-	}));
-	let drained = Arc::new(Notify::new());
-	let readiness = Readiness::new().unwrap();
-	let shared = test_shared(7, inbound.clone(), open.clone(), drained, readiness.clone());
+	let shared = test_shared(7);
+	let readiness = shared.endpoint.readiness.open().unwrap();
 
 	publish_peer_closed(&shared);
-	let events = drain_records(&readiness, 1);
+	let events = drain_records(readiness, 1);
 	assert_eq!(events.len(), 1);
 	assert_eq!(events[0].subject, 7);
 	assert_eq!(events[0].events, EV_CLOSED);
 
 	publish_peer_closed(&shared);
-	assert!(drain_records(&readiness, 1).is_empty());
-	assert!(inbound.0.lock().unwrap().closed);
-	assert!(open.lock().unwrap().closed);
+	assert!(drain_records(readiness, 1).is_empty());
+	assert!(shared.inbound.lock().unwrap().closed);
+	assert!(shared.open.lock().unwrap().closed);
 	assert!(shared.outbound.lock().unwrap().closed);
 }
 
 #[test]
 fn a_partner_that_ends_the_channel_leaves_its_last_packets_readable() {
-	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
-	let open = Arc::new(Mutex::new(OpenGate {
-		open: true,
-		closed: false,
-		failed: false,
-	}));
-	let readiness = Readiness::new().unwrap();
-	let shared = test_shared(7, inbound.clone(), open, Arc::new(Notify::new()), readiness.clone());
-	inbound.0.lock().unwrap().push(BytesMut::from(&b"last"[..]));
+	let shared = open_peer(7);
+	let readiness = shared.endpoint.readiness.open().unwrap();
+	shared.inbound.lock().unwrap().push(BytesMut::from(&b"last"[..]));
 
 	publish_partner_ended(&shared);
-	let events = drain_records(&readiness, 1);
+	let events = drain_records(readiness, 1);
 	assert_eq!(events.len(), 1);
 	assert_eq!(events[0].events, EV_READABLE | EV_CLOSED);
 
-	let mut state = inbound.0.lock().unwrap();
+	let mut state = shared.inbound.lock().unwrap();
 	let mut dest = [std::mem::MaybeUninit::<u8>::uninit(); 8];
 	assert_eq!(take_inbound_packet(&mut state, &mut dest), 4);
 	assert!(state.packets.is_empty());
@@ -54,56 +47,35 @@ fn a_partner_that_ends_the_channel_leaves_its_last_packets_readable() {
 
 	// A local close after it publishes nothing more.
 	publish_peer_closed(&shared);
-	assert!(drain_records(&readiness, 1).is_empty());
+	assert!(drain_records(readiness, 1).is_empty());
 }
 
 #[test]
 fn failed_terminal_state_is_not_reported_as_clean_eof() {
-	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
-	let open = Arc::new(Mutex::new(OpenGate {
-		open: true,
-		closed: false,
-		failed: false,
-	}));
-	let shared = test_shared(
-		7,
-		inbound.clone(),
-		open,
-		Arc::new(Notify::new()),
-		Readiness::new().unwrap(),
-	);
+	let shared = open_peer(7);
 
 	publish_peer_failed(&shared);
-	let state = inbound.0.lock().unwrap();
+	let state = shared.inbound.lock().unwrap();
 	assert!(state.closed);
 	assert!(state.failed);
 	assert!(state.packets.is_empty());
-	drop(state);
+	assert_eq!(terminal_read_result(&state), ERR as isize);
+}
 
-	let mut state = empty_inbound();
-	state.closed = true;
-	assert!(!state.failed);
-	assert_eq!(terminal_read_result(&state), 0);
-
-	let mut failed = empty_inbound();
-	failed.closed = true;
-	failed.failed = true;
-	assert_eq!(terminal_read_result(&failed), ERR as isize);
+#[test]
+fn a_send_lost_during_orderly_close_fails_endpoint_release() {
+	let shared = open_peer(7);
+	assert_eq!(enqueue_outbound(&mut shared.outbound.lock().unwrap(), b"last"), 4);
+	publish_peer_closed(&shared);
+	send_failed(&shared);
+	assert!(shared.endpoint.close_tasks.wait().is_err());
+	assert_eq!(open_result(&shared.open.lock().unwrap()), CLOSED);
+	assert!(shared.outbound.lock().unwrap().packets.is_empty());
 }
 
 #[test]
 fn first_terminal_cause_wins_open_and_read_results() {
-	let clean_first = test_shared(
-		7,
-		Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new())),
-		Arc::new(Mutex::new(OpenGate {
-			open: true,
-			closed: false,
-			failed: false,
-		})),
-		Arc::new(Notify::new()),
-		Readiness::new().unwrap(),
-	);
+	let clean_first = open_peer(7);
 	publish_peer_closed(&clean_first);
 	publish_peer_failed(&clean_first);
 	{
@@ -111,19 +83,9 @@ fn first_terminal_cause_wins_open_and_read_results() {
 		assert!(gate.closed);
 		assert!(!gate.failed);
 	}
-	assert_eq!(terminal_read_result(&clean_first.inbound.0.lock().unwrap()), 0);
+	assert_eq!(terminal_read_result(&clean_first.inbound.lock().unwrap()), 0);
 
-	let failed_first = test_shared(
-		8,
-		Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new())),
-		Arc::new(Mutex::new(OpenGate {
-			open: true,
-			closed: false,
-			failed: false,
-		})),
-		Arc::new(Notify::new()),
-		Readiness::new().unwrap(),
-	);
+	let failed_first = open_peer(8);
 	publish_peer_failed(&failed_first);
 	publish_peer_closed(&failed_first);
 	{
@@ -132,26 +94,13 @@ fn first_terminal_cause_wins_open_and_read_results() {
 		assert!(gate.failed);
 	}
 	assert_eq!(
-		terminal_read_result(&failed_first.inbound.0.lock().unwrap()),
+		terminal_read_result(&failed_first.inbound.lock().unwrap()),
 		ERR as isize
 	);
 }
 
 #[test]
 fn a_send_on_an_ended_channel_names_its_ending() {
-	let open_peer = |id| {
-		test_shared(
-			id,
-			Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new())),
-			Arc::new(Mutex::new(OpenGate {
-				open: true,
-				closed: false,
-				failed: false,
-			})),
-			Arc::new(Notify::new()),
-			Readiness::new().unwrap(),
-		)
-	};
 	let closed = open_peer(9);
 	publish_peer_closed(&closed);
 	assert_eq!(try_send(&closed, b"late"), CLOSED as isize);
@@ -160,8 +109,7 @@ fn a_send_on_an_ended_channel_names_its_ending() {
 	publish_peer_failed(&failed);
 	assert_eq!(try_send(&failed, b"late"), ERR as isize);
 
-	let opening = open_peer(11);
-	opening.open.lock().unwrap().open = false;
+	let opening = test_shared(11);
 	assert_eq!(try_send(&opening, b"early"), WOULD_BLOCK as isize);
 }
 

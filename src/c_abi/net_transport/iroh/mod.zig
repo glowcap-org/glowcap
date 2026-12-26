@@ -355,7 +355,10 @@ fn netlayerNewIn(alloc: std.mem.Allocator, seed: ?*const [32]u8, resident_config
     const payload = alloc.create(NetlayerPayload) catch |err|
         return c.failInternal("iroh netlayer_new", err);
     payload.* = .{
-        .threaded = c.io_threads.init(alloc),
+        .threaded = c.io_threads.init(alloc) catch |err| {
+            alloc.destroy(payload);
+            return c.failInternal("iroh netlayer_new", err);
+        },
         .resident = undefined,
         .allocator = alloc,
         .references = .init(1),

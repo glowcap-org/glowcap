@@ -113,7 +113,7 @@ function isDefaultAbort(reason: unknown): boolean {
 
 function isCleanChannelClose(error: unknown): boolean {
 	try {
-		return error instanceof GlowcapError && error.code === CLOSED && secondaryFailureCount(error) === 0;
+		return GlowcapError.is(error) && error.code === CLOSED && secondaryFailureCount(error) === 0;
 	} catch {
 		return false;
 	}

@@ -269,14 +269,14 @@ fn a_finished_dial_cannot_complete_a_later_dial_that_reuses_its_id() {
 	);
 	let later = dials.admit(31).expect("the finished id is free again");
 
-	dials.complete(31, earlier, Err(DIAL_UNREACHABLE.into()));
+	dials.complete(earlier, Err(DIAL_UNREACHABLE.into()));
 	assert_eq!(
 		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 31, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
 		DIAL_PENDING,
 		"the earlier task's result must not end the later dial"
 	);
 
-	dials.complete(31, later, Err(DIAL_TIMEOUT.into()));
+	dials.complete(later, Err(DIAL_TIMEOUT.into()));
 	assert_eq!(
 		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 31, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
 		DIAL_TIMEOUT

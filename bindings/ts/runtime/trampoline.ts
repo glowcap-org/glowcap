@@ -160,7 +160,7 @@ export function sendLocal(
 			}
 			return result === undefined ? null : result;
 		} catch (err) {
-			if (err instanceof GlowcapError) throw err;
+			if (GlowcapError.is(err)) throw err;
 			throw new VowBroken(thrownMessage(err));
 		}
 	};

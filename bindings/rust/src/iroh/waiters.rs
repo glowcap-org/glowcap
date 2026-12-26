@@ -18,7 +18,7 @@ pub(super) struct ConnSlot {
 #[derive(Default)]
 pub(super) struct LoopState {
 	pub(super) conns: HashMap<usize, ConnSlot>,
-	pub(super) dials: HashMap<usize, oneshot::Sender<Result<usize>>>,
+	pub(super) dials: HashMap<usize, oneshot::Sender<Result<ConnPtr>>>,
 	/// The dispatcher ended, so no later event wakes a reader or a writer.
 	pub(super) closed: bool,
 	/// Why the dispatcher ended by itself. `None` while it runs and after a
@@ -77,7 +77,7 @@ impl LoopState {
 
 	/// Track a dial, or refuse it once the dispatcher ended: nothing would
 	/// deliver its result, so its future would never finish.
-	pub(super) fn admit_dial(&mut self, request_id: usize, sender: oneshot::Sender<Result<usize>>) -> Result<()> {
+	pub(super) fn admit_dial(&mut self, request_id: usize, sender: oneshot::Sender<Result<ConnPtr>>) -> Result<()> {
 		if self.closed {
 			return Err(self.refusal());
 		}
@@ -106,7 +106,7 @@ impl LoopState {
 		}
 		EndedWaiters {
 			wakers,
-			dials: self.dials.drain().map(|(_, sender)| sender).collect(),
+			dials: std::mem::take(&mut self.dials),
 		}
 	}
 }
@@ -114,7 +114,7 @@ impl LoopState {
 /// The waiters an ended loop owes a wake, settled after its lock is released.
 struct EndedWaiters {
 	wakers: Vec<Waker>,
-	dials: Vec<oneshot::Sender<Result<usize>>>,
+	dials: HashMap<usize, oneshot::Sender<Result<ConnPtr>>>,
 }
 
 pub(super) fn end_loop(state: &Mutex<LoopState>, failure: Option<Error>) {
@@ -339,7 +339,7 @@ mod tests {
 	type Waiting = (
 		Arc<Mutex<LoopState>>,
 		Arc<AtomicUsize>,
-		oneshot::Receiver<Result<usize>>,
+		oneshot::Receiver<Result<ConnPtr>>,
 	);
 
 	fn waiting_loop() -> Waiting {
@@ -359,7 +359,7 @@ mod tests {
 		DispatcherEnd::new(Arc::clone(&state)).finish(Err(cause.clone()));
 
 		assert_eq!(count.load(Ordering::Relaxed), 1);
-		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+		assert!(matches!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
 		// A shutdown after the failure keeps the cause.
 		end_loop(&state, None);
 		let mut state = state.lock().unwrap();
@@ -388,7 +388,7 @@ mod tests {
 			assert_eq!(task.await.unwrap_err().is_panic(), panics);
 
 			assert_eq!(count.load(Ordering::Relaxed), 1);
-			assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+			assert!(matches!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
 			let refused = state.lock().unwrap().refusal();
 			assert_eq!(refused.code(), sys::ERR_INTERNAL);
 			let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
@@ -403,7 +403,7 @@ mod tests {
 		end_loop(&state, None);
 		drop(end);
 
-		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+		assert!(matches!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
 		assert_eq!(state.lock().unwrap().refusal().code(), sys::ERR_CLOSED);
 		let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
 		assert_eq!(gate, Gate::End);

@@ -63,7 +63,10 @@ pub fn create(
 
     const payload = allocator.create(Payload) catch |err|
         return c.failInternal("relay runtime_new", err);
-    payload.threaded = c.io_threads.init(allocator);
+    payload.threaded = c.io_threads.init(allocator) catch |err| {
+        allocator.destroy(payload);
+        return c.failInternal("relay runtime_new", err);
+    };
     payload.allocator = allocator;
     payload.references = .init(1);
     switch (payload.relay.init(

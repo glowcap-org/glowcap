@@ -70,11 +70,7 @@ pub fn Machine(
                     // held here keeps the reactor from finding it again.
                     conn.closeAndRetain();
                     if (conn.claimFailure()) |cleanup| job.noteCleanup(cleanup);
-                    std.debug.assert(runtime.by_id.remove(conn.id));
-                    for (runtime.connections.items, 0..) |candidate, index| if (candidate == conn) {
-                        std.debug.assert(runtime.connections.swapRemove(index) == conn);
-                        break;
-                    };
+                    std.debug.assert(runtime.connections.swapRemove(conn.id));
                     runtime.allocator.destroy(conn);
                     job.conn = null;
                 }

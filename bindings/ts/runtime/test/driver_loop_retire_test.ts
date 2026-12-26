@@ -58,7 +58,7 @@ const quietPipe = { pipe: () => 0, read: () => 1n, write: () => 1n };
 async function parkOver(results: number[], steps: number) {
 	const seen = { polls: 0, steps: 0, failures: [] as unknown[] };
 	const parker = new Parker(() => ({
-		dup: () => -1,
+		dup: () => 42,
 		poll: () => Promise.resolve(seen.polls++ < results.length ? results[seen.polls - 1] : -1),
 		close: () => 0,
 		...quietPipe,
@@ -90,7 +90,7 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 	let joined: Promise<void> | null = null;
 	const idle = { parkWantsExit: () => false, stepFromPark: () => {} };
 	const parker: Parker = new Parker(() => ({
-		dup: () => -1,
+		dup: () => 42,
 		poll: () => {
 			if (++polls === 9) joined = parker.join(idle, -1, (error) => late.push(error));
 			return Promise.resolve(-1);
@@ -104,11 +104,33 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 	assert(late.length === 1, `the late loop saw ${late.length} failures`);
 });
 
-Deno.test("a loop that joins as soon as the last one leaves is parked", async () => {
-	const parker = new Parker(() => ({ dup: () => -1, poll: () => Promise.resolve(0), close: () => 0, ...quietPipe }));
+Deno.test("a refused wake pipe releases the duplicate and leaves the parker reusable", async () => {
+	const closed: number[] = [];
+	let attempts = 0;
+	const parker = new Parker(() => ({
+		...quietPipe,
+		dup: () => 42,
+		pipe: (out) => {
+			if (out == null || ++attempts === 1) return -1;
+			new Int32Array(out.buffer, out.byteOffset, 2).set([43, 44]);
+			return 0;
+		},
+		poll: () => Promise.resolve(0),
+		close: (fd) => closed.push(fd),
+	}));
 	const leaving = { parkWantsExit: () => true, stepFromPark: () => {} };
-	await parker.join(leaving, -1, () => {});
-	await parker.join(leaving, -1, () => {});
+	let refused = false;
+	try {
+		await parker.join(leaving, 41, () => {});
+	} catch (error) {
+		refused = error instanceof GlowcapError && error.code === IO;
+	}
+	assert(refused && closed.join() === "42", "the duplicate escaped failed admission");
+	for (let i = 0; i < 2; i++) {
+		closed.length = 0;
+		await parker.join(leaving, 41, () => {});
+		assert(closed.sort().join() === "42,43,44", "the last loop must retire all three descriptors");
+	}
 });
 
 /** Connect a Runtime to a Host over loopback, and close both afterwards. */

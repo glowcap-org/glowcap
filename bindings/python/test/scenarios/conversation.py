@@ -170,7 +170,7 @@ async def _async_behavior_defers() -> None:
     host = Host()
     entered = {
         verb: asyncio.Event()
-        for verb in ("work", "capability", "fail", "opaque-fail", "unsupported", "late-work", "late-fail")
+        for verb in ("work", "capability", "fail", "opaque-fail", "surrogate", "unsupported", "late-work", "late-fail")
     }
     resume = {verb: asyncio.Event() for verb in entered}
 
@@ -185,6 +185,8 @@ async def _async_behavior_defers() -> None:
             raise ValueError("worker gave up")
         if verb == "opaque-fail":
             raise Opaque()
+        if verb == "surrogate":
+            raise ValueError("path \udcff")
         if verb == "unsupported":
             return object()
         if verb == "capability":
@@ -232,6 +234,13 @@ async def _async_behavior_defers() -> None:
             assert "Opaque" in str(broke), f"a raise with no text names its type, got {broke!s}"
         else:
             raise AssertionError("a raise whose text raises must still break the caller")
+        try:
+            await invoke("surrogate")
+        except VowBroken as broke:
+            assert r"path \udcff" in str(broke)
+        else:
+            raise AssertionError("an unencodable file name must still break the caller")
+        assert await invoke("work") == "computed off-turn"
         try:
             await invoke("unsupported")
         except VowBroken as broke:
