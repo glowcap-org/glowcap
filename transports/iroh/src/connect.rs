@@ -181,7 +181,10 @@ impl DialState {
 	/// already ended, so the caller aborts the task itself.
 	fn arm(&self, request_id: usize, admission: Admission, abort: tokio::task::AbortHandle) -> bool {
 		match self.entries.lock().unwrap().get_mut(&request_id) {
-			Some(DialEntry::Pending { admission: held, abort: slot }) if *held == admission => {
+			Some(DialEntry::Pending {
+				admission: held,
+				abort: slot,
+			}) if *held == admission => {
 				*slot = Some(abort);
 				true
 			}

@@ -186,7 +186,10 @@ mod tests {
 				tokio::task::yield_now().await;
 			}
 		});
-		assert!(lp.terminal_failure.borrow().is_none(), "the park task outlived its loop");
+		assert!(
+			lp.terminal_failure.borrow().is_none(),
+			"the park task outlived its loop"
+		);
 	}
 
 	#[test]
