@@ -7,7 +7,6 @@
 
 const std = @import("std");
 
-const actors = @import("actors");
 const engine = @import("engine");
 const model = @import("model");
 const capability = @import("../capability.zig");
@@ -481,18 +480,15 @@ fn dispatchQueuedSend(self: *Host, routed: Host.RoutedSend, message: *Row.Pendin
     var prepared = try self.prepareValues(routed.session, arena.allocator(), message.values);
     defer prepared.deinit();
     try capability_lower.holdForTurn(self, &prepared);
-    const location: actors.VowLocation = switch (routed.target) {
-        .local => .local,
-        .far => .far,
-    };
+    const location = routed.target.answersIn();
     const listener = try routed.session.served.port.reserveListener(&self.vat, location);
     const observer_release = if (location == .far)
         try vows.reserveDeferredObserverRelease(self, result_vow, routed.session)
     else
         null;
-    var observer_release_live = observer_release != null;
-    errdefer if (observer_release_live)
-        routed.session.served.port.peer.cancelPendingReservation(observer_release.?);
+    // Nothing after the send can fail, so this covers the send alone.
+    errdefer if (observer_release) |reserved|
+        routed.session.served.port.peer.cancelPendingReservation(reserved);
     const vow = try self.servedSendWithStaging(
         routed.session,
         routed.target,
@@ -507,6 +503,5 @@ fn dispatchQueuedSend(self: *Host, routed: Host.RoutedSend, message: *Row.Pendin
         if (location == .far) .owned else .none,
         observer_release,
     );
-    observer_release_live = false;
     _ = prepared.commit();
 }

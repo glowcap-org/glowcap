@@ -251,10 +251,7 @@ fn progressCloseAt(self: *Host, now_ms: i64) HostError!void {
 }
 
 fn expireCloseAt(self: *Host, now_ms: i64) bool {
-    const deadline = switch (self.lifecycle) {
-        .finishing => |deadline| deadline orelse return false,
-        else => return false,
-    };
+    const deadline = closeDeadline(self) orelse return false;
     if (now_ms < deadline) return false;
     startTermination(self, .normal_shutdown, true);
     return true;
@@ -263,7 +260,7 @@ fn expireCloseAt(self: *Host, now_ms: i64) bool {
 fn closeDeadline(self: *const Host) ?i64 {
     return switch (self.lifecycle) {
         .finishing => |deadline| deadline,
-        else => null,
+        .active, .terminating, .closed => null,
     };
 }
 
@@ -387,44 +384,44 @@ pub fn lifecyclePhase(self: *const Host) Host.LifecyclePhase {
 /// Advance close at a Host quiescence boundary. Module-visible for the pump
 /// sibling. An embedder starts close and observes `lifecyclePhase`.
 pub fn advanceCloseLifecycle(self: *Host) bool {
-    const phase = lifecyclePhase(self);
-    if (phase == .active or phase == .closed) return false;
-    if (phase == .finishing) {
-        const pending_flush = host_pump.hasSessionWork(self);
-        if (self.pending_operations != 0 or
-            self.pendingVowCount() != 0 or
-            self.pending_enliven_count != 0 or
-            self.node.pendingDialCount() != 0 or
-            self.node.pendingGiftEffects() != 0 or
-            self.parked_node_actions.count() != 0 or
-            host_action.liveHead(self) != null or
-            self.retry_last_action or
-            pending_flush)
-        {
-            return false;
-        }
-        startTermination(self, .graceful_shutdown, false);
+    switch (self.lifecycle) {
+        .active, .closed => return false,
+        .terminating => {},
+        .finishing => {
+            if (self.pending_operations != 0 or
+                self.pendingVowCount() != 0 or
+                self.pending_enliven_count != 0 or
+                self.node.pendingDialCount() != 0 or
+                self.node.pendingGiftEffects() != 0 or
+                self.parked_node_actions.count() != 0 or
+                host_action.liveHead(self) != null or
+                self.retry_last_action or
+                host_pump.hasSessionWork(self))
+            {
+                return false;
+            }
+            startTermination(self, .graceful_shutdown, false);
+        },
     }
 
     @import("local_delivery.zig").cancel(self);
-    var started_terminal = false;
     const terminal = &self.lifecycle.terminating;
-    if (!terminal.sessions_started) {
+    const started_terminal = !terminal.sessions_started;
+    if (started_terminal) {
         terminal.sessions_started = true;
-        started_terminal = true;
         publication_lookup.cancel(self, .{ .local_shutdown = "host closing" });
         enliven_mod.cancelParkedEnlivens(self, "host closing");
         var sessions = self.sessions.valueIterator();
         while (sessions.next()) |session|
             host_pump.condemnAndClose(self, session.*, terminal.abort_kind, "host closing");
     }
-    const pending_flush = host_pump.hasSessionWork(self);
     if (host_action.liveHead(self) == null and
         !self.retry_last_action and
-        !pending_flush and
+        !host_pump.hasSessionWork(self) and
         self.pending_enliven_count == 0 and
         self.node.pendingDialCount() == 0)
     {
+        // The new state overwrites the one `terminal` points into.
         const timed_out = terminal.timed_out;
         self.lifecycle = .{ .closed = .{ .timed_out = timed_out } };
     }

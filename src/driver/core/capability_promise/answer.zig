@@ -241,28 +241,17 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     const session = self.sessions.get(answer.peer_handle) orelse return .done;
     const peer = session.served.port.peer;
     const payload = answer.payload orelse unreachable;
-    const outcome: AnswerOutcome = .read(self, session, engine.resolution_chain.followAnswer(peer, answer.target, payload));
-    switch (outcome) {
-        .reference, .projected => {
-            const lifted = (switch (outcome) {
-                .reference => |reference| identity.liftCapabilityTracked(self, session, reference),
-                .projected => |ref| liftProjected(self, ref),
-                else => unreachable,
-            }) catch |err| {
-                if (host_pump.retriesLater(err)) return err;
-                return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
-            };
-            row.state = .{ .settling = lifted };
-            self.commitCapabilityLift(lifted);
-            return capability_promise.fulfillLifted(self, id, lifted);
-        },
+    const lifted = (switch (AnswerOutcome.read(self, session, engine.resolution_chain.followAnswer(peer, answer.target, payload))) {
+        .reference => |reference| identity.liftCapabilityTracked(self, session, reference),
+        .projected => |ref| liftProjected(self, ref),
         .data => |settled| return fulfillData(self, id, session, settled.stored, settled.argument),
         .broken => |reason| return capability_promise.breakPromise(self, id, reason),
-        .pending => |next| return moveSubscription(self, id, session, next) catch |err| {
-            if (host_pump.retriesLater(err)) return err;
-            return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
-        },
-    }
+        .pending => |next| return moveSubscription(self, id, session, next) catch |err|
+            capability_promise.breakUnlessRetried(self, id, err),
+    }) catch |err| return capability_promise.breakUnlessRetried(self, id, err);
+    row.state = .{ .settling = lifted };
+    self.commitCapabilityLift(lifted);
+    return capability_promise.fulfillLifted(self, id, lifted);
 }
 
 /// The remote capability `settle` will find `answer` settled to. Null while
@@ -355,10 +344,8 @@ fn fulfillData(
     argument: model.Argument,
 ) !host_pump.ActionOutcome {
     var room = settled_data.Room.forLift(self);
-    const data = ownAnswerData(self, session, stored, argument, .partner, .{ .room = &room }) catch |err| {
-        if (host_pump.retriesLater(err)) return err;
-        return capability_promise.breakPromise(self, id, engine.Broken.unnamed(@errorName(err)));
-    };
+    const data = ownAnswerData(self, session, stored, argument, .partner, .{ .room = &room }) catch |err|
+        return capability_promise.breakUnlessRetried(self, id, err);
     const state = dataState(self, id, data);
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     row.state = state;
@@ -428,7 +415,7 @@ pub fn ownData(
         .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts, at),
         .partner, .queued => try capability_lift.ownValueAt(self, session, arena.allocator(), argument, custody.input(), at),
     };
-    return .{ .arena = arena, .value = value, .seat = seat };
+    return .{ .storage = arena.state, .value = value, .seat = seat };
 }
 
 /// Own a clone of `value` for a promise: a Host retain per capability inside
@@ -442,7 +429,7 @@ pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
     var retained: std.ArrayList(capability.Ref) = .empty;
     errdefer promise_values.rollbackRetains(self, retained.items);
     const cloned = try promise_values.cloneValues(self, arena.allocator(), &.{value}, &retained);
-    return .{ .arena = arena, .value = cloned[0], .seat = seat };
+    return .{ .storage = arena.state, .value = cloned[0], .seat = seat };
 }
 
 /// Give back what settled data owns: a Host retain per capability inside it
@@ -458,7 +445,7 @@ pub fn releaseData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.Pee
 /// its charge to the origin session that took it.
 pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.PeerHandle) void {
     if (data.charge != 0) returnCharge(self, origin_peer.?, data.charge);
-    data.arena.deinit();
+    data.storage.promote(self.allocator).deinit();
 }
 
 /// Break each queued send and tell, fulfill each queued listen, project the
@@ -599,17 +586,15 @@ fn nothingToCancel(_: *Host, _: u64, _: u64) PendingCancel.CancelError!void {}
 
 fn nothingToCancelTerminal(_: *Host, _: u64, _: u64) void {}
 
-/// Leave the answer's subscription: give back the Node seat if the settlement
-/// never published, then the session's mark, count, and payload retain. Only
-/// a held retain names its session: a row forgotten at teardown holds none,
-/// and its session may be gone by the time the row is released.
-fn unsubscribe(self: *Host, answer: *Answer) void {
+/// A subscribed row reached its settlement or broke, so it leaves the answer's
+/// subscription: give back the Node seat if the settlement never published,
+/// then the session's mark, count, and payload retain. Only a held retain
+/// names its session: a row forgotten at teardown holds none, and its session
+/// may be gone by the time the row is released.
+pub fn finished(self: *Host, answer: *Answer) void {
     const payload = answer.payload orelse return;
     answer.payload = null;
     if (!payload.host_promise_notified) self.node.releasePromiseSettlement();
     const session = self.sessions.get(answer.peer_handle) orelse unreachable;
     session.served.port.peer.session_state.unsubscribeHostPromise(answer.target, payload);
 }
-
-/// A subscribed row reached its settlement or broke.
-pub const finished = unsubscribe;

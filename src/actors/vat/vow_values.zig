@@ -14,6 +14,14 @@ pub const Ref = union(enum) {
     /// A partner-hosted object the Port's peer holds as an import. `Port.send`
     /// routes to it as an `op:deliver`. `near` and bare `Vat.send` refuse it.
     far: model.FarRef,
+
+    /// The settlement namespace the answer to a send here occupies.
+    pub fn answersIn(self: Ref) VowLocation {
+        return switch (self) {
+            .local => .local,
+            .far => .far,
+        };
+    }
 };
 
 /// A handle to the eventual result of a send, the vow of E/Goblins:

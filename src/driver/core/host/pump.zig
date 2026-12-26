@@ -168,15 +168,11 @@ fn drainWork(self: *Host) !void {
                             pump_condemn.condemnExhausted(self, session, err, "event serve failed under memory pressure");
                             continue :work;
                         },
-                        error.OutOfMemory => {
-                            // No event was consumed at this boundary, or the failure
-                            // occurred during resumable local driving/encoding.
+                        // No event was consumed at this boundary, or the failure
+                        // occurred during resumable local driving and encoding.
+                        error.OutOfMemory, error.OutboundBackpressure => |retried| {
                             markDirty(self, peer_handle);
-                            return error.OutOfMemory;
-                        },
-                        error.OutboundBackpressure => {
-                            markDirty(self, peer_handle);
-                            return error.OutboundBackpressure;
+                            return retried;
                         },
                         error.LocalTurnLimitExceeded => {
                             // Latch the cause so the embedder's CLOSE carries why.
@@ -406,16 +402,12 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     markDirty(self, answer.recipient_peer);
                 },
                 .served_answer => |answer| {
-                    var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
                     const reason: engine.Broken = .{ .detail = f.reason.text, .cause = f.reason.cause };
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
                     // An ending session hears nothing more, and the pump no
                     // longer visits it to return a parked row.
                     if (!session.wireLive()) return .done;
-                    session.served.port.peer.sendAnswerTargetResolutionCopying(
-                        answer.answer,
-                        .{ .@"break" = .{ .message = reason.render(&buffer) } },
-                    ) catch |err| {
+                    capability_promise.breakAnswerTarget(self, session, answer.answer, reason) catch |err| {
                         if (err == error.OutboundBackpressure) return .{ .parked_on = answer.recipient_peer };
                         if (retriesLater(err)) return err;
                         // A question whose session closed or that no longer
@@ -426,7 +418,6 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         endSession(self, session, err);
                         return .done;
                     };
-                    markDirty(self, answer.recipient_peer);
                 },
                 .deferred => |deferred| return capability_promise.breakPromise(
                     self,

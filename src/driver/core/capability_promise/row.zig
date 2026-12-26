@@ -216,7 +216,10 @@ pub const Row = struct {
 
             /// Whether the operation is still in its queue, undelivered.
             pub fn waits(self: Stage) bool {
-                return self == .provisional or self == .queued;
+                return switch (self) {
+                    .provisional, .queued => true,
+                    .dispatched, .dispatched_local => false,
+                };
             }
         };
 
@@ -304,7 +307,9 @@ pub const Row = struct {
     /// by its arena, and every capability inside it holds a Host retain the
     /// row releases with the value.
     pub const SettledData = struct {
-        arena: std.heap.ArenaAllocator,
+        /// The arena that holds `value` and `seat`, which grows no more once
+        /// the data is owned. The Host's allocator is its child.
+        storage: std.heap.ArenaAllocator.State,
         value: value_mod.Value,
         /// What a copy of an answer's data took from its origin session's
         /// `max_lifted_answer_bytes`, returned when the data is freed. Zero
@@ -312,7 +317,7 @@ pub const Row = struct {
         charge: u32 = 0,
         /// Where the data waits, once its row is retired, for a release
         /// already running to reach its capabilities (`release.zig`). It is
-        /// allocated from `arena` with the data and holds nothing until then.
+        /// allocated from `storage` with the data and holds nothing until then.
         seat: *Seat,
 
         pub const Seat = struct {

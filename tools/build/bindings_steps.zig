@@ -106,7 +106,9 @@ pub fn register(
     rust_binding_lint_step.dependOn(&rust_binding_lint.step);
     const rust_suite = suite_runs[suiteIndex("rust-test")];
     rust_suite.step.dependOn(&rust_binding_lint.step);
-    cargo.addTargetRunner(rust_suite, .{ .deadline = 5, .quiet_success = true });
+    // The library's tests take about eight processor seconds, and a hosted
+    // runner gives them four slow cores.
+    cargo.addTargetRunner(rust_suite, .{ .deadline = 10, .quiet_success = true });
     const python_wheel_check = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{
         "python3", "bindings/python/test/artifact.py",
     });
