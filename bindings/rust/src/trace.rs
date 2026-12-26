@@ -248,8 +248,48 @@ struct TraceState {
 	/// The display label the application chose for its own endpoint, or None.
 	self_label: Option<String>,
 	t0: Instant,
+	/// Sorted by cookie so a replay can recheck each Host after callbacks.
 	hosts: Vec<TracedHost>,
 	next_cookie: usize,
+}
+
+impl TraceState {
+	fn host(&self, cookie: usize) -> Option<&TracedHost> {
+		let index = self.hosts.binary_search_by_key(&cookie, |host| host.cookie).ok()?;
+		Some(&self.hosts[index])
+	}
+
+	fn register(
+		&mut self,
+		raw: *mut ffi::GlowcapHost,
+		designator: String,
+		context: Rc<crate::ContextInner>,
+		diagnostic_id: u64,
+	) -> usize {
+		// Issued cookies increase until wrap. Only then can a live Host
+		// occupy the next cookie or follow it in the sorted registry.
+		let (cookie, index) = loop {
+			let cookie = self.next_cookie;
+			self.next_cookie = cookie.wrapping_add(1).max(1);
+			if self.hosts.last().is_none_or(|host| host.cookie < cookie) {
+				break (cookie, self.hosts.len());
+			}
+			if let Err(index) = self.hosts.binary_search_by_key(&cookie, |host| host.cookie) {
+				break (cookie, index);
+			}
+		};
+		self.hosts.insert(
+			index,
+			TracedHost {
+				raw,
+				cookie,
+				designator,
+				context,
+				diagnostic_id,
+			},
+		);
+		cookie
+	}
 }
 
 impl Drop for TraceState {
@@ -288,7 +328,7 @@ fn project_ffi_event(cookie: usize, ev: &ffi::GlowcapTraceEvent) -> crate::Resul
 		let Some(sink) = state.sink.clone() else {
 			return Ok(None);
 		};
-		let host = state.hosts.iter().find(|host| host.cookie == cookie).ok_or_else(|| {
+		let host = state.host(cookie).ok_or_else(|| {
 			crate::Error::with_detail(
 				crate::sys::ERR_INTERNAL,
 				format!("glowcap ABI invoked trace callback for unknown host cookie {cookie}"),
@@ -301,11 +341,7 @@ fn project_ffi_event(cookie: usize, ev: &ffi::GlowcapTraceEvent) -> crate::Resul
 				sim_t_ns,
 				kind: TraceKind::SessionOpened,
 				session,
-				a: state
-					.hosts
-					.iter()
-					.find(|h| h.cookie == cookie)
-					.map(|h| h.designator.clone()),
+				a: Some(host.designator.clone()),
 				a_label: state.self_label.clone(),
 				a_profile: Some(SELF_PROFILE),
 				// SAFETY: `ev` is the `GlowcapTraceEvent` the core handed this trace callback, borrowed until it returns.
@@ -436,7 +472,7 @@ fn project_ffi_event(cookie: usize, ev: &ffi::GlowcapTraceEvent) -> crate::Resul
 fn report_callback_failure(cookie: usize, operation: &str, error: crate::Error) {
 	let owner = STATE.with(|state| {
 		let state = state.try_borrow().ok()?;
-		let host = state.hosts.iter().find(|host| host.cookie == cookie)?;
+		let host = state.host(cookie)?;
 		Some((Rc::clone(&host.context), host.diagnostic_id))
 	});
 	if let Some((context, diagnostic_id)) = owner {
@@ -533,7 +569,7 @@ pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() 
 /// before its own call.
 fn install_tap(cookies: impl IntoIterator<Item = usize>) {
 	for cookie in cookies {
-		let raw = STATE.with(|state| state.borrow().hosts.iter().find(|h| h.cookie == cookie).map(|h| h.raw));
+		let raw = STATE.with(|state| state.borrow().host(cookie).map(|h| h.raw));
 		if let Some(raw) = raw {
 			// SAFETY: `raw` is a handle `attach_host` registered and `detach_host` has not removed, read with no
 			// callback since.
@@ -559,19 +595,6 @@ unsafe fn set_tap(raw: *mut ffi::GlowcapHost, cookie: usize, install: bool) {
 	}
 }
 
-fn allocate_trace_cookie(state: &mut TraceState) -> usize {
-	loop {
-		let cookie = state.next_cookie;
-		state.next_cookie = state.next_cookie.wrapping_add(1);
-		if state.next_cookie == 0 {
-			state.next_cookie = 1;
-		}
-		if cookie != 0 && state.hosts.iter().all(|host| host.cookie != cookie) {
-			return cookie;
-		}
-	}
-}
-
 /// Binding-internal: a Host reports its raw pointer and its own key
 /// designator at construction so an installed trace covers it, and a trace
 /// installed later finds it.
@@ -583,14 +606,7 @@ pub(crate) fn attach_host(
 ) {
 	let install = STATE.with(|state| {
 		let mut state = state.borrow_mut();
-		let cookie = allocate_trace_cookie(&mut state);
-		state.hosts.push(TracedHost {
-			raw,
-			cookie,
-			designator,
-			context,
-			diagnostic_id,
-		});
+		let cookie = state.register(raw, designator, context, diagnostic_id);
 		state.sink.is_some().then_some(cookie)
 	});
 	install_tap(install);
