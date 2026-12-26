@@ -100,7 +100,7 @@ const ListenerSetup = listener_state.Setup(MultiplexedRuntime, ListenerState);
 
 const DialState = dial_state.State(MultiplexedRuntime, Profile, ConnState);
 
-const PollSubject = reactor_state.PollSubject(ListenerSetup, ListenerState, ConnState);
+const PollSubject = reactor_state.PollSubject(ListenerSetup, ListenerState);
 
 /// The relay rendezvous route is keyed by durable designator, not channel
 /// profile, so one runtime owns one logical listener route at a time.
@@ -111,7 +111,6 @@ const Reactor = reactor.Machine(
     DialState,
     ListenerSetup,
     ListenerState,
-    ConnState,
     EV_ACCEPT,
     EV_CLOSED,
     EV_LISTEN,

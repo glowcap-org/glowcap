@@ -354,6 +354,70 @@ test "relay C provider holds a connection's events until finish_connect hands ov
     try std.testing.expectEqual(@as(i32, 0), failure.result);
 }
 
+fn serveReadableUntilClose(io: std.Io, server: *std.Io.net.Server, count: usize) !void {
+    for (0..count) |_| {
+        var leg: ws_relay.Leg = .{ .stream = try server.accept(io), .io = io };
+        leg.wire();
+        defer leg.close();
+        try ws_relay.serveUpgrade(&leg);
+        // Unread bytes keep the connection readable, so the reactor is
+        // inside it whenever the cancel below frees it.
+        try ws_relay.writeServerFrame(&leg, .binary, "unread");
+        var payload: [64]u8 = undefined;
+        // tolerant: the client closing its leg, by close frame, end of stream, or reset, ends this drain, and the client side holds the assertions.
+        while (true) _ = ws_relay.readClientFrame(&leg, &payload) catch break;
+    }
+}
+
+test "relay C dial cancellation frees a readable connection the reactor is polling" {
+    if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
+        return error.SkipZigTest;
+
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server = try address.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+    const dials = 32;
+    var server_future = try io.concurrent(serveReadableUntilClose, .{ io, &server, dials });
+    var server_joined = false;
+    errdefer if (!server_joined) wait.joinedUnwinding("server", server_future.cancel(io));
+
+    var url_store: [64]u8 = undefined;
+    const url = try std.mem.print(
+        &url_store,
+        "ws://localhost:{d}/relay",
+        .{server.socket.address.getPort()},
+    );
+    const config = copiedTrustConfig(url);
+    var runtime: ?*relay_archive.GlowcapRelayRuntime = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_runtime_new(&config, &runtime));
+    defer std.testing.expectEqual(
+        c.GLOWCAP_OK,
+        relay_archive.glowcap_relay_runtime_release(runtime, null, 0, null),
+    ) catch unreachable;
+
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
+    const table = keyedTable(provider);
+    for (1..dials + 1) |request_id| {
+        try harness.startKeyedDial(table, request_id);
+        try harness.waitForConnect(io, table, request_id);
+        // Let the unread frame arrive, so the reactor has the connection in
+        // its poll set when the cancel frees it.
+        try std.Io.sleep(io, .fromMilliseconds(2), .real);
+        var failure = c.transport_provider.emptyProviderFailure();
+        try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+        try harness.waitForConnect(io, table, request_id);
+        try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+        try std.testing.expectEqual(@as(i32, 0), failure.result);
+    }
+    server_joined = true;
+    try server_future.await(io);
+}
+
 test "relay C dial cancellation retires an unclaimed connection through its request id" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;

@@ -65,6 +65,9 @@ pub fn Machine(
             runtime.mutex.lock();
             if (job.retirement == .publish_cancel and !runtime.stopping.load(.acquire)) {
                 if (job.conn) |conn| {
+                    // Closing takes the connection's I/O lock, which waits
+                    // out a reactor call already inside it. The runtime lock
+                    // held here keeps the reactor from finding it again.
                     conn.closeAndRetain();
                     if (conn.claimFailure()) |cleanup| job.noteCleanup(cleanup);
                     std.debug.assert(runtime.by_id.remove(conn.id));
