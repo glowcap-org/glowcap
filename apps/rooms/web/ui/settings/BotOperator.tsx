@@ -119,6 +119,7 @@ function BotList({ mayEdit }: { mayEdit: boolean }) {
 		try {
 			await saveBot(session, link);
 			setTyped("");
+			return undefined;
 		} catch (error) {
 			return error instanceof BotLinkFailure ? holdingsBotStopped(error.stopped) : refusalText(error);
 		}

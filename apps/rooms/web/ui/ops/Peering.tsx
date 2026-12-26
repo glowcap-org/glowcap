@@ -76,6 +76,7 @@ export function PeeringPane(
 			if (why !== "") return why;
 			setPublished(peeringListedAs(as));
 			setNamed(null);
+			return undefined;
 		},
 		(why) => publishRefused(asked.current, why),
 		state !== null,

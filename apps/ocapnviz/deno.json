@@ -76,6 +76,7 @@
     "frozen": true
   },
   "compilerOptions": {
+    "noImplicitReturns": true,
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "jsxImportSourceTypes": "@types/react",
@@ -104,7 +105,7 @@
     "exclude": ["dist/", "node_modules/"]
   },
   "lint": {
-    "include": ["src/", "browser/", "scripts/", "vite.config.ts", "vite-dev-listen.ts", "vite-dev-listen.test.ts"],
+    "include": ["src/", "browser/", "scripts/", "dev-sw.js", "vite.config.ts", "vite-dev-listen.ts", "vite-dev-listen.test.ts"],
     "exclude": ["dist/", "node_modules/"],
     "rules": {
       // `react` alongside the baseline, because this is a React app
@@ -112,8 +113,7 @@
       // branch or a loop is a defect no type and no test in this tree
       // catches, and `react-rules-of-hooks` is the only thing here that
       // reads for it.
-      "tags": ["recommended", "react"],
-      "exclude": ["no-explicit-any"]
+      "tags": ["recommended", "react"]
     }
   },
   "test": {

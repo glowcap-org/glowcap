@@ -230,6 +230,7 @@ function ArchivePeerModal(
 			if (refused !== "") return refused;
 			setLink("");
 			setTaken(historyPeerTaken);
+			return undefined;
 		},
 		(why) => pressRefused(historyPeerCommit, why),
 		open,

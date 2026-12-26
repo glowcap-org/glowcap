@@ -78,7 +78,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 	const commitments = useCommitments();
 	const session = useRoomsSession();
 	const convs = useRoomsState((state) => state.convs);
-	const rooms = [...convs.values()].filter((conv): conv is RoomConv => conv.type === "room");
+	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
 	const savedRooms = rooms.filter((room) =>
 		room.linkToken != null || room.managerToken != null || room.stewardToken != null
 	);

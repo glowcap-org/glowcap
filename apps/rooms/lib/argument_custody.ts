@@ -2,6 +2,8 @@
 
 import { type Argument, PSet, PStruct, Ref, retainSecondaryFailure, type Session, Tagged } from "@glowcap/runtime";
 
+export type CapabilityReleaser = Pick<Session, "release">;
+
 const NO_CAPABILITIES: ReadonlySet<Ref> = new Set();
 
 function visitCapabilities(value: Argument, visit: (capability: Ref) => void): void {
@@ -38,7 +40,7 @@ export function hasCapabilityArguments(args: readonly Argument[]): boolean {
 /** Release every capability occurrence not explicitly adopted, preserving the
  * primary failure and every cleanup failure in their observed order. */
 export function releaseCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	keep: ReadonlySet<Ref> = NO_CAPABILITIES,
 	primary: unknown | null = null,
@@ -57,12 +59,16 @@ export function releaseCapabilityArguments(
 	return failure;
 }
 
-export function refuseCapabilityArguments(session: Session, args: readonly Argument[], message: string): never {
+export function refuseCapabilityArguments(
+	session: CapabilityReleaser,
+	args: readonly Argument[],
+	message: string,
+): never {
 	throw releaseCapabilityArguments(session, args, NO_CAPABILITIES, new Error(message));
 }
 
 export function throwAfterReleasingCapabilities(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	failure: unknown,
 ): never {
@@ -73,7 +79,7 @@ export function throwAfterReleasingCapabilities(
  * cleanup refusal makes the call itself unsafe to accept, so the retained set
  * is returned too and the combined failure is surfaced. */
 export function releaseUnexpectedCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	keep: ReadonlySet<Ref>,
 	cleanupMessage: string,
@@ -89,7 +95,7 @@ export function releaseUnexpectedCapabilityArguments(
 }
 
 export function releaseUnclaimedCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	cleanupMessage: string,
 ): void {

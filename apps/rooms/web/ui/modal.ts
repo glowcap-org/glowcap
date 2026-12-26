@@ -209,7 +209,7 @@ export function useModalDialog(
 				// Return its reader to the field the chip stood beside.
 				const field = opener?.closest("form")?.querySelector<HTMLElement>(".composer-input textarea");
 				fallbackRef.current = [field, opener?.closest("section"), opener?.closest("dialog")].filter(
-					(place): place is HTMLElement => place != null,
+					(place) => place != null,
 				);
 			}
 			const cancel = (event: Event) => {

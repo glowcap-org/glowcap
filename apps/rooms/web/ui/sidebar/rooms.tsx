@@ -73,7 +73,7 @@ export function YourRooms(
 		onLeaveDir: (dir: DirId) => void | Promise<void>;
 	},
 ) {
-	const rooms = [...convs.values()].filter((conv): conv is RoomConv => conv.type === "room");
+	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
 	const target = useRoomsState((state) => state.navigationTarget);
 	const browser = useRoomsBrowser();
 	// A typed name is still discovery, even if a saved room has the same name.

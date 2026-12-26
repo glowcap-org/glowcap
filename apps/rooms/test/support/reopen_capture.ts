@@ -587,6 +587,7 @@ export class ReopenCapture {
 			return snapshot;
 		} catch {
 			this.#faults++; // tolerant: the one write failed, and a second write could fail the same way.
+			return undefined;
 		}
 	}
 }

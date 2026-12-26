@@ -287,6 +287,7 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 			}
 			setUri("");
 			onClose();
+			return undefined;
 		},
 		accessHoldRefused,
 		open,

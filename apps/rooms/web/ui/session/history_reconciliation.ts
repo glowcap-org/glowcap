@@ -27,11 +27,7 @@ export function reconcileAttachedHistory(
 	custody?: { readonly local: boolean; readonly peer: boolean },
 	source?: (record: ArchiveLine, index: number) => HeldFile | null,
 ): boolean {
-	const existing = new Map(
-		store.historyOf(page.projection, key)
-			.filter((item): item is Extract<Item, { kind: "chat" }> => item.kind === "chat" && item.history != null)
-			.map((item) => [store.historyCoordinateKey(item.history!), item]),
-	);
+	const history = store.historyOf(page.projection, key);
 	const materialize = (record: ArchiveLine) => ({
 		from: record.from,
 		text: record.text,
@@ -63,7 +59,7 @@ export function reconcileAttachedHistory(
 	let retained = false;
 	for (const record of records) {
 		if (record.kind !== "line") continue;
-		const current = existing.get(store.historyCoordinateKey(record));
+		const current = store.lineByCoordinate(history, record);
 		if (record.state === "withdrawn") {
 			if (current != null && current.withdrawn !== true) {
 				files?.release(current.attachments ?? []);

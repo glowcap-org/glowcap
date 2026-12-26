@@ -8,6 +8,7 @@
 
 import { assert } from "@std/assert";
 import { DEFAULT_LAYOUT_CONFIG, KeyframeLayoutSystem } from "../keyframe-layout-system.ts";
+import type { Observation } from "../../temporal/recording.ts";
 import { TimelineDocument } from "../../timeline.ts";
 import { attachedEndpoint } from "../../../schema/session-end.ts";
 import { dist, engineTest, freshWorld } from "./harness.ts";
@@ -324,14 +325,7 @@ engineTest(
 		// is a map copy. The bound is loose. It fails when
 		// someone removes the all-pinned short-circuit, not when a
 		// machine is briefly busy.
-		const joins: Array<{
-			id: string;
-			t: number;
-			kind: "peer-joined";
-			peerId: string;
-			profile: string;
-			position: { x: number; y: number };
-		}> = [];
+		const joins: Array<Extract<Observation, { kind: "peer-joined" }> & { position: Vec2 }> = [];
 		for (let i = 0; i < 20; i += 1) {
 			joins.push({
 				id: `j${i}`,
@@ -342,17 +336,17 @@ engineTest(
 				position: { x: i * 40, y: (i % 5) * 40 },
 			});
 		}
-		const sessions = [];
+		const sessions: Observation[] = [];
 		for (let i = 0; i < 19; i += 1) {
 			sessions.push({
 				id: `s${i}`,
 				t: 0,
-				kind: "session-opened" as const,
+				kind: "session-opened",
 				sessionId: `s${i}`,
 				a: attachedEndpoint(`p${i}`),
 				b: attachedEndpoint(`p${i + 1}`),
-				codec: "syrup" as const,
-				captpVersion: "v1_0" as const,
+				codec: "syrup",
+				captpVersion: "v1_0",
 			});
 		}
 		const doc = {
@@ -365,7 +359,7 @@ engineTest(
 					observations: [...joins, ...sessions],
 				}],
 			},
-		} as unknown as TimelineDocument;
+		} satisfies TimelineDocument;
 		const layout = new KeyframeLayoutSystem(doc, {
 			...DEFAULT_LAYOUT_CONFIG,
 			iterations: 5000,
@@ -391,7 +385,7 @@ engineTest(
 		// era's problem. With a handful of free eras and a high iteration count,
 		// cold-solving every era would cost tens of milliseconds per drag;
 		// checking equilibrium before runForce makes the same gesture a map copy.
-		const observations: unknown[] = [];
+		const observations: Observation[] = [];
 		for (let i = 0; i < 8; i += 1) {
 			observations.push({
 				id: `j${i}`,
@@ -423,7 +417,7 @@ engineTest(
 					observations,
 				}],
 			},
-		} as unknown as TimelineDocument;
+		} satisfies TimelineDocument;
 		const layout = new KeyframeLayoutSystem(doc, {
 			...DEFAULT_LAYOUT_CONFIG,
 			iterations: 4000,
@@ -432,10 +426,8 @@ engineTest(
 		assert(at !== undefined, "p0 should have a solved position");
 		// Seed the pin at the solved point once so subsequent placement edits
 		// are "pin here" rather than first-time pins.
-		const joins = observations.filter((o) => (o as { kind: string }).kind === "peer-joined") as Array<
-			{ peerId: string; position?: { x: number; y: number } }
-		>;
-		const p0 = joins.find((j) => j.peerId === "p0")!;
+		const p0 = observations.find((o) => o.kind === "peer-joined" && o.peerId === "p0");
+		assert(p0?.kind === "peer-joined");
 		p0.position = { x: at.x, y: at.y };
 		layout.recomputeForPlacement();
 		const t0 = performance.now();

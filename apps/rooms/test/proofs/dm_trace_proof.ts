@@ -47,6 +47,11 @@ const DM_TEXT = "hello over the direct line, and onto the timeline";
  * only the byte channel, and records arrive through an inbox capability after
  * enlivening the sturdyref the server announced. */
 type Record_ = Record<string, unknown>;
+function sessionOf(record: Record_): string {
+	if (typeof record.session !== "string" || !record.session) fail("a timeline record lacks a session");
+	return record.session;
+}
+
 async function watch(sturdyref: string): Promise<Record_[]> {
 	const seen: Record_[] = [];
 	await connectTraceViewer(sturdyref, (record) => seen.push(record));
@@ -127,9 +132,7 @@ try {
 			seen.some((r) => r.kind === "ocapn.session-opened") &&
 			seen.some((r) => r.kind === "ocapn.message-decoded" && r.op === "dm") &&
 			new Set(
-					seen.filter((r) => r.kind === "ocapn.session-opened").map((r) =>
-						(r.session as string).split("/")[0]
-					),
+					seen.filter((r) => r.kind === "ocapn.session-opened").map((r) => sessionOf(r).split("/")[0]),
 				).size >= 2,
 		"both tabs' sessions and a direct message to reach the live timeline endpoint",
 	);
@@ -140,7 +143,7 @@ try {
 	// The room's own producer and both tabs' producers are on one feed, and the
 	// endpoint has kept their session ids apart: every id is scoped by the
 	// connection it arrived on, and both tabs number their own sessions from one.
-	const scopes = new Set(opens.map((r) => (r.session as string).split("/")[0]));
+	const scopes = new Set(opens.map((r) => sessionOf(r).split("/")[0]));
 	if (scopes.size < 2) {
 		fail(
 			`every session on the feed came from one producer scope (${[...scopes]}), so the ` +
@@ -151,7 +154,7 @@ try {
 	// A collision changes its endpoints or negotiated identity, not its label.
 	const identities = new Map<string, Record_>();
 	for (const open of opens) {
-		const id = open.session as string;
+		const id = sessionOf(open);
 		const previous = identities.get(id);
 		for (const field of ["a", "b", "session_id"]) {
 			if (previous?.[field] != null && open[field] != null && previous[field] !== open[field]) {
@@ -179,6 +182,7 @@ try {
 	// message's text. What survives the cap is what a timeline needs: the
 	// verb, the true byte count, and the tag both ends derive from the same
 	// frame. That tag joins two sightings into one conversation.
+	const tags = new Map<string, Set<string>>();
 	for (const record of dmTraffic) {
 		if (record.bytes_b64 !== undefined || record.summary !== undefined) {
 			fail("a tab published a direct message's own bytes to the shared timeline");
@@ -186,56 +190,37 @@ try {
 		if (typeof record.digest !== "string" || record.digest === "") {
 			fail(`a message record arrived with no tag to fold the two ends on: ${JSON.stringify(record)}`);
 		}
-		if (typeof record.len !== "number" || record.len <= 0) {
+		if (typeof record.len !== "number" || !Number.isSafeInteger(record.len) || record.len <= 0) {
 			fail(`a message record arrived with no byte count: ${JSON.stringify(record)}`);
 		}
+		const id = sessionOf(record);
+		const end = tags.get(id) ?? new Set<string>();
+		end.add(record.digest);
+		tags.set(id, end);
 	}
 
-	const dmSessionIds = [...new Set(dmTraffic.map((r) => r.session as string))];
-
-	// Both tabs hold this session and both trace it, and both views arrive:
-	// choosing between them is the viewer's decision, and the endpoint is the
-	// transport. What makes one conversation out of two views is here, the
-	// same session id on both opens, and the same tag on each message, derived
-	// by each end from the bytes it holds.
-	const dmOpens = dmSessionIds.map((id) => opens.find((r) => r.session === id));
-	for (const [i, open] of dmOpens.entries()) {
-		if (open === undefined) {
-			fail(`the direct session ${dmSessionIds[i]} carried traffic with no open`);
+	// Both ends should describe one conversation. The room itself never sees the DM.
+	let sessionId: string | undefined;
+	for (const id of tags.keys()) {
+		const open = identities.get(id);
+		if (!open) fail("the direct session " + id + " carried traffic with no open");
+		if (open.a_label !== "web-alice" && open.a_label !== "web-bob") {
+			fail("the direct message was drawn on the wrong session: " + id);
 		}
-	}
-	const dmSessionIdsSeen = new Set(dmOpens.map((r) => r?.session_id as string));
-	if (dmSessionIdsSeen.size !== 1) {
-		fail(
-			`the ends of one direct conversation reported ${dmSessionIdsSeen.size} ` +
-				`session ids: ${[...dmSessionIdsSeen]}`,
-		);
-	}
-	if (dmSessionIds.length === 2) {
-		const perEnd = dmSessionIds.map((id) =>
-			new Set(
-				dmTraffic.filter((r) => r.session === id).map((r) => r.digest as string),
-			)
-		);
-		const shared = [...perEnd[0]].filter((d) => perEnd[1].has(d));
-		if (shared.length === 0) {
-			fail(
-				"the two ends of the direct conversation shared no message tag, so a viewer could not fold them",
-			);
+		if (typeof open.session_id !== "string" || !/^[0-9a-f]{64}$/.test(open.session_id)) {
+			fail("the direct session carried no session id: " + id);
 		}
+		if (sessionId !== undefined && sessionId !== open.session_id) {
+			fail("the ends of one direct conversation reported different session ids");
+		}
+		sessionId = open.session_id;
 	}
-	const dmId = dmSessionIds[0];
-	const dm = dmOpens[0];
-	if (dm === undefined) fail(`the direct session ${dmId} carried traffic with no open`);
-
-	// It came from a browser tab, not from the room. The room server cannot
-	// report this session at all, it carries none of it, so a `dm` verb on a
-	// room-produced session would mean the DM had been routed through the room.
-	if (dm.a_label !== "web-alice" && dm.a_label !== "web-bob") {
-		fail(`the direct message was drawn on the room's own session (${dm.a_label})`);
-	}
-	if (typeof dm.session_id !== "string" || !/^[0-9a-f]{64}$/.test(dm.session_id)) {
-		fail(`the direct session carried no session id: ${JSON.stringify(dm)}`);
+	if (!sessionId) fail("no direct session id reached the timeline");
+	if (tags.size === 2) {
+		const [left, right] = tags.values();
+		if (![...left].some((tag) => right.has(tag))) {
+			fail("the two ends of the direct conversation shared no message tag, so a viewer could not fold them");
+		}
 	}
 
 	// And a human can read who it is with: each end names its partner, and both
@@ -243,16 +228,16 @@ try {
 	const named = seen.some(
 		(r) =>
 			r.kind === "ocapn.session-meta" &&
-			dmSessionIds.includes(r.session as string) &&
-			typeof (r.meta as { label?: string } | undefined)?.label === "string",
+			tags.has(sessionOf(r)) &&
+			typeof r.meta === "object" && r.meta !== null && "label" in r.meta && typeof r.meta.label === "string",
 	);
 	if (!named) fail("the direct session reached the timeline with no partner name on it");
 
 	console.log(
 		`PASS: a browser-to-browser direct message reached the live timeline — ${opens.length} ` +
 			`sessions from ${scopes.size} producers on one feed, the room out of the DM's path, ` +
-			`the direct conversation carried from ${dmSessionIds.length} end(s) under one ` +
-			`session id ${dm.session_id.slice(0, 12)}… with ${dmTraffic.length} message records on it`,
+			`the direct conversation carried from ${tags.size} end(s) under one ` +
+			`session id ${sessionId.slice(0, 12)}… with ${dmTraffic.length} message records on it`,
 	);
 } finally {
 	clearTimeout(deadline);

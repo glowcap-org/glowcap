@@ -160,7 +160,7 @@ export function setSessionStart(
 	// loose end has nobody to wait for.
 	const peerStart = Math.max(
 		...[def.a.peer, def.b.peer]
-			.filter((p): p is string => p !== undefined)
+			.filter((p) => p !== undefined)
 			.map((p) => peerEffective(ctx.doc, p).start),
 		Number.NEGATIVE_INFINITY,
 	);
