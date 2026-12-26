@@ -390,13 +390,6 @@ fn surface(
     var stored = false;
     errdefer if (!stored) release(self, frame_in, parse);
 
-    // Acquire the event's GC annotation before authority applies. The event can
-    // fall back to walking its frame, but allocator refusal is still a real
-    // admission failure: accepting the frame while quietly dropping derived
-    // state makes memory pressure alter the observable bookkeeping path.
-    var prepared_far_imports = try introduced.dupeArgumentMentions(self.allocator);
-    defer if (prepared_far_imports) |positions| self.allocator.free(positions);
-
     const resolve: ?*const model.view.Resolve = switch (route.callback) {
         .resolver_resolve => |*callback| callback,
         else => null,
@@ -409,14 +402,18 @@ fn surface(
     }
     try inbound.pushAdmittedEvent(self, frame_in, parse, route.tag(), route.answer_override, wire_profile);
     stored = true;
-    var appended = true;
-    errdefer if (appended) inbound.abandonPushedEvent(self);
+    errdefer inbound.abandonPushedEvent(self);
 
+    // The queued event owns its admission record before any authority changes.
+    // Applying the frame may grow the queue, so keep only the index across it.
     const event_index = self.events.pending().len - 1;
     const was_closed = self.session_state.state == .closed;
-    self.events.pending()[event_index].reference_slots = introduced.reference_slots;
-    if (introduced.reference_slots == 1)
-        self.events.pending()[event_index].argument_export = introduced.argument_export;
+    {
+        const event = &self.events.pending()[event_index];
+        if (resolve == null) event.introduced_far_imports = try introduced.dupeArgumentMentions(self.allocator);
+        event.reference_slots = introduced.reference_slots;
+        if (introduced.reference_slots == 1) event.argument_export = introduced.argument_export;
+    }
     if (resolve) |callback| {
         try self.session_state.applyValidatedResolverCallbackResolve(callback.*, introduced);
         self.session_state.applyPromiseSettlingFollowers(callback.answer, callback.resolution);
@@ -441,14 +438,5 @@ fn surface(
     if (route.classified.own_shortening) |own| own.commit(self);
     if (!was_closed and self.session_state.state == .closed) self.retireClosedSessionAuthority();
     self.events.pending()[event_index].holdLocalExports(&self.session_state);
-    appended = false;
-
     prepared.commitShortening(self);
-
-    // Applying the frame may append a reserved retirement behind it. Publish
-    // the pre-commit annotation on the original event by its queue index.
-    if (prepared_far_imports) |positions| {
-        self.events.pending()[event_index].introduced_far_imports = positions;
-        prepared_far_imports = null;
-    }
 }

@@ -115,9 +115,9 @@ pub const IntroducedImports = struct {
     pub fn dupeArgumentMentions(
         self: *const IntroducedImports,
         allocator: std.mem.Allocator,
-    ) !?[]model.ImportPosition {
+    ) ![]model.ImportPosition {
         const count = self.mentions.count() - @intFromBool(self.resolver_mention_index != null);
-        if (count == 0) return null;
+        if (count == 0) return &.{};
         const result = try allocator.alloc(model.ImportPosition, count);
         var out: usize = 0;
         for (self.mentions.items(), 0..) |position, index| {

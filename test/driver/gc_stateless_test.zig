@@ -68,15 +68,8 @@ test "stateless GC releases a far introduced inside a nested argument" {
 }
 
 test "stateless GC's fallback walk matches the threaded record for the same nested introduction" {
-    // The session's validate walk threads its introduced-import record onto
-    // an ordinary deliver's event (`Event.introduced_far_imports`), so `gc`
-    // reads it directly instead of re-walking the deliver's args, but a
-    // deliver surfaced by a path that does not thread one (such as a
-    // pipelined call redirected to a local export,
-    // `engine.pipeline.deliverDrainedCallLocally`) still needs the walk.
-    // This forces that fallback explicitly, on the exact same nested
-    // introduction the first test above threads, so the two paths are
-    // proven to agree rather than merely both passing on different inputs.
+    // Remove the admission record to exercise the synthetic event path
+    // with the same nested introduction as the ordinary delivery above.
     const allocator = std.testing.allocator;
     var p1 = engine.Peer.init(allocator);
     defer p1.deinit();

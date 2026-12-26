@@ -240,17 +240,10 @@ pub const Event = struct {
     /// here regardless of whether that field is populated, so `deinit` has
     /// one place to free it from.
     allocator: std.mem.Allocator,
-    /// For a `.deliver` event: the far import positions the session's
-    /// validate walk introduced in this deliver's application arguments,
-    /// excluding an answer-owned V1.0 resolver descriptor (threaded through
-    /// `session.validateInboundDeliverView`), captured while that record was
-    /// still alive, its own backing arena resets before this event is ever
-    /// polled. Null for every non-deliver kind, and for a deliver that
-    /// introduced no far reference (the common case: no allocation then).
-    /// `driver.core.gc` reads this instead of re-walking the deliver's args
-    /// when set. Pipelined replay preserves the original record even if
-    /// shortening rewrote the arguments. Synthetic calls without an admission
-    /// record leave this null, and `gc` falls back to its own walk.
+    /// Original argument imports, excluding the answer-owned resolver. An
+    /// empty slice records zero imports without allocating. Replay preserves
+    /// this record even when shortening rewrites the arguments. Only a
+    /// synthetic deliver without a record needs a GC walk.
     introduced_far_imports: ?[]model.ImportPosition = null,
     /// For a `.deliver` or `.resolve` event this session validated: how many
     /// reference and handoff slots its arguments or its value hold, at every

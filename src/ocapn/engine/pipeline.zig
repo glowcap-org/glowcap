@@ -155,7 +155,7 @@ pub fn preparePipelinedCall(
     errdefer freeMessage(peer.allocator, owned);
     const charge = try model.measureMessageOwnedBytes(owned);
     const imports = try introduced.dupeArgumentMentions(peer.allocator);
-    errdefer if (imports) |positions| peer.allocator.free(positions);
+    errdefer peer.allocator.free(imports);
 
     // The stored resolution is the settled/pending decision (the
     // `applySentResolve` invariant: a settled inbound answer always holds its
