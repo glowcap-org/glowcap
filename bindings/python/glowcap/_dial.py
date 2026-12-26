@@ -183,10 +183,30 @@ class Runtime:
         )
 
     def __await__(self):
-        return self._ensure_open().__await__()
+        return self._enter().__await__()
 
     async def __aenter__(self) -> Runtime:
-        return await self._ensure_open()
+        return await self._enter()
+
+    async def _enter(self) -> Runtime:
+        """Open for a caller that may hold no other reference to this Runtime.
+
+        ``async with Runtime.open(...)`` and ``await Runtime.open(...)`` hand
+        the caller the Runtime only on success. Setup is shielded, so a
+        cancelled entry would otherwise leave it running to publish a Host
+        nobody can close.
+        """
+        try:
+            return await self._ensure_open()
+        except asyncio.CancelledError:
+            try:
+                await self.close()
+            except asyncio.CancelledError:
+                pass  # Raised below as the caller's own.
+            except Exception as error:
+                # The caller is owed its cancellation. The ledger keeps this.
+                self._record_terminal_failure(error)
+            raise
 
     async def __aexit__(self, *exc) -> None:
         await self.close()
@@ -291,20 +311,20 @@ class Runtime:
             return
         opening_error: BaseException | None = None
         cancellation: asyncio.CancelledError | None = None
-        if self._opening is not None:
+        opening = self._opening
+        # The setup task is Runtime-owned and shielded from arbitrary waiters.
+        # A close cancelled any number of times still joins it and retires
+        # any Host it publishes before returning cancellation to its owner.
+        while opening is not None and not opening.done():
             try:
-                await asyncio.shield(self._opening)
+                await asyncio.shield(opening)
             except asyncio.CancelledError as error:
-                # The setup task is Runtime-owned and shielded from arbitrary
-                # waiters. A cancelled close must still join it and retire any
-                # Host it publishes before returning cancellation to its owner.
-                cancellation = error
-                try:
-                    await asyncio.shield(self._opening)
-                except BaseException as settled_error:
-                    opening_error = settled_error
-            except BaseException as error:
-                opening_error = error
+                if not opening.done():
+                    cancellation = cancellation or error
+            except BaseException:
+                pass  # Read from the finished task below.
+        if opening is not None:
+            opening_error = asyncio.CancelledError() if opening.cancelled() else opening.exception()
         close_error: BaseException | None = None
         if self._host is not None:
             try:
