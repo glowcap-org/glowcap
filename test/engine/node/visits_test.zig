@@ -17,7 +17,7 @@ test "a visit request never allocates, queues a peer once, and leaves with it" {
 
     // No memory is left from here on, as when a Peer closes itself for want of it.
     failing.fail_index = failing.alloc_index;
-    for (0..3) |_| for (ids) |id| node.requestVisit(id);
+    for (0..3) |_| for (ids) |id| node.peer(id).?.requestVisit();
     for (ids) |id| node.peer(id).?.closeSession();
     try std.testing.expectEqualSlices(engine.PeerHandle, &ids, node.visits.unpopped());
 
@@ -25,7 +25,7 @@ test "a visit request never allocates, queues a peer once, and leaves with it" {
     // where the popped prefix slides forward.
     for (0..1000) |_| {
         const visited = node.takeVisit().?;
-        for (ids) |id| node.requestVisit(id);
+        for (ids) |id| node.peer(id).?.requestVisit();
         try std.testing.expectEqual(ids.len, node.visits.unpopped().len);
         try std.testing.expectEqual(visited, node.visits.unpopped()[ids.len - 1]);
     }
@@ -34,7 +34,6 @@ test "a visit request never allocates, queues a peer once, and leaves with it" {
     for (ids, 1..) |id, removed| {
         node.removePeer(id);
         try std.testing.expectEqual(ids.len - removed, node.visits.unpopped().len);
-        node.requestVisit(id);
     }
     try std.testing.expect(!node.hasVisit());
     try std.testing.expect(!failing.has_induced_failure);

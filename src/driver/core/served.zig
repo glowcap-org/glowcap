@@ -167,7 +167,8 @@ pub const Served = struct {
     /// A session a failure ended serves nothing more. The partner has its
     /// abort, so an event still queued would run a behavior whose answer
     /// nobody hears. Its owner retires it and frees the queue.
-    fn nextEvent(self: *Served) ?engine.Event {
+    // Inline: both drives ask per event, and the call costs more than the tests.
+    inline fn nextEvent(self: *Served) ?engine.Event {
         if (self.port.peer.failedSession() or self.port.peer.outboundSaturated()) return null;
         return self.port.peer.pollEvent();
     }

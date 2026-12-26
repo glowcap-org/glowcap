@@ -193,8 +193,10 @@ pub const NodeServices = struct {
 
     /// Ask whoever drives this Node to visit the session: it closed itself,
     /// or work reached it from a turn that is not its own.
-    pub fn requestVisit(self: NodeServices) void {
-        self.node.requestVisit(self.peer_handle);
+    /// `Peer.requestVisit` calls this once per wait. It cannot fail or lose
+    /// the request: registration reserved a seat for every live Peer.
+    pub fn queueVisit(self: NodeServices) void {
+        self.node.visits.pushReserved(self.peer_handle);
     }
 
     /// An inbound answer a Host capability promise subscribes to has settled

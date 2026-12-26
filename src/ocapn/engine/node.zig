@@ -124,7 +124,7 @@ pub const Node = struct {
     handoff_waiters: handoff_waiters.Gifters = .empty,
     handoff_group_count: usize = 0,
     handoff_changes: handoff_waiters.Changes = .empty,
-    /// The driver's session worklist (`Node.requestVisit`), at most one row per
+    /// The driver's session worklist (`Peer.requestVisit`), at most one row per
     /// live Peer, in the seat its registration reserved. With no driver to take
     /// them, rows wait within that bound until their Peer is removed.
     visits: fifo.ActionFifo(PeerHandle) = .{},
@@ -378,7 +378,6 @@ pub const Node = struct {
     pub const removePeer = peer_membership.removePeer;
     pub const detachPeer = peer_membership.detachPeer;
     pub const freeDetached = peer_membership.freeDetached;
-    pub const requestVisit = peer_membership.requestVisit;
     pub const takeVisit = peer_membership.takeVisit;
     pub const hasVisit = peer_membership.hasVisit;
 

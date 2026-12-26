@@ -13,7 +13,7 @@
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
 import { OK, TIMEOUT } from "@glowcap/abi";
-import { checkHost, FirstFailure } from "../errors.ts";
+import { checkHost, FirstFailure, type GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
@@ -145,13 +145,16 @@ export abstract class HostLifecycle extends HostState {
 
 	/** Retire every channel the consumed FFI owner made unreachable, and
 	 * collect their failures without short-circuiting wrapper retirement. */
-	protected async _joinSessionRetirements(sessions: readonly Session[]): Promise<void> {
+	protected async _joinSessionRetirements(
+		sessions: readonly Session[],
+		failure: GlowcapError | null = null,
+	): Promise<void> {
 		const failures = new FirstFailure();
 		// Claim the return directly as well as the Host registry. The registry is
 		// what preserves a session that unregistered before this snapshot; the
 		// return is the local authority for every session still present in it.
 		for (const session of sessions) {
-			this._sessionRetirements.add(session.ffiOwnerDidRelease());
+			this._sessionRetirements.add(session.ffiOwnerDidRelease(failure));
 		}
 		while (this._sessionRetirements.size !== 0) {
 			const batch = [...this._sessionRetirements];
@@ -197,8 +200,9 @@ export abstract class HostLifecycle extends HostState {
 	}
 
 	/** Commit wrapper teardown after the driver released its Host, joining every
-	 * loop channel's terminal promise before the driver's close barrier settles. */
-	async finishLoopTeardown(): Promise<void> {
+	 * loop channel's terminal promise before the driver's close barrier settles.
+	 * `failure` is the one a failed loop ended with, which its sessions report. */
+	async finishLoopTeardown(failure: GlowcapError | null = null): Promise<void> {
 		if (this._raw === NULL) return;
 		const raw = this._raw;
 		traceDetachHost(raw);
@@ -213,7 +217,7 @@ export abstract class HostLifecycle extends HostState {
 		this._publications.clear();
 		this._connectors.clear();
 		this.hosted.clear();
-		await this._joinSessionRetirements(sessions);
+		await this._joinSessionRetirements(sessions, failure);
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

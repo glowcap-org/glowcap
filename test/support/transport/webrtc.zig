@@ -452,7 +452,22 @@ pub fn dialAndGreet(
         .verb = "greet",
         .args = &.{.{ .string = "glowcap" }},
     }, greeting, 10_000);
-    _ = try pump.drive(&host, session, peer);
+    try finishSession(resident, peer, &pump, &host, session, 10_000);
+}
+
+/// End `session` and then its channel, so the partner reads a finished
+/// session and never a lost connection.
+pub fn finishSession(
+    resident: *webrtc.Resident,
+    peer: *webrtc.Peer,
+    pump: *PacketPump,
+    host: *Host,
+    session: *HostSession,
+    timeout_ms: usize,
+) !void {
+    _ = try pump.drive(host, session, peer);
+    try host.beginSessionClose(session, .{ .finish = .unbounded }, 0);
+    try pump.flushOutbound(resident, peer, session, timeout_ms);
     peer.close();
 }
 
