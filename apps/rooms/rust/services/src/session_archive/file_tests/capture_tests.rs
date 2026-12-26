@@ -201,7 +201,7 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 	assert_eq!(report.refused, 0);
 	assert_eq!(report.metadata_only_recordings, 1);
 	assert_eq!(worker.await.unwrap(), report);
-	client.session().release(root).unwrap();
+	client.session().release(&root).unwrap();
 }
 
 async fn aborted(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Path) {
@@ -244,7 +244,7 @@ async fn aborted(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Pat
 		.break_with("capture owner retired")
 		.unwrap();
 	assert!(client.session().is_open());
-	client.session().release(root).unwrap();
+	client.session().release(&root).unwrap();
 }
 
 struct Fixture(Vec<u8>);
@@ -327,7 +327,7 @@ async fn scoped_sources(client: &Client<HostPlatform>) {
 			.is_err()
 	);
 	drop((archive, held, scoped, delivered));
-	client.session().release(receiver).unwrap();
+	client.session().release(&receiver).unwrap();
 }
 async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: Option<&str>, path: &Path) {
 	let live = Rc::new(Cell::new(true));
@@ -449,7 +449,7 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 	assert_eq!(report.lost_replies, 1);
 	assert_eq!(worker.await.unwrap(), report);
 	assert_eq!(owner.usage().files, 0);
-	client.session().release(root).unwrap();
+	client.session().release(&root).unwrap();
 }
 
 async fn pressure(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Path, streams: bool) {
@@ -522,5 +522,5 @@ async fn pressure(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Pa
 	assert_eq!(worker.await.unwrap(), report);
 	assert_eq!(owner.usage().captures, 0);
 	assert_eq!(owner.usage().files, 0);
-	client.session().release(root).unwrap();
+	client.session().release(&root).unwrap();
 }

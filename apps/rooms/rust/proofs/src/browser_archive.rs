@@ -96,7 +96,7 @@ async fn offered(
 	let Argument::Reference(reference) = client.session().send(&root, "root", &[]).await.unwrap() else {
 		panic!("archive reference")
 	};
-	session.release(publication).unwrap();
+	session.release(&publication).unwrap();
 	ClientArchive::new(client.clone(), reference)
 }
 pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &Locator) {

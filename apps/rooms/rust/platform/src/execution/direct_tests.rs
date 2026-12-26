@@ -60,7 +60,7 @@ impl Pair {
 	/// Close both ends once the test has dropped what it held of them.
 	async fn close(self, root: Ref) {
 		drop(self.client);
-		self.peer.release(root).unwrap();
+		self.peer.release(&root).unwrap();
 		self.peer.close(PendingWork::Cancel).await.unwrap();
 		self.runtime.close(PendingWork::Cancel).await.unwrap();
 		self.server.close().await.unwrap();

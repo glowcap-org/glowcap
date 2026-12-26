@@ -557,7 +557,7 @@ impl SessionShared {
 				|code| code == sys::OK,
 			)?;
 		}
-		Ok(Ref::bare_id(reference.id))
+		Ok(Ref::owned(&self.host, reference.id))
 	}
 
 	// ── The verbs' shared plumbing ─────────────────────────────────────────────

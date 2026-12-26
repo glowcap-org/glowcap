@@ -260,7 +260,7 @@ async fn scenario() {
 	// its capability reply won first, that acceptance also retires the predecessor;
 	// neither outcome may leave an inbox that appears live. Retire the local
 	// publication before closing its consumer so cleanup queues no late release.
-	accepted.release(root).unwrap();
+	accepted.release(&root).unwrap();
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	assert!(registration.next().await.unwrap().is_none());
 	assert!(matches!(

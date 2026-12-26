@@ -91,7 +91,7 @@ pub(super) async fn run(archive: &ClientArchive<HostPlatform>, client: &Client<H
 	archive.put(&plain).await.unwrap();
 	assert!(blob.read(0, 1).await.is_err());
 	drop((by_digest, blob, other, read, attachments));
-	client.session().release(source).unwrap();
+	client.session().release(&source).unwrap();
 	// putFiles, record reads and blob reads all count on the same worker.
 	3
 }

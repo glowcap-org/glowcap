@@ -262,7 +262,7 @@ impl Call<'_> {
 				)
 			},
 		)?;
-		Ok(Ref::from_sys(&reference))
+		Ok(Ref::borrowed(&reference))
 	}
 	/// Compare a committed live facet's actual guarded pair without constructing
 	/// another facet. Descriptive identities cannot satisfy this check.
@@ -322,7 +322,7 @@ impl Call<'_> {
 		)?;
 		// SAFETY: `value` was filled by the successful `disclose` call above and borrows the call arena, which lives
 		// until the callback returns, as `arg_from_sys` requires.
-		unsafe { crate::arg_from_sys(&value) }
+		unsafe { crate::value::borrowed_argument(&value) }
 	}
 }
 /// Rust's passable Argument owns its String/Vec leaves and nested spines.
@@ -373,7 +373,7 @@ fn with_invocation<T>(raw: &ffi::GlowcapLoamInvocation, f: impl FnOnce(Invocatio
 	// SAFETY: `raw.args` and `raw.args_len` come from the `GlowcapLoamInvocation` the C side passed to the callback;
 	// the argument array and its borrowed views stay live until the callback returns, and `args_from_sys` copies them
 	// into owned values.
-	let args = unsafe { crate::args_from_sys(raw.args, raw.args_len) }?;
+	let args = unsafe { crate::value::borrowed_arguments(raw.args, raw.args_len) }?;
 	f(invocation(raw, &args)?)
 }
 fn boundary(callback: Option<&Callback>, operation: &str, f: impl FnOnce() -> Result<()>) -> i32 {

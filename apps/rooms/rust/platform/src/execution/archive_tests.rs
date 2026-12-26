@@ -191,7 +191,7 @@ async fn scenario() {
 	));
 	assert_eq!(scanned_calls.get(), 40);
 	drop(feed);
-	accepted.release(endless).unwrap();
+	accepted.release(&endless).unwrap();
 	let reply = Rc::new(RefCell::new(Argument::Integer(0)));
 	let calls = Rc::new(Cell::new(0));
 	let (answer, called) = (reply.clone(), calls.clone());
@@ -230,8 +230,8 @@ async fn scenario() {
 	drop((bad, archive, first, whole));
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	drop(client);
-	accepted.release(public).unwrap();
-	accepted.release(malformed).unwrap();
+	accepted.release(&public).unwrap();
+	accepted.release(&malformed).unwrap();
 	drop(root);
 	accepted.close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();

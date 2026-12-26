@@ -100,9 +100,9 @@ pub async fn run() {
 		.unwrap();
 		// Explicit release invalidates all ordinary clones. Only independently
 		// retained occurrences may survive this caller action and suspension.
-		pair.client.release(target).unwrap();
-		pair.client.release(task).unwrap();
-		pair.client.release(destination).unwrap();
+		pair.client.release(&target).unwrap();
+		pair.client.release(&task).unwrap();
+		pair.client.release(&destination).unwrap();
 		pair.client.send(&barrier, "barrier", &[]).await.unwrap();
 		assert_eq!(state.borrow().queries, 1);
 		assert_eq!(state.borrow().deliveries, 0);
@@ -182,9 +182,9 @@ pub async fn run() {
 			);
 			// The one-shot future has not been polled. It must already own
 			// these occurrences and have sent its sequence request.
-			pair.client.release(target).unwrap();
-			pair.client.release(task).unwrap();
-			pair.client.release(destination).unwrap();
+			pair.client.release(&target).unwrap();
+			pair.client.release(&task).unwrap();
+			pair.client.release(&destination).unwrap();
 			pair.client.send(&barrier, "barrier", &[]).await.unwrap();
 			assert_eq!(state.borrow().queries, queries + 1);
 			assert_eq!(state.borrow().deliveries, deliveries);

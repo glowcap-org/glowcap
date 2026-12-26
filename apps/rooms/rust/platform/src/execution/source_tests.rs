@@ -222,7 +222,7 @@ async fn scenario() {
 	let disconnected = File::new(Client::new(session, HostPlatform), attachments.pop().unwrap());
 	let mut reading = Box::pin(disconnected.read(0, 1));
 	tokio::select! {v=reads.recv()=>assert_eq!(v,Some((0,1))),_=&mut reading=>panic!("early read")};
-	peer.release(root).unwrap();
+	peer.release(&root).unwrap();
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	assert!(reading.await.is_err());
 	while owner.usage().reads != 0 {

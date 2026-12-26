@@ -325,8 +325,8 @@ async fn scenario() {
 	room.leave().await.unwrap();
 	assert_eq!(file.read(0, 3).await.unwrap(), vec![3; 3]);
 	drop((room, posted, staged, file, client));
-	accepted.release(root).unwrap();
-	accepted.release(blob).unwrap();
+	accepted.release(&root).unwrap();
+	accepted.release(&blob).unwrap();
 	drop((seat, line, upload));
 	accepted.close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();

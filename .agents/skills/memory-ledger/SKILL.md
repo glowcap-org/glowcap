@@ -507,10 +507,10 @@ the name stays here.
   `addresses` once after `glowcap_host_plan_dial`, because the OS connect API
   needs a language string. A second rematerialize of the same view through
   `readMemory` / `string_at` / `bytes<-c` is forbidden.
-- **Rust received capability custody**: `gc::owned_guard` allocates one shared
-  guard for each owned C occurrence, including local callback observations.
-  Clones share that guard. Independently received equal ids keep distinct
-  C retains. Its declaration owns the lifetime and cycle derivation.
+- **Rust received capability custody**: Each Rust `Ref` shares one `Occurrence`
+  allocation among its clones. It holds the id, release state and, for automatic
+  cleanup, a weak Host pointer. Independently received equal ids keep distinct
+  C retains.
 - **Rust unexposed outcome custody**: `VowOutcome` in `host/vows.rs` holds one
   inline Weak Host owner until observation or capability classification accepts
   the value. On 64-bit Rust, row storage stays 96 bytes and channel payload

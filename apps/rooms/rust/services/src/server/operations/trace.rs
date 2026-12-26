@@ -133,7 +133,7 @@ impl Feed {
 			let subscriber = self.subscribers.remove(at);
 			subscriber.draining.abort();
 			// tolerant: the session is ending or replacing its subscriber.
-			let _ = subscriber.session.release(subscriber.inbox);
+			let _ = subscriber.session.release(&subscriber.inbox);
 		}
 	}
 }
@@ -433,7 +433,7 @@ fn trace_object(feed: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Result
 		if feed.subscribers.len() >= MAX_SUBSCRIBERS {
 			// tolerant: a refused inbox goes back; a failed release ends with
 			// the session that imported it.
-			let _ = session.release(inbox.clone());
+			let _ = session.release(inbox);
 			return Err("trace subscriber limit reached".into());
 		}
 		let (lines, mut queued) = mpsc::channel::<String>(trace::MAX_SUBSCRIBER_QUEUE);

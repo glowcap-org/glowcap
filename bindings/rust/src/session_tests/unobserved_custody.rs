@@ -100,10 +100,10 @@ async fn unexposed_raw_outcomes_retire_without_changing_manual_observations() {
 						// this drain's capability phase. Advance that queue before probing.
 						client.send(&target, "barrier", &[]).await.unwrap();
 						crate::gc::release_parked(&client.shared.host);
-						client.release(anchor).unwrap();
+						client.release(&anchor).unwrap();
 						let mut retained = 0;
 						for _ in 0..3 {
-							match client.release(Ref::bare_id(id)) {
+							match client.release(&Ref::bare_id(id)) {
 								Err(error) => {
 									assert_eq!(error.kind(), ErrorKind::NotFound);
 									break;
@@ -120,7 +120,7 @@ async fn unexposed_raw_outcomes_retire_without_changing_manual_observations() {
 							failures.push((profile, automatic, case, retained, expected));
 						}
 					}
-					client.release(target).unwrap();
+					client.release(&target).unwrap();
 					client.close(crate::PendingWork::Cancel).await.unwrap();
 					server.close().await.unwrap();
 					serving.await.unwrap().unwrap();

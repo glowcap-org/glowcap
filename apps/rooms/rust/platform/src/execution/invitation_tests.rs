@@ -317,7 +317,7 @@ async fn scenario() {
 		fresh, room, minted, received, competing, claimed, retry, other_ref, client,
 	));
 	for reference in [root, other, invitation_root] {
-		accepted.release(reference).unwrap();
+		accepted.release(&reference).unwrap();
 	}
 	drop((seat, entrance));
 	accepted.close(PendingWork::Cancel).await.unwrap();

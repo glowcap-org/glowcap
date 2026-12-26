@@ -277,9 +277,9 @@ async fn scenario() {
 	assert!(live.next().await.unwrap().is_none());
 	assert!(other_watch.next().await.unwrap().is_none());
 	drop((other_watch, other_directory, first_target));
-	accepted.release(other_root).unwrap();
+	accepted.release(&other_root).unwrap();
 	drop((first, second, slow, live, sibling, directory, managed, client));
-	accepted.release(root).unwrap();
+	accepted.release(&root).unwrap();
 	drop((watcher, target, abandoned, room, bootstrap));
 	accepted.close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();

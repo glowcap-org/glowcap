@@ -193,6 +193,14 @@ impl Host {
 		})
 	}
 
+	/// Give back one occurrence, even after its arrival session closes.
+	/// A consumed release spends every clone. A refusal leaves the caller
+	/// holding the occurrence, including when automatic cleanup is off.
+	pub fn release(&self, reference: &Ref) -> Result<()> {
+		self.shared.guard_handle()?;
+		crate::gc::release_ref(&self.shared, reference)
+	}
+
 	/// Choose the default release policy for Session outcomes (ADR-0025).
 	/// On by default: the last `Ref` clone's drop releases its occurrence,
 	/// with any required `op:gc-exports`. When off, raw received capabilities

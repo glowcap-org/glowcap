@@ -240,7 +240,7 @@ async fn waiting() {
 		name,
 		answer,
 	));
-	peer.release(root).unwrap();
+	peer.release(&root).unwrap();
 	peer.close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();
 	server.close().await.unwrap();

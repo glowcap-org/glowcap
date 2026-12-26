@@ -238,7 +238,7 @@ async fn scenario() {
 	));
 	let independent = other.signaling().signaling_exchange("peer-0").unwrap();
 	drop((independent, other));
-	peer.release(other_root).unwrap();
+	peer.release(&other_root).unwrap();
 	drop(held);
 	let slow = directory.signaling().signaling_exchange("slow").unwrap();
 	slow.offer(&offer).unwrap();
@@ -316,7 +316,7 @@ async fn scenario() {
 		replies,
 		incoming,
 	));
-	peer.release(root).unwrap();
+	peer.release(&root).unwrap();
 	peer.close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();
 	server.close().await.unwrap();

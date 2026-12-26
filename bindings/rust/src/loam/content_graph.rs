@@ -174,7 +174,7 @@ impl Call<'_> {
 			// fills.
 			unsafe { ffi::glowcap_loam_call_page_reference(self.raw, page.handle(), field, &mut reference) },
 		)?;
-		Ok(Ref::from_sys(&reference))
+		Ok(Ref::borrowed(&reference))
 	}
 	pub fn disclose_page(&mut self, page: Page<'_>, field: usize, dependent: bool) -> Result<Argument> {
 		// SAFETY: `GlowcapArgument` is a plain C struct of integers, null pointers, and nested plain C structs;
@@ -191,7 +191,7 @@ impl Call<'_> {
 		)?;
 		// SAFETY: `value` was filled by the successful `glowcap_loam_call_disclose_page` call above, and the views it
 		// borrows belong to the call whose handle `self.raw` stays live through the callback, past this statement.
-		unsafe { crate::arg_from_sys(&value) }
+		unsafe { crate::value::borrowed_argument(&value) }
 	}
 	/// Copies the foreign candidate once into Zig's bounded retained call.
 	/// Temporary field and descriptor spines retire when this setter returns.

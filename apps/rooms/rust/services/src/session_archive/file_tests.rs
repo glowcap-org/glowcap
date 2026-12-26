@@ -560,7 +560,7 @@ async fn reupload(
 	for task in tasks {
 		task.await.unwrap();
 	}
-	client.session().release(proxy).unwrap();
+	client.session().release(&proxy).unwrap();
 	if fence {
 		assert!(
 			result.unwrap_err().to_string().contains("fenced"),

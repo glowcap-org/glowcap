@@ -181,12 +181,14 @@ fn visit_references(argument: &Argument, visit: &mut impl FnMut(&Ref)) {
 /// The caller still owns a refused release. Only a consumed result spends
 /// the occurrence, even when the Host reports a post-commit failure.
 pub(crate) fn release_ref(host: &HostShared, reference: &Ref) -> crate::Result<()> {
-	let raw = reference.to_sys()?;
-	// SAFETY: Session::release checked the live Host. The reference is a
+	// A committed release can pump a callback before C returns. No clone
+	// may spend this unit again while another retain keeps the id live.
+	let raw = reference.begin_release()?;
+	// SAFETY: the caller checked the live Host. The reference is a
 	// local borrowed for this call and the Host validates its identity.
 	let rc = unsafe { ffi::glowcap_host_ref_release(host.raw(), &raw, 1) };
-	if sys::release_result_consumed(rc) {
-		reference.mark_released();
+	if !sys::release_result_consumed(rc) {
+		reference.restore_refused_release();
 	}
 	crate::host::check_host(sys::release_result_code(rc))
 }

@@ -77,7 +77,7 @@ impl Call<'_> {
 				},
 			)
 		})?;
-		Ok(Ref::from_sys(&reference))
+		Ok(Ref::borrowed(&reference))
 	}
 }
 

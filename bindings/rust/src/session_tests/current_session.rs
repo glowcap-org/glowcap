@@ -51,7 +51,7 @@ async fn callback_session_projects_the_turn_and_clears_after_unwind() {
 			second_accepted.close(crate::PendingWork::Cancel).await.unwrap();
 			assert!(!second_accepted.is_open());
 			drop((target, local));
-			accepted.release(root).unwrap();
+			accepted.release(&root).unwrap();
 			caller.close(crate::PendingWork::Cancel).await.unwrap();
 			accepted.close(crate::PendingWork::Cancel).await.unwrap();
 			assert!(!accepted.is_open());

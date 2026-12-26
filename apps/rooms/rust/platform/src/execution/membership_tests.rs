@@ -244,7 +244,7 @@ async fn membership_scenario() {
 	goodbye.borrow_mut().take().unwrap().fulfill(&Argument::Void).unwrap();
 	let (survivor, mut surviving_messages, _) = subscribe(&client, &accepted, &mut requests, "beta").await;
 	for root in roots {
-		accepted.release(root).unwrap();
+		accepted.release(&root).unwrap();
 	}
 	accepted.close(PendingWork::Cancel).await.unwrap();
 	assert!(surviving_messages.next().await.unwrap().is_none());

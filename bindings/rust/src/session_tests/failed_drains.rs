@@ -347,7 +347,7 @@ async fn a_release_refused_for_good_stops_no_other_work() {
 		.run_until(async {
 			let (server, client, ending) = connected().await;
 			let inbox = ending.accepted.fetch("inbox").await.unwrap();
-			ending.accepted.release(crate::Ref::bare_id(inbox.id())).unwrap();
+			ending.accepted.release(&crate::Ref::bare_id(inbox.id())).unwrap();
 			drop(inbox);
 			for _ in 0..2 {
 				tokio::time::timeout(RETRY / 2, ending.accepted.fetch("inbox"))
