@@ -214,7 +214,7 @@ export class ExchangeBook {
 		try {
 			this.failExchange(exchange);
 		} catch (error) {
-			if (!(error instanceof GlowcapError && error.code === INVALID_ARGUMENT)) {
+			if (!(GlowcapError.is(error) && error.code === INVALID_ARGUMENT)) {
 				this.#host.recordCallerlessBindingFailure("webrtc.signaling.fail", error);
 			}
 		}

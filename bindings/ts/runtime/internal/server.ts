@@ -1,9 +1,8 @@
 // Binding-level projection of one generic driver listener. Transport
 // modules inherit this lifecycle and add only metadata they alone understand.
 
-import { thrownText } from "../thrown.ts";
 import { DriverListener, DriverLoop, loopTierAvailable, loopUnavailable } from "../driver_loop.ts";
-import { GlowcapError, retainCleanupFailures } from "../errors.ts";
+import { asGlowcapError, GlowcapError, retainCleanupFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { formatLocatorUri, type Locator } from "../locator.ts";
 import { Session } from "../session.ts";
@@ -178,7 +177,7 @@ export async function openDriverServer<Server>(bound: {
 		opened.listener = null;
 		return server;
 	} catch (error) {
-		const primary = error instanceof GlowcapError ? error : new GlowcapError(IO, thrownText(error));
+		const primary = asGlowcapError(error, IO);
 		const failedListener = opened.listener;
 		const cleanups: Array<() => void | Promise<void>> = [];
 		if (failedListener != null) cleanups.push(() => failedListener.close());
