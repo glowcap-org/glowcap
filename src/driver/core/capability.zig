@@ -250,9 +250,8 @@ pub const Registry = struct {
         return self.by_target.contains(target);
     }
 
-    /// Snapshot before wire GC. A retired handle has a count but no target.
-    /// No slot or map pointer escapes across a fallible protocol operation.
-    pub fn retained(self: *const Registry, ref: Ref) ?struct { retains: u64, target: ?Target } {
+    /// A retired handle has a count but no target.
+    fn retained(self: *const Registry, ref: Ref) ?struct { retains: u64, target: ?Target } {
         const entry = self.lookup(ref) orelse return null;
         const slot = &self.slots.items[entry.value_ptr.*];
         return .{ .retains = slot.retains, .target = switch (slot.state) {
@@ -285,13 +284,44 @@ pub const Registry = struct {
         return .{ .registry = self, .id = id };
     }
 
+    pub const Release = union(enum) {
+        done,
+        local: u64,
+        deferred: PromiseId,
+        remote: struct { target: @FieldType(Target, "remote"), remaining: u64 },
+    };
+
+    /// Local releases commit with the lookup. A remote release must publish
+    /// wire GC first, so return its snapshot without touching the count.
+    pub fn releaseOrPrepareRemote(self: *Registry, allocator: std.mem.Allocator, ref: Ref, delta: u64) ReleaseError!Release {
+        const entry = try self.checkedRelease(ref, delta);
+        const slot = &self.slots.items[entry.value_ptr.*];
+        if (delta == 0) return .done;
+        if (slot.state == .live and slot.state.live.target == .remote)
+            return .{ .remote = .{ .target = slot.state.live.target.remote, .remaining = slot.retains - delta } };
+        const retired = self.releaseAt(allocator, entry, delta) orelse return .done;
+        return switch (retired) {
+            .local => |actor| .{ .local = actor },
+            .deferred => |id| .{ .deferred = id },
+            .remote => unreachable,
+        };
+    }
+
     /// Release `delta` application retains. The final release reclaims the row.
     /// This registry never reuses its public id, even when the slot is reused.
     pub fn release(self: *Registry, allocator: std.mem.Allocator, ref: Ref, delta: u64) ReleaseError!?Target {
+        return self.releaseAt(allocator, try self.checkedRelease(ref, delta), delta);
+    }
+
+    fn checkedRelease(self: *Registry, ref: Ref, delta: u64) ReleaseError!IdMap.Entry {
         const entry = self.lookup(ref) orelse return error.UnknownCapability;
+        if (delta > self.slots.items[entry.value_ptr.*].retains) return error.ReleaseExceedsRetains;
+        return entry;
+    }
+
+    fn releaseAt(self: *Registry, allocator: std.mem.Allocator, entry: IdMap.Entry, delta: u64) ?Target {
         const index = entry.value_ptr.*;
         const slot = &self.slots.items[index];
-        if (delta > slot.retains) return error.ReleaseExceedsRetains;
         slot.retains -= delta;
         if (slot.retains != 0) return null;
 

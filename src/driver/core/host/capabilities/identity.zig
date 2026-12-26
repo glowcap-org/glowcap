@@ -494,61 +494,48 @@ const Owed = union(enum) {
 /// retired target's handling.
 fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
     try self.claimOwner();
-    const held = self.capabilities.retained(ref) orelse return error.UnknownCapability;
-    if (delta > held.retains) return error.ReleaseExceedsRetains;
-    if (delta == 0) return .none;
-
-    const target = held.target orelse {
-        const retired = try self.capabilities.release(self.allocator, ref, delta);
-        std.debug.assert(retired == null);
-        return .none;
-    };
-
-    var flush_peer: ?engine.PeerHandle = null;
-    switch (target) {
-        .local => {},
-        .remote => |remote| remote_release: {
-            const session = self.sessions.get(remote.peer_handle) orelse return error.UnknownCapability;
-            try self.checkOwnedSession(session);
-            if (session.lifecyclePhase().condemned()) break :remote_release;
-            const position = remote.far.import_position;
-            // A partner may already have reused the numeric position after
-            // another retain released the old import row. The stale Host row
-            // must remain releasable, but it must not GC the replacement.
-            if (session.served.port.peer.session_state.hostCapabilityFor(position) == ref.raw()) {
-                const identity = session.served.port.peer.session_state.hostImportIdentity(position) orelse
-                    return error.UnknownCapability;
-                const remaining_app_retains = held.retains - delta;
-                const wire_delta = identity.lifted_retains -| remaining_app_retains;
-                if (wire_delta != 0) {
-                    const enrolled_route = session.served.port.peer.session_state.foreignRouteIdFor(position);
-                    const positions = [_]u64{position.int()};
-                    const deltas = [_]u64{wire_delta};
-                    try session.served.port.peer.sendBorrowed(.{ .gc_export = .{ .positions = &positions, .deltas = &deltas } });
-                    if (enrolled_route) |route_id| self.node.retireReleasedRoute(route_id);
-                    session.served.port.peer.session_state.releaseHostCapabilityRetains(position, ref.raw(), wire_delta);
-                    flush_peer = remote.peer_handle;
-                }
-            }
+    const pending = switch (try self.capabilities.releaseOrPrepareRemote(self.allocator, ref, delta)) {
+        .done => return .none,
+        .local => |actor| {
+            self.vat.releaseActor(actor);
+            return .none;
         },
-        .deferred => {},
-    }
-    // Every fallible protocol operation is above this commit point. The
-    // retain count was validated before the wire release, so registry mutation
-    // cannot now fail without an internal invariant breach.
-    const retired = self.capabilities.release(self.allocator, ref, delta) catch unreachable;
-    if (retired != null) switch (target) {
-        .remote => if (self.sessions.get(target.remote.peer_handle)) |session| {
-            const state = &session.served.port.peer.session_state;
-            state.forgetHostCapability(target.remote.far.import_position, ref.raw());
-            // A copied raw route has a local import hold, not a lifted wire
-            // retain. Its final release still owes the home a drain boundary.
-            if (!session.lifecyclePhase().condemned() and state.hasImportRelease())
-                flush_peer = target.remote.peer_handle;
-        },
-        // A retired local slot releases the actor root it held (ADR-0014).
-        .local => self.vat.releaseActor(target.local),
         .deferred => |id| return .{ .cleanup = id },
+        .remote => |snapshot| snapshot,
+    };
+    const remote = pending.target;
+    var flush_peer: ?engine.PeerHandle = null;
+    remote_release: {
+        const session = self.sessions.get(remote.peer_handle) orelse return error.UnknownCapability;
+        try self.checkOwnedSession(session);
+        if (session.lifecyclePhase().condemned()) break :remote_release;
+        const position = remote.far.import_position;
+        // A partner may already have reused the numeric position after
+        // another retain released the old import row. The stale Host row
+        // must remain releasable, but it must not GC the replacement.
+        if (session.served.port.peer.session_state.hostCapabilityFor(position) == ref.raw()) {
+            const identity = session.served.port.peer.session_state.hostImportIdentity(position) orelse
+                return error.UnknownCapability;
+            const wire_delta = identity.lifted_retains -| pending.remaining;
+            if (wire_delta != 0) {
+                const enrolled_route = session.served.port.peer.session_state.foreignRouteIdFor(position);
+                const positions = [_]u64{position.int()};
+                const deltas = [_]u64{wire_delta};
+                try session.served.port.peer.sendBorrowed(.{ .gc_export = .{ .positions = &positions, .deltas = &deltas } });
+                if (enrolled_route) |route_id| self.node.retireReleasedRoute(route_id);
+                session.served.port.peer.session_state.releaseHostCapabilityRetains(position, ref.raw(), wire_delta);
+                flush_peer = remote.peer_handle;
+            }
+        }
+    }
+    // No registry pointer survives publication. Only now commit the release.
+    const retired = self.capabilities.release(self.allocator, ref, delta) catch unreachable;
+    if (retired != null) if (self.sessions.get(remote.peer_handle)) |session| {
+        const state = &session.served.port.peer.session_state;
+        state.forgetHostCapability(remote.far.import_position, ref.raw());
+        // A copied raw route still owes its home a drain boundary.
+        if (!session.lifecyclePhase().condemned() and state.hasImportRelease())
+            flush_peer = remote.peer_handle;
     };
     return if (flush_peer) |peer_handle| .{ .flush = peer_handle } else .none;
 }
