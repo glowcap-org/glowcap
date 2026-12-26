@@ -10,7 +10,7 @@ import { L } from "../internal/layout.ts";
 import { secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { Ref, refFromId } from "../value.ts";
-import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
+import { assert, assertDeepEquals, assertEquals, assertRejects, rejects } from "../../test/assert.ts";
 import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { StarvingAllocator, withRig } from "../../test/ending_rig.ts";
 
@@ -258,12 +258,8 @@ Deno.test("a release pass keeps retries, interrupted work and new arrivals in or
 			return OK;
 		},
 	};
-	await replacing(calls, async () => {
-		try {
-			gc.drainGc();
-		} catch (error) {
-			assert(error === failure);
-		}
+	await replacing(calls, () => {
+		assert(rejects(() => gc.drainGc(), failure.message) === failure);
 		assertDeepEquals(attempts.map(Number), [7, 7, 11]);
 		assertDeepEquals(gc.pending.map(Number), [7, 11, 17, 19]);
 		gc.drainGc();
@@ -283,8 +279,8 @@ Deno.test("a staging refusal preserves both explicit and parked release rights",
 			if (attempts === 1) assert(ref.released, "the handle must be reserved across callbacks");
 			throw failure;
 		},
-	}, async () => {
-		assertEquals(await assertRejects(async () => host.release(ref)), failure);
+	}, () => {
+		assert(rejects(() => host.release(ref), failure.message) === failure);
 		assert(!ref.released);
 		host.discardGcArgument(ref);
 		host.drainGc();
