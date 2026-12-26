@@ -206,15 +206,17 @@ test "a racing dial whose last waiter left begins no route still queued" {
     node.cancelInlineGivesForPeer(recipient);
     try std.testing.expect(node.nextAction() == null);
 
-    // A waiter that joins the running dial gets the withdrawn route back.
+    // A waiter that joins the running dial races the withdrawn route again
+    // at once, without waiting out the route still running.
     try node.acceptInlineGive(recipient, 2, "give", id_locator);
-    try std.testing.expectEqual(
-        engine.Node.DialFailure.retry,
-        try node.dialFailed(first.pending, 0, .peer_unreachable, "iroh unavailable"),
-    );
     const second = node.nextAction().?.dial;
     try std.testing.expectEqual(first.pending, second.pending);
     try std.testing.expectEqual(@as(usize, 1), second.route_index);
+    try std.testing.expect(node.nextAction() == null);
+    try std.testing.expectEqual(
+        engine.Node.DialFailure.waiting,
+        try node.dialFailed(first.pending, 0, .peer_unreachable, "iroh unavailable"),
+    );
 }
 
 test "id route weak fallbacks redeem without claiming the outer identity" {

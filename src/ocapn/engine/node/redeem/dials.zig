@@ -79,7 +79,7 @@ pub const Dialing = struct {
 
     /// Whether nobody waits for this dial any longer. It then lives only
     /// until the routes already running report, and takes no new one.
-    fn abandoned(self: *const Dialing) bool {
+    pub fn abandoned(self: *const Dialing) bool {
         return self.waiters.items.len == 0 and !self.application_owned;
     }
 };
@@ -307,7 +307,18 @@ pub fn publishFresh(self: *Node, pending_id: PendingId, dialing: Dialing, batch:
     const identity = dialing.plan.identity;
     state.pending.putAssumeCapacity(pending_id, .{ .dialing = dialing });
     state.by_identity.putAssumeCapacityNoClobber(identity, pending_id);
-    const entry = &state.pending.getPtr(pending_id).?.dialing;
+    publishRoutes(self, pending_id, &state.pending.getPtr(pending_id).?.dialing, batch);
+}
+
+/// The routes a waiter joining `entry` brings back to its race. The caller
+/// reserves one action for each before the waiter joins, then publishes them
+/// with `publishRoutes`.
+pub fn rejoinRoutes(entry: *const Dialing) attempts.Batch {
+    return if (entry.abandoned()) entry.attempts.refill(entry.plan) else .{};
+}
+
+/// Queue `batch`'s route attempts for a published dial on reserved actions.
+pub fn publishRoutes(self: *Node, pending_id: PendingId, entry: *Dialing, batch: attempts.Batch) void {
     for (batch.slice()) |route_index| {
         entry.attempts.markScheduled(route_index);
         actions.pushReserved(self, .{ .dial = .{ .pending = pending_id, .route_index = route_index } });

@@ -117,9 +117,11 @@ fn acceptGiveTo(
 
         const owned_give = try self.allocator.dupe(u8, give);
         errdefer self.allocator.free(owned_give);
-        try actions.reserve(self, 1);
+        const rejoined = dials.rejoinRoutes(entry);
+        try actions.reserve(self, 1 + rejoined.len);
         try entry.waiters.append(self.allocator, .{ .dest = dest, .give = owned_give });
         state.waiter_action_reservations += 1;
+        dials.publishRoutes(self, pending_id, entry, rejoined);
         if (is_id and entry.exporter_locator == null) {
             entry.exporter_locator = parsed_locator;
             parsed_locator_owned = false;
