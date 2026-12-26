@@ -20,6 +20,8 @@ const row_chain = @import("../peers/row_chain.zig");
 const Node = node_mod.Node;
 const PeerHandle = @import("../../peer_handle.zig").PeerHandle;
 
+/// The most recipients one promise admits. A shortening merges rows, so a
+/// row can hold the recipients of every promise in its chain.
 pub const max_recipients: usize = 1_024;
 
 /// How a recipient relates to the provisional window of its session.
@@ -85,7 +87,8 @@ pub const RecipientKey = struct {
     proxy: HomeKey,
     index: u32,
 
-    /// No recipient holds this index: a list holds at most `max_recipients`.
+    /// No recipient holds this index: a session's rows together hold at
+    /// most `max_recipients` for each import, and the import table is bounded.
     pub const none: RecipientKey = .{ .proxy = .{ .home = .from(0), .wire_pos = 0 }, .index = std.math.maxInt(u32) };
 };
 
@@ -261,15 +264,15 @@ fn moveRecipients(self: *Node, source: *Proxy, target_key: HomeKey, target: *Pro
 
 /// Reserve what `commitShortening` needs to move the proxy of `source` to
 /// `target`: room on the target's row for its recipients, or one row for the
-/// move when the target has none.
+/// move when the target has none. A merge moves recipients admission already
+/// counted, so the merged row may pass `max_recipients` and then admits no
+/// one new.
 pub fn prepareShortening(self: *Node, home: PeerHandle, source: u64, target: u64) !void {
     const source_proxy = self.promise_proxies.getPtr(.{ .home = home, .wire_pos = source }) orelse
         return error.UnexpectedMessage;
     if (source == target) return;
     const target_proxy = self.promise_proxies.getPtr(.{ .home = home, .wire_pos = target }) orelse
         return self.promise_proxies.ensureUnusedCapacity(self.allocator, 1);
-    if (target_proxy.recipients.items.len + source_proxy.recipients.items.len > max_recipients)
-        return error.ProxyRecipientCapExceeded;
     try target_proxy.recipients.ensureUnusedCapacity(self.allocator, source_proxy.recipients.items.len);
 }
 

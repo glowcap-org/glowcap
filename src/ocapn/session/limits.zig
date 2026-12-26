@@ -68,7 +68,8 @@ pub const SessionLimits = struct {
     /// Max element visits one message's set and struct uniqueness checks may
     /// spend: comparing equal-hashed elements, and hashing a nested set's
     /// elements again for each set around it. An element inside N nested sets
-    /// costs N - 1 visits, and a message that needs more is refused.
+    /// costs N - 1 visits, plus one for each 64 bytes it holds, and a message
+    /// that needs more is refused.
     max_compare_visits: usize = 1 << 16,
     /// Max inbound frame bytes. Peer enforces this before whole-frame copying
     /// or queueing, packet admission, and stream materialization.

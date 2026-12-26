@@ -210,3 +210,27 @@ test "a long local eventual forwarding chain settles without recursive listener 
     try std.testing.expectEqual(@as(i64, 42), result);
     try std.testing.expectEqual(@as(usize, 0), vat.pending_local_vows.count());
 }
+
+/// An actor that revokes the caretakers it handed out when it is destroyed.
+const Revoker = struct {
+    vat: *actors.Vat,
+    cares: [16]actors.ocap.Caretaker,
+
+    pub fn handle(_: *Revoker, _: *Turn, _: Delivery) !model.Argument {
+        return .{ .void = {} };
+    }
+
+    pub fn deinit(self: *Revoker, _: std.mem.Allocator) void {
+        for (self.cares) |care| care.revoke(self.vat);
+    }
+};
+
+test "an actor destroyed with its vat may revoke caretakers the vat already destroyed" {
+    var vat = actors.Vat.init(std.testing.allocator);
+    const target = try vat.spawn(Counter, .{ .n = 0 });
+    var cares: [16]actors.ocap.Caretaker = undefined;
+    for (&cares) |*care| care.* = try actors.ocap.caretaker(&vat, target);
+    _ = try vat.spawn(Revoker, .{ .vat = &vat, .cares = cares });
+    // Teardown destroys some proxies before the revoker, whatever the order.
+    vat.deinit();
+}

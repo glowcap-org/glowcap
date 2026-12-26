@@ -33,7 +33,7 @@ fn redeemOutcome(resolve: model.view.Resolve) engine.Node.RedeemOutcome {
     return switch (resolve.resolution) {
         .fulfill => |arg| switch (arg) {
             .reference => |reference| switch (reference) {
-                .far => |far| .{ .far = far.import_position.int() },
+                .far => |far| .{ .far = far },
                 else => .not_capability,
             },
             else => .not_capability,

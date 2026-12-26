@@ -235,7 +235,7 @@ const Exporter = struct {
             else => return error.UnexpectedNodeAction,
         };
         const withdraw = node_harness.pendingWithdrawAnswer(node, self.pair.a.peer_handle);
-        if (!try node.claimResolve(self.pair.a.peer_handle, withdraw, .{ .far = 7 })) return error.NotClaimed;
+        if (!try node.claimResolve(self.pair.a.peer_handle, withdraw, .{ .far = .object(7) })) return error.NotClaimed;
         const id = (try nextNonFlush(node)).settle.route_id;
         return .{ .reference = .{ .routed = .{ .id = id } } };
     }

@@ -34,7 +34,16 @@ const std = @import("std");
 /// (ADR-0012), so a prefix that is still incomplete is under the cap.
 pub const Spill = struct {
     buf: []u8 = &.{},
-    len: usize = 0,
+    /// Where the waiting bytes start in `buf`. A consume steps past its bytes
+    /// here, and the next reservation that needs the room moves the waiting
+    /// bytes back to the front. The offset and the length share one word, so
+    /// a spill holds at most `max_bytes`.
+    head: u32 = 0,
+    len: u32 = 0,
+
+    /// The most bytes one spill holds. A reservation past it is refused as
+    /// `OutOfMemory`, the same refusal as one past the caller's own limit.
+    pub const max_bytes: usize = std.math.maxInt(u32);
 
     /// Whether bytes are waiting here. While active, the spill, not the
     /// caller's own buffer, is the prefix the one parser decodes.
@@ -44,7 +53,19 @@ pub const Spill = struct {
 
     /// The contiguous waiting prefix.
     pub fn bytes(self: *const Spill) []const u8 {
-        return self.buf[0..self.len];
+        return self.buf[self.head..][0..self.len];
+    }
+
+    /// Whether `incoming_len` more bytes fit behind the waiting ones, after
+    /// moving them to the front when a consumed prefix holds the room. One
+    /// move per reservation, never per consume.
+    fn fits(self: *Spill, incoming_len: usize, needed: usize) bool {
+        if (incoming_len <= self.buf.len - self.head - self.len) return true;
+        if (self.head == 0) return false;
+        if (needed > self.buf.len) return false;
+        @memmove(self.buf[0..self.len], self.buf[self.head..][0..self.len]);
+        self.head = 0;
+        return true;
     }
 
     /// Copy `incoming` onto the end of what is waiting. `incoming` is borrowed
@@ -62,12 +83,13 @@ pub const Spill = struct {
     /// (a parked suffix can contain several units). No bytes are committed.
     pub fn ensureUnusedCapacityBounded(self: *Spill, allocator: std.mem.Allocator, incoming_len: usize, limit: usize) std.mem.Allocator.Error!void {
         const needed = std.math.add(usize, self.len, incoming_len) catch return error.OutOfMemory;
-        if (needed <= self.buf.len) return;
-        if (needed > limit) return error.OutOfMemory;
+        if (self.fits(incoming_len, needed)) return;
+        const bound = @min(limit, max_bytes);
+        if (needed > bound) return error.OutOfMemory;
         // No fixed floor: a byte-fed Host often holds just a handful of
         // bytes, while the stream reader arrives with a full read buffer.
         const geometric = @max(self.buf.len *| 2, needed);
-        self.buf = try allocator.realloc(self.buf, @min(geometric, limit));
+        try self.grow(allocator, @min(geometric, bound));
     }
 
     /// The exact-growth sibling for a caller whose retained bytes are a hard
@@ -85,14 +107,31 @@ pub const Spill = struct {
     /// ownership transfer.
     pub fn ensureUnusedCapacityPrecise(self: *Spill, allocator: std.mem.Allocator, incoming_len: usize) std.mem.Allocator.Error!void {
         const needed = std.math.add(usize, self.len, incoming_len) catch return error.OutOfMemory;
-        if (self.buf.len < needed) self.buf = try allocator.realloc(self.buf, needed);
+        if (self.fits(incoming_len, needed)) return;
+        if (needed > max_bytes) return error.OutOfMemory;
+        try self.grow(allocator, needed);
+    }
+
+    /// Replace the buffer with one of `capacity` bytes, the waiting bytes at
+    /// its front.
+    fn grow(self: *Spill, allocator: std.mem.Allocator, capacity: usize) std.mem.Allocator.Error!void {
+        if (self.head == 0) {
+            self.buf = try allocator.realloc(self.buf, capacity);
+            return;
+        }
+        const grown = try allocator.alloc(u8, capacity);
+        @memcpy(grown[0..self.len], self.bytes());
+        allocator.free(self.buf);
+        self.buf = grown;
+        self.head = 0;
     }
 
     /// Commit bytes after reserving capacity.
     pub fn absorbBytesAssumeCapacity(self: *Spill, incoming: []const u8) void {
-        std.debug.assert(incoming.len <= self.buf.len - self.len);
-        @memcpy(self.buf[self.len..][0..incoming.len], incoming);
-        self.len += incoming.len;
+        const end = @as(usize, self.head) + self.len;
+        std.debug.assert(incoming.len <= self.buf.len - end);
+        @memcpy(self.buf[end..][0..incoming.len], incoming);
+        self.len += @intCast(incoming.len);
     }
 
     /// Drop the bytes absorbed after a mark: the spill keeps its first `len`
@@ -100,12 +139,13 @@ pub const Spill = struct {
     /// the length it recorded before absorbing.
     pub fn truncate(self: *Spill, len: usize) void {
         std.debug.assert(len <= self.len);
-        self.len = len;
+        self.len = @intCast(len);
     }
 
-    /// Drop `n` consumed bytes (one decoded frame) off the front. Leftover bytes
-    /// (the start of the next frame), compact forward and keep the spill
-    /// active. Consuming zero bytes from an active spill leaves it untouched.
+    /// Drop `n` consumed bytes (one decoded frame) off the front. Leftover
+    /// bytes (the start of the next frame) stay where they are and keep the
+    /// spill active, so draining many parked frames one at a time reads each
+    /// byte once.
     ///
     /// `retain` is how much capacity a fully drained spill keeps, and it is the
     /// one place the tiers legitimately differ. The connection loop passes `0`,
@@ -116,15 +156,12 @@ pub const Spill = struct {
     /// is a per-call number rather than a field every connection would carry.
     pub fn consume(self: *Spill, allocator: std.mem.Allocator, n: usize, retain: usize) void {
         std.debug.assert(n <= self.len);
-        const remaining = self.len - n;
-        if (remaining > 0) {
-            // An incomplete frame consumes nothing. Copying that prefix onto
-            // itself on every fragment makes assembly quadratic in its size.
-            if (n == 0) return;
-            @memmove(self.buf[0..remaining], self.buf[n..][0..remaining]);
-            self.len = remaining;
+        if (n < self.len) {
+            self.head += @intCast(n);
+            self.len -= @intCast(n);
             return;
         }
+        self.head = 0;
         self.len = 0;
         if (self.buf.len <= retain) return;
         if (retain != 0 and allocator.resize(self.buf, retain)) {

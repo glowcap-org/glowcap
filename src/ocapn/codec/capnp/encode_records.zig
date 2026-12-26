@@ -8,6 +8,7 @@
 const std = @import("std");
 
 const model = @import("model");
+const syrup = @import("syrup");
 const encode_layout = @import("encode_layout.zig");
 const layout = @import("layout.zig");
 const wire = layout.wire;
@@ -161,15 +162,20 @@ pub fn encodeHandoff(b: *wire.Builder, allocator: std.mem.Allocator, handoff: vi
     return loc;
 }
 
+/// A give is its signed Syrup envelope, carried as one Data field. The
+/// signature covers those bytes on every codec, so a typed copy beside them
+/// could only lose what the gifter signed or disagree with it. A give built
+/// from typed fields renders the envelope here, into scratch freed before
+/// return.
 fn encodeHandoffGive(b: *wire.Builder, allocator: std.mem.Allocator, give: view.HandoffGive) EncodeError!StructLoc {
-    const loc = try allocStruct(b, allocator, 0, 6);
-    try setData(b, allocator, loc, 0, give.recipient_key);
-    // Structural PeerLocator (same layout as sturdyref / start-session).
-    setStructPtr(b, ptrIndex(loc, 1), try encodePeerLocator(b, allocator, give.exporter));
-    try setData(b, allocator, loc, 2, give.gifter_exporter_session);
-    try setData(b, allocator, loc, 3, give.gifter_side);
-    try setData(b, allocator, loc, 4, give.gift_id);
-    try setSignature(b, allocator, loc, 5, give.signature);
+    const loc = try allocStruct(b, allocator, 0, 1);
+    if (give.raw_signed) |signed| {
+        try setData(b, allocator, loc, 0, signed);
+        return loc;
+    }
+    const signed = try syrup.signedHandoffGiveEnvelope(allocator, give);
+    defer allocator.free(signed);
+    try setData(b, allocator, loc, 0, signed);
     return loc;
 }
 

@@ -193,7 +193,7 @@ pub const PreparedShorteningCallback = struct {
         // settling listener, so a claimed listener with no consumer to move
         // it onto is discarded here.
         if (self.settling_rearm) |rearm|
-            commitSettlingRearm(peer, self.plan.source, self.plan.shortened_to, rearm)
+            commitSettlingRearm(peer, self.plan.source, rearm)
         else if (self.plan.source_has_settling)
             peer.session_state.discardUnconsumedPromiseSettlingListener(self.plan.source);
         self.settling_rearm = null;
@@ -291,13 +291,17 @@ pub const PreparedSettlingRearm = struct {
     }
 };
 
+/// Move `source`'s settling listener to where a listen on `shortened_to` is
+/// addressed, the end of the chain `shortened_to` already shortened along,
+/// so the promise there has one settling listener however a listen reaches it.
 pub fn prepareSettlingRearm(
     self: *Peer,
     pending_batch: *engine.Peer.PendingBatch,
     source: session.PromiseIncarnation,
-    target: model.ImportPosition,
+    shortened_to: model.ImportPosition,
 ) !?PreparedSettlingRearm {
     if (!self.session_state.promiseSettlingListenerClaimed(source)) return null;
+    const target = self.session_state.promiseWirePosition(shortened_to);
     var move = try self.session_state.preparePromiseSettlingMove(source, target);
     var move_is_owned = true;
     errdefer if (move_is_owned) move.deinit(self.allocator);
@@ -336,12 +340,12 @@ pub fn prepareSettlingRearm(
 pub fn commitSettlingRearm(
     self: *Peer,
     source: session.PromiseIncarnation,
-    target: model.FarRef,
     prepared_in: PreparedSettlingRearm,
 ) void {
     var prepared = prepared_in;
+    const target = prepared.move.target;
     if (!prepared.move.converges) {
-        const message = settlingListen(self, prepared.listener_export, target);
+        const message = settlingListen(self, prepared.listener_export, model.FarRef.promise(target.int()));
         self.session_state.recordPreparedSend(message);
         self.pushPendingAssume(prepared.reservation.?, .{ .message = message });
         prepared.reservation = null;
@@ -350,7 +354,7 @@ pub fn commitSettlingRearm(
     if (prepared.node_services) |services|
         services.commitPromiseShortening(
             source.position.int(),
-            target.import_position.int(),
+            target.int(),
             prepared.node_listener_export.int(),
             prepared.move.converges,
         );

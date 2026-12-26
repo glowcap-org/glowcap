@@ -283,4 +283,5 @@ pub const expectEnd = syntax.expectEnd;
 pub const readLocatorOwned = locator.readLocatorOwned;
 pub const readLocatorView = locator.readLocatorView;
 pub const decodeSignedHandoffGiveOwned = values.decodeSignedHandoffGiveOwned;
+pub const readSignedHandoffGiveView = values.readSignedHandoffGiveView;
 pub const signedGivePayload = values.signedGivePayload;

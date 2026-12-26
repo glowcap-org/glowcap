@@ -125,6 +125,24 @@ pub fn wrapSignedHandoffGive(
     return render.renderRecordExact(allocator, signing.writeSigEnvelope, .{ give_record, signature });
 }
 
+/// The `<desc:sig-envelope …>` of a borrowed give: its verbatim signed bytes
+/// when it carries them, and the envelope rendered from its typed fields and
+/// signature otherwise. Caller owns the result.
+pub fn signedHandoffGiveEnvelope(
+    allocator: std.mem.Allocator,
+    give: model.view.HandoffGive,
+) ![]u8 {
+    var scratch: ProjectedHints = .{};
+    defer scratch.deinit(allocator);
+    var projected = give;
+    if (give.raw_signed == null) projected.exporter.hints = try scratch.project(allocator, give.exporter.hints);
+    return render.renderRecordExact(allocator, writeSignedGive, .{ allocator, projected });
+}
+
+fn writeSignedGive(sink: anytype, allocator: std.mem.Allocator, give: model.view.HandoffGive) !void {
+    return signing.writeSignedGive(allocator, sink, give);
+}
+
 /// Canonical signed bytes for a `desc:handoff-receive`: the Syrup encoding of the
 /// inner `<desc:handoff-receive receiving-session receiving-side handoff-count
 /// <signed-give>>` record, the byte domain the recipient's `desc:sig-envelope`

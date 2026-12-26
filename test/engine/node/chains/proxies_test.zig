@@ -393,6 +393,55 @@ test "a shortening merge re-keys every moved recipient onto its target" {
     try std.testing.expectEqual(@as(usize, 2), try recipientChain(&node, two));
 }
 
+test "a shortening merge past the recipient cap moves every recipient and keeps the home session" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xd4)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{ .captp_version = .next });
+    const recipient = try node.registerPeer(.{});
+    var counterpart = try harness.openKeyedSessionWithCounterpart(allocator, &node, node.peer(home).?, @as([crypto.seed_bytes]u8, @splat(0xd5)));
+    defer counterpart.deinit();
+    const home_peer = node.peer(home).?;
+
+    // The target is full and the source holds one more. Both were admitted
+    // under the cap, and the home that links them did nothing to refuse.
+    const source: u64 = 4;
+    const target: u64 = 6;
+    var source_shortening: model.ExportPosition = undefined;
+    for ([_]u64{ target, source }) |position| {
+        try home_peer.session_state.registerImport(.from(position));
+        if (position == source) source_shortening = home_peer.session_state.exports.nextPosition();
+        try engine.listen.ensureShorteningListener(home_peer, .from(position));
+    }
+    for (0..Node.max_proxy_recipients) |_| try join(&node, home, recipient, target);
+    try std.testing.expectError(error.ProxyRecipientCapExceeded, join(&node, home, recipient, target));
+    try join(&node, home, recipient, source);
+    while ((try home_peer.step()) != .idle) {}
+    while (home_peer.takeOutbound()) |frame| {
+        var taken = frame;
+        taken.deinit();
+    }
+
+    const shortening_args = [_]model.Argument{
+        .{ .symbol = "fulfill" },
+        .{ .reference = .{ .near = model.NearRef.promise(target) } },
+    };
+    var shortening = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(source_shortening.int()) },
+        .args = &shortening_args,
+    } });
+    defer shortening.deinit();
+    try home_peer.recvBorrowed(shortening.view());
+    while ((try home_peer.step()) != .idle) {}
+    try std.testing.expect(home_peer.sessionIsOpen());
+    try std.testing.expectEqual(@as(usize, 1), node.promise_proxies.count());
+    try std.testing.expectEqual(Node.max_proxy_recipients + 1, onlyProxy(&node).recipients.items.len);
+    try std.testing.expectEqual(Node.max_proxy_recipients + 1, try recipientChain(&node, recipient));
+    // The merged row is over the cap, so it admits no one new.
+    try std.testing.expectError(error.ProxyRecipientCapExceeded, join(&node, home, recipient, target));
+}
+
 test "a close of a session that is both a home and a recipient drains both chains" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0xca)));

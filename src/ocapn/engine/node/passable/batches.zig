@@ -210,7 +210,7 @@ pub fn retireRecipient(self: *Node, peer_handle: PeerHandle) void {
             // At cancellation the Host close that follows condemns and closes
             // this session before it sends again, so a carrier waiting behind
             // the removed row is dropped there and owes no flush.
-            _ = recipient.removeStagedRow(batch_id);
+            _ = recipient.removeStagedRow(batch_id, .abandoned);
         }
         spendTerminalReservations(self, &batch);
         queueLeaseReleases(self, &batch);
@@ -309,7 +309,7 @@ pub fn fail(self: *Node, batch_id: passable.BatchId, err: anyerror) Node.GiftOut
         // A row that was holding later carriers back releases them. The
         // flush spends one of the completion seats this batch does not
         // need. A retracted window removes the row before failing it.
-        if (recipient.removeStagedRow(batch_id) == .unblocked)
+        if (recipient.removeStagedRow(batch_id, .abandoned) == .unblocked)
             actions.pushReserved(self, .{ .flush = batch.recipient_peer });
         if (batch.failure_escrow != null) {
             delivered = breakEscrowed(self, &batch);

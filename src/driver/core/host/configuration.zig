@@ -114,6 +114,15 @@ pub const Options = struct {
         return options;
     }
 
+    /// Refuse a bound of zero, which would admit nothing. Construction and
+    /// the limit setter both ask here, so a Host never holds one.
+    pub fn validate(self: Options) InitError!void {
+        if (self.host_work_quantum == 0) return error.InvalidHostWorkQuantum;
+        if (self.max_sessions == 0 or self.limits.max_frame_bytes == 0 or self.limits.queue_cap == 0)
+            return error.InvalidSessionLimit;
+        if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
+    }
+
     /// Admission cap shortcut (`limits.max_frame_bytes`).
     pub fn frameCap(self: Options) usize {
         return self.limits.max_frame_bytes;
@@ -143,7 +152,8 @@ pub fn setReleaseOnDrop(self: *Host, enabled: bool) error{ ReenteredHost, WrongT
 /// leaves that field unchanged. Already-open sessions keep the limits they
 /// were minted with. `max_sessions` is the Host-wide cap and takes effect at
 /// the next mint. A zero outbound high water refuses
-/// `error.InvalidOutboundHighWater`.
+/// `error.InvalidOutboundHighWater`, any other zero refuses
+/// `error.InvalidSessionLimit`, and a refused call changes nothing.
 pub fn setSessionLimits(
     self: *Host,
     max_frame_bytes: ?usize,
@@ -153,17 +163,18 @@ pub fn setSessionLimits(
     max_sessions: ?usize,
 ) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater }!void {
     try admission.admitConfigurationMutation(self);
-    if (outbound_high_water_bytes) |value| if (value == 0) return error.InvalidOutboundHighWater;
-    if (max_sessions) |cap| {
-        if (cap == 0) return error.InvalidSessionLimit;
-        self.opts.max_sessions = cap;
-    }
-    if (max_frame_bytes) |value| self.opts.limits.max_frame_bytes = value;
-    if (queue_cap) |value| self.opts.limits.queue_cap = value;
-    if (outbound_high_water_bytes) |value| self.opts.outbound_high_water_bytes = value;
-    if (max_retained_sent_answer_bytes) |value| {
-        self.opts.limits.max_retained_sent_answer_bytes = value;
-    }
+    var next = self.opts;
+    if (max_sessions) |cap| next.max_sessions = cap;
+    if (max_frame_bytes) |value| next.limits.max_frame_bytes = value;
+    if (queue_cap) |value| next.limits.queue_cap = value;
+    if (outbound_high_water_bytes) |value| next.outbound_high_water_bytes = value;
+    if (max_retained_sent_answer_bytes) |value| next.limits.max_retained_sent_answer_bytes = value;
+    next.validate() catch |err| switch (err) {
+        // The quantum is not among the fields above, and `init` validated it.
+        error.InvalidHostWorkQuantum => unreachable,
+        error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
+    };
+    self.opts = next;
 }
 
 /// Configure the Vat's independent per-ingress queue budget at bootstrap,

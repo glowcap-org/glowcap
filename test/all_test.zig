@@ -153,6 +153,7 @@ comptime {
         _ = @import("codec/syrup/view_test.zig");
         _ = @import("codec/capnp_test.zig");
         _ = @import("codec/capnp_malformed_test.zig");
+        _ = @import("codec/capnp_flag_word_test.zig");
         _ = @import("codec/capnp_word_run_test.zig");
         _ = @import("codec/capnp_view_encode_test.zig");
         _ = @import("codec/sequence_length_test.zig");
@@ -250,6 +251,7 @@ comptime {
         _ = @import("engine/node/dial/id_route_test.zig");
         _ = @import("engine/node/dial/exporter_cache_test.zig");
         _ = @import("engine/node/dial/conflict_test.zig");
+        _ = @import("engine/node/dial/cancellation_test.zig");
         _ = @import("engine/node/withdraw_test.zig");
         _ = @import("engine/node/enroll_test.zig");
         _ = @import("engine/node/relay_test.zig");
@@ -329,6 +331,7 @@ comptime {
         _ = @import("driver/host_runtime_step/relief_seat_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/external_close_failure_test.zig");
+        _ = @import("driver/host_runtime_multiplexed/close_progress_test.zig");
         _ = @import("driver/host_runtime_multiplexed/detached_abort_test.zig");
         _ = @import("driver/host_runtime_multiplexed/inproc_resident_test.zig");
         _ = @import("driver/host_runtime_multiplexed/relay_resident_test.zig");

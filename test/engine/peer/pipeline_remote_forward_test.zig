@@ -404,6 +404,11 @@ test "stored forwarding import release shares the retained byte and live answer 
     try std.testing.expectError(error.QueueCapExceeded, releases.prepareForIntroduced(&state, &.{.from(88)}));
     try std.testing.expectEqual(@as(usize, 0), state.retained_sent_answer_bytes);
     try std.testing.expectEqual(@as(usize, 0), state.import_release_outbox.?.active_batches);
+
+    // The largest answer count an embedder can name leaves the bound open.
+    state.limits.max_inbound_answers = std.math.maxInt(usize);
+    const batch = (try releases.prepareForIntroduced(&state, &.{.from(88)})).?;
+    batch.destroy(&state);
 }
 
 test "a collected baseline reply still forwards the original call without borrowing a replacement question" {

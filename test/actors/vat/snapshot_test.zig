@@ -303,7 +303,7 @@ test "an actor id is never reissued after a restore" {
     try std.testing.expect(before.local != after.local);
 }
 
-test "restore publishes its actor table before discarded state cleanup reenters" {
+test "state a restore discards is cleaned up at the next turn, against the restored table" {
     const Trace = struct {
         subject: actors.Ref = undefined,
         created: ?actors.Ref = null,
@@ -344,9 +344,13 @@ test "restore publishes its actor table before discarded state cleanup reenters"
         defer snap.deinit();
         _ = try vat.near(trace.subject, .{ .verb = "arm" });
         try vat.restore(&snap);
+        try std.testing.expectEqual(@as(usize, 0), trace.drops);
+        try std.testing.expect(vat.hasRetiredState());
+        // The next turn's opening runs the discarded state's destructor,
+        // which calls into the restored actors and grows their table.
+        try std.testing.expectEqual(@as(i64, 0), (try vat.near(trace.subject, .{ .verb = "get" })).integer);
         try std.testing.expectEqual(@as(usize, 1), trace.drops);
         try std.testing.expectEqual(@as(?i64, 0), trace.observed);
-        try std.testing.expectEqual(@as(i64, 0), (try vat.near(trace.subject, .{ .verb = "get" })).integer);
         try std.testing.expectEqual(@as(i64, 42), (try vat.near(trace.created.?, .{ .verb = "get" })).integer);
     }
 }
@@ -428,4 +432,29 @@ test "restore rewinds a hosted actor's state and leaves its network session wher
         try std.testing.expectEqual(expected, result);
     }
     try std.testing.expect(pair.p1.sessionIsOpen() and pair.p2.sessionIsOpen());
+}
+
+/// Answers with bytes it lends from its own state.
+const Lender = struct {
+    label: [8]u8 = "old-name".*,
+
+    pub fn handle(self: *@This(), _: *Turn, _: Delivery) !model.Argument {
+        return .{ .bytes = &self.label };
+    }
+};
+
+test "a reply lent before a restore is readable until the next turn" {
+    var wrapper: poison.PoisonOnFree = .{ .inner = std.testing.allocator };
+    var vat = actors.Vat.init(wrapper.allocator());
+    defer vat.deinit();
+    var before = try vat.snapshot();
+    defer before.deinit();
+
+    // The restore drops the lender's row, as a released root does, and its
+    // state stays until the turn boundary that ends a lent reply.
+    const lender = try vat.spawn(Lender, .{});
+    const reply = try vat.near(lender, .{ .verb = "label" });
+    try vat.restore(&before);
+    try std.testing.expectEqualStrings("old-name", reply.bytes);
+    try std.testing.expect(vat.hasRetiredState());
 }

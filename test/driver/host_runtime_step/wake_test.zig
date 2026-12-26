@@ -144,3 +144,17 @@ test "wakeReadiness raises the descriptor from another thread, and a sessionless
     const still_ready = try std.posix.poll(&fds, 0);
     try std.testing.expectEqual(@as(usize, 0), still_ready);
 }
+
+test "a blocking step with no source to wait on rests for its timeout" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    // No resident, listener, or mailbox: nothing can end the wait early.
+    var runtime = try driver.HostRuntime.init(allocator, io, .{}, .ephemeral, opts);
+    defer runtime.deinit();
+    const started_ms = net.clock.nowMs(io);
+    try std.testing.expectEqual(@as(?net.Progress, null), try runtime.stepAny(60));
+    try std.testing.expect(net.clock.nowMs(io) - started_ms >= 50);
+}

@@ -149,10 +149,19 @@ pub fn stepAnyToward(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) !?net.
 /// canceling its own I/O task keeps both the loop and its pending actions.
 fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ LoopTerminal, Canceled }!?net.Progress {
     if (self.terminal_failure != null) return error.LoopTerminal;
+    const close_was_pending = self.closeOutcome() == .pending;
+    const progress = try stepTurn(self, timeout_ms, goal);
+    // The step that completes the close answers progress once, wherever in
+    // the turn it completed, so an embedder that waits on step activity
+    // observes the close without polling for it.
+    if (close_was_pending and self.closeOutcome() != .pending) return .idle;
+    return progress;
+}
+
+fn stepTurn(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ LoopTerminal, Canceled }!?net.Progress {
     self.readTurnClock();
     defer self.turn_ms = null;
     const open_wires = self.open_wire_count;
-    const close_was_pending = self.closeOutcome() == .pending;
     progressCloses(self) catch |err| return turnFailure(self, err);
     if (self.terminal_failure != null) return error.LoopTerminal;
     if (self.closeOutcome() != .pending) {
@@ -161,10 +170,7 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
         // would hold the readiness descriptor raised for good.
         drainReadinessWake(self);
         if (self.terminal_failure != null) return error.LoopTerminal;
-        // The step that completes the close answers progress once, so an
-        // embedder that waits on step activity observes the close without
-        // polling for it.
-        return if (close_was_pending) .idle else null;
+        return null;
     }
     Internal.applySettleMailbox(self) catch |err| return turnFailure(self, err);
     // Input the sweep moved is progress no source reports, so a step that

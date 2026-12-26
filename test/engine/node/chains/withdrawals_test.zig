@@ -70,7 +70,7 @@ test "an exporter's close fails only its withdrawals and keeps another exporter'
     // A claimed resolve unlinks the middle row.
     var keys: [3]Key = undefined;
     const middle = chainKeys(&node, closing, &keys)[1];
-    try std.testing.expect(try node.claimResolve(closing, harness.withdrawTarget(&node, closing, middle.answer), .{ .far = 5 }));
+    try std.testing.expect(try node.claimResolve(closing, harness.withdrawTarget(&node, closing, middle.answer), .{ .far = .object(5) }));
     _ = node.nextAction().?; // the settle
     try std.testing.expectEqual(@as(usize, 2), try withdrawChain(&node, closing));
 
@@ -87,9 +87,9 @@ test "an exporter's close fails only its withdrawals and keeps another exporter'
     const order = chainKeys(&node, staying, &keys);
     const head = order[0];
     const tail = order[2];
-    try std.testing.expect(try node.claimResolve(staying, harness.withdrawTarget(&node, staying, head.answer), .{ .far = 6 }));
+    try std.testing.expect(try node.claimResolve(staying, harness.withdrawTarget(&node, staying, head.answer), .{ .far = .object(6) }));
     try std.testing.expectEqual(@as(usize, 2), try withdrawChain(&node, staying));
-    try std.testing.expect(try node.claimResolve(staying, harness.withdrawTarget(&node, staying, tail.answer), .{ .far = 7 }));
+    try std.testing.expect(try node.claimResolve(staying, harness.withdrawTarget(&node, staying, tail.answer), .{ .far = .object(7) }));
     try std.testing.expectEqual(@as(usize, 1), try withdrawChain(&node, staying));
 }
 
@@ -109,17 +109,17 @@ test "a claim refused for memory leaves its withdrawal on the chain" {
     const head = chainKeys(&node, exporter, &keys)[0];
     const target = harness.withdrawTarget(&node, exporter, head.answer);
     failing.fail_index = failing.alloc_index;
-    try std.testing.expectError(error.OutOfMemory, node.claimResolve(exporter, target, .{ .far = 8 }));
+    try std.testing.expectError(error.OutOfMemory, node.claimResolve(exporter, target, .{ .far = .object(8) }));
     failing.fail_index = std.math.maxInt(usize);
     try std.testing.expectEqual(@as(usize, 2), try withdrawChain(&node, exporter));
     try std.testing.expectEqual(@as(u32, 2), node.peers.getPtr(exporter).?.pending_withdraw_count);
     try std.testing.expect(node.nextAction() == null);
 
     // The retried claim takes the row once.
-    try std.testing.expect(try node.claimResolve(exporter, target, .{ .far = 8 }));
+    try std.testing.expect(try node.claimResolve(exporter, target, .{ .far = .object(8) }));
     _ = node.nextAction().?.settle;
     try std.testing.expectEqual(@as(usize, 1), try withdrawChain(&node, exporter));
-    try std.testing.expect(!try node.claimResolve(exporter, target, .{ .far = 8 }));
+    try std.testing.expect(!try node.claimResolve(exporter, target, .{ .far = .object(8) }));
 
     // The exporter's close fails the one left.
     node.removePeer(exporter);

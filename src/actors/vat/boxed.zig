@@ -404,7 +404,9 @@ pub fn snapshot(self: *Vat) Error!Snapshot {
 /// Rewind the local actor heap to `snap`: re-point every actor at the
 /// snapshot's shared boxes. Requires quiescence. The
 /// new table is built (sharing the snapshot's boxes) before the live boxes are
-/// released, so a mid-build failure leaves the live heap intact. `snap` stays
+/// retired, so a mid-build failure leaves the live heap intact. A retired box
+/// stays until the next outermost-turn boundary, as a released actor's does,
+/// so a reply lent before the restore is still readable. `snap` stays
 /// reusable across repeated restores. Touches local actor state only, never
 /// the peer, exports, far listeners, or arenas.
 pub fn restore(self: *Vat, snap: *const Snapshot) Error!void {
@@ -427,12 +429,13 @@ pub fn restore(self: *Vat, snap: *const Snapshot) Error!void {
         try rebuilt.put(self.allocator, entry.key_ptr.*, .{ .box = entry.value_ptr.*, .roots = current.roots });
         entry.value_ptr.*.refs += 1;
     }
-    // Publish before cleanup: destructors can call into the restored actors or
-    // grow their table. Iterate only the detached table while releasing it.
+    // One slot for each box retired here, and the slot every restored actor
+    // keeps for its own retirement (`reserveRetirementCapacity`).
+    try self.retired_boxes.ensureUnusedCapacity(self.allocator, self.actors.count() + rebuilt.count());
     var previous = self.actors;
     self.actors = rebuilt;
     var lit = previous.valueIterator();
-    while (lit.next()) |cell| releaseBox(self.allocator, cell.box);
+    while (lit.next()) |cell| self.retired_boxes.appendAssumeCapacity(cell.box);
     previous.deinit(self.allocator);
     // `actor_ids` is *not* rewound. An actor id is what the
     // export table maps a wire position to, and that table is not part of a

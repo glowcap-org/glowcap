@@ -17,6 +17,7 @@
 
 const std = @import("std");
 const model = @import("model");
+const syrup = @import("syrup");
 const limits = @import("codec_limits");
 const layout = @import("../layout.zig");
 
@@ -269,7 +270,7 @@ fn projectSturdyRef(ctx: RecordCtx) model.view.ProjectError!model.view.SturdyRef
 
 fn projectHandoff(ctx: RecordCtx) model.view.ProjectError!model.view.Handoff {
     const reader = layout.readerFromFrame(ctx.bytes) catch return error.MalformedView;
-    return neutralHandoffFromStruct(reader, recordLoc(ctx), null) catch return error.MalformedView;
+    return neutralHandoffFromStruct(reader, recordLoc(ctx)) catch return error.MalformedView;
 }
 
 /// Carry one struct location through a lazy record's `Ctx`, the way
@@ -386,8 +387,11 @@ pub fn hintEntry(reader: Reader, loc: StructLoc) Error!model.HintEntry {
 }
 
 fn neutralPeerLocator(reader: Reader, loc: StructLoc, comptime observe_hints: ?HintListObserver) Error!model.view.PeerLocator {
-    const empty_false = (try reader.dataWord(loc, 0)) & 1 != 0;
-    const wire_form: model.Hints.WireForm = if (empty_false) .boolean_false else .map;
+    const wire_form: model.Hints.WireForm = switch (try reader.dataWord(loc, 0)) {
+        0 => .map,
+        1 => .boolean_false,
+        else => return Error.MalformedFrame,
+    };
     // `compositeList` is null for an empty list, so a list it returns has
     // at least one entry.
     const clist = (try compositeList(reader, loc, 2)) orelse return .{
@@ -446,9 +450,9 @@ pub fn neutralArgument(
         .@"error" => .{ .@"error" = try neutralErrorView(reader, (try reader.followStruct(loc, 0)) orelse return Error.MalformedFrame) },
         .handoff => blk: {
             const handoff_loc = (try reader.followStruct(loc, 0)) orelse return Error.MalformedFrame;
-            // The metered pass walks the envelope's hint lists; the
-            // projection stays lazy (`model.view.Lazy`).
-            if (comptime observe_hints != null) _ = try neutralHandoffFromStruct(reader, handoff_loc, observe_hints);
+            // The metered pass reads the handoff once, so a malformed one
+            // refuses the frame; the projection stays lazy (`model.view.Lazy`).
+            if (comptime observe_hints != null) _ = try neutralHandoffFromStruct(reader, handoff_loc);
             break :blk .{ .handoff = .fromBacking(recordCtx(reader, handoff_loc), projectHandoff) };
         },
         .string => .{ .string = try borrowedText(reader, loc, 0) },
@@ -564,34 +568,36 @@ fn neutralStructBacking(
     return model.view.StructEntries.fromBacking(ctxFromComposite(reader, clist), &neutral_struct_vtable);
 }
 
-fn neutralHandoffFromStruct(reader: Reader, loc: StructLoc, comptime observe_hints: ?HintListObserver) Error!model.view.Handoff {
+fn neutralHandoffFromStruct(reader: Reader, loc: StructLoc) Error!model.view.Handoff {
     const disc = try enumFromWire(HandoffKind, try reader.dataWord(loc, 0));
     const inner = (try reader.followStruct(loc, 0)) orelse return Error.MalformedFrame;
     return switch (disc) {
-        .give => .{ .give = try neutralHandoffGive(reader, inner, observe_hints) },
-        .receive => try neutralHandoffReceive(reader, inner, observe_hints),
+        .give => .{ .give = try neutralHandoffGive(reader, inner) },
+        .receive => try neutralHandoffReceive(reader, inner),
     };
 }
 
-fn neutralHandoffGive(reader: Reader, loc: StructLoc, comptime observe_hints: ?HintListObserver) Error!model.view.HandoffGive {
-    const peer_loc = (try reader.followStruct(loc, 1)) orelse return Error.MalformedFrame;
-    const peer = try neutralPeerLocator(reader, peer_loc, observe_hints);
-    return .{
-        .recipient_key = try borrowedData(reader, loc, 0),
-        .exporter = peer,
-        .gifter_exporter_session = try borrowedData(reader, loc, 2),
-        .gifter_side = try borrowedData(reader, loc, 3),
-        .gift_id = try borrowedData(reader, loc, 4),
-        .signature = .{ .raw = try borrowedData(reader, loc, 5) },
+/// A give is its signed Syrup envelope in one Data field. The view borrows
+/// the frame, its typed fields are read from the envelope, and `raw_signed`
+/// is the envelope itself.
+fn neutralHandoffGive(reader: Reader, loc: StructLoc) Error!model.view.HandoffGive {
+    return syrup.readSignedHandoffGiveView(try borrowedData(reader, loc, 0)) catch |err| switch (err) {
+        error.InvalidFrameShape => Error.InvalidFrameShape,
+        error.MalformedFrame => Error.MalformedFrame,
+        error.UnsupportedArgument => Error.UnsupportedArgument,
+        error.UnsupportedMessage => Error.UnsupportedMessage,
+        error.UnsupportedReference => Error.UnsupportedReference,
+        // Only an encoder returns this, and reading renders nothing.
+        error.EncoderInvariantViolation => unreachable,
     };
 }
 
-fn neutralHandoffReceive(reader: Reader, loc: StructLoc, comptime observe_hints: ?HintListObserver) Error!model.view.Handoff {
+fn neutralHandoffReceive(reader: Reader, loc: StructLoc) Error!model.view.Handoff {
     return .{ .receive = .{
         .receiving_session = try borrowedData(reader, loc, 0),
         .receiving_side = try borrowedData(reader, loc, 1),
         .handoff_count = try reader.dataWord(loc, 0),
-        .signed_give = try neutralHandoffGive(reader, (try reader.followStruct(loc, 2)) orelse return Error.MalformedFrame, observe_hints),
+        .signed_give = try neutralHandoffGive(reader, (try reader.followStruct(loc, 2)) orelse return Error.MalformedFrame),
         .signature = .{ .raw = try borrowedData(reader, loc, 3) },
     } };
 }

@@ -237,6 +237,7 @@ test "retracting a staged gift retires its queued release without sending either
         try std.testing.expect(!recipient.canObserveAnswer(answer));
         try std.testing.expect(!recipient.isWireAnswer(answer));
         try std.testing.expect(recipient.session_state.outboundAnswer(answer.position) == null);
+        try std.testing.expect(recipient.session_state.outbound_answers.reservedStamp(answer.position) == null);
         try std.testing.expectEqual(@as(usize, 0), recipient.pending_send_bytes);
         try std.testing.expectEqual(@as(usize, 0), recipient.pending_send.reservations);
     }
@@ -256,7 +257,7 @@ test "staged withdrawal leaves later sends in place and honors reserved capacity
         } });
     }
     const second = @intFromPtr(&peer.pending_send.pending()[1]);
-    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1)) == .removed);
+    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1), .abandoned) == .removed);
     const first = @intFromPtr(&peer.pending_send.pending()[0]);
 
     // With no spare tail slot, another reservation must reclaim the head
@@ -276,10 +277,10 @@ test "staged withdrawal leaves later sends in place and honors reserved capacity
         try std.testing.expectEqual(id, @backingInt(row.item.staged.batch));
 
     // A late cancellation of the first batch cannot consume a newer one.
-    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1)) == .absent);
+    try std.testing.expect(peer.removeStagedRow(@fromBackingInt(1), .abandoned) == .absent);
     for (0..capacity) |i| {
         const newest = capacity + 1 - i;
-        try std.testing.expect(peer.removeStagedRow(@fromBackingInt(@intCast(newest))) == .removed);
+        try std.testing.expect(peer.removeStagedRow(@fromBackingInt(@intCast(newest)), .abandoned) == .removed);
     }
     try std.testing.expect(peer.pending_send.isEmpty());
 }

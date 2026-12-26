@@ -13,6 +13,7 @@ const plan = @import("plan.zig");
 const attempts = @import("dials/attempts.zig");
 const Openings = @import("dials/openings.zig").Openings;
 const exporter_cache = @import("dials/exporter_cache.zig");
+const cancellation = @import("dials/cancellation.zig");
 const withdrawals = @import("withdrawals.zig");
 const gift_recipe = @import("../handoffs/gifts/recipe.zig");
 
@@ -75,6 +76,12 @@ pub const Dialing = struct {
     /// Unsupported fallbacks cannot erase an earlier attempted connection.
     all_transports_unavailable: bool = true,
     waiters: std.ArrayList(Waiter) = .empty,
+
+    /// Whether nobody waits for this dial any longer. It then lives only
+    /// until the routes already running report, and takes no new one.
+    fn abandoned(self: *const Dialing) bool {
+        return self.waiters.items.len == 0 and !self.application_owned;
+    }
 };
 
 /// A winning route has settled the logical dial while these losing physical
@@ -93,7 +100,10 @@ pub const State = struct {
     /// Canonical identity -> ticket. Keys alias the pending row's identity.
     by_identity: std.StringHashMapUnmanaged(PendingId) = .empty,
     /// One future terminal failure seat per admitted waiter.
-    waiter_action_reservations: usize = 0,
+    waiter_action_reservations: u32 = 0,
+    /// Set when the owner asks for cancellation. A dial opened after that
+    /// would have no one to cancel it, so a later give fails instead.
+    cancel_requested: bool = false,
 };
 
 pub fn deinit(self: *Node) void {
@@ -218,60 +228,18 @@ pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usiz
 }
 
 /// Roll back a callback that refused before publishing its external effect.
+/// A dial cancelled meanwhile has no effect left to stop, so the rollback is
+/// that route's cancellation report.
 pub fn rollbackEffect(self: *Node, pending: PendingId, route_index: usize) void {
     const row = self.redeems.dials.pending.getPtr(pending) orelse return;
     switch (row.*) {
-        .dialing => |*entry| _ = entry.attempts.clearFlight(route_index),
+        .dialing => |*entry| if (entry.cancel_requested)
+            cancellation.cancelled(self, pending, route_index)
+        else {
+            _ = entry.attempts.clearFlight(route_index);
+        },
         .retiring => {},
     }
-}
-
-/// Seal all pending dials and yield each already-running effect exactly once
-/// for physical cancellation.
-pub const CancellationIterator = struct {
-    node: *Node,
-    pending_dials: std.AutoHashMapUnmanaged(PendingId, Pending).Iterator,
-    current_pending: PendingId = 0,
-    remaining_routes: u8 = 0,
-
-    pub fn next(self: *CancellationIterator) ?Cancellation {
-        const state = &self.node.redeems.dials;
-        if (popRoute(&self.remaining_routes)) |route_index|
-            return .{ .pending = self.current_pending, .route_index = route_index };
-        while (self.pending_dials.next()) |entry| {
-            const dialing = switch (entry.value_ptr.*) {
-                .dialing => |*value| value,
-                .retiring => continue,
-            };
-            if (dialing.cancel_requested) continue;
-            dialing.cancel_requested = true;
-            settleCancelledWaiters(self.node, dialing);
-            std.debug.assert(state.by_identity.remove(dialing.plan.identity));
-            const flights = dialing.attempts.in_flight;
-            if (flights == 0) {
-                var owned = dialing.*;
-                state.pending.removeByPtr(entry.key_ptr);
-                freeDialing(self.node, &owned);
-                continue;
-            }
-            self.current_pending = entry.key_ptr.*;
-            self.remaining_routes = flights;
-            return self.next();
-        }
-        return null;
-    }
-};
-
-pub const Cancellation = struct {
-    pending: PendingId,
-    route_index: usize,
-};
-
-pub fn requestCancellations(self: *Node) CancellationIterator {
-    return .{
-        .node = self,
-        .pending_dials = self.redeems.dials.pending.iterator(),
-    };
 }
 
 pub fn count(self: *const Node) usize {
@@ -319,36 +287,11 @@ pub fn cancelInlineGivesForPeer(self: *Node, recipient_peer: PeerHandle) void {
         if (kept == waiters.items.len) continue;
         releaseWaiterReservations(self, waiters.items.len - kept);
         waiters.shrinkRetainingCapacity(kept);
-        if (kept != 0 or
-            dialing.application_owned or
-            dialing.attempts.in_flight != 0)
-            continue;
+        if (!dialing.abandoned() or dialing.attempts.in_flight != 0) continue;
         var owned = dialing.*;
         std.debug.assert(state.by_identity.remove(owned.plan.identity));
         state.pending.removeByPtr(entry.key_ptr);
         freeDialing(self, &owned);
-    }
-}
-
-/// Physical cancellation completion. Idempotent when an ordinary outcome won.
-pub fn cancelled(self: *Node, pending: PendingId, route_index: usize) void {
-    if (route_index >= model.route_bundle.max_route_list_count) return;
-    const state = &self.redeems.dials;
-    const row = state.pending.getPtr(pending) orelse return;
-    switch (row.*) {
-        .dialing => |*entry| {
-            if (!entry.cancel_requested or !entry.attempts.inFlight(route_index)) return;
-            if (!entry.attempts.clearFlight(route_index)) return;
-            const removed = (state.pending.fetchRemove(pending) orelse unreachable).value;
-            var owned = removed.dialing;
-            freeDialing(self, &owned);
-        },
-        .retiring => |*routes| {
-            const route = attempts.bit(route_index);
-            if (routes.* & route == 0) return;
-            routes.* &= ~route;
-            if (routes.* == 0) std.debug.assert(state.pending.remove(pending));
-        },
     }
 }
 
@@ -367,7 +310,7 @@ pub fn publishFresh(self: *Node, pending_id: PendingId, dialing: Dialing, batch:
     }
 }
 
-fn freeDialing(self: *Node, entry: *Dialing) void {
+pub fn freeDialing(self: *Node, entry: *Dialing) void {
     for (entry.waiters.items) |waiter| self.allocator.free(waiter.give);
     releaseWaiterReservations(self, entry.waiters.items.len);
     entry.waiters.deinit(self.allocator);
@@ -375,30 +318,17 @@ fn freeDialing(self: *Node, entry: *Dialing) void {
     if (entry.exporter_locator) |locator| model.freePeerLocator(self.allocator, locator);
 }
 
-fn settleCancelledWaiters(self: *Node, pending: *Dialing) void {
-    releaseWaiterReservations(self, pending.waiters.items.len);
-    for (pending.waiters.items) |waiter| {
-        actions.pushReserved(self, .{ .fail = .{
-            .dest = redeem.failureDestination(waiter.dest),
-            .reason = Node.FailureReason.borrowed((BreakCause{}).withWithdrawal(), "host closing"),
-        } });
-        self.allocator.free(waiter.give);
-    }
-    pending.waiters.deinit(self.allocator);
-    pending.waiters = .empty;
-}
-
-fn popRoute(routes: *u8) ?usize {
+pub fn popRoute(routes: *u8) ?usize {
     if (routes.* == 0) return null;
     const index: usize = @ctz(routes.*);
     routes.* &= ~attempts.bit(index);
     return index;
 }
 
-fn releaseWaiterReservations(self: *Node, count_value: usize) void {
+pub fn releaseWaiterReservations(self: *Node, count_value: usize) void {
     const state = &self.redeems.dials;
     std.debug.assert(state.waiter_action_reservations >= count_value);
-    state.waiter_action_reservations -= count_value;
+    state.waiter_action_reservations -= @intCast(count_value);
 }
 
 pub fn exporterDialed(self: *Node, pending: PendingId, route_index: usize, exporter_peer: PeerHandle) !bool {
@@ -582,7 +512,16 @@ pub fn failed(self: *Node, pending: PendingId, route_index: usize, failure: Rout
     const pending_view = issuedRoute(self, pending, route_index) orelse return .stale;
     const waiter_count = pending_view.waiters.items.len;
 
-    const next = pending_view.attempts.previewAfterFailure(pending_view.plan, route_index);
+    const next: attempts.AfterFailure = switch (pending_view.attempts.previewAfterFailure(pending_view.plan, route_index)) {
+        .queue => |next_index| if (!pending_view.abandoned())
+            .{ .queue = next_index }
+        else if (pending_view.attempts.in_flight & ~attempts.bit(route_index) != 0)
+            .waiting
+        else
+            .exhausted,
+        .waiting => .waiting,
+        .exhausted => .exhausted,
+    };
     switch (next) {
         .queue => try actions.reserve(self, 1),
         .waiting, .exhausted => {},

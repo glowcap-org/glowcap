@@ -59,6 +59,9 @@ pub const receiveViewBytes = syrup.canonicalHandoffReceiveViewSignedBytes;
 /// receives.
 pub const wrapGive = syrup.wrapSignedHandoffGive;
 
+/// The signed envelope of a borrowed give, verbatim when the give carries it.
+pub const giveEnvelope = syrup.signedHandoffGiveEnvelope;
+
 /// Decode a signed give envelope into an owned model value.
 pub const decodeGiveOwned = syrup.decodeSignedHandoffGiveOwned;
 

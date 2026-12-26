@@ -33,10 +33,7 @@ pub const OutboundStagingError = std.mem.Allocator.Error || session.Error || cod
     SessionNotOpen,
 };
 pub const HandoffCountError = error{HandoffCountExhausted};
-pub const PromiseShorteningError = std.mem.Allocator.Error || error{
-    UnexpectedMessage,
-    ProxyRecipientCapExceeded,
-};
+pub const PromiseShorteningError = std.mem.Allocator.Error || error{UnexpectedMessage};
 
 /// Scheduler-only identity for one gift dependency. The BLAKE3 tag keeps
 /// partner-chosen gift ids out of the Node's coordination tables while the

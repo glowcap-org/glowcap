@@ -471,3 +471,40 @@ test "nested foreign promises share one prepared home listener" {
     };
     try std.testing.expectEqual(@as(usize, 2), settlement_flushes);
 }
+
+test "one recipient's pending inline gifts do not count against another recipient" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x76)));
+    defer node.deinit();
+
+    const busy_id = try node.registerPeer(.{});
+    const small_id = try node.registerPeer(.{ .limits = .{ .queue_cap = 2 } });
+    const exporter_id = try node.registerPeer(.{});
+    var counterparts: [3]engine.Peer = undefined;
+    for ([_]engine.PeerHandle{ busy_id, small_id, exporter_id }, &counterparts, 0..) |id, *slot, i| {
+        slot.* = try openKeyedSessionWithCounterpart(
+            allocator,
+            &node,
+            node.peer(id).?,
+            @as([crypto.seed_bytes]u8, @splat(@intCast(0x77 + i))),
+        );
+    }
+    defer for (&counterparts) |*slot| slot.deinit();
+
+    const busy = node.peer(busy_id).?;
+    const small = node.peer(small_id).?;
+    try busy.session_state.registerImport(.from(2));
+    try small.session_state.registerImport(.from(2));
+    try node.peer(exporter_id).?.session_state.registerImport(.from(4));
+    const foreign = try node.enrollForeign(exporter_id, model.FarRef.object(4));
+    const message: model.Message = .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(2) },
+        .args = &.{.{ .reference = foreign }},
+    } };
+
+    try busy.sendBorrowed(message);
+    try busy.sendBorrowed(message);
+    try small.sendBorrowed(message);
+    try std.testing.expectEqual(@as(usize, 3), node.pendingGiftEffects());
+    while (node.nextAction()) |action| _ = node.giftIdFailed(action.need_gift_id.ticket);
+}

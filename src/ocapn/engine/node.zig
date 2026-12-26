@@ -60,6 +60,7 @@ const proxy_settlement = @import("node/proxies/settlement.zig");
 const proxy_topology = @import("node/proxies/topology.zig");
 const redeem = @import("node/redeem.zig");
 const redeem_dials = @import("node/redeem/dials.zig");
+const redeem_dial_cancellation = @import("node/redeem/dials/cancellation.zig");
 const redeem_dial_admission = @import("node/redeem/dials/admission.zig");
 const dial_staging = @import("node/redeem/dials/staging.zig");
 const redeem_exporter_cache = @import("node/redeem/dials/exporter_cache.zig");
@@ -492,7 +493,7 @@ pub const Node = struct {
     pub const dialHasSiblingInFlight = redeem_dials.hasSiblingInFlight;
     pub const dialEffectBeginnable = redeem_dials.effectBeginnable;
     pub const rollbackDialEffect = redeem_dials.rollbackEffect;
-    pub const requestDialCancellations = redeem_dials.requestCancellations;
+    pub const requestDialCancellations = redeem_dial_cancellation.requestCancellations;
     pub const pendingDialCount = redeem_dials.count;
     pub const dialServesIdentity = redeem_dials.servesIdentity;
     pub const pendingDialCancellationCapacity = redeem_dials.cancellationCapacity;
@@ -513,7 +514,7 @@ pub const Node = struct {
         gift_tickets.cancelAll(self);
     }
 
-    pub const dialCancelled = redeem_dials.cancelled;
+    pub const dialCancelled = redeem_dial_cancellation.cancelled;
 
     pub const hasAction = node_actions.hasAction;
     pub const peekAction = node_actions.peekAction;

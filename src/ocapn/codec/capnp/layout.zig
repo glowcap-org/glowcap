@@ -24,7 +24,7 @@ pub const Error = error{
 
 /// The encode-side error set: the structural refusals plus the allocator
 /// failure the builder can hit while it grows the segment.
-pub const EncodeError = Error || std.mem.Allocator.Error || model.view.ProjectError;
+pub const EncodeError = Error || std.mem.Allocator.Error || model.view.ProjectError || error{EncoderInvariantViolation};
 
 /// Union discriminant for the `model.Message` body. The explicit values are the
 /// Cap'n Proto wire ids and must stay stable. The comptime mirror below binds
