@@ -45,7 +45,7 @@ const Rig = struct {
     calls: usize = 0,
     resolvers: [2]u64 = .{ 0, 0 },
     target: driver_core.Capability = undefined,
-    pending: [2]?*driver_core.Host.Call = .{ null, null },
+    vows: [2]u64 = undefined,
 
     /// A runtime whose core holds `count` deferred local answers.
     fn init(self: *Rig, count: usize) !void {
@@ -62,14 +62,16 @@ const Rig = struct {
         const reservation = try host.reserveFreshCapability(null);
         const actor = try host.vat.spawn(driver_core.Hosting(Deferring), .{ .inner = .{ .calls = &self.calls, .resolvers = &self.resolvers } });
         self.target = host.adoptReservedLocalCapability(reservation, actor);
-        for (self.pending[0..count]) |*slot| {
-            slot.* = try host.callLocalCapability(a, self.target, "work", &.{.{ .integer = 1 }}, 512);
+        // A public completion owns its reply in a Host arena. A direct
+        // Call already has fixed reply storage and needs no allocation.
+        for (self.vows[0..count]) |*slot| {
+            slot.* = try host.sendApplicationValues(self.target, "work", &.{.{ .integer = 1 }}, a);
         }
         while (self.calls < count) _ = try self.runtime.stepAny(0);
     }
 
     fn deinit(self: *Rig) void {
-        for (self.pending) |call| if (call) |c| c.deinit();
+        for (self.vows[0..self.calls]) |id| self.runtime.core.vowRelease(id) catch unreachable;
         self.runtime.core.releaseCapabilityTerminal(self.target);
         self.runtime.deinit();
     }
@@ -88,8 +90,16 @@ const Rig = struct {
         self.failing.fail_index = std.math.maxInt(usize);
     }
 
-    fn ready(self: *const Rig, index: usize) bool {
-        return self.pending[index].?.result() == .ready;
+    fn expectReply(self: *const Rig, index: usize) !void {
+        const completion = self.runtime.core.vows.get(self.vows[index]).?.completion;
+        try std.testing.expect(completion == .fulfilled);
+        const value = completion.fulfilled.value;
+        try std.testing.expect(value == .string);
+        try std.testing.expectEqualStrings("settled", value.string);
+    }
+
+    fn settled(self: *const Rig, index: usize) bool {
+        return self.runtime.core.vows.get(self.vows[index]).?.settled;
     }
 };
 
@@ -107,11 +117,11 @@ test "a settle out of memory stays in the mailbox as debt and applies once when 
     try std.testing.expect(runtime.terminalFailure() == null);
     try std.testing.expectEqual(@as(usize, 1), rig.mailbox.count);
     try std.testing.expect(runtime.core.memory_retry_due_ms != null);
-    try std.testing.expect(!rig.ready(0));
+    try std.testing.expect(!rig.settled(0));
 
     rig.clock.advanceMs(retry_ms);
     var steps: usize = 0;
-    while (!rig.ready(0)) : (steps += 1) {
+    while (!rig.settled(0)) : (steps += 1) {
         if (steps == 8) return error.SettleNeverApplied;
         _ = try runtime.stepAny(0);
     }
@@ -119,7 +129,7 @@ test "a settle out of memory stays in the mailbox as debt and applies once when 
     try std.testing.expectEqual(@as(usize, 0), rig.mailbox.count);
     try std.testing.expectEqual(@as(usize, 0), runtime.core.resolver_index.count());
     _ = try runtime.stepAny(0);
-    try std.testing.expect(rig.ready(0));
+    try rig.expectReply(0);
 }
 
 test "a retained settle is not applied again before the retry deadline, and is applied at it" {
@@ -144,6 +154,7 @@ test "a retained settle is not applied again before the retry deadline, and is a
     try std.testing.expectEqual(@as(usize, 0), rig.mailbox.count);
     try std.testing.expectEqual(@as(usize, 0), runtime.core.resolver_index.count());
     try std.testing.expect(runtime.terminalFailure() == null);
+    try rig.expectReply(0);
 }
 
 test "a settle out of memory holds its place: no later row applies ahead of it, and a full ring refuses the poster" {
@@ -160,7 +171,7 @@ test "a settle out of memory holds its place: no later row applies ahead of it, 
     try std.testing.expect(rig.failing.induced);
     try std.testing.expectEqual(@as(usize, 2), rig.mailbox.count);
     try std.testing.expectEqual(@as(usize, 2), rig.runtime.core.resolver_index.count());
-    try std.testing.expect(!rig.ready(0) and !rig.ready(1));
+    try std.testing.expect(!rig.settled(0) and !rig.settled(1));
 
     // The retained row keeps its slot.
     const free_slots = rig.mailbox.slots.len - rig.mailbox.count;
@@ -169,7 +180,9 @@ test "a settle out of memory holds its place: no later row applies ahead of it, 
 
     try rig.mailbox.apply(std.testing.io, rig.runtime.core, .retain);
     try std.testing.expectEqual(@as(usize, 0), rig.mailbox.count);
-    try std.testing.expect(rig.ready(0) and rig.ready(1));
+    _ = try rig.runtime.stepAny(0);
+    try rig.expectReply(0);
+    try rig.expectReply(1);
 }
 
 test "a refusal ahead of a settle out of memory still ends the runtime with its own cause" {
@@ -189,7 +202,7 @@ test "a refusal ahead of a settle out of memory still ends the runtime with its 
     try std.testing.expectEqual(error.NoSuchResolver, runtime.terminalFailure().?.chain.cause);
     // The retained row waits for the cleanup pass.
     try std.testing.expectEqual(@as(usize, 1), rig.mailbox.count);
-    try std.testing.expect(!rig.ready(0));
+    try std.testing.expect(!rig.settled(0));
 }
 
 test "a terminal runtime consumes a settle out of memory and returns the cause" {
@@ -209,5 +222,5 @@ test "a terminal runtime consumes a settle out of memory and returns the cause" 
     try std.testing.expectEqual(error.ProviderInternal, runtime.terminalFailure().?.chain.cause);
     // The resolver stays live for its session's release to break.
     try std.testing.expectEqual(@as(usize, 1), runtime.core.resolver_index.count());
-    try std.testing.expect(!rig.ready(0));
+    try std.testing.expect(!rig.settled(0));
 }
