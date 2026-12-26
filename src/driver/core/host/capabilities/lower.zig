@@ -263,10 +263,9 @@ fn retainValueCapabilitiesInto(
 }
 
 /// Take one Host retain on every capability in `values`, in walk order, for
-/// an owner that keeps the values past this call: a queued local message, a
-/// deferred send waiting on its promise, or a Loam call. The retains are
-/// custody only. A far send stages its transferable leases in
-/// `prepareValues` instead.
+/// an owner such as a Loam call that needs a separate receipt. Local delivery
+/// uses its immutable argument tree as the receipt. A far send stages its
+/// transferable leases in `prepareValues` instead.
 pub fn retainValueCapabilities(
     self: *Host,
     arena: std.mem.Allocator,

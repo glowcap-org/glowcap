@@ -7,6 +7,7 @@ const host_mod = @import("../host.zig");
 const value_mod = @import("../value.zig");
 const value_copy = @import("../value_copy.zig");
 const capability = @import("../capability.zig");
+const completion = @import("capabilities/completion.zig");
 const lower = @import("capabilities/lower.zig");
 const routing = @import("capabilities/routing.zig");
 const vows = @import("../vows.zig");
@@ -54,7 +55,7 @@ pub const Producer = struct {
         }
     }
 
-    pub fn prepare(self: *Producer, value: anytype) !void {
+    pub fn prepare(self: *Producer, value: completion.LocalReply) !void {
         std.debug.assert(self.outcome == .pending);
         switch (self.destination) {
             .owning => |observer| if (observer) |call| try owned.prepareLocal(call, value),
@@ -146,7 +147,6 @@ const Input = struct {
     target: capability.Ref,
     verb: ?[]const u8,
     args: []const value_mod.Value,
-    retained: []capability.Ref = &.{},
     owned_bytes: usize,
 
     const protocol = "glowcap.host.v01".*;
@@ -177,11 +177,12 @@ const Input = struct {
             else => return error.MalformedView,
         };
         const host = self.producer.host;
-        const retained = host.retainValueCapabilities(arena, args) catch |err| return retainError(err);
-        errdefer lower.releaseCapabilityRetains(host, retained);
         const target_ref = host.capabilities.retainRef(self.target) catch |err| return retainError(err);
+        errdefer lower.releaseCapabilityRetains(host, &.{target_ref});
+        // The queue owns this immutable tree until retire, including on cancel.
+        completion.retainValues(host, args) catch |err| return retainError(err);
         self.producer.retain();
-        result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .retained = retained, .owned_bytes = self.owned_bytes };
+        result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .owned_bytes = self.owned_bytes };
         return result.message();
     }
 
@@ -196,7 +197,7 @@ const Input = struct {
     fn retire(ctx: *anyopaque, _: ?[]const u8) void {
         const self: *Input = @ptrCast(@alignCast(ctx));
         const host = self.producer.host;
-        for (self.retained) |item| host.releaseCapabilityTerminalNested(item);
+        lower.releaseValueCapabilitiesTerminal(host, self.args);
         host.releaseCapabilityTerminalNested(self.target);
         self.producer.release();
     }
@@ -218,7 +219,7 @@ pub fn producer(turn: *actors.Turn) !*Producer {
 pub fn arguments(turn: *actors.Turn) !struct { verb: ?[]const u8, args: []const value_mod.Value } {
     const owner = try producer(turn);
     const input: *Input = @ptrCast(@alignCast(turn.opaque_message.?.ctx));
-    _ = try owner.host.retainValueCapabilities(turn.arena, input.args);
+    try completion.retainValues(owner.host, input.args);
     return .{ .verb = input.verb, .args = input.args };
 }
 
@@ -295,22 +296,14 @@ pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, targe
 
 pub fn inputCharge(host: *host_mod.Host, verb: ?[]const u8, args: []const value_mod.Value) !usize {
     const bytes = try value_copy.measureSlice(args);
-    // Validate identities and count the same occurrence inventory retained by
-    // the queue. No publication or target effect precedes this preflight.
-    var count: usize = 0;
-    const Counter = struct {
-        host: *host_mod.Host,
-        count: *usize,
-        fn visit(self: @This(), ref: capability.Ref) !void {
-            _ = self.host.capabilities.resolve(ref) orelse return error.UnknownCapability;
-            self.count.* = try std.math.add(usize, self.count.*, 1);
-        }
-    };
-    for (args) |*value| try value.forEachCapability(Counter{ .host = host, .count = &count }, Counter.visit);
-    var charge = try std.math.add(usize, @sizeOf(Input), if (verb) |method| method.len else 0);
-    charge = try std.math.add(usize, charge, bytes);
-    charge = try std.math.add(usize, charge, try std.math.mul(usize, count, @sizeOf(capability.Ref)));
-    return charge;
+    // Reject stale identities before admission, including on a full queue.
+    for (args) |*value| try value.forEachCapability(host, validateCapability);
+    const header = try std.math.add(usize, @sizeOf(Input), if (verb) |method| method.len else 0);
+    return std.math.add(usize, header, bytes);
+}
+
+fn validateCapability(host: *host_mod.Host, ref: capability.Ref) !void {
+    _ = host.capabilities.resolve(ref) orelse return error.UnknownCapability;
 }
 
 /// Local forwarding retains the original completion owner. Each actual

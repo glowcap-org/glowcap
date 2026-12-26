@@ -31,7 +31,7 @@ const Retains = struct {
     fn rollback(self: *Retains, ref: value_mod.Capability) !void {
         std.debug.assert(self.count != 0);
         self.count -= 1;
-        // The action still owns its occurrence, so undoing this application
+        // The source still owns its occurrence, so undoing this extra
         // retain cannot retire authority or send wire GC.
         const retired = self.host.capabilities.release(self.host.allocator, ref, 1) catch unreachable;
         std.debug.assert(retired == null);
@@ -65,18 +65,24 @@ pub fn projectOwnedValue(self: *Host, value: value_mod.Value, context: anytype, 
     return try project(context, value);
 }
 
-/// Copy straight into the caller's fixed buffer or the public reply arena.
-/// Only a Host Value can carry capabilities. The resolver checks plain
-/// Arguments before preparation, even when the observer has gone away.
-pub fn ownLocalReply(self: *Host, allocator: std.mem.Allocator, value: anytype) !value_mod.Value {
-    const owned = try @import("../../value_copy.zig").copy(value_mod.Value, allocator, value);
-    switch (@TypeOf(value)) {
-        value_mod.Value => try retainValues(self, &.{owned}),
-        @import("model").Argument => {},
-        else => @compileError("expected a Host Value or plain Argument"),
+/// Borrowed through preparation only. The resolver validates plain data even
+/// if its observer is gone. Only a Host Value can carry capabilities.
+pub const LocalReply = union(enum) {
+    plain: *const @import("model").Argument,
+    value: *const value_mod.Value,
+
+    pub fn own(self: LocalReply, host: *Host, allocator: std.mem.Allocator) !value_mod.Value {
+        const copy = @import("../../value_copy.zig").copy;
+        switch (self) {
+            .plain => |arg| return copy(value_mod.Value, allocator, arg.*),
+            .value => |value| {
+                const owned = try copy(value_mod.Value, allocator, value.*);
+                try retainValues(host, &.{owned});
+                return owned;
+            },
+        }
     }
-    return owned;
-}
+};
 
 /// Acquire each occurrence independently. The stable tree is the rollback
 /// receipt if a later capability has already retired.

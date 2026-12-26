@@ -17,8 +17,9 @@ state box, and actor root costs.
   chunk's arena.
 - **Opaque ingress custody**: `OpaqueMessage` charges its requested bytes before
   guarded copy admission.
-  - `local_delivery.Input.copy` materializes verb, Value spines/leaves and
-    keeper retains in the existing queue arena.
+  - `local_delivery.Input.copy` copies the verb and arguments into the queue
+    arena. The immutable arguments record every capability the queue retains.
+    `completion.retainValues` uses the same tree for callback observations.
   - The queued target and every capability occurrence outlive observer
     cancellation. Callback observations acquire independent retains, and
     projection refusal releases them before callback entry.
@@ -45,7 +46,7 @@ state box, and actor root costs.
   - Warm admission allocates those two owners. `Host.Call` separately allocates
     its operation (size pinned in the same test) and exactly the configured reply
     backing.
-  - `completion.ownLocalReply` copies directly into the reply buffer before
+  - `LocalReply.own` copies directly into the reply buffer before
     state replacement or resolver consumption. Plain data needs no retains.
     For a Host Value, `completion.retainValues` uses the copy as its rollback
     receipt if a later capability has retired.

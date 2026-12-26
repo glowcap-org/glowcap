@@ -12,6 +12,7 @@ const host_pump = @import("../host/pump.zig");
 const settlement = @import("settlement.zig");
 const session_rows = @import("session_rows.zig");
 const vows = @import("../vows.zig");
+const LocalReply = @import("../host/capabilities/completion.zig").LocalReply;
 const Value = @import("../value.zig").Value;
 
 const Host = host_mod.Host;
@@ -118,13 +119,13 @@ pub fn fulfill(self: *Host, resolver_id: u64, value: model.Argument) !void {
     if (!try model.argumentIsPlainData(&value)) return error.ForeignArgument;
     const entry = try lookup(self, resolver_id);
     if (entry.row.role == .owning_resolver)
-        try fulfillOwned(self, entry, value)
+        try fulfillOwned(self, entry, .{ .plain = &value })
     else
         try self.vat.fulfillVow(entry.vat_resolver, value);
     finish(self, entry.row, resolver_id);
 }
 
-fn fulfillOwned(self: *Host, entry: vows.ResolverIndexEntry, value: anytype) !void {
+fn fulfillOwned(self: *Host, entry: vows.ResolverIndexEntry, value: LocalReply) !void {
     const producer = entry.row.role.owning_resolver.producer;
     try producer.prepare(value);
     errdefer producer.cancelPreparation();
@@ -136,7 +137,7 @@ pub fn fulfillValue(self: *Host, resolver_id: u64, value: Value, arena: std.mem.
     try self.refuseReentry();
     const entry = try lookup(self, resolver_id);
     if (entry.row.role == .owning_resolver)
-        try fulfillOwned(self, entry, value)
+        try fulfillOwned(self, entry, .{ .value = &value })
     else
         try fulfillSession(self, entry, value, arena);
     finish(self, entry.row, resolver_id);

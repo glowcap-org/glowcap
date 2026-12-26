@@ -25,12 +25,12 @@ pub const Reply = struct {
     storage: std.heap.ArenaAllocator.State = .init,
     result: union(enum) { pending, prepared: value_mod.Value, published, canceled } = .pending,
 
-    pub fn prepare(self: *Reply, value: anytype) !void {
+    pub fn prepare(self: *Reply, value: @import("capabilities/completion.zig").LocalReply) !void {
         if (self.result == .canceled) return;
         std.debug.assert(self.result == .pending);
         var arena = self.storage.promote(self.producer.host.allocator);
         errdefer arena.deinit();
-        const owned = try @import("capabilities/completion.zig").ownLocalReply(self.producer.host, arena.allocator(), value);
+        const owned = try value.own(self.producer.host, arena.allocator());
         self.storage = arena.state;
         self.result = .{ .prepared = owned };
     }

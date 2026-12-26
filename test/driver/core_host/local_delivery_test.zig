@@ -48,6 +48,28 @@ test "core host owning local call preserves nested repeated capability identitie
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
 }
 
+test "core host local queue charges the same space for inline capabilities and integers" {
+    var host = support.init(a, @splat(0x61), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var calls: usize = 0;
+    const ref = try spawn(&host, Echo, .{ .calls = &calls });
+    defer host.releaseCapabilityTerminal(ref);
+
+    const plain = try host.callLocalCapability(a, ref, "echo", &.{ .{ .integer = 1 }, .{ .integer = 2 } }, 512);
+    defer plain.deinit();
+    const charge = host.vat.local_ingress.pending_bytes;
+    const held = try host.callLocalCapability(a, ref, "echo", &.{ .{ .capability = ref }, .{ .capability = ref } }, 512);
+    defer held.deinit();
+    try std.testing.expectEqual(charge, host.vat.local_ingress.pending_bytes - charge);
+    // Original handle, two queued targets, two argument occurrences.
+    try std.testing.expectEqual(@as(?u64, 5), host.capabilities.retainCount(ref));
+    host.beginClose(.cancel, 0);
+    try host.progressClose(0);
+    try std.testing.expectEqual(@as(usize, 0), calls);
+    try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(ref));
+    try std.testing.expectEqual(@as(u32, 0), host.vat.local_ingress.pending_bytes);
+}
+
 test "core host owning local observer cancellation frees caller input before the effect runs" {
     var host = support.init(a, @splat(0x62), driver.Host.Options.init(.unchecked, 4096));
     defer host.deinit();
@@ -147,6 +169,19 @@ test "core host owning local refusal keeps effect and capability custody atomic"
     try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
     try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(ref));
     host.vat.queue_limits.max_pending_turns = 4096;
+    {
+        // Let the queued target and first argument retain succeed. Refusing
+        // the second occurrence must unwind both without running the actor.
+        const index = host.capabilities.by_id.get(ref.id).?;
+        const almost_full = std.math.maxInt(u64) - 2;
+        host.capabilities.slots.items[index].retains = almost_full;
+        defer host.capabilities.slots.items[index].retains = 1;
+        const repeated: driver.Value = .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref } } };
+        try std.testing.expectError(error.ResourceExhausted, host.callLocalCapability(a, ref, "echo", &.{repeated}, 512));
+        try std.testing.expectEqual(@as(?u64, almost_full), host.capabilities.retainCount(ref));
+        try std.testing.expectEqual(@as(u32, 0), host.vat.local_ingress.pending_bytes);
+        try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
+    }
     const plain = try host.vat.spawn(Plain, .{});
     const cap = try host.retainLocalCapability(plain);
     defer host.releaseCapabilityTerminal(cap);

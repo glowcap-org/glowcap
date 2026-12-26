@@ -74,7 +74,7 @@ pub const HostTurn = struct {
     }
 
     pub fn prepareLocalReply(self: *HostTurn, reply: value_mod.Value) !void {
-        if (!self.turn.forwarded) try (try @import("local_delivery.zig").producer(self.turn)).prepare(reply);
+        if (!self.turn.forwarded) try (try @import("local_delivery.zig").producer(self.turn)).prepare(.{ .value = &reply });
     }
 
     /// Spawn a fresh local actor mid-turn and return its opaque capability.
