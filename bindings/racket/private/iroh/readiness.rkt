@@ -10,6 +10,7 @@
          "../errors.rkt"
          "../atomic.rkt"
          "../ffi-iroh.rkt"
+         "../kept-thread.rkt"
          (only-in "../pump.rkt" current-pump-deadline)
          (only-in "../turn.rkt" park)
          "netlayer.rkt")
@@ -63,9 +64,11 @@
   (define lp (iroh-loop netlayer (make-hasheqv) (make-hasheqv) 1 (make-semaphore 0) (make-semaphore 0) (make-semaphore 0) #f #f
                         (malloc _GlowcapIrohReadyEvent DRAIN-READY-CAP 'atomic-interior)
                         (box #f)))
+  ;; Every dial, accept, read and write on the endpoint waits on this thread,
+  ;; so it must outlive the custodian of the call that opened the endpoint.
   (set-iroh-loop-thread!
    lp
-   (thread
+   (kept-thread
     (lambda ()
       (with-handlers ([(lambda (error) (not (exn:break? error)))
                        (lambda (error)
