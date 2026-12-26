@@ -261,6 +261,9 @@ pub const Event = struct {
     /// preserves this count. Null for other kinds and synthetic events
     /// without an admission record.
     reference_slots: ?u32 = null,
+    /// The sole validated local reference can be held and released by
+    /// index. Targets and resolvers are separate from the argument tree.
+    argument_export: Custody.ArgumentExport = .walk,
     /// Additional local answers sharing this resolve's one next-profile wire
     /// callback. The originating frame remains single-owner. Consumers project
     /// the same borrowed resolution once per answer.
@@ -268,10 +271,9 @@ pub const Event = struct {
 
     pub const Custody = session.Session.LocalCustody;
 
-    /// Admission validated every view in this frame. Revisit the same
-    /// immutable descriptors on disposal, using the admission stamp to skip
-    /// rows minted since then at positions the frame never held. Inline the
-    /// guard so a session no row of which takes custody makes no call.
+    /// The admission stamp keeps disposal from releasing a newer row at
+    /// the same position. Inline the guard so sessions without projected
+    /// actors or promises skip the walk.
     pub inline fn holdLocalExports(self: *Event, state: *session.Session) void {
         if (!Custody.active(state)) return;
         self.export_stamp = state.store_stamp_counter;
@@ -314,13 +316,14 @@ pub const Event = struct {
             }
         };
         var walk: Walk = .{ .state = state, .stamp = self.export_stamp };
+        const walk_args = self.argument_export == .walk and self.reference_slots != 0;
         switch (self.view().*) {
             .deliver => |call| {
                 walk.reference(call.target);
                 if (call.resolve_me_desc) |resolver| walk.reference(resolver);
-                if (self.reference_slots != 0) walk.arguments(call.args);
+                if (walk_args) walk.arguments(call.args);
             },
-            .resolve => |reply| if (reply.resolution == .fulfill and self.reference_slots != 0) walk.argument(reply.resolution.fulfill),
+            .resolve => |reply| if (reply.resolution == .fulfill and walk_args) walk.argument(reply.resolution.fulfill),
             .listen => |listen| {
                 walk.reference(listen.target);
                 walk.reference(listen.listener);
@@ -329,6 +332,10 @@ pub const Event = struct {
             .index => |index| walk.reference(index.receiver),
             .untag => |untag| walk.reference(untag.receiver),
             .start_session, .abort, .gc_answer, .gc_export => {},
+        }
+        if (self.argument_export != .walk) {
+            const position = state.exports.positionAt(@backingInt(self.argument_export));
+            if (Custody.update(state, position, self.export_stamp, change)) return true;
         }
         return walk.found;
     }

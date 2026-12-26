@@ -415,6 +415,8 @@ fn surface(
     const event_index = self.events.pending().len - 1;
     const was_closed = self.session_state.state == .closed;
     self.events.pending()[event_index].reference_slots = introduced.reference_slots;
+    if (introduced.reference_slots == 1)
+        self.events.pending()[event_index].argument_export = introduced.argument_export;
     if (resolve) |callback| {
         try self.session_state.applyValidatedResolverCallbackResolve(callback.*, introduced);
         self.session_state.applyPromiseSettlingFollowers(callback.answer, callback.resolution);

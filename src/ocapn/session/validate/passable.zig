@@ -73,6 +73,8 @@ pub const IntroducedImports = struct {
     /// every depth. A deliver event carries it out so a Host handler whose
     /// delivery holds none reads the frame's views without a lift.
     reference_slots: u32,
+    /// Usable only while reference_slots is one.
+    argument_export: Session.LocalCustody.ArgumentExport,
 
     /// Fill `self` in place: one record per turn, whose inline rows stay
     /// unwritten until a mention lands.
@@ -84,6 +86,7 @@ pub const IntroducedImports = struct {
         self.promise_mentions.init();
         self.compare_budget = .init(s.limits.max_compare_visits);
         self.reference_slots = 0;
+        self.argument_export = .walk;
     }
 
     pub fn deinit(self: *IntroducedImports) void {
@@ -389,7 +392,11 @@ pub inline fn validateInboundArgument(
     switch (arg.*) {
         .reference => |reference| {
             switch (reference) {
-                .near => |near| try validateNearValue(self, near),
+                .near => |near| {
+                    try validateNearValue(self, near);
+                    if (introduced.reference_slots == 0 and near.export_position.int() != bootstrap_position)
+                        introduced.argument_export = @fromBackingInt(self.exports.slabIndex(near.export_position));
+                },
                 .far => |far| {
                     try validateReference(self, reference, .received, .introduction, carrier);
                     try refuseBootstrapPromise(far);
