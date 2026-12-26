@@ -12,6 +12,7 @@ import threading
 import weakref
 from collections import deque
 from collections.abc import Callable
+from functools import partial
 from typing import Protocol, TypeVar
 
 from . import _constants as _abi
@@ -45,10 +46,11 @@ class GcHandle(Protocol):
 class _HostGcHandle:
     """GcHandle over Host binding-internal seams."""
 
-    __slots__ = ("_s",)
+    __slots__ = ("_s", "_scheduled")
 
     def __init__(self, host) -> None:
         self._s = weakref.ref(host)
+        self._scheduled = False
 
     @property
     def released(self) -> bool:
@@ -68,8 +70,24 @@ class _HostGcHandle:
 
     def schedule_drain(self) -> None:
         host = self._s()
-        if host is not None:
-            host.schedule_on_loop(host.drain_gc)
+        if host is None:
+            return
+        # Finalizers can run on any thread, including inside the enqueue.
+        # One loop callback covers every arrival until it starts draining.
+        with host.gc._lock:
+            if self._scheduled:
+                return
+            self._scheduled = True
+            try:
+                self._scheduled = host.schedule_on_loop(partial(self._drain, host))
+            except BaseException:
+                self._scheduled = False
+                raise
+
+    def _drain(self, host) -> None:
+        with host.gc._lock:
+            self._scheduled = False
+        host.drain_gc()
 
     def abandon_vow(self, vow: int) -> None:
         host = self._s()

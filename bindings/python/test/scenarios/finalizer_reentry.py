@@ -35,6 +35,7 @@ def run() -> None:
     """The collector runs a finalizer on whichever thread allocates, including
     one that holds the lock the finalizer takes."""
     _release_batch()
+    _wake_once_per_batch()
     host_gc = HostGc()
     host_gc.bind(_QuietGcHandle())
     journal = _RuntimeFailureQueue(4)
@@ -144,3 +145,33 @@ def _release_batch() -> None:
         assert not gc.drain_gc()
         assert tried[3:] == [(13, 1), (7, 1)], tried
         assert not gc.pending
+
+
+def _wake_once_per_batch() -> None:
+    callbacks = deque()
+
+    class LoopHost:
+        def __init__(self):
+            self.gc = HostGc()
+            _gc.bind_host(self.gc, self)
+            self.ready = False
+
+        def schedule_on_loop(self, run):
+            if not self.ready:
+                return False
+            callbacks.append(run)
+            return True
+
+        def drain_gc(self):
+            self.gc.pending.clear()
+            self.gc._on_capability_dropped(42)
+
+    host = LoopHost()
+    host.gc._on_capability_dropped(1)
+    assert not callbacks
+    host.ready = True
+    for token in range(2, 102):
+        host.gc._on_capability_dropped(token)
+    assert len(callbacks) == 1 and len(host.gc.pending) == 101
+    callbacks.popleft()()
+    assert len(callbacks) == 1 and list(host.gc.pending) == [42]
