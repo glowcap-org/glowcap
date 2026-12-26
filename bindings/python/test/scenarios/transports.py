@@ -11,13 +11,25 @@ import threading
 from contextvars import ContextVar
 
 import glowcap
-from glowcap import Connector, Forward, GlowcapError, Host, Ref, Runtime, SendRedeemingResult, VowBroken, tcp
-from glowcap._constants import ERR_INVALID_ARGUMENT, RouteFailure
+from glowcap import (
+    Connector,
+    Forward,
+    GlowcapError,
+    Host,
+    PendingWork,
+    Ref,
+    Runtime,
+    SendRedeemingResult,
+    VowBroken,
+    tcp,
+)
+from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_TIMEOUT, RouteFailure
 from glowcap.onion import AUTH_COOKIE, AUTH_PASSWORD, SERVICE_ID_LENGTH, OnionConfig, OnionNetlayer
 from glowcap.onion import listen as onion_listen
 from glowcap.onion import provider as onion_provider
 
 from scenarios.runtime import tcp_connect
+from scenarios.transport_ends import raised
 
 _PLAIN_TCP = tcp.Config(profiles=(tcp.plain,))
 _scenario_runtimes: ContextVar[list[Runtime] | None] = ContextVar("scenario_runtimes", default=None)
@@ -426,6 +438,31 @@ def _loop_archive_stepping_parity() -> None:
     thread.join(timeout=10)
     assert not thread.is_alive(), "the loop server thread did not stop"
     assert not server_errors, server_errors
+
+
+async def _closing_an_unstarted_loop_leaves_the_event_loop_running() -> None:
+    # A loop that never parked on asyncio can still be closed from a
+    # coroutine. Its close driver then runs on the caller's event loop, so it
+    # waits out the grace there and never inside a blocking FFI step.
+    from glowcap._loop import DriverLoop
+
+    loop = DriverLoop.open()
+    host = loop.wrapper_host()
+    held = asyncio.get_running_loop().create_future()
+    asking = host.send(host.spawn(lambda _verb, _args: held), "ask", [])
+    loop.step(0)
+    waits: list[int] = []
+    step = loop.step
+
+    def recording_step(timeout_ms: int) -> None:
+        waits.append(timeout_ms)
+        step(timeout_ms)
+
+    loop.step = recording_step  # type: ignore[method-assign]
+    failure = await raised(host.close(pending=PendingWork.FINISH, grace_ms=200))
+    assert isinstance(failure, GlowcapError) and failure.code == ERR_TIMEOUT, failure
+    assert isinstance(await raised(asking), VowBroken)
+    assert waits and all(wait == 0 for wait in waits), waits
 
 
 def _onion_against_a_fake_daemon() -> None:
