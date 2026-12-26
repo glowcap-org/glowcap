@@ -70,7 +70,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
         # close is in flight. The terminal coordinator drains every request.
         self._loop_close_tasks: set[asyncio.Task[None]] = set()
         self._close_request_signature: tuple[int, int, int] | None = None
-        # Set by the one report of a closed transport. Pump-internal.
+        # Set once the Host accepts a report of the closed transport. Pump-internal.
         self.transport_reported = False
         # Set while the writer holds a frame it took and has not finished
         # writing. Pump-internal.
@@ -206,7 +206,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
             return cls(out, host, transport)
         except BaseException as primary:
             try:
-                _check_host(_host.glowcap_host_session_release(out))
+                _check_host(_abi.release_result_code(_host.glowcap_host_session_release(out)))
             except BaseException as cleanup:
                 _retain_cleanup_failure(primary, cleanup)
             raise
@@ -281,14 +281,9 @@ class Session(_LifecycleMixin, _VerbsMixin):
 
     @property
     def close_requested(self) -> bool:
-        """Whether this session is ending by request, its own or its Host's, or
-        by a CLOSE the core already delivered. Pump seam."""
-        return self.is_closing or self.close_delivered or self._host.release_started
-
-    @property
-    def failed(self) -> bool:
-        """Whether a failure ended this session. Pump seam."""
-        return self._wire_failure is not None
+        """Whether the application asked this session or its Host to close,
+        so a close raises the result. Pump seam."""
+        return self._close_request_signature is not None or self._host.release_started
 
     @property
     def transport_close_started(self) -> bool:

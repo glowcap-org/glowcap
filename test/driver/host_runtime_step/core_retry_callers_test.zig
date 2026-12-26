@@ -206,7 +206,7 @@ test "a blocking turn over queued work the close-tail policy gated parks inside 
     // Valid queued core work, gated by the runtime's own close-tail policy
     // (no allocation failure is observed here).
     try queueCompletion(rig);
-    HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
     const due = try expectArmed(runtime);
     try std.testing.expect(!runtime.core.hasRunnableWork());
 
@@ -250,7 +250,7 @@ test "a refused parked replay under a not-yet-due host deadline offers its abort
 
     // The host's retry gate is armed and not due (by the close-tail policy),
     // so the replay's drain is retained.
-    HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
     const due = try expectArmed(runtime);
     try runtime.attendSession(rig.session);
     _ = try rig.step();
@@ -269,7 +269,7 @@ test "a refused parked replay under a not-yet-due host deadline offers its abort
     try std.testing.expectEqualSlices(u8, expected.items, rig.resident.written.items);
 }
 
-test "a refused parked replay whose abort write fails closes the wire once with the write failure" {
+test "a refused parked replay whose abort write fails closes the wire once with the refusal and the write failure behind it" {
     const stream_framing = glowcap.foundation.stream_framing;
     const rig = try Pressure.Rig.build(std.testing.allocator, .{
         .fetches = 0,
@@ -288,7 +288,7 @@ test "a refused parked replay whose abort write fails closes the wire once with 
     const wire = runtime.wires.get(rig.session.peer_handle).?;
     try std.testing.expect(wire.link.parked.items.len != 0);
 
-    HostRuntime.testing.closeTailFailed(runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(runtime, error.OutOfMemory);
     _ = try expectArmed(runtime);
     rig.resident.write_fails = true;
     try runtime.attendSession(rig.session);
@@ -296,8 +296,7 @@ test "a refused parked replay whose abort write fails closes the wire once with 
     try std.testing.expect(wire.closed);
     try std.testing.expect(rig.resident.write_attempts != 0);
     try std.testing.expectEqual(@as(usize, 1), rig.resident.close_calls);
-    // The write failure is the wire's cause, as for any write that fails
-    // while a wire closes, and the close ran once.
-    try std.testing.expectEqual(error.ConnectionLost, wire.close_failure.?.chain.cause);
-    try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
+    // The refusal ended the session, so it is the cause, and the close ran once.
+    try std.testing.expectEqualStrings("ConnectionLost", wire.close_failure.?.chain.secondaryName().?);
+    try std.testing.expectEqual(@as(?anyerror, error.MalformedFrame), rig.observed.close_failure);
 }

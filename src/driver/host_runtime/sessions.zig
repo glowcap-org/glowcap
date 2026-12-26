@@ -49,7 +49,7 @@ pub fn retireSessionWire(self: *HostRuntime, session: *driver_core.HostSession) 
     const claimed = wire.session_handle_claimed;
     if (!wire.closed) {
         Internal.writeOutbound(self, wire) catch |err| Internal.closeWire(self, wire, err);
-        if (!wire.closed) Internal.closeWire(self, wire, null);
+        Internal.abandonWire(self, wire);
     }
     // `releaseSession` has only pre-commit failure edges. Cross it before
     // consuming the wire so an error always leaves the caller's handle

@@ -546,7 +546,7 @@
      (with-handlers ([exn? (lambda (e) (channel-put ow-second-ch e))])
        (session-wait-closed ow-client)
        (channel-put ow-second-ch 'ok)))))
-(sleep 0.05)
+(sync-idle!)
 (expect (and (not (session-released? ow-client)) (session-open? ow-client))
         "wait-closed: watching does not request close")
 (break-thread ow-first)

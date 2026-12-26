@@ -112,10 +112,11 @@ fn reentryBehavior(
     ok = ok and cd.glowcap_host_session_spawn(rc.session, widgetBehavior, null, null, &refused_ref) == inv;
     ok = ok and cd.glowcap_host_publish(rc.host, "n", 1, widgetBehavior, null, null) == inv;
     var refused_vow: u64 = 0;
+    var outcome: u32 = undefined;
     ok = ok and cd.glowcap_host_session_fetch(rc.session, "n", 1, &refused_vow) == inv;
     ok = ok and cd.glowcap_host_session_enliven(rc.session, "n", 1, &refused_vow) == inv;
     ok = ok and cd.glowcap_host_session_break_far_vows(rc.session, "x", 1) == inv;
-    ok = ok and cd.glowcap_host_session_transport_closed(rc.session, "x", 1, 0) == inv;
+    ok = ok and cd.glowcap_host_session_transport_closed(rc.session, "x", 1, cd.GLOWCAP_TRANSPORT_ENDED, 0, &outcome) == inv;
     // The void releases refuse through the last-error slot and keep the
     // handles alive.
     cd.glowcap_host_clear_last_error();

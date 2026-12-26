@@ -15,7 +15,15 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .. import _constants as _abi
 from .. import _pump
-from .._errors import AbortDetail, GlowcapError, PartnerAbort, TerminalFailures, _check_host, _retain_cleanup_failure
+from .._errors import (
+    AbortDetail,
+    GlowcapError,
+    PartnerAbort,
+    TerminalFailures,
+    _check_host,
+    _host_error,
+    _retain_cleanup_failure,
+)
 from .._ffi_host import _host
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
 from .._trampoline import _inside_callback
@@ -114,14 +122,21 @@ class _LifecycleMixin:
         """Drain encoded frames to this session's transport, in order. The
         session's writer is the one caller. On a loop-backed session one loop
         step is the flush."""
+        loop_ref = getattr(self._transport, "_driver_loop", None)
         try:
-            loop_ref = getattr(self._transport, "_driver_loop", None)
             if loop_ref is not None:
                 loop_ref.step_now()
                 return
             await _pump.flush_outbound(self)
         except BaseException as error:
-            self.record_outbound_failure(error)
+            # The Host handed the frame over, and a failed or cancelled write
+            # may have put only part of it on the stream. The session cannot
+            # retry it, so its release settles every far vow.
+            if not self._transport_close_started:
+                if loop_ref is not None:
+                    self.record_wire_failure(error)
+                else:
+                    _pump.report_transport_closed(self, _abi.TRANSPORT_WRITE_FAILED, error)
             self.close_transport()
             raise
 
@@ -139,6 +154,20 @@ class _LifecycleMixin:
         else:
             _retain_cleanup_failure(self._wire_failure, error)
 
+    def unrecorded_abort(self) -> BaseException | None:
+        """The failure ``last_abort`` names, as an error, or ``None`` when a
+        refused feed or an earlier report already recorded it. Pump-internal
+        seam."""
+        failure = self._wire_failure
+        if any(getattr(error, "abort", None) is not None for error in (failure, *getattr(failure, "secondary", ()))):
+            return None
+        try:
+            detail = self.last_abort()
+            assert detail is not None, "the Host named no failure for the session it ended"
+        except BaseException as error:
+            return error  # Not reading the Host's failure is one too.
+        return GlowcapError(_abi.ERR_SESSION, f"{detail.error_name}: {detail.message}", detail)
+
     def _record_terminal_failure(self, error: BaseException) -> None:
         self._failure_ledger.record(error)
         self._host._track_session_retirement_failure(error)
@@ -152,13 +181,6 @@ class _LifecycleMixin:
     def terminal_failure_count(self) -> int:
         """Observed terminal failures, including unretained overflow."""
         return self._failure_ledger.count
-
-    def record_outbound_failure(self, error: BaseException) -> None:
-        """Retain a write failure, unless this side already closed the
-        transport under the write. The end of the read side excuses nothing,
-        because the partner can still be owed the frame."""
-        if not self._released and not self._transport_close_started:
-            self.record_wire_failure(error)
 
     def raise_wire_failure(self) -> None:
         if self._wire_failure is not None:
@@ -216,7 +238,10 @@ class _LifecycleMixin:
         self._disarm_close_deadline()
         task = self._serve_task
         if task is not None and task is not asyncio.current_task():
-            await self._join_terminal_child(task)
+            await asyncio.wait((task,))
+            # Its cancellation is its canceller's, and no failure of the session.
+            if not task.cancelled():
+                await self._join_terminal_child(task)
         # A repeated loop-backed close may have escalated while the physical
         # transport or serve task was retiring. Join it before publication.
         await self._drain_loop_close_requests()
@@ -355,6 +380,9 @@ class _LifecycleMixin:
             future = self._close_future
             if future is not None and not future.done():
                 future.set_exception(error)
+            # Output that a finish still owed is lost to this error, so the
+            # error is recorded ahead of what the release reports.
+            self.record_wire_failure(error)
             self.close_transport()
 
     def _finish_close(self, result: int) -> None:
@@ -402,7 +430,7 @@ class _LifecycleMixin:
         The writer's last passes and the channel's own close both wait for the
         partner to read. A partner that stops reading would hold the session,
         its channel, and every close that joins them, so the wait ends at
-        ``DRIVER_TRANSPORT_CLOSE_MS``. A loop-backed session has no
+        ``HOST_TRANSPORT_CLOSE_MS``. A loop-backed session has no
         byte channel here, and its driver keeps the same deadline."""
         if self._close_deadline is not None or getattr(self._transport, "_driver_loop", None) is not None:
             return
@@ -411,7 +439,7 @@ class _LifecycleMixin:
         except RuntimeError:
             # A synchronous release runs no writer and joins no close here.
             return
-        self._close_deadline = loop.call_later(_abi.DRIVER_TRANSPORT_CLOSE_MS / 1000, self._abort_unread_close)
+        self._close_deadline = loop.call_later(_abi.HOST_TRANSPORT_CLOSE_MS / 1000, self._abort_unread_close)
 
     def bound_failed_drain(self) -> None:
         """A Host drain failed. A session the core ended cannot get its CLOSE
@@ -437,7 +465,11 @@ class _LifecycleMixin:
             stalled = "the Host had no memory to run the session's last actions before its deadline"
         else:
             stalled = "the partner did not read the session's last frames before its deadline"
-        self.record_wire_failure(GlowcapError(_abi.ERR_TIMEOUT, stalled))
+        expired = GlowcapError(_abi.ERR_TIMEOUT, stalled)
+        if self._transport_close_started:
+            self.record_wire_failure(expired)
+        else:
+            _pump.report_transport_closed(self, _abi.TRANSPORT_WRITE_FAILED, expired)
         abort = getattr(self._transport, "abort", None)
         if abort is not None:
             try:
@@ -470,13 +502,19 @@ class _LifecycleMixin:
         loop_ref = getattr(self._transport, "_driver_loop", None)
 
         def commit_release(p=ptr):
+            failure = None
             try:
                 self._retain_partner_abort()
                 if loop_ref is not None:
-                    loop_ref._ffi_session_release(p)
+                    failure = loop_ref._ffi_session_release(p)
                 else:
-                    _pump.report_transport_closed(self)
-                    _check_host(_host.glowcap_host_session_release(p))
+                    if not self.transport_reported:
+                        _pump.report_transport_closed(self, _abi.TRANSPORT_ABANDONED)
+                    rc = _host.glowcap_host_session_release(p)
+                    if rc != _abi.OK:
+                        # The Host refuses a session's release only for good,
+                        # so the wrapper retires either way.
+                        failure = _host_error(_abi.release_result_code(rc))
             except BaseException as error:
                 self._release_pending = False
                 self.record_wire_failure(error)
@@ -489,6 +527,8 @@ class _LifecycleMixin:
             self._release_pending = False
             self._host.unregister_session(self._key)
             self._ptr = None
+            if failure is not None:
+                self.record_wire_failure(failure)
             self._publish_retirement()
             if not self._outbound.close_delivered:
                 # No CLOSE can reach a released session, so a close still

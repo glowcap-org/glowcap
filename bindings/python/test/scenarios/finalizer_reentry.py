@@ -22,7 +22,7 @@ class _QuietGcHandle:
     def kick(self) -> None:
         pass
 
-    def schedule_drain(self, run) -> None:
+    def schedule_drain(self) -> None:
         pass
 
     def abandon_vow(self, vow: int) -> None:

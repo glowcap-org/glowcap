@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from glowcap import Host, Locator, PendingWork, _pump, tcp
 from glowcap import _constants as _abi
@@ -175,7 +175,7 @@ class EndOfStreamTest(unittest.TestCase):
                 server_end.inbound.put_nowait(lost if ended == "read failed" else None)
 
                 with (
-                    patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20),
+                    patch.object(_abi, "HOST_TRANSPORT_CLOSE_MS", 20),
                     self.assertRaises((OSError, GlowcapError)) as caught,
                 ):
                     await asyncio.wait_for(accepted.serve(), 3)
@@ -541,16 +541,20 @@ class SessionWriterTest(unittest.TestCase):
                 await session.written(session.request_flush())
                 with patch.object(_pump, "last_abort", wraps=_pump.last_abort) as last_abort:
                     if fail_diagnostic:
-                        last_abort.side_effect = diagnostic_failure
+                        last_abort.side_effect = [diagnostic_failure, DEFAULT]
                     with self.assertRaises(GlowcapError) as caught:
                         await asyncio.wait_for(session.serve(), 3)
                 refusal = caught.exception
                 self.assertEqual(refusal.code, code)
+                consequences = list(refusal.secondary)
+                abort = refusal.abort
                 if fail_diagnostic:
-                    self.assertEqual(refusal.secondary, (diagnostic_failure,))
-                elif code == _abi.ERR_CODEC:
-                    self.assertIsNotNone(refusal.abort)
-                    self.assertEqual(refusal.abort.error_name, "MalformedFrame")
+                    self.assertIs(consequences.pop(0), diagnostic_failure)
+                    # The report of the closed transport reads the cause again.
+                    self.assertIsNone(abort)
+                    abort = consequences.pop(0).abort
+                self.assertEqual(consequences, [write_failure] if fail_write else [])
+                self.assertEqual(abort.error_name, "MalformedFrame" if code == _abi.ERR_CODEC else "FrameTooLarge")
                 for observe in (session.closed, session.close, session.closed):
                     with self.assertRaises(GlowcapError) as observed:
                         await asyncio.wait_for(observe(), 3)
@@ -558,8 +562,6 @@ class SessionWriterTest(unittest.TestCase):
                 expected = (refusal,)
                 if fail_diagnostic:
                     expected += (diagnostic_failure,)
-                if fail_write:
-                    expected += (write_failure,)
                 self.assertEqual(session.terminal_failures, expected)
             finally:
                 session.close_transport()

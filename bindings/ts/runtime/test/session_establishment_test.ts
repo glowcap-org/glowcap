@@ -1,24 +1,40 @@
 // Session construction keeps the operation failure when retiring its channel fails,
-// and a drain the Host retries bounds a session only by that session's own deadline.
+// a drain the Host retries bounds a session only by that session's own deadline,
+// and the Host's answer to the end of a transport names the failure it ends with.
 import {
 	CLOSED,
 	DESIGNATOR_SCHEME_ADDRESS,
 	DRIVER_MAX_WAIT_MS,
-	DRIVER_MEMORY_RETRY_MS,
-	DRIVER_TRANSPORT_CLOSE_MS,
+	HOST_ACTION_CLOSE,
+	HOST_MEMORY_RETRY_MS,
+	HOST_TRANSPORT_CLOSE_MS,
 	INVALID_ARGUMENT,
+	OK,
+	SESSION,
 	TIMEOUT,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
-import { GlowcapError, secondaryFailures } from "../errors.ts";
+import { Context } from "../context.ts";
+import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
+import { hostS } from "../internal/ffi/host.ts";
+import { ab } from "../internal/seam.ts";
 import { bareLocator } from "../locator.ts";
 import { handshakeBudgetMs } from "../pump.ts";
 import { type Channel, Session } from "../session.ts";
 import { Ref } from "../value.ts";
 import { assert, assertEquals, assertRejects } from "../../test/assert.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
-import { BusyHost, callThenEnd, outcome, type Rig, withRig } from "../../test/ending_rig.ts";
+import {
+	BusyHost,
+	callThenEnd,
+	deliverTogether,
+	holdWrites,
+	outcome,
+	type Rig,
+	StarvingAllocator,
+	withRig,
+} from "../../test/ending_rig.ts";
 
 for (const side of ["dial", "accept"] as const) {
 	for (const phase of ["open", "handshake"] as const) {
@@ -200,9 +216,42 @@ Deno.test("an open session outlasts failed drains, and no later call hears of th
 		assert(served.status === "fulfilled", "the session reported the Host's failed drain");
 	};
 	await withRig(check, undefined, undefined, host);
-	assert(host.drainFailures() === 2, "the Host did not record each shortage once");
+	assert(host.failuresOf("host.drain") === 2, "the Host did not record each shortage once");
 	const gaps = host.failedAt.slice(1, 40).map((at, index) => at - host.failedAt[index]);
-	assert(gaps.every((gap) => gap > DRIVER_MEMORY_RETRY_MS - 1), `retries ran ${Math.min(...gaps)} ms apart`);
+	assert(gaps.every((gap) => gap > HOST_MEMORY_RETRY_MS - 1), `retries ran ${Math.min(...gaps)} ms apart`);
+});
+
+Deno.test("an action that fails is recorded, and the Host's drains go on", async () => {
+	const host = new BusyHost();
+	const check = async ({ dialed, service }: Rig) => {
+		const inbox = dialed.spawn(() => null);
+		// Each failed action announced a reply, which leaves with the next one.
+		const replies: Promise<PromiseSettledResult<void>>[] = [];
+		const call = () => replies.push(outcome(Promise.resolve(dialed.send(service, "call", [inbox])).then(() => {})));
+		for (let failed = 1; failed <= 2; failed++) {
+			host.failingActions = 1;
+			call();
+			while (host.failingActions > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			assert(host.drainRetry === null, "a failed action paused the Host's drains");
+			assert(host.failuresOf("host.action") === 1, `failed action ${failed} was not recorded once`);
+		}
+		call();
+		const settled = await within(Promise.all(replies), 2_000, "the replies behind the failed actions");
+		assert(settled.every((reply) => reply.status === "fulfilled"), "a failed action cost a reply");
+	};
+	await withRig(check, undefined, undefined, host);
+});
+
+Deno.test("a closed Host leaves no drain retry waiting", async () => {
+	const host = new BusyHost();
+	host.failingPops = 1;
+	await host.tryActions();
+	const retry = host.drainRetry;
+	assert(retry !== null, "the failed drain has no retry");
+	await host.close();
+	await within(retry, HOST_MEMORY_RETRY_MS / 5, "the retry of a closed Host");
+	assert(!host.drainPending, "the closed Host still waits to drain");
 });
 
 Deno.test("a drain that never recovers holds an ending session only to its deadline", async () => {
@@ -235,12 +284,12 @@ Deno.test("a drain that never recovers holds an ending session only to its deadl
 				const served = await within(rig.acceptedServing, 2_000, `serve: ${at}`);
 				assert(served.status === "rejected" && served.reason === failure, `${at}: serve hid the deadline`);
 			});
-			const least = grace + DRIVER_TRANSPORT_CLOSE_MS;
-			assert(elapsed > least - 1 && elapsed < least + 3 * DRIVER_MEMORY_RETRY_MS, `${at}: took ${elapsed} ms`);
+			const least = grace + HOST_TRANSPORT_CLOSE_MS;
+			assert(elapsed > least - 1 && elapsed < least + 3 * HOST_MEMORY_RETRY_MS, `${at}: took ${elapsed} ms`);
 			host.failingPops = 0;
 			// The retry outlives the session, and runs what the end left queued.
 			await within(asked, 2_000, `the unanswered call: ${at}`);
-			assert(host.drainFailures() === 1, `${at}: the Host did not record its failure once`);
+			assert(host.failuresOf("host.drain") === 1, `${at}: the Host did not record its failure once`);
 			// best-effort: the partner may still be writing to the channel that closed.
 			await outcome(dialed.close());
 			await within(called, 2_000, `the partner's call: ${at}`);
@@ -261,7 +310,274 @@ Deno.test("a drain that never recovers leaves a handshake its own deadline", asy
 			"the handshake did not time out",
 		);
 	});
-	assert(elapsed > 999 && elapsed < 1_000 + 2 * DRIVER_MEMORY_RETRY_MS, `the handshake took ${elapsed} ms`);
+	assert(elapsed > 999 && elapsed < 1_000 + 2 * HOST_MEMORY_RETRY_MS, `the handshake took ${elapsed} ms`);
 	host.failingPops = 0;
 	await host.close();
+});
+
+Deno.test("a read that fails after the partner aborted the session is no failure", async () => {
+	await withRig(async (rig) => {
+		const { accepted, acceptSide, dialed } = rig;
+		const read = Promise.withResolvers<never>();
+		const reading = Promise.withResolvers<void>();
+		deliverTogether(rig, "last", () =>
+			acceptSide.read = () => {
+				reading.resolve();
+				return read.promise;
+			});
+		accepted.host.publish("last", () => null);
+		const held = holdWrites(acceptSide);
+		const fetched = outcome(dialed.fetch("last").then(() => {}));
+		await within(Promise.all([held.parked, reading.promise]), 2_000, "the held reply");
+		// The partner's abort ends the session, and nothing here asked for a close.
+		const body = "<8'op:abort4\"gone>";
+		const abort = new TextEncoder().encode(`${body.length}:${body}`);
+		checkHost(hostS.glowcap_host_session_feed_packet(accepted.raw, ab(abort), BigInt(abort.length)));
+		await accepted.host.tryActions();
+		read.reject(new Error("the read failed"));
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		held.resume();
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(served.status === "fulfilled", "serve reported a read that lost nothing");
+		// best-effort: the partner may still be writing to the channel that closed.
+		await outcome(dialed.close());
+		await within(fetched, 2_000, "the fetch the abort cut short");
+	});
+});
+
+Deno.test("a read that fails on an open session is its whole failure", async () => {
+	await withRig(async (rig) => {
+		const { accepted, acceptSide, dialed } = rig;
+		const lost = new Error("the read failed");
+		const read = Promise.withResolvers<never>();
+		deliverTogether(rig, "service", () => acceptSide.read = () => read.promise);
+		await dialed.fetch("service");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		read.reject(lost);
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(served.status === "rejected" && served.reason === lost, "serve replaced the failed read");
+		const closed = await within(outcome(accepted.close()), 2_000, "close");
+		assert(closed.status === "rejected" && closed.reason === lost, "close replaced the failed read");
+		assert(secondaryFailures(lost).length === 0, `the read cost nothing else: ${secondaryFailures(lost)}`);
+	});
+});
+
+// A frame of nine bytes, cut after two.
+const CUT_FRAME = new TextEncoder().encode("9:ab");
+
+Deno.test("a stream cut inside a frame fails serve with the Host's reason", async () => {
+	await withRig(async (rig) => {
+		await rig.dialSide.write(CUT_FRAME);
+		rig.dialSide.endWrites();
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(served.status === "rejected" && served.reason instanceof GlowcapError, "serve ended clean");
+		assertEquals(served.reason.code, SESSION);
+		assertEquals(served.reason.abort?.errorName, "TruncatedFrame");
+		assertEquals(secondaryFailures(served.reason).length, 0);
+		const closed = await within(outcome(rig.accepted.close()), 2_000, "close");
+		assert(closed.status === "rejected" && closed.reason === served.reason, "close hid the cut");
+	});
+});
+
+Deno.test("a close this side makes behind part of a frame is clean", async () => {
+	const closes = {
+		cancel: (session: Session) => session.close(),
+		finish: (session: Session) => session.close({ pending: "finish", graceMs: 1_000 }),
+		abandon: (session: Session) => session.closeTransport(),
+		"abandon in a behavior": async (session: Session) => {
+			const closed = Promise.withResolvers<Promise<void>>();
+			const inbox = session.host.spawn(() => {
+				closed.resolve(session.closeTransport());
+				return null;
+			});
+			session.host.tell(inbox, "close", []);
+			await closed.promise;
+		},
+	};
+	for (const [how, close] of Object.entries(closes)) {
+		await withRig(async (rig) => {
+			await rig.dialSide.write(CUT_FRAME);
+			// Any later write would complete the frame with the wrong bytes.
+			rig.dialSide.write = () => Promise.resolve();
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			for (const ending of [outcome(close(rig.accepted)), rig.acceptedServing]) {
+				const ended = await within(ending, 2_000, how);
+				assert(ended.status === "fulfilled", `${how}: ${ended.status === "rejected" && ended.reason}`);
+			}
+		});
+	}
+});
+
+Deno.test("a frame cut under a finish costs only the output the finish still owes", async () => {
+	for (const owes of [false, true]) {
+		await withRig(async (rig) => {
+			const { accepted, acceptSide, dialed, dialSide } = rig;
+			dialed.host.publish("ask", () => new Promise<null>(() => {}));
+			const target = await accepted.fetch("ask");
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			const held = owes ? holdWrites(acceptSide) : null;
+			// The finish waits for this answer when the stream ends.
+			const asked = outcome(accepted.send(target, "ask", []).then(() => {}));
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			await withVirtualClock(async () => {
+				const closing = outcome(accepted.close({ pending: "finish", graceMs: null }));
+				await dialSide.write(CUT_FRAME);
+				dialSide.endWrites();
+				for (const ending of [closing, rig.acceptedServing]) {
+					const ended = await within(ending, 10_000, `owes=${owes}`);
+					if (!owes) {
+						assert(ended.status === "fulfilled", `the finish owed nothing: ${JSON.stringify(ended)}`);
+						continue;
+					}
+					assert(ended.status === "rejected" && ended.reason instanceof GlowcapError, "the output was lost");
+					assertEquals(ended.reason.code, TIMEOUT);
+					const later = secondaryFailures(ended.reason);
+					assert(later.length === 1 && String(later[0]).includes("QueuedOutputDiscarded"), `lost: ${later}`);
+				}
+			});
+			held?.resume();
+			await within(asked, 2_000, "the unanswered call");
+		});
+	}
+});
+
+Deno.test("a finish this side cuts short names the output it owed", async () => {
+	for (const broken of [null, new Error("the drive failed")]) {
+		await withRig(async (rig) => {
+			const { accepted, acceptSide, dialed } = rig;
+			const { host } = accepted;
+			host.publish("last", () => null);
+			const held = holdWrites(acceptSide);
+			const fetched = outcome(dialed.fetch("last").then(() => {}));
+			await within(held.parked, 2_000, "the held reply");
+			const drive = host.tryActions;
+			if (broken !== null) {
+				host.tryActions = () => {
+					host.tryActions = drive;
+					return Promise.reject(broken);
+				};
+			}
+			const closing = outcome(accepted.close({ pending: "finish", graceMs: null }));
+			if (broken === null) await accepted.closeTransport();
+			const closed = await within(closing, 2_000, "close");
+			held.resume();
+			const served = await within(rig.acceptedServing, 2_000, "serve");
+			assert(closed.status === "rejected" && served.status === "rejected", "the lost output went unreported");
+			assert(closed.reason === served.reason, "close and serve disagree");
+			// The failed drive is why the output was lost, so it comes first.
+			const lost: unknown = broken === null ? served.reason : secondaryFailures(broken)[0];
+			assert(broken === null || served.reason === broken, `the drive's failure was replaced: ${served.reason}`);
+			assert(lost instanceof GlowcapError && lost.code === SESSION, `lost: ${lost}`);
+			assertEquals(lost.abort?.errorName, "QueuedOutputDiscarded");
+			assertEquals(secondaryFailures(served.reason).length, broken === null ? 0 : 1);
+			await within(fetched, 2_000, "the fetch the close cut short");
+		});
+	}
+});
+
+Deno.test("a hello cut short is the opener's failure only when the partner cut it", async () => {
+	for (const by of ["partner", "abort", "abort in a behavior", "deadline"] as const) {
+		const host = new Host();
+		const ended = Promise.withResolvers<null>();
+		const waiting = Promise.withResolvers<void>();
+		let reads = 0;
+		const channel: Channel = {
+			read() {
+				if (++reads === 1) return Promise.resolve(CUT_FRAME);
+				waiting.resolve();
+				return ended.promise;
+			},
+			write: () => Promise.resolve(),
+			close: () => ended.resolve(null),
+		};
+		const abort = new AbortController();
+		const budget = by === "deadline" ? 20 : 5_000;
+		const dialing = Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:9"), channel, budget, null, {
+			signal: abort.signal,
+		});
+		try {
+			const result = outcome(dialing.then(() => {}));
+			await within(waiting.promise, 2_000, "the second read");
+			if (by === "partner") ended.resolve(null);
+			if (by === "abort") abort.abort();
+			if (by === "abort in a behavior") {
+				const inbox = host.spawn(() => {
+					abort.abort();
+					return null;
+				});
+				host.tell(inbox, "abort", []);
+			}
+			const dialed = await within(result, 2_000, `the handshake: ${by}`);
+			assert(dialed.status === "rejected" && dialed.reason instanceof GlowcapError, `${by}: the dial succeeded`);
+			const expected = { partner: SESSION, abort: CLOSED, "abort in a behavior": CLOSED, deadline: TIMEOUT };
+			assertEquals(dialed.reason.code, expected[by]);
+			assertEquals(dialed.reason.abort?.errorName, by === "partner" ? "TruncatedFrame" : undefined);
+			assertEquals(secondaryFailures(dialed.reason).length, 0);
+		} finally {
+			await host.close();
+		}
+	}
+});
+
+Deno.test("held input the Host has no memory to run fails serve with that cause", async () => {
+	const allocator = new StarvingAllocator();
+	using context = Context.withAllocator(allocator);
+	let starve = false;
+	let ended = () => {};
+	class StarvedHost extends Host {
+		// The drain that finds room runs the held input.
+		override nextAction(out: Uint8Array): number {
+			allocator.starving = starve;
+			try {
+				const rc = super.nextAction(out);
+				if (rc === OK && new DataView(out.buffer).getUint32(0, true) === HOST_ACTION_CLOSE) ended();
+				return rc;
+			} finally {
+				allocator.starving = false;
+			}
+		}
+	}
+	for (const how of ["the stream stayed open", "the read failed"]) {
+		const host = new StarvedHost(undefined, { context });
+		await withRig(
+			async (rig) => {
+				const { accepted, acceptSide, dialed } = rig;
+				const lost = new Error(how);
+				const read = Promise.withResolvers<never>();
+				deliverTogether(rig, "name-2", () => acceptSide.read = () => read.promise);
+				// Closing a channel ends the read that waits on it.
+				const close = acceptSide.close;
+				acceptSide.close = () => {
+					read.reject(lost);
+					return close();
+				};
+				const held = holdWrites(acceptSide, "op:deliver");
+				const fetched = Promise.allSettled([0, 1, 2].map((index) => dialed.fetch(`name-${index}`)));
+				await within(held.parked, 2_000, "the first reply");
+				starve = true;
+				if (how === "the read failed") ended = () => read.reject(lost);
+				held.resume();
+				const served = await within(rig.acceptedServing, 5_000, `serve: ${how}`);
+				starve = false;
+				ended = () => {};
+				assert(
+					served.status === "rejected" && served.reason instanceof GlowcapError,
+					`${how}: serve ended clean`,
+				);
+				assertEquals(served.reason.code, SESSION);
+				assertEquals(served.reason.abort?.errorName, "OutOfMemory");
+				const later = secondaryFailures(served.reason);
+				if (how === "the read failed") {
+					assert(later.length === 1 && later[0] === lost, `the read was lost: ${later}`);
+				} else assert(later.length === 0, `a stream still open had a failure: ${later}`);
+				const closed = await within(outcome(accepted.close()), 2_000, `close: ${how}`);
+				assert(closed.status === "rejected" && closed.reason === served.reason, `${how}: close hid the cause`);
+				await outcome(dialed.close());
+				await fetched;
+			},
+			undefined,
+			1,
+			host,
+		);
+	}
 });

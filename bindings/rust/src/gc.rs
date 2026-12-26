@@ -6,14 +6,15 @@
 //! `glowcap_host_ref_release` drain. The Host owns the policy and pending
 //! queue because a Ref may outlive its arrival session.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use crate::Argument;
 use crate::Ref;
 use crate::host::HostShared;
 use crate::session_shared::SessionShared;
-use crate::sys::host as ffi;
+use crate::sys::{self, host as ffi};
 
 /// Drops to one parked `glowcap_host_ref_release` delta of 1 for a Host id.
 /// The drop only parks the id and schedules the Host action drain:
@@ -71,14 +72,14 @@ impl Drop for CapabilityGuard {
 
 /// Drain the parked GC releases: one release delta per reclaimed token. The
 /// op:gc-exports flush rides the kick `CapabilityGuard::drop` scheduled when it
-/// parked the id, so the drain itself never kicks. A token leaves the queue
-/// only after its FFI release commits. For verbs and the driver loop, which
-/// also answer for a failure a detached task retained.
+/// parked the id, so the drain itself never kicks. For verbs and the driver
+/// loop, which also answer for a failure a detached task retained.
 pub(crate) fn drain(host: &Rc<HostShared>) -> crate::Result<()> {
 	if let Some(failure) = host.take_background_failure() {
 		return Err(failure);
 	}
-	host.release_dropped()
+	host.release_dropped();
+	Ok(())
 }
 
 /// Whether a drop left a release that no drain has made yet.
@@ -88,47 +89,83 @@ pub(crate) fn parked(host: &HostShared) -> bool {
 		&& host.resolver_abandon_pending.borrow().is_empty())
 }
 
-/// The releases of [`drain`] alone, for the action drain, which never takes the
-/// retained failure.
+/// Make every parked release. One the Host refuses holds back no other. A
+/// refusal for want of memory or room clears with time, so that release stays
+/// parked and the first such refusal is returned. Any other is for good, so
+/// the Host records it and the release is dropped.
+///
+/// Inside a callback the Host refuses to release a vow, so there every parked
+/// release waits for the drain that follows it.
 pub(crate) fn release_parked(host: &HostShared) -> crate::Result<()> {
 	if host.raw().is_null() {
 		retire(host);
 		return Ok(());
 	}
-	loop {
-		let Some(token) = host.gc_pending.borrow().front().copied() else {
-			break;
-		};
+	if crate::trampoline::inside_callback() {
+		return Ok(());
+	}
+	#[cfg(test)]
+	if host.kicks.release_starved.get() && parked(host) {
+		return Err(crate::Error::from_code(sys::ERR_INTERNAL));
+	}
+	let references = release_each(host, &host.gc_pending, |token| {
 		let raw = crate::sys::GlowcapReference { id: token };
 		// SAFETY: `host.raw()` is the `GlowcapHost` handle owned by `HostShared`, proven non-null by the `is_null`
-		// check at the head of `drain` and released only when the Host closes; `raw` is a local `GlowcapReference`
-		// borrowed for the call and read only during it. A refusal commits no release, so the queued token stays for
-		// retry.
-		crate::host::check_host(unsafe { ffi::glowcap_host_ref_release(host.raw(), &raw, 1) })?;
-		host.gc_pending.borrow_mut().pop_front();
-	}
-	loop {
-		let Some(vow) = host.vow_gc_pending.borrow().front().copied() else {
-			break;
-		};
+		// check above and released only when the Host closes; `raw` is a local `GlowcapReference` borrowed for the call
+		// and read only during it. A refusal commits no release, so the token may be tried again.
+		unsafe { ffi::glowcap_host_ref_release(host.raw(), &raw, 1) }
+	});
+	let vows = release_each(host, &host.vow_gc_pending, |vow| {
 		host.abandon_vow(vow);
 		// SAFETY: as the `glowcap_host_ref_release` call above, for `host.raw()`; the call takes only the integer
 		// `vow` by value.
-		crate::host::check_host(unsafe { ffi::glowcap_host_vow_release(host.raw(), vow) })?;
-		host.vow_gc_pending.borrow_mut().pop_front();
-	}
-	loop {
-		let Some(resolver) = host.resolver_abandon_pending.borrow().front().copied() else {
-			return Ok(());
-		};
+		unsafe { ffi::glowcap_host_vow_release(host.raw(), vow) }
+	});
+	let resolvers = release_each(host, &host.resolver_abandon_pending, |resolver| {
 		let reason = b"deferred reply owner was dropped";
 		// SAFETY: as the `glowcap_host_ref_release` call above, for `host.raw()`; `reason` is a local byte-string
 		// literal borrowed for the call, and `resolver` is an integer passed by value.
-		crate::host::check_host(unsafe {
-			ffi::glowcap_host_resolver_abandon(host.raw(), resolver, reason.as_ptr(), reason.len())
-		})?;
-		host.resolver_abandon_pending.borrow_mut().pop_front();
+		unsafe { ffi::glowcap_host_resolver_abandon(host.raw(), resolver, reason.as_ptr(), reason.len()) }
+	});
+	references.and(vows).and(resolvers)
+}
+
+/// What became of one release, by the rule stated at `glowcap_host_ref_release`.
+pub(crate) enum Released {
+	/// Never to be tried again: consumed, or refused for good.
+	Done(crate::Result<()>),
+	/// Refused for want of memory or room, which clears with time.
+	Kept(crate::Error),
+}
+
+impl Released {
+	pub(crate) fn from_result(rc: i32) -> Self {
+		let result = crate::host::check_host(sys::release_result_code(rc));
+		match result {
+			Err(error) if matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK) => Self::Kept(error),
+			result => Self::Done(result),
+		}
 	}
+}
+
+fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: impl Fn(u64) -> i32) -> crate::Result<()> {
+	let mut kept = Vec::new();
+	let mut refused = Ok(());
+	loop {
+		let Some(id) = parked.borrow_mut().pop_front() else {
+			break;
+		};
+		match Released::from_result(release(id)) {
+			Released::Done(Ok(())) => {}
+			Released::Done(Err(error)) => host.report_host_failure("host.release", &error),
+			Released::Kept(error) => {
+				kept.push(id);
+				refused = refused.and(Err(error));
+			}
+		}
+	}
+	parked.borrow_mut().extend(kept);
+	refused
 }
 
 /// Drop binding queues after their FFI Host owner has been consumed.
@@ -241,13 +278,12 @@ pub(crate) fn track_arguments(shared: &Rc<SessionShared>, arguments: &mut [Argum
 /// done with the capability rather than because a handle dropped.
 ///
 /// Lives here beside the finalizer path because both end in the same Host verb.
-pub(crate) fn release_ref(host_raw: *mut crate::sys::host::GlowcapHost, id: u64) -> crate::Result<()> {
+pub(crate) fn release_ref(host_raw: *mut crate::sys::host::GlowcapHost, id: u64) -> Released {
 	let raw = crate::sys::GlowcapReference { id };
 	// SAFETY: `host_raw` is the `GlowcapHost` handle its caller, `Session::release`, takes from the session's
 	// `HostShared`, live for the call; `raw` is a local `GlowcapReference` borrowed for the call and read only during
 	// it.
-	let rc = unsafe { crate::sys::host::glowcap_host_ref_release(host_raw, &raw, 1) };
-	crate::host::check_host(rc)
+	Released::from_result(unsafe { crate::sys::host::glowcap_host_ref_release(host_raw, &raw, 1) })
 }
 
 #[cfg(test)]
@@ -255,23 +291,57 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn refused_release_stays_queued_and_background_cause_surfaces_once() {
+	fn a_release_refused_for_good_is_dropped_and_recorded_once() {
 		let owner = crate::Host::new_host();
 		let host = owner.shared();
 		host.gc_pending.borrow_mut().push_back(u64::MAX);
 
-		let refusal = release_parked(&host).expect_err("an unknown Host capability must be refused");
+		let retained = crate::Error::from_code(sys::ERR_CLOSED);
+		host.record_background_failure(retained.clone());
+		assert_eq!(drain(&host).unwrap_err(), retained);
 		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
 
-		host.record_background_failure(refusal.clone());
-		assert_eq!(drain(&host).unwrap_err(), refusal);
-		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
-
-		drain(&host).expect("a release that fails is no verb's failure");
+		drain(&host).expect("a refused release is no verb's failure");
+		drain(&host).expect("a refused release is no verb's failure");
+		assert!(!parked(&host));
 		let failures = owner.take_failures().unwrap();
 		assert_eq!(failures.len(), 1, "{failures:?}");
-		assert_eq!(failures[0].operation, "host.drain");
-		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
+		assert_eq!(failures[0].operation, "host.release");
+	}
+
+	#[test]
+	fn a_release_refused_for_now_stays_parked_and_holds_back_no_other() {
+		let owner = crate::Host::new_host();
+		for code in [sys::ERR_INTERNAL, sys::WOULD_BLOCK] {
+			let queue = RefCell::new(VecDeque::from([1, 2, 3]));
+			let released = RefCell::new(Vec::new());
+			let release = |id| match id {
+				2 => code,
+				id => {
+					released.borrow_mut().push(id);
+					sys::OK
+				}
+			};
+			let refused = release_each(&owner.shared(), &queue, release).unwrap_err();
+			assert_eq!(refused.code(), code);
+			assert_eq!(released.take(), [1, 3]);
+			assert_eq!(queue.take(), [2]);
+		}
+		assert!(owner.take_failures().unwrap().is_empty());
+	}
+
+	#[test]
+	fn a_release_consumed_with_a_failure_is_recorded_and_never_retried() {
+		let owner = crate::Host::new_host();
+		for code in [sys::ERR_INTERNAL, sys::WOULD_BLOCK, sys::ERR_SESSION] {
+			let queue = RefCell::new(VecDeque::from([1]));
+			release_each(&owner.shared(), &queue, |_| -code).unwrap();
+			assert!(queue.take().is_empty());
+			let failures = owner.take_failures().unwrap();
+			assert_eq!(failures.len(), 1, "{failures:?}");
+			assert_eq!(failures[0].operation, "host.release");
+			assert_eq!(failures[0].primary_result, code);
+		}
 	}
 
 	#[test]

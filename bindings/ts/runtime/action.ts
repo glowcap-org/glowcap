@@ -22,10 +22,11 @@ import type { Argument } from "./value.ts";
 export type { HostAction };
 
 /** What the pop loop needs of a Host: the next action record, written to
- * `out`, and a place to settle the promise of a record it cannot read. */
+ * `out`, and where the failure of a record it cannot read goes. */
 export interface ActionHost {
 	nextAction(out: Uint8Array): number;
 	settleVow(vow: bigint, outcome: { ok: Argument } | { err: GlowcapError }): void;
+	recordCallerlessBindingFailure(operation: string, error: unknown): void;
 }
 
 /** Complete one gift-id effect without letting a rejected FFI completion
@@ -46,8 +47,8 @@ export function answerGiftId(
 	provide(id);
 }
 
-/** One drain's popped actions. `failure` is the refusal that stopped the
- * pops. The actions before it are already out of the Host's queue, so the
+/** One drain's popped actions. `failure` is the refused pop that stopped the
+ * drain. The actions before it are already out of the Host's queue, so the
  * caller still runs them and then reports the failure. */
 export interface Parked {
 	actions: HostAction[];
@@ -64,26 +65,27 @@ export function parkActions(host: ActionHost): Parked {
 	const out = new Uint8Array(L.HOST_ACTION_SIZE);
 	const record = new DataView(out.buffer);
 	while (true) {
-		let action: HostAction;
 		try {
 			const rc = host.nextAction(out);
 			if (rc === WOULD_BLOCK) return { actions: parked, yielded: false };
 			checkHost(rc);
-			try {
-				action = decodeHostAction(record);
-			} catch (error) {
-				// The pop consumed this record. A settlement that cannot be read
-				// still owes its promise an outcome, and that is this refusal.
-				const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
-				if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
-					host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
-						err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, String(error)),
-					});
-				}
-				throw error;
-			}
 		} catch (error) {
 			return { actions: parked, yielded: false, failure: { error } };
+		}
+		let action: HostAction;
+		try {
+			action = decodeHostAction(record);
+		} catch (error) {
+			// The pop consumed this record. A settlement that cannot be read
+			// still owes its promise an outcome, and that is this refusal.
+			const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
+			if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
+				host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
+					err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, String(error)),
+				});
+			}
+			host.recordCallerlessBindingFailure("host.action", error);
+			continue;
 		}
 		if (action.kind === HOST_ACTION_RESUME) {
 			return { actions: parked, yielded: true };

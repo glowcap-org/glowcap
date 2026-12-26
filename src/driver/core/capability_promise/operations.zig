@@ -75,6 +75,7 @@ pub fn queueLocal(
     const message = try ownMessage(self, verb, values);
     append(self, id, .{
         .source = .{ .local = source },
+        .finishes_seen = self.session_finishes.begun,
         .action = switch (source.answer) {
             .row, .forward => .{ .send = message },
             .none => .{ .tell = message },
@@ -141,6 +142,7 @@ fn queueMessage(
     if (observer) |recipient| recipient.install(self.vows.get(result_vow.?) orelse unreachable);
     append(self, id, .{
         .source = .{ .session = .{ .peer = source.peer_handle, .vow = result_vow } },
+        .finishes_seen = self.session_finishes.begun,
         .action = switch (kind) {
             .send => .{ .send = message },
             .tell => .{ .tell = message },
@@ -156,6 +158,7 @@ pub fn queueListen(self: *Host, id: capability.PromiseId, source: *HostSession) 
     const vow_id = try self.mintDeferredVow(source, queuedCancel(id));
     append(self, id, .{
         .source = .{ .session = .{ .peer = source.peer_handle, .vow = vow_id } },
+        .finishes_seen = self.session_finishes.begun,
         .action = .listen,
     });
     return vow_id;
@@ -274,11 +277,19 @@ fn finishTell(self: *Host, pending: *const Row.PendingOperation) void {
 /// Retire an operation its promise can never deliver. `err` is what a direct
 /// tell to that promise is refused with. A tell queued here was admitted, so
 /// its caller is gone and the Vat's observer hears of it instead. An operation
-/// withdrawn by its own turn, its session's end, or the Host's release goes
-/// through `retireOperationTerminal` alone, because that end is its report.
+/// withdrawn by its own turn, or by the end of the session or Host that queued
+/// it, is not reported, because that end is its report.
 pub fn refuseOperationTerminal(self: *Host, pending: *Row.PendingOperation, err: anyerror, reason: engine.Broken) void {
-    if (pending.action == .tell) self.vat.reportUndeliveredTell(err, reason.detail);
+    if (pending.action == .tell and !sourceEnded(self, pending)) self.vat.reportUndeliveredTell(err, reason.detail);
     retireOperationTerminal(self, pending, reason);
+}
+
+/// Whether the session that queued the operation has ended. A promise that
+/// session's end breaks can hold operations from other sessions, whose
+/// senders hear of that end nowhere else.
+fn sourceEnded(self: *Host, pending: *const Row.PendingOperation) bool {
+    const source = self.sessions.get(pending.source.peer() orelse return false) orelse return true;
+    return source.lifecyclePhase().condemned();
 }
 
 /// Terminal callers detach the operation before entering this boundary:
@@ -391,14 +402,14 @@ fn dispatchQueued(self: *Host, id: capability.PromiseId, current: *Row, pending:
                 .send, .tell => |*message| message,
                 .listen => unreachable,
             };
-            return switch (try parked.dispatch(self, resolved, message)) {
+            return switch (try parked.dispatch(self, resolved, message, pending.finishes_seen)) {
                 .delivered => |home| dispatchedOn(self, pending, home),
                 .local_queue_full => .local_queue_full,
             };
         },
     };
     const source = self.sessions.get(source_peer) orelse return error.UnknownCapability;
-    const routed = try routing.routeQueued(self, source, resolved);
+    const routed = try routing.routeQueued(self, source, resolved, pending.finishes_seen);
     try self.checkOutboundAdmission(routed.session);
     if (pending.action == .listen and (routed.target == .local or routed.target.far.kind == .object)) {
         const vow_id = pending.resultVow().?;

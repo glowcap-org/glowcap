@@ -14,6 +14,7 @@
          "scenarios/actors-and-sessions.rkt"
          "scenarios/framing-and-gc.rkt"
          "scenarios/reference-ownership.rkt"
+         "scenarios/refused-releases.rkt"
          "scenarios/host-actors.rkt"
          "scenarios/promises.rkt"
          "scenarios/listeners.rkt"
@@ -35,6 +36,7 @@
          "scenarios/failed-drains.rkt"
          "scenarios/failed-reads.rkt"
          "scenarios/reported-ends.rkt"
+         "scenarios/session-ends.rkt"
          "scenarios/behavior-turns.rkt"
          "scenarios/verb-turns.rkt"
          "scenarios/unread-close.rkt")

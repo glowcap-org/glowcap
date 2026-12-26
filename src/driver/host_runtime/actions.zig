@@ -326,9 +326,9 @@ const Exec = struct {
         const wire = self.runtime.wires.get(peer_handle) orelse return;
         if (!wire.closed and self.effect_mode == .operational)
             writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
-        // A window that refuses the last frames loses what a finish queued.
-        const discarded = wire.session.discardsOutput(@intFromBool(wire.link.pending != null));
-        if (!wire.closed) Internal.closeWire(self.runtime, wire, if (discarded) error.QueuedOutputDiscarded else null);
+        // The close reports the failure the session ended for, or what a
+        // window that refused the last frames lost of a finish.
+        Internal.closeWire(self.runtime, wire, null);
     }
 
     pub fn dial(self: Exec, d: @FieldType(driver_core.HostAction, "dial")) !void {

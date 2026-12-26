@@ -62,13 +62,13 @@ impl Outbound {
 		self.finished.get() < self.started.get().max(self.requested.get())
 	}
 
-	/// The time left before the close deadline, `DRIVER_TRANSPORT_CLOSE_MS`
+	/// The time left before the close deadline, `HOST_TRANSPORT_CLOSE_MS`
 	/// after the first call. The driver gives its own transports the same time.
 	pub(crate) fn close_time_left(&self) -> Duration {
 		let close_by = self
 			.close_by
 			.get()
-			.unwrap_or_else(|| Deadline::after(Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64)));
+			.unwrap_or_else(|| Deadline::after(Duration::from_millis(sys::HOST_TRANSPORT_CLOSE_MS as u64)));
 		self.close_by.set(Some(close_by));
 		close_by.remaining()
 	}
@@ -125,12 +125,13 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 	}
 }
 
-/// Write everything the Host queued before the partner ended its stream. Each
+/// Write everything the Host queued before the partner ended its stream, then
+/// report that end. Each
 /// round drains the Host's actions and waits for the pass that takes their
 /// frames. A take can release input or work that queues more, so the rounds
 /// end only when a drain leaves the writer nothing to do. The drain returns
 /// from its last look at the action queue without suspending, so nothing can be
-/// queued between that look and the caller's close of the transport.
+/// queued between that look and the report.
 ///
 /// The close deadline starts with the first round and covers them all. Fails
 /// with a timeout when it passes first. A session that closes first, as a
@@ -142,8 +143,11 @@ pub(crate) async fn write_remaining(shared: &Rc<SessionShared>) -> Result<()> {
 	let rounds = async {
 		loop {
 			super::drained(shared).await;
-			if closed() || !outbound.writing() {
+			if closed() {
 				return Ok(());
+			}
+			if !outbound.writing() {
+				return shared.report_transport_closed(sys::TRANSPORT_ENDED, None);
 			}
 			let passed = written(shared, request_flush(shared)?).await;
 			if closed() {
@@ -222,14 +226,13 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();
 		match drained {
-			Err(error) => {
-				if channel.retiring.get() {
-					// The transport closed under this pass, so a retained
-					// failure already says why and the refused write adds nothing.
-					shared.record_wire_failure(error);
-				} else {
-					shared.record_wire_consequence(error);
-				}
+			Err(error) if !channel.retiring.get() => {
+				shared.fail_write(error);
+				break;
+			}
+			// A write refused because the transport closed under it adds
+			// nothing: that close names how the transport ended.
+			Err(_) => {
 				shared.close_transport();
 				break;
 			}

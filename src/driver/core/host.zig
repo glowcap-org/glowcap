@@ -241,10 +241,10 @@ pub const Host = struct {
     /// The core owns admission, quiescence, and close policy. Adapters supply
     /// monotonic time and perform I/O effects.
     lifecycle: Lifecycle = .active,
-    /// Finite session-close timing lives out of line so an open session pays no
-    /// deadline storage. Unbounded finish and cancel need no row. The session
-    /// lifecycle carries those states directly.
-    session_close_timing: host_close.SessionTimers = .{},
+    /// What only a finishing session needs lives out of line, so an open
+    /// session pays no storage for it. Cancel needs no row. The session
+    /// lifecycle carries that state directly.
+    session_finishes: host_close.SessionFinishes = .{},
     /// Work a session's outbound pressure refused, parked per refusing session
     /// so one partner's flow control holds back only what needs its room
     /// (ADR-0017). It enters on a queue seat reserved for its return, and

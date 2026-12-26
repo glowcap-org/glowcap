@@ -13,10 +13,27 @@ const Host = @import("../../host.zig").Host;
 /// Whether an action on the Node's queue can write to `recipient`, so a drain
 /// can still produce output for it.
 pub fn queued(self: *Host, recipient: engine.PeerHandle) bool {
-    for (self.node.queuedActions()) |action| {
-        if (writesTo(self, action, recipient)) return true;
+    return firstQueued(self, recipient) != null;
+}
+
+/// Whether finishing session `recipient` waits for a queued action that can
+/// write to it. The pump asks between every two actions. The first such action
+/// is remembered in the session's row and the queue is read again only once it
+/// has left, so a whole finish reads each queued action once, and not once for
+/// each action ahead of it.
+pub fn finishWaits(self: *Host, recipient: engine.PeerHandle) bool {
+    const finish = self.session_finishes.rows.getPtr(recipient).?;
+    if (self.node.actions.taken < finish.awaits_taken) return true;
+    const index = firstQueued(self, recipient) orelse return false;
+    finish.awaits_taken = self.node.actions.taken + index + 1;
+    return true;
+}
+
+fn firstQueued(self: *Host, recipient: engine.PeerHandle) ?usize {
+    for (self.node.queuedActions(), 0..) |action, i| {
+        if (writesTo(self, action, recipient)) return i;
     }
-    return false;
+    return null;
 }
 
 /// Whether any action the Host holds can write to `recipient`: a queued one,

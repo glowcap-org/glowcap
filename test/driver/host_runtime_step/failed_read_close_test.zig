@@ -1,7 +1,9 @@
 //! What a failed read of the transport means to a session. Under a close the
 //! application asked for, a read that fails costs nothing by itself, so the
 //! session ends clean unless output it promised is lost with the transport.
-//! With no close asked for, the read's error is the session's error. Bytes the
+//! With no close asked for, the read's error is the session's error. A stream
+//! that stops inside a frame is a failed read only then: under a close it ends
+//! the session as a whole stream does. Bytes the
 //! resident already took are decided by their own write.
 
 const std = @import("std");
@@ -17,6 +19,7 @@ const Scope = enum { session, host };
 /// How the resident says that a read failed: the read itself, the closed edge
 /// with nothing readable, or a stream that stops inside a frame.
 const Fault = enum { read, closed_edge, truncated };
+const failed_reads = [_]Fault{ .read, .closed_edge };
 
 fn beginClose(rig: *Rig, scope: Scope, pending: driver.PendingWork) !void {
     switch (scope) {
@@ -70,22 +73,27 @@ fn awaitAnswer(rig: *Rig) !void {
 }
 
 test "a read that fails under a finish with nothing left to send ends the session clean" {
-    for (std.enums.values(Scope)) |scope| for (std.enums.values(Fault)) |fault| for ([_]bool{ false, true }) |held| {
+    for (std.enums.values(Scope)) |scope| for (failed_reads) |fault| for ([_]bool{ false, true }) |held| {
         const rig = try Rig.create(std.testing.allocator, 0);
         defer rig.destroy();
+        var waiter: CapturedRef = .{};
+        try rig.runtime.core.vowOn(try rig.runtime.core.fetch(rig.session, "treasure"), .{ .ctx = &waiter, .func = CapturedRef.record });
         try awaitAnswer(rig);
         try beginClose(rig, scope, .{ .finish = .unbounded });
         for (0..4) |_| _ = try rig.step();
         try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+        try std.testing.expect(!waiter.broken);
 
         if (held) rig.resident.held_failure = .init(error.ConnectionResetByPeer);
         failRead(rig, fault);
         try expectClosed(rig, null, null);
+        // The close is clean, and whoever still waited hears what ended it.
+        try std.testing.expectEqualStrings(@errorName(faultError(fault)), waiter.brokenReason());
     };
 }
 
 test "a read that fails under a finish loses the output still queued, which is its consequence" {
-    for (std.enums.values(Scope)) |scope| for (std.enums.values(Fault)) |fault| for ([_]bool{ false, true }) |held| {
+    for (std.enums.values(Scope)) |scope| for (failed_reads) |fault| for ([_]bool{ false, true }) |held| {
         const rig = try Rig.create(std.testing.allocator, 0);
         defer rig.destroy();
         rig.resident.write_open = false;
@@ -99,6 +107,23 @@ test "a read that fails under a finish loses the output still queued, which is i
         if (held) rig.resident.held_failure = .init(error.ConnectionResetByPeer);
         failRead(rig, fault);
         try expectClosed(rig, if (held) error.ConnectionResetByPeer else faultError(fault), "QueuedOutputDiscarded");
+    };
+}
+
+test "a stream cut inside a frame under a finish ends the session as a whole stream does" {
+    for (std.enums.values(Scope)) |scope| for ([_]bool{ true, false }) |written| {
+        const rig = try Rig.create(std.testing.allocator, 0);
+        defer rig.destroy();
+        rig.resident.write_open = written;
+        _ = try rig.runtime.core.fetch(rig.session, "treasure");
+        for (0..4) |_| _ = try rig.step();
+        try std.testing.expectEqual(written, rig.wire().link.pending == null);
+        try beginClose(rig, scope, .{ .finish = .unbounded });
+        for (0..4) |_| _ = try rig.step();
+        try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+
+        failRead(rig, .truncated);
+        try expectClosed(rig, if (written) null else error.QueuedOutputDiscarded, null);
     };
 }
 

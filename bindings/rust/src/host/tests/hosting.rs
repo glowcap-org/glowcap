@@ -41,7 +41,7 @@ async fn local_callback_retains_and_retires_its_received_capability_occurrence()
 }
 
 #[tokio::test]
-async fn hosted_callback_uses_its_registered_host_without_an_adapter_bracket() {
+async fn hosted_callback_uses_its_registered_host() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let host = Host::new_host();
@@ -58,8 +58,7 @@ async fn hosted_callback_uses_its_registered_host_without_an_adapter_bracket() {
 				})
 				.unwrap();
 			host.tell(&factory, "make", &[]).unwrap();
-			// FFI settlement and release may pump callbacks synchronously.
-			// Drive the same FFI pump without the adapter's TLS bracket.
+			// Any call into the Host may run a callback, so drive one directly.
 			crate::action::park(&host.shared).1.unwrap();
 			assert!(called.get(), "FFI callback must find its registration owner");
 			drop(factory);

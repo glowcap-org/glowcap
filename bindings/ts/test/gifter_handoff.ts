@@ -78,7 +78,7 @@ async function main(): Promise<void> {
 					await connectTcp(hostname, port),
 					request.handshakeTimeoutMs,
 					null,
-					request.pendingDial,
+					request,
 				);
 			}),
 		],

@@ -38,17 +38,10 @@ pub fn canonicalProviderProfile(profile: model.transport.Metadata) !model.transp
 pub const default_wire_buffer_bytes: usize = 16 << 10;
 pub const default_max_pending_opens: usize = 256;
 pub const default_listener_setup_ms: i64 = 10_000;
-/// How long a session has to close once its partner ends its stream or the
-/// session itself ends, in milliseconds. The Host's remaining work for the
-/// partner and the partner's reading of the final frames share it, and then
-/// the transport is ended.
-pub const transport_close_ms: i32 = 5_000;
-/// How long work that failed for lack of memory waits before the next drain
-/// tries it, in milliseconds. Memory comes back when other work finishes,
-/// which takes milliseconds, so this is far shorter than a dial's network
-/// interval. The interval is fixed and bounds idle wake-ups while the work
-/// waits.
-pub const memory_retry_ms: i32 = 250;
+/// The driver loop follows the core's two intervals, which a byte-fed embedder
+/// follows too.
+pub const transport_close_ms = driver_core.transport_close_ms;
+pub const memory_retry_ms = driver_core.memory_retry_ms;
 
 pub const FailureObserver = struct {
     ctx: *anyopaque,

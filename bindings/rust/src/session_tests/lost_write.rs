@@ -8,7 +8,7 @@ use crate::{Argument, PendingWork};
 const LAST: &str = "lost-write";
 
 /// Two Hosts whose server has nothing to write and holds the client's inbox.
-async fn idle() -> (Host, Host, Ending, crate::Ref) {
+pub(super) async fn idle() -> (Host, Host, Ending, crate::Ref) {
 	let (server, client) = (Host::new_host(), Host::new_host());
 	server.publish(LAST, || Box::new(|_, _| Ok("here".into()))).unwrap();
 	client.publish("inbox", || Box::new(|_, _| Ok(Argument::Void))).unwrap();
@@ -21,7 +21,7 @@ async fn idle() -> (Host, Host, Ending, crate::Ref) {
 }
 
 /// Two Hosts whose server has a tell in a write the partner does not read.
-async fn writing() -> (Host, Host, Ending) {
+pub(super) async fn writing() -> (Host, Host, Ending) {
 	let (server, client, ending, inbox) = idle().await;
 	ending.turn(End::Unread);
 	ending.accepted.tell(&inbox, "note", &[]).unwrap();

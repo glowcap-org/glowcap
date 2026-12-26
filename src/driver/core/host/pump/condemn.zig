@@ -38,12 +38,13 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     const peer = session.served.port.peer;
     var first_error: ?CondemnError = null;
     if (!peer.sessionIsClosed()) {
-        if (peer.commitAbortOutbound(.{ .kind = kind, .message = message })) |_| {
-            session.flow.finished = kind == .graceful_shutdown;
-        } else |err| {
+        // The frames ahead of the abort keep their place whether or not it
+        // joins them, so the finish owes them either way.
+        if (kind == .graceful_shutdown) session.flow.ended = .finished;
+        peer.commitAbortOutbound(.{ .kind = kind, .message = message }) catch |err| {
             peer.closeSession();
             first_error = err;
-        }
+        };
     }
     retireAuthority(self, session, session.served.closeReason(message)) catch |err| if (first_error == null) {
         first_error = err;
@@ -114,10 +115,26 @@ pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
 /// table gives if it gives one, and closes.
 pub fn peerFailed(session: *HostSession, err: anyerror) void {
     const peer = session.served.port.peer;
+    if (!session.lifecyclePhase().condemned()) session.flow.ended = .failed;
     if (!holdsCause(peer, err)) return peer.failClosed(err);
     // A cause the table gives no abort leaves the Peer recorded and not
     // closed, so close it without recording again.
     if (!peer.sessionIsClosed()) peer.closeSession();
+}
+
+/// The Host ends `session` for its own failure `err`, which becomes the
+/// recorded cause (`HostSession.Ended.failed`).
+pub fn failSession(session: *HostSession, err: anyerror) void {
+    session.flow.ended = .failed;
+    session.served.port.peer.recordFailure(err);
+}
+
+/// Condemn a session for `err`, a shortage or a Host failure that left it
+/// unable to go on, and tell its partner `message`.
+pub fn condemnExhausted(self: *Host, session: *HostSession, err: anyerror, message: []const u8) void {
+    if (session.lifecyclePhase().condemned()) return session.served.port.peer.recordSecondaryFailure(err);
+    failSession(session, err);
+    condemnAndClose(self, session, .resource_exhausted, message);
 }
 
 /// Whether the Peer's recorded cause is `err`. An open Peer can carry an older
@@ -139,7 +156,7 @@ fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
 pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8, cause: anyerror) void {
     if (session.lifecyclePhase().condemned()) return;
     const peer = session.served.port.peer;
-    peer.recordFailure(cause);
+    failSession(session, cause);
     if (!peer.sessionIsClosed()) peer.commitAbortOutbound(.{
         .kind = kind,
         .message = message,
@@ -153,11 +170,18 @@ pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind
 /// Condemn a sealed session whose taken frame could not be sealed. The frame
 /// left the queue and no plaintext may follow it, so the Peer closes with no
 /// abort. The rest is deferred as in `condemnDeferred`, because a take runs no
-/// listener and no behavior.
+/// listener and no behavior. A session already condemned loses this frame and
+/// every one behind it. When a finish owed the partner any of them, that
+/// discard is recorded here with `cause` as its consequence, because the frame
+/// is in no queue and in no writer's hands for `transportClosed` to count.
 pub fn condemnUnsealed(self: *Host, session: *HostSession, cause: anyerror) void {
-    if (session.lifecyclePhase().condemned()) return;
     const peer = session.served.port.peer;
-    peer.recordFailure(cause);
+    if (session.lifecyclePhase().condemned()) {
+        if (!session.discardsOutput(1)) return;
+        failSession(session, error.QueuedOutputDiscarded);
+        return peer.recordSecondaryFailure(cause);
+    }
+    failSession(session, cause);
     if (!peer.sessionIsClosed()) peer.closeSession();
     host_close.startSessionCancellation(self, session);
 }

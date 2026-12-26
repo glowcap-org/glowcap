@@ -8,7 +8,7 @@ impl Host {
 	/// one-shot settle authority. Refusal publishes neither half of the pair.
 	/// A tell has no answer to defer, so it is refused.
 	pub fn defer_turn(&self) -> Result<Resolver> {
-		let turn = current_turn_for(Rc::as_ptr(&self.shared) as usize).ok_or_else(|| {
+		let turn = current_turn_for(&self.shared).ok_or_else(|| {
 			Error::with_transport_detail(
 				sys::ERR_INVALID_ARGUMENT,
 				Some("defer_turn is a turn verb: call it inside a behavior of this host".into()),
@@ -30,7 +30,7 @@ impl Host {
 	/// Host records only a failure the behavior returns or panics with.
 	/// Both paths use the current Host turn's actual delivery provenance.
 	pub fn defer_turn_if_answer(&self) -> Result<Option<Resolver>> {
-		let turn = current_turn_for(Rc::as_ptr(&self.shared) as usize).ok_or_else(|| {
+		let turn = current_turn_for(&self.shared).ok_or_else(|| {
 			Error::with_transport_detail(
 				sys::ERR_INVALID_ARGUMENT,
 				Some("defer_turn_if_answer requires a behavior turn of this host".into()),

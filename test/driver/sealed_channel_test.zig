@@ -28,6 +28,7 @@ const noise_tcp = model.transport.noise_tcp;
 
 const frame_cap = 4096;
 
+const FailingOnce = @import("../support/failing_once.zig").FailingOnce;
 const sealed_pair = @import("../support/sealed_pair.zig");
 const keyedDesignator = sealed_pair.keyedDesignator;
 const sealedDesignator = sealed_pair.sealedDesignator;
@@ -170,6 +171,51 @@ test "sealed channel: a sealed frame leaves no tail once its prefix record and b
         // Pump the replies back so the next fetch starts from a quiet pair.
         try pumpSealedPair(allocator, pair, null, null);
     }
+}
+
+test "sealed channel: a finish whose taken tell cannot be sealed loses it, and a lost release loses nothing" {
+    const allocator = std.testing.allocator;
+    const seed_a = @as([32]u8, @splat(0x47));
+    const seed_b = @as([32]u8, @splat(0x48));
+    for ([_]bool{ true, false }) |tells| for ([_]bool{ true, false }) |finishes| {
+        errdefer std.debug.print("tells={} finishes={}\n", .{ tells, finishes });
+        var failing: FailingOnce = .init(allocator, std.math.maxInt(usize));
+        var a = sealedHost(failing.allocator(), seed_a, 0xa7);
+        defer a.deinit();
+        var b = sealedHost(allocator, seed_b, 0xb7);
+        defer b.deinit();
+        const pair = try openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        _ = try pair.b.served.publish(&b.vat, "greeter", Greeter, .{});
+        var fetched = promise_capture.CapturedRef{};
+        try a.vowOn(try a.fetch(pair.a, "greeter"), .{ .ctx = &fetched, .func = promise_capture.CapturedRef.record });
+        try pumpSealedPair(allocator, pair, null, null);
+        const held = try a.liftCapability(pair.a, try fetched.require());
+        try pumpSealedPair(allocator, pair, null, null);
+
+        if (tells) try a.tell(pair.a, try fetched.require(), .{ .verb = "greet", .args = &.{} });
+        a.releaseCapabilityTerminal(held);
+        try a.beginSessionClose(pair.a, if (finishes) .{ .finish = .unbounded } else .cancel, 0);
+        try a.progressSessionCloses(0);
+        try std.testing.expect(pair.a.isTerminating());
+
+        // Everything ahead of the tell is taken, or everything but the last.
+        const queue = &pair.a.served.port.peer.outbound;
+        while (if (tells) !queue.pending()[0].owed else queue.pending().len > 1) {
+            var ahead = (try pair.a.takeOutbound()).?;
+            ahead.deinit();
+        }
+        // The next frame leaves the queue and its records find no memory.
+        failing.fail_index = failing.alloc_index;
+        try std.testing.expectError(error.OutOfMemory, pair.a.takeOutbound());
+        failing.fail_index = std.math.maxInt(usize);
+        while (try pair.a.takeOutbound()) |_| return error.SentPastTheFailure;
+
+        const lost = tells and finishes;
+        for (0..2) |_| {
+            try std.testing.expectEqual(if (lost) glowcap.driver.core.SessionEnd.session else .clean, try a.transportClosed(pair.a, "transport gone", .ended, 0));
+        }
+        if (lost) try std.testing.expectEqualStrings("OutOfMemory", pair.a.lastAbort().?.secondary_error_name.name().?);
+    };
 }
 
 test "sealed channel: the same pair over keyed-tcp reports unauthenticated" {
@@ -542,7 +588,6 @@ test "sealed host retains plaintext only while stream admission can retry" {
     const seed_b = @as([32]u8, @splat(0x72));
     var a = sealedHost(allocator, seed_a, 0xa6);
     defer a.deinit();
-    const FailingOnce = @import("../support/failing_once.zig").FailingOnce;
     var failing = FailingOnce.init(allocator, std.math.maxInt(usize));
     var b = sealedHost(failing.allocator(), seed_b, 0xb6);
     defer b.deinit();
@@ -571,4 +616,28 @@ test "sealed host retains plaintext only while stream admission can retry" {
     try std.testing.expectError(error.MalformedFrame, b.feedBytes(pair.b, wire.items));
     try std.testing.expect(channel.pendingPlaintext() == null);
     for (channel.plain[0..invalid.len]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+}
+
+test "sealed channel: a stream that ends inside a handshake message or a record ends the session as truncated" {
+    const allocator = std.testing.allocator;
+    const seed_a = @as([32]u8, @splat(0x45));
+    const seed_b = @as([32]u8, @splat(0x46));
+    for ([_]bool{ false, true }) |opened| {
+        var a = sealedHost(allocator, seed_a, 0xa5);
+        defer a.deinit();
+        var b = sealedHost(allocator, seed_b, 0xb5);
+        defer b.deinit();
+        const session = if (opened)
+            (try openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null)).b
+        else opening: {
+            const designator = try sealedDesignator(seed_b);
+            try b.setAdvertisedLocator(noiseLocator(&designator));
+            break :opening try b.openAcceptedAdvertised(noise_tcp);
+        };
+        try std.testing.expectEqual(opened, session.sessionOpen());
+        try std.testing.expect(!session.endCutsFrame(&.{}));
+        try b.feedBytes(session, &.{0});
+        try std.testing.expectEqual(driver.core.SessionEnd.session, try b.transportClosed(session, "gone", .ended, 0));
+        try std.testing.expectEqualStrings("TruncatedFrame", session.lastAbort().?.error_name);
+    }
 }

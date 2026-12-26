@@ -146,7 +146,7 @@ class _VerbsMixin:
         # here would escape a caller's gather before it can observe the vow.
         try:
             self.guard_open()
-            self._host.gc.drain_gc()
+            self._host.drain_gc()
             return _dispatch_send(self, target, verb, args if args is not None else ())
         except Exception as err:
             return RemotePromise.failed(err)
@@ -159,7 +159,7 @@ class _VerbsMixin:
         """
         try:
             self.guard_open()
-            self._host.gc.drain_gc()
+            self._host.drain_gc()
             return _listen_far(self, target)
         except Exception as err:
             return RemotePromise.failed(err)
@@ -171,7 +171,7 @@ class _VerbsMixin:
         Promises wait for settlement, which may produce any value.
         """
         self.guard_open()
-        self._host.gc.drain_gc()
+        self._host.drain_gc()
         ref = _ref_to_c(target._live())
         reference = _Reference()
         vow = ctypes.c_uint64()
@@ -207,7 +207,7 @@ class _VerbsMixin:
         A wire failure already recorded on the session is raised.
         """
         self.guard_open()
-        self._host.gc.drain_gc()
+        self._host.drain_gc()
         await _dispatch_tell(self, target, verb, args if args is not None else ())
         self.raise_wire_failure()
 

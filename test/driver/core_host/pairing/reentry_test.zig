@@ -58,6 +58,9 @@ const ReentryProbe = struct {
     host: *Host,
     session: *HostSession,
     token: model.Reference,
+    /// The callback may release this reference, and not the vow below.
+    held: driver.core.Capability,
+    vow: u64,
     ran: bool = false,
     all_refused: bool = false,
     /// The enqueueing verbs' outcome, latched so the test reads the exact
@@ -81,6 +84,7 @@ const ReentryProbe = struct {
             refusedReentered(host.openDialedLocator(tcpLocator("127.0.0.1:7009"))) and
             refusedReentered(publishAndOpenAccepted(host, "tcp", "127.0.0.1:7009", &.{})) and
             refusedReentered(host.releaseSession(session)) and
+            refusedReentered(host.vowRelease(self.vow)) and
             refusedReentered(host.exporterDialed(0, 0, session)) and
             refusedReentered(host.dialFailed(0, 0, .peer_unreachable, "no")) and
             refusedReentered(host.provideGiftId(0, "")) and
@@ -101,6 +105,7 @@ const ReentryProbe = struct {
         const listen_vow = try host.listenTo(session, self.token);
         try host.vowOn(listen_vow, .{ .ctx = &self.nested_listen, .func = CapturedRef.record });
         try host.setExporterLocation(session, null);
+        try host.releaseCapability(self.held, 1);
     }
 };
 
@@ -180,14 +185,16 @@ test "core host: inside a callback every top-level verb refuses and every enqueu
     const widget_ref = try fetched.require();
 
     // The probe fires inside the feed that settles this vow.
-    var probe = ReentryProbe{ .host = &client, .session = pair.a, .token = widget_ref };
     const vow = try client.send(pair.a, widget_ref, .{ .verb = "poke", .args = &.{} });
+    const held = try client.liftCapability(pair.a, widget_ref);
+    var probe = ReentryProbe{ .host = &client, .session = pair.a, .token = widget_ref, .held = held, .vow = vow };
     try client.vowOn(vow, .{ .ctx = &probe, .func = ReentryProbe.fire });
     try pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
 
     try std.testing.expect(probe.ran);
     try std.testing.expect(probe.all_refused);
     try probe.enqueued;
+    try std.testing.expectError(error.UnknownCapability, client.releaseCapability(held, 1));
     // The nested send encoded at the unwind and settled through the pump.
     try std.testing.expectEqualStrings("poked over fed bytes", probe.nested_reply.buf[0..probe.nested_reply.len]);
     // So did the nested listen: the partner answered its `op:listen`.

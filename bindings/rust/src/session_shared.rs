@@ -14,8 +14,7 @@ use tokio::sync::Notify;
 use crate::host::{HostShared, check_host};
 use crate::sys::host as ffi;
 use crate::trampoline::{
-	DeliverGuard, InternalBehavior, ctx_free, current_turn_for, inside_turn, register_actor_cell, trampoline,
-	turn_spawn,
+	InternalBehavior, ctx_free, current_turn_for, inside_callback, register_actor_cell, trampoline, turn_spawn,
 };
 use crate::{Argument, Error, Ref, Result, SendArena, sys};
 
@@ -262,10 +261,6 @@ impl SessionShared {
 		self.host_retained.set(true);
 	}
 
-	pub(crate) fn host_key(&self) -> usize {
-		Rc::as_ptr(&self.host) as usize
-	}
-
 	pub(crate) fn closing(&self) -> bool {
 		self.host.closing() || self.closing.get() || self.released.get()
 	}
@@ -341,7 +336,7 @@ impl SessionShared {
 	/// stop the transport, tell the Host it is gone, then retire the host's
 	/// entry and free the host handle (its still-parked far vows break inside
 	/// the release), so no foreign call touches a freed session. A release
-	/// refused inside a behavior callback is parked for the next drain, never
+	/// refused inside a callback is parked for the next drain, never
 	/// dropped.
 	pub(crate) fn close_transport(self: &Rc<SessionShared>) {
 		self.closing.set(true);
@@ -356,7 +351,7 @@ impl SessionShared {
 		if self.released.get() {
 			return;
 		}
-		if inside_turn() {
+		if inside_callback() {
 			if !self.release_pending.replace(true) {
 				crate::finalizer::park_session(Rc::clone(self));
 			}
@@ -376,7 +371,8 @@ impl SessionShared {
 			self.release_pending.set(false);
 			return Ok(());
 		}
-		self.report_transport_closed(None)?;
+		// Whatever failed or ended first has reported already.
+		self.report_transport_closed(sys::TRANSPORT_ABANDONED, None)?;
 		if !self.retire_channel()? {
 			return Ok(()); // the owned retirement task resumes this release
 		}
@@ -450,8 +446,7 @@ impl SessionShared {
 			return;
 		}
 		let late = self.missed_close_deadline("the Host could not deliver the session's close before its deadline");
-		self.record_wire_consequence(late);
-		self.close_transport();
+		self.fail_write(late);
 		self.host.note_close_activity();
 	}
 
@@ -501,7 +496,7 @@ impl SessionShared {
 	// be closed), else through this Session's top-level spawn. The returned
 	// `Ref` owns the actor's local root, whichever verb asked for the actor.
 	pub(crate) fn spawn_actor(self: &Rc<SessionShared>, behavior: InternalBehavior) -> Result<Ref> {
-		let turn = current_turn_for(self.host_key());
+		let turn = current_turn_for(&self.host);
 		if turn.is_none() {
 			self.guard_open()?;
 			self.drain_gc()?;
@@ -573,7 +568,6 @@ impl SessionShared {
 		self.guard_open()?;
 		self.drain_gc()?;
 		self.host.schedule_kick()?;
-		let _arrival = DeliverGuard::enter(self);
 		self.attend_inbound()?;
 		let wire = target.to_sys()?;
 		let mut arena = SendArena::for_host(&self.host);
@@ -582,7 +576,7 @@ impl SessionShared {
 		// `GlowcapReference` borrowed for the call, `verb` is a `&str` borrowed for the call, and `args_ptr`/`args_len`
 		// come from `arena`, a live local `SendArena` that outlives the call; the header says the host copies what it
 		// queues.
-		arena.finish(check_host(unsafe {
+		check_host(unsafe {
 			ffi::glowcap_host_session_tell(
 				self.ptr.get(),
 				&wire,
@@ -591,7 +585,7 @@ impl SessionShared {
 				args_ptr,
 				args_len,
 			)
-		}))?;
+		})?;
 		Ok(())
 	}
 

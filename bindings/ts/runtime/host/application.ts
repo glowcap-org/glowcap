@@ -350,7 +350,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const raw = this.raw;
 		const verbBytes = selectorBuffer(verb);
 		const out = new Uint8Array(8);
-		withFarArgs(this.#farArgs(raw), args, (argsBuf) =>
+		withFarArgs({ hostRaw: raw, hostOwner: this }, args, (argsBuf) =>
 			checkHost(
 				turn === null
 					? hostS.glowcap_host_send(
@@ -391,7 +391,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const turn = currentTurnFor(this);
 		const raw = this.raw;
 		const verbBytes = selectorBuffer(verb);
-		withFarArgs(this.#farArgs(raw), args, (argsBuf) =>
+		withFarArgs({ hostRaw: raw, hostOwner: this }, args, (argsBuf) =>
 			checkHost(
 				turn === null
 					? hostS.glowcap_host_tell(
@@ -412,14 +412,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 					),
 			));
 		this.scheduleKick();
-	}
-
-	#farArgs(raw: Ptr) {
-		return {
-			hostRaw: raw,
-			hostOwner: this,
-			recordBackgroundFailure: (failure: unknown) => this.recordBackgroundFailure(failure),
-		};
 	}
 
 	/** Retain one callback entry for this Host's FFI lifetime. */

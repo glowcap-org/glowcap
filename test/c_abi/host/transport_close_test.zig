@@ -48,23 +48,14 @@ test "libglowcap_host: transport_closed reports the received input it discards a
     try std.testing.expect(host.glowcap_host_session_is_open(accepted) != 0);
 
     const message = "transport gone";
-    try std.testing.expectEqual(
-        c.GLOWCAP_ERR_SESSION,
-        host.glowcap_host_session_transport_closed(accepted, message, message.len, 0),
-    );
-    var detail: [128]u8 = undefined;
-    const detail_len = c.glowcap_last_error(&detail, detail.len);
-    try std.testing.expectEqualStrings("host: ReceivedInputDiscarded", detail[0..@intCast(detail_len)]);
+    try std.testing.expectEqual(host.GLOWCAP_SESSION_END_SESSION, try harness.transportEnded(accepted, message, message.len, 0));
     var abort: c.GlowcapLastAbort = undefined;
     try harness.expectOk(host.glowcap_host_session_last_abort(accepted, &abort));
     try std.testing.expectEqualStrings("ReceivedInputDiscarded", abort.error_name.?[0..abort.error_name_len]);
 
-    // The session is retired, and a repeated report returns the same result.
+    // The session is retired, and a repeated report returns the same outcome.
     try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, host.glowcap_host_session_feed_bytes(accepted, "x", 1));
-    try std.testing.expectEqual(
-        c.GLOWCAP_ERR_SESSION,
-        host.glowcap_host_session_transport_closed(accepted, message, message.len, 0),
-    );
+    try std.testing.expectEqual(host.GLOWCAP_SESSION_END_SESSION, try harness.transportEnded(accepted, message, message.len, 0));
 }
 
 test "libglowcap_host: transport_closed reports the queued output it discards until the writer takes it" {
@@ -90,19 +81,16 @@ test "libglowcap_host: transport_closed reports the queued output it discards un
             c.glowcap_managed_frame_release(&frame);
         };
         const message = "transport gone";
-        const expected = if (taken) c.GLOWCAP_OK else c.GLOWCAP_ERR_SESSION;
-        try std.testing.expectEqual(expected, host.glowcap_host_session_transport_closed(pair.a, message, message.len, 0));
+        const expected = if (taken) host.GLOWCAP_SESSION_END_CLEAN else host.GLOWCAP_SESSION_END_SESSION;
+        try std.testing.expectEqual(expected, try harness.transportEnded(pair.a, message, message.len, 0));
         var abort: c.GlowcapLastAbort = undefined;
         if (taken) {
             try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, host.glowcap_host_session_last_abort(pair.a, &abort));
             continue;
         }
-        var detail: [128]u8 = undefined;
-        const detail_len = c.glowcap_last_error(&detail, detail.len);
-        try std.testing.expectEqualStrings("host: QueuedOutputDiscarded", detail[0..@intCast(detail_len)]);
         try harness.expectOk(host.glowcap_host_session_last_abort(pair.a, &abort));
         try std.testing.expectEqualStrings("QueuedOutputDiscarded", abort.error_name.?[0..abort.error_name_len]);
-        try std.testing.expectEqual(c.GLOWCAP_ERR_SESSION, host.glowcap_host_session_transport_closed(pair.a, message, message.len, 0));
+        try std.testing.expectEqual(expected, try harness.transportEnded(pair.a, message, message.len, 0));
     }
 }
 
@@ -235,10 +223,10 @@ fn expectRow(row: Row, whole_host: bool) !void {
     }
 
     const message = "transport gone";
-    const expected = if (row.discards) c.GLOWCAP_ERR_SESSION else c.GLOWCAP_OK;
-    // A repeated report returns the same result.
+    const expected = if (row.discards) host.GLOWCAP_SESSION_END_SESSION else host.GLOWCAP_SESSION_END_CLEAN;
+    // A repeated report returns the same outcome.
     for (0..2) |_|
-        try std.testing.expectEqual(expected, host.glowcap_host_session_transport_closed(pair.a, message, message.len, row.unwritten));
+        try std.testing.expectEqual(expected, try harness.transportEnded(pair.a, message, message.len, row.unwritten));
     if (row.close != .none) return;
     var abort: c.GlowcapLastAbort = undefined;
     const recorded = host.glowcap_host_session_last_abort(pair.a, &abort);
@@ -259,7 +247,7 @@ test "libglowcap_host: transport_closed during the handshake is clean while the 
     var accepted: ?*host.GlowcapHostSession = null;
     try harness.expectOk(harness.openAccepted(acceptor, "tcp", 3, &accepted));
     try std.testing.expect(try takeOne(accepted));
-    try harness.expectOk(host.glowcap_host_session_transport_closed(accepted, "gone", 4, 1));
+    try std.testing.expectEqual(host.GLOWCAP_SESSION_END_CLEAN, try harness.transportEnded(accepted, "gone", 4, 1));
 }
 
 test "libglowcap_host: transport_closed counts a lost tell and no lost release" {
@@ -288,7 +276,7 @@ test "libglowcap_host: transport_closed counts a lost tell and no lost release" 
         while (try takeOne(pair.a)) unwritten += 1;
         try std.testing.expectEqual(@as(u32, 1) + @intFromBool(tells) + @intFromBool(finishes), unwritten);
         if (tells and tell_written) unwritten -= 1;
-        const expected = if (tells and !tell_written) c.GLOWCAP_ERR_SESSION else c.GLOWCAP_OK;
-        try std.testing.expectEqual(expected, host.glowcap_host_session_transport_closed(pair.a, "gone", 4, unwritten));
+        const expected = if (tells and !tell_written) host.GLOWCAP_SESSION_END_SESSION else host.GLOWCAP_SESSION_END_CLEAN;
+        try std.testing.expectEqual(expected, try harness.transportEnded(pair.a, "gone", 4, unwritten));
     };
 }

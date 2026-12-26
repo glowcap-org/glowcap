@@ -18,7 +18,16 @@ pub(crate) struct Kicks {
 	pub(crate) unrun: RefCell<Vec<crate::host_action_gen::HostAction>>,
 	#[cfg(all(feature = "loam", not(target_arch = "wasm32")))]
 	loam: Cell<bool>,
+	/// The Host has no memory to hand out an action.
+	#[cfg(test)]
+	pub(crate) starved: Cell<bool>,
+	/// The Host has no memory to make a release.
+	#[cfg(test)]
+	pub(crate) release_starved: Cell<bool>,
 }
+
+/// A drain's result, with the operation its failure is recorded under.
+type DrainResult = core::result::Result<(), (&'static str, Error)>;
 
 /// What a kick did. A kick is a task on the caller's `LocalSet`, and outside
 /// one there is nowhere to put it.
@@ -256,7 +265,7 @@ impl HostShared {
 	///
 	/// A drain that fails loses no action and is the Host's failure, never the
 	/// caller's. The Host records the first, then makes one try each
-	/// `DRIVER_MEMORY_RETRY_MS` until one finishes, and a drain asked for in
+	/// `HOST_MEMORY_RETRY_MS` until one finishes, and a drain asked for in
 	/// between returns `false` at once. A session that ended while its CLOSE
 	/// cannot be delivered is bounded here too.
 	///
@@ -272,7 +281,7 @@ impl HostShared {
 		// `glowcap_host_pump_drain` may run beside it: the loop owns the queue.
 		#[cfg(not(target_arch = "wasm32"))]
 		if let Some(lp) = self.driver_loop() {
-			crate::gc::release_parked(self)?;
+			self.release_dropped();
 			loop {
 				if let Err(error) = lp.step_now() {
 					let surfaced = error.clone();
@@ -283,7 +292,9 @@ impl HostShared {
 					self.note_close_activity();
 					continue;
 				}
-				return Ok(true);
+				let released = !self.kicks.retry.get();
+				self.kicks.failing.set(!released);
+				return Ok(released);
 			}
 		}
 		if self.kicks.retry.get() {
@@ -294,8 +305,8 @@ impl HostShared {
 			Ok(()) => {
 				self.kicks.failing.set(false);
 			}
-			Err(error) => {
-				self.retry_drain(&error);
+			Err((operation, error)) => {
+				self.retry_drain(operation, &error);
 				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
 				for session in sessions {
 					session.bound_undelivered_close();
@@ -305,17 +316,22 @@ impl HostShared {
 		stored.map(|()| !self.kicks.failing.get())
 	}
 
+	/// Record a failure no caller owns where `Host::take_failures` lists it.
+	pub(crate) fn report_host_failure(&self, operation: &'static str, error: &Error) {
+		self.context.report_failure(
+			crate::FailureLayer::Binding,
+			crate::FailureScope::Host,
+			self.diagnostic_id,
+			0,
+			operation,
+			error,
+		);
+	}
+
 	/// Take a failed drain as the Host's own failure and schedule its retry.
-	fn retry_drain(self: &Rc<Self>, error: &Error) {
+	fn retry_drain(self: &Rc<Self>, operation: &'static str, error: &Error) {
 		if !self.kicks.failing.replace(true) {
-			self.context.report_failure(
-				crate::FailureLayer::Binding,
-				crate::FailureScope::Host,
-				self.diagnostic_id,
-				0,
-				"host.drain",
-				error,
-			);
+			self.report_host_failure(operation, error);
 		}
 		if self.kicks.retry.replace(true) {
 			return;
@@ -326,7 +342,7 @@ impl HostShared {
 		};
 		// Without a LocalSet the task is dropped, and the next kick drains.
 		try_spawn_local(async move {
-			crate::execution::sleep(Duration::from_millis(sys::DRIVER_MEMORY_RETRY_MS as u64)).await;
+			crate::execution::sleep(Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64)).await;
 			let Some(host) = waits.host.upgrade() else { return };
 			drop(waits);
 			let retried = match host.start_owned_task() {
@@ -342,19 +358,14 @@ impl HostShared {
 		});
 	}
 
-	/// Make the releases that drops parked, ahead of a verb. One that fails
-	/// waits for the drain's retry and is not the verb's failure.
-	pub(crate) fn release_dropped(self: &Rc<Self>) -> Result<()> {
-		#[cfg(not(target_arch = "wasm32"))]
-		if self.driver_loop().is_some() {
-			return crate::gc::release_parked(self);
-		}
+	/// Make the releases that drops parked, ahead of a verb or a loop step. One
+	/// the Host has no room for waits for the retry and does not fail the caller.
+	pub(crate) fn release_dropped(self: &Rc<Self>) {
 		if !self.kicks.retry.get()
 			&& let Err(error) = crate::gc::release_parked(self)
 		{
-			self.retry_drain(&error);
+			self.retry_drain("host.drain", &error);
 		}
-		Ok(())
 	}
 
 	/// Run the shared C action drain, then honor each parked arm. Overlapping
@@ -364,11 +375,11 @@ impl HostShared {
 	/// inside the C callback. Re-parks until empty: a NEED_GIFT_ID's
 	/// `provide_gift_id` can queue FLUSH legs after the C drain returns.
 	///
-	/// Returns the drain's own result, and beside it the storage's.
-	async fn drain_actions(self: &Rc<HostShared>) -> (Result<()>, Result<()>) {
-		if let Err(error) = crate::gc::release_parked(self) {
-			return (Err(error), self.settle_persistence());
-		}
+	/// Returns the drain's own result, with the name its failure is recorded
+	/// under, and beside it the storage's.
+	async fn drain_actions(self: &Rc<HostShared>) -> (DrainResult, Result<()>) {
+		// A refused release costs the rest of the drain nothing but its result.
+		let mut refused = crate::gc::release_parked(self).err().map(|error| ("host.drain", error));
 		loop {
 			if self.raw.get().is_null() {
 				return (Ok(()), Ok(()));
@@ -376,17 +387,14 @@ impl HostShared {
 			let mut actions = self.kicks.unrun.take();
 			// The FFI drain resumes queued Host work, and before a FLUSH the
 			// input its session held. Both may synchronously invoke a behavior.
-			let (parked, drained) = {
-				let _deliver = crate::trampoline::DeliverGuard::enter_host(self);
-				crate::action::park(self)
-			};
+			let (parked, drained) = crate::action::park(self);
 			let mut released = crate::finalizer::drain();
 			// The Host handed these actions out and keeps no copy, so they
 			// run even when the drain that parked them failed.
 			actions.extend(parked);
 			let mut failure = None;
 			let yielded = drained.unwrap_or_else(|error| {
-				failure = Some(error);
+				failure = Some(("host.drain", error));
 				false
 			});
 			let (persistence_progress, stored) = match self.progress_persistence() {
@@ -397,11 +405,9 @@ impl HostShared {
 			// A behavior the park ran may have dropped a session, a reference
 			// or a resolver. Releasing one can queue output, so the drain takes
 			// another look after it.
-			if crate::gc::parked(self) {
+			if refused.is_none() && crate::gc::parked(self) {
 				released = true;
-				if let Err(error) = crate::gc::release_parked(self) {
-					failure.get_or_insert(error);
-				}
+				refused = crate::gc::release_parked(self).err().map(|error| ("host.drain", error));
 			}
 			if actions.is_empty()
 				&& !yielded
@@ -410,14 +416,14 @@ impl HostShared {
 				&& failure.is_none()
 				&& stored.is_ok()
 			{
-				return (Ok(()), Ok(()));
+				return (refused.map_or(Ok(()), Err), Ok(()));
 			}
 			for action in actions {
 				// One failing action must not strand the rest of the drain,
 				// which belong to other, live sessions. It runs again with the
 				// retry. A session's own I/O failure never reaches here.
 				if let Err(error) = crate::action::run(self, action).await {
-					failure.get_or_insert(error);
+					failure.get_or_insert(("host.action", error));
 				}
 			}
 			// This pass did work that can advance close-relevant state; wake
@@ -426,7 +432,7 @@ impl HostShared {
 			// drivers from waking each other in an endless idle exchange.
 			self.note_close_activity();
 			if failure.is_some() || stored.is_err() {
-				return (failure.map_or(Ok(()), Err), stored);
+				return (failure.or(refused).map_or(Ok(()), Err), stored);
 			}
 			if yielded {
 				tokio::task::coop::consume_budget().await;

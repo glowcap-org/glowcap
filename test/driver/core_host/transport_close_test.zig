@@ -13,6 +13,7 @@ const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
 const driver = glowcap.driver;
 const stream_framing = glowcap.foundation.stream_framing;
 const Host = driver.core.Host;
+const SessionEnd = driver.core.SessionEnd;
 
 const frame_cap = harness.frame_cap;
 
@@ -95,7 +96,7 @@ const Rig = struct {
     fn expectDiscarded(rig: *Rig, verdict: anyerror, consequence: ?[]const u8) !void {
         const session = rig.pair.b;
         const answered = rig.server.vat.local_ingress.pending_turns;
-        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone", 0));
+        try std.testing.expectEqual(SessionEnd.session, try rig.server.transportClosed(session, "transport gone", .ended, 0));
         const cause = session.lastAbort() orelse return error.NoCauseRecorded;
         try std.testing.expectEqualStrings(@errorName(verdict), cause.error_name);
         try std.testing.expectEqualDeep(consequence, cause.secondary_error_name.name());
@@ -104,13 +105,13 @@ const Rig = struct {
         try std.testing.expect(!session.owesInput());
         try std.testing.expectEqual(answered, rig.server.vat.local_ingress.pending_turns);
         // A repeated report gives the same verdict.
-        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone again", 0));
+        try std.testing.expectEqual(SessionEnd.session, try rig.server.transportClosed(session, "transport gone again", .ended, 0));
         const repeated = session.lastAbort() orelse return error.NoCauseRecorded;
         try std.testing.expectEqual(cause.secondary_error_count, repeated.secondary_error_count);
     }
 
     fn expectClean(rig: *Rig) !void {
-        try rig.server.transportClosed(rig.pair.b, "transport gone", 0);
+        try std.testing.expectEqual(SessionEnd.clean, try rig.server.transportClosed(rig.pair.b, "transport gone", .ended, 0));
         try std.testing.expect(rig.pair.b.isTerminating());
         try std.testing.expect(rig.pair.b.lastAbort() == null);
     }
@@ -252,6 +253,53 @@ test "a finish that ended the session reports the frames ahead of its abort unti
     }
 }
 
+/// Finish a session that queued a tell, refusing the finish's `k`th
+/// allocation. Count the finishes whose `op:abort` was the refused one.
+fn refusedFinishTrial(k: usize, taken: bool, unsaid: *usize) !bool {
+    var failing: FailingOnce = .init(std.testing.allocator, std.math.maxInt(usize));
+    {
+        var rig: Rig = undefined;
+        try rig.openWith(failing.allocator());
+        defer rig.deinit();
+        const session = rig.pair.b;
+        _ = try rig.pair.a.served.publish(&rig.client.vat, "told", harness.Widget, .{});
+        var told: harness.CapturedRef = .{};
+        try rig.server.vowOn(try rig.server.fetch(session, "told"), .{ .ctx = &told, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(std.testing.allocator, &.{ &rig.client, &rig.server }, &.{rig.pair}, &rig.dials);
+        try rig.server.tell(session, try told.require(), .{ .verb = "note", .args = &.{} });
+
+        failing.fail_index = failing.alloc_index + k;
+        rig.server.beginSessionClose(session, .{ .finish = .unbounded }, 0) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            try rig.server.beginSessionClose(session, .{ .finish = .unbounded }, 0);
+        };
+        for (0..4) |_| try rig.server.progressSessionCloses(0);
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expect(session.isTerminating());
+        if (session.lastAbort()) |refused| {
+            try std.testing.expectEqualStrings("OutOfMemory", refused.error_name);
+            unsaid.* += 1;
+        }
+        if (taken) {
+            try rig.takeOutput();
+            try std.testing.expectEqual(SessionEnd.clean, try rig.server.transportClosed(session, "transport gone", .ended, 0));
+        } else try std.testing.expectEqual(SessionEnd.session, try rig.server.transportClosed(session, "transport gone", .ended, 0));
+    }
+    try std.testing.expect(failing.balanced());
+    return failing.induced;
+}
+
+test "a finish owes what it queued when its abort could not be encoded" {
+    for ([_]bool{ false, true }) |taken| {
+        var unsaid: usize = 0;
+        var k: usize = 0;
+        while (try refusedFinishTrial(k, taken, &unsaid)) : (k += 1) {
+            if (k == 1_000) return error.SweepNeverEnded;
+        }
+        try std.testing.expect(unsaid != 0);
+    }
+}
+
 /// Where the frames stand when the transport ends: all queued, all taken and
 /// unwritten, or all taken with only the first of them written.
 const Lost = enum { queued, unwritten, behind_first };
@@ -287,11 +335,8 @@ test "a transport close counts a lost tell and no lost release" {
             .unwritten => frames,
             .behind_first => frames - 1,
         };
-        const closed = rig.server.transportClosed(session, "transport gone", unwritten);
-        if (tells and lost != .behind_first)
-            try std.testing.expectError(error.QueuedOutputDiscarded, closed)
-        else
-            try closed;
+        const expected: SessionEnd = if (tells and lost != .behind_first) .session else .clean;
+        try std.testing.expectEqual(expected, try rig.server.transportClosed(session, "transport gone", .ended, unwritten));
     };
 }
 
@@ -300,7 +345,7 @@ test "a transport close during the handshake is clean while the hello is queued"
     defer host.deinit();
     const session = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7182", &.{});
     try std.testing.expect(session.owesOutput() and !session.sessionOpen());
-    try host.transportClosed(session, "transport gone", 0);
+    try std.testing.expectEqual(SessionEnd.clean, try host.transportClosed(session, "transport gone", .ended, 0));
     try std.testing.expect(session.isTerminating());
     try std.testing.expect(session.lastAbort() == null);
 }

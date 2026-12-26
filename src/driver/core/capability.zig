@@ -141,12 +141,13 @@ pub const Registry = struct {
     const Canonical = struct { id: CapabilityId, index: u32 };
     const IdMap = std.AutoHashMapUnmanaged(CapabilityId, u32);
 
-    pub const Error = std.mem.Allocator.Error || error{
+    pub const Error = std.mem.Allocator.Error || ReleaseError || error{
         CapabilitySpaceExhausted,
         RetainOverflow,
-        ReleaseExceedsRetains,
-        UnknownCapability,
     };
+
+    /// What a release can refuse. It takes no memory and no id.
+    pub const ReleaseError = error{ ReleaseExceedsRetains, UnknownCapability };
 
     // Private to this opaque type: this is not a reservation in any CapTP
     // position space. Keeping the high band makes zero and ordinary wire
@@ -286,7 +287,7 @@ pub const Registry = struct {
 
     /// Release `delta` application retains. The final release reclaims the row.
     /// This registry never reuses its public id, even when the slot is reused.
-    pub fn release(self: *Registry, allocator: std.mem.Allocator, ref: Ref, delta: u64) Error!?Target {
+    pub fn release(self: *Registry, allocator: std.mem.Allocator, ref: Ref, delta: u64) ReleaseError!?Target {
         const entry = self.lookup(ref) orelse return error.UnknownCapability;
         const index = entry.value_ptr.*;
         const slot = &self.slots.items[index];

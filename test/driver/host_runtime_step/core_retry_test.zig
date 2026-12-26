@@ -180,7 +180,7 @@ test "an ungated drain returns a flush refusal at once, and a gated one keeps it
 
 test "the stepped face flushes every attempt and the blocking face flushes when due or at its park" {
     const attemptWith = HostRuntime.testing.attemptWith;
-    const closeTailFailed = HostRuntime.testing.closeTailFailed;
+    const closeTailFailed = HostRuntime.testing.carrier.closeTailFailed;
 
     const stepped = try buildRig();
     defer stepped.destroy();
@@ -217,7 +217,7 @@ test "the stepped face flushes every attempt and the blocking face flushes when 
 }
 
 fn armDuringDrain(sink: *Sink) void {
-    HostRuntime.testing.closeTailFailed(sink.runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(sink.runtime, error.OutOfMemory);
 }
 
 test "a close tail's debt raised during a drain that completes is discharged by it" {
@@ -241,7 +241,7 @@ fn failTerminally(sink: *Sink) void {
 }
 
 test "every terminal setter retires the deadline, and none re-arms it" {
-    const closeTailFailed = HostRuntime.testing.closeTailFailed;
+    const closeTailFailed = HostRuntime.testing.carrier.closeTailFailed;
     for (0..3) |which| {
         const rig = try buildRig();
         defer rig.destroy();
@@ -432,7 +432,7 @@ test "a runtime over a borrowed core retires its deadline at teardown" {
         .handshake = .{ .ms = 10_000 },
         .settle = .{ .ms = 10_000 },
     });
-    HostRuntime.testing.closeTailFailed(&adopted, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(&adopted, error.OutOfMemory);
     try std.testing.expect(core.memory_retry_due_ms != null);
     try std.testing.expect(!core.hasRunnableWork());
     adopted.deinit();

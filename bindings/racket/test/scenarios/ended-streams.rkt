@@ -12,7 +12,7 @@
          "../../private/constants.rkt"
          "../../private/errors.rkt"
          (only-in "../../private/pump.rkt"
-                  handle-transport-loss! with-session-drain)
+                  feed-bytes! handle-transport-loss! with-session-drain)
          (only-in "../../private/session/verdict.rkt" report-transport-closed!)
          (only-in "../../private/promise.rkt" session-vow-listen! session-vow-state)
          "support.rkt")
@@ -264,6 +264,37 @@
   (close-rig! r))
 (printf "racket test OK: a listener waiting on an ended stream does not keep its session\n")
 
+;; Section: the partner's stream stops inside a frame, and a listener ends the thread
+;; that flushes before it has reported that. The session still fails for the cut.
+(let ()
+  (define-values (r silent call) (open-answer-rig))
+  (session-vow-listen! call (lambda (_value _broken?) (kill-thread (current-thread))))
+  (define writing (make-semaphore 0))
+  (define writable (make-semaphore 0))
+  (set-box! (rig-on-write r)
+            (lambda () (semaphore-post writing) (sync (semaphore-peek-evt writable))))
+  (define teller (thread (lambda () (session-tell (rig-accepted r) silent 'first))))
+  (await "the parked write" writing)
+  (kill-thread teller)
+  ((rig-end-stream! r) #"9:ab")
+  (define owner (make-custodian))
+  (define-values (serving _outcome)
+    (parameterize ([current-custodian owner]) (serve-accepted r)))
+  (await "the end of the stream" (rig-at-end r))
+  (custodian-shutdown-all owner)
+  (expect (sync/timeout 5 serving) "the custodian ends the reader")
+  (semaphore-post writable)
+  (await "the transport's close" (rig-closed r))
+  (sync-idle!)
+  (define failure (unbox (session-wire-failure (rig-accepted r))))
+  (expect (and (exn:fail:glowcap? failure)
+               (exn:fail:glowcap-abort failure)
+               (equal? (abort-info-error-name (exn:fail:glowcap-abort failure))
+                       "TruncatedFrame"))
+          (format "a cut stream fails a session whose flush was ended: ~s" failure))
+  (close-rig! r))
+(printf "racket test OK: a cut stream is named after its flush was ended\n")
+
 ;; Section: a listener that runs last in the flush's drain starts a thread that queues
 ;; a long chain of local turns, and the last turn sends the partner a note. The Host
 ;; yields after every turn, so the flush finds the chain half run with nothing to
@@ -330,7 +361,7 @@
   (define-values (serving _outcome) (serve-accepted r))
   (await "the end of the stream" (rig-at-end r))
   (with-session-drain (rig-accepted r)
-    (lambda () (report-transport-closed! (rig-accepted r))))
+    (lambda () (report-transport-closed! (rig-accepted r) #:end TRANSPORT-ENDED)))
   (define lost
     (within 5 "losing a transport over held calls" (lambda () (handle-transport-loss! (rig-accepted r)))))
   (expect (and (exn:fail:glowcap? lost)
@@ -421,6 +452,24 @@
   (expect (discard-kept? failed ERR-IO "QueuedOutputDiscarded")
           (format "a failed write keeps the output that was discarded: ~s" failed)))
 (printf "racket test OK: a failed session keeps what its end discarded as a consequence\n")
+
+;; Section: the Host refuses a partner's frame, and the write of the abort that answers
+;; it fails. The refusal is the session's error and the failed write its consequence.
+(let ()
+  (define r (open-rig void))
+  (define c (rig-accepted r))
+  (define write-error (make-glowcap-error ERR-IO "the write failed"))
+  (set-box! (rig-on-write r) (lambda () (raise write-error)))
+  (define served
+    (within 5 "a refused frame whose abort is not written"
+            (lambda () (feed-bytes! c #"not a frame") (session-serve c))))
+  (expect (and (exn:fail:glowcap? served)
+               (exn:fail:glowcap-abort served)
+               (equal? (exn:fail:glowcap-secondary-code served) ERR-IO)
+               (= (exn:fail:glowcap-secondary-count served) 1))
+          (format "the refusal is kept with the write that failed after it: ~s" served))
+  (close-rig! r))
+(printf "racket test OK: a write that fails after another cause is its consequence\n")
 
 ;; Section: a write parked when the stream ends resumes, and every reply behind it
 ;; is delivered. The replies pass the high-water mark many times, so each refill

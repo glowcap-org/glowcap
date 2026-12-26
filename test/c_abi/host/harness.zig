@@ -98,6 +98,18 @@ pub fn openDialed(
     return cd.glowcap_host_session_open_dialed_locator(host, &view, out_session);
 }
 
+/// Report the clean end of `session`'s transport and return its outcome.
+pub fn transportEnded(session: ?*cd.GlowcapHostSession, message: [*]const u8, message_len: usize, frames_unwritten: u32) !u32 {
+    return transportClosed(session, message[0..message_len], cd.GLOWCAP_TRANSPORT_ENDED, frames_unwritten);
+}
+
+/// Report how `session`'s transport ended and return the session's outcome.
+pub fn transportClosed(session: ?*cd.GlowcapHostSession, message: []const u8, transport_end: u32, frames_unwritten: u32) !u32 {
+    var outcome: u32 = std.math.maxInt(u32);
+    try expectOk(cd.glowcap_host_session_transport_closed(session, message.ptr, message.len, transport_end, frames_unwritten, &outcome));
+    return outcome;
+}
+
 pub fn openAccepted(
     host: ?*cd.GlowcapHost,
     transport: ?[*]const u8,

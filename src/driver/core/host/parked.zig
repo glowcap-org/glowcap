@@ -47,7 +47,8 @@ pub const Parked = struct {
 
     /// Deliver to what the promise settled to. A refusal commits nothing,
     /// so the operation stays queued for a retry or retires with the reason.
-    pub fn dispatch(self: *Parked, host: *Host, resolved: capability.Ref, message: *Message) !Delivery {
+    /// `finishes_seen` is the count the operation kept when it queued.
+    pub fn dispatch(self: *Parked, host: *Host, resolved: capability.Ref, message: *Message, finishes_seen: u64) !Delivery {
         const home = switch (try routing.applicationTarget(host, resolved)) {
             // The queue hands on to a promise still pending before it
             // dispatches, so a local chain ends at an actor here.
@@ -56,7 +57,7 @@ pub const Parked = struct {
                 break :home null;
             },
             .session => |far| home: {
-                try self.deliverFar(host, far.home, far.ref, message);
+                try self.deliverFar(host, far.home, far.ref, message, finishes_seen);
                 break :home far.home.peer_handle;
             },
         };
@@ -81,9 +82,9 @@ pub const Parked = struct {
         return true;
     }
 
-    fn deliverFar(self: Parked, host: *Host, home: *host_mod.HostSession, target: capability.Ref, message: *Message) !void {
+    fn deliverFar(self: Parked, host: *Host, home: *host_mod.HostSession, target: capability.Ref, message: *Message, finishes_seen: u64) !void {
         const lease = if (self.producer.lease) |*lease| lease else return error.NoPendingWork;
-        const admission: WorkAdmission = .{ .queued = lease };
+        const admission: WorkAdmission = .{ .queued = .{ .lease = lease, .finishes_seen = finishes_seen } };
         const arena = message.arena.allocator();
         switch (self.answer) {
             .row => |vow_id| {
@@ -96,7 +97,7 @@ pub const Parked = struct {
             .forward => |forward| try forward.deliverFar(home, target, message.verb, message.values, arena, admission),
             .none => {
                 try admission.check(host);
-                const routed = try routing.routeQueued(host, home, target);
+                const routed = try routing.routeQueued(host, home, target, finishes_seen);
                 try host.checkOutboundAdmission(routed.session);
                 try delivery.tellRouted(host, routed, message.verb, message.values, arena);
             },

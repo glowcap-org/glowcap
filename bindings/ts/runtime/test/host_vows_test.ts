@@ -38,9 +38,6 @@ Deno.test("reply GC selects far and listen outcomes before observation", async (
 			parkVowRelease() {},
 			trackVow() {},
 			scheduleProgress() {},
-			recordBackgroundFailure(error) {
-				throw error;
-			},
 		};
 		const pending = promiseFor(handle, 7n, pipelineable);
 		assert(pending.withGc() === pending, "tracking replaced the promise");
@@ -157,9 +154,6 @@ Deno.test("promise adoption parks FFI release at every post-mint failure", () =>
 			trackVow: () => {
 				if (failing === "track") throw failure;
 			},
-			recordBackgroundFailure: (error) => {
-				throw error;
-			},
 		};
 
 		let observed: unknown = null;
@@ -235,9 +229,6 @@ for (const mode of ["minted", "remote"] as const) {
 				parkVowRelease: (vow) => parked.push(vow),
 				scheduleProgress() {},
 				trackVow() {},
-				recordBackgroundFailure(error) {
-					throw error;
-				},
 			};
 			globalThis.addEventListener("unhandledrejection", record);
 			try {

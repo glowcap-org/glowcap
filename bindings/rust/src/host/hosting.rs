@@ -8,7 +8,7 @@ impl Host {
 		&self,
 		behavior: impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static,
 	) -> Result<Ref> {
-		let turn = current_turn_for(Rc::as_ptr(&self.shared) as usize);
+		let turn = current_turn_for(&self.shared);
 		if turn.is_none() {
 			self.shared.guard_handle()?;
 		}

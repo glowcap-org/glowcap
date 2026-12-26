@@ -1,0 +1,198 @@
+//! What a closed wire reports, for every state its session can be in and every
+//! way its transport can end (`test/support/transport_end_table.zig`, the
+//! table the C report answers too). A session the Host ended for its own
+//! failure reports that failure whichever path closes its wire.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+
+const Rig = @import("pressure_rig.zig").Rig;
+const table = @import("../../support/transport_end_table.zig");
+const harness = @import("../core_host/harness.zig");
+const driver = glowcap.driver;
+const engine = glowcap.ocapn.engine;
+
+const State = table.State;
+const TransportEnd = driver.core.TransportEnd;
+const testing = driver.HostRuntime.testing;
+
+const failure = error.PreparedSettlementConsumed;
+
+/// The capability the runtime holds on its partner's `widget`.
+fn holdWidget(rig: *Rig) !glowcap.ocapn.model.Reference {
+    const core = rig.runtime.core;
+    const partner = rig.partner;
+    _ = try partner.session.served.publish(&partner.host.vat, "widget", harness.Widget, .{});
+    var fetched: harness.CapturedRef = .{};
+    try core.vowOn(try core.fetch(rig.session, "widget"), .{ .ctx = &fetched, .func = harness.CapturedRef.record });
+    try rig.deliver();
+    return fetched.require();
+}
+
+/// Put the session of a new rig in `state`, with its wire still open. The
+/// closes run on the core alone, because a step would close the wire too.
+fn reach(state: State, whole_host: bool) !*Rig {
+    if (state == .input_held) {
+        const rig = try Rig.build(std.testing.allocator, .{ .fetches = 1, .opens_on_read = true, .unattended_on_open = true });
+        errdefer rig.destroy();
+        rig.resident.offer(&rig.burst);
+        _ = try rig.step();
+        rig.session = rig.observed.session orelse return error.NeverOpened;
+        // Attended, and closed before the next step can resume its input.
+        rig.wire().attended = true;
+        try std.testing.expect(rig.session.owesInput());
+        return rig;
+    }
+    const rig = try Rig.create(std.testing.allocator, 0);
+    errdefer rig.destroy();
+    const core = rig.runtime.core;
+    const session = rig.session;
+    const widget = try holdWidget(rig);
+    for (0..2) |_| _ = try rig.step();
+    try std.testing.expect(!session.owesOutput() and rig.wire().link.pending == null);
+
+    switch (state) {
+        .idle, .failed, .partner_aborted, .finished, .cut, .cut_failed => {},
+        .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .cut_unwritten => try core.tell(session, widget, .{ .verb = "note", .args = &.{} }),
+        .finishing, .finishing_unwritten, .expired, .cut_finishing, .cut_finishing_unwritten => _ = try core.fetch(session, "widget"),
+        .handshake, .input_held, .cut_handshake => unreachable,
+    }
+    if (state == .finishing or state == .cut_finishing) _ = try rig.step();
+    // The closed window refuses the frame it is offered, which stays pending.
+    rig.resident.write_open = false;
+    if (state == .output_unwritten or state == .finishing_unwritten or state == .cut_unwritten or state == .cut_finishing_unwritten) {
+        _ = try rig.step();
+        try std.testing.expect(rig.wire().link.pending != null);
+    }
+    switch (state) {
+        // A prefix that promises nine bytes, and two of them.
+        .cut, .cut_unwritten, .cut_finishing, .cut_finishing_unwritten, .cut_failed => try core.feedBytes(session, "9:ab"),
+        else => {},
+    }
+    switch (state) {
+        .finishing, .finishing_unwritten, .finished, .finished_unwritten, .cut_finishing, .cut_finishing_unwritten => try close(rig, .{ .finish = .unbounded }, 100, whole_host),
+        .cancelled => try close(rig, .cancel, 100, whole_host),
+        .expired => try close(rig, .{ .finish = .{ .ms = 50 } }, 200, whole_host),
+        .failed, .cut_failed => driver.core.testing.endSession(core, session, failure),
+        .partner_aborted => {
+            try rig.partner.host.beginSessionClose(rig.partner.session, .cancel, 100);
+            try rig.partner.host.progressSessionCloses(100);
+            var bytes: std.ArrayList(u8) = .empty;
+            defer bytes.deinit(std.testing.allocator);
+            try rig.takeFrames(&bytes);
+            try core.feedBytes(session, bytes.items);
+            try std.testing.expect(session.served.partnerAbort() != null);
+        },
+        else => {},
+    }
+    return rig;
+}
+
+fn close(rig: *Rig, pending: driver.PendingWork, now_ms: i64, whole_host: bool) !void {
+    const core = rig.runtime.core;
+    if (whole_host) {
+        core.beginClose(pending, 100);
+        // An expired grace is this call's result.
+        core.progressClose(now_ms) catch |err| if (err != error.CloseTimedOut) return err;
+    } else {
+        try core.beginSessionClose(rig.session, pending, 100);
+        try core.progressSessionCloses(now_ms);
+    }
+}
+
+fn expectFailure(rig: *Rig, primary: ?anyerror, consequence: ?anyerror) !void {
+    const got = rig.wire().close_failure orelse return try std.testing.expectEqual(primary, null);
+    try std.testing.expectEqual(primary, @as(?anyerror, got.chain.cause));
+    try std.testing.expectEqual(consequence, got.chain.secondary_cause);
+}
+
+fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
+    const rig = try reach(state, whole_host);
+    defer rig.destroy();
+    const wire = rig.wire();
+    try std.testing.expect(!wire.closed);
+    const unwritten = @intFromBool(wire.link.pending != null);
+    const expected = table.expected(state, how);
+    try std.testing.expectEqual(expected, rig.session.transportVerdict(how, unwritten, &.{}).end);
+
+    const transport: ?anyerror = switch (how) {
+        .ended, .abandoned => null,
+        .read_failed => error.TruncatedFrame,
+        .write_failed => error.ConnectionLost,
+    };
+    switch (how) {
+        .ended, .write_failed => testing.carrier.closeWire(&rig.runtime, wire, transport),
+        .read_failed => testing.carrier.closeWireForFailedRead(&rig.runtime, wire, transport.?),
+        .abandoned => testing.carrier.abandonWire(&rig.runtime, wire),
+    }
+    switch (expected) {
+        .clean => try expectFailure(rig, null, null),
+        .transport => try expectFailure(rig, transport, null),
+        .transport_discarded => try expectFailure(rig, transport, state.discard(how)),
+        .session => if (state.named(how)) |named|
+            try expectFailure(rig, named, state.discard(how))
+        else
+            try expectFailure(rig, state.discard(how) orelse failure, transport),
+    }
+}
+
+test "a closed wire reports what the table says for every state and every end of its transport" {
+    for (std.enums.values(State)) |state| {
+        // A session that has not opened belongs to its open, which reports it.
+        if (state == .handshake or state == .cut_handshake) continue;
+        for (std.enums.values(TransportEnd)) |how| for ([_]bool{ false, true }) |whole_host| {
+            if (whole_host and !state.byClose()) continue;
+            errdefer std.debug.print("{t} x {t} whole_host={}\n", .{ state, how, whole_host });
+            try expectCell(state, how, whole_host);
+        };
+    }
+}
+
+fn stepUntilClosed(rig: *Rig) !void {
+    for (0..@import("pressure_rig.zig").max_rounds) |_| {
+        _ = try rig.step();
+        if (rig.observed.close_events != 0) return;
+    }
+    return error.NeverClosed;
+}
+
+test "the CLOSE of a session the Host ended for a failure reports that failure" {
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    // Another session's verb met the failure, so no read or write of this wire did.
+    driver.core.testing.endSession(rig.runtime.core, rig.session, failure);
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(?anyerror, failure), rig.observed.close_failure);
+}
+
+test "the CLOSE of every session a Host failure ended reports that failure" {
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    driver.core.testing.condemnRemainingSessions(rig.runtime.core, failure, "cleanup failed");
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(?anyerror, failure), rig.observed.close_failure);
+}
+
+fn refuseServe(_: ?*anyopaque, _: *driver.core.Served, _: *engine.Event) driver.core.BeforeServeError!bool {
+    return error.OutOfMemory;
+}
+
+test "a session whose event could not be served for memory closes with that cause" {
+    // The event is served as its read arrives, or from input the core retained
+    // until the embedder attended.
+    for ([_]bool{ false, true }) |retained| {
+        const rig = try Rig.build(std.testing.allocator, .{ .fetches = 1, .opens_on_read = retained, .unattended_on_open = retained });
+        defer rig.destroy();
+        rig.resident.offer(if (retained) &rig.burst else rig.packets.items);
+        if (retained) {
+            _ = try rig.step();
+            rig.session = rig.observed.session orelse return error.NeverOpened;
+        }
+        rig.session.served.serve_options = .{ .before_serve = refuseServe };
+        if (retained) try rig.runtime.attendSession(rig.session);
+        try stepUntilClosed(rig);
+        errdefer std.debug.print("retained={}\n", .{retained});
+        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
+        try std.testing.expectEqualStrings("EventServeOutOfMemory", rig.observed.close_detail.?.chain.primaryName());
+    }
+}

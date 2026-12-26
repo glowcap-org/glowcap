@@ -113,9 +113,9 @@ pub(crate) fn attenuate_proxy(shared: &Rc<SessionShared>, target: &Ref, verbs: &
 /// [`ctx_free`] when the Host tears the object down.
 pub(crate) struct ActorCell {
 	pub(crate) behavior: RefCell<InternalBehavior>,
-	// FFI settlement and release can pump a callback outside the adapter's
-	// usual progress bracket. Registration supplies its exact Host without a
-	// strong cycle from the Host's FFI actor back to the Rust Host owner.
+	// Registration supplies the Host a turn runs on, whichever call into the
+	// Host invoked the callback. It is weak, because the Host's FFI actor owns
+	// this cell.
 	pub(crate) host: Weak<crate::host::HostShared>,
 	pub(crate) context: Rc<crate::ContextInner>,
 	pub(crate) diagnostic_id: u64,
@@ -124,66 +124,12 @@ pub(crate) struct ActorCell {
 	pub(crate) registration: Cell<*const Cell<bool>>,
 }
 
-// What a hosted callback reads as the arriving deliver context. The byte-fed
-// pump brackets each feed with the arriving Session; a driver loop step
-// (ADR-0024) delivers for any of its host's sessions at once, so it brackets
-// itself with the loop's adopted Host instead: the loop-tier sibling of the
-// Session bracket, and it latches a turn to its Host (turn-time spawn)
-// when a behavior fires inside `glowcap_driver_step`.
-enum DeliverCtx {
-	Session(Weak<SessionShared>),
-	Host(Weak<crate::host::HostShared>),
-}
-
-// The deliver context whose feed (or loop step) is running. Hosted callbacks
-// fire synchronously inside that FFI call, so this supplies the arriving Port
-// (or at least its Host) even after the Port that originally spawned the
-// actor has closed.
-thread_local! {
-	static ACTIVE_DELIVER: RefCell<Option<DeliverCtx>> = const { RefCell::new(None) };
-}
-
-pub(crate) struct DeliverGuard {
-	prev: Option<DeliverCtx>,
-}
-
-impl DeliverGuard {
-	pub(crate) fn enter(session: &Rc<SessionShared>) -> DeliverGuard {
-		let prev = ACTIVE_DELIVER.with(|active| active.replace(Some(DeliverCtx::Session(Rc::downgrade(session)))));
-		DeliverGuard { prev }
-	}
-
-	/// The loop-step bracket: behaviors fired inside `glowcap_driver_step`
-	/// latch their turns to the loop's adopted Host through this.
-	pub(crate) fn enter_host(host: &Rc<crate::host::HostShared>) -> DeliverGuard {
-		let prev = ACTIVE_DELIVER.with(|active| active.replace(Some(DeliverCtx::Host(Rc::downgrade(host)))));
-		DeliverGuard { prev }
-	}
-}
-
-impl Drop for DeliverGuard {
-	fn drop(&mut self) {
-		ACTIVE_DELIVER.with(|active| {
-			active.replace(self.prev.take());
-		});
-	}
-}
-
-fn active_deliver_host() -> Option<Rc<crate::host::HostShared>> {
-	ACTIVE_DELIVER.with(|active| match active.borrow().as_ref() {
-		Some(DeliverCtx::Session(session)) => session.upgrade().map(|session| Rc::clone(&session.host)),
-		Some(DeliverCtx::Host(host)) => host.upgrade(),
-		None => None,
-	})
-}
-
-fn turn_session(turn: *mut ffi::GlowcapHostTurn) -> crate::Result<Option<Rc<SessionShared>>> {
-	let host = active_deliver_host().ok_or_else(|| {
-		Error::with_detail(
-			sys::ERR_INTERNAL,
-			"hosted callback ran outside FFI Host progress".to_string(),
-		)
-	})?;
+// The session that delivered `turn`, or None for one without an application
+// wrapper.
+fn turn_session(
+	host: &crate::host::HostShared,
+	turn: *mut ffi::GlowcapHostTurn,
+) -> crate::Result<Option<Rc<SessionShared>>> {
 	let mut ptr = core::ptr::null_mut();
 	// SAFETY: `turn` is the `GlowcapHostTurn` of the behavior callback running on this thread, from `CURRENT_TURN` or
 	// the trampoline's own argument, live until that callback returns; `ptr` is a local out-parameter the callee fills
@@ -192,34 +138,29 @@ fn turn_session(turn: *mut ffi::GlowcapHostTurn) -> crate::Result<Option<Rc<Sess
 	Ok(host.session_for_ptr(ptr))
 }
 
-// The Host key of the running deliver, whichever bracket carries it: the
-// arriving Session's Host on the byte-fed path, the adopted Host itself on a
-// loop step. Zero outside any deliver.
-fn active_deliver_host_key() -> usize {
-	ACTIVE_DELIVER.with(|active| match active.borrow().as_ref() {
-		Some(DeliverCtx::Session(session)) => session.upgrade().map(|session| session.host_key()).unwrap_or(0),
-		Some(DeliverCtx::Host(host)) => host.upgrade().map(|host| Rc::as_ptr(&host) as usize).unwrap_or(0),
-		None => 0,
-	})
-}
-
 // The turn context while a hosted object's trampoline runs: the opaque
-// `GlowcapHostTurn*` and the identity of the Session whose Port delivered it,
-// or None outside any turn. `Session::spawn` reads it to
+// `GlowcapHostTurn*` and the Host its actor is registered on, or None outside
+// any turn. `Session::spawn` reads it to
 // pick the turn-time spawn over the top-level one (which the host refuses
 // inside a callback); the action drain reads it to defer to the enclosing
 // verb's unwind. A plain thread-local is enough: behaviors are synchronous, so
 // no task switch can happen between the set and the read.
 thread_local! {
-	static CURRENT_TURN: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+	static CURRENT_TURN: RefCell<Option<Turn>> = const { RefCell::new(None) };
 }
 
-/// The current turn pointer when it belongs to `host_key` (the
-/// `Rc<HostShared>` address), else `None`.
-pub(crate) fn current_turn_for(host_key: usize) -> Option<*mut ffi::GlowcapHostTurn> {
-	CURRENT_TURN.with(|t| match t.get() {
-		Some((turn, key)) if key == host_key => Some(turn as *mut ffi::GlowcapHostTurn),
-		_ => None,
+struct Turn {
+	turn: *mut ffi::GlowcapHostTurn,
+	host: Rc<crate::host::HostShared>,
+}
+
+/// The current turn pointer when its actor is registered on `host`, else `None`.
+pub(crate) fn current_turn_for(host: &Rc<crate::host::HostShared>) -> Option<*mut ffi::GlowcapHostTurn> {
+	CURRENT_TURN.with_borrow(|current| {
+		current
+			.as_ref()
+			.filter(|current| Rc::ptr_eq(&current.host, host))
+			.map(|current| current.turn)
 	})
 }
 
@@ -231,33 +172,64 @@ pub(crate) fn current_turn_for(host_key: usize) -> Option<*mut ffi::GlowcapHostT
 /// this projects turn context, not proof that a message arrived over the wire.
 /// It never substitutes the session that originally published the actor.
 pub fn current_session() -> Result<Option<crate::Session>> {
-	let turn = CURRENT_TURN.with(|current| current.get().map(|(turn, _)| turn));
-	let Some(turn) = turn else { return Ok(None) };
-	Ok(turn_session(turn as *mut ffi::GlowcapHostTurn)?.map(crate::Session::view))
+	CURRENT_TURN.with_borrow(|current| match current {
+		Some(current) => Ok(turn_session(&current.host, current.turn)?.map(crate::Session::view)),
+		None => Ok(None),
+	})
 }
 
 /// Whether an FFI Host callback is running. Local and remote calls share
 /// the same turn latch. Teardown and action pumping wait for its unwind.
 pub(crate) fn inside_turn() -> bool {
-	CURRENT_TURN.with(|t| t.get().is_some())
+	CURRENT_TURN.with_borrow(Option::is_some)
+}
+
+thread_local! {
+	static OBSERVING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the Host is running a callback, a behavior or any other. It refuses
+/// to release a vow or a session there.
+pub(crate) fn inside_callback() -> bool {
+	OBSERVING.get() || inside_turn()
+}
+
+/// Marks a callback that is no turn, which can still run application code.
+pub(crate) struct CallbackGuard(bool);
+
+impl CallbackGuard {
+	pub(crate) fn enter() -> Self {
+		Self(OBSERVING.replace(true))
+	}
+}
+
+impl Drop for CallbackGuard {
+	fn drop(&mut self) {
+		OBSERVING.set(self.0);
+	}
 }
 
 // Sets the turn context for one callback and restores the previous one on
 // every exit path, unwinds included, so a panic can never leave a stale turn.
 struct TurnGuard {
-	prev: Option<(usize, usize)>,
+	prev: Option<Turn>,
 }
 
 impl TurnGuard {
-	fn enter(turn: *mut ffi::GlowcapHostTurn, host_key: usize) -> TurnGuard {
-		let prev = CURRENT_TURN.with(|t| t.replace(Some((turn as usize, host_key))));
-		TurnGuard { prev }
+	fn enter(turn: *mut ffi::GlowcapHostTurn, host: &Rc<crate::host::HostShared>) -> TurnGuard {
+		let current = Turn {
+			turn,
+			host: Rc::clone(host),
+		};
+		TurnGuard {
+			prev: CURRENT_TURN.replace(Some(current)),
+		}
 	}
 }
 
 impl Drop for TurnGuard {
 	fn drop(&mut self) {
-		CURRENT_TURN.with(|t| t.set(self.prev));
+		CURRENT_TURN.set(self.prev.take());
 	}
 }
 
@@ -360,7 +332,6 @@ unsafe fn trampoline_body(
 	let Some(host) = cell.host.upgrade() else {
 		return turn_break(turn, "hosted object owner is closed");
 	};
-	let _host = DeliverGuard::enter_host(&host);
 	// A null pointer is direct invocation; a non-null zero-length view is
 	// the empty selector. UTF-8 borrows the callback storage when valid.
 	let verb = if verb.is_null() {
@@ -380,14 +351,10 @@ unsafe fn trampoline_body(
 		Ok(args) => args,
 		Err(error) => return turn_break(turn, &error.to_string()),
 	};
-	let session = match turn_session(turn) {
+	let session = match turn_session(&host, turn) {
 		Ok(session) => session,
 		Err(error) => return turn_break(turn, &error.to_string()),
 	};
-	// Replace the loop's Host-only step bracket with the actual wrapper for the
-	// callback duration. This makes current-session and per-session policies
-	// exact without manufacturing a wrapper for an internal redeem leg.
-	let _arrival = session.as_ref().map(DeliverGuard::enter);
 	if let Some(session) = session.as_ref() {
 		crate::gc::track_arguments(session, &mut args);
 	} else {
@@ -398,8 +365,7 @@ unsafe fn trampoline_body(
 			crate::gc::track_owned_argument(&host, argument);
 		}
 	}
-	let host_key = active_deliver_host_key();
-	let _guard = TurnGuard::enter(turn, host_key);
+	let _guard = TurnGuard::enter(turn, &host);
 	let outcome = (cell.behavior.borrow_mut())(verb.as_deref(), &args);
 	settle_reply(turn, outcome, out_reply)
 }
@@ -451,6 +417,7 @@ pub(crate) unsafe extern "C" fn ctx_free(ctx: *mut core::ffi::c_void) {
 	}
 	let context = Rc::clone(&cell.context);
 	let diagnostic_id = cell.diagnostic_id;
+	let _callback = CallbackGuard::enter();
 	if let Err(error) = drop_actor_cell(cell) {
 		context.report_failure(
 			crate::FailureLayer::Binding,

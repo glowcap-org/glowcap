@@ -13,8 +13,9 @@ import weakref
 from collections.abc import Callable
 from typing import Protocol
 
+from . import _constants as _abi
 from ._abi_value import _ref_to_c
-from ._errors import _check_host, _retain_cleanup_failure
+from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
 from ._value import Argument, Ref, Struct, Tagged, _ref_from_id
 
@@ -30,9 +31,11 @@ class GcHandle(Protocol):
 
     def kick(self) -> None: ...
 
-    def schedule_drain(self, run: Callable[[], None]) -> None: ...
+    def schedule_drain(self) -> None: ...
 
     def abandon_vow(self, vow: int) -> None: ...
+
+    def release_dropped(self, error: GlowcapError) -> None: ...
 
 
 class _HostGcHandle:
@@ -58,15 +61,20 @@ class _HostGcHandle:
         if host is not None:
             host.schedule_kick()
 
-    def schedule_drain(self, run: Callable[[], None]) -> None:
+    def schedule_drain(self) -> None:
         host = self._s()
         if host is not None:
-            host.schedule_on_loop(run)
+            host.schedule_on_loop(host.drain_gc)
 
     def abandon_vow(self, vow: int) -> None:
         host = self._s()
         if host is not None:
             host.abandon_vow(vow)
+
+    def release_dropped(self, error: GlowcapError) -> None:
+        host = self._s()
+        if host is not None:
+            host._record_callerless_failure("host.release", error)
 
 
 def bind_host(gc: HostGc, host) -> None:
@@ -113,7 +121,6 @@ class HostGc:
         self.pending_vows: list[int] = []
         self._pending_vow_ids: set[int] = set()
         self._h: GcHandle | None = None
-        self._background_failure: BaseException | None = None
         self._lock = threading.RLock()
 
     def bind(self, h: GcHandle) -> None:
@@ -128,7 +135,6 @@ class HostGc:
             self.pending.clear()
             self.pending_vows.clear()
             self._pending_vow_ids.clear()
-            self._background_failure = None
 
     def adopt_ref(self, token: int) -> Ref:
         """Own an explicit retain regardless of the Session GC setting."""
@@ -180,7 +186,7 @@ class HostGc:
         with self._lock:
             h = self._h if self.pending else None
         if h is not None:
-            h.schedule_drain(self._drain_scheduled)
+            h.schedule_drain()
 
     def discard_after_failure(self, value: Argument, failure: BaseException) -> None:
         """Keep a refused observation authoritative if queuing its cleanup also fails."""
@@ -229,7 +235,7 @@ class HostGc:
             if h is None:
                 return
             self.pending.append(token)
-        h.schedule_drain(self._drain_scheduled)
+        h.schedule_drain()
 
     def track_vow(self, handle, vow: int) -> VowRelease:
         release = VowRelease(self, vow)
@@ -245,59 +251,48 @@ class HostGc:
             if vow not in self._pending_vow_ids:
                 self._pending_vow_ids.add(vow)
                 self.pending_vows.append(vow)
-        h.schedule_drain(self._drain_scheduled)
+        h.schedule_drain()
 
-    def drain_gc(self) -> None:
-        # Drain the parked GC releases on the loop thread: one release delta
-        # per reclaimed token, then a kick so the op:gc-exports flushes. A
-        # token leaves the queue only after its FFI release commits.
+    def drain_gc(self) -> GlowcapError | None:
+        """Make the parked releases on the loop thread, then kick so their
+        op:gc-exports flush. Return the first the Host had no memory for.
+
+        ``glowcap_host_ref_release`` states what each refusal means. Bound the
+        pass to the releases present at entry, because a finalizer may append
+        while it runs."""
         with self._lock:
-            failure = self._background_failure
-            self._background_failure = None
             h = self._h
-            if h is None or (not self.pending and not self.pending_vows) or h.released:
-                refs: list[int] = []
-                vows: list[int] = []
+            if h is None or h.released:
+                return None
+            work = [(self.pending, token) for token in self.pending]
+            work += [(self.pending_vows, vow) for vow in self.pending_vows]
+        no_memory: GlowcapError | None = None
+        released = False
+        for parked, item in work:
+            if parked is self.pending:
+                ref = _ref_to_c(_ref_from_id(item))
+                rc = _host.glowcap_host_ref_release(h.host_raw, ctypes.byref(ref), 1)
             else:
-                refs = list(self.pending)
-                vows = list(self.pending_vows)
-        if failure is not None:
-            raise failure
-        if h is None or (not refs and not vows) or h.released:
-            return
-        refs_committed = 0
-        vows_committed = 0
-        try:
-            # Bound this pass to the tokens present at entry. A finalizer may
-            # append while the loop thread is draining; that work remains for
-            # the already-coalesced next pass.
-            for token in refs:
-                ref = _ref_to_c(_ref_from_id(token))
-                _check_host(_host.glowcap_host_ref_release(h.host_raw, ctypes.byref(ref), 1))
-                refs_committed += 1
-            for vow in vows:
-                h.abandon_vow(vow)
-                _check_host(_host.glowcap_host_vow_release(h.host_raw, vow))
-                vows_committed += 1
-        finally:
+                h.abandon_vow(item)
+                rc = _host.glowcap_host_vow_release(h.host_raw, item)
+            if rc == _abi.WOULD_BLOCK:
+                continue  # The writer's next frame makes room and starts a drain.
+            if rc == _abi.ERR_INTERNAL:
+                no_memory = no_memory or _host_error(rc)
+                continue
+            if rc != _abi.OK:
+                h.release_dropped(_host_error(_abi.release_result_code(rc)))
             with self._lock:
-                del self.pending[:refs_committed]
-                for index in range(vows_committed):
-                    self._pending_vow_ids.discard(self.pending_vows[index])
-                del self.pending_vows[:vows_committed]
-        h.kick()
-
-    def _drain_scheduled(self) -> None:
-        """Run an unowned drain while retaining its first exact refusal."""
-        try:
-            self.drain_gc()
-        except BaseException as failure:
-            with self._lock:
-                if self._h is not None and self._background_failure is None:
-                    self._background_failure = failure
+                parked.remove(item)
+                if parked is self.pending_vows:
+                    self._pending_vow_ids.discard(item)
+            released = True
+        if released:
+            h.kick()
+        return no_memory
 
 
-def release_ref(host_raw, ref: Ref) -> None:
+def release_ref(host_raw, ref: Ref) -> GlowcapError | None:
     """Release one opaque Host capability deterministically."""
     c_ref = _ref_to_c(ref)
-    _check_host(_host.glowcap_host_ref_release(host_raw, ctypes.byref(c_ref), 1))
+    return _release_failure(_host.glowcap_host_ref_release(host_raw, ctypes.byref(c_ref), 1))

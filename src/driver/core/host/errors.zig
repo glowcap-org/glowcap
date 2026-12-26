@@ -29,9 +29,9 @@ pub const HostError = error{
     /// A top-level (host-driving) verb was re-entered from inside a listener or
     /// behavior callback. Every public verb is one of two kinds: top-level
     /// verbs refuse this error under the latch, and the enqueueing verbs
-    /// (`send`/`tell`, `listenTo`, the vow verbs, `releaseCapability`,
-    /// `setExporterLocation`) are legal there, their effects encoded and pumped
-    /// when the enclosing top-level verb unwinds.
+    /// (`send`/`tell`, `listenTo`, the vow verbs except `vowRelease`,
+    /// `releaseCapability`, `setExporterLocation`) are legal there, their
+    /// effects encoded and pumped when the enclosing top-level verb unwinds.
     ReenteredHost,
     /// A single-thread Host verb ran from a thread other than the current
     /// driver owner. The caller may retry after the owner explicitly releases
@@ -176,7 +176,8 @@ pub const HostError = error{
 };
 
 /// Refusals from `Host.releaseSession`. Every error is pre-commit: the session
-/// remains owned and may be retried or released with its Host. Ingress errors
-/// name an internal lifecycle disagreement without converting it into process
+/// remains owned, and goes with its Host. A release takes no memory and sends
+/// nothing, so no refusal clears with time. Ingress errors name an internal
+/// lifecycle disagreement without converting it into process
 /// policy. The release does not free a shell its Vat may still reference.
-pub const SessionReleaseError = HostError || actors.IngressCancellationError;
+pub const SessionReleaseError = error{ ReenteredHost, WrongThread, ForeignSession } || actors.IngressCancellationError;

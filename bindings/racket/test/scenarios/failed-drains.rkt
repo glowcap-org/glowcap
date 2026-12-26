@@ -22,9 +22,10 @@
 
 ;; One Host's drain fails for as many tries as `failures` holds. Every other drain is
 ;; the library's own. `tries` holds the time of each failed one, newest first. The
-;; interval stands in for the library's quarter second.
+;; interval stands in for the library's quarter second, and the bound for its five.
 (define library-drain (unbox host-pump-drain))
 (define retry-ms 20)
+(define close-ms 60)
 (define failing-ptr #f)
 (define failures 0)
 (define tries '())
@@ -90,6 +91,29 @@
     (expect (sync/timeout 5 serving) "the serve of a closed session returns")
     (expect (void? (unbox served)) (format "~a: the serve is clean: ~s" what (unbox served))))
   (printf "racket test OK: a failed drain is retried and leaves its sessions open\n")
+
+  ;; Section: a try raises instead of answering. It counts as a failed drain, so the next
+  ;; try still comes and the call is answered.
+  (let ()
+    (define-values (r echo) (open-echo))
+    (define-values (_serving _served) (serve-accepted r))
+    (define failing-drain (unbox host-pump-drain))
+    (define raises 3)
+    (set-box! host-pump-drain
+              (lambda (ptr hooks)
+                (cond
+                  [(and (positive? raises) (ptr-equal? ptr (host-ptr (rig-dialer r))))
+                   (set! raises (sub1 raises))
+                   (error "the drain raised")]
+                  [else (library-drain ptr hooks)])))
+    (define reply
+      (within 5 "a call over a drain that raises"
+              (lambda () (session-send (rig-dialed r) echo 'echo 7))))
+    (set-box! host-pump-drain failing-drain)
+    (expect (equal? reply 7) (format "a drain that raises is retried: ~s" reply))
+    (expect-one-record! (rig-dialer r) "a drain that raises")
+    (close-rig! r))
+  (printf "racket test OK: a drain that raises is retried\n")
 
   ;; Section: a call on one session makes the drain fail, and a later call on another
   ;; session of the same Host answers as if nothing had happened.
@@ -165,7 +189,7 @@
   ;; keeps failing, and ends with the missed deadline. Its partner ended the stream, or
   ;; the application closed the session or its Host, whose CLOSE stays queued.
   (for ([end (in-list '(stream session host))])
-    (parameterize ([current-transport-close-ms 200])
+    (parameterize ([current-transport-close-ms close-ms])
       (define-values (r _echo) (open-echo))
       (define exporter (rig-exporter r))
       (define c (rig-accepted r))
@@ -180,7 +204,7 @@
                     [else (host-close! exporter)]))))
       (define waited (- (current-inexact-monotonic-milliseconds) start))
       (expect (timed-out? outcome) (format "the ~a end times out: ~s" end outcome))
-      (expect (>= waited 200) (format "the ~a end waits out its bound: ~a ms" end waited))
+      (expect (>= waited close-ms) (format "the ~a end waits out its bound: ~a ms" end waited))
       (expect (session-released? c) (format "the ~a end releases the session" end))
       (expect (= (unbox (rig-closes r)) 1) (format "the ~a end closes the transport once" end))
       (expect-one-record! exporter (format "the ~a end" end))

@@ -231,8 +231,7 @@ fn resumeDispatch(self: *Host, session: *HostSession, body: anytype) HostError!v
             // served, so replay would duplicate protocol authority. Fail the
             // session closed and surface the resource cause to the drainer.
             error.EventServeOutOfMemory => committed_oom: {
-                session.served.port.peer.recordFailure(err);
-                host_pump.condemnAndClose(self, session, .resource_exhausted, "retained stream dispatch failed under memory pressure");
+                host_pump.condemnExhausted(self, session, err, "retained stream dispatch failed under memory pressure");
                 break :committed_oom HostError.OutOfMemory;
             },
             // Distinct from allocation pressure so a direct core consumer can

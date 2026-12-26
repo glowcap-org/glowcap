@@ -61,7 +61,7 @@ test "glowcap_loam_advance reports no progress while the runtime's retry deadlin
     defer runtime.deinit();
     // The runtime's own policy arms the deadline over that work, and the C
     // progress call parks the loop instead of reporting it.
-    HostRuntime.testing.closeTailFailed(&runtime, error.OutOfMemory);
+    HostRuntime.testing.carrier.closeTailFailed(&runtime, error.OutOfMemory);
     try runtime.detachThread();
     try std.testing.expect(core.memory_retry_due_ms != null);
     try std.testing.expectEqual(@as(u32, 0), try advance(attachment));

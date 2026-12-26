@@ -336,7 +336,7 @@ test "core host: a failure on a session already retired quietly keeps its cause,
     defer f.deinit();
     // Transport loss retires the session without an abort and leaves its
     // Peer open. The retired session cannot flush an abort from a later failure.
-    try f.server.transportClosed(f.pair_b.b, "transport lost", 0);
+    try std.testing.expectEqual(driver.core.SessionEnd.clean, try f.server.transportClosed(f.pair_b.b, "transport lost", .ended, 0));
     try std.testing.expect(f.pair_b.b.isTerminating());
     try std.testing.expect(!f.pair_b.b.sessionClosed());
     f.pair_b.b.served.port.peer.recordFailure(error.PeerGone);

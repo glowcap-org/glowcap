@@ -460,7 +460,7 @@ test "libglowcap_host: a projected reference releases after its home session clo
     // Once the transport is reported closed, a verb naming the reference is
     // refused by its condemned home. Retaining it is a local count on a row
     // that is still live.
-    try expectOk(cd.glowcap_host_session_transport_closed(pair.a, "gone", 4, 0));
+    try std.testing.expectEqual(cd.GLOWCAP_SESSION_END_CLEAN, try harness.transportEnded(pair.a, "gone", 4, 0));
     var refused_vow: u64 = 0;
     try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, cd.glowcap_host_send(client, &remote_ref, "poke", 4, null, 0, &refused_vow));
     try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, cd.glowcap_host_tell(client, &remote_ref, "poke", 4, null, 0));

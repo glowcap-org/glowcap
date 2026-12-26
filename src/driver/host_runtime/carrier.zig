@@ -2,7 +2,9 @@
 
 const std = @import("std");
 
+const foundation = @import("foundation");
 const engine = @import("engine");
+const driver_core = @import("driver_core");
 const net = @import("net");
 
 const runtime = @import("../host_runtime.zig");
@@ -80,8 +82,7 @@ fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
         failure = held;
         failure.note(error.CloseTimedOut);
     }
-    if (wire.session.discardsOutput(@intFromBool(wire.link.pending != null))) failure.note(error.QueuedOutputDiscarded);
-    closeWireFailure(self, wire, failure);
+    closeWireAs(self, wire, .write_failed, failure);
     if (!wire.carrierClosed()) endExpiredCarrier(self, wire);
 }
 
@@ -166,7 +167,7 @@ fn retireConsumedWire(self: *HostRuntime, wire: *Wire) void {
     self.retiring_wires = wire;
     // A close already waiting on the provider has no recipient left: the
     // resident may hand its result to its sink or return the report here.
-    if (wire.closed) progressWireCarrierClose(self, wire) else closeWire(self, wire, null);
+    if (wire.closed) progressWireCarrierClose(self, wire) else abandonWire(self, wire);
 }
 
 fn unlinkRetiringWire(self: *HostRuntime, wire: *Wire) void {
@@ -204,36 +205,61 @@ pub fn forceClosingCarriers(self: *HostRuntime, cause: OperationFailure) void {
 }
 
 pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
-    if (!wire.closed) closeWire(self, wire, null);
+    abandonWire(self, wire);
     if (wire.carrierClosed()) return;
     finishWireCarrierClose(self, wire);
 }
 
 /// Mark a wire closed and break its session vows without freeing its shell.
-/// A failure the transport holds is more exact than `cause` and takes its
-/// place, except that discarded output stays as that failure's consequence.
+/// `cause` is the failure that closes it, or null when the wire closes for
+/// its session's sake or at the end of its partner's stream. A failure the
+/// transport holds is more exact than `cause` and takes its place.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    var failure = takeWireFailure(self, wire) orelse
-        return closeWireFailure(self, wire, if (cause) |err| .fromError(err) else null);
-    if (cause == @as(?anyerror, error.QueuedOutputDiscarded)) failure.note(error.QueuedOutputDiscarded);
+    const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (cause) |err| .fromError(err) else null;
+    closeWireAs(self, wire, if (failure == null) .ended else .write_failed, failure);
+}
+
+/// Close `wire` because a read of its transport failed with `err`. When the
+/// session ends clean all the same (`HostSession.transportVerdict`), the calls
+/// it was waiting on still break with the read's error, and the read's own
+/// report stays with the resident. A resident that could not send bytes it
+/// took reports that from its close (`settleCarrierClose`), and that failure
+/// is the session's.
+pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
+    if (wire.closed) return;
+    if (wire.session.transportVerdict(.read_failed, unwrittenFrames(wire), wire.link.parked.items).end == .clean) return endWire(self, wire, @errorName(err));
+    closeWireAs(self, wire, .read_failed, takeWireFailure(self, wire) orelse .fromError(err));
+}
+
+/// Close `wire` because its owner lets it go: the session handle was
+/// released, or the runtime tears down. Letting go abandons what the session
+/// still held, except the output a finish promised (`TransportEnd.abandoned`).
+/// A failure the session ended for is reported all the same.
+pub fn abandonWire(self: *HostRuntime, wire: *Wire) void {
+    if (wire.closed) return;
+    closeWireAs(self, wire, .abandoned, takeWireFailure(self, wire));
+}
+
+/// Close `wire` with the failure the session's verdict names, and the other
+/// failures of the close as its consequences. `transport` is the transport's
+/// own failure, absent when it ended without one.
+fn closeWireAs(self: *HostRuntime, wire: *Wire, how: driver_core.TransportEnd, transport: ?OperationFailure) void {
+    const session = wire.session;
+    const verdict = session.transportVerdict(how, unwrittenFrames(wire), wire.link.parked.items);
+    var failure: ?OperationFailure = if (session.failed()) .fromAbort(session.lastAbort().?) else null;
+    if (transport) |reported| foundation.latchFailure(&failure, reported);
+    if (verdict.truncated) foundation.latchFailure(&failure, .fromError(error.TruncatedFrame));
+    // An embedder that never attended the session asked for none of its input,
+    // however much of it the core or this wire holds.
+    if (verdict.input and wire.attended) foundation.latchFailure(&failure, .fromError(error.ReceivedInputDiscarded));
+    if (verdict.output) foundation.latchFailure(&failure, .fromError(error.QueuedOutputDiscarded));
     closeWireFailure(self, wire, failure);
 }
 
-/// Close `wire` because a read of its transport failed with `err`. On a
-/// session nothing else is closing, that is the session's error. On one that
-/// is closing (`HostSession.closing`) the read matters only for the output it
-/// takes along: the read's error with that discard as its consequence, or a
-/// clean close. A clean close leaves the read's own report with the resident.
-/// A resident that could not send bytes it took reports that from its close
-/// (`settleCarrierClose`), and that failure is the session's.
-pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
-    if (wire.closed) return;
-    if (!wire.session.closing()) return closeWire(self, wire, err);
-    if (!wire.session.discardsOutput(@intFromBool(wire.link.pending != null))) return closeWireFailure(self, wire, null);
-    var failure = takeWireFailure(self, wire) orelse OperationFailure.fromError(err);
-    failure.note(error.QueuedOutputDiscarded);
-    closeWireFailure(self, wire, failure);
+/// The frames this wire took from its session and has not finished writing.
+fn unwrittenFrames(wire: *const Wire) u32 {
+    return @intFromBool(wire.link.pending != null);
 }
 
 fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {
@@ -244,13 +270,18 @@ fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {
 
 fn closeWireFailure(self: *HostRuntime, wire: *Wire, failure: ?OperationFailure) void {
     if (failure) |reported| noteWireCloseFailure(wire, reported);
+    endWire(self, wire, if (wire.close_failure) |value| value.chain.primaryName() else "connection closed");
+}
+
+/// End the session of a wire that closes, breaking what still waits on it with
+/// `reason`, and ask the carrier to close.
+fn endWire(self: *HostRuntime, wire: *Wire, reason: []const u8) void {
     if (!wire.closed) {
         wire.closed = true;
         // A closed wire holds nothing the sweep can move (`listable`).
         self.held_wires.remove(wire);
         // A wait that ends in `expireOpenWire` already armed it.
         if (wire.carrier_close_deadline_ms == null) armCarrierCloseDeadline(self, wire, self.nowMs() +| transport_close_ms);
-        const reason = if (wire.close_failure) |value| value.chain.primaryName() else "connection closed";
         wire.session.host.retireTransport(wire.session, reason) catch |err|
             closeTailFailed(self, err);
     }

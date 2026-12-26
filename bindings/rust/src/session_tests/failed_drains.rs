@@ -6,17 +6,16 @@ use super::support::*;
 use crate::{Argument, PendingWork};
 
 const LAST: &str = "failed-drain";
-const DEADLINE: Duration = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
-const RETRY: Duration = Duration::from_millis(sys::DRIVER_MEMORY_RETRY_MS as u64);
+const DEADLINE: Duration = Duration::from_millis(sys::HOST_TRANSPORT_CLOSE_MS as u64);
+const RETRY: Duration = Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64);
 
-/// Fail every drain of `host`: it refuses to release an unknown reference,
-/// which stays at the head of the queue.
+/// Fail every drain of `host` as one without memory fails.
 fn fail_drains(host: &Host) {
-	host.shared().gc_pending.borrow_mut().push_front(u64::MAX);
+	host.shared().kicks.starved.set(true);
 }
 
 fn mend_drains(host: &Host) {
-	host.shared().gc_pending.borrow_mut().retain(|token| *token != u64::MAX);
+	host.shared().kicks.starved.set(false);
 }
 
 /// The Host lists one failed drain and holds nothing for a later verb.
@@ -281,6 +280,277 @@ async fn a_failed_drain_does_not_fail_the_close_of_its_host() {
 			closing.await.unwrap();
 			ending.accepted.closed().await.unwrap();
 			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// The read fails while a frame is in flight and the Host cannot deliver the
+/// CLOSE. That write goes on, so a close the Host calls clean is clean, and the
+/// close deadline bounds the wait for the drain.
+#[tokio::test(start_paused = true)]
+async fn a_failed_read_leaves_the_write_in_flight_through_failed_drains() {
+	LocalSet::new()
+		.run_until(async {
+			for pending in [PendingWork::Cancel, PendingWork::Finish { grace: None }] {
+				for mended in [true, false] {
+					let at = format!("{pending:?} mended={mended}");
+					let (server, client, ending) = if pending == PendingWork::Cancel {
+						super::lost_write::writing().await
+					} else {
+						// A release is the frame in flight, which a finish does not owe.
+						let (server, client, ending, inbox) = super::lost_write::idle().await;
+						ending.turn(End::Unread);
+						drop(inbox);
+						tokio::time::sleep(Duration::from_secs(1)).await;
+						assert!(ending.stalled.get(), "{at}: no write waits");
+						(server, client, ending)
+					};
+					let serving = ending.accepted.serve();
+					fail_drains(&server);
+					let started = tokio::time::Instant::now();
+					let mut closing = std::pin::pin!(ending.accepted.close(pending));
+					tokio::time::timeout(DEADLINE / 5, &mut closing)
+						.await
+						.expect_err("the Host could not drain");
+					ending.turn(End::Broken);
+					tokio::time::timeout(DEADLINE / 5, &mut closing)
+						.await
+						.expect_err("the Host could not drain");
+					ending.turn(End::Severed);
+					if mended {
+						tokio::time::timeout(DEADLINE / 5, &mut closing)
+							.await
+							.expect_err("the Host could not drain");
+						mend_drains(&server);
+						closing.await.expect(&at);
+						serving.await.expect(&at);
+					} else {
+						let failure = closing.await.expect_err(&at);
+						assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{at}: {failure:?}");
+						assert_eq!(failure.secondary_errors(), [], "{at}: {failure:?}");
+						assert_eq!(serving.await.unwrap_err(), failure, "{at}");
+						assert!(started.elapsed() <= DEADLINE + RETRY, "{at}: {:?}", started.elapsed());
+						mend_drains(&server);
+					}
+					assert_recorded_once(&server);
+					close(server, client).await;
+				}
+			}
+		})
+		.await;
+}
+
+/// A handle outside the binding's own count spends an occurrence's retain. The
+/// Host refuses that occurrence's release for good, and goes on.
+#[tokio::test(start_paused = true)]
+async fn a_release_refused_for_good_stops_no_other_work() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected().await;
+			let inbox = ending.accepted.fetch("inbox").await.unwrap();
+			ending.accepted.release(crate::Ref::bare_id(inbox.id())).unwrap();
+			drop(inbox);
+			for _ in 0..2 {
+				tokio::time::timeout(RETRY / 2, ending.accepted.fetch("inbox"))
+					.await
+					.expect("the refused release holds the Host's work")
+					.unwrap();
+			}
+			let failures = server.take_failures().unwrap();
+			assert_eq!(failures.len(), 1, "{failures:?}");
+			assert_eq!(failures[0].operation, "host.release");
+			assert_eq!(server.shared().take_background_failure(), None);
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// A release the Host has no memory for is tried again until it is made, and
+/// holds back no other work meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_release_without_memory_is_retried_and_stops_no_other_work() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected().await;
+			let inbox = ending.accepted.fetch("inbox").await.unwrap();
+			server.shared().kicks.release_starved.set(true);
+			drop(inbox);
+			let again = tokio::time::timeout(DEADLINE, ending.accepted.fetch("inbox"))
+				.await
+				.expect("the refused release holds the Host's work")
+				.unwrap();
+			tokio::time::sleep(4 * RETRY).await;
+			assert!(crate::gc::parked(&server.shared()));
+			assert_recorded_once(&server);
+			server.shared().kicks.release_starved.set(false);
+			tokio::time::sleep(2 * RETRY).await;
+			assert!(!crate::gc::parked(&server.shared()), "no retry made the release");
+			drop(again);
+			close(server, client).await;
+		})
+		.await;
+}
+
+/// The same on a Host that a driver loop owns, whose drain is a step.
+#[tokio::test]
+async fn a_release_without_memory_is_retried_on_a_driver_loop() {
+	LocalSet::new()
+		.run_until(async {
+			let server = listen("127.0.0.1:0").await.unwrap();
+			let locator = tcp::locator("127.0.0.1", server.port().unwrap());
+			let (session, peer) = tokio::join!(connect(&locator, ConnectOptions::default()), server.accept());
+			let (session, peer) = (session.unwrap(), peer.unwrap());
+			let host = Rc::clone(&session.shared.host);
+			let idle = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
+			let echo = session.spawn(|_, _| Ok("here".into())).unwrap();
+			host.kicks.release_starved.set(true);
+			drop(idle);
+			let answer = tokio::time::timeout(DEADLINE, session.send(&echo, "ask", &[]))
+				.await
+				.expect("the refused release holds the Host's work");
+			assert_eq!(answer.unwrap(), "here".into());
+			tokio::time::sleep(2 * RETRY).await;
+			assert!(crate::gc::parked(&host));
+			host.kicks.release_starved.set(false);
+			tokio::time::sleep(2 * RETRY).await;
+			assert!(!crate::gc::parked(&host), "no retry made the release");
+			assert_eq!(host.take_background_failure(), None);
+			session.close(PendingWork::Cancel).await.unwrap();
+			peer.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// The Host refuses some releases while a behavior runs, so what one drops
+/// waits for the drain after it, whichever verbs it calls next.
+#[tokio::test(start_paused = true)]
+async fn a_behavior_that_drops_a_promise_and_calls_on_fails_no_release() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client) = (Host::new_host(), Host::new_host());
+			let heard = Rc::new(Cell::new(0));
+			let hearing = Rc::clone(&heard);
+			client
+				.publish("inbox", move || {
+					let hearing = Rc::clone(&hearing);
+					Box::new(move |_, _| {
+						hearing.set(hearing.get() + 1);
+						Ok(Argument::Void)
+					})
+				})
+				.unwrap();
+			let held = Rc::new(std::cell::RefCell::new(None));
+			let holding = Rc::clone(&held);
+			server
+				.publish(LAST, move || {
+					let holding = Rc::clone(&holding);
+					Box::new(move |_, _| {
+						let (promise, inbox) = holding.borrow_mut().take().expect("one call");
+						drop(promise);
+						let session = crate::current_session().unwrap().expect("a session");
+						session.tell(&inbox, "note", &[]).map_err(|error| error.to_string())?;
+						Ok("here".into())
+					})
+				})
+				.unwrap();
+			let ending = connect_ending(&client, &server, LAST).await;
+			let inbox = ending.accepted.fetch("inbox").await.unwrap();
+			let target = ending.dialed.fetch(LAST).await.unwrap();
+			*held.borrow_mut() = Some((ending.accepted.send(&inbox, "ask", &[]), inbox));
+			let asking = ending.dialed.send(&target, "ask", &[]);
+			assert_eq!(asking.await.unwrap(), "here".into());
+			ending.dialed.fetch(LAST).await.unwrap();
+			tokio::time::sleep(RETRY / 2).await;
+			assert_eq!(heard.get(), 2);
+			let failures = server.take_failures().unwrap();
+			assert!(failures.is_empty(), "{failures:?}");
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// The Host frees an actor in a callback, which drops what its behavior holds.
+/// A verb called from there makes no release, and the drain after it makes all.
+#[tokio::test(start_paused = true)]
+async fn a_verb_called_while_an_actor_is_freed_fails_no_release() {
+	struct Farewell(
+		Option<crate::RemotePromise>,
+		Rc<crate::session_shared::SessionShared>,
+		Rc<Cell<bool>>,
+	);
+	impl Drop for Farewell {
+		fn drop(&mut self) {
+			drop(self.0.take());
+			assert!(crate::gc::parked(&self.1.host));
+			let _ = self.1.drain_gc();
+			self.2.set(true);
+		}
+	}
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected().await;
+			let inbox = ending.accepted.fetch("inbox").await.unwrap();
+			let freed = Rc::new(Cell::new(false));
+			let asked = ending.accepted.send(&inbox, "ask", &[]);
+			let farewell = Farewell(Some(asked), Rc::clone(&ending.accepted.shared), Rc::clone(&freed));
+			let actor = ending
+				.accepted
+				.spawn(move |_, _| {
+					let _held = &farewell;
+					Ok(Argument::Void)
+				})
+				.unwrap();
+			let other = ending.accepted.spawn(|_, _| Ok(Argument::Void)).unwrap();
+			drop(actor);
+			// The Host frees an actor nothing holds at the end of a later turn.
+			ending.accepted.send(&other, "run", &[]).await.unwrap();
+			tokio::time::sleep(RETRY / 2).await;
+			assert!(freed.get(), "the actor was not freed: {:?}", server.take_failures());
+			assert!(!crate::gc::parked(&server.shared()), "no drain made the release");
+			let failures = server.take_failures().unwrap();
+			assert!(failures.is_empty(), "{failures:?}");
+			close(server, client).await;
+		})
+		.await;
+}
+
+/// A trace sink runs in a callback too, so a verb it calls makes no release.
+#[tokio::test(start_paused = true)]
+async fn a_verb_called_by_a_trace_sink_fails_no_release() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected().await;
+			let inbox = ending.accepted.fetch("inbox").await.unwrap();
+			let target = ending.dialed.fetch(LAST).await.unwrap();
+			// The sink hears of one Host first, and which one does not matter.
+			let held = std::cell::RefCell::new(Some([
+				(ending.accepted.send(&inbox, "ask", &[]), server.shared()),
+				(ending.dialed.send(&target, "ask", &[]), client.shared()),
+			]));
+			let heard = Rc::new(Cell::new(false));
+			let hearing = Rc::clone(&heard);
+			let stop = crate::enable_trace(
+				Box::new(move |_| {
+					for (promise, host) in held.take().into_iter().flatten() {
+						drop(promise);
+						assert!(crate::gc::parked(&host));
+						crate::gc::drain(&host).unwrap();
+						hearing.set(true);
+					}
+				}),
+				None,
+			);
+			assert!(heard.get(), "no Host traced its open session");
+			tokio::time::sleep(2 * RETRY).await;
+			for host in [&server, &client] {
+				assert!(!crate::gc::parked(&host.shared()), "no drain made the release");
+				let failures = host.take_failures().unwrap();
+				assert!(failures.is_empty(), "{failures:?}");
+			}
+			stop();
+			close(server, client).await;
 		})
 		.await;
 }

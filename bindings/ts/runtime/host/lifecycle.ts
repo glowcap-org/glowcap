@@ -116,6 +116,7 @@ export abstract class HostLifecycle extends HostState {
 		traceDetachHost(raw);
 		this._gc.retire();
 		this._raw = NULL;
+		this._endDrainWait();
 		this._connectors.clear();
 		this._behaviorEntries.clear();
 		this._publications.clear();
@@ -208,6 +209,7 @@ export abstract class HostLifecycle extends HostState {
 		this.clearVowRows();
 		this._gc.retire();
 		this._raw = NULL;
+		this._endDrainWait();
 		this._behaviorEntries.clear();
 		this._publications.clear();
 		this._connectors.clear();

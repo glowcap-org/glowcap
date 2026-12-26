@@ -455,6 +455,7 @@ fn report_callback_failure(cookie: usize, operation: &str, error: crate::Error) 
 
 unsafe extern "C" fn on_ffi_event(ctx: *mut c_void, event: *const ffi::GlowcapTraceEvent) {
 	let cookie = ctx as usize;
+	let _callback = crate::trampoline::CallbackGuard::enter();
 	let projected = catch_unwind(AssertUnwindSafe(|| {
 		if event.is_null() {
 			return Err(crate::Error::with_detail(

@@ -21,7 +21,7 @@ from ._abi_value import _args_to_c, _ref_to_c
 from ._errors import FetchFailed, GlowcapError, _check_host, _retain_cleanup_failure
 from ._ffi_host import _host, _selector_buf
 from ._ffi_ocapn import _byte_buf, _Reference
-from ._gc import VowRelease, release_ref
+from ._gc import VowRelease
 from ._value import Ref, _ref_from_id
 
 _ERR_UNSUPPORTED_VALUE = _abi.ERR_UNSUPPORTED_VALUE
@@ -83,7 +83,7 @@ async def _fetch_like(session, swiss: bytes, operation: str, mint, track: bool) 
     # distributed GC. Fetch and fresh/cached enliven results each project
     # an application retain, independently of the session dedup cache.
     session.guard_open()
-    session.gc.drain_gc()
+    session.host.drain_gc()
     buf, ptr = _byte_buf(swiss)
     out = ctypes.c_uint64()
     _check_host(mint(session.raw, ptr, len(swiss), ctypes.byref(out)))
@@ -490,23 +490,11 @@ class _FarArguments:
         try:
             return _args_to_c(self._args, self._keepalive, self._lower)
         except BaseException as failure:
-            try:
-                self._release()
-            except BaseException as cleanup:
-                _retain_cleanup_failure(failure, cleanup)
+            self._host.gc.discard_after_failure(self._minted, failure)
             raise
 
-    def __exit__(self, _kind, failure, _trace) -> None:
-        try:
-            self._release()
-        except BaseException as cleanup:
-            if failure is not None:
-                _retain_cleanup_failure(failure, cleanup)
-                return
-            # The call was admitted and its effect stands, so a retain the
-            # Host could not take back is the Host's to report, not the
-            # send's.
-            self._host._record_callerless_failure("promise argument release", cleanup)
+    def __exit__(self, _kind, _failure, _trace) -> None:
+        self._host.gc.discard_argument(self._minted)
 
     def _lower(self, promise: asyncio.Future) -> Ref:
         if not isinstance(promise, RemotePromise):
@@ -514,16 +502,6 @@ class _FarArguments:
         ref = _ref_from_id(_retain_promise_id(self._host, promise))
         self._minted.append(ref)
         return ref
-
-    def _release(self) -> None:
-        failure: BaseException | None = None
-        while self._minted:
-            try:
-                release_ref(self._host.raw, self._minted.pop())
-            except BaseException as cleanup:
-                failure = cleanup if failure is None else _retain_cleanup_failure(failure, cleanup)
-        if failure is not None:
-            raise failure
 
 
 def _send_far(session, target, verb: str | None, args: list) -> RemotePromise:

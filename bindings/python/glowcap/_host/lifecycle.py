@@ -68,6 +68,7 @@ class _LifecycleMixin(HostMixinBase):
         if self._raw is None:
             return
         self._release_started = True
+        self._retire_drain_retry()
         for session in list(self._sessions.values()):
             session._ffi_owner_did_release()
         self._sessions.clear()

@@ -54,19 +54,31 @@ async def _run_handshake(session) -> None:
     while not session.session_open:
         chunk = await session.transport.read()
         if chunk is None:
+            if not session.transport_close_started and not report_transport_closed(session, _abi.TRANSPORT_ENDED):
+                session.raise_wire_failure()
             raise GlowcapError(_ERR_CLOSED, "connection closed during the OCapN handshake")
         await _feed(session, chunk)
 
 
 async def _serve_loop(session) -> None:
-    lost_read: BaseException | None = None
+    # This side lets the transport go, unless a read below finds that it ended.
+    end = _abi.TRANSPORT_ABANDONED
+    lost: BaseException | None = None
+    cancelled: BaseException | None = None
     try:
         await _resume_feed(session)
-        while True:
-            if session.released or session.close_delivered:
+        while not (session.released or session.close_delivered):
+            try:
+                chunk = await session.transport.read()
+            except Exception as error:
+                # This side's own close of the transport also ends a pending
+                # read, and what that raises is no failure.
+                if not session.transport_close_started:
+                    end, lost = _abi.TRANSPORT_READ_FAILED, error
                 break
-            chunk = await session.transport.read()
             if chunk is None:
+                if not session.transport_close_started:
+                    end = _abi.TRANSPORT_ENDED
                 # The partner ended only its own direction, so what the Host
                 # queued for it can still be written. Then leave the read loop,
                 # report transport closure and retire the wrapper below.
@@ -77,26 +89,32 @@ async def _serve_loop(session) -> None:
             if session.close_delivered:
                 break
             await _feed(session, chunk)
-    except BaseException as error:
-        if not session.close_requested:
-            session.record_wire_failure(error)
-        elif isinstance(error, asyncio.CancelledError):
-            # A cancelled read says nothing about the channel, so what the Host
-            # queued can still be written.
+    except asyncio.CancelledError as error:
+        # A cancelled read says nothing about the channel, so what the Host
+        # queued for an ending session can still be written.
+        if session.close_requested or session.close_delivered:
             try:
                 await _write_queued_output(session)
-            except BaseException as interrupted:
-                lost_read = interrupted
-        elif not session.transport_close_started:
-            lost_read = error
+            except asyncio.CancelledError:
+                # This drops the second cancellation. The Host names the output
+                # that a finish loses to it.
+                pass
+            except BaseException as failed:
+                if not session.transport_close_started:
+                    session.record_wire_failure(failed)
+        else:
+            end, cancelled = _abi.TRANSPORT_ABANDONED, error
+    except BaseException as error:
+        if not session.transport_close_started:
+            session.record_wire_failure(error)
 
     # A delivered CLOSE retired the session, and the writer closes the
     # transport after its last frames, so only a failed read is news here.
-    if not session.released and (lost_read is not None or not session.close_delivered):
+    if not session.released and (end == _abi.TRANSPORT_READ_FAILED or not session.close_delivered):
         was_requested = session.close_requested
         session.closing_flag = True
         session.arm_close_deadline()
-        report_transport_closed(session, lost_read)
+        clean = report_transport_closed(session, end, lost)
         session.host.signal_close_activity()
         # The report queues the CLOSE that carries a waiting close's result, so
         # drain it before the release drops the session's actions.
@@ -107,35 +125,43 @@ async def _serve_loop(session) -> None:
             # task's cancellation is lost.
             if not was_requested:
                 session.record_wire_consequence(error)
-        if session.failed or not session.close_delivered:
+        if end == _abi.TRANSPORT_ABANDONED or not (clean and session.close_delivered):
             session.close_transport()
-    # A close that lost nothing leaves a frame in flight to its own write.
+    # Any other end that lost nothing leaves a frame in flight to its own write.
     if not session.released:
         await session.writer_exited()
+    if cancelled is not None:
+        raise cancelled
     session.raise_wire_failure()
 
 
-def report_transport_closed(session, lost_read: BaseException | None = None) -> None:
-    """Tell the core once that this session's transport is gone, and whether
-    the writer holds a frame it has not finished. The release calls this before
-    it frees the handle, however the transport ended. The core retires the
-    session whatever this returns, so teardown continues. The input or output
-    it reports discarding is the consequence of an earlier failure, or the
-    session's failure when it had none. ``lost_read`` failed under a requested
-    close, so it is a failure only when the core reports a discard."""
-    if session.transport_reported:
-        return
-    session.transport_reported = True
-    msg = b"connection closed"
-    buf, ptr = _byte_buf(msg)
-    try:
-        _check_host(
-            _host.glowcap_host_session_transport_closed(session.raw, ptr, len(msg), int(session.frame_unwritten))
-        )
-    except GlowcapError as error:
-        if lost_read is not None:
-            session.record_wire_failure(lost_read)
-        session.record_wire_consequence(error)
+def report_transport_closed(session, end: int, lost: BaseException | None = None) -> bool:
+    """Tell the Host how this session's transport ended, record the failure it
+    names, and return whether it named none. ``lost`` is what the transport
+    raised. A write that fails after an earlier report makes another, because
+    a frame in flight is decided by its own write.
+
+    A refused report is a defect of its caller. It is recorded, and the release
+    reports again."""
+    message = b"connection closed"
+    _buf, ptr = _byte_buf(message)
+    outcome = ctypes.c_uint32()
+    rc = _host.glowcap_host_session_transport_closed(
+        session.raw, ptr, len(message), end, int(session.frame_unwritten), ctypes.byref(outcome)
+    )
+    own: BaseException | None = None
+    if rc != _OK:
+        own = _host_error(rc)
+    else:
+        session.transport_reported = True
+        if outcome.value == _abi.SESSION_END_CLEAN:
+            return True
+        if outcome.value != _abi.SESSION_END_TRANSPORT:
+            own = session.unrecorded_abort()
+    for failure in (own, lost) if outcome.value == _abi.SESSION_END_SESSION else (lost, own):
+        if failure is not None:
+            session.record_wire_consequence(failure)
+    return False
 
 
 async def _write_queued_output(session) -> None:
@@ -324,33 +350,25 @@ async def flush_outbound(session) -> None:
     empty prefix. Binding-internal.
     """
     scratch = session.outbound_scratch
-    try:
-        while True:
-            if session.released:
-                return
-            rc = _host.glowcap_host_session_take_outbound(
-                session.raw,
-                ctypes.byref(scratch.frame),
-                scratch.prefix,
-                len(scratch.prefix),
-                ctypes.byref(scratch.prefix_len),
-            )
-            if rc == _WOULD_BLOCK:
-                return
-            _check_host(rc)
-            frame = _copy_managed_frame(scratch.frame)
-            # The taken frame can make room for work the Host held. This
-            # starts the drain that runs it, so it never waits on the write.
-            session.host.schedule_kick()
-            session.frame_unwritten = True
-            if scratch.prefix_len.value:
-                await session.transport.write(bytes(scratch.prefix[: scratch.prefix_len.value]))
-            await session.transport.write(frame)
-            session.frame_unwritten = False
-    except BaseException as error:
-        # `take_outbound` transferred the frame and a failed/cancelled
-        # write may have put only a prefix on the stream. The session is
-        # no longer retryable; release it so every far vow settles closed.
-        session.record_outbound_failure(error)
-        session.close_transport()
-        raise
+    while True:
+        if session.released:
+            return
+        rc = _host.glowcap_host_session_take_outbound(
+            session.raw,
+            ctypes.byref(scratch.frame),
+            scratch.prefix,
+            len(scratch.prefix),
+            ctypes.byref(scratch.prefix_len),
+        )
+        if rc == _WOULD_BLOCK:
+            return
+        _check_host(rc)
+        session.frame_unwritten = True
+        frame = _copy_managed_frame(scratch.frame)
+        # The taken frame can make room for work the Host held, and that work
+        # never waits on the write.
+        session.host.schedule_kick()
+        if scratch.prefix_len.value:
+            await session.transport.write(bytes(scratch.prefix[: scratch.prefix_len.value]))
+        await session.transport.write(frame)
+        session.frame_unwritten = False

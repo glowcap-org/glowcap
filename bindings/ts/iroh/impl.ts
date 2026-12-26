@@ -152,8 +152,8 @@ export async function _connectIroh(
 	loop.register(conn);
 	signal?.removeEventListener("abort", cancelPending);
 	// The transport owns the dialer-minted connection, loop, and ephemeral
-	// netlayer (`ownsLoop`); on a handshake failure or an elapsed handshake
-	// bound `establishDialedLocator` abandons
+	// netlayer (`ownsLoop`); on a handshake failure, an elapsed handshake
+	// bound, or an abort, `establishDialedLocator` abandons
 	// the half-built connection, and its transport close is what unregisters
 	// and releases the sidecar connection, stops the readiness loop (closing
 	// the dup'd fd), and releases the netlayer. The connection is minted
@@ -161,30 +161,18 @@ export async function _connectIroh(
 	// the host's live-session directory agrees. A three-party handoff requires this
 	// (ADR-0039).
 	const transport = new IrohChannel(conn, loop, netlayer, true);
-	const cancelTransport = (): void => {
-		void transport.close().catch((error) => host.recordCallerlessBindingFailure("iroh.abort.cleanup", error));
-	};
-	if (signal?.aborted) {
-		cancelTransport();
-		throw new GlowcapError(CLOSED, "host released while dialing");
-	}
-	signal?.addEventListener("abort", cancelTransport, { once: true });
 	// This module opened the connection, so it is the one place that can say
 	// what QUIC proved about the far end. Passing it here is what makes the
 	// session report `authenticated-transport` instead of resting on whatever
 	// the partner claims about itself.
-	try {
-		return await Session.establishDialedLocator(
-			host,
-			bareLocator(TRANSPORT_IROH, nodeId),
-			transport,
-			handshakeTimeoutMs,
-			conn.remoteNodeId(),
-			pendingDial,
-		);
-	} finally {
-		signal?.removeEventListener("abort", cancelTransport);
-	}
+	return await Session.establishDialedLocator(
+		host,
+		bareLocator(TRANSPORT_IROH, nodeId),
+		transport,
+		handshakeTimeoutMs,
+		conn.remoteNodeId(),
+		{ pendingDial, signal },
+	);
 }
 
 /** Dial an iroh locator and return a byte channel for relay/bridge use.

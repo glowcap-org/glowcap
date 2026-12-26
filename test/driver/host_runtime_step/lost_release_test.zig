@@ -59,7 +59,7 @@ test "a finish whose last frames the window refuses loses a tell and no release"
         core.releaseCapabilityTerminal(widget);
         try rig.runtime.beginSessionClose(rig.session, .{ .finish = .unbounded });
         for (0..4) |_| _ = try rig.stepQuiet();
-        try std.testing.expect(rig.session.flow.finished and rig.wire().link.pending != null);
+        try std.testing.expect(rig.session.flow.ended == .finished and rig.wire().link.pending != null);
         try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
         try std.testing.expectEqual(@as(?anyerror, if (tells) error.QueuedOutputDiscarded else null), rig.observed.close_failure);
     }

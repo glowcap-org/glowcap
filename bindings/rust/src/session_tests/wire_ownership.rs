@@ -141,9 +141,8 @@ async fn wait_for(signal: &WireSignal, expected: usize, what: &str) {
 // proves both directions on the real wire; keeping the other handles live
 // isolates each release rather than accepting a teardown side effect.
 async fn serve_gc_tracking(server: tcp::Server) {
-	// The public server is used because its callbacks run under the FFI
-	// driver loop's Host bracket, so this proves turn->actual-Session recovery
-	// rather than only the simpler byte-fed Session bracket.
+	// The public server runs its callbacks inside a driver step, which serves
+	// every session, so this proves a turn recovers its own Session.
 	let session = server.accept().await.unwrap();
 	let delegated = session.spawn(|_verb, _args| Ok(Argument::Void)).unwrap();
 	let delegated_reply = delegated.clone();

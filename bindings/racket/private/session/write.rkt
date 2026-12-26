@@ -13,23 +13,23 @@
          "../host/state.rkt"
          "state.rkt")
 
-;; `late-require` breaks the session ↔ write cycle: session builds each writer
-;; with this pass.
+;; `late-require` breaks the pump ↔ write cycle: session builds each writer
+;; with this pass, and the writer ends its session through pump.
 (late-require
- ["../session.rkt"
-  (retire-session-wire-failure!)])
+ ["../pump.rkt"
+  (end-failed-write!)])
 
 (provide write-session-outbound!)
 
 ;; One writer pass for `c`, run only on its writer thread. A popped frame
 ;; cannot be replayed, and the stream may contain only its prefix, so a failed
 ;; write ends this session, settling its far vows closed, and keeps the exact
-;; write error observable on it. Returns #f after such a failure.
+;; write error observable on it, as the consequence of any failure the session already
+;; has. Returns #f after such a failure.
 (define (write-session-outbound! c)
   (with-handlers ([raised-failure?
                    (lambda (error)
-                     (record-session-outbound-failure! c error)
-                     (retire-session-wire-failure! c)
+                     (end-failed-write! c error)
                      #f)])
     (write-pending! c)
     #t))

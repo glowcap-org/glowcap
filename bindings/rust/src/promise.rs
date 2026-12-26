@@ -13,7 +13,6 @@ use std::rc::Rc;
 use crate::host::check_host;
 use crate::session_shared::SessionShared;
 use crate::sys::host as ffi;
-use crate::trampoline::DeliverGuard;
 use crate::{Argument, Error, Ref, Result, SendArena, sys};
 
 /// Shared fetch/enliven wait: the mint already registered the vow. Kick the
@@ -86,7 +85,6 @@ pub(crate) fn listen_far(shared: &Rc<SessionShared>, target: &crate::Ref) -> Rem
 		Err(error) => return failed(error, shared),
 	};
 	let mut vow: u64 = 0;
-	let _arrival = DeliverGuard::enter(shared);
 	// SAFETY: `shared.ptr.get()` is this `SessionShared`'s session handle, still live because `guard_open` above found
 	// it unreleased; `wire` is a local `GlowcapReference` from `target.to_sys()` and `vow` a local out-parameter, both
 	// borrowed for the call.
@@ -108,7 +106,6 @@ pub(crate) async fn resolve(shared: &Rc<SessionShared>, target: &Ref) -> Result<
 	let mut reference = sys::GlowcapReference { id: 0 };
 	let mut vow = 0;
 	{
-		let _arrival = DeliverGuard::enter(shared);
 		// SAFETY: `shared.ptr.get()` is this `SessionShared`'s session handle, still live because `guard_open` above
 		// found it unreleased; `wire` is a local `GlowcapReference` from `target.to_sys()`, and `reference` and `vow`
 		// are local out-parameters the callee writes.
@@ -160,7 +157,6 @@ pub(crate) fn send_promise(
 		Err(error) => return failed(error, shared),
 	};
 	let mut vow: u64 = 0;
-	let _arrival = DeliverGuard::enter(shared);
 	let rc = match addressed {
 		Addressed::Wire(wire) => {
 			// SAFETY: `shared.ptr.get()` is this `SessionShared`'s session handle, still live because `guard_open`
@@ -197,7 +193,7 @@ pub(crate) fn send_promise(
 			}
 		}
 	};
-	if let Err(error) = arena.finish(check_host(rc)) {
+	if let Err(error) = check_host(rc) {
 		return failed(error, shared);
 	}
 	shared.host.vow_minted(vow, Some(shared));
@@ -222,7 +218,6 @@ pub(crate) fn tell_target(
 	verb: Option<&str>,
 	args: &[Argument],
 ) -> Result<()> {
-	let _arrival = DeliverGuard::enter(shared);
 	match &target.0 {
 		CmdTargetKind::Ref(reference) => shared.tell(reference, verb, args),
 		CmdTargetKind::Pipeline(promise) => {
@@ -236,7 +231,7 @@ pub(crate) fn tell_target(
 			// SAFETY: `shared.host.raw()` is the live Host handle of `shared.host`, which `far_vow` showed minted
 			// `source`; `verb` borrows the caller's `&str`, and `args_ptr` and `args_len` come from the
 			// local `arena`, which borrows `args` and outlives the call.
-			arena.finish(check_host(unsafe {
+			check_host(unsafe {
 				ffi::glowcap_host_vow_tell(
 					shared.host.raw(),
 					source,
@@ -245,7 +240,7 @@ pub(crate) fn tell_target(
 					args_ptr,
 					args_len,
 				)
-			}))?;
+			})?;
 			Ok(())
 		}
 	}
@@ -526,7 +521,6 @@ impl RemotePromise {
 			return RemotePromise::failed(error, Rc::clone(&self.session));
 		}
 		let mut vow: u64 = 0;
-		let _arrival = DeliverGuard::enter(&self.session);
 		let rc = match &op {
 			// SAFETY: `self.session.host.raw()` is the Host handle of the session this promise was minted on, and
 			// `source` is the vow it holds in `PromiseState::Call`; `vow` is a local out-parameter the callee writes.

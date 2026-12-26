@@ -137,7 +137,7 @@ class _ProgressMixin(HostMixinBase):
                 return
             error = finished.exception()
             if error is not None:
-                self._record_terminal_failure(error)
+                self._record_callerless_failure("host.action", error)
                 self.signal_close_activity()
 
         task.add_done_callback(done)
@@ -263,7 +263,7 @@ class _ProgressMixin(HostMixinBase):
     def _drain_ended(self, failure: GlowcapError | None) -> None:
         """Apply the retry rule ``glowcap_host_next_action`` states. A failed
         drain is the Host's failure and loses no action, so the Host records a
-        run of failures once and makes one try every ``DRIVER_MEMORY_RETRY_MS``
+        run of failures once and makes one try every ``HOST_MEMORY_RETRY_MS``
         while it lives. Every other kick waits for that try."""
         if failure is None:
             if self._drain_failing:
@@ -273,13 +273,29 @@ class _ProgressMixin(HostMixinBase):
         if not self._drain_failing:
             self._drain_failing = True
             self._record_callerless_failure("host.drain", failure)
-        self._drain_retry = asyncio.get_running_loop().call_later(_abi.DRIVER_MEMORY_RETRY_MS / 1000, self._retry_drain)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # The next verb or loop step tries again.
+        self._drain_retry = loop.call_later(_abi.HOST_MEMORY_RETRY_MS / 1000, self._retry_drain)
         for session in tuple(self._sessions.values()):
             session.bound_failed_drain()
 
     def _retry_drain(self) -> None:
         self._drain_retry = None
         self.schedule_kick()
+
+    def drain_gc(self) -> None:
+        """Make the releases that finalizers parked, ahead of a verb or a loop
+        step. A refusal is never the caller's failure. The Host refuses a vow's
+        release inside a callback, so there they wait. Binding-internal."""
+        if self._drain_retry is not None or _inside_callback():
+            return
+        failure = self._gc.drain_gc()
+        # The driver loop owns the action drain of its Host, so these releases
+        # are all this Host drains itself.
+        if failure is not None or self._driver_loop is not None:
+            self._drain_ended(failure)
 
     def _retire_drain_retry(self) -> None:
         """End the retries with the Host. Binding-internal."""
@@ -335,10 +351,12 @@ class _ProgressMixin(HostMixinBase):
             while True:
                 if not self._raw or self._drain_retry is not None:
                     return
+                # A refused release costs the rest of the drain only its result.
+                release_failure = self._gc.drain_gc()
                 # The FFI drain resumes queued Host work before its first
                 # external action and may synchronously invoke a behavior.
                 parked, yielded, drain_failure = _park_actions(self)
-                self._drain_ended(drain_failure)
+                self._drain_ended(drain_failure or release_failure)
                 if not parked and not yielded:
                     return
                 for action in parked:
@@ -347,7 +365,7 @@ class _ProgressMixin(HostMixinBase):
                     try:
                         await _run_action(self, action)
                     except Exception as error:
-                        self._record_terminal_failure(error)
+                        self._record_callerless_failure("host.action", error)
                 # A drained batch may have advanced close-relevant state
                 # (FLUSH, CLOSE, SETTLE, dial retirement); wake any parked
                 # close driver. Signaling only when work ran keeps a close

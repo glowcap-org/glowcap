@@ -1,8 +1,10 @@
 // An open session pair over an in-memory channel, with the partner's reads,
 // writes, and end of stream under the test's control.
 import { DESIGNATOR_SCHEME_ADDRESS, INTERNAL } from "@glowcap/abi";
+import type { ContextAllocator } from "../runtime/context.ts";
 import { Host } from "../runtime/host.ts";
 import { bareLocator } from "../runtime/locator.ts";
+import type { Ptr } from "../runtime/internal/ffi/runtime.ts";
 import { type Channel, Session } from "../runtime/session.ts";
 import { Ref } from "../runtime/value.ts";
 import { assert } from "./assert.ts";
@@ -200,11 +202,13 @@ export async function failReadUnderClose(
 	return { written, owed, closed, lost };
 }
 
-/** A Host whose action drains each last until `hold` settles, and whose next
- * `failingPops` pops run out of memory. */
+/** A Host whose action drains each last until `hold` settles, whose next
+ * `failingPops` pops run out of memory, and whose next `failingActions` popped
+ * actions for a session fail. */
 export class BusyHost extends Host {
 	hold: (() => Promise<void>) | null = null;
 	failingPops = 0;
+	failingActions = 0;
 	/** When each failed pop ran, on `performance.now`. */
 	readonly failedAt: number[] = [];
 
@@ -215,13 +219,31 @@ export class BusyHost extends Host {
 		return INTERNAL;
 	}
 
-	/** How many drain failures the Host's record gained. */
-	drainFailures(): number {
-		return this.takeFailures().filter((failure) => failure.operation === "host.drain").length;
+	override getSession(ptr: Ptr): Session | undefined {
+		if (this.failingActions === 0) return super.getSession(ptr);
+		this.failingActions--;
+		throw new Error("the action failed");
+	}
+
+	/** How many failures of `operation` the Host's record gained. */
+	failuresOf(operation: string): number {
+		return this.takeFailures().filter((failure) => failure.operation === operation).length;
 	}
 
 	protected override async _drainActions(): Promise<void> {
 		await super._drainActions();
 		await this.hold?.();
 	}
+}
+
+/** A Context allocator that has no memory while `starving`. */
+export class StarvingAllocator implements ContextAllocator {
+	starving = false;
+
+	alloc(size: number): Uint8Array {
+		if (this.starving) throw new RangeError("out of memory");
+		return new Uint8Array(size);
+	}
+
+	free(): void {}
 }

@@ -212,7 +212,7 @@ fn handleResidentEvent(
 
 const ArrivalRollback = struct {
     provider_latched: bool = false,
-    cleanup: ?@import("foundation").FailureChain = null,
+    cleanup: ?foundation.FailureChain = null,
 };
 
 /// Adopt one connection claimed from a resident accept queue and park its
@@ -368,22 +368,15 @@ fn endOfRead(wire: *Wire, total: usize) error{ TruncatedFrame, EndOfStream }!usi
     return endOfStream(wire);
 }
 
-/// How a stream that ended reads. It is truncated when what the wire still
-/// holds, the core's tail and then the parked input, stops inside a frame.
+/// How a stream that ended reads. It is truncated when it ended inside a frame
+/// the session still wanted (`HostSession.endCutsFrame`), by the core's tail and
+/// then the parked input.
 /// Whole frames an unattended session never dispatched are dropped with the
 /// session and leave the end clean, so the end reads the same however the
 /// transport batched what the partner sent. A message-framed wire holds only
 /// whole packets.
 fn endOfStream(wire: *Wire) error{ TruncatedFrame, EndOfStream } {
-    const session = wire.session;
-    const cut = switch (session.wire_framing) {
-        .message => false,
-        .byte_stream => foundation.stream_framing.endsMidFrame(
-            &.{ session.feed_tail.bytes(), wire.link.parked.items },
-            session.served.port.peer.limits().max_frame_bytes,
-        ),
-    };
-    return if (cut) error.TruncatedFrame else error.EndOfStream;
+    return if (wire.session.endCutsFrame(wire.link.parked.items)) error.TruncatedFrame else error.EndOfStream;
 }
 
 /// Park `chunk` for an unattended wire, or feed it to the core, which keeps

@@ -17,7 +17,6 @@ use std::rc::Rc;
 use crate::host::{check_host, host_last_error};
 use crate::session_shared::{SessionShared, io_err};
 use crate::sys::host as ffi;
-use crate::trampoline::DeliverGuard;
 use crate::{AbortDomain, AbortInfo, Error, Result, sys};
 
 pub(crate) mod writer;
@@ -44,13 +43,20 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: boo
 	let result = async {
 		while !shared.handshake_open() {
 			handshake_live(shared, retained_dial)?;
-			let Some(chunk) = reader.read().await.map_err(io_err)? else {
-				return Err(Error::with_detail(
-					sys::ERR_CLOSED,
-					"connection closed during the OCapN handshake".to_string(),
-				));
+			let (end, error) = match reader.read().await {
+				Ok(Some(chunk)) => {
+					feed(shared, chunk).await?;
+					continue;
+				}
+				Ok(None) => (sys::TRANSPORT_ENDED, None),
+				Err(error) => (sys::TRANSPORT_READ_FAILED, Some(io_err(error))),
 			};
-			feed(shared, chunk).await?;
+			shared.report_transport_closed(end, error)?;
+			shared.terminal_result()?;
+			return Err(Error::with_detail(
+				sys::ERR_CLOSED,
+				"connection closed during the OCapN handshake".to_string(),
+			));
 		}
 		handshake_live(shared, retained_dial)
 	}
@@ -114,11 +120,12 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 						Ok(Some(chunk)) => feed(&shared, chunk).await?,
 						// The Host judges what the failed read cost. When
 						// that is nothing, the writer finishes the pass it
-						// has begun and closes the transport.
+						// has begun and closes the transport once a drain
+						// delivers the CLOSE.
 						Err(error) => {
-							shared.report_transport_closed(Some(io_err(error)))?;
+							shared.report_transport_closed(sys::TRANSPORT_READ_FAILED, Some(io_err(error)))?;
 							if shared.wire_failure.borrow().is_none() {
-								shared.host.drain_for_session().await;
+								drained(&shared).await;
 								return Ok(());
 							}
 							shared.close_transport();
@@ -139,10 +146,12 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	// Idempotent with an application `close()`. A delivered CLOSE already
 	// retired the session, and its writer owns the transport close.
 	if !shared.released.get() && !channel.retiring.get() && !shared.close_delivered() {
-		if let Err(error) = &outcome {
-			shared.record_wire_failure(error.clone());
+		match outcome {
+			// A refused feed recorded its own failure. Any other error is a write
+			// that could not finish.
+			Err(error) if shared.wire_failure.borrow().is_none() => shared.fail_write(error),
+			_ => shared.close_transport(),
 		}
-		shared.close_transport();
 		// Route the broken calls' FAIL completions before `serve` returns.
 		shared.host.drain_for_session().await;
 		outcome = shared.terminal_result();
@@ -179,7 +188,6 @@ pub(crate) async fn feed(shared: &Rc<SessionShared>, chunk: &[u8]) -> Result<()>
 			return Ok(());
 		}
 		let input_was_closed = input_already_closed(shared)?;
-		let _deliver = DeliverGuard::enter(shared);
 		// SAFETY: `shared.ptr.get()` is this `SessionShared`'s `GlowcapHostSession` handle, live because
 		// `shared.released` is false (checked above) and only the session's teardown releases it; `chunk` is a borrowed
 		// slice, passed as null when empty, whose pointer and length stay live for the call, and the callee buffers any
@@ -195,7 +203,6 @@ pub(crate) async fn feed(shared: &Rc<SessionShared>, chunk: &[u8]) -> Result<()>
 				chunk.len(),
 			)
 		};
-		drop(_deliver);
 		crate::finalizer::drain();
 		// Fed bytes can advance close-relevant state (a partner's finish
 		// acknowledgment, a settle) even when the drain below finds nothing
@@ -234,10 +241,8 @@ async fn resume_feed(shared: &Rc<SessionShared>) -> Result<()> {
 			return Ok(());
 		}
 		let input_was_closed = input_already_closed(shared)?;
-		let _deliver = DeliverGuard::enter(shared);
 		// SAFETY: as `feed` above, for the session handle; the call takes no other argument.
 		let rc = unsafe { ffi::glowcap_host_session_resume_feed(shared.ptr.get()) };
-		drop(_deliver);
 		crate::finalizer::drain();
 		shared.host.note_close_activity();
 		// Cancellation can condemn ingress before its CLOSE action is delivered.
@@ -302,7 +307,7 @@ async fn feed_refusal(shared: &Rc<SessionShared>, rc: i32) -> Error {
 /// The typed cause of this CapTP session's most recent local dispatch failure,
 /// or `None` when none has been recorded. The flat per-feed error code
 /// names the failure family. This names the member.
-fn last_abort(shared: &SessionShared) -> Result<Option<AbortInfo>> {
+pub(crate) fn last_abort(shared: &SessionShared) -> Result<Option<AbortInfo>> {
 	if shared.released.get() {
 		return Ok(None);
 	}

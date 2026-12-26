@@ -20,6 +20,7 @@ import {
 	hostError,
 	type PartnerAbort,
 	retainSecondaryFailure,
+	secondaryFailures,
 } from "./errors.ts";
 import { L } from "./internal/layout.ts";
 import {
@@ -28,11 +29,22 @@ import {
 	INVALID_ARGUMENT,
 	LIFECYCLE_TERMINATING,
 	OK,
+	SESSION,
+	SESSION_END_CLEAN,
+	SESSION_END_SESSION,
+	SESSION_END_TRANSPORT_DISCARDED,
 	TIMEOUT,
+	TRANSPORT_ABANDONED,
+	TRANSPORT_ENDED,
+	TRANSPORT_READ_FAILED,
+	TRANSPORT_WRITE_FAILED,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
+import { throwIfCancelled } from "./internal/cancellation.ts";
 import { lifecycleClosed } from "./lifecycle.ts";
+import { settled } from "./settled.ts";
 
+const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
 /** Live state and callbacks `Session` owns that the pump needs. Session builds
@@ -58,20 +70,12 @@ export interface PumpHandle {
 	/** Attach a later failure to the one that ended this session, or make it
 	 * that failure when none came first. */
 	recordWireConsequence(error: unknown): void;
-	/** Report the transport closed for a failure that ended the inbound loop. A
-	 * read cancelled by our own transport close is a clean shutdown. A failure
-	 * under a close, or after the core ended the session, counts only when the
-	 * core reports a discard. */
-	recordReadFailure(error: unknown): void;
+	/** This side has begun to close the transport, which cancels its read and
+	 * fails its writes. */
+	readonly transportClosing: boolean;
 	/** Whether the writer took a frame it has not finished writing, which the
 	 * core counts as sent. */
 	frameUnwritten: boolean;
-	/** Tell the core once that this session's transport is gone. The input or
-	 * output it reports discarding is recorded as a consequence of `cause`, or
-	 * of the failure already retained. */
-	reportTransportClosed(cause?: unknown): void;
-	/** Retain an outbound failure before retiring the damaged stream. */
-	recordOutboundFailure(error: unknown): void;
 	/** The core delivered CLOSE, and the writer owns the transport close. */
 	readonly closeDelivered: boolean;
 	/** Wake the writer; returns the pass that takes every frame queued so far. */
@@ -102,7 +106,7 @@ export interface PumpHandle {
 	/** Wake any parked close driver after an FFI verb that can advance
 	 * close-relevant state returns (`Host.signalCloseActivity`). */
 	signalCloseActivity(): void;
-	closeTransport(): void | Promise<void>;
+	closeTransport(): Promise<void>;
 }
 
 /** Drive a freshly opened connection's keyed handshake to an open session.
@@ -119,10 +123,12 @@ async function driveHandshake(h: PumpHandle, onFirstInbound?: () => void): Promi
 	while (!h.sessionOpen) {
 		const chunk = await h.read();
 		if (chunk === null) {
-			throw new GlowcapError(
-				CLOSED,
-				"connection closed during the OCapN handshake",
-			);
+			// The Host knows whether the partner's stream was cut inside the hello.
+			if (!h.transportClosing) {
+				reportTransportClosed(h, TRANSPORT_ENDED);
+				if (h.wireFailure !== null) throw h.wireFailure.error;
+			}
+			throw new GlowcapError(CLOSED, "connection closed during the OCapN handshake");
 		}
 		if (waitingForPartner) {
 			waitingForPartner = false;
@@ -154,8 +160,21 @@ export function handshakeBudgetMs(ms: number | null): number | null {
 	return ms;
 }
 
-/** Drive the handshake under its caller-selected anti-hang budget. */
-export function runHandshake(h: PumpHandle, budget: HandshakeBudget): Promise<void> {
+/** Drive the handshake under its caller-selected anti-hang budget. An abort of
+ * `signal` closes the session, and the caller joins that close when the
+ * handshake fails. */
+export async function runHandshake(h: PumpHandle, budget: HandshakeBudget, signal?: AbortSignal): Promise<void> {
+	throwIfCancelled(signal);
+	const cancel = () => void settled(h.closeTransport());
+	signal?.addEventListener("abort", cancel, { once: true });
+	try {
+		await handshakeWithin(h, budget);
+	} finally {
+		signal?.removeEventListener("abort", cancel);
+	}
+}
+
+function handshakeWithin(h: PumpHandle, budget: HandshakeBudget): Promise<void> {
 	const parked = typeof budget === "object" && budget !== null;
 	const asked = parked ? budget.afterFirstInboundMs : budget;
 	const timeoutMs = handshakeBudgetMs(asked);
@@ -188,10 +207,16 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 		await resumeFeed(h);
 		while (true) {
 			if (h.released || h.closeDelivered) break;
-			const chunk = await h.read();
 			// Leave the read loop, then run the shared release choreography
 			// below. Returning here would resolve serve() while the Host still
 			// indexed a dead session.
+			let chunk: Uint8Array | null;
+			try {
+				chunk = await h.read();
+			} catch (err) {
+				if (!h.transportClosing) reportTransportClosed(h, TRANSPORT_READ_FAILED, err);
+				break;
+			}
 			if (chunk === null) {
 				h.startCloseDeadline();
 				await h.withinCloseDeadline(finishOutput(h));
@@ -201,7 +226,7 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 			await feed(h, chunk);
 		}
 	} catch (err) {
-		h.recordReadFailure(err);
+		if (!h.transportClosing) h.recordWireConsequence(err);
 	}
 
 	// The first failure is the one serve() reports, and it retains those that
@@ -211,7 +236,7 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 	if (h.closeDelivered && h.wireFailure === null) await h.writerExited;
 	if (!h.released) {
 		h.closingFlag = true;
-		h.reportTransportClosed();
+		reportTransportClosed(h, TRANSPORT_ABANDONED);
 		// The physical loss retires close-relevant session state; wake any
 		// parked close driver.
 		h.signalCloseActivity();
@@ -246,9 +271,49 @@ async function finishOutput(h: PumpHandle): Promise<void> {
 	while (true) {
 		await h.kickActions();
 		if (h.released || h.closeDelivered) return;
-		if (!h.outputPending) return h.reportTransportClosed();
+		if (!h.outputPending) return reportTransportClosed(h, TRANSPORT_ENDED);
 		await h.written(h.requestFlush());
 	}
+}
+
+/** Tell the core how this session's transport ended, and record the failures
+ * its answer names. `error` is the transport's own, when it failed. A repeated
+ * report records nothing new. */
+export function reportTransportClosed(h: PumpHandle, end: number, error?: unknown): void {
+	const text = utf8Encoder.encode("connection closed");
+	const out = new Uint8Array(4);
+	const unwritten = h.frameUnwritten ? 1 : 0;
+	const rc = hostS.glowcap_host_session_transport_closed(
+		h.ptr,
+		ab(text),
+		BigInt(text.length),
+		end,
+		unwritten,
+		ab(out),
+	);
+	// A refused report retired nothing, and the release reports again.
+	const refusal = rc === OK ? null : hostError(rc);
+	const outcome = new DataView(out.buffer).getUint32(0, true);
+	if (refusal === null && outcome === SESSION_END_CLEAN) return;
+	if (outcome === SESSION_END_SESSION) recordAbort(h);
+	if (end === TRANSPORT_READ_FAILED || end === TRANSPORT_WRITE_FAILED) h.recordWireConsequence(error);
+	if (outcome === SESSION_END_TRANSPORT_DISCARDED) recordAbort(h);
+	if (refusal !== null) h.recordWireConsequence(refusal);
+}
+
+/** Record the failure the Host ended this session with, unless a refused feed
+ * or an earlier report already did. */
+function recordAbort(h: PumpHandle): void {
+	const abort = lastAbort(h);
+	if (abort === null) return;
+	const first = h.wireFailure?.error;
+	const recorded = [first, ...secondaryFailures(first)].some((error) =>
+		error instanceof GlowcapError && error.abort?.errorName === abort.errorName
+	);
+	if (recorded) return;
+	const failure = new GlowcapError(SESSION, `the session ended with ${abort.errorName}`);
+	failure.abort = abort;
+	h.recordWireConsequence(failure);
 }
 
 /** Feed freshly read transport packets to the core. The Host session decides
@@ -416,43 +481,35 @@ export async function raiseFeedRefusal(
  * drain runs at a time. Byte-stream sessions receive an outer-frame prefix.
  * Message-framed sessions receive an empty prefix. */
 export async function flushOutbound(h: PumpHandle): Promise<void> {
-	try {
-		const { managedFrame: mf, prefix, prefixLen } = h.outboundScratch;
-		while (true) {
-			if (h.released) return;
-			const rc = hostS.glowcap_host_session_take_packet(
-				h.ptr,
-				ab(mf),
-				ab(prefix),
-				BigInt(prefix.length),
-				ab(prefixLen),
+	const { managedFrame: mf, prefix, prefixLen } = h.outboundScratch;
+	while (true) {
+		if (h.released) return;
+		const rc = hostS.glowcap_host_session_take_packet(
+			h.ptr,
+			ab(mf),
+			ab(prefix),
+			BigInt(prefix.length),
+			ab(prefixLen),
+		);
+		if (rc === WOULD_BLOCK) return;
+		checkHost(rc);
+		h.frameUnwritten = true;
+		let frame: Uint8Array;
+		try {
+			const dv = new DataView(mf.buffer);
+			frame = readBytes(
+				L.getPtr(dv, L.MANAGED_FRAME_BYTES_OFF),
+				L.getUsize(dv, L.MANAGED_FRAME_LEN_OFF),
 			);
-			if (rc === WOULD_BLOCK) return;
-			checkHost(rc);
-			let frame: Uint8Array;
-			try {
-				const dv = new DataView(mf.buffer);
-				frame = readBytes(
-					L.getPtr(dv, L.MANAGED_FRAME_BYTES_OFF),
-					L.getUsize(dv, L.MANAGED_FRAME_LEN_OFF),
-				);
-			} finally {
-				releaseManagedFrame(mf);
-			}
-			// The take may have made room for held input, which the next drain
-			// runs. A partner slow to read this frame must not delay it.
-			h.scheduleKick();
-			h.frameUnwritten = true;
-			const prefixBytes = prefix.subarray(0, Number(outUsize(prefixLen)));
-			if (prefixBytes.length > 0) await h.write(prefixBytes);
-			await h.write(frame);
-			h.frameUnwritten = false;
+		} finally {
+			releaseManagedFrame(mf);
 		}
-	} catch (err) {
-		// The transferred frame cannot be replayed, and cancellation may
-		// have left a prefix on the stream. End this session and settle vows.
-		h.recordOutboundFailure(err);
-		h.closeTransport();
-		throw err;
+		// The take may have made room for held input, which the next drain
+		// runs. A partner slow to read this frame must not delay it.
+		h.scheduleKick();
+		const prefixBytes = prefix.subarray(0, Number(outUsize(prefixLen)));
+		if (prefixBytes.length > 0) await h.write(prefixBytes);
+		await h.write(frame);
+		h.frameUnwritten = false;
 	}
 }

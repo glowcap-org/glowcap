@@ -56,9 +56,11 @@
          await-session-written!
          feed-bytes!
          handle-transport-loss!
+         write-closing-output!
          session-reader-died?
          session-reader-died-evt
          end-unread-session!
+         end-failed-write!
          pump-read-once!
          pump-until
          pump-wake-evt
@@ -270,16 +272,34 @@
      (await-session-written! c (cdr result) 'session-serve drain-host!)
      (again)]
     [else
-     ;; tolerant: the refusal stays the reported cause; a lost abort only
-     ;; costs the partner its diagnostic.
+     ;; tolerant: the writer keeps the failure of a lost abort as the consequence
+     ;; of the refusal raised here.
      (with-handlers ([exn:fail? void])
        (await-session-written! c (cdr result) 'session-serve))
-     (raise-feed-refusal (car result))]))
+     (raise-session-wire-failure! c)]))
 
-;; The transport is lost, and nothing more is written: break every far vow still parked here (their resolutions
-;; can never arrive, with the partner's retained abort diagnostic when one was
-;; received), classify those settles as closure, release the session, and wake
-;; every parked pump. Then raise the session's failure if it has one.
+;; Write what `c` has queued if a close is running, before a failed `session-serve` lets
+;; the transport go. That close promised it. The close deadline bounds the wait, and it
+;; or a failed write leaves its own failure on the session.
+(define (write-closing-output! c)
+  (when (session-close-begun? c)
+    (define m (session-host c))
+    (define covering
+      (with-host-drain m #:allow-released? #t
+        (lambda ()
+          (cond
+            [(or (session-released? c) (unbox (host-released? m))) (values no-drain-effects #f)]
+            [else
+             (arm-session-close-deadline! c)
+             (values (drain-host-actions! m) (outbound-request! (session-outbound c)))]))))
+    (when covering
+      (with-handlers ([raised-failure? void])
+        (await-session-written! c covering 'session-serve)))))
+
+;; The transport is lost, and nothing more is written: break every far vow still parked
+;; here (their resolutions can never arrive, with the partner's retained abort
+;; diagnostic when one was received), classify those settles as closure, release the
+;; session, and wake every parked pump. Then raise the session's failure if it has one.
 (define (handle-transport-loss! c)
   (call-with-drain-claim (lambda () ((lose-session-transport! c))))
   (raise-session-wire-failure! c))
@@ -307,7 +327,7 @@
   (park 'session-end
         (thread-dead-evt flushing)
         (semaphore-peek-evt (close-wait-done (unbox (session-close-deadline c)))))
-  (end-lost-session! c))
+  (end-lost-session! c TRANSPORT-ENDED))
 
 ;; Drain the Host and wait for the writer until neither leaves the other anything,
 ;; then report the transport closed. The close deadline ends the session, and that ends
@@ -340,7 +360,7 @@
                 (not (outbound-settled? (session-outbound c))))
             (values fx #f)]
            [else
-            (report-transport-closed! c)
+            (report-transport-closed! c #:end TRANSPORT-ENDED)
             (values (merge-drain-effects fx (drain-host-actions! m)) #t)])]))))
 
 ;; Bound the end of a session that is over and waits only for a drain that fails, and
@@ -356,24 +376,25 @@
         (end-lost-session! c))))))
 
 ;; Mark the transport lost and owe the session's end on the Host, for this
-;; thread's drain claim. Returns the fire that ends it. If this thread ends first,
+;; thread's drain claim. `how` is the transport's end, for a session that has not
+;; reported one. Returns the fire that ends it. If this thread ends first,
 ;; whoever waits on the Host runs that fire. The bump lets a waiter that is already
 ;; parked see the claim it now depends on.
-(define (lose-session-transport! c)
+(define (lose-session-transport! c [how TRANSPORT-ABANDONED])
   (define m (session-host c))
   (call-as-atomic
    (lambda ()
      (set-box! (session-read-ended? c) #t)
      (set-box! (session-closing-state c) #t)
-     (begin0 (host-owe! m (lambda (_spend!) (end-lost-session! c)))
+     (begin0 (host-owe! m (lambda (_spend!) (end-lost-session! c how)))
              (host-bump-progress! m)))))
 
-;; End a session whose transport is lost. `abandon-session!` marks it closed in
-;; the last step, together with the release of its handle. Each step before that
-;; is safe to repeat: the report records its answer as it is made, and the transport
-;; closes once. A failure in here is a consequence of any the session already has.
-;; Breaks wait until all three have run.
-(define (end-lost-session! c)
+;; End a session whose transport is lost, which ended `how` unless an earlier step has
+;; reported it. `abandon-session!` marks it closed in the last step, together with the
+;; release of its handle. Each step before that is safe to repeat: the report records
+;; its answer as it is made, and the transport closes once. A failure in here is a
+;; consequence of any the session already has. Breaks wait until all three have run.
+(define (end-lost-session! c [how TRANSPORT-ABANDONED])
   (define (attempt step)
     (with-handlers ([raised-failure?
                      (lambda (error) (record-session-wire-consequence! c error))])
@@ -384,7 +405,7 @@
       ;; preserves their drain order.
       (attempt
        (lambda ()
-         (with-session-drain c (lambda () (report-transport-closed! c)))))
+         (with-session-drain c (lambda () (report-transport-closed! c #:end how)))))
       ;; A closed transport is terminal, not only a promise notification. Retire the
       ;; FFI session so the Host's strong session registry cannot retain one
       ;; dead row per disconnected partner.
@@ -411,35 +432,47 @@
       (claim-change-evt (async-connection-reader (session-async c)))))
 
 ;; End a session whose reader died. The gate stays with the dead thread, so no
-;; later caller reads on. A caller killed in here leaves the end owed on the Host.
+;; later caller reads on, and the library hears of a failed read. A caller killed in
+;; here leaves the end owed on the Host.
 (define (end-unread-session! c)
-  (record-session-wire-failure!
-   c (make-glowcap-error ERR-CLOSED "session: the thread reading this session was ended during a read"))
-  (call-with-drain-claim (lambda () ((lose-session-transport! c)))))
+  (define error
+    (make-glowcap-error ERR-CLOSED "session: the thread reading this session was ended during a read"))
+  (call-with-drain-claim
+   (lambda ()
+     (define next (end-failed-transport! c TRANSPORT-READ-FAILED error))
+     (when (pair? next) ((cdr next))))))
 
-;; End the reading of `c` after a read raised `error`, and return what the reader does
+;; End a session whose write raised `error`, on its writer thread. A close that is
+;; already ending the transport is run to its end.
+(define (end-failed-write! c error)
+  (call-with-drain-claim
+   (lambda ()
+     (define next (end-failed-transport! c TRANSPORT-WRITE-FAILED error))
+     ((if (pair? next) (cdr next) (lose-session-transport! c))))))
+
+;; Report a read or a write of `c` that raised `error`, and return what its thread does
 ;; next. A wake is a value and never raises, so either this side closed the transport,
 ;; and whoever closed it ends the session, or the transport failed. The library then
 ;; decides from one report. A failure that is the session's error closes the transport
 ;; at once. Otherwise the close is clean, and the CLOSE that the report queued ends the
 ;; session once the writer has written the frame it holds, or its deadline passes.
-(define (end-failed-read! c error)
+(define (end-failed-transport! c how error)
   (define m (session-host c))
+  (define ended? (session-read-ended? c))
   (with-host-drain m #:allow-released? #t
     (lambda ()
       (cond
-        [(or (unbox (session-read-ended? c))
-             (claim-taken? (session-transport-close-claim c))
-             (session-released? c)
+        [(or (and (= how TRANSPORT-READ-FAILED) (unbox ended?))
+             (session-transport-ending? c)
              (unbox (host-released? m)))
-         (set-box! (session-read-ended? c) #t)
+         (set-box! ended? #t)
          (values no-drain-effects 'woke)]
         [else
-         (report-transport-closed! c #:read-failure error)
+         (report-transport-closed! c #:end how #:error error)
          (define next
            (cond
              [(unbox (session-wire-failure c)) (cons 'lost (lose-session-transport! c))]
-             [else (set-box! (session-read-ended? c) #t) 'woke]))
+             [else (set-box! ended? #t) 'woke]))
          (values (drain-host-actions! m) next)]))))
 
 ;; One reader step. The first step on an open session resumes the frames the
@@ -474,7 +507,7 @@
                (with-handlers ([(lambda (raised) (not (exn:break? raised)))
                                 ;; A break lands only at the read's wait, which
                                 ;; took nothing, so the session stays live.
-                                (lambda (error) (end-failed-read! c error))])
+                                (lambda (error) (end-failed-transport! c TRANSPORT-READ-FAILED error))])
                  (parameterize ([current-read-breakable? breakable?])
                    ((async-transport-read-some! (async-connection-transport ac)) wake))))
              (cond
@@ -482,7 +515,7 @@
                [(eof-object? taken)
                 (cond
                   [(unbox (async-connection-tail-resumed? ac)) (end-read-session! c) 'woke]
-                  [else (cons 'lost (lose-session-transport! c))])]
+                  [else (cons 'lost (lose-session-transport! c TRANSPORT-ENDED))])]
                [else taken]))))
      (cond
        [(eq? got 'woke) (void)]

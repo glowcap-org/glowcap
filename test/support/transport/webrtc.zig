@@ -481,7 +481,7 @@ fn serveUntil(
         const moved = pump.drive(host, session, peer) catch |err| switch (err) {
             error.ChannelClosed => {
                 if (done(done_ctx)) return;
-                try host.transportClosed(session, "webrtc channel closed", 0);
+                _ = try host.transportClosed(session, "webrtc channel closed", .ended, 0);
                 return error.ChannelClosed;
             },
             else => return err,

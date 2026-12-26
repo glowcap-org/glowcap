@@ -91,8 +91,10 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     try std.testing.expectEqual(@as(usize, 24), @sizeOf(@FieldType(Host, "promise_queues")));
     // The Host caches one reusable turn queue after the first provisional send.
     // One 16-byte dial directory key and 16 bytes for the timer heap
-    // header beyond the old cached minimum. Neither grows a session.
-    try std.testing.expectEqual(@as(usize, 2976), @sizeOf(Host));
+    // header beyond the old cached minimum. Eight bytes count the finishes
+    // that began, which orders them against queued operations, and eight count
+    // the actions that left the Node's queue. None of these grows a session.
+    try std.testing.expectEqual(@as(usize, 2992), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

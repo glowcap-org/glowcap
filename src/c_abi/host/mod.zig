@@ -306,6 +306,28 @@ pub const GLOWCAP_HOST_ACTION_RESUME: u32 = 6;
 /// `ticket`, then acknowledge it through `glowcap_host_dial_cancelled`.
 pub const GLOWCAP_HOST_ACTION_CANCEL_DIAL: u32 = 7;
 
+/// `glowcap_host_session_transport_closed` transport_end: the partner ended its
+/// stream. The Host sees whether it stopped inside a frame.
+pub const GLOWCAP_TRANSPORT_ENDED: u32 = @backingInt(driver_core.TransportEnd.ended);
+/// `transport_end`: a read failed.
+pub const GLOWCAP_TRANSPORT_READ_FAILED: u32 = @backingInt(driver_core.TransportEnd.read_failed);
+/// `transport_end`: a write failed.
+pub const GLOWCAP_TRANSPORT_WRITE_FAILED: u32 = @backingInt(driver_core.TransportEnd.write_failed);
+/// `transport_end`: the caller let go of a transport that had not failed, which
+/// abandons what the session still held, except the output a FINISH promised.
+pub const GLOWCAP_TRANSPORT_ABANDONED: u32 = @backingInt(driver_core.TransportEnd.abandoned);
+/// `glowcap_host_session_transport_closed` out_outcome: the session ended with
+/// no failure.
+pub const GLOWCAP_SESSION_END_CLEAN: u32 = @backingInt(driver_core.SessionEnd.clean);
+/// `out_outcome`: the caller's transport failure is the session's error.
+pub const GLOWCAP_SESSION_END_TRANSPORT: u32 = @backingInt(driver_core.SessionEnd.transport);
+/// `out_outcome`: the caller's transport failure is the session's error, and
+/// what the session discarded is its consequence.
+pub const GLOWCAP_SESSION_END_TRANSPORT_DISCARDED: u32 = @backingInt(driver_core.SessionEnd.transport_discarded);
+/// `out_outcome`: the session's own failure is its error, and a failure of the
+/// transport is the consequence.
+pub const GLOWCAP_SESSION_END_SESSION: u32 = @backingInt(driver_core.SessionEnd.session);
+
 /// Exact partner fetch-refusal text for an unknown publication.
 /// Local misses carry the publication_absent reason instead.
 pub const GLOWCAP_UNKNOWN_SWISSNUM_MESSAGE = engine.bootstrap.unknown_swissnum_reason;
@@ -341,6 +363,15 @@ pub const GLOWCAP_MAX_HANDSHAKE_CONCURRENCY: usize = 32;
 pub const GLOWCAP_DISCOVERY_DIAL_RETRY_MS: u64 = driver_core.discovery_retry_ms;
 /// Discovery-posture dial attempt budget, including the first attempt.
 pub const GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS: u32 = driver_core.discovery_max_attempts;
+/// Milliseconds a session has to close once its partner ends its stream or the
+/// session itself ends. The work the Host still owes the partner and the
+/// partner's reading of the final frames share it, and then whoever drives the Host ends
+/// the transport.
+pub const GLOWCAP_HOST_TRANSPORT_CLOSE_MS: u32 = @intCast(driver_core.transport_close_ms);
+/// Milliseconds between two tries of a drain that ran out of memory. The
+/// interval is fixed. `glowcap_host_next_action` states the whole retry rule,
+/// which the driver loop and a caller of the byte-fed Host both follow.
+pub const GLOWCAP_HOST_MEMORY_RETRY_MS: u32 = @intCast(driver_core.memory_retry_ms);
 
 /// Bound on one turn's synchronous local `Forward` chase (caretaker over
 /// attenuator). Hop N+1 breaks the answer instead of spinning. The wire path

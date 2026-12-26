@@ -168,10 +168,11 @@ test "session: a transport truncation during a blocking call closes the wire and
 test "session: a malformed frame during a blocking call is a dispatch refusal that propagates raw" {
     // Structurally invalid bytes: a length-mismatched symbol. The core refuses
     // the frame with its own abort, the wire closes, and the refusal unwinds
-    // the blocking call instead of settling it.
+    // the blocking call instead of settling it. Every other vow hears the
+    // refusal the core recorded.
     const allocator = std.testing.allocator;
     var framed: std.ArrayList(u8) = .empty;
     defer framed.deinit(allocator);
     _ = try net.appendFrameBytes(&framed, allocator, "<7'op:foo>");
-    try runScripted(.{ .bytes = framed.items, .after = .end_of_stream }, .{ .err = error.ProtocolAbort }, "ProtocolAbort");
+    try runScripted(.{ .bytes = framed.items, .after = .end_of_stream }, .{ .err = error.ProtocolAbort }, "UnsupportedMessage");
 }

@@ -52,7 +52,7 @@
 ;; read, and the Host close after it completes. Nothing here arms the deadline,
 ;; so the close itself must. Only the bound it arms is set here, and the bound it
 ;; takes otherwise is the library's.
-(expect (= (current-transport-close-ms) DRIVER-TRANSPORT-CLOSE-MS)
+(expect (= (current-transport-close-ms) HOST-TRANSPORT-CLOSE-MS)
         "a close takes the library's bound")
 (define close-ms 200)
 (parameterize ([current-transport-close-ms close-ms])
@@ -97,12 +97,53 @@
          (lambda ()
            (arm-session-close-deadline! dialed 300)
            (with-handlers ([exn? void]) (session-close! dialed))))))
-    (sleep 0.05)
+    (sync-idle!)
     (custodian-shutdown-all caller)
     (expect (sync/timeout 1 closing) "the custodian ends the closing caller")
     (define closed (within 3 "the Host close after an ended closer" (lambda () (host-close! dialer))))
     (expect (or (void? closed) (timeout-failure? closed))
             (format "the Host close after an ended closer completes: ~s" closed))))
+
+;; The deadline's own abort ends the write, and that write fails before the transport
+;; closes. The close raises the missed deadline alone.
+(let ()
+  (define-values (calls-in calls-out) (make-pipe))
+  (define-values (replies-in replies-out) (make-pipe))
+  (define exporter (make-fresh-host))
+  (define dialer (make-fresh-host))
+  (host-publish exporter "sink" (lambda _ #t))
+  (define ports (port-transport replies-in calls-out))
+  (define stalled? #f)
+  (define aborted (make-semaphore 0))
+  (define-values (accepted dialed)
+    (establish-pair
+     exporter dialer 9017
+     (port-transport calls-in replies-out)
+     (abortable-transport
+      (lambda (frame)
+        (when stalled?
+          (semaphore-wait aborted)
+          (raise (make-glowcap-error ERR-IO "the aborted write failed")))
+        ((async-transport-write-frame! ports) frame))
+      (async-transport-flush! ports)
+      (async-transport-read-some! ports)
+      (async-transport-close! ports)
+      ;; Everything the failed write does has run before the abort returns.
+      (lambda () (semaphore-post aborted) (sync-idle!)))))
+  (define sink (fetch-while-serving dialed accepted "sink"))
+  (sync-idle!)
+  (set! stalled? #t)
+  (void (thread (lambda () (with-handlers ([exn? void]) (session-tell dialed sink 'keep)))))
+  (sync-idle!)
+  (define closed
+    (parameterize ([current-transport-close-ms 50])
+      (within 3 "a close whose write is aborted" (lambda () (session-close! dialed)))))
+  (expect (timeout-failure? closed) (format "a stalled close times out: ~s" closed))
+  (expect (zero? (exn:fail:glowcap-secondary-count closed))
+          (format "the aborted write is a second failure: ~s"
+                  (exn:fail:glowcap-secondary-name closed)))
+  (for ([m (in-list (list dialer exporter))])
+    (void (within 3 "a Host close after an aborted write" (lambda () (host-close! m))))))
 
 ;; A partner that reads sees an ordinary close, which disarms the deadline.
 (with-socket-pair

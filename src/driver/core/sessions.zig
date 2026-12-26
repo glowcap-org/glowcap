@@ -416,10 +416,11 @@ pub fn cancelSessionIngress(self: *Host, session: *HostSession, reason: []const 
     session.control.ingress_cancelled = true;
 }
 
-pub fn condemnRemainingSessions(self: *Host, message: []const u8) void {
+/// End every session for a Host failure `err` that no one session owns.
+pub fn condemnRemainingSessions(self: *Host, err: anyerror, message: []const u8) void {
     var sessions = self.sessions.valueIterator();
     while (sessions.next()) |remaining|
-        host_pump.condemnAndClose(self, remaining.*, .resource_exhausted, message);
+        host_pump.condemnExhausted(self, remaining.*, err, message);
 }
 
 /// What a mint is told about the half being minted. The transport and
@@ -583,7 +584,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();
-    self.session_close_timing.release(self.allocator, session.peer_handle);
+    self.session_finishes.release(self.allocator, session.peer_handle);
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return
     // sit on the same side of the boundary.

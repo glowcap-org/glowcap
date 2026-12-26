@@ -218,7 +218,8 @@
      FAILURE-EVENT-ABI-VERSION (ctype-sizeof _GlowcapFailureReport)
      layer
      FAILURE-SCOPE-HOST
-     (host-diagnostic-id m) 0 ERR-INTERNAL 0 0
+     (host-diagnostic-id m) 0
+     (if (exn:fail:glowcap? error) (exn:fail:glowcap-code error) ERR-INTERNAL) 0 0
      operation-buffer (bytes-length operation-bytes)
      name-buffer (bytes-length name-bytes)
      message-buffer (bytes-length message-bytes)
@@ -233,10 +234,11 @@
      (void/reference-sink operation-buffer name-buffer message-buffer)
      (check rc))))
 
-;; Keep what a drain of `m` failed with. The drain works for every session of the
-;; Host, so its failure belongs to none of them and is raised to no caller.
-(define (host-record-drain-failure! m error)
-  (host-record-callerless-failure! m "host.drain" error
+;; Keep what work of `m` failed with: "host.drain" for the library's drain,
+;; "host.action" for one action a drain took, or "host.release" for a release. That work
+;; serves every session of the Host, so its failure is raised to no caller.
+(define (host-record-binding-failure! m operation error)
+  (host-record-callerless-failure! m operation error
                                    #:layer FAILURE-LAYER-BINDING #:layer-name 'binding))
 
 ;; Prefer the live Context without making failure of that recorder permission
@@ -297,11 +299,23 @@
 
 ;; Release one FFI session handle through its owner: the loop for a
 ;; loop-adopted host, `glowcap_host_session_release` for a byte-fed one.
+;; A refused release of a session is never one to try again, so it is only recorded.
 (define (ffi-session-release! m ptr)
   (define lp (host-loop-of m))
   (if lp
       ((unbox loop-session-release-hook) lp ptr)
-      (check/host (glowcap_host_session_release ptr))))
+      (void (host-release-done? m (glowcap_host_session_release ptr)))))
+
+;; Whether a release that answered `rc` is over, by the rule `glowcap_host_ref_release`
+;; states. #f means the Host had no memory or no room for it, so the caller keeps the
+;; occurrence for a later drain. Any other failure is final, and the Host keeps it here.
+(define (host-release-done? m rc)
+  (cond
+    [(or (= rc ERR-INTERNAL) (= rc WOULD-BLOCK)) #f]
+    [else
+     (unless (= rc OK)
+       (host-record-binding-failure! m "host.release" (host-failure (release-result-code rc))))
+     #t]))
 
 ;; ── The reentrant host lock ───────────────────────────────────────────────────
 ;; One thread (or one green-thread scheduler) drives one host; nothing in the C
@@ -548,7 +562,8 @@
          (if (null? rest)
              (hash-remove! host-parked-releases m)
              (hash-set! host-parked-releases m rest)))))
-    (with-handlers ([raised-failure? (lambda (error) (host-record-drain-failure! m error))])
+    (with-handlers ([raised-failure?
+                     (lambda (error) (host-record-binding-failure! m "host.release" error))])
       (thunk))
     (drop!))
   (pair? thunks))

@@ -273,17 +273,21 @@
 ;; holds an action it handed over, so the caller's atomic section covers both. A
 ;; failure to apply one action does not stop the ones behind it. The Host keeps each
 ;; failure. A drain that fails again before one succeeds repeats a failure it has kept.
+;; A drain that raises has failed like one that answers with a failure.
 (define (take-host-actions! m)
   ;; The FFI drain resumes queued Host work before its first external
   ;; action and may synchronously invoke a behavior.
   (define-values (called-back? parked more? failed? failure)
-    (call-noting-callbacks (lambda () (park-host-actions! m))))
+    (call-noting-callbacks
+     (lambda ()
+       (with-handlers ([raised-failure? (lambda (error) (values '() #f #t error))])
+         (park-host-actions! m)))))
   (when (and failure (not (and failed? (unbox (host-drain-failing? m)))))
-    (host-record-drain-failure! m failure))
+    (host-record-binding-failure! m "host.drain" failure))
   (define fires
     (for/fold ([fires '()]) ([a (in-list parked)])
       (with-handlers ([raised-failure?
-                       (lambda (error) (host-record-drain-failure! m error) fires)])
+                       (lambda (error) (host-record-binding-failure! m "host.action" error) fires)])
         (apply-parked-action! m a fires))))
   (drained fires called-back? more? failed?))
 
@@ -336,7 +340,7 @@
        no-drain-effects)))
 
 ;; How long a failed drain waits for its next try. A test sets a shorter one.
-(define current-drain-retry-ms (make-parameter DRIVER-MEMORY-RETRY-MS))
+(define current-drain-retry-ms (make-parameter HOST-MEMORY-RETRY-MS))
 
 ;; Mark the Host's drain as failing and start the thread that makes its next try. A
 ;; session that is over and waits only for the drain gets a deadline here, and every
@@ -369,7 +373,7 @@
     [else
      (define gift-refused?
        (with-handlers ([raised-failure?
-                        (lambda (error) (host-record-drain-failure! m error) #t)])
+                        (lambda (error) (host-record-binding-failure! m "host.action" error) #t)])
          (host-answer-gift-tickets! m ids)
          #f))
      (drain-pump-actions! m #:gift-refused? gift-refused?)]))

@@ -248,10 +248,10 @@ fn sendValuesWithProgress(
         if (drive_now) host_pump.finishCommittedWork(self, session);
         return id;
     }
-    const routed = if (admission == .queued)
-        try routing.routeQueued(self, session, target)
-    else
-        try routing.routeCapability(self, session, target, .any_target);
+    const routed = switch (admission) {
+        .queued => |waited| try routing.routeQueued(self, session, target, waited.finishes_seen),
+        .application, .retained, .served => try routing.routeCapability(self, session, target, .any_target),
+    };
     try self.checkOutboundAdmission(routed.session);
     const id = if (freightOf(routed, verb, values)) |freight|
         try commitRoutedSend(self, routed, freight, null, observer)

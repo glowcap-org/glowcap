@@ -286,10 +286,12 @@ custody costs.
   - The shared custody and reply tag keeps the 64-bit sizes at 536 bytes per
     session and 256 per vow row. Both stay in their existing SMP allocator
     size classes. Custom allocators receive 16 more bytes per object.
-- **Session close timing** (ADR-0030). `Host.session_close_timing` puts each
-  finite finish in a minimum heap and indexes its slot by peer. The heap
-  holds a deadline and peer (16 bytes), the map a 32-bit position per peer.
-  Open sessions and unbounded finishes need neither entry.
+- **Session finishes** (ADR-0030). `Host.session_finishes` gives each
+  finishing session one map row: its place in the order the finishes began,
+  the Node action it waits for, and the seat of its deadline. A finite finish
+  also takes a minimum-heap entry of a deadline and peer (16 bytes). Open
+  sessions need neither. An operation queued on a promise holds the 8-byte
+  count of finishes it saw, which that order is compared with.
   - Removing a deadline walks at most one path up or down the heap. The last
     removal returns each allocation above `steady_index_bytes`. The timeout
     verdict uses one spare bit in the session’s flow byte until shell release.

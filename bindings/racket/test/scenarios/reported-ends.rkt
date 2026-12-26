@@ -34,9 +34,8 @@
 (printf "racket test OK: an ordinary close reports its transport before the release\n")
 
 ;; Section: a dial fails after the handshake opened its session. The partner's first
-;; call arrived in the same read, so the library holds it and nobody will run it. The
-;; caller sees the failure with that call as its consequence. A break has no room for
-;; one, so the runtime failure journal names the call.
+;; call arrived in the same read, so the library holds it and nobody will run it. Giving
+;; the session up abandons that call, so the caller sees only why the dial failed.
 (define (abandon-dial-over-held-call failure)
   (define-values (calls-in calls-out) (make-pipe))
   (define-values (replies-in replies-out) (make-pipe))
@@ -75,17 +74,17 @@
 (let ()
   (define-values (raised journal)
     (abandon-dial-over-held-call (make-glowcap-error ERR-TIMEOUT "the dial took too long")))
-  (expect (discard-kept? raised ERR-TIMEOUT)
-          (format "a failed dial keeps the call it discarded: ~s" raised))
-  (expect (null? journal) (format "the journal repeats a call its caller saw: ~s" journal)))
+  (expect (and (exn:fail:glowcap? raised)
+               (= (exn:fail:glowcap-code raised) ERR-TIMEOUT)
+               (zero? (exn:fail:glowcap-secondary-count raised)))
+          (format "a failed dial raises its own failure alone: ~s" raised))
+  (expect (null? journal) (format "the journal reports an abandoned call: ~s" journal)))
 (let ()
   (define stop (with-handlers ([exn:break? values]) (break-thread (current-thread)) (sleep 1)))
   (define-values (raised journal) (abandon-dial-over-held-call stop))
   (expect (eq? raised stop) (format "a broken dial raises its break: ~s" raised))
-  (expect (and (= (length journal) 1)
-               (regexp-match? #rx"ReceivedInputDiscarded" (car journal)))
-          (format "the journal names the call a broken dial discarded: ~s" journal)))
-(printf "racket test OK: a failed dial reports the input its session still held\n")
+  (expect (null? journal) (format "the journal reports an abandoned call: ~s" journal)))
+(printf "racket test OK: a failed dial abandons the input its session still held\n")
 
 ;; Section: listeners end the threads that end an ended stream's session: first the one
 ;; that flushes, then the one that finishes. The reader is gone as well, so the writer

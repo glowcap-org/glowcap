@@ -52,6 +52,20 @@ pub fn spawn(host: *core.Host, comptime B: type, initial: B) !core.Capability {
     return host.adoptReservedLocalCapability(reservation, actor);
 }
 
+/// Counts the tells the Host could not deliver, by whether the error is the
+/// one the test expects. The test installs `observer` on the Host's Vat.
+pub const Undelivered = struct {
+    observer: glowcap.actors.ToldFailureObserver = .{ .func = hear },
+    expected: anyerror,
+    named: usize = 0,
+    other: usize = 0,
+
+    fn hear(observer: *const glowcap.actors.ToldFailureObserver, failure: glowcap.actors.ToldFailure) void {
+        const self: *Undelivered = @alignCast(@constCast(@fieldParentPtr("observer", observer)));
+        if (failure == .undelivered and failure.undelivered.err == self.expected) self.named += 1 else self.other += 1;
+    }
+};
+
 /// Two Hosts, a target on the first, and promises there that stay pending
 /// until the test settles them.
 pub const Fixture = struct {
@@ -120,6 +134,15 @@ pub const Fixture = struct {
         try self.pump();
         try std.testing.expect(resolver.* != 0);
         return promise;
+    }
+
+    /// The first Host's handle on `home`, an actor of the partner's.
+    pub fn carry(self: *Fixture, home: core.Capability, seed: u8) !core.Capability {
+        const swiss = try self.partner.publishDurableCapability(@splat(seed), home);
+        var fetched: h.CapturedRef = .{};
+        try self.host.vowOn(try self.host.fetch(self.pair.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
+        try self.pump();
+        return self.host.liftCapability(self.pair.a, try fetched.require());
     }
 
     pub fn settle(self: *Fixture, resolver: u64, to: core.Capability) !void {

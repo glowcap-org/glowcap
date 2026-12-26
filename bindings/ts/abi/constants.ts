@@ -116,6 +116,22 @@ export const LIFECYCLE_FINISHING = 1;
 export const LIFECYCLE_TERMINATING = 2;
 /** A lifecycle state of a Host, driver loop, or driver session, from admitting work to past its close barrier. Mirrors `GLOWCAP_LIFECYCLE_CLOSED`. */
 export const LIFECYCLE_CLOSED = 3;
+/** How a session's transport ended: the `transport_end` that `glowcap_host_session_transport_closed` takes. Mirrors `GLOWCAP_TRANSPORT_ENDED`. */
+export const TRANSPORT_ENDED = 0;
+/** How a session's transport ended: the `transport_end` that `glowcap_host_session_transport_closed` takes. Mirrors `GLOWCAP_TRANSPORT_READ_FAILED`. */
+export const TRANSPORT_READ_FAILED = 1;
+/** How a session's transport ended: the `transport_end` that `glowcap_host_session_transport_closed` takes. Mirrors `GLOWCAP_TRANSPORT_WRITE_FAILED`. */
+export const TRANSPORT_WRITE_FAILED = 2;
+/** How a session's transport ended: the `transport_end` that `glowcap_host_session_transport_closed` takes. Mirrors `GLOWCAP_TRANSPORT_ABANDONED`. */
+export const TRANSPORT_ABANDONED = 3;
+/** Whose failure a session ended with: the `out_outcome` that `glowcap_host_session_transport_closed` answers. Mirrors `GLOWCAP_SESSION_END_CLEAN`. */
+export const SESSION_END_CLEAN = 0;
+/** Whose failure a session ended with: the `out_outcome` that `glowcap_host_session_transport_closed` answers. Mirrors `GLOWCAP_SESSION_END_TRANSPORT`. */
+export const SESSION_END_TRANSPORT = 1;
+/** Whose failure a session ended with: the `out_outcome` that `glowcap_host_session_transport_closed` answers. Mirrors `GLOWCAP_SESSION_END_TRANSPORT_DISCARDED`. */
+export const SESSION_END_TRANSPORT_DISCARDED = 2;
+/** Whose failure a session ended with: the `out_outcome` that `glowcap_host_session_transport_closed` answers. Mirrors `GLOWCAP_SESSION_END_SESSION`. */
+export const SESSION_END_SESSION = 3;
 /** The `local_turn_budget` value that applies the Host's finite default cap on local-turn amplification. Mirrors `GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT`. */
 export const LOCAL_TURN_BUDGET_DEFAULT = 0;
 /** The `local_turn_budget` value that turns the cap on local-turn amplification off. Mirrors `GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED`. */
@@ -136,20 +152,24 @@ export const SESSION_LIMIT_OPTIONS_ABI_VERSION = 1;
 export const DEFAULT_FRAME_CAP = 1048576;
 /** A default maximum frame size in bytes: the host's protocol admission cap, or the raw transport shuttle cap. Mirrors `GLOWCAP_RAW_TRANSPORT_DEFAULT_FRAME_CAP`. */
 export const RAW_TRANSPORT_DEFAULT_FRAME_CAP = 4096;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_MAX_LOCAL_FORWARD_HOPS`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_MAX_LOCAL_FORWARD_HOPS`. */
 export const MAX_LOCAL_FORWARD_HOPS = 256;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_HANDSHAKE_TIMEOUT_MS`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_HANDSHAKE_TIMEOUT_MS`. */
 export const HANDSHAKE_TIMEOUT_MS = 10000;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_DEFAULT_PENDING_ACCEPTS`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_DEFAULT_PENDING_ACCEPTS`. */
 export const DEFAULT_PENDING_ACCEPTS = 128;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_DEFAULT_HANDSHAKE_CONCURRENCY`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_DEFAULT_HANDSHAKE_CONCURRENCY`. */
 export const DEFAULT_HANDSHAKE_CONCURRENCY = 16;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_MAX_HANDSHAKE_CONCURRENCY`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_MAX_HANDSHAKE_CONCURRENCY`. */
 export const MAX_HANDSHAKE_CONCURRENCY = 32;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_DISCOVERY_DIAL_RETRY_MS`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_DISCOVERY_DIAL_RETRY_MS`. */
 export const DISCOVERY_DIAL_RETRY_MS = 3000;
-/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, and discovery dials. Mirrors `GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS`. */
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS`. */
 export const DISCOVERY_DIAL_MAX_ATTEMPTS = 24;
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_HOST_TRANSPORT_CLOSE_MS`. */
+export const HOST_TRANSPORT_CLOSE_MS = 5000;
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_HOST_MEMORY_RETRY_MS`. */
+export const HOST_MEMORY_RETRY_MS = 250;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_OPTIONS_ABI_VERSION`. */
 export const DRIVER_OPTIONS_ABI_VERSION = 1;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_FAILURE_ABI_VERSION`. */
@@ -168,10 +188,6 @@ export const DRIVER_DEFAULT_HANDSHAKE_MS = 10000;
 export const DRIVER_DEFAULT_LISTENER_SETUP_MS = 10000;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_DEFAULT_SETTLE_MS`. */
 export const DRIVER_DEFAULT_SETTLE_MS = 10000;
-/** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS`. */
-export const DRIVER_TRANSPORT_CLOSE_MS = 5000;
-/** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_MEMORY_RETRY_MS`. */
-export const DRIVER_MEMORY_RETRY_MS = 250;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS`. */
 export const DRIVER_DEFAULT_BUSY_POLL_NS = 0;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_MAX_BUSY_POLL_NS`. */
@@ -467,9 +483,9 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 14772782998875676485n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 8553259706431823641n;
+export const HOST_ARCHIVE_FINGERPRINT = 6164945249220081739n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const DRIVER_ARCHIVE_FINGERPRINT = 16199193677148218536n;
+export const DRIVER_ARCHIVE_FINGERPRINT = 1937022069749708718n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const TCP_ARCHIVE_FINGERPRINT = 15655610105469568239n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
