@@ -191,7 +191,8 @@ int32_t glowcap_webrtc_netlayer_new(const GlowcapWebrtcConfig *config, GlowcapWe
 /* As glowcap_webrtc_netlayer_new, allocating through context. */
 int32_t glowcap_webrtc_netlayer_new_in(GlowcapContext *context, const GlowcapWebrtcConfig *config, GlowcapWebrtcNetlayer **out_netlayer);
 /* Borrow the netlayer's single read-only OS readiness fd. Register it once; do not
-   close it. When it wakes, call glowcap_webrtc_netlayer_drain_ready. */
+   close it. When it wakes, call glowcap_webrtc_netlayer_drain_ready. Events are
+   recorded from the first call to either, so borrow the fd before creating peers. */
 int32_t glowcap_webrtc_netlayer_readiness_fd(GlowcapWebrtcNetlayer *netlayer);
 /* Drain pending stable peer-id events without blocking. Call after the readiness fd
    wakes, then drive CANDIDATE/OPEN/READABLE/WRITABLE/CLOSED for each subject. */
