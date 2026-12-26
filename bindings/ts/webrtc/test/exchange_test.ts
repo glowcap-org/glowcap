@@ -304,17 +304,10 @@ Deno.test("cancelling an issued handshake waits for its result and joins a late 
 	}
 });
 
-Deno.test("an abort after the handshake closes the opened session", async () => {
+Deno.test("a candidate send still in flight does not withhold the opened session", async () => {
 	const fake = installFakePeerConnection(() => Promise.resolve());
 	try {
-		const closing = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		const { session, closes } = trackedSession(() => {
-			closing.resolve();
-			return release.promise;
-		});
-		const stop = new AbortController();
-		const cancellation = new Error("session owner gave up before handoff");
+		const { session, closes } = trackedSession();
 		const send = Promise.withResolvers<void>();
 		const lateSend = new Error("signaling send failed late");
 		const diagnostics: unknown[] = [];
@@ -322,39 +315,29 @@ Deno.test("an abort after the handshake closes the opened session", async () => 
 			candidate: () => send.promise,
 			onCandidate: () => () => {},
 		};
-		// A candidate send still in flight holds the bring-up open past the
-		// handshake, and the caller gives up meanwhile.
 		const opening = bringUp(
 			fakeHost((_operation, error) => diagnostics.push(error)),
 			signaling,
 			mintExchange(),
 			TARGET,
 			{},
-			stop.signal,
+			undefined,
 			"webrtc accept",
-			answering(() => {
-				setTimeout(() => stop.abort(cancellation), 0);
-				return Promise.resolve(session);
-			}),
+			answering(() => Promise.resolve(session)),
 		);
-		let settled = false;
-		const failure = failureOf(opening).then((error) => {
-			settled = true;
-			return error;
-		});
+		const outcome = opening.then((opened) => opened, (error) => error);
 		await settle();
 		fake.instance().emitLocalCandidate("in-flight");
 		fake.instance().emitDataChannel(fakeChannel({ readyState: "open" }));
-		await closing.promise;
 		await settle();
-		assert(!settled);
-		release.resolve();
-		assertEquals(await failure, cancellation);
-		assertEquals(closes(), 1);
+		const waiting = Symbol("waiting");
+		assert(await Promise.race([outcome, Promise.resolve(waiting)]) === session, "the session waits on the send");
+		// The send has no exchange to fail any more, so its refusal is recorded.
 		send.reject(lateSend);
 		await settle();
 		assertEquals(diagnostics.length, 1);
 		assertEquals(diagnostics[0], lateSend);
+		assertEquals(closes(), 0);
 	} finally {
 		fake.restore();
 	}

@@ -124,7 +124,8 @@ function isCleanChannelClose(error: unknown): boolean {
  * descriptions. Aborting `signal` cancels the bring-up and closes the peer,
  * and any failure closes it too. A late settlement of a cancelled step is
  * kept as a callerless failure on `host` if it differs from the expected
- * cancellation. */
+ * cancellation. The exchange ends when the keyed session exists, so the
+ * refusal of a candidate send still in flight then is kept the same way. */
 export async function bringUp(
 	host: Host,
 	signaling: Pick<SignalingAuthority, "candidate" | "onCandidate">,
@@ -183,8 +184,12 @@ export async function bringUp(
 			else reportLate("webrtc.candidates.dispose", error);
 		}
 	};
+	// A candidate only helps the channel open. Once the session is handed out,
+	// a send still in flight has no exchange left to fail.
+	let handedOut = false;
 	const candidateSends = new SignalingSendOwner(label, (error) => {
-		if (bringup.signal.aborted) reportLate("webrtc.candidate.cancel.late-settlement", error);
+		if (handedOut) host.recordCallerlessBindingFailure("webrtc.candidate.late-settlement", error);
+		else if (bringup.signal.aborted) reportLate("webrtc.candidate.cancel.late-settlement", error);
 		else abort(error);
 	});
 	const closePeer = (): void => {
@@ -260,9 +265,9 @@ export async function bringUp(
 		try {
 			candidateSends.stopAdmission();
 			stopCandidates();
-			await step(() => candidateSends.join(), "candidate-join");
 			checkLive();
 			peer = null;
+			handedOut = true;
 			return session;
 		} catch (error) {
 			abort(error);
