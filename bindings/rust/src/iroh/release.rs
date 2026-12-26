@@ -35,6 +35,10 @@ fn call_release(release: ReleaseFn, raw: usize) -> Result<()> {
 // the fallback drops the retained handle, runs the FFI release itself, and a
 // task that starts later observes the running claim and skips the FFI call.
 // Release remains exactly once even when the explicit waiter is cancelled.
+//
+// Whoever starts the release decides whether the endpoint closes: `release`
+// closes it first, and `relinquish` leaves it running for the provider lease.
+// The fallback therefore closes only an endpoint nobody started releasing.
 struct NetlayerRelease {
 	phase: AtomicU8,
 	task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -123,10 +127,12 @@ impl NetlayerRelease {
 				if let Some(task) = lock_iroh(&self.task, "iroh-release-task-lock-poison").take() {
 					task.abort();
 				}
-				// SAFETY: `close` is `close_ffi` in production, and `raw` is the address of the
-				// `GlowcapIrohNetlayer` this `NetlayerRaw` is dropping; this frame holds the `RELEASE_RUNNING` claim,
-				// so no release has run yet, and `close` is a shutdown lever that does not free the handle.
-				unsafe { close(raw) };
+				if phase == RELEASE_OPEN {
+					// SAFETY: `close` is `close_ffi` in production, and `raw` is the address of the
+					// `GlowcapIrohNetlayer` this `NetlayerRaw` is dropping; this frame holds the `RELEASE_RUNNING`
+					// claim, so no release has run yet, and `close` is a shutdown lever that does not free the handle.
+					unsafe { close(raw) };
+				}
 				if let Err(error) = call_release(release, raw) {
 					*lock_iroh(&self.failure, "iroh-release-failure-lock-poison") = Some(error.clone());
 					crate::record_runtime_failure(crate::FailureLayer::Transport, "iroh-netlayer-finalize", error);
@@ -162,8 +168,8 @@ unsafe fn release_ffi(raw: usize) -> i32 {
 // `Netlayer`/`Server` and the readiness loop's dispatcher task. Explicit
 // owners join that task before consuming the handle and awaiting release. Drop
 // is only a last-resort fallback for cancellation/runtime shutdown; after
-// claiming the same state it sends the idempotent close signal, then releases
-// synchronously, never racing a queued release.
+// claiming the same state it closes an endpoint no owner started releasing,
+// then releases synchronously, never racing a queued release.
 pub(super) struct NetlayerRaw {
 	pub(super) raw: *mut GlowcapIrohNetlayer,
 	release: Arc<NetlayerRelease>,
@@ -264,13 +270,16 @@ mod tests {
 		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 1);
 		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 0);
 
+		// Dropped with no release started: the fallback closes, then releases.
 		let fallback = Arc::new(NetlayerRelease::new());
-		fallback.phase.store(RELEASE_RESERVED, Ordering::Release);
 		fallback.fallback(0, count_close, count_release);
 		fallback.wait().await.unwrap();
 		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 2);
 		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
 
+		// Dropped while a started release is still queued, as a cancelled
+		// `relinquish` leaves it: the fallback releases and sends no close,
+		// because the endpoint may be running on a provider lease.
 		let queued = Arc::new(NetlayerRelease::new());
 		queued.phase.store(RELEASE_RESERVED, Ordering::Release);
 		let queued_task = tokio::spawn(async {
@@ -281,7 +290,7 @@ mod tests {
 		assert!(lock_iroh(&queued.task, "iroh-release-task-lock-poison").is_none());
 		queued.wait().await.unwrap();
 		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 3);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 2);
+		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
 
 		// A relinquished reference releases once without a close, and the drop
 		// fallback that follows finds the release finished and sends no close
@@ -291,7 +300,7 @@ mod tests {
 		handed.wait().await.unwrap();
 		handed.fallback(0, count_close, count_release);
 		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 4);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 2);
+		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
 
 		let panicked = Arc::new(NetlayerRelease::new());
 		panicked.start(0, panic_release);
