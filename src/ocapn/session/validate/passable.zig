@@ -73,6 +73,9 @@ pub const IntroducedImports = struct {
     /// every depth. A deliver event carries it out so a Host handler whose
     /// delivery holds none reads the frame's views without a lift.
     reference_slots: u32,
+    /// A promise reference names a question on this connection. A forwarded
+    /// fulfillment cannot carry that name onto another connection.
+    names_answer: bool,
     /// Usable only while reference_slots is one.
     argument_export: Session.LocalCustody.ArgumentExport,
 
@@ -86,6 +89,7 @@ pub const IntroducedImports = struct {
         self.promise_mentions.init();
         self.compare_budget = .init(s.limits.max_compare_visits);
         self.reference_slots = 0;
+        self.names_answer = false;
         self.argument_export = .walk;
     }
 
@@ -402,7 +406,10 @@ pub inline fn validateInboundArgument(
                     try refuseBootstrapPromise(far);
                     try introduced.noteFar(self, far);
                 },
-                else => try validateReference(self, reference, .received, .introduction, carrier),
+                else => {
+                    try validateReference(self, reference, .received, .introduction, carrier);
+                    if (reference == .promise) introduced.names_answer = true;
+                },
             }
             introduced.reference_slots += 1;
         },

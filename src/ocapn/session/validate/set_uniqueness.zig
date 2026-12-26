@@ -51,7 +51,7 @@ pub fn checkBorrowed(
     var initialized: usize = 0;
     while (true) {
         const checkpoint = it.checkpoint();
-        const element = (try it.next()) orelse break;
+        const element = (try it.nextRef()) orelse break;
         // Length and projection have separate codec implementations. Never
         // sort uninitialized rows or overrun the stack if they disagree.
         if (initialized >= count) return error.MalformedMessage;

@@ -162,7 +162,7 @@ fn hashHandoff(h: *Hasher, handoff: anytype) void {
 /// grouping only (duplicate detection inside one frame). Never a wire
 /// artifact.
 pub fn argumentHash(arg: model.Argument, budget: *CompareBudget) error{CompareBudgetExhausted}!u64 {
-    return viewArgumentHash(.fromOwned(&arg), budget) catch |err| switch (err) {
+    return viewArgumentHash(&model.view.Argument.fromOwned(&arg), budget) catch |err| switch (err) {
         // Hashing materializes no hints, and an owned projection has no
         // lazy view to find malformed.
         error.MalformedView => unreachable,
@@ -183,7 +183,7 @@ pub fn argumentHash(arg: model.Argument, budget: *CompareBudget) error{CompareBu
 /// reads. Without the charge, sets nested to the depth cap have their
 /// innermost elements hashed once for every enclosing set, and a wire-backed
 /// view parses them again each time.
-pub fn viewArgumentHash(arg: model.view.Argument, budget: *CompareBudget) HashError!u64 {
+pub fn viewArgumentHash(arg: *const model.view.Argument, budget: *CompareBudget) HashError!u64 {
     return viewArgumentHashDepth(arg, 0, .first, budget);
 }
 
@@ -210,15 +210,12 @@ const Hasher = struct {
     }
 };
 
-fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Reading, budget: *CompareBudget) HashError!u64 {
+fn viewArgumentHashDepth(arg: *const model.view.Argument, depth: usize, reading: Reading, budget: *CompareBudget) HashError!u64 {
     if (depth > model.max_value_depth) return 0;
     if (reading == .repeated) try budget.charge();
-    var h: Hasher = .{ .state = .init(@backingInt(arg)) };
-    switch (arg) {
-        .bytes => |x| h.update(x),
-        .symbol => |x| h.update(x),
-        .string => |x| h.update(x),
-        .keyword => |x| h.update(x),
+    var h: Hasher = .{ .state = .init(@backingInt(arg.*)) };
+    switch (arg.*) {
+        .bytes, .symbol, .string, .keyword => |x| h.update(x),
         .integer => |x| h.update(std.mem.asBytes(&x)),
         .big_integer => |x| {
             h.update(std.mem.asBytes(&x.negative));
@@ -230,34 +227,24 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Readin
         .@"error" => |x| h.update(x.message),
         .handoff => |x| hashHandoff(&h, try x.project()),
         .void => {},
-        .list => |items| {
-            var it = items.iterator();
-            while (try it.next()) |item| {
-                const child = try viewArgumentHashDepth(item, depth + 1, reading, budget);
-                h.update(std.mem.asBytes(&child));
-            }
-        },
+        .list => |items| try hashOrdered(&h, items, depth + 1, reading, budget),
         .tagged => |tagged| {
             h.update(tagged.tag);
-            var it = tagged.value.iterator();
-            while (try it.next()) |item| {
-                const child = try viewArgumentHashDepth(item, depth + 1, reading, budget);
-                h.update(std.mem.asBytes(&child));
-            }
+            try hashOrdered(&h, tagged.value, depth + 1, reading, budget);
         },
         .set => |items| {
             var sum: u64 = 0;
             var it = items.iterator();
-            while (try it.next()) |item| sum +%= try viewArgumentHashDepth(item, depth + 1, .repeated, budget);
+            while (try it.nextRef()) |item| sum +%= try viewArgumentHashDepth(item, depth + 1, .repeated, budget);
             h.update(std.mem.asBytes(&sum));
         },
         .@"struct" => |entries| {
             var sum: u64 = 0;
             var it = entries.iterator();
-            while (try it.next()) |entry| {
+            while (try it.nextRef()) |entry| {
                 var eh: Hasher = .{ .state = .init(0) };
                 eh.update(entry.key);
-                const value_hash = try viewArgumentHashDepth(entry.value, depth + 1, reading, budget);
+                const value_hash = try viewArgumentHashDepth(&entry.value, depth + 1, reading, budget);
                 eh.update(std.mem.asBytes(&value_hash));
                 sum +%= eh.state.final();
                 h.bytes += eh.bytes;
@@ -267,6 +254,14 @@ fn viewArgumentHashDepth(arg: model.view.Argument, depth: usize, reading: Readin
     }
     if (reading == .repeated) try budget.spend(h.bytes / bytes_per_visit);
     return h.state.final();
+}
+
+fn hashOrdered(h: *Hasher, items: model.view.Args, depth: usize, reading: Reading, budget: *CompareBudget) HashError!void {
+    var it = items.iterator();
+    while (try it.nextRef()) |item| {
+        const child = try viewArgumentHashDepth(item, depth, reading, budget);
+        h.update(std.mem.asBytes(&child));
+    }
 }
 
 /// What a borrowed comparison may fail with: a malformed view, an allocation
@@ -319,35 +314,36 @@ pub fn viewArgumentsEqualBounded(
     b: model.view.Argument,
     ctx: CompareCtx,
 ) CompareError!bool {
-    return viewArgumentsEqualDepth(a, b, 0, ctx);
+    return viewArgumentsEqualDepth(&a, &b, 0, ctx);
 }
 
 fn viewArgumentsEqualDepth(
-    a: model.view.Argument,
-    b: model.view.Argument,
+    a: *const model.view.Argument,
+    b: *const model.view.Argument,
     depth: usize,
     ctx: CompareCtx,
 ) CompareError!bool {
     if (depth > model.max_value_depth) return false;
     try ctx.budget.charge();
-    return switch (a) {
-        .bytes => |x| b == .bytes and try bytesEqual(ctx.budget, x, b.bytes),
-        .symbol => |x| b == .symbol and try bytesEqual(ctx.budget, x, b.symbol),
-        .string => |x| b == .string and try bytesEqual(ctx.budget, x, b.string),
-        .keyword => |x| b == .keyword and try bytesEqual(ctx.budget, x, b.keyword),
-        .reference => |x| b == .reference and try viewReferencesEqual(x, b.reference, ctx.budget),
-        .@"error" => |x| b == .@"error" and try bytesEqual(ctx.budget, x.message, b.@"error".message),
-        .handoff => |x| b == .handoff and try viewHandoffsEqual(try x.project(), try b.handoff.project(), ctx),
-        .integer => |x| b == .integer and x == b.integer,
-        .boolean => |x| b == .boolean and x == b.boolean,
-        .float64 => |x| b == .float64 and float64Equal(x, b.float64),
-        .void => b == .void,
-        .list => |x| b == .list and try viewArgsEqualDepth(.list, x, b.list, depth + 1, ctx),
-        .set => |x| b == .set and try viewArgsEqualDepth(.set, x, b.set, depth + 1, ctx),
-        .tagged => |x| b == .tagged and try bytesEqual(ctx.budget, x.tag, b.tagged.tag) and
+    if (std.meta.activeTag(a.*) != std.meta.activeTag(b.*)) return false;
+    return switch (a.*) {
+        .bytes => |x| try bytesEqual(ctx.budget, x, b.bytes),
+        .symbol => |x| try bytesEqual(ctx.budget, x, b.symbol),
+        .string => |x| try bytesEqual(ctx.budget, x, b.string),
+        .keyword => |x| try bytesEqual(ctx.budget, x, b.keyword),
+        .reference => |x| try viewReferencesEqual(x, b.reference, ctx.budget),
+        .@"error" => |x| try bytesEqual(ctx.budget, x.message, b.@"error".message),
+        .handoff => |x| try viewHandoffsEqual(try x.project(), try b.handoff.project(), ctx),
+        .integer => |x| x == b.integer,
+        .boolean => |x| x == b.boolean,
+        .float64 => |x| float64Equal(x, b.float64),
+        .void => true,
+        .list => |x| try viewArgsEqualDepth(.list, x, b.list, depth + 1, ctx),
+        .set => |x| try viewArgsEqualDepth(.set, x, b.set, depth + 1, ctx),
+        .tagged => |x| try bytesEqual(ctx.budget, x.tag, b.tagged.tag) and
             try viewArgsEqualDepth(.list, x.value, b.tagged.value, depth + 1, ctx),
-        .@"struct" => |x| b == .@"struct" and try viewStructsEqualDepth(x, b.@"struct", depth + 1, ctx),
-        .big_integer => |x| b == .big_integer and x.negative == b.big_integer.negative and
+        .@"struct" => |x| try viewStructsEqualDepth(x, b.@"struct", depth + 1, ctx),
+        .big_integer => |x| x.negative == b.big_integer.negative and
             try bytesEqual(ctx.budget, x.digits, b.big_integer.digits),
     };
 }
@@ -400,14 +396,14 @@ fn viewArgsEqualDepth(
     var a_it = a.iterator();
     var b_it = b.iterator();
     var i: usize = 0;
-    while (try a_it.next()) |x| : (i += 1) {
-        const y = (try b_it.next()) orelse return false;
+    while (try a_it.nextRef()) |x| : (i += 1) {
+        const y = (try b_it.nextRef()) orelse return false;
         if (try viewArgumentsEqualDepth(x, y, depth, ctx)) continue;
         if (kind == .list or a_len == 1) return false;
         const right = try countOtherMatches(b, x, i, depth, ctx);
         if (right == 0 or right != 1 + try countOtherMatches(a, x, i, depth, ctx)) return false;
     }
-    return (try b_it.next()) == null;
+    return (try b_it.nextRef()) == null;
 }
 
 /// At the skipped position the left value is the needle and the right
@@ -415,7 +411,7 @@ fn viewArgsEqualDepth(
 /// double the work at every level of a nested singleton set.
 fn countOtherMatches(
     items: model.view.Args,
-    needle: model.view.Argument,
+    needle: *const model.view.Argument,
     skip: usize,
     depth: usize,
     ctx: CompareCtx,
@@ -423,7 +419,7 @@ fn countOtherMatches(
     var it = items.iterator();
     var count: usize = 0;
     var i: usize = 0;
-    while (try it.next()) |item| : (i += 1) {
+    while (try it.nextRef()) |item| : (i += 1) {
         if (i != skip and try viewArgumentsEqualDepth(needle, item, depth, ctx)) count += 1;
     }
     return count;
@@ -441,16 +437,17 @@ fn viewStructsEqualDepth(
     if (a_len != b_len) return false;
     var a_it = a.iterator();
     var b_it = b.iterator();
-    while (try a_it.next()) |entry| {
-        const peer = try b_it.next() orelse return false;
+    while (try a_it.nextRef()) |entry| {
+        const peer = try b_it.nextRef() orelse return false;
         try ctx.budget.charge();
-        const other = if (try bytesEqual(ctx.budget, entry.key, peer.key))
-            peer.value
-        else
-            try findViewEntry(b, entry.key, ctx) orelse return false;
-        if (!try viewArgumentsEqualDepth(entry.value, other, depth, ctx)) return false;
+        if (try bytesEqual(ctx.budget, entry.key, peer.key)) {
+            if (!try viewArgumentsEqualDepth(&entry.value, &peer.value, depth, ctx)) return false;
+        } else {
+            const other = try findViewEntry(b, entry.key, ctx) orelse return false;
+            if (!try viewArgumentsEqualDepth(&entry.value, &other, depth, ctx)) return false;
+        }
     }
-    return (try b_it.next()) == null;
+    return (try b_it.nextRef()) == null;
 }
 
 /// Different codecs can order keys differently. Charge each fallback visit.
@@ -460,7 +457,7 @@ fn findViewEntry(
     ctx: CompareCtx,
 ) CompareError!?model.view.Argument {
     var it = entries.iterator();
-    while (try it.next()) |entry| {
+    while (try it.nextRef()) |entry| {
         try ctx.budget.charge();
         if (try bytesEqual(ctx.budget, entry.key, key)) return entry.value;
     }

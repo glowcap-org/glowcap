@@ -107,12 +107,16 @@ const Route = struct {
             .forwarding_callback => |resolver| {
                 const reply = session.ForwardedReply.find(&self.session_state, resolver) orelse unreachable;
                 const carried = try events.resolutionFromResolverCallback(deliver.args);
-                route.callback = .{ .forwarding = .{
-                    .resolver = resolver,
-                    .discarded = !session.ForwardedReply.targetIsLive(&self.session_state, reply.target),
-                    .carried = carried,
-                    .carries_answer = try carried.namesAnswer(),
-                } };
+                route.callback = .{
+                    .forwarding = .{
+                        .resolver = resolver,
+                        .discarded = !session.ForwardedReply.targetIsLive(&self.session_state, reply.target),
+                        .carried = carried,
+                        // Only the payload can name an answer. A break carries
+                        // just its reason, even if its raw payload had references.
+                        .carries_answer = carried == .fulfill and introduced.names_answer,
+                    },
+                };
             },
             // Queued or redirected against the answer it pipelined on
             // (ADR-0003). Commit waits for the same shortening and

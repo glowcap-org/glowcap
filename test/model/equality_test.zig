@@ -366,7 +366,7 @@ test "view equality and hash agree with the owned spine across every argument ar
         const view_arg = try view_args.at(i);
         try std.testing.expect(model.equality.argumentsEqual(owned_arg, owned_arg));
         try std.testing.expect(try model.equality.viewArgumentsEqualBounded(view_arg, view_arg, ctx));
-        try std.testing.expectEqual(try model.equality.argumentHash(owned_arg, &budget), try model.equality.viewArgumentHash(view_arg, &budget));
+        try std.testing.expectEqual(try model.equality.argumentHash(owned_arg, &budget), try model.equality.viewArgumentHash(&view_arg, &budget));
     }
 
     // Per pair: the two equality predicates agree, and an equal pair hashes
@@ -386,8 +386,8 @@ test "view equality and hash agree with the owned spine across every argument ar
                     try model.equality.argumentHash(owned_b, &budget),
                 );
                 try std.testing.expectEqual(
-                    try model.equality.viewArgumentHash(try view_args.at(i), &budget),
-                    try model.equality.viewArgumentHash(try view_args.at(j), &budget),
+                    try model.equality.viewArgumentHash(&(try view_args.at(i)), &budget),
+                    try model.equality.viewArgumentHash(&(try view_args.at(j)), &budget),
                 );
             }
         }

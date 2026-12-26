@@ -262,7 +262,7 @@ test "a release naming a held row and another sends only the other" {
     try releaseAnswerExpectingRelease(&peer, 1);
 }
 
-test "a forwarded reply naming the partner's own question breaks the original answer" {
+test "a nested forwarded reply naming the partner's own question breaks the original answer" {
     var peer = try openForwardingPeer();
     defer peer.deinit();
     try receive(&peer, .{ .deliver = .{
@@ -280,7 +280,7 @@ test "a forwarded reply naming the partner's own question breaks the original an
     const resolver = forwarded.deliver.resolve_me_desc.?.far.import_position.int();
     try receive(&peer, .{ .deliver = .{
         .target = .{ .far = model.FarRef.object(resolver) },
-        .args = &.{ .{ .symbol = "fulfill" }, .{ .reference = .{ .promise = .{ .answer_position = .from(44) } } } },
+        .args = &.{ .{ .symbol = "fulfill" }, .{ .list = &.{ .{ .integer = 1 }, .{ .reference = .{ .promise = .{ .answer_position = .from(44) } } } } } },
     } });
     try std.testing.expectEqualStrings(
         engine.resolution_chain.reply_answer_reference_message,
