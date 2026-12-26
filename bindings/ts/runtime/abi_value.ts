@@ -41,13 +41,23 @@ import { type Argument, isReference, Kw, liveRefId, PSet, PStruct, Ref, refFromI
 const TEXT_ENCODER = new TextEncoder();
 const EMPTY_ARGS = new Uint8Array(0);
 
-function writeReference(dv: DataView, off: number, ref: Ref): void {
-	dv.setBigUint64(off + L.REF_ID_OFF, liveRefId(ref), true);
+function writeReference(dv: DataView, off: number, id: bigint): void {
+	dv.setBigUint64(off + L.REF_ID_OFF, id, true);
+}
+
+/** One borrowed C argument for a synchronous batch of already parked retains. */
+export function parkedReferenceSlot(): (id: bigint) => Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(L.REF_SIZE);
+	const view = new DataView(bytes.buffer);
+	return (id) => {
+		writeReference(view, 0, id);
+		return bytes;
+	};
 }
 
 export function refStruct(ref: Ref): Uint8Array {
 	const buf = new Uint8Array(L.REF_SIZE);
-	writeReference(new DataView(buf.buffer), 0, ref);
+	writeReference(new DataView(buf.buffer), 0, liveRefId(ref));
 	return buf;
 }
 
@@ -133,14 +143,14 @@ function encodeArg(
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_VOID, true);
 	} else if (isReference(arg)) {
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
-		writeReference(dv, off + L.ARG_REFERENCE_OFF, arg);
+		writeReference(dv, off + L.ARG_REFERENCE_OFF, liveRefId(arg));
 	} else if (arg instanceof Promise) {
 		const ref = lower?.get(arg);
 		if (ref === undefined) {
 			throw new GlowcapError(UNSUPPORTED_VALUE, "a promise is passable only as a send or tell argument");
 		}
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
-		writeReference(dv, off + L.ARG_REFERENCE_OFF, ref);
+		writeReference(dv, off + L.ARG_REFERENCE_OFF, liveRefId(ref));
 	} else if (Array.isArray(arg)) {
 		writeItems(ARG_LIST, arg);
 	} else if (arg instanceof PSet) {

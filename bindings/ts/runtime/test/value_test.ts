@@ -10,7 +10,7 @@ import {
 	FEATURE_PIPELINING,
 	FEATURE_UNTAG,
 } from "@glowcap/abi";
-import { type CaptpVersion, captpVersionId, type Codec, codecId, featureMask, refFromId } from "../value.ts";
+import { type CaptpVersion, captpVersionId, type Codec, codecId, featureMask, Ref, refFromId } from "../value.ts";
 import { assertEquals } from "../../test/assert.ts";
 
 function assertThrows(fn: () => unknown, message: string): void {
@@ -70,4 +70,13 @@ Deno.test("Ref equality follows opaque Host identity, not wrapper occurrence", (
 	assertEquals(first.equals(other), false);
 	first.markReleased();
 	assertEquals(first.equals(repeated), true);
+});
+
+Deno.test("JavaScript callers cannot mint a Ref or retarget a live occurrence", () => {
+	assertThrows(() => Reflect.construct(Ref, [17n]), "only a Host");
+	const ref = refFromId(17n);
+	assertEquals(Reflect.set(ref, "id", 18n), false);
+	assertEquals(ref.id, 17n);
+	ref.markReleased();
+	assertEquals(ref.released, true);
 });

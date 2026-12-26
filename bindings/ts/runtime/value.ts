@@ -288,13 +288,20 @@ export class Ref {
 	private constructor(
 		/** Opaque identity in the Host that minted this handle. */
 		readonly id: bigint,
-	) {}
+		mint: typeof mintRef,
+	) {
+		// TypeScript erases private constructors and readonly fields. Keep
+		// the same contract for JS callers. The private release flag can
+		// still change when the Host consumes this occurrence.
+		if (mint !== mintRef) throw new TypeError("only a Host can mint a Ref");
+		Object.freeze(this);
+	}
 
 	static {
 		// Hand the private constructor to the module-scoped mint below, so
 		// `refFromId` stays binding-internal without publishing a public
 		// factory on the exported class.
-		mintRef = (id) => new Ref(id);
+		mintRef = (id) => new Ref(id, mintRef);
 	}
 
 	// Set by Session.release. Not a memory flag: release spends the
