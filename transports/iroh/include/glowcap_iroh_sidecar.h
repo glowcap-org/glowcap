@@ -362,13 +362,26 @@ intptr_t glowcap_iroh_sidecar_conn_try_write(glowcap_iroh_sidecar_conn *conn, co
  * glowcap_iroh_sidecar_endpoint_free. */
 void glowcap_iroh_sidecar_endpoint_close(glowcap_iroh_sidecar_endpoint *ep);
 
-/* Release an endpoint handle. Starts the endpoint's close, or joins the one
- * glowcap_iroh_sidecar_endpoint_close started, blocks until iroh has delivered
- * the queued connection closes, then shuts the runtime down. The wait is at
- * most 15 seconds, or 100 milliseconds when the endpoint has never received a
- * datagram and so has no peer to tell. A close no peer acknowledges in that
- * time is not a failure. Free every connection minted from this endpoint first.
- * NULL is a no-op. */
+/* Release an endpoint handle. Blocks through two waits, one after the other,
+ * then shuts the runtime down. A close no peer acknowledges in time is not a
+ * failure. Free every connection minted from this endpoint first, and let every
+ * other call on the handle return first. NULL is a no-op.
+ *
+ * The first wait is for the writers of released connections to send their last
+ * bytes. They run together, and each ends within the close-drain bound
+ * (CLOSE_DRAIN_TIMEOUT in src/lib.rs) of its connection's release. The second
+ * starts the endpoint's close, or joins the one
+ * glowcap_iroh_sidecar_endpoint_close started, and waits for peers to
+ * acknowledge the queued connection closes, for the close-drain bound at most.
+ * The longest release is therefore those two bounds added together.
+ *
+ * An endpoint that has received no datagram has completed no handshake. It has
+ * no writers, and its second wait is only the silent-close bound
+ * (SILENT_CLOSE_TIMEOUT in src/close.rs). A peer whose reply takes longer than
+ * that to arrive may have received a dial and hold a half-open connection. The
+ * one close notice normally reaches it and ends that connection. If that
+ * datagram is lost, nothing resends it after release, and the peer holds the
+ * half-open connection until its own handshake or idle timeout ends it. */
 /* Consumes ep and returns 0 after shutdown, or -1 when teardown, its close, or
  * one of its writer tasks panicked.
  * No panic crosses the archive boundary. */
