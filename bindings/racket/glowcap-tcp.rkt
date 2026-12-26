@@ -21,6 +21,12 @@
 ;; drains back. The scheduler-friendly application path composes `tcp-provider`
 ;; or `tcp-connector` into a Runtime; this module also exposes the direct C-ABI
 ;; netlayer beneath it.
+;;
+;; Reading and writing a frame runs on an OS thread of its own, so it parks only
+;; the Racket thread that asked, and releasing the connection from another thread
+;; ends it. A Racket built without OS threads runs the call on the place's thread,
+;; and then it stops the whole place. A connect always runs on the place's thread
+;; and stops the place until the socket answers.
 
 (require ffi/unsafe
          ffi/unsafe/atomic
@@ -36,8 +42,9 @@
                   server? server-host server-locator server-uri server-port
                   server-close! accept listen listen-keyed-tcp listen-noise-tcp)
          "private/ffi-parent.rkt"
+         "private/off-place.rkt"
          "private/seam.rkt"
-         (only-in "private/turn.rkt" call-waiting))
+         (only-in "private/turn.rkt" call-waiting refuse-wait-in-turn))
 
 (provide TCP-PROFILE-TCP TCP-PROFILE-KEYED-TCP TCP-PROFILE-NOISE-TCP
          tcp-address-designator tcp-locator keyed-tcp-locator noise-tcp-locator
@@ -77,10 +84,8 @@
 
 (struct netlayer (owner))
 (struct listener (handle fd accepts closing netlayer) #:mutable)
-;; Every frame call runs on the place's own thread, so one atomic section holds the
-;; handle check and the call. No thread owns the connection between calls, and a
-;; kill leaves nothing held.
-(struct connection (handle netlayer) #:mutable)
+;; A frame call holds its lane while it runs in C, as `off-place.rkt` describes.
+(struct connection (handle read-lane write-lane netlayer) #:mutable)
 
 (define (netlayer-forget! nl child)
   (ffi-parent-forget! (netlayer-owner nl) child))
@@ -133,7 +138,7 @@
                                  port (optional-tcp-stream-options->c options)
                                  (codec-id codec) max-frame))
           (check/tcp rc)
-          (connection h nl))
+          (connection h (make-lane) (make-lane) nl))
         connection-release!))))
   (register-transport-finalizer! cn "tcp-connection.finalize" connection-release!)
   cn)
@@ -162,7 +167,7 @@
                                  (codec-id codec) max-frame))
      (and (not (= rc WOULD-BLOCK))
           (begin (check/tcp rc)
-                 (connection h nl))))
+                 (connection h (make-lane) (make-lane) nl))))
    #:release connection-release!
    #:finalizer "tcp-connection.finalize"))
 
@@ -185,51 +190,50 @@
          (glowcap_tcp_listener_release h))))
     (netlayer-forget! (listener-netlayer lst) lst)))
 
+;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful end
+;; of stream. Other threads in the place keep running.
 (define (connection-read-frame cn)
-  (call-waiting
-   'connection-read-frame
+  (call-with-values
    (lambda ()
-     (call-as-atomic
-      (lambda ()
-        (define h (live-handle 'connection-read-frame cn))
-        (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-        (check/tcp (glowcap_tcp_conn_read_frame h mf))
-        (begin0 (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf))
-                (glowcap_managed_frame_release mf)))))))
+     (glowcap_tcp_conn_begin_read_frame
+      (connection-read-lane cn)
+      (live-handle 'connection-read-frame cn)
+      glowcap_managed_frame_release
+      (lambda (code diagnostic) (check-with code (lambda () diagnostic)))))
+   await-call))
 
 (define (connection-write-frame! cn frame)
-  (define buf (pin-immobile frame))
-  (call-waiting
-   'connection-write-frame!
-   (lambda ()
-     (call-as-atomic
-      (lambda ()
-        (define h (live-handle 'connection-write-frame! cn))
-        (check/tcp
-         (glowcap_tcp_conn_write_frame
-          h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))))))
-  ;; The frame cstruct is retained as the call's argument, but it carries only
-  ;; `buf`'s raw address. The sink keeps the pinned payload live for the
-  ;; blocking write.
-  (void/reference-sink buf))
+  (define-values (code diagnostic)
+    (glowcap_tcp_conn_write_frame (connection-write-lane cn)
+                                  (live-handle 'connection-write-frame! cn)
+                                  frame))
+  (check-with code (lambda () diagnostic)))
 
-(define (live-handle who cn)
+;; Answers the FFI handle, or raises once it is released.
+(define ((live-handle who cn))
   (or (connection-handle cn) (error who "connection is closed")))
 
+;; Shutdown ends a read or write in progress. The handle is freed once both lanes
+;; are idle, so no C call still uses it. Shutdown reads the handle and uses it in
+;; one atomic section, so a second releaser cannot free it in between.
 (define (connection-release! cn)
+  (refuse-wait-in-turn 'connection-release!)
   (when (connection-handle cn)
     (define shutdown-failure #f)
     (define release-failure #f)
-    (define (attempt proc record!)
-      (with-handlers ([exn:fail? record!]) (check/tcp (proc))))
-    (call-as-atomic
-     (lambda ()
-       (define h (connection-handle cn))
-       (when h
-         (set-connection-handle! cn #f)
-         (attempt (lambda () (glowcap_tcp_conn_shutdown h))
-                  (lambda (raised) (set! shutdown-failure raised)))
-         (attempt (lambda () (glowcap_tcp_conn_release h))
-                  (lambda (raised) (set! release-failure raised))))))
+    ;; The check reads the archive's last error, so it shares the call's section.
+    (with-handlers ([exn:fail? (lambda (raised) (set! shutdown-failure raised))])
+      (call-as-atomic
+       (lambda ()
+         (define h (connection-handle cn))
+         (when h (check/tcp (glowcap_tcp_conn_shutdown h))))))
+    (with-handlers ([exn:fail? (lambda (raised) (set! release-failure raised))])
+      (call-when-idle
+       (list (connection-read-lane cn) (connection-write-lane cn))
+       (lambda ()
+         (define h (connection-handle cn))
+         (when h
+           (set-connection-handle! cn #f)
+           (check/tcp (glowcap_tcp_conn_release h))))))
     (netlayer-forget! (connection-netlayer cn) cn)
     (raise-retained-failures shutdown-failure release-failure)))

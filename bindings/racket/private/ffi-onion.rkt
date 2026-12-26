@@ -35,7 +35,6 @@
          glowcap_onion_netlayer_release
          glowcap_onion_connect
          glowcap_onion_listen
-         glowcap_onion_listener_wait
          glowcap_onion_accept_ready
          glowcap_onion_conn_begin_read_frame
          glowcap_onion_conn_write_frame
@@ -60,12 +59,6 @@
                 glowcap_onion_listen*
                 netlayer out-service-id out-service-id-cap out-id-len
                 out-service-key out-service-key-cap out-key-len out-listener))))
-
-(define (glowcap_onion_listener_wait listener timeout-ms)
-  (call/out _uint32 0
-            (lambda (out)
-              (call/without-diagnostic glowcap_onion_listener_wait*
-                                       listener timeout-ms out))))
 
 ;; The place's own thread makes this call, so it takes only a queued circuit and
 ;; answers WOULD-BLOCK otherwise.
