@@ -110,13 +110,16 @@ abort has closed the session, a failed read counts only if the Host discards
 output the partner was still owed. Otherwise the close is clean, unless a write
 already begun fails or misses the close deadline.
 
-When the Host finds the failure itself, such as no memory for input it held or
-a stream that stopped inside a message, `serve` raises a `GlowcapError` whose
-`abort` names the cause.
+When the Host finds the failure itself, such as a malformed or oversized
+message, no memory for input it held, or a stream that stopped inside a message,
+`serve` raises a `GlowcapError` with the code `ERR_SESSION` whose `abort` names
+the cause.
 
 Cancelling `serve` on a byte channel closes the connection at once and drops
 what was still queued, which is no failure. To deliver it, close the session
-with `PendingWork.FINISH`.
+with `PendingWork.FINISH` and let `serve` run until that close returns. If you
+cancel `serve` first, the close raises a `GlowcapError` whose `abort` names
+`QueuedOutputDiscarded` when output was lost.
 
 A Host that runs out of memory while running its queued work keeps that work and
 tries again every 250 ms. `host.take_failures()` lists the outage once, and no

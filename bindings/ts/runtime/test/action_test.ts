@@ -1,7 +1,7 @@
 import { answerGiftId, parkActions } from "../action.ts";
 import { GlowcapError } from "../errors.ts";
 import { L } from "../internal/layout.ts";
-import { HOST_ACTION_DIAL, HOST_ACTION_SETTLE, OK } from "@glowcap/abi";
+import { HOST_ACTION_DIAL, HOST_ACTION_SETTLE, INTERNAL, INVALID_ARGUMENT, NULL_POINTER, OK } from "@glowcap/abi";
 import { assert } from "../../test/assert.ts";
 
 Deno.test("gift-id completion reports only entropy failure", () => {
@@ -36,6 +36,27 @@ Deno.test("gift-id completion preserves a provide refusal", () => {
 	}
 	assert(observed === refusal, "provide refusal identity changed");
 	assert(failed === 0, "provide refusal was misreported as entropy failure");
+});
+
+Deno.test("a gift id the Host refuses as misuse settles its ticket as failed", () => {
+	for (const [code, settles] of [[INVALID_ARGUMENT, 1], [NULL_POINTER, 1], [INTERNAL, 0]]) {
+		const refusal = new GlowcapError(code, "refused");
+		let failed = 0;
+		let observed: unknown = null;
+		try {
+			answerGiftId(
+				() => new Uint8Array(32),
+				() => {
+					throw refusal;
+				},
+				() => failed++,
+			);
+		} catch (error) {
+			observed = error;
+		}
+		assert(observed === refusal, `the refusal ${code} went unreported`);
+		assert(failed === settles, `the refusal ${code} reported the ticket failed ${failed} times`);
+	}
 });
 
 Deno.test("a record that cannot be read costs only its own action", () => {

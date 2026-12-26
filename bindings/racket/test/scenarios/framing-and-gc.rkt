@@ -166,8 +166,8 @@
 ;; ── Bounded tail: an over-cap frame is a typed refusal, not "read more" ──────
 ;; The core's stream delimiter (`glowcap_host_session_feed_bytes`) buffers a
 ;; partial frame in the session only while the frame stays admissible; a frame
-;; declaring more than the frame cap must surface as the typed FRAME_TOO_LARGE
-;; error, or an untrusted peer could grow the session's tail without
+;; declaring more than the frame cap must end the session with the library's FrameTooLarge
+;; failure, or an untrusted peer could grow the session's tail without
 ;; bound. This feeds the untrusted prefix through the exact byte path the
 ;; connection pump uses, into a byte-fed connection whose transport discards
 ;; the projected outbound abort.
@@ -182,8 +182,9 @@
     (feed-bytes! oc-session #"2000000:")
     'no-error))
 (expect (and (exn:fail:glowcap? oc-failure)
-             (= ERR-FRAME-TOO-LARGE (exn:fail:glowcap-code oc-failure)))
-        "over-cap frame: typed FRAME_TOO_LARGE refusal")
+             (= ERR-SESSION (exn:fail:glowcap-code oc-failure))
+             (equal? "FrameTooLarge" (abort-info-error-name (exn:fail:glowcap-abort oc-failure))))
+        (format "over-cap frame: the session's failure is FrameTooLarge, got ~s" oc-failure))
 (define oc-close-failure
   (with-handlers ([exn:fail:glowcap? values])
     (session-close! oc-session)
@@ -222,7 +223,7 @@
         "last-abort: successful cleanup has no secondary error")
 (expect (zero? (abort-info-secondary-error-count la-info))
         "last-abort: successful cleanup has no secondary failures")
-(expect (abort-info? (session-last-abort la-session)) "last-abort: the reader reads the same recorded cause")
+(expect (session-closed? la-session) "last-abort: a refused frame ends its session")
 (define la-close-exn
   (with-handlers ([exn:fail:glowcap? values])
     (session-close! la-session)

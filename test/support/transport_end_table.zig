@@ -31,6 +31,15 @@ pub const State = enum {
     expired,
     /// The Host ended the session for its own failure.
     failed,
+    /// The same, for a frame refused under a FINISH that waits for an answer.
+    failed_finishing,
+    /// The same, once that FINISH ran out of its grace.
+    failed_expired,
+    /// A sealed session whose next frame the Host took and could not seal, so
+    /// the failed take ended it.
+    take_failed,
+    /// The same, for a frame that a FINISH that ended still owed.
+    finished_take_failed,
     /// The partner's `op:abort` ended the session.
     partner_aborted,
     /// The session has not opened, and its hello is unwritten.
@@ -53,7 +62,7 @@ pub const State = enum {
     /// whole Host reaches the same row.
     pub fn byClose(state: State) bool {
         return switch (state) {
-            .finishing, .finishing_unwritten, .finished, .finished_unwritten, .cancelled, .expired, .cut_finishing, .cut_finishing_unwritten => true,
+            .finishing, .finishing_unwritten, .finished, .finished_unwritten, .cancelled, .expired, .failed_finishing, .failed_expired, .finished_take_failed, .cut_finishing, .cut_finishing_unwritten => true,
             else => false,
         };
     }
@@ -84,7 +93,10 @@ pub const State = enum {
 
     /// Whether the Host ended the session for its own failure.
     pub fn hostFailed(state: State) bool {
-        return state == .failed or state == .cut_failed;
+        return switch (state) {
+            .failed, .failed_finishing, .failed_expired, .take_failed, .finished_take_failed, .cut_failed => true,
+            else => false,
+        };
     }
 };
 
@@ -106,7 +118,7 @@ fn row(state: State) [3]SessionEnd {
         .finished_unwritten => lost,
         .cancelled => over,
         .expired => over,
-        .failed, .cut_failed => .{ .session, .session, .session },
+        .failed, .failed_finishing, .failed_expired, .take_failed, .finished_take_failed, .cut_failed => .{ .session, .session, .session },
         .partner_aborted => over,
         .handshake => open,
         .cut, .cut_handshake => .{ .session, .transport, .transport },

@@ -5,6 +5,7 @@
 // to the relay `init({ relayUrl })` named and drives the ordinary handshake
 // over it. The relay only moves bytes; session authority stays end to end.
 
+import type { Host } from "@glowcap/runtime";
 import { handshakeBudgetMs } from "../runtime/pump.ts";
 import { webSocketChannel } from "../runtime/websocket.ts";
 import { _relayUrl } from "./mod.ts";
@@ -25,7 +26,7 @@ const unavailable = (): never => {
 };
 
 export const listen = unavailable;
-export const Reachability = {} as Record<string, never>;
+export const Reachability: Record<string, never> = {};
 export class IrohConnection {
 	constructor() {
 		unavailable();
@@ -67,7 +68,7 @@ export async function _connectIroh(
 	nodeId: string,
 	directAddresses: string,
 	_config: unknown,
-	host?: unknown,
+	host?: Host,
 	handshakeTimeoutMs?: number | null,
 ): Promise<unknown> {
 	const relayUrl = _relayUrl();
@@ -95,7 +96,7 @@ export async function _connectIroh(
 	const channel = webSocketChannel(ws);
 	try {
 		return await runtimeApi.Session.establishDialedLocator(
-			(host as InstanceType<typeof runtimeApi.Host> | undefined) ?? new runtimeApi.Host(),
+			host ?? new runtimeApi.Host(),
 			runtimeApi.bareLocator(runtimeApi.TRANSPORT_IROH, nodeId),
 			channel,
 			relayedIrohBudgetMs(asked),

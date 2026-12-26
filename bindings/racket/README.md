@@ -79,6 +79,10 @@ itself, over a registered connector, then writes everything it still owes before
 it closes. `session-serve` returns once that is written. It raises if a write
 fails, or if the partner does not read the rest within five seconds.
 
+A `session-serve` that fails, over an answer with no wire form for example, lets its
+transport go without writing anything more. If a finishing close still owed the partner
+output, the loss is a consequence of that failure.
+
 On the same kind of session, a read that fails during a finishing close is that
 close's error only when it loses output the partner was owed. A close that cancels, or
 whose grace period ran out, ignores the failed read, and raises only if a write it had
@@ -86,15 +90,21 @@ begun fails or misses the close deadline.
 
 When the library ends a session for a failure of its own, `session-serve` and
 `session-close!` raise that failure. A stream that stops inside a frame is one, named
-`TruncatedFrame`.
+`TruncatedFrame`. A transport that then fails, or a close that then misses its deadline,
+is a consequence of it.
 
 When the library runs out of memory while it hands out a Host's work, the Host tries
 again every quarter second for as long as it lives, and `host-take-failures!` returns
 one `host.drain` record. Open sessions wait and raise nothing, and a session that is
-already ending has five seconds before it raises a timed-out close.
+already ending has five seconds before it raises a timed-out close. Input the Host has no
+memory for waits the same way. The session reads nothing more until the Host takes it.
 
-An action that fails is one `host.action` record, and a release the library refuses for
-good is one `host.release` record. No verb raises either.
+An action that fails is one `host.action` record. If it carried the answer to a call,
+that call fails with the same error. A session the Host dialed for itself is such an
+action too, so its failure is recorded there and does not fail the Host. A release the
+library refuses for good is one `host.release` record, and one it had no memory for is
+tried again every quarter second. No verb raises a failed action or release as its own
+failure.
 
 `session-serve` raises when its session ends in failure. Catching that inside
 the loop keeps the server accepting the next session.
@@ -254,7 +264,9 @@ has done nothing. Hand the call to another thread when it must not be refused.
 `(break-far-vows! (session-vat s) message)` breaks every vow still waiting on
 the partner and keeps the session open. Driver-owned sessions refuse this
 operation. `session-partner-abort` returns the `partner-abort` the partner sent
-before ending the session, or `#f`, and stays readable after close.
+before ending the session, or `#f`, and stays readable after close. If the abort could not
+be read when its session was released, the Host keeps one `host.release` record and
+`session-partner-abort` raises that error.
 
 `(host-retain-reference host vow)` keeps a far call's answer as a reference across `session-await`.
 `host-retain-reference` returns an independent occurrence of a held reference.
@@ -266,12 +278,13 @@ deterministic release.
 
 For a deferred reply obtained with `host-defer-turn`, use `resolver-fulfill!`
 or `resolver-break!` once the worker completes. A fulfilled value may contain
-capabilities held by the Host. If the worker gives up, use
-`resolver-abandon!`, which breaks a live answer and also succeeds when its
-calling session has already retired the answer. Run these operations outside
-the hosted callback. `host-defer-turn-if-answer` returns a resolver for calls
-and `#f` for tells. A tell has no reply waiting on it, so the worker must keep
-itself alive.
+capabilities held by the Host. Run these operations outside the hosted
+callback. `host-defer-turn-if-answer` returns a resolver for calls and `#f` for
+tells. A tell has no reply waiting on it, so the worker must keep itself alive.
+
+If the worker gives up, use `resolver-abandon!`, which breaks a live answer and
+also succeeds when its calling session has already retired the answer. It is a
+release, so a refusal raises nothing and follows the `host.release` rule above.
 
 ## Limits
 

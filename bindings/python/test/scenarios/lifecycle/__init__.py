@@ -486,7 +486,7 @@ async def _session_close_joins_owned_transport_release() -> None:
         def _assert_owner(self) -> None:
             pass
 
-        def _track_session_retirement_failure(self, _error) -> None:
+        def _track_session_retirement_failure(self, _session, _error) -> None:
             pass
 
     class TransportStub:
@@ -536,7 +536,7 @@ async def _session_repeated_close_joins_published_failure() -> None:
         def _assert_owner(self) -> None:
             pass
 
-        def _track_session_retirement_failure(self, _error) -> None:
+        def _track_session_retirement_failure(self, _session, _error) -> None:
             pass
 
     session = Session.__new__(Session)
@@ -583,7 +583,7 @@ async def _session_close_retains_every_terminal_failure() -> None:
         def _assert_owner(self) -> None:
             pass
 
-        def _track_session_retirement_failure(self, _error) -> None:
+        def _track_session_retirement_failure(self, _session, _error) -> None:
             pass
 
     class TransportStub:

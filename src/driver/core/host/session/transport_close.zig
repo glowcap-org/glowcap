@@ -11,6 +11,7 @@ const engine = @import("engine");
 
 const host_mod = @import("../../host.zig");
 const host_pump = @import("../pump.zig");
+const ended = @import("ended.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -72,7 +73,7 @@ pub const Verdict = struct {
 /// writing, which the session no longer counts. `unfed` is what it read and
 /// has not fed.
 pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_unwritten: u32, unfed: []const u8) Verdict {
-    if (failed(session)) return .{ .end = .session };
+    if (ended.failed(session)) return .{ .end = .session };
     if (how == .ended and endCutsFrame(session, unfed)) {
         var verdict = transportVerdict(session, .read_failed, frames_unwritten, unfed);
         verdict.end = .session;
@@ -99,7 +100,8 @@ pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_u
 /// fed, stop inside one. Once something closed the session (`closing`) its
 /// input counts for nothing, a partial frame included. On a sealed session
 /// a Noise message or record is cut the same way. What a sealed unit still
-/// unopened holds is unknown, so one leaves the answer no. A message-framed
+/// unopened holds is unknown, so one leaves the answer no, and the session
+/// answers for it as input it owes (`HostSession.owesInput`). A message-framed
 /// session receives only whole packets.
 pub fn endCutsFrame(session: *const HostSession, unfed: []const u8) bool {
     if (closing(session)) return false;
@@ -139,7 +141,9 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
     try self.checkOwnedSession(session);
     const peer = session.served.port.peer;
     const verdict = transportVerdict(session, how, frames_unwritten, &.{});
-    // The first is the failure, and each later one its consequence.
+    // The first is the failure, and each later one its consequence. A cleanup
+    // failure recorded before the discard comes after them.
+    const earlier = ended.earlierFailure(peer);
     var recorded = false;
     for ([_]bool{ verdict.truncated, verdict.input, verdict.output }, [_]anyerror{
         error.TruncatedFrame, error.ReceivedInputDiscarded, error.QueuedOutputDiscarded,
@@ -148,11 +152,11 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8, 
         if (recorded) peer.recordSecondaryFailure(cause) else peer.recordFailure(cause);
         recorded = true;
     }
-    if (verdict.truncated) session.flow.ended = .failed;
+    if (recorded) if (earlier) |err| peer.recordSecondaryFailure(err);
+    if (verdict.truncated) ended.mark(session, .failed);
     // The retirement below closes the session, which a repeated report must
-    // not mistake for a close that came before the read failed. A session the
-    // Host failed keeps that end, and can still be active here.
-    if (how == .read_failed and session.flow.ended == .other and !closing(session)) session.flow.ended = .read_failed;
+    // not mistake for a close that came before the read failed.
+    if (how == .read_failed and session.flow.ended == .other and !closing(session)) ended.mark(session, .read_failed);
     const hold = self.callback_latch.hold();
     host_pump.retireTransportClosed(self, session, session.served.closeReason(message)) catch |err|
         peer.recordSecondaryFailure(err);
@@ -222,12 +226,6 @@ fn hostAbandonsOutput(self: *const Host) bool {
 /// costs only the output it takes along (`discardsOutput`).
 fn closing(session: *const HostSession) bool {
     return session.host.lifecyclePhase() != .active or session.lifecyclePhase() != .active;
-}
-
-/// Whether the Host ended `session` for its own failure, which `lastAbort`
-/// names.
-pub fn failed(session: *const HostSession) bool {
-    return session.flow.ended == .failed;
 }
 
 /// Whether an earlier report recorded a discard on this session.

@@ -55,7 +55,7 @@ struct EndingStream {
 
 /// The channel's close, which has nothing to wait for. A session reports its
 /// channel gone when this close starts and releases its handle once it ends.
-struct EndingClose;
+pub(super) struct EndingClose;
 
 impl crate::ChannelClose for EndingClose {
 	fn poll_close(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {

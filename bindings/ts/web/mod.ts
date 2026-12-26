@@ -140,8 +140,7 @@ export function init(options: WebInitOptions): Promise<WebRuntime> {
 }
 
 async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
-	const registry = globalThis as Record<symbol, unknown>;
-	if (registry[injected_adapter_key] !== undefined) {
+	if (Reflect.get(globalThis, injected_adapter_key) !== undefined) {
 		throw new Error("glowcap web: a runtime adapter is already installed");
 	}
 
@@ -189,7 +188,7 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 		web.behaviorTrampolineImport(ctx, turn, verbPtr, verbLen, argsPtr, argsLen, outReply);
 	hostedFreeTrampoline = (ctx) => web.hostedFreeTrampolineImport(ctx);
 
-	registry[injected_adapter_key] = web.adapter;
+	Reflect.set(globalThis, injected_adapter_key, web.adapter);
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
 		const { dialWebSocketSession } = await import("@glowcap/runtime/transport");
@@ -230,8 +229,8 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 		// fingerprint, a refused Host) is never seen again. Only this
 		// attempt's own registration is withdrawn; a committed adapter
 		// belongs to the runtime and stays.
-		if (registry[injected_adapter_key] === web.adapter) {
-			delete registry[injected_adapter_key];
+		if (Reflect.get(globalThis, injected_adapter_key) === web.adapter) {
+			Reflect.deleteProperty(globalThis, injected_adapter_key);
 		}
 		throw error;
 	}
@@ -260,7 +259,8 @@ function browserConnectors(
 		},
 	);
 	const connectors = [tcp];
-	if (options.relayUrl != null) {
+	const { relayUrl } = options;
+	if (relayUrl != null) {
 		const viaRelay = (
 			verifiedChannelKey: (locator: Locator) => string | null,
 			budgetMs: (checkedMs: number | null) => number | null = (checkedMs) => checkedMs,
@@ -270,7 +270,7 @@ function browserConnectors(
 				host,
 				locator,
 				request,
-				options.relayUrl!(runtimeApi.formatLocatorUri(locator)),
+				relayUrl(runtimeApi.formatLocatorUri(locator)),
 				verifiedChannelKey(locator),
 				budgetMs(request.handshakeTimeoutMs),
 			);

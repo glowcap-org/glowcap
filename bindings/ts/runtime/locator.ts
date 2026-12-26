@@ -323,7 +323,7 @@ export function stringHint(locator: Locator, name: string): string | undefined {
  * no query. Use encodePeerLocator to preserve the signed wire form. */
 export function formatLocatorUri(locator: Locator): string {
 	checkedWireForm(locator);
-	return formatUri(locator.transport, locator.designator, null, locator.hints);
+	return formatUri(locator.transport, locator.designator, locator.hints, null);
 }
 
 // Read a (pointer, length) view pair the locator accessors fill, decoding the
@@ -419,7 +419,7 @@ export function formatPeerUri(
 	designator: string,
 	hints: Map<string, string> = new Map(),
 ): string {
-	return formatUri(transport, designator, null, hints);
+	return formatUri(transport, designator, hints, null);
 }
 
 /** Add opaque swiss authority to a typed peer locator and render a sturdyref. */
@@ -430,15 +430,14 @@ export function formatSturdyRef(
 ): string {
 	checkedWireForm(locator);
 	const bytes = swissnum instanceof Uint8Array ? new Uint8Array(swissnum) : encodeWireText(swissnum);
-	return formatUri(locator.transport, locator.designator, bytes, locator.hints, captpVersion);
+	return formatUri(locator.transport, locator.designator, locator.hints, { swissnum: bytes, captpVersion });
 }
 
 function formatUri(
 	transport: string,
 	designator: string,
-	swissnum: Uint8Array<ArrayBuffer> | null,
 	hints: ReadonlyMap<string, HintValue>,
-	captpVersion: CaptpVersion | null = null,
+	sturdy: { readonly swissnum: Uint8Array<ArrayBuffer>; readonly captpVersion: CaptpVersion } | null,
 ): string {
 	const t = encodeWireText(transport), d = encodeWireText(designator);
 	const keys: Uint8Array<ArrayBuffer>[] = [],
@@ -460,7 +459,7 @@ function formatUri(
 	): number {
 		const keyPtrs = pointerArray(keys), keyLens = lengthArray(keys);
 		const valPtrs = pointerArray(vals), valLens = lengthArray(vals);
-		return swissnum === null
+		return sturdy === null
 			? s.glowcap_uri_format_peer(
 				ab(t),
 				BigInt(t.length),
@@ -476,13 +475,13 @@ function formatUri(
 				ab(outLen),
 			)
 			: s.glowcap_uri_format_sturdyref(
-				captpVersionId(captpVersion!),
+				captpVersionId(sturdy.captpVersion),
 				ab(t),
 				BigInt(t.length),
 				ab(d),
 				BigInt(d.length),
-				ab(swissnum),
-				BigInt(swissnum.length),
+				ab(sturdy.swissnum),
+				BigInt(sturdy.swissnum.length),
 				keyPtrs,
 				keyLens,
 				valPtrs,
@@ -524,14 +523,14 @@ function pointerArray(
 	const arr = new Uint8Array(L.ptrSize * bufs.length);
 	const dv = new DataView(arr.buffer);
 	for (let i = 0; i < bufs.length; i++) L.setPtr(dv, i * L.ptrSize, ffi.pointerOf(bufs[i]));
-	return arr as Uint8Array<ArrayBuffer>;
+	return arr;
 }
 
 function lengthArray(bufs: Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer> {
 	const arr = new Uint8Array(L.ptrSize * bufs.length);
 	const dv = new DataView(arr.buffer);
 	for (let i = 0; i < bufs.length; i++) L.setUsize(dv, i * L.ptrSize, bufs[i].length);
-	return arr as Uint8Array<ArrayBuffer>;
+	return arr;
 }
 
 /** Split a bare designator as `host:port` through the core grammar

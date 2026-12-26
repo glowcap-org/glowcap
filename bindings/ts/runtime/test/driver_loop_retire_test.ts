@@ -1,11 +1,17 @@
-import { INTERNAL } from "@glowcap/abi";
+import { INTERNAL, LIFECYCLE_CLOSED, TIMEOUT } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
 import { Parker } from "../driver_loop/parker.ts";
 import type { DriverListener } from "../driver_loop.ts";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
+import type { Ptr } from "../internal/ffi/runtime.ts";
 import { DriverServer } from "../internal/server.ts";
+import { Runtime } from "../runtime.ts";
+import * as tcp from "../../tcp/mod.ts";
 import { assert } from "../../test/assert.ts";
+import { within } from "../../test/channel_pair.ts";
+import { real, replacing } from "../../test/host_calls.ts";
+import { outcome } from "../../test/ending_rig.ts";
 
 Deno.test("a server retiring a failed loop latches the refusal it does not wait for", async () => {
 	// A server requests its owned loop's retirement without waiting for it, so
@@ -87,4 +93,37 @@ Deno.test("a loop that joins as soon as the last one leaves is parked", async ()
 	const leaving = { parkWake: () => {}, parkWantsExit: () => true, stepFromPark: () => {} };
 	await parker.join(leaving, -1, () => {});
 	await parker.join(leaving, -1, () => {});
+});
+
+Deno.test("serve and close share a spent grace the close meets first", async () => {
+	const host = new Host();
+	const server = await tcp.listen("127.0.0.1", 0, { host });
+	const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
+	try {
+		const accepting = server[Symbol.asyncIterator]().next();
+		const session = await runtime.connect(tcp.locator("127.0.0.1", server.port));
+		const incoming = await accepting;
+		assert(!incoming.done, "the server accepted no partner");
+		const partner = outcome(incoming.value.serve());
+		const serving = outcome(session.serve());
+		const spent = session.raw;
+		const calls = {
+			glowcap_driver_session_lifecycle_state(loop: Ptr, asked: Ptr, out: Uint8Array) {
+				if (asked !== spent) return real.glowcap_driver_session_lifecycle_state(loop, asked, out);
+				new DataView(out.buffer).setUint32(0, LIFECYCLE_CLOSED, true);
+				return TIMEOUT;
+			},
+		};
+		await replacing(calls, async () => {
+			const closed = await within(outcome(session.close({ pending: "finish", graceMs: 1_000 })), 2_000, "close");
+			const served = await within(serving, 2_000, "serve");
+			assert(closed.status === "rejected" && closed.reason.code === TIMEOUT, "the close hid its spent grace");
+			assert(served.status === "rejected" && served.reason === closed.reason, "serve reported another failure");
+		});
+		await within(partner, 2_000, "the partner's serve");
+	} finally {
+		await runtime.close();
+		await server.close();
+		await host.close();
+	}
 });

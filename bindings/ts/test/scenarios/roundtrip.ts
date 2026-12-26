@@ -25,6 +25,7 @@ import {
 	VowBroken,
 } from "../../runtime/mod.ts";
 
+import { alignedBlock } from "../aligned_block.ts";
 import { assert, counterBehavior, ok } from "./support.ts";
 import { runTraceRoundtrip } from "./trace_roundtrip.ts";
 
@@ -34,9 +35,9 @@ export async function run(managed: Runtime): Promise<void> {
 		// block shorter than the request must end as a refused allocation.
 		let asked = 0;
 		const short: ContextAllocator = {
-			alloc(size, _alignment) {
+			alloc(size, alignment) {
 				asked++;
-				return new Uint8Array(size - 1);
+				return alignedBlock(size - 1, alignment);
 			},
 			free(_block, _size, _alignment) {},
 		};
@@ -56,9 +57,9 @@ export async function run(managed: Runtime): Promise<void> {
 		let allocs = 0;
 		let frees = 0;
 		const allocator: ContextAllocator = {
-			alloc(size, _alignment) {
+			alloc(size, alignment) {
 				allocs++;
-				return new Uint8Array(size);
+				return alignedBlock(size, alignment);
 			},
 			free(_block, _size, _alignment) {
 				frees++;

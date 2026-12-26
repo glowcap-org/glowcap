@@ -1,11 +1,12 @@
 #lang racket/base
 ;; Internal: distributed GC (ADR-0025), opt-in and off by default. Owns
 ;; `session-with-gc!` / recursive value tracking / `drain-gc!`, the weak per-Host
-;; state table, the finalizer park, and the Host release verbs for references
-;; and vows. Session keeps CapTP verbs that call these.
+;; state table, the finalizer park, and the Host release verbs for references,
+;; vows, and deferred answers. Session keeps CapTP verbs that call these.
 
 (require ffi/unsafe
          ffi/unsafe/atomic
+         racket/match
          "constants.rkt"
          "ffi-host.rkt"
          "errors.rkt"
@@ -32,13 +33,15 @@
          track-ref!
          track-vow!
          park-vow-release!
+         release-resolver!
          track-host-argument!
          discard-host-argument!
          track-argument!
          track-arguments!
          drain-gc!
          drain-host-gc!
-         host-gc-pending?)
+         host-gc-pending?
+         release-kept!)
 
 ;; A Host with an opted-in connection carries a gc-state in this weak table.
 ;; A projected ref may be homed on a sibling session and outlive the session
@@ -52,9 +55,10 @@
 ;; The Host-wide GC state: finalizers park ids on `queued`, newest first. A
 ;; Host-owner thread moves them to `pending`, oldest first, and performs the FFI
 ;; release. `kept` holds the ones the Host had no memory or room for, and the next
-;; drain tries them again. Every change is one short atomic section, so a thread killed
-;; in a drain leaves the queue open to the next one, and no token can land after
-;; retirement has consumed its FFI owner.
+;; drain tries them again. An idle Host has no next drain, so the Host's retry timer
+;; tries them too. Every change is one short atomic section, so a thread killed in a drain
+;; leaves the queue open to the next one, and no token can land after retirement has
+;; consumed its FFI owner.
 (struct gc-state (queued pending kept retired?))
 
 (define (make-gc-state)
@@ -206,16 +210,38 @@
 ;; that turn to end. The vow is spent either way, so the Host owns any later failure.
 (define (release-vow-unit! m id armed)
   (park-vow-release! m id armed)
+  (drain-parked! m))
+
+;; Give up a deferred answer, whose caller hears `reason`. It goes through the same queue,
+;; so the Host owns any later failure.
+(define (release-resolver! m id reason)
+  (queue-release! (make-weak-box m) (host-gc-state m)
+                  (list 'resolver id (string->bytes/utf-8 reason)))
+  (drain-parked! m))
+
+(define (drain-parked! m)
   (with-handlers ([raised-failure? (lambda (failure) (void (record-host-runtime-failure! m failure)))])
-    (drain-host-gc! m)))
+    (drain-host-gc! m)
+    (void)))
+
+;; The library's end of a deferred answer. A test replaces it with one that is refused.
+(define host-resolver-abandon (box glowcap_host_resolver_abandon))
 
 ;; Give back one retain that no wrapper owns. The caller holds the Host lock.
 (define (release-retain! m id)
-  (unless (host-release-done? m (release-reference m id))
-    (queue-release! (make-weak-box m) (host-gc-state m) (cons 'ref id))))
+  (call-as-atomic
+   (lambda ()
+     (unless (host-release-done? m (release-reference m id))
+       (define gs (host-gc-state m))
+       (define kept (gc-state-kept gs))
+       (set-box! kept (cons (cons 'ref id) (unbox kept)))
+       (retry-later! m)))))
+
+;; The library's release of a reference. A test replaces it with one that is refused.
+(define host-ref-release (box glowcap_host_ref_release))
 
 (define (release-reference m id)
-  (glowcap_host_ref_release (host-ptr m) (make-GlowcapReference id) 1))
+  ((unbox host-ref-release) (host-ptr m) (make-GlowcapReference id) 1))
 
 ;; An explicit retain owns a fresh wrapper and mandatory finalizer. Breaks
 ;; stay disabled from C acquisition until adoption or transfer to the queue.
@@ -334,11 +360,23 @@
                     (list (gc-state-queued gs) (gc-state-pending gs) (gc-state-kept gs))))
     ;; A pass that releases nothing changes nothing, so it wakes nobody.
     (with-host-drain m #:allow-released? #t #:idle-silent? #t
-      (lambda ()
-        (define kept (unbox (gc-state-kept gs)))
-        (set-box! (gc-state-kept gs) '())
-        (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
-        (release-gc-section! m gs)))))
+      (lambda () (release-kept-and-queued! m gs)))))
+
+;; Try the kept releases again, ahead of the ones queued since. The caller is in the
+;; locked half of a drain.
+(define (release-kept-and-queued! m gs)
+  (define kept (unbox (gc-state-kept gs)))
+  (set-box! (gc-state-kept gs) '())
+  (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
+  (release-gc-section! m gs))
+
+;; Try the releases the Host has kept, if any, for its retry timer. The caller is in the
+;; locked half of a drain.
+(define (release-kept! m)
+  (define gs (hash-ref gc-states m #f))
+  (if (and gs (pair? (unbox (gc-state-kept gs))))
+      (release-kept-and-queued! m gs)
+      no-drain-effects))
 
 ;; Release up to SECTION-ITEMS tokens in the caller's atomic section, and continue
 ;; in another one while tokens remain. A collection may queue thousands at once.
@@ -354,7 +392,9 @@
     [else
      (define released
        (release-pending! pending (gc-state-kept gs) #:limit SECTION-ITEMS
-                         (lambda (release) (release-parked! m (car release) (cdr release)))))
+                         (lambda (release) (release-parked! m release))))
+     (unless (or (pair? (unbox pending)) (null? (unbox (gc-state-kept gs))))
+       (retry-later! m))
      (merge-drain-effects
       (if (zero? released)
           no-drain-effects
@@ -364,14 +404,16 @@
           (continue-drain m (lambda (_prepared) (release-gc-section! m gs)))))]))
 
 ;; Make one parked release and return whether it is over.
-(define (release-parked! m kind id)
-  (case kind
-    [(ref) (host-release-done? m (release-reference m id))]
-    [(vow)
+(define (release-parked! m release)
+  (match release
+    [(cons 'ref id) (host-release-done? m (release-reference m id))]
+    [(list 'resolver id reason)
+     (host-release-done? m ((unbox host-resolver-abandon)
+                            (host-ptr m) id (pin-immobile reason) (bytes-length reason)))]
+    [(cons 'vow id)
      (define over? (host-release-done? m (glowcap_host_vow_release (host-ptr m) id)))
      (when over? (hash-remove! (host-vows m) id))
-     over?]
-    [else (error 'drain-host-gc! "unknown release kind: ~a" kind)]))
+     over?]))
 
 (define (drain-gc! c)
   (drain-host-gc! (session-host c)))

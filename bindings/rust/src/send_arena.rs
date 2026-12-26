@@ -152,7 +152,7 @@ impl Drop for SendArena {
 	fn drop(&mut self) {
 		if let Some(host) = self.host.as_ref().filter(|_| !self.minted.is_empty()) {
 			host.gc_pending.borrow_mut().extend(self.minted.drain(..));
-			host.release_dropped();
+			crate::gc::release_parked(host);
 		}
 	}
 }

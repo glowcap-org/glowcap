@@ -12,6 +12,7 @@ import type { Timer } from "./timer.ts";
 import { recordProcessBindingFailure } from "./context.ts";
 import { retainSecondaryFailure } from "./errors.ts";
 import { cancellationError } from "./internal/cancellation.ts";
+import { ab } from "./internal/seam.ts";
 import { settled } from "./settled.ts";
 import {
 	BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES,
@@ -113,13 +114,8 @@ export function webSocketChannel(
 	let sentClose: { readonly code: number; readonly reason: string } | null = null;
 	let closeSettled = false;
 	let closeFailure: { readonly error: unknown } | null = null;
-	let resolveClose!: () => void;
-	let rejectClose!: (error: unknown) => void;
+	const { promise: closeBarrier, resolve: resolveClose, reject: rejectClose } = Promise.withResolvers<void>();
 	let closeTimer: Timer | null = null;
-	const closeBarrier = new Promise<void>((resolve, reject) => {
-		resolveClose = resolve;
-		rejectClose = reject;
-	});
 	// An unsolicited transport failure can precede the Session's retirement
 	// call; close() returns this exact promise to the lifecycle owner.
 	void settled(closeBarrier);
@@ -309,7 +305,7 @@ export function webSocketChannel(
 						? data
 						: data.subarray(offset, offset + wsSendHighWaterBytes);
 					offset += chunk.byteLength;
-					ws.send(chunk as Uint8Array<ArrayBuffer>);
+					ws.send(ab(chunk));
 					await waitForBufferedLow();
 				} while (offset < bytes);
 			}).finally(() => {

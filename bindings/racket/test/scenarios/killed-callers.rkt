@@ -23,7 +23,8 @@
          (only-in "../../private/promise.rkt" session-vow-listen! session-vow-state)
          (only-in "../../private/pump.rkt" host-wait-until)
          "../../private/session.rkt"
-         (only-in "../../private/session/state.rkt" close-session-transport! session-released?
+         (only-in "../../private/session/transport-end.rkt" close-session-transport!)
+         (only-in "../../private/session/state.rkt" session-released?
                   session-read-ended?)
          (except-in "support.rkt" within))
 

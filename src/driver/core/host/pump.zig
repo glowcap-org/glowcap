@@ -16,6 +16,7 @@ const handoff = @import("../handoff.zig");
 const host_sessions = @import("../sessions.zig");
 const enliven_parking = @import("../enliven/parking.zig");
 const pump_condemn = @import("pump/condemn.zig");
+const session_ended = @import("session/ended.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
@@ -153,7 +154,7 @@ fn drainWork(self: *Host) !void {
                     }
                     // An ending session already queued its terminal actions.
                     // Never advance an ingress or encode turn on its Peer again.
-                    if (session.isTerminating()) continue :work;
+                    if (session.isTerminating() or pump_condemn.endFailedPeer(self, session)) continue :work;
                     if (session.outboundPressured()) try session.awaitPressureCleared();
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
@@ -187,10 +188,11 @@ fn drainWork(self: *Host) !void {
                         // `ResourceExhausted` lands here too, though that
                         // pressure can clear.
                         else => {
-                            endSession(self, session, err);
+                            if (!interruptedByEnd(session, err)) endSession(self, session, err);
                             continue :work;
                         },
                     };
+                    if (pump_condemn.endFailedPeer(self, session)) continue :work;
                     if (session.served.port.peer.holdsAnswerReleases()) pump_schedule.holdReleases(self, session);
                     if (progress == .more_pending) {
                         // The Host quantum is only a scheduler slice. Per-session
@@ -432,10 +434,10 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             if (!self.node.claimExporterRetirement(peer_handle)) return .done;
             const session = self.sessions.get(peer_handle) orelse return .done;
             // The retirement commits before its ingress cancel, and a cancel
-            // refusal is never pressure. The session keeps the cause, and its
-            // release cancels the ingress again.
+            // refusal is never pressure. It is a cleanup failure and not why
+            // the session ended. Its release cancels the ingress again.
             retireRedeemOnlyExporter(self, session) catch |err| switch (err) {
-                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordFailure(err),
+                error.VatReleased, error.ReenteredAdmission, error.UnknownIngress, error.IngressBusy => session.served.port.peer.recordSecondaryFailure(err),
             };
         },
         .need_gift_id => |n| if (self.node.hasPendingGift(n.ticket))
@@ -472,7 +474,7 @@ pub fn failDispatch(self: *Host, peer_handle: engine.PeerHandle, err: anytype) @
 
 pub const testing = pump_schedule.testing;
 
-/// Whole-frame inbound spine: latch, body, fail projection, finishDispatch.
+/// Whole-frame inbound spine: latch, body, fail projection, committed tail.
 pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !void {
     try self.refuseReentry();
     try self.checkSession(session);
@@ -482,18 +484,18 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
             if (session.sessionOpen() or session.sessionClosed()) self.finishSessionOpen(session);
             hold.release();
         }
-        body.call() catch |err| if (!condemnedByDispatch(session, err)) {
+        body.call() catch |err| if (!interruptedByEnd(session, err)) {
             if (session.sessionClosed()) {
                 if (session.served.partnerAbort() != null) {
                     // A partner abort is the successful terminal outcome of
-                    // this feed. Keep unwinding through `finishDispatch` so
+                    // this feed. Keep unwinding through the tail so
                     // the queued close reaches the embedder.
                     try retirePartnerAbortedSession(self, session);
                 } else {
                     // The engine refused the frame, recorded why, and closed
                     // the Peer. A later frame meets the same closed Peer and
                     // adds nothing.
-                    if (session.flow.ended != .failed) pump_condemn.peerFailed(session, err);
+                    if (!session_ended.failed(session)) pump_condemn.peerFailed(session, err);
                     self.unindexSession(session);
                     return failDispatch(self, session.peer_handle, err);
                 }
@@ -508,23 +510,15 @@ pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !vo
                 self.unindexSession(session);
         }
     }
-    finishDispatch(self, session) catch |err| {
-        // tolerant: `body` has committed its frame/event. Both pressure
-        // failures leave the exact dirty row and its wake parked, so they are
-        // continuation state, not a reason to replay the caller's input.
-        if (retriesLater(err)) return;
-        // A session's failed drive ends that session in the drain. A refusal
-        // of the shared Vat or a Node action's failure still reaches the
-        // caller (`drainWork`).
-        return err;
-    };
+    // `body` has committed its frame or event, so no failure of the tail
+    // invites the caller to feed it again.
+    finishCommittedSend(self, session);
 }
 
-/// Condemnation can arise while the fed input is dispatched (crossed hellos, a
-/// superseded duplicate), and it has already cancelled the Port ingress, so the
-/// post-batch drive meets an absent ingress. That is the dispatch's successful
-/// terminal outcome on every ingress verb, not a failure of the fed peer.
-fn condemnedByDispatch(session: *const HostSession, err: anyerror) bool {
+/// A session can end while its own drive runs (crossed hellos, a superseded
+/// duplicate). That cancelled the Port ingress, so the rest of the drive meets
+/// an absent ingress, which is no failure of the session.
+pub fn interruptedByEnd(session: *const HostSession, err: anyerror) bool {
     return err == error.UnknownIngress and session.isTerminating();
 }
 
@@ -558,11 +552,7 @@ pub fn retireTransportClosed(self: *Host, session: *HostSession, reason: []const
 /// verb-tail failure is retained on the condemned peer while the channel's own
 /// refusal remains the caller-visible cause.
 pub fn retireSealedSession(self: *Host, session: *HostSession, cause: anyerror) void {
-    pump_condemn.failSession(session, cause);
-    const hold = self.callback_latch.hold();
-    retireQuietly(self, session, "sealed channel refused") catch |err|
-        session.served.port.peer.recordSecondaryFailure(err);
-    hold.release();
+    pump_condemn.retireUnsealed(self, session, cause);
     // Under an outer hold this returns at once and the outer tail pumps.
     finishVerb(self) catch |err| session.served.port.peer.recordSecondaryFailure(err);
 }
@@ -574,8 +564,9 @@ pub fn dirtyThenPump(self: *Host, peer_handle: engine.PeerHandle) !void {
 }
 
 /// Finish a send after it is queued on `session`, with its vow id published
-/// when it has one. From this point no failure is retryable as the original
-/// verb, because a retry would deliver the message twice: allocator or
+/// when it has one, or a dispatch that served its frame. From this point no
+/// failure is retryable as the original verb, because a retry would deliver
+/// the message twice: allocator or
 /// outbound pressure leaves the dirty row and its wake parked for the next
 /// drain. A session's failed drive ends that session in the drain. What else
 /// returns, a refusal of the shared Vat or a Node action's failure
@@ -599,11 +590,4 @@ pub fn finishSend(self: *Host, session: *HostSession, drive_now: bool) void {
 /// (for example a sturdyref cache hit whose completion is already queued).
 pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
     pumpCommitted(self) catch |err| endSession(self, session, err);
-}
-
-/// The tail of a dispatch on `session`: mark it dirty and pump. A session's
-/// failed drive ends that session in the drain. What returns is the retry set,
-/// a refusal of the shared Vat, or a Node action's failure (`drainWork`).
-pub fn finishDispatch(self: *Host, session: *HostSession) !void {
-    try dirtyThenPump(self, session.peer_handle);
 }

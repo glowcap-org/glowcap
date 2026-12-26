@@ -10,14 +10,14 @@ import {
 import { hostS } from "./internal/ffi/host.ts";
 import { ab } from "./internal/seam.ts";
 
-const states = {
-	[OBSERVER_WAITING]: "waiting",
-	[OBSERVER_CURRENT]: "current",
-	[OBSERVER_STALE]: "stale",
-	[OBSERVER_UNAVAILABLE]: "unavailable",
-	[OBSERVER_CLOSED]: "closed",
-} as const;
-export type ObservationState = typeof states[keyof typeof states];
+const states: ReadonlyMap<number, ObservationState> = new Map([
+	[OBSERVER_WAITING, "waiting"],
+	[OBSERVER_CURRENT, "current"],
+	[OBSERVER_STALE, "stale"],
+	[OBSERVER_UNAVAILABLE, "unavailable"],
+	[OBSERVER_CLOSED, "closed"],
+]);
+export type ObservationState = "waiting" | "current" | "stale" | "unavailable" | "closed";
 
 function u64(value: bigint): bigint {
 	if (typeof value !== "bigint" || BigInt.asUintN(64, value) !== value) {
@@ -27,7 +27,7 @@ function u64(value: bigint): bigint {
 }
 
 function state(value: number): ObservationState {
-	const name = states[value as keyof typeof states];
+	const name = states.get(value);
 	if (name == null) throw new Error("unknown observer state");
 	return name;
 }

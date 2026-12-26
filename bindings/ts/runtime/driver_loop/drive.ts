@@ -24,6 +24,7 @@ import {
 	INTERNAL,
 	INVALID_ARGUMENT,
 	OK,
+	TIMEOUT,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { GlowcapError, vowFailure } from "../errors.ts";
@@ -303,8 +304,9 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 					break;
 				}
 				case "sessionClosed": {
-					this._finishSessionCloseIfClosed(event.session);
-					const failure = event.primaryResult === OK ? null : driverFailureError(event, "session");
+					const spent = this._finishSessionCloseIfClosed(event.session);
+					const closed = event.primaryResult === OK || (event.primaryResult === TIMEOUT && spent !== null);
+					const failure = closed ? spent : driverFailureError(event, "session");
 					// The pump's EOF choreography, one tier up: `closeTransport`
 					// records local teardown and retires the shell so a later verb
 					// refuses CLOSED. The FFI side already broke the far vows and

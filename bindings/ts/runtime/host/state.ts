@@ -101,7 +101,7 @@ export abstract class HostState {
 	abstract kickActions(): Promise<void>;
 	abstract tryActions(): Promise<void>;
 	abstract drainParkedReleases(): void;
-	abstract recordBackgroundFailure(failure: unknown): void;
+	abstract retryTick(): Promise<void>;
 	abstract vowMinted(vow: bigint, trackGc?: boolean): void;
 	abstract awaitVow(vow: bigint): Promise<Argument>;
 	abstract abandonVow(vow: bigint): void;
@@ -142,9 +142,6 @@ export abstract class HostState {
 	// A loop drive failure outlives table teardown so promises observed after
 	// the loop failed receive the original cause rather than a generic close.
 	protected _terminalVowFailure: GlowcapError | null = null;
-	// The first failure from work detached from its immediate
-	// caller. The next verb head or terminal close barrier consumes the exact cause.
-	protected _backgroundFailure: { readonly error: unknown } | null = null;
 	// FIFO of settled-but-unobserved vow ids, for the eviction cap.
 	protected readonly _unobserved: Set<bigint> = new Set();
 	protected _oldestUnobserved?: { iterator: SetIterator<bigint>; remaining: number };
@@ -168,8 +165,9 @@ export abstract class HostState {
 	// A failed drain left work, and its retry is waiting to try again.
 	protected _drainOwed = false;
 	protected _drainRetry: Promise<void> | null = null;
-	// Ends that wait once the Host is released and nothing is left to drain.
-	protected _endDrainWait = () => {};
+	protected _retryTick: Promise<void> | null = null;
+	// Ends the tick early once the Host is released and nothing is left to retry.
+	protected _endRetryTick = () => {};
 	// Batches of popped actions that have not all run.
 	protected _runningBatches = 0;
 	// Async behaviors a tell started that have not settled. No answer bounds
@@ -353,10 +351,11 @@ export abstract class HostState {
 					return insideTurn();
 				},
 				kick: () => {
+					host.signalCloseActivity();
 					host.scheduleKick();
 				},
-				recordFailure: (failure) => host.recordBackgroundFailure(failure),
 				recordRelease: (failure) => host.recordCallerlessBindingFailure("host.release", failure),
+				releaseKept: () => void host.retryTick(),
 				abandonVow: (vow) => host.abandonVow(vow),
 				scheduleDrain: (run) => queueMicrotask(run),
 			});
@@ -377,13 +376,6 @@ export abstract class HostState {
 	/** Return a defensive copy of the durable identity seed. */
 	get seed(): Uint8Array {
 		return new Uint8Array(this._seed);
-	}
-
-	/** Transfer a retained task failure to a verb or terminal close barrier. */
-	protected _takeBackgroundFailure(): { readonly error: unknown } | null {
-		const failure = this._backgroundFailure;
-		this._backgroundFailure = null;
-		return failure;
 	}
 
 	/** The raw GlowcapHost handle. Binding-internal: `Session` mints and
@@ -477,7 +469,7 @@ export abstract class HostState {
 		const retained = Promise.resolve().then(() => {
 			if (controller.signal.aborted) return;
 			return run(controller.signal);
-		}).catch((error) => this.recordBackgroundFailure(error))
+		}).catch((error) => this.recordCallerlessBindingFailure("host.action", error))
 			.finally(() => {
 				if (this._dialTasks.get(key)?.promise === retained) this._dialTasks.delete(key);
 			});
@@ -491,7 +483,7 @@ export abstract class HostState {
 		const cancellations = this._dialCancellations ??= new Set();
 		// Register before abort notifies connector code that can re-enter the Host.
 		const cancellation = Promise.resolve().then(() => this.cancelDialTask(ticket, routeIndex))
-			.catch((error) => this.recordBackgroundFailure(error)).finally(() => {
+			.catch((error) => this.recordCallerlessBindingFailure("host.action", error)).finally(() => {
 				cancellations.delete(cancellation);
 			});
 		cancellations.add(cancellation);
@@ -588,15 +580,7 @@ export abstract class HostState {
 
 	protected _breakResolver(resolver: bigint, message: string): void {
 		if (this._raw === NULL) return;
-		const msg = new TextEncoder().encode(message);
-		try {
-			// The awaitable can finish after its calling session retired the answer.
-			checkHost(hostS.glowcap_host_resolver_abandon(this._raw, resolver, ab(msg), BigInt(msg.length)));
-		} catch (error) {
-			this.recordBackgroundFailure(error);
-		}
-		this.signalCloseActivity();
-		this.scheduleKick();
+		this._gc.breakResolver(resolver, message);
 	}
 
 	/** Arm the shared close-activity waiter. A close driver arms before it
@@ -606,9 +590,7 @@ export abstract class HostState {
 	 * armed driver shares the one promise. Binding-internal. */
 	armCloseActivity(): Promise<void> {
 		if (this._closeActivity == null) {
-			let resolve!: () => void;
-			const promise = new Promise<void>((r) => (resolve = r));
-			this._closeActivity = { promise, resolve };
+			this._closeActivity = Promise.withResolvers<void>();
 		}
 		return this._closeActivity.promise;
 	}

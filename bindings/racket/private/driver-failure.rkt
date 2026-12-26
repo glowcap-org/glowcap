@@ -13,6 +13,19 @@
 
 (provide (all-defined-out))
 
+;; The driver archive's own thread-local last-error slot, symbol-disjoint from
+;; the `glowcap_host_*` family's even though one library carries both.
+(define (driver-last-error) (read-last-error glowcap_driver_last_error))
+
+;; The driver archive's typed cause for the call that just failed.
+(define (driver-last-error-cause)
+  (define raw (make-GlowcapBreakCause 0 0 0))
+  (glowcap_driver_last_error_cause raw)
+  (define fields (break-cause-fields<-c raw))
+  (or (apply break-cause-from-fields fields) fields))
+
+(define (check/driver code) (check-with code driver-last-error driver-last-error-cause))
+
 ;; Marks a refusal produced by the loop drive itself, separating it from a
 ;; per-session effect that the shared drain may safely classify and continue.
 (struct exn:fail:loop-drive exn:fail:glowcap ())

@@ -33,9 +33,15 @@ const GLOWCAP_ERR_WOULD_BLOCK = shared.GLOWCAP_ERR_WOULD_BLOCK;
 /// consumed and the session is closing. Drain its typed `op:abort` and release
 /// it. `GLOWCAP_ERR_INTERNAL` with no last-abort is allocation failure before
 /// frame admission, so the same borrowed frame remains retryable. A session
-/// that is closing or failed refuses each later frame with
-/// `GLOWCAP_ERR_SESSION`. A zero-length frame, with NULL `bytes` or not, is
-/// no codec frame: it returns `GLOWCAP_ERR_CODEC` and aborts the session, as
+/// that has ended, whatever ended it, refuses every later feed and resume with
+/// `GLOWCAP_ERR_CLOSED`. That refusal takes no input, records no last-abort, and
+/// changes nothing `glowcap_host_session_transport_closed` answers, so drop the
+/// bytes and report the transport. A session has ended once it refused a frame,
+/// its partner aborted, it was cancelled, its FINISH ran to its end, or the Host
+/// ended it, whether or not you took its CLOSE action. Frames behind the one that
+/// ended a session are dropped unread, and that feed succeeds unless the frame
+/// itself failed. A zero-length frame, with NULL `bytes` or not, is no codec
+/// frame: it returns `GLOWCAP_ERR_CODEC` and aborts the session, as
 /// an empty message-framed packet does. NULL `bytes` under a nonzero length
 /// is refused `GLOWCAP_ERR_NULL_POINTER`.
 pub fn glowcap_host_session_feed(raw: ?*GlowcapHostSession, frame_in: ?*const GlowcapFrame) callconv(.c) i32 {
@@ -100,6 +106,18 @@ pub fn glowcap_host_session_feed_packet(
 /// dispatch and its queued outbound is at the waterline: the input stays
 /// held, so the caller drains outbound and calls again. Refused inside a
 /// callback.
+///
+/// A failed resume is read as a failed feed is, by `glowcap_host_session_last_abort`:
+///
+/// - `GLOWCAP_ERR_INTERNAL` with no last-abort: no memory. The Host still holds
+///   the input it has not served, so wait `GLOWCAP_HOST_MEMORY_RETRY_MS` and call
+///   again. You have no bytes to feed again.
+/// - Any failure with a last-abort: the session has ended, on this input or before
+///   it. Drain its typed abort and release it. The code can be `GLOWCAP_ERR_CLOSED` where a feed
+///   of the same bytes names the codec or session failure, so read the cause from
+///   the last-abort.
+/// - `GLOWCAP_ERR_CLOSED` with no last-abort: the session had already ended, and
+///   there is nothing to resume.
 pub fn glowcap_host_session_resume_feed(raw: ?*GlowcapHostSession) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -114,6 +132,7 @@ pub fn glowcap_host_session_resume_feed(raw: ?*GlowcapHostSession) callconv(.c) 
 /// one bare frame. Free `out_frame` through `glowcap_managed_frame_release`.
 /// No behavior runs inside this call. A frame it returns can make room for
 /// held input, which the next action drain runs. Refused inside a callback.
+/// `glowcap_host_session_take_outbound` states what a failed take means.
 pub fn glowcap_host_session_take_packet(
     raw: ?*GlowcapHostSession,
     out_frame: ?*GlowcapManagedFrame,
@@ -132,6 +151,21 @@ pub fn glowcap_host_session_take_packet(
 /// Free `out_frame` through `glowcap_managed_frame_release`. No behavior runs
 /// inside this call. A frame it returns can make room for held input, which
 /// the next action drain runs. Refused inside a callback.
+///
+/// A take that fails hands over no frame, and what it means is one of three:
+///
+/// - `GLOWCAP_ERR_INTERNAL` with no last-abort: no memory for a message of a sealed
+///   session's handshake. It is still queued, so take again later.
+/// - Any failure with a last-abort: a sealed session's frame could not be sealed. The
+///   frame is lost and the Host has ended the session. Report
+///   `GLOWCAP_TRANSPORT_ABANDONED`, because no write failed, and
+///   `glowcap_host_session_transport_closed` answers with the Host's failure.
+/// - `GLOWCAP_ERR_NULL_POINTER`, `GLOWCAP_ERR_INVALID_ARGUMENT`, or
+///   `GLOWCAP_ERR_BUFFER_TOO_SMALL`: the call was refused and took nothing.
+///
+/// A session that ended owes at most the output its FINISH had queued. A frame it does
+/// not owe, anything after a CANCEL or the `op:abort` that ends a FINISH, records
+/// nothing when it cannot be sealed, and the next take finds none.
 pub fn glowcap_host_session_take_outbound(
     raw: ?*GlowcapHostSession,
     out_frame: ?*GlowcapManagedFrame,

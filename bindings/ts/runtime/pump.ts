@@ -12,26 +12,21 @@
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outPointer, outUsize, readBytes, releaseManagedFrame } from "./internal/seam.ts";
-import {
-	type AbortDetail,
-	abortDomainLabel,
-	checkHost,
-	GlowcapError,
-	hostError,
-	type PartnerAbort,
-	retainSecondaryFailure,
-	secondaryFailures,
-} from "./errors.ts";
+import { type AbortDetail, abortDomainLabel, checkHost, GlowcapError, hostError, type PartnerAbort } from "./errors.ts";
 import { L } from "./internal/layout.ts";
 import {
 	CLOSED,
 	DRIVER_MAX_WAIT_MS,
+	HANDSHAKE_TIMEOUT_MS,
+	INTERNAL,
 	INVALID_ARGUMENT,
 	LIFECYCLE_TERMINATING,
+	NULL_POINTER,
 	OK,
 	SESSION,
 	SESSION_END_CLEAN,
 	SESSION_END_SESSION,
+	SESSION_END_TRANSPORT,
 	SESSION_END_TRANSPORT_DISCARDED,
 	TIMEOUT,
 	TRANSPORT_ABANDONED,
@@ -57,16 +52,12 @@ export interface PumpHandle {
 	readonly sessionOpen: boolean;
 	/** The Session `#closing` flag alone (not `#released`). */
 	closingFlag: boolean;
-	/** Teardown has begun: `closingFlag || released`. */
-	readonly closing: boolean;
 	/** Exact first byte-channel failure retained by the owning Session. */
 	readonly wireFailure: { readonly error: unknown } | null;
 	/** Start the deadline that ends the session's last work. */
 	startCloseDeadline(): void;
 	/** Wait for `work`, or reject at the close deadline if one is running. */
 	withinCloseDeadline(work: Promise<void>): Promise<void>;
-	/** Retain an exact terminal failure discovered by this pump. */
-	recordWireFailure(error: unknown): void;
 	/** Attach a later failure to the one that ended this session, or make it
 	 * that failure when none came first. */
 	recordWireConsequence(error: unknown): void;
@@ -76,6 +67,8 @@ export interface PumpHandle {
 	/** Whether the writer took a frame it has not finished writing, which the
 	 * core counts as sent. */
 	frameUnwritten: boolean;
+	/** The Host accepted this session's one transport report. */
+	transportReported: boolean;
 	/** The core delivered CLOSE, and the writer owns the transport close. */
 	readonly closeDelivered: boolean;
 	/** Wake the writer; returns the pass that takes every frame queued so far. */
@@ -101,6 +94,9 @@ export interface PumpHandle {
 	kickActions(): Promise<void>;
 	/** Make one drain, and leave the retry of a failed one to the Host. */
 	tryActions(): Promise<void>;
+	/** Wait for the Host's next retry tick, for no longer than the session
+	 * lasts. */
+	waitForMemory(): Promise<void>;
 	/** Start an action drain without waiting for it. */
 	scheduleKick(): void;
 	/** Wake any parked close driver after an FFI verb that can advance
@@ -120,23 +116,47 @@ export interface PumpHandle {
 async function driveHandshake(h: PumpHandle, onFirstInbound?: () => void): Promise<void> {
 	await h.kickActions();
 	let waitingForPartner = true;
-	while (!h.sessionOpen) {
-		const chunk = await h.read();
+	let reading = true;
+	while (reading && !h.sessionOpen) {
+		let chunk: Uint8Array | null;
+		try {
+			chunk = await h.read();
+		} catch (error) {
+			if (h.transportClosing) throw error;
+			reportTransportClosed(h, TRANSPORT_READ_FAILED, error);
+			throw h.wireFailure === null ? error : h.wireFailure.error;
+		}
 		if (chunk === null) {
+			if (h.transportClosing) throw handshakeClosed();
 			// The Host knows whether the partner's stream was cut inside the hello.
-			if (!h.transportClosing) {
-				reportTransportClosed(h, TRANSPORT_ENDED);
-				if (h.wireFailure !== null) throw h.wireFailure.error;
-			}
-			throw new GlowcapError(CLOSED, "connection closed during the OCapN handshake");
+			reportTransportClosed(h, TRANSPORT_ENDED);
+			break;
 		}
 		if (waitingForPartner) {
 			waitingForPartner = false;
 			onFirstInbound?.();
 		}
-		await feed(h, chunk);
+		reading = await feed(h, chunk);
 	}
+	if (h.sessionOpen) return;
+	throw h.wireFailure === null ? handshakeClosed() : h.wireFailure.error;
 }
+
+function handshakeClosed(): GlowcapError {
+	return new GlowcapError(CLOSED, "connection closed during the OCapN handshake");
+}
+
+/** How long a partner has to finish the keyed handshake once the byte channel
+ * is open, on both halves: what `connect` allows a dialed partner, and what a
+ * listener allows an accepted one.
+ *
+ * Matches the CLI's own product default. Something finite is the point: this
+ * project's rule for CapTP waits is that an unbounded one is a hang rather than
+ * a slow success, and neither half of a connection is exempt. It bounds the
+ * handshake alone, never opening the channel: a TCP connect keeps the runtime's
+ * own timeout, and an iroh dial-by-id is one transport attempt, both spent
+ * before the handshake starts. */
+export { HANDSHAKE_TIMEOUT_MS };
 
 /** How long a handshake may take. A number of milliseconds counts from the
  * start, and `null` or zero sets no limit. `afterFirstInboundMs` counts from
@@ -204,8 +224,8 @@ function handshakeWithin(h: PumpHandle, budget: HandshakeBudget): Promise<void> 
  * cleanly; rejects on a transport or protocol error. */
 export async function serveLoop(h: PumpHandle): Promise<void> {
 	try {
-		await resumeFeed(h);
-		while (true) {
+		let reading = await resumeFeed(h);
+		while (reading) {
 			if (h.released || h.closeDelivered) break;
 			// Leave the read loop, then run the shared release choreography
 			// below. Returning here would resolve serve() while the Host still
@@ -223,7 +243,7 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 				break; // clean EOF
 			}
 			if (h.closeDelivered) break;
-			await feed(h, chunk);
+			reading = await feed(h, chunk);
 		}
 	} catch (err) {
 		if (!h.transportClosing) h.recordWireConsequence(err);
@@ -276,55 +296,83 @@ async function finishOutput(h: PumpHandle): Promise<void> {
 	}
 }
 
-/** Tell the core how this session's transport ended, and record the failures
- * its answer names. `error` is the transport's own, when it failed. A repeated
- * report records nothing new. */
+/** Tell the core how this session's transport ended, once, and record the
+ * failures its answer names. `error` is the transport's own, when it failed.
+ * After the report only a write still in flight can fail, and that failure is
+ * the session's. A refused report retired nothing, so the next one asks again. */
 export function reportTransportClosed(h: PumpHandle, end: number, error?: unknown): void {
+	const own = end === TRANSPORT_READ_FAILED || end === TRANSPORT_WRITE_FAILED ? [error] : [];
+	for (const failure of h.transportReported ? own : askSessionEnd(h, end, own)) h.recordWireConsequence(failure);
+}
+
+/** Make the report, and return the failures the session ended with, the cause
+ * first. */
+function askSessionEnd(h: PumpHandle, end: number, own: readonly unknown[]): readonly unknown[] {
 	const text = utf8Encoder.encode("connection closed");
 	const out = new Uint8Array(4);
-	const unwritten = h.frameUnwritten ? 1 : 0;
 	const rc = hostS.glowcap_host_session_transport_closed(
 		h.ptr,
 		ab(text),
 		BigInt(text.length),
 		end,
-		unwritten,
+		h.frameUnwritten ? 1 : 0,
 		ab(out),
 	);
-	// A refused report retired nothing, and the release reports again.
-	const refusal = rc === OK ? null : hostError(rc);
+	if (rc !== OK) return [...own, hostError(rc)];
+	h.transportReported = true;
 	const outcome = new DataView(out.buffer).getUint32(0, true);
-	if (refusal === null && outcome === SESSION_END_CLEAN) return;
-	if (outcome === SESSION_END_SESSION) recordAbort(h);
-	if (end === TRANSPORT_READ_FAILED || end === TRANSPORT_WRITE_FAILED) h.recordWireConsequence(error);
-	if (outcome === SESSION_END_TRANSPORT_DISCARDED) recordAbort(h);
-	if (refusal !== null) h.recordWireConsequence(refusal);
+	switch (outcome) {
+		case SESSION_END_CLEAN:
+			return [];
+		case SESSION_END_TRANSPORT:
+			return own;
+		case SESSION_END_TRANSPORT_DISCARDED:
+			return [...own, sessionFailure(h)];
+		case SESSION_END_SESSION:
+			return [sessionFailure(h), ...own];
+		default:
+			return [...own, new GlowcapError(INTERNAL, `glowcap ABI returned unknown session end ${outcome}`)];
+	}
 }
 
-/** Record the failure the Host ended this session with, unless a refused feed
- * or an earlier report already did. */
-function recordAbort(h: PumpHandle): void {
-	const abort = lastAbort(h);
-	if (abort === null) return;
-	const first = h.wireFailure?.error;
-	const recorded = [first, ...secondaryFailures(first)].some((error) =>
-		error instanceof GlowcapError && error.abort?.errorName === abort.errorName
-	);
-	if (recorded) return;
-	const failure = new GlowcapError(SESSION, `the session ended with ${abort.errorName}`);
-	failure.abort = abort;
-	h.recordWireConsequence(failure);
+/** The failure the Host ended this session with. */
+function sessionFailure(h: PumpHandle): unknown {
+	try {
+		const abort = lastAbort(h);
+		if (abort === null) return new GlowcapError(INTERNAL, "the Host named no failure for the session it ended");
+		const failure = new GlowcapError(SESSION, `the session ended with ${abort.errorName}`);
+		failure.abort = abort;
+		return failure;
+	} catch (error) {
+		return error;
+	}
 }
 
 /** Feed freshly read transport packets to the core. The Host session decides
  * from transport metadata whether a packet is a byte-stream chunk or one bare
- * frame; the binding never branches on concrete transport names. */
-export async function feed(h: PumpHandle, chunk: Uint8Array): Promise<void> {
-	while (true) {
-		if (h.released) return;
-		const inputWasClosed = inputAlreadyClosed(h);
+ * frame; the binding never branches on concrete transport names. Resolves to
+ * whether to go on reading. */
+function feed(h: PumpHandle, chunk: Uint8Array): Promise<boolean> {
+	const bytes = ab(chunk);
+	return giveInput(h, () => hostS.glowcap_host_session_feed_packet(h.ptr, bytes, BigInt(bytes.length)));
+}
+
+/** Resume input the Host retained during a prior feed: frames held behind
+ * the handshake open, or input held while the session sat at its outbound
+ * high-water mark. Message-framed sessions have no hidden tail. */
+function resumeFeed(h: PumpHandle): Promise<boolean> {
+	return giveInput(h, () => hostS.glowcap_host_session_resume_feed(h.ptr));
+}
+
+/** Give the core one input, again for as long as it asks for the same one, by
+ * the rule `glowcap_host_session_feed_bytes` states. Pressure consumed nothing
+ * and never ends a session: the input waits for outbound room, or for the
+ * Host's next retry tick when there was no memory. Any other refusal means the
+ * session takes no more, and this resolves to false. */
+async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
+	while (!h.released) {
 		// Behaviors run synchronously inside this call.
-		const rc = hostS.glowcap_host_session_feed_packet(h.ptr, ab(chunk), BigInt(chunk.length));
+		const rc = give();
 		// Parked releases drain before the refusal check, matching the Python
 		// and Rust pumps, so a mid-feed close's C release never waits behind a
 		// refused feed's raise.
@@ -332,56 +380,41 @@ export async function feed(h: PumpHandle, chunk: Uint8Array): Promise<void> {
 		// The feed dispatched frames and may have advanced close-relevant state
 		// even when it queued no action; wake any parked close driver.
 		h.signalCloseActivity();
-		// Cancellation can seal ingress before its CLOSE action is delivered.
-		// That pre-existing close barrier is not a new wire failure.
-		if (rc === OK || (rc === CLOSED && inputWasClosed)) break;
-		if (rc === WOULD_BLOCK) {
-			await awaitOutboundRoom(h);
-			continue;
+		if (rc === OK) {
+			// Do not wait for a retry, which could outlast the partner's stream.
+			await h.tryActions();
+			return true;
 		}
-		await raiseFeedRefusal(h, rc);
+		if (rc === WOULD_BLOCK) await writeQueued(h);
+		else if (rc === INTERNAL && lastAbort(h) === null) await h.waitForMemory();
+		else {
+			await inputRefused(h, rc);
+			return false;
+		}
 	}
-	// Do not wait for a retry, which could outlast the partner's stream.
-	await h.tryActions();
+	return false;
 }
 
-/** The core refused input until its outbound queue drains below the
- * high-water mark. Drain queued work into frames, then wait for the writer to
- * take them before the caller feeds again. */
-async function awaitOutboundRoom(h: PumpHandle): Promise<void> {
+/** Report the end of a session that refused its input. The Host's answer names
+ * the failure, and a clean answer means the input came after the end and is
+ * dropped. The Host knows nothing of a call it refused as misuse, so that
+ * refusal is itself the failure. */
+async function inputRefused(h: PumpHandle, rc: number): Promise<void> {
+	const misuse = rc === INVALID_ARGUMENT || rc === NULL_POINTER ? hostError(rc) : null;
+	// The report ends the session, so what the Host queued is written first.
+	h.startCloseDeadline();
+	const [written] = await Promise.allSettled([h.withinCloseDeadline(writeQueued(h))]);
+	if (!h.released) reportTransportClosed(h, TRANSPORT_ABANDONED);
+	if (misuse !== null) h.recordWireConsequence(misuse);
+	// A failed write closed the transport and is already recorded.
+	if (written.status === "rejected" && !h.transportClosing) h.recordWireConsequence(written.reason);
+}
+
+/** Drain queued work into frames, then wait for the writer to take them. Behind
+ * a CLOSE the writer's last pass takes them all, and may already be running. */
+async function writeQueued(h: PumpHandle): Promise<void> {
 	await h.kickActions();
-	await h.written(h.requestFlush());
-}
-
-/** Resume input the Host retained during a prior feed: frames held behind
- * the handshake open, or input held while the session sat at its outbound
- * high-water mark (a would-block waits for outbound room and retries).
- * Message-framed sessions have no hidden tail. */
-async function resumeFeed(h: PumpHandle): Promise<void> {
-	while (true) {
-		if (h.released) return;
-		const inputWasClosed = inputAlreadyClosed(h);
-		const rc = hostS.glowcap_host_session_resume_feed(h.ptr);
-		h.drainParkedReleases();
-		h.signalCloseActivity();
-		// Cancellation can seal ingress before its CLOSE action is delivered.
-		// That pre-existing close barrier is not a new wire failure.
-		if (rc === OK || (rc === CLOSED && inputWasClosed)) break;
-		if (rc === WOULD_BLOCK) {
-			await awaitOutboundRoom(h);
-			continue;
-		}
-		await raiseFeedRefusal(h, rc);
-	}
-	// Do not wait for a retry, which could outlast the partner's stream.
-	await h.tryActions();
-}
-
-/** Observe the core's admission phase before dispatch, only during local
- * close. FINISH still admits input that can fail. The u32 projection is
- * call-scoped storage, named in the memory ledger, with no per-session field. */
-function inputAlreadyClosed(h: PumpHandle): boolean {
-	return h.closing && sessionEnded(h.ptr);
+	await (h.closeDelivered ? h.writerExited : h.written(h.requestFlush()));
 }
 
 /** Whether the core ended this session, though its CLOSE may still be queued. */
@@ -446,36 +479,6 @@ export function lastAbort(h: PumpHandle): AbortDetail | null {
 	};
 }
 
-/** Capture last_error / last_abort before another verb can clobber them,
- * then run the shared action drain so the projected op:abort (and any
- * CLOSE/FAIL queued with it) leave through the same spine as a steady
- * FLUSH, not a private `take_outbound` path. The serve loop reports the
- * transport closed next, so the abort must be written first. */
-export async function raiseFeedRefusal(
-	h: PumpHandle,
-	rc: number,
-): Promise<never> {
-	const err = hostError(rc);
-	// Publish before diagnostics or the final drain can retire the Session.
-	// Every terminal observer must retain the refusal which caused that work.
-	h.recordWireFailure(err);
-	try {
-		err.abort = lastAbort(h);
-	} catch (diagnosticFailure) {
-		retainSecondaryFailure(err, diagnosticFailure);
-	}
-	try {
-		await h.kickActions();
-		await h.written(h.requestFlush());
-	} catch (drainFailure) {
-		// The local typed refusal remains primary, but projecting its abort and
-		// terminal effects is part of the same failed operation. Retain that
-		// secondary cause instead of making the diagnostic disappear.
-		retainSecondaryFailure(err, drainFailure);
-	}
-	throw err;
-}
-
 /** Drain every transport-ready packet on this CapTP session and write its
  * prefix/body pair in order. Only the session's writer calls this, so one
  * drain runs at a time. Byte-stream sessions receive an outer-frame prefix.
@@ -492,7 +495,10 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 			ab(prefixLen),
 		);
 		if (rc === WOULD_BLOCK) return;
-		checkHost(rc);
+		if (rc !== OK) {
+			await takeRefused(h, rc);
+			continue;
+		}
 		h.frameUnwritten = true;
 		let frame: Uint8Array;
 		try {
@@ -512,4 +518,16 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 		await h.write(frame);
 		h.frameUnwritten = false;
 	}
+}
+
+/** Act on a failed take, by the rule `glowcap_host_session_take_outbound`
+ * states. A frame refused for want of memory is still queued, so this returns
+ * when it can be taken again. When the Host ended the session inside the take,
+ * its answer to the transport report names the failure. */
+async function takeRefused(h: PumpHandle, rc: number): Promise<void> {
+	const refusal = hostError(rc);
+	const ended = lastAbort(h) !== null;
+	if (rc === INTERNAL && !ended) return await h.waitForMemory();
+	if (!ended) h.recordWireConsequence(refusal);
+	throw refusal;
 }

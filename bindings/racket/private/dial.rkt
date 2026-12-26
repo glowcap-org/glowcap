@@ -258,7 +258,7 @@
 ;; dial breaks every waiting redeem with the reason. The exporter connection
 ;; is kept pumped by a background serve so the withdraw's resolution and
 ;; any later routed traffic are read.
-(define (run-dial! m ticket route-index [cancelled? (lambda () #f)])
+(define (run-dial! m ticket route-index cancelled? cancelled)
   ;; Clone the concrete attempt's parsed locator, then dial. The
   ;; dynamic-wind after-thunk is the terminal guard: a break aimed at the
   ;; executing green thread cannot strand the already-popped ticket.
@@ -293,22 +293,17 @@
              (check/host src-rc)
              (values loc (and source (host-session-for-ptr m source)))))))
        (set! c (dial-exporter m loc introducer (cons ticket route-index)))
-       (let retry ()
-         (unless (or (cancelled?) (unbox (host-released? m)))
-           (with-host-drain m
-             (lambda ()
-               ;; Commit the report and its local ownership together before draining.
-               (parameterize-break
-                #f
-                (define-values (committed? adopted) (host-dialed! m ticket route-index (session-ptr c)))
-                (when committed?
-                  (set! adopted? adopted)
-                  (set! reported? #t)))
-               (if reported? (drain-host-actions! m) no-drain-effects)))
-           (unless reported?
-             (park 'connect #:ms 10)
-             (retry))))
-       (void)))
+       (report-dial!
+        m cancelled? cancelled
+        (lambda ()
+          ;; Commit the report and its local ownership together before draining.
+          (parameterize-break
+           #f
+           (define-values (committed? adopted) (host-dialed! m ticket route-index (session-ptr c)))
+           (when committed?
+             (set! adopted? adopted)
+             (set! reported? #t))
+           committed?)))))
    (lambda ()
      ;; Cleanup and post-commit serve ownership must both survive a pending
      ;; break. The after-thunk runs exactly once, so a reported session gets
@@ -317,11 +312,12 @@
       #f
       (if reported?
           (if adopted?
+              ;; No caller holds this session, so its failure is the DIAL action's.
               (thread
                (lambda ()
                  (with-handlers ([converts-to-broken?
                                   (lambda (error)
-                                    (record-host-runtime-failure! m error))])
+                                    (host-record-binding-failure! m "host.action" error))])
                    (session-serve c))))
               (retain-host-cleanup-failure! m (lambda () (session-close! c))))
           (begin
@@ -329,22 +325,28 @@
             ;; the transactional C Host contract.
             (when c
               (retain-host-cleanup-failure! m (lambda () (session-close! c))))
-            (unless (or (cancelled?) (unbox (host-released? m)))
-              (retain-host-cleanup-failure!
-               m
-               (lambda ()
-                (let retry ()
-                  (unless (or (cancelled?) (unbox (host-released? m)))
-                    (define committed?
-                      (with-host-drain m
-                        (lambda ()
-                          (if (host-dial-failed! m ticket route-index cause failure)
-                              (values (drain-host-actions! m) #t)
-                              (values no-drain-effects #f)))))
-                    (unless committed?
-                      (park 'connect #:ms 10)
-                      (retry)))))))))))))
+            (retain-host-cleanup-failure!
+             m
+             (lambda ()
+               (report-dial!
+                m cancelled? cancelled
+                (lambda () (host-dial-failed! m ticket route-index cause failure)))))))))))
 
+;; Make a dial's `report` until the Host has the memory to take it, once for each tick of
+;; its retry timer, and drain what the report queued. A cancelled dial reports nothing, and
+;; its cancellation ends the wait even while breaks are off.
+(define (report-dial! m cancelled? cancelled report)
+  (let retry ()
+    (unless (or (cancelled?) (unbox (host-released? m)))
+      (define tick
+        (with-host-drain m
+          (lambda ()
+            (if (report)
+                (values (drain-host-actions! m) #f)
+                (values no-drain-effects (retry-later! m))))))
+      (when tick
+        (park 'connect tick cancelled)
+        (retry)))))
 
 (module+ test
   (require rackunit)

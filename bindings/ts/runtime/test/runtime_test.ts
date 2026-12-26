@@ -34,6 +34,7 @@ import type { Session } from "../session.ts";
 import { requireArchiveFingerprint } from "../internal/ffi/runtime.ts";
 import { curlTransportArgs, HardFailError, requireSecureReleaseUrl } from "../internal/ffi/release_security.ts";
 import { deferFinalizerRetry, pendingFinalizerRetryCount } from "../finalizer_retry.ts";
+import { alignedBlock } from "../../test/aligned_block.ts";
 import { assert } from "../../test/assert.ts";
 
 function fakeSession(id: number): Session {
@@ -305,8 +306,8 @@ Deno.test("allocator callback exceptions stay inside the Context boundary", () =
 	assert(failures[0].primaryMessage === "allocator refused", "allocator detail changed");
 
 	const context = Context.withAllocator({
-		alloc(size) {
-			return new Uint8Array(size);
+		alloc(size, alignment) {
+			return alignedBlock(size, alignment);
 		},
 		free() {
 			throw new Error("free refused");

@@ -547,6 +547,7 @@ comptime {
         _ = @import("c_abi/host/frame_admission_test.zig");
         _ = @import("c_abi/host/transport_close_test.zig");
         _ = @import("c_abi/host/transport_outcome_test.zig");
+        _ = @import("c_abi/host/feed_state_test.zig");
         _ = @import("c_abi/host/release_retry_test.zig");
         _ = @import("c_abi/host/take_outbound_test.zig");
         _ = @import("c_abi/host/thread_affinity_test.zig");

@@ -80,6 +80,12 @@ export class DriverLoop extends DriverLoopConnections {
 		}
 	}
 
+	/** The loop that drives `host`, which takes the Host over when none does. */
+	static of(host: Host, opts: DriverLoopOptions = {}): DriverLoop {
+		const loop = host.driverLoop;
+		return loop instanceof DriverLoop ? loop : DriverLoop.takeHost(host, opts);
+	}
+
 	/** Transfer an existing quiescent Host to a driver loop. The FFI claim is
 	 * transactional: a refused claim leaves the Host byte-fed and usable. Once
 	 * it succeeds, the original wrapper remains attached to the loop and the

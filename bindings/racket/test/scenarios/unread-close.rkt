@@ -7,12 +7,16 @@
          "../../private/session/close.rkt"
          "../../private/session/outbound.rkt"
          "../../private/session/state.rkt"
+         "../../private/session/transport-end.rkt"
          "../../private/host.rkt"
          (only-in "../../private/host/state.rkt" host-take-failures!)
          "../../private/async.rkt"
          "../../private/constants.rkt"
          "../../private/errors.rkt"
          "support.rkt")
+
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
 
 ;; Wait until the socket under `out` takes no more bytes, so a write still under
 ;; way has parked. The kernel can grow its buffers while they fill, so the socket

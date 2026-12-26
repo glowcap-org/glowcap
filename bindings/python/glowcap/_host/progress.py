@@ -34,7 +34,8 @@ async def _next_loop_turn() -> None:
 class _ProgressMixin(HostMixinBase):
     _waiting_drain: asyncio.Task[None] | None
     _drain_failing: bool
-    _drain_retry: asyncio.TimerHandle | None
+    _drain_paused: bool
+    _retry_timer: asyncio.TimerHandle | None
 
     @functools.cached_property
     def action_handlers(self) -> _Handlers:
@@ -180,13 +181,25 @@ class _ProgressMixin(HostMixinBase):
         task = session._start_terminal_coordinator()
 
         def done(finished: asyncio.Task[None]) -> None:
-            self._session_retirements.discard(session)
             if not finished.cancelled():
                 finished.exception()
-            for error in session.terminal_failures:
-                self._track_session_retirement_failure(error)
+            self._session_retired(session)
 
         task.add_done_callback(done)
+
+    def _session_retired(self, session: Session) -> None:
+        """Give a retired session's failures their owner once. No caller holds a
+        session the Host dialed for itself, so the first is its DIAL action's."""
+        if session not in self._session_retirements:
+            return
+        self._session_retirements.discard(session)
+        failures = session.terminal_failures
+        if session.host_dialed:
+            if failures:
+                self._record_callerless_failure("host.action", failures[0])
+            return
+        for error in failures:
+            self._track_session_retirement_failure(session, error)
 
     async def _join_session_retirements(self) -> None:
         """Join each Session's shared outcome without cancelling its effects."""
@@ -194,9 +207,7 @@ class _ProgressMixin(HostMixinBase):
             pending = tuple(self._session_retirements)
             await asyncio.gather(*(session._await_terminal() for session in pending), return_exceptions=True)
             for session in pending:
-                for error in session.terminal_failures:
-                    self._record_terminal_failure(error)
-            self._session_retirements.difference_update(pending)
+                self._session_retired(session)
 
     async def _join_action_drains(self) -> None:
         current = asyncio.current_task()
@@ -222,10 +233,11 @@ class _ProgressMixin(HostMixinBase):
         def done(finished: asyncio.Task) -> None:
             if self._dial_tasks.get(key) is finished:
                 self._dial_tasks.pop(key, None)
-            # Retrieve terminal exceptions so Host-owned cancellation does not
-            # become an unhandled task warning.
-            if not finished.cancelled():
-                finished.exception()
+            # A connector's failure is the route's, and its report carries it. An
+            # Exception gets here only when the Host refused that report.
+            error = None if finished.cancelled() else finished.exception()
+            if isinstance(error, Exception):
+                self._record_callerless_failure("host.action", error)
             if self._raw:
                 self.schedule_kick()
 
@@ -264,7 +276,8 @@ class _ProgressMixin(HostMixinBase):
         """Apply the retry rule ``glowcap_host_next_action`` states. A failed
         drain is the Host's failure and loses no action, so the Host records a
         run of failures once and makes one try every ``HOST_MEMORY_RETRY_MS``
-        while it lives. Every other kick waits for that try."""
+        while it lives. Every other kick waits for that try. Only a failed drain
+        comes here, never a refused release."""
         if failure is None:
             if self._drain_failing:
                 self._drain_failing = False
@@ -273,36 +286,59 @@ class _ProgressMixin(HostMixinBase):
         if not self._drain_failing:
             self._drain_failing = True
             self._record_callerless_failure("host.drain", failure)
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return  # The next verb or loop step tries again.
-        self._drain_retry = loop.call_later(_abi.HOST_MEMORY_RETRY_MS / 1000, self._retry_drain)
-        for session in tuple(self._sessions.values()):
-            session.bound_failed_drain()
+        self._drain_paused = self._arm_retry_timer()
+        if self._drain_paused:
+            for session in tuple(self._sessions.values()):
+                session.bound_failed_drain()
 
-    def _retry_drain(self) -> None:
-        self._drain_retry = None
-        self.schedule_kick()
+    def _arm_retry_timer(self) -> bool:
+        """Start the one timer for whatever waits on memory or room, unless it
+        runs. False without a running loop, where the next verb or loop step
+        tries again."""
+        if self._retry_timer is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return False
+            self._retry_timer = loop.call_later(_abi.HOST_MEMORY_RETRY_MS / 1000, self._retry_waiting)
+        return True
+
+    def _retry_waiting(self) -> None:
+        """Try whatever the Host had no memory or room for again. No part waits
+        for another."""
+        self._retry_timer = None
+        self._drain_paused = False
+        self._retry_ticks += 1
+        self._drain_progress.set()
+        self.drain_gc()
+        if self._drain_failing:
+            self.schedule_kick()
+
+    async def wait_for_retry(self, over: Callable[[], bool]) -> None:
+        """Wait for the one timer's next tick, or until ``over``, which a release
+        or a delivered CLOSE can change. Binding-internal."""
+        self._arm_retry_timer()
+        ticks = self._retry_ticks
+        while self._retry_ticks == ticks and not over():
+            self._drain_progress.clear()
+            await self._drain_progress.wait()
 
     def drain_gc(self) -> None:
         """Make the releases that finalizers parked, ahead of a verb or a loop
-        step. A refusal is never the caller's failure. The Host refuses a vow's
-        release inside a callback, so there they wait. Binding-internal."""
-        if self._drain_retry is not None or _inside_callback():
-            return
-        failure = self._gc.drain_gc()
-        # The driver loop owns the action drain of its Host, so these releases
-        # are all this Host drains itself.
-        if failure is not None or self._driver_loop is not None:
-            self._drain_ended(failure)
+        step. A refusal is never the caller's failure, and one that clears with
+        time holds nothing else back. The Host refuses a vow's release inside a
+        callback, so there they wait. Binding-internal."""
+        if not _inside_callback() and self._gc.drain_gc():
+            self._arm_retry_timer()
 
-    def _retire_drain_retry(self) -> None:
+    def _retire_retry_timer(self) -> None:
         """End the retries with the Host. Binding-internal."""
-        if self._drain_retry is not None:
-            self._drain_retry.cancel()
-            self._drain_retry = None
-        self._drain_failing = False
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
+        self._drain_failing = self._drain_paused = False
+        self._retry_ticks += 1
+        self._drain_progress.set()
 
     async def drain_for(self, session: Session) -> None:
         """Drain until no action waits, for a session that cannot go on before
@@ -349,14 +385,13 @@ class _ProgressMixin(HostMixinBase):
             if not self._raw:
                 return
             while True:
-                if not self._raw or self._drain_retry is not None:
+                if not self._raw or self._drain_paused:
                     return
-                # A refused release costs the rest of the drain only its result.
-                release_failure = self._gc.drain_gc()
+                self.drain_gc()
                 # The FFI drain resumes queued Host work before its first
                 # external action and may synchronously invoke a behavior.
                 parked, yielded, drain_failure = _park_actions(self)
-                self._drain_ended(drain_failure or release_failure)
+                self._drain_ended(drain_failure)
                 if not parked and not yielded:
                     return
                 for action in parked:

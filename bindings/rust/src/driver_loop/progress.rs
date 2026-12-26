@@ -43,20 +43,18 @@ impl LoopShared {
 				// `Ref`'s op:gc-exports flushes in the very step this kick runs.
 				crate::finalizer::drain();
 				let gc_result = host.as_ref().map_or(Ok(()), crate::gc::drain);
-				let result = gc_result.and_then(|()| self.driver.step(0));
+				let result = gc_result.and_then(|()| self.driver.advance(0));
 				self.stepping.set(false);
 				result
 			};
 			crate::finalizer::drain();
 			match outcome {
-				Ok(Some(events)) => {
+				Ok(true) => {
 					steps += 1;
-					if !events.is_empty() {
-						self.dispatch(events);
-					}
+					self.dispatch_events()?;
 					self.advance_closing_listeners();
 				}
-				Ok(None) => break,
+				Ok(false) => break,
 				Err(error) => return Err(error),
 			}
 		}
@@ -76,139 +74,148 @@ impl LoopShared {
 		Ok(())
 	}
 
-	pub(super) fn dispatch(self: &Rc<Self>, events: Vec<LoopEvent>) {
+	/// Take and carry out every event the driver has queued. Each is carried out
+	/// before the next is taken, because one can release the session that a later
+	/// one names, and the driver then skips that later one.
+	pub(super) fn dispatch_events(self: &Rc<Self>) -> Result<()> {
+		let mut dispatched = false;
+		while !self.released.get()
+			&& let Some(event) = self.driver.next_event()?
+		{
+			self.dispatch(event);
+			dispatched = true;
+		}
+		if dispatched {
+			crate::finalizer::drain();
+			// An event always advances state a close driver may be parked on (a
+			// released session, a settled vow, a retired listener).
+			self.note_step_activity();
+		}
+		Ok(())
+	}
+
+	fn dispatch(self: &Rc<Self>, event: LoopEvent) {
 		let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
-		for event in events {
-			match event {
-				LoopEvent::Opened { operation_id, session } => {
-					if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
-						self.unclaimed_sessions
-							.borrow_mut()
-							.insert(session as usize, UnclaimedSession::Open);
-						if waiter.send(Ok(session)).is_err() {
-							self.release_unclaimed_session(session);
-						}
-					} else {
-						self.unclaimed_sessions
-							.borrow_mut()
-							.insert(session as usize, UnclaimedSession::Open);
-						self.release_unclaimed_session(session);
-					}
-				}
-				LoopEvent::OpenFailed { operation_id, failure } => {
-					if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
-						// Failure has no associated FFI session. If the receiver went
-						// away, cancellation is its terminal observation.
-						drop(waiter.send(Err(driver_event_failure(failure, "dial"))));
-					}
-				}
-				LoopEvent::ListenerReady { listener } => {
-					let Some(waiter) = self.pending_listeners.borrow_mut().remove(&listener) else {
-						self.listeners.borrow_mut().insert(listener);
-						if let Err(error) = self.begin_listener_close(listener) {
-							self.fail_background(error);
-							return;
-						}
-						continue;
-					};
-					self.listeners.borrow_mut().insert(listener);
-					if waiter.send(Ok(())).is_err()
-						&& let Err(error) = self.begin_listener_close(listener)
-					{
-						self.fail_background(error);
-						return;
-					}
-				}
-				LoopEvent::ListenerFailed { listener, failure } => {
-					let error = driver_event_failure(failure, "listener");
-					if let Some(waiter) = self.pending_listeners.borrow_mut().remove(&listener) {
-						// FFI listener setup already terminated; a dropped receiver is
-						// therefore caller cancellation, with no cleanup left to lose.
-						drop(waiter.send(Err(error)));
-					} else if self.listeners.borrow_mut().remove(&listener) {
-						self.closing_listeners.borrow_mut().remove(&listener);
-						self.listener_failures.borrow_mut().insert(listener, error);
-						self.accept_wake.notify_waiters();
-					}
-				}
-				LoopEvent::Accepted { listener, session } => {
-					if !self.listeners.borrow().contains(&listener) {
-						self.unclaimed_sessions
-							.borrow_mut()
-							.insert(session as usize, UnclaimedSession::Open);
-						self.release_unclaimed_session(session);
-						self.fail_background(Error::with_detail(
-							sys::ERR_INTERNAL,
-							format!("accepted session names unknown listener {listener}"),
-						));
-						return;
-					}
+		match event {
+			LoopEvent::Opened { operation_id, session } => {
+				if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
 					self.unclaimed_sessions
 						.borrow_mut()
 						.insert(session as usize, UnclaimedSession::Open);
-					self.accepts.borrow_mut().push_back((listener, session));
+					if waiter.send(Ok(session)).is_err() {
+						self.release_unclaimed_session(session);
+					}
+				} else {
+					self.unclaimed_sessions
+						.borrow_mut()
+						.insert(session as usize, UnclaimedSession::Open);
+					self.release_unclaimed_session(session);
+				}
+			}
+			LoopEvent::OpenFailed { operation_id, failure } => {
+				if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
+					// Failure has no associated FFI session. If the receiver went
+					// away, cancellation is its terminal observation.
+					drop(waiter.send(Err(driver_event_failure(failure, "dial"))));
+				}
+			}
+			LoopEvent::ListenerReady { listener } => {
+				let Some(waiter) = self.pending_listeners.borrow_mut().remove(&listener) else {
+					self.listeners.borrow_mut().insert(listener);
+					if let Err(error) = self.begin_listener_close(listener) {
+						self.fail_background(error);
+					}
+					return;
+				};
+				self.listeners.borrow_mut().insert(listener);
+				if waiter.send(Ok(())).is_err()
+					&& let Err(error) = self.begin_listener_close(listener)
+				{
+					self.fail_background(error);
+				}
+			}
+			LoopEvent::ListenerFailed { listener, failure } => {
+				let error = driver_event_failure(failure, "listener");
+				if let Some(waiter) = self.pending_listeners.borrow_mut().remove(&listener) {
+					// FFI listener setup already terminated; a dropped receiver is
+					// therefore caller cancellation, with no cleanup left to lose.
+					drop(waiter.send(Err(error)));
+				} else if self.listeners.borrow_mut().remove(&listener) {
+					self.closing_listeners.borrow_mut().remove(&listener);
+					self.listener_failures.borrow_mut().insert(listener, error);
 					self.accept_wake.notify_waiters();
 				}
-				LoopEvent::SessionClosed { session, failure } => {
-					// The pump's EOF choreography, one tier up: record local
-					// teardown, then retire the shell so a later verb refuses
-					// ERR_CLOSED. The FFI side already broke the far vows
-					// and classified their FAIL completions.
-					let shell = host
-						.as_ref()
-						.and_then(|host| host.sessions.borrow().get(&(session as usize)).cloned());
-					if let Some(shell) = shell {
-						let close_result = self
-							.driver
-							.session_lifecycle_state(session)
-							.map(|(_, code)| code)
-							.unwrap_or_else(|error| error.code());
-						if let Some(failure) = failure.clone() {
-							shell.record_wire_failure(driver_event_failure(failure, "session"));
-						}
-						shell.closing.set(true);
-						shell.record_close_result(close_result);
-						shell.close_transport();
-					} else {
-						let mut sessions = self.unclaimed_sessions.borrow_mut();
-						if let Some(state) = sessions.get_mut(&(session as usize)) {
-							*state = UnclaimedSession::Closed(
-								failure.map(|failure| driver_event_failure(failure, "session")),
-							);
-						} else {
-							sessions.insert(session as usize, UnclaimedSession::Closed(None));
-							drop(sessions);
-							self.release_unclaimed_session(session);
-						}
-					}
+			}
+			LoopEvent::Accepted { listener, session } => {
+				if !self.listeners.borrow().contains(&listener) {
+					self.unclaimed_sessions
+						.borrow_mut()
+						.insert(session as usize, UnclaimedSession::Open);
+					self.release_unclaimed_session(session);
+					self.fail_background(Error::with_detail(
+						sys::ERR_INTERNAL,
+						format!("accepted session names unknown listener {listener}"),
+					));
+					return;
 				}
-				LoopEvent::Completion(action) => {
-					let Some(host) = host.as_ref() else { continue };
-					match action {
-						HostAction::Settle { ticket, value } => {
-							host.settle_vow(ticket, Ok(value));
-						}
-						HostAction::Fail {
-							ticket,
-							result,
-							cause,
-							message,
-						} => {
-							host.settle_vow(ticket, Err(Error::with_detail(result, message).with_raw_cause(cause)));
-						}
-						// FLUSH/CLOSE/DIAL/NEED_GIFT_ID never surface: the
-						// loop executes transport-shaped actions internally.
-						_ => {}
+				self.unclaimed_sessions
+					.borrow_mut()
+					.insert(session as usize, UnclaimedSession::Open);
+				self.accepts.borrow_mut().push_back((listener, session));
+				self.accept_wake.notify_waiters();
+			}
+			LoopEvent::SessionClosed { session, failure } => {
+				// The pump's EOF choreography, one tier up: record local
+				// teardown, then retire the shell so a later verb refuses
+				// ERR_CLOSED. The FFI side already broke the far vows
+				// and classified their FAIL completions.
+				let shell = host
+					.as_ref()
+					.and_then(|host| host.sessions.borrow().get(&(session as usize)).cloned());
+				if let Some(shell) = shell {
+					let close_result = self
+						.driver
+						.session_lifecycle_state(session)
+						.map(|(_, code)| code)
+						.unwrap_or_else(|error| error.code());
+					if let Some(failure) = failure.clone() {
+						shell.record_wire_failure(driver_event_failure(failure, "session"));
+					}
+					shell.closing.set(true);
+					shell.record_close_result(close_result);
+					shell.close_transport();
+				} else {
+					let mut sessions = self.unclaimed_sessions.borrow_mut();
+					if let Some(state) = sessions.get_mut(&(session as usize)) {
+						*state =
+							UnclaimedSession::Closed(failure.map(|failure| driver_event_failure(failure, "session")));
+					} else {
+						sessions.insert(session as usize, UnclaimedSession::Closed(None));
+						drop(sessions);
+						self.release_unclaimed_session(session);
 					}
 				}
 			}
+			LoopEvent::Completion(action) => {
+				let Some(host) = host.as_ref() else { return };
+				match action {
+					HostAction::Settle { ticket, value } => {
+						host.settle_vow(ticket, Ok(value));
+					}
+					HostAction::Fail {
+						ticket,
+						result,
+						cause,
+						message,
+					} => {
+						host.settle_vow(ticket, Err(Error::with_detail(result, message).with_raw_cause(cause)));
+					}
+					// FLUSH/CLOSE/DIAL/NEED_GIFT_ID never surface: the
+					// loop executes transport-shaped actions internally.
+					_ => {}
+				}
+			}
 		}
-		crate::finalizer::drain();
-		// Dispatch runs only with events in hand, so it always advanced state
-		// a close driver may be parked on (a released session, a settled vow,
-		// a retired listener). The direct dispatch callers (listener close's
-		// preserve-committed drain) reach waiters through this same signal.
-		self.note_step_activity();
 	}
 
 	/// Begin a nonblocking dial and await its session handle. A caller that

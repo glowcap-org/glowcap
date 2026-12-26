@@ -16,7 +16,8 @@
          outbound-settled?
          outbound-close-after-flush!
          outbound-close-delivered?
-         outbound-stop!)
+         outbound-stop!
+         outbound-stopped-evt)
 
 ;; `phase` is 'idle, 'running, 'closing, or 'exited. The requesting threads and
 ;; the writer share every mutable field, and each change is one short atomic
@@ -26,7 +27,7 @@
 ;; from inside a drain never inherits that caller's parameters.
 (struct outbound (pass! finish! progress! parameterization
                   wake
-                  [phase #:mutable] [stopped? #:mutable]
+                  [phase #:mutable] [stopped? #:mutable] stopped
                   [requested #:mutable] [started #:mutable] [finished #:mutable]
                   [close-result #:mutable]))
 
@@ -37,7 +38,7 @@
 (define (make-outbound pass! finish! progress!)
   (outbound pass! finish! progress! (current-parameterization)
             (make-semaphore 0)
-            'idle #f 0 0 0 #f))
+            'idle #f (make-semaphore 0) 0 0 0 #f))
 
 ;; Wake the writer, starting it on first use. Returns before any byte is
 ;; written, with the number of the pass that takes every frame queued so far,
@@ -107,8 +108,12 @@
   (call-as-atomic
    (lambda ()
      (set-outbound-stopped?! w #t)
+     (semaphore-post (outbound-stopped w))
      (semaphore-post (outbound-wake w))
      ((outbound-progress! w)))))
+
+;; Ready once the writer is told to stop, which ends any wait a pass makes for the library.
+(define (outbound-stopped-evt w) (semaphore-peek-evt (outbound-stopped w)))
 
 ;; Each wake drains everything queued, so requests coalesce. The phase is read
 ;; before the pass: a CLOSE that lands during it also wakes the writer, so the

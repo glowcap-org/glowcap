@@ -209,13 +209,12 @@ function relay(socket: WebSocket, query: URLSearchParams): void {
 const listenPort = Number(Deno.args[0] ?? "0");
 const tlsCertPath = Deno.env.get("GLOWCAP_RELAY_TLS_CERT");
 const tlsKeyPath = Deno.env.get("GLOWCAP_RELAY_TLS_KEY");
-if ((tlsCertPath == null) !== (tlsKeyPath == null)) {
+let tls: { readonly cert: string; readonly key: string } | null = null;
+if (tlsCertPath != null && tlsKeyPath != null) {
+	tls = { cert: await Deno.readTextFile(tlsCertPath), key: await Deno.readTextFile(tlsKeyPath) };
+} else if (tlsCertPath != null || tlsKeyPath != null) {
 	throw new Error("GLOWCAP_RELAY_TLS_CERT and GLOWCAP_RELAY_TLS_KEY must be set together");
 }
-const tls = tlsCertPath == null ? null : {
-	cert: await Deno.readTextFile(tlsCertPath),
-	key: await Deno.readTextFile(tlsKeyPath!),
-};
 
 const serveOptions: Deno.ServeTcpOptions = {
 	hostname: "127.0.0.1",

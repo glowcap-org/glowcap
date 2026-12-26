@@ -13,11 +13,17 @@
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
 import { OK, TIMEOUT } from "@glowcap/abi";
-import { checkHost, FirstFailure, GlowcapError } from "../errors.ts";
+import { checkHost, FirstFailure } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
-import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
+import {
+	type CloseOptions,
+	encodeCloseOptions,
+	finishGraceSpent,
+	lifecycleClosed,
+	monotonicNowMs,
+} from "../lifecycle.ts";
 import { Session } from "../session.ts";
 import { traceDetachHost, traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
@@ -100,7 +106,7 @@ export abstract class HostLifecycle extends HostState {
 		this.drainParkedReleases();
 		this._retainPartnerAborts();
 		const failures = new FirstFailure();
-		if (timedOut) failures.add(new GlowcapError(TIMEOUT, "finish close exhausted its grace period"));
+		if (timedOut) failures.add(finishGraceSpent());
 		if (this._finalizerState.raw === raw) {
 			try {
 				releaseHostState(this._finalizerState, true);
@@ -116,7 +122,7 @@ export abstract class HostLifecycle extends HostState {
 		traceDetachHost(raw);
 		this._gc.retire();
 		this._raw = NULL;
-		this._endDrainWait();
+		this._endRetryTick();
 		this._connectors.clear();
 		this._behaviorEntries.clear();
 		this._publications.clear();
@@ -137,13 +143,10 @@ export abstract class HostLifecycle extends HostState {
 		for (const session of this._sessions.values()) session.retainPartnerAbort();
 	}
 
-	/** Retire every channel the consumed FFI owner made unreachable. The
-	 * existing retained failure stays primary; collect retirement and task
-	 * failures without short-circuiting wrapper retirement. */
+	/** Retire every channel the consumed FFI owner made unreachable, and
+	 * collect their failures without short-circuiting wrapper retirement. */
 	protected async _joinSessionRetirements(sessions: readonly Session[]): Promise<void> {
 		const failures = new FirstFailure();
-		const retained = this._takeBackgroundFailure();
-		if (retained !== null) failures.add(retained.error);
 		// Claim the return directly as well as the Host registry. The registry is
 		// what preserves a session that unregistered before this snapshot; the
 		// return is the local authority for every session still present in it.
@@ -156,10 +159,6 @@ export abstract class HostLifecycle extends HostState {
 			for (const retirement of batch) this._sessionRetirements.delete(retirement);
 			failures.addRejections(outcomes);
 		}
-		// Retirement notifications and task completions can retain another
-		// failure after the final live drain. Close is their surviving caller.
-		const background = this._takeBackgroundFailure();
-		if (background !== null) failures.add(background.error);
 		failures.throwIfAny();
 	}
 
@@ -209,7 +208,7 @@ export abstract class HostLifecycle extends HostState {
 		this.clearVowRows();
 		this._gc.retire();
 		this._raw = NULL;
-		this._endDrainWait();
+		this._endRetryTick();
 		this._behaviorEntries.clear();
 		this._publications.clear();
 		this._connectors.clear();

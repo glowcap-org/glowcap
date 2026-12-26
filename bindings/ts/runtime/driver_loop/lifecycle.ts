@@ -23,14 +23,14 @@ import { checkDriver, driverLastError, driverRelease } from "../internal/driver_
 import { loopS } from "../internal/ffi/driver.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab, outPointer } from "../internal/seam.ts";
-import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifecycle.ts";
+import { type CloseOptions, encodeCloseOptions, finishGraceSpent, lifecycleClosed } from "../lifecycle.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
 import { retireDriverLoopFinalizer } from "./finalizer.ts";
 import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
 
-import { DriverLoopState, loopClosedError } from "./state.ts";
+import { asGlowcapError, DriverLoopState, loopClosedError } from "./state.ts";
 
 export abstract class DriverLoopLifecycle extends DriverLoopState {
 	close(options: CloseOptions = {}): Promise<void> {
@@ -177,7 +177,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			if (releaseOutcome.error !== null) throw releaseOutcome.error;
 			if (wakeFailure !== null) throw wakeFailure;
 			if (timedOut) {
-				throw new GlowcapError(TIMEOUT, "finish close exhausted its grace period");
+				throw finishGraceSpent();
 			}
 		} catch (error) {
 			// Once released, only this close promise owns the teardown outcome.
@@ -236,13 +236,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		let waiter = this._sessionCloses.get(ptr);
 		const created = waiter == null;
 		if (waiter == null) {
-			let resolve!: () => void;
-			let reject!: (error: GlowcapError) => void;
-			const promise = new Promise<void>((ok, fail) => {
-				resolve = ok;
-				reject = fail;
-			});
-			waiter = { promise, resolve, reject };
+			waiter = Promise.withResolvers<void>();
 			this._sessionCloses.set(ptr, waiter);
 		}
 		try {
@@ -250,7 +244,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (!created) return Promise.reject(error);
 			this._sessionCloses.delete(ptr);
-			waiter.reject(error as GlowcapError);
+			waiter.reject(asGlowcapError(error, "session close"));
 			return waiter.promise;
 		}
 		// The close call escalates pending-work policy and may install a new
@@ -290,24 +284,28 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (this._sessionCloses.get(ptr) === waiter) {
 				this._sessionCloses.delete(ptr);
-				waiter.reject(error as GlowcapError);
+				waiter.reject(asGlowcapError(error, "session close"));
 			}
 		}
 	}
 
-	protected _finishSessionCloseIfClosed(ptr: Ptr): void {
+	/** Settle an explicit close of `ptr` once the session is closed. Returns the
+	 * failure its close ended with, for the serve that ends beside it. */
+	protected _finishSessionCloseIfClosed(ptr: Ptr): GlowcapError | null {
 		const waiter = this._sessionCloses.get(ptr);
-		if (waiter == null) return;
 		const out = new Uint8Array(4);
 		const rc = loopS.glowcap_driver_session_lifecycle_state(this._h, ptr, ab(out));
 		if (rc !== OK && rc !== TIMEOUT) {
+			const refusal = new GlowcapError(rc, driverLastError() ?? undefined);
 			this._sessionCloses.delete(ptr);
-			waiter.reject(new GlowcapError(rc, driverLastError() ?? undefined));
-			return;
+			waiter?.reject(refusal);
+			return refusal;
 		}
-		if (!lifecycleClosed(new DataView(out.buffer).getUint32(0, true))) return;
+		if (!lifecycleClosed(new DataView(out.buffer).getUint32(0, true))) return null;
 		this._sessionCloses.delete(ptr);
-		if (rc === TIMEOUT) waiter.reject(new GlowcapError(TIMEOUT, "finish close exhausted its grace period"));
-		else waiter.resolve();
+		const failure = rc !== TIMEOUT ? null : this._wrapper.getSession(ptr)?.graceSpent() ?? finishGraceSpent();
+		if (failure === null) waiter?.resolve();
+		else waiter?.reject(failure);
+		return failure;
 	}
 }

@@ -1,28 +1,20 @@
 #lang racket/base
-;; Internal: what the library says of a session that failed. It reads the typed cause
-;; of a refused feed before another verb can replace it, and it reports a lost transport
-;; and records what the library discarded with it. Nothing here waits, drains, or ends a
-;; session.
+;; Internal: what the library says of a session that failed. It reads what a feed's answer
+;; means, and it reports a lost transport and records the failure the library names for it.
+;; Nothing here waits, drains, or ends a session.
 
-(require racket/string
-         "../constants.rkt"
+(require "../constants.rkt"
          "../ffi-host.rkt"
          "../ffi-shared.rkt"
          "../errors.rkt"
          "../value.rkt"
          "../host/state.rkt"
-         (only-in "../host.rkt" host-close-begun?)
          "state.rkt")
 
-(provide session-close-begun?
-         session-last-abort
-         capture-feed-refusal
+(provide session-last-abort
+         read-last-abort
+         read-feed-answer!
          report-transport-closed!)
-
-;; Whether the application asked this session or its whole Host to close, or the
-;; session is already ending.
-(define (session-close-begun? c)
-  (or (session-closing? c) (host-close-begun? (session-host c))))
 
 ;; The typed cause of this CapTP session's most recent local dispatch failure, or
 ;; #f. It is the host counterpart of the Zig `Peer.lastAbort`, read through the
@@ -45,10 +37,9 @@
 
 ;; Tell the library that the transport of `c` ended `how`, a `TRANSPORT-` constant, and
 ;; record the failure it answers with. Without one, this side let go of a transport that
-;; had not failed. A missed close deadline is a failed write, however the caller came
-;; here. `error` is what the transport raised, or #f. The library alone decides whether
-;; that error is the session's. The caller is in the locked half of a drain bracket, so
-;; terminal FAIL completions drain in order.
+;; had not failed. `error` is what the transport raised, or #f. The library alone decides
+;; whether that error is the session's. The caller holds the Host lock in an atomic
+;; section, and the FAIL completions the report queues leave in the Host's next drain.
 ;;
 ;; Only the first report asks. After it only a write still in flight can fail, and that
 ;; failure is the session's. A driver reports for its own sessions.
@@ -56,7 +47,7 @@
   (define-values (failure consequence)
     (if (or (unbox (session-transport-reported? c)) (host-loop-of (session-host c)))
         (values error #f)
-        (ask-session-end! c (if (session-deadline-missed? c) TRANSPORT-WRITE-FAILED how) error)))
+        (ask-session-end! c how error)))
   (for ([each (in-list (list failure consequence))] #:when each)
     (record-session-wire-consequence! c each)))
 
@@ -82,56 +73,36 @@
         (values error (make-glowcap-error
                        ERR-INTERNAL (format "ABI returned unknown session end: ~a" outcome)))])]))
 
-;; The failure the library ended `c` with, or #f when a refused feed has recorded it.
+;; The failure the library ended `c` with.
 (define (session-end-failure c)
   (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
-  (define known (unbox (session-wire-failure c)))
   (cond
     [(not abort)
      (make-glowcap-error ERR-INTERNAL "the library named no failure for the session it ended")]
     [(not (abort-info? abort)) abort]
-    [(and (exn:fail:glowcap? known) (exn:fail:glowcap-abort known)) #f]
     [else
      (make-glowcap-error ERR-SESSION
                          (format "glowcap error ~a: ~a: ~a" ERR-SESSION
                                  (abort-info-error-name abort) (abort-info-message abort))
                          #:abort abort)]))
 
-;; The feed refusal choreography, split around the host lock. Under the lock
-;; (`capture-feed-refusal`): read the typed cause before another verb can
-;; clobber the last-error slot. The feed then wakes the writer, which takes the
-;; projected op:abort with every frame queued before it, and `feed-outcome!`
-;; raises the session's failure once that pass is written or has failed.
-(define (capture-feed-refusal c rc)
-  (define msg (host-last-error))
-  (define cause (host-last-error-cause))
-  (define abort #f)
-  (define diagnostics '())
-  (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (set! diagnostics (cons error diagnostics)))])
-    (set! abort (session-last-abort c)))
-  (define base
-    (if msg (format "glowcap error ~a: ~a" rc msg) (format "glowcap error ~a" rc)))
-  (define detail
-    (if (null? diagnostics)
-        base
-        (format "~a [while projecting refusal: ~a]"
-                base
-                (string-join
-                 (map (lambda (diagnostic)
-                        (if (exn? diagnostic)
-                            (exn-message diagnostic)
-                            (format "~a" diagnostic)))
-                      (reverse diagnostics))
-                 "; "))))
-  (define failure
-    (make-glowcap-error rc (if abort
-         (format "~a [~a~a: ~a]" detail (abort-info-domain abort)
-                 (if (abort-info-kind abort) (format " ~a" (abort-info-kind abort)) "")
-                 (abort-info-message abort))
-         detail)
-      #:abort abort
-      #:cause cause))
-  (record-session-wire-failure! c failure)
-  failure)
+;; What a feed or a resume that answered `rc` means for `c`. The Host took the input, or it
+;; wants the same input again for lack of room or of memory, or it takes no more from this
+;; session. The report of the transport says what a refusal costs the session, and its own
+;; code says nothing. Only a call the Host could not accept is a failure to record here,
+;; because the Host knows of none. Call this before another library call replaces the
+;; Host's last error.
+(define (read-feed-answer! c rc)
+  (cond
+    [(= rc OK) 'taken]
+    [(= rc WOULD-BLOCK) 'no-room]
+    [(memv rc (list ERR-INTERNAL ERR-INVALID-ARGUMENT ERR-NULL-POINTER))
+     (define refusal (host-failure rc))
+     (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
+     (cond
+       [(abort-info? abort) 'refused]
+       [(and (not abort) (= rc ERR-INTERNAL)) 'no-memory]
+       [else
+        (record-session-wire-failure! c (or abort refusal))
+        'refused])]
+    [else 'refused]))

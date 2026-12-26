@@ -5,7 +5,7 @@
 // routing, redemption, gift origination, and far vows.
 
 import { encodeWireText } from "./internal/wire_text.ts";
-import { HANDSHAKE_TIMEOUT_MS, NOT_FOUND } from "@glowcap/abi";
+import { NOT_FOUND } from "@glowcap/abi";
 import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
 import { hostS } from "./internal/ffi/host.ts";
@@ -42,18 +42,6 @@ export {
 	type PartnerIdentity,
 	provenanceFromAbi,
 } from "./session/identity.ts";
-
-/** How long a partner has to finish the keyed handshake once the byte channel
- * is open, on both halves: what `connect` allows a dialed partner, and what a
- * listener allows an accepted one.
- *
- * Matches the CLI's own product default. Something finite is the point: this
- * project's rule for CapTP waits is that an unbounded one is a hang rather than
- * a slow success, and neither half of a connection is exempt. It bounds the
- * handshake alone, never opening the channel: a TCP connect keeps the runtime's
- * own timeout, and an iroh dial-by-id is one transport attempt, both spent
- * before the handshake starts. */
-export { HANDSHAKE_TIMEOUT_MS };
 
 /** Result of {@link Session.sendRedeeming}: the ordinary send reply plus the
  * direct exporter session selected by that reply's route, when one exists. */
@@ -127,7 +115,7 @@ export class Session {
 	/** Run `listener` exactly once when this session's transport retires.
 	 * Registration after retirement runs it immediately. The callback is a
 	 * lifecycle signal only; `serve()` remains the typed failure channel.
-	 * The Host retains a failure from an asynchronous notification. */
+	 * A listener that throws is recorded in `Host.takeFailures()`. */
 	onClose(listener: () => void): () => void {
 		return this.#state.onClose(listener);
 	}
@@ -178,6 +166,11 @@ export class Session {
 	/** Commit wrapper retirement after the FFI owner released this handle. */
 	ffiOwnerDidRelease(): Promise<void> {
 		return this.#state.ffiOwnerDidRelease();
+	}
+
+	/** This session's one failure for a finish that spent its grace. */
+	graceSpent(): GlowcapError {
+		return this.#state.graceSpent();
 	}
 
 	/** Project one FFI SESSION_CLOSED event onto this wrapper before release. */

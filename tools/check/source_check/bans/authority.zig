@@ -24,6 +24,19 @@ pub const callback_latch_owner: []const Ban = &.{
     },
 };
 
+/// `session/ended.zig` is the one writer of how a session ended. A site that
+/// writes the field by hand can turn a session the Host failed into a clean
+/// close or a timeout.
+pub const session_end_owner: []const Ban = &.{
+    .{
+        .where = .{ .tree = .{ .dir = "src/driver", .suffixes = &.{".zig"}, .exclude = &.{"src/driver/core/host/session/ended.zig"} } },
+        .kind = .forbid,
+        .needles = &.{"flow.ended = "},
+        .check = "session-end-owner",
+        .why = "record how a session ended through ended.mark or ended.fail so a session the Host failed keeps that end",
+    },
+};
+
 /// `IdIssuer` alone advances an id counter, so an id is spent only when its
 /// operation commits and the counter cannot overflow.
 pub const id_issuer_owner: []const Ban = &.{

@@ -1,13 +1,15 @@
 // Every native retain goes back to its Host. Failed adoption queues it, and a
 // refused release is kept or dropped by the rule `glowcap_host_ref_release`
 // states.
+import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, WOULD_BLOCK } from "@glowcap/abi";
+import { real, replacing } from "../../test/host_calls.ts";
 import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
 import { secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { Ref, refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
-import { within } from "../../test/channel_pair.ts";
+import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { StarvingAllocator, withRig } from "../../test/ending_rig.ts";
 
 Deno.test("reference adoption parks its retain when finalizer registration fails", () => {
@@ -25,13 +27,11 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 			released: false,
 			hostRaw: 0n,
 			kick() {},
-			recordFailure(error) {
-				throw error;
-			},
 			insideTurn: false,
 			recordRelease(error) {
 				throw error;
 			},
+			releaseKept() {},
 			abandonVow() {},
 			scheduleDrain() {
 				if (refusesSchedule) throw cleanup;
@@ -77,7 +77,7 @@ Deno.test("a release refused for good is recorded once and holds back no other",
 	}
 });
 
-Deno.test("a release refused for want of memory waits for a later drain", async () => {
+Deno.test("a release refused for want of memory is made again on an idle Host", async () => {
 	const allocator = new StarvingAllocator();
 	using context = Context.withAllocator(allocator);
 	const host = new Host(undefined, { context });
@@ -97,12 +97,14 @@ Deno.test("a release refused for want of memory waits for a later drain", async 
 				return write(data);
 			};
 			host.discardGcArgument(far);
-			allocator.starving = true;
-			host.drainGc();
-			allocator.starving = false;
-			assertDeepEquals(recorded(host), []);
-			await host.kickActions();
-			await within(released.promise, 2_000, "the release that waited for memory");
+			await withVirtualClock(async () => {
+				allocator.starving = true;
+				host.drainGc();
+				// The drain the discard scheduled finds no memory either.
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				allocator.starving = false;
+				await within(released.promise, 2_000, "the release that waited for memory");
+			});
 			assertEquals(releases, 1);
 			assertDeepEquals(recorded(host), []);
 		},
@@ -164,5 +166,63 @@ Deno.test("a reference released inside a behavior does not wait for the turn", a
 		assertDeepEquals(recorded(host), []);
 	} finally {
 		await host.close();
+	}
+});
+
+Deno.test("a behavior that a release runs makes no release twice", async () => {
+	await withRig(async ({ accepted, dialed }) => {
+		const { host } = accepted;
+		const names = ["first", "second", "third"];
+		for (const name of names) dialed.host.publish(name, () => null);
+		const far = await Promise.all(names.map((name) => accepted.fetch(name)));
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		let releasing = false;
+		let nested = 0;
+		const inbox = host.spawn(() => {
+			if (releasing) nested++;
+			host.drainGc();
+			return null;
+		});
+		host.tell(inbox, "drain", []);
+		for (const ref of far) host.discardGcArgument(ref);
+		releasing = true;
+		host.drainGc();
+		releasing = false;
+		assertEquals(nested, 1);
+		assertDeepEquals(recorded(host), []);
+	});
+});
+
+Deno.test("a deferred answer's refused break follows the release rule", async () => {
+	for (const [code, clears] of [[INTERNAL, true], [WOULD_BLOCK, true], [NOT_FOUND, false]] as const) {
+		await withRig(async ({ accepted, dialed }) => {
+			const { host } = dialed;
+			host.publish("failing", () => Promise.reject(new Error("no answer")));
+			const failing = await accepted.fetch("failing");
+			assert(failing instanceof Ref, "the fetch settled without a capability");
+			let tries = 0;
+			const calls = {
+				glowcap_host_resolver_abandon(...args: unknown[]) {
+					tries++;
+					return clears && tries === 3 ? real.glowcap_host_resolver_abandon(...args) : code;
+				},
+			};
+			await replacing(calls, async () => {
+				const waited = await withVirtualClock(async () => {
+					const asked = accepted.send(failing, "ask", []);
+					const settled = asked.then(() => "an answer", String);
+					if (clears) {
+						const outcome = await within(settled, 3_000, "the break that waited to be made");
+						assert(outcome.includes("no answer"), `the caller saw ${outcome}`);
+					} else {
+						await new Promise((resolve) => setTimeout(resolve, 1_000));
+					}
+				});
+				// The Host's own drains try it too, and only its tick is left at the end.
+				if (clears) assert(Math.round(waited) >= HOST_MEMORY_RETRY_MS, `the retry took ${waited} ms`);
+			});
+			assertEquals(tries, clears ? 3 : 1);
+			assertDeepEquals(recorded(host), clears ? [] : ["host.release"]);
+		});
 	}
 });

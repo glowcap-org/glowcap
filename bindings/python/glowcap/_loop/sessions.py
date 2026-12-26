@@ -175,6 +175,11 @@ class _SessionsMixin(DriverLoopMixinBase):
             return
         self._session_closes.pop(session, None)
         if rc == _c.ERR_TIMEOUT:
-            future.set_exception(GlowcapError(_c.ERR_TIMEOUT, "finish close exhausted its grace period"))
+            wrapped = self._wrapper.get_session(session) if self._wrapper is not None else None
+            future.set_exception(
+                GlowcapError(_c.ERR_TIMEOUT, "finish close exhausted its grace period")
+                if wrapped is None
+                else wrapped.record_missed_grace()
+            )
         else:
             future.set_result(None)

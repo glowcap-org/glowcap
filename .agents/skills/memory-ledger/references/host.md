@@ -293,8 +293,9 @@ custody costs.
   sessions need neither. An operation queued on a promise holds the 8-byte
   count of finishes it saw, which that order is compared with.
   - Removing a deadline walks at most one path up or down the heap. The last
-    removal returns each allocation above `steady_index_bytes`. The timeout
-    verdict uses one spare bit in the session’s flow byte until shell release.
+    removal returns each allocation above `steady_index_bytes`. How the
+    session ended, a timeout included, is one value of `flow.ended`, kept until
+    shell release.
 - **Parked Node actions**: `Host.parked_node_actions` (ADR-0017). One gpa
   row per recipient whose outbound pressure refused a Node action, holding
   the actions moved off the shared queue with their payload intact

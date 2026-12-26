@@ -272,6 +272,7 @@ pub const all: []const Ban =
     surfaces.test_only_surface ++
     surfaces.rooms_env_namespace ++
     authority.callback_latch_owner ++
+    authority.session_end_owner ++
     authority.id_issuer_owner ++
     authority.vow_row_retirement ++
     authority.c_abi_policy_projection ++

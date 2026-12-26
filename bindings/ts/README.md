@@ -71,8 +71,9 @@ closing. A dial or accept whose handshake it cuts rejects with it too.
 A Host that runs out of memory while it takes its queued work tries again every
 250 ms, and `takeFailures()` reports the shortage once. The connections stay
 open meanwhile, and one that is closing still ends at its close deadline.
-`takeFailures()` also reports an action that failed (`host.action`) and a release
-the Host refused for good (`host.release`), and neither stops the work behind it.
+`takeFailures()` also reports an action that failed (`host.action`), a release
+the Host refused for good (`host.release`), and an `onClose` listener that threw
+(`session.on-close`). None of them stops the work behind it or fails another call.
 
 ## Run the tests
 

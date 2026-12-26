@@ -14,7 +14,7 @@
 
 import { CLOSED, HOST_MEMORY_RETRY_MS, OK, releaseResultCode, releaseResultConsumed } from "@glowcap/abi";
 import { parkActions, runAction } from "../action.ts";
-import { checkHost, GlowcapError, hostError, retainSecondaryFailure } from "../errors.ts";
+import { checkHost, GlowcapError, hostError } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
 import { refStruct } from "../abi_value.ts";
 import { releaseRef } from "../gc.ts";
@@ -22,6 +22,7 @@ import { hostS } from "../internal/ffi/host.ts";
 import { ab, outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
 import { RemotePromise, retainPromiseId } from "../promise.ts";
+import { settled } from "../settled.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
@@ -29,10 +30,11 @@ import { HostApplication } from "./application.ts";
 import { MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
 
 async function yieldToRuntime(): Promise<void> {
-	const scheduler = (globalThis as {
-		scheduler?: { yield?: () => Promise<void> };
-	}).scheduler;
-	if (scheduler?.yield != null) return scheduler.yield();
+	const scheduler: unknown = Reflect.get(globalThis, "scheduler");
+	if (scheduler instanceof Object && "yield" in scheduler && typeof scheduler.yield === "function") {
+		await scheduler.yield();
+		return;
+	}
 
 	await new Promise<void>((resolve) => {
 		const channel = new MessageChannel();
@@ -52,8 +54,7 @@ export abstract class HostDrive extends HostApplication {
 	 * clears the table. A later observation receives the same failure. */
 	failPendingVows(error: GlowcapError): void {
 		if (this._terminalVowFailure == null) this._terminalVowFailure = error;
-		for (const vow of this._vows.keys()) {
-			const row = this._vows.get(vow)!;
+		for (const [vow, row] of this._vows) {
 			this._vows.delete(vow);
 			if (row.state.tag === "awaited") row.state.waiter.reject(error);
 			else if (row.state.tag === "settled" && "ok" in row.state.outcome) {
@@ -137,7 +138,8 @@ export abstract class HostDrive extends HostApplication {
 				iterator: this._unobserved.values(),
 				remaining: MAX_UNOBSERVED_OUTCOMES,
 			};
-			this.abandonVow(oldest.iterator.next().value!);
+			const evicted = oldest.iterator.next();
+			if (!evicted.done) this.abandonVow(evicted.value);
 		}
 		// A replacement also retires the stored, unexposed projection after the
 		// table relinquishes it, before scheduling any cleanup progress.
@@ -223,20 +225,7 @@ export abstract class HostDrive extends HostApplication {
 	}
 
 	drainGc(): void {
-		// Terminal close owns retained task failures through physical retirement.
-		// Its progress steps still drain GC without consuming that final outcome.
-		if (!this._releaseStarted) {
-			const failure = this._takeBackgroundFailure();
-			if (failure !== null) throw failure.error;
-		}
 		this._gc.drainGc();
-	}
-
-	/** Retain the first failure from a callerless runtime task. Binding-internal. */
-	recordBackgroundFailure(failure: unknown): void {
-		if (this._backgroundFailure === null) this._backgroundFailure = { error: failure };
-		else retainSecondaryFailure(this._backgroundFailure.error, failure);
-		this.signalCloseActivity();
 	}
 
 	disarmGc(ref: Ref): void {
@@ -362,16 +351,32 @@ export abstract class HostDrive extends HostApplication {
 		for (const session of this._sessions.values()) session.boundRetainedClose();
 	}
 
+	/** The next tick of this Host's one retry timer, which runs only while
+	 * something waits for it. Each tick makes the kept releases again, and other
+	 * waiters try their own work when it settles. Waiting holds back nothing
+	 * else. Settles early when the Host is released. Binding-internal. */
+	retryTick(): Promise<void> {
+		return this._retryTick ??= new Promise<void>((resolve) => {
+			this._endRetryTick = () => {
+				clearTimeout(timer);
+				this._retryTick = null;
+				resolve();
+			};
+			const timer = setTimeout(() => {
+				this._endRetryTick();
+				try {
+					this._gc.drainGc();
+				} catch (error) {
+					this.recordCallerlessBindingFailure("host.release", error);
+				}
+			}, HOST_MEMORY_RETRY_MS);
+		});
+	}
+
 	/** The retry rule `glowcap_host_next_action` states. */
 	private async _retryDrains(): Promise<void> {
 		do {
-			await new Promise<void>((resolve) => {
-				const timer = setTimeout(resolve, HOST_MEMORY_RETRY_MS);
-				this._endDrainWait = () => {
-					clearTimeout(timer);
-					resolve();
-				};
-			});
+			await this.retryTick();
 			this._drainOwed = false;
 			try {
 				if (this._driverLoop == null) await this._drainOnce();
@@ -392,7 +397,9 @@ export abstract class HostDrive extends HostApplication {
 			this.drainParkedReleases();
 			return;
 		}
-		void this.tryActions().catch((error) => this.recordBackgroundFailure(error));
+		// tolerant: a failed drain is already recorded, and a failed step is the
+		// loop's own terminal failure, which its verbs and its close report.
+		void settled(this.tryActions());
 	}
 
 	protected async _drainActions(): Promise<void> {

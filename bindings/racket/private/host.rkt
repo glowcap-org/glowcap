@@ -32,7 +32,7 @@
          "kept-thread.rkt"
          (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
-(provide (all-defined-out))
+(provide (except-out (all-defined-out) library-dial-failed))
 
 ;; Every session's maximum admissible frame; mirrors GLOWCAP_DEFAULT_FRAME_CAP.
 (define HOST-FRAME-CAP DEFAULT-FRAME-CAP)
@@ -189,10 +189,6 @@
 (struct release-barrier (done result [worker #:mutable]) #:transparent)
 (struct release-result (error) #:transparent)
 (define host-release-active (make-hasheq))
-
-;; Whether the application asked `m` to close and the close has not ended.
-(define (host-close-begun? m)
-  (or (hash-has-key? host-release-active m) (hash-has-key? host-release-pending m)))
 
 (define (publish-host-release! m barrier outcome)
   ;; Once the FFI pointer moves, result publication and waiter wakeup are one
@@ -437,9 +433,14 @@
         (check/host rc)
         (values #t (not (zero? (ptr-ref adopted _uint8)))))))
 
+;; The library's report of a failed dial. A test replaces it with one that is refused.
+(define library-dial-failed (box glowcap_host_dial_failed))
+
 (define (host-dial-failed! m ticket route-index failure reason)
   (define bs (string->bytes/utf-8 reason))
-  (define rc (glowcap_host_dial_failed (host-ptr m) ticket route-index (break-route-failure-code failure) (pin-immobile bs) (bytes-length bs)))
+  (define rc
+    ((unbox library-dial-failed) (host-ptr m) ticket route-index (break-route-failure-code failure)
+                                 (pin-immobile bs) (bytes-length bs)))
   ;; An allocation refusal leaves the report uncommitted.
   (and (not (= rc ERR-INTERNAL)) (begin (check/host rc) #t)))
 

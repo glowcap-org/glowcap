@@ -38,6 +38,10 @@ class _LifecycleMixin:
     """One close coordinator and the byte-pump operations it retires."""
 
     if TYPE_CHECKING:
+
+        @property
+        def raw(self) -> ctypes.c_void_p: ...
+
         _host: Host
         _transport: Any
         _ptr: ctypes.c_void_p | None
@@ -79,10 +83,14 @@ class _LifecycleMixin:
                 ptr = self._ptr
                 if ptr is not None:
                     transport._driver_loop._serve_owned(ptr)
-                self._serve_task = asyncio.get_running_loop().create_task(transport.wait_closed())
+                self._serve_task = asyncio.get_running_loop().create_task(self._serve_driven())
             else:
                 self._serve_task = asyncio.get_running_loop().create_task(_pump._serve_loop(self))
         return self._serve_task
+
+    async def _serve_driven(self) -> None:
+        await self._transport.wait_closed()
+        self.raise_wire_failure()
 
     def _publish_retirement(self) -> None:
         retirement = getattr(self, "_retirement", None)
@@ -154,23 +162,19 @@ class _LifecycleMixin:
         else:
             _retain_cleanup_failure(self._wire_failure, error)
 
-    def unrecorded_abort(self) -> BaseException | None:
-        """The failure ``last_abort`` names, as an error, or ``None`` when a
-        refused feed or an earlier report already recorded it. Pump-internal
-        seam."""
-        failure = self._wire_failure
-        if any(getattr(error, "abort", None) is not None for error in (failure, *getattr(failure, "secondary", ()))):
-            return None
+    def host_failure(self) -> BaseException:
+        """The failure ``last_abort`` names, as an error. Pump-internal seam."""
         try:
             detail = self.last_abort()
-            assert detail is not None, "the Host named no failure for the session it ended"
         except BaseException as error:
             return error  # Not reading the Host's failure is one too.
+        if detail is None:
+            return GlowcapError(_abi.ERR_INTERNAL, "the Host named no failure for the session it ended")
         return GlowcapError(_abi.ERR_SESSION, f"{detail.error_name}: {detail.message}", detail)
 
     def _record_terminal_failure(self, error: BaseException) -> None:
         self._failure_ledger.record(error)
-        self._host._track_session_retirement_failure(error)
+        self._host._track_session_retirement_failure(cast("Session", self), error)
 
     @property
     def terminal_failures(self) -> tuple[BaseException, ...]:
@@ -299,8 +303,7 @@ class _LifecycleMixin:
                 and not self._outbound.close_delivered
                 and signature != getattr(self, "_close_request_signature", None)
             ):
-                ptr = self._ptr
-                assert ptr is not None
+                ptr = self.raw
                 loop_ref = getattr(self._transport, "_driver_loop", None)
                 if loop_ref is not None:
                     self._request_loop_close(loop_ref, ptr, options)
@@ -329,8 +332,7 @@ class _LifecycleMixin:
             await self._await_terminal()
             return
 
-        ptr = self._ptr
-        assert ptr is not None
+        ptr = self.raw
         loop_ref = getattr(self._transport, "_driver_loop", None)
         if loop_ref is not None:
             result = self._request_loop_close(loop_ref, ptr, options)
@@ -389,25 +391,35 @@ class _LifecycleMixin:
         future = self._close_future
         if future is None or future.done():
             return
+        if result == _abi.ERR_TIMEOUT:
+            self.record_missed_grace()
         if self._wire_failure is not None:
             future.set_exception(self._wire_failure)
-        elif result == _abi.ERR_TIMEOUT:
-            future.set_exception(GlowcapError(_abi.ERR_TIMEOUT, "finish close exhausted its grace period"))
         elif result != _abi.OK:
             future.set_exception(GlowcapError(result, "session close failed"))
         else:
             future.set_result(None)
 
+    def record_missed_grace(self) -> BaseException:
+        """Make a finish that ran out of its grace the session's failure, unless
+        one came first, and return the failure. Pump-internal seam."""
+        if self._wire_failure is not None:
+            return self._wire_failure
+        missed = GlowcapError(_abi.ERR_TIMEOUT, "finish close exhausted its grace period")
+        self.record_wire_failure(missed)
+        return missed
+
     def _retain_partner_abort(self) -> None:
         """Keep the partner abort before a release frees the handle that holds
-        it. A failed read is recorded and never blocks the release."""
+        it. A failed read fails no session and blocks no release, so the Host
+        keeps it."""
         ptr = self._ptr
         if ptr is None:
             return
         try:
             self._partner_abort = _pump.read_partner_abort(ptr)
         except BaseException as error:
-            self._record_terminal_failure(error)
+            self._host._record_callerless_failure("host.release", error)
 
     def _ffi_owner_did_release(self) -> None:
         """Commit wrapper retirement after the driver loop was released."""
@@ -502,19 +514,17 @@ class _LifecycleMixin:
         loop_ref = getattr(self._transport, "_driver_loop", None)
 
         def commit_release(p=ptr):
-            failure = None
+            refusal = None
             try:
+                if loop_ref is None and not self.transport_reported:
+                    _pump.report_transport_closed(self, _abi.TRANSPORT_ABANDONED)
                 self._retain_partner_abort()
                 if loop_ref is not None:
-                    failure = loop_ref._ffi_session_release(p)
+                    refusal = loop_ref._ffi_session_release(p)
                 else:
-                    if not self.transport_reported:
-                        _pump.report_transport_closed(self, _abi.TRANSPORT_ABANDONED)
                     rc = _host.glowcap_host_session_release(p)
                     if rc != _abi.OK:
-                        # The Host refuses a session's release only for good,
-                        # so the wrapper retires either way.
-                        failure = _host_error(_abi.release_result_code(rc))
+                        refusal = _host_error(_abi.release_result_code(rc))
             except BaseException as error:
                 self._release_pending = False
                 self.record_wire_failure(error)
@@ -527,8 +537,10 @@ class _LifecycleMixin:
             self._release_pending = False
             self._host.unregister_session(self._key)
             self._ptr = None
-            if failure is not None:
-                self.record_wire_failure(failure)
+            if refusal is not None:
+                # A session's release is refused only for good, so the wrapper
+                # retires either way and the session itself lost nothing.
+                self._host._record_callerless_failure("host.release", refusal)
             self._publish_retirement()
             if not self._outbound.close_delivered:
                 # No CLOSE can reach a released session, so a close still

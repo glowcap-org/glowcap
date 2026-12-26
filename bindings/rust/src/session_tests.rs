@@ -74,5 +74,17 @@ mod last_look;
 #[path = "session_tests/lost_write.rs"]
 mod lost_write;
 
+#[path = "session_tests/adopted_dials.rs"]
+mod adopted_dials;
+
+#[path = "session_tests/malformed_frames.rs"]
+mod malformed_frames;
+
+#[path = "session_tests/failed_takes.rs"]
+mod failed_takes;
+
+#[path = "session_tests/refused_feeds.rs"]
+mod refused_feeds;
+
 #[path = "session_tests/session_end.rs"]
 mod session_end;

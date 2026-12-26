@@ -52,8 +52,6 @@ impl SessionShared {
 			sys::SESSION_END_TRANSPORT => (error, None),
 			sys::SESSION_END_TRANSPORT_DISCARDED => (error, Some(self.host_failure())),
 			sys::SESSION_END_SESSION => {
-				// After a refused feed this names the failure the feed already
-				// recorded, and the first record stands.
 				self.record_wire_failure(self.host_failure());
 				(error, None)
 			}

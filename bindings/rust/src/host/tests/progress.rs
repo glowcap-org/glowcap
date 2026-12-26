@@ -66,29 +66,37 @@ fn a_tell_refused_for_want_of_a_local_set_queues_nothing() {
 	});
 }
 
-/// An action that fails in a drain is recorded under its own name, once, and
-/// runs again.
+/// Each action that fails is recorded once and never runs again. The drain goes
+/// on with the actions behind it, and no later work waits for a retry.
 #[tokio::test(start_paused = true)]
-async fn a_failed_action_is_recorded_under_its_own_name() {
+async fn a_failed_action_is_recorded_once_and_stops_no_other_work() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			let host = Host::new_host();
 			let shared = host.shared();
-			// Leaves the action no task to run in.
-			shared.owned_tasks.set(usize::MAX);
-			let cancel = crate::host_action_gen::HostAction::CancelDial {
-				ticket: 1,
-				route_index: 0,
-			};
-			shared.kicks.unrun.borrow_mut().push(cancel);
-			assert!(!shared.drain().await.unwrap());
-			let failures = host.take_failures().unwrap();
-			assert_eq!(failures.len(), 1, "{failures:?}");
-			assert_eq!(failures[0].operation, "host.action");
-			shared.owned_tasks.set(0);
+			let calls = Rc::new(Cell::new(0));
+			let counted = Rc::clone(&calls);
+			let actor = host
+				.spawn(move |_, _| {
+					counted.set(counted.get() + 1);
+					Ok(crate::Argument::Void)
+				})
+				.unwrap();
+			let cancels =
+				[1, 2].map(|ticket| Ok(crate::host_action_gen::HostAction::CancelDial { ticket, route_index: 0 }));
+			shared.kicks.planted.borrow_mut().extend(cancels);
+			// Leaves neither action a task to run in.
+			let owned = shared.owned_tasks.replace(usize::MAX);
+			let drained = shared.drain().await;
+			shared.owned_tasks.set(owned);
+			assert!(drained.unwrap(), "the drain did not finish");
+			host.tell(&actor, "notify", &[]).unwrap();
+			tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+			assert_eq!(calls.get(), 1, "the failed action holds the Host's work");
 			tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-			assert!(shared.kicks.unrun.borrow().is_empty(), "no retry ran the action");
-			assert!(host.take_failures().unwrap().is_empty());
+			let failures = host.take_failures().unwrap();
+			let operations: Vec<_> = failures.iter().map(|failure| failure.operation.as_str()).collect();
+			assert_eq!(operations, ["host.action", "host.action"], "{failures:?}");
 			host.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;

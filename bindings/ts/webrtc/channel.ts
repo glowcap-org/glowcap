@@ -8,6 +8,7 @@
  */
 
 import type { Channel } from "@glowcap/runtime";
+import { ab } from "@glowcap/runtime/ffi";
 import {
 	BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES,
 	TRANSPORT_WEBRTC_MAX_PACKET_BYTES,
@@ -149,7 +150,7 @@ export function rtcChannel(
 					throw closedWith ?? new Error("webrtc: data channel closed");
 				}
 				if (data.byteLength !== bytes) throw new TypeError("webrtc: write buffer changed size");
-				dc.send(data as Uint8Array<ArrayBuffer>);
+				dc.send(ab(data));
 				await waitForDrain();
 			}).finally(() => {
 				pendingWrites--;

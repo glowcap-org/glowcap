@@ -28,6 +28,7 @@ pub const testing = if (builtin.is_test) struct {
     pub const StatelessCollection = gc.Collection;
     pub const queueUniqueSessionAction = host_pump.testing.queueUniqueSessionAction;
     pub const startAbnormalTermination = @import("host/close.zig").testing.startAbnormalTermination;
+    pub const failCloseDrive = @import("host/close.zig").testing.failDrive;
 
     pub fn emitStatelessAfter(peer: *@import("engine").Peer, event: *@import("engine").Event) !void {
         const collection = try gc.Collection.prepare(peer, event);
@@ -40,6 +41,14 @@ pub const testing = if (builtin.is_test) struct {
 
     pub fn endSession(core_host: *host.Host, session: *host.HostSession, err: anyerror) void {
         host_pump.endSession(core_host, session, err);
+    }
+
+    pub fn condemnUnsealed(core_host: *host.Host, session: *host.HostSession, err: anyerror) void {
+        host_pump.condemnUnsealed(core_host, session, err);
+    }
+
+    pub fn retireSealedSession(core_host: *host.Host, session: *host.HostSession, err: anyerror) void {
+        host_pump.retireSealedSession(core_host, session, err);
     }
 
     pub fn condemnRemainingSessions(core_host: *host.Host, err: anyerror, message: []const u8) void {

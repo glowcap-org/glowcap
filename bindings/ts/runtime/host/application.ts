@@ -513,7 +513,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		};
 		void writer.then(retire, (error) => {
 			retire();
-			this.recordBackgroundFailure(error);
+			this.recordCallerlessBindingFailure("host.action", error);
 		});
 	}
 
@@ -534,7 +534,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * A session that ends while its Host stays open reports to its own callers.
 	 * Binding-internal. */
 	recordRetirementFailure(failure: unknown): void {
-		if (this._releaseStarted) this.recordBackgroundFailure(failure);
+		if (this._releaseStarted) this.trackSessionRetirement(Promise.reject(failure));
 	}
 
 	/** Stop tracking this released wrapper. FFI addresses may be recycled;

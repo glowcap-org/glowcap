@@ -36,7 +36,7 @@ export function loopClosedError(): GlowcapError {
 	return new GlowcapError(CLOSED, "the loop is closed");
 }
 
-function asGlowcapError(error: unknown, operation: string): GlowcapError {
+export function asGlowcapError(error: unknown, operation: string): GlowcapError {
 	if (error instanceof GlowcapError) return error;
 	return new GlowcapError(INTERNAL, `${operation}: ${String(error)}`);
 }

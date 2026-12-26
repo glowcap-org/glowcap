@@ -124,12 +124,12 @@ pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
 /// send stays best effort. Every runtime site that meets a relief latch's
 /// `OutOfMemory` closes the wire here.
 ///
-/// A refusal that ended the session is the session's own failure, which every
-/// close of the wire reports (`carrier.closeWireAs`), the one the drain runs
-/// included. Input refused because the session is already closing adds no
-/// cause either.
+/// A session that no longer serves input answers for its own end, a failure
+/// it names or none, and every close of the wire reports that
+/// (`carrier.closeWireAs`), the one the drain runs included. Any other refusal
+/// belongs to no one but this wire, and is its cause.
 pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void {
-    const cause: ?anyerror = if (wire.session.failed() or err == error.SessionCondemned) null else net.classifyApplyError(err);
+    const cause: ?anyerror = if (wire.session.canServeInput()) net.classifyApplyError(err) else null;
     _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
         Internal.closeWire(self, wire, cause);
         return drain_err;

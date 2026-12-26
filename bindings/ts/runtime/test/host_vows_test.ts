@@ -349,29 +349,15 @@ Deno.test("vow rejection waits for successful progress before escaping", async (
 	assert(outcome.status === "rejected" && outcome.reason === failure, "settlement failure identity changed");
 });
 
-Deno.test("an invalid Host close preserves background failure delivery", async () => {
+Deno.test("an invalid Host close leaves the Host open", async () => {
 	const host = new Host();
-	const failure = new Error("background task failed after refused close");
-	let observed: unknown = null;
-	try {
-		// A JavaScript caller can leave out what the type requires.
-		const options = JSON.parse('{"pending":"finish"}');
-		const refused = await assertRejects(() => host.close(options));
-		assert(refused instanceof GlowcapError && refused.code === INVALID_ARGUMENT, "invalid close was not refused");
-		host.recordBackgroundFailure(failure);
-		try {
-			host.drainGc();
-		} catch (error) {
-			observed = error;
-		}
-	} finally {
-		// A regression can defer this failure until close. Retire the native
-		// owner without letting cleanup obscure the delivery assertion.
-		await host.close().catch((error) => {
-			if (error !== failure) throw error;
-		});
-	}
-	assert(observed === failure, "refused close suppressed the active Host's background failure");
+	// A JavaScript caller can leave out what the type requires.
+	const options = JSON.parse('{"pending":"finish"}');
+	const refused = await assertRejects(() => host.close(options));
+	assert(refused instanceof GlowcapError && refused.code === INVALID_ARGUMENT, "invalid close was not refused");
+	// Only a Host that is closing answers for how a session ended.
+	host.recordRetirementFailure(new Error("a session ended late"));
+	await host.close();
 });
 
 /** A Host whose count of running told behaviors a test can set. */

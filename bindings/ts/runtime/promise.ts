@@ -62,23 +62,30 @@ export interface VowOutcomeOwner extends UnexposedOutcomeOwner {
 
 const utf8Encoder = new TextEncoder();
 
+/** Stands in for a settlement function until the Promise constructor gives it. */
+function uncaptured(): never {
+	throw new Error("the promise has no settlement functions yet");
+}
+
+/** One projection: its operation and the element, tag, or field it names. */
+type Projection = [op: "index", key: bigint] | [op: "untag" | "get", key: string];
+
 /** Mint a sibling vow at `source` via `op:index` / `op:untag` / `op:get` (ADR-0004/0052). */
 function projectVow(
 	hostRaw: Ptr,
 	source: bigint,
-	op: "index" | "untag" | "get",
-	key: string | bigint,
+	...[op, key]: Projection
 ): bigint {
 	const out = new Uint8Array(8);
 	if (op === "index") {
 		checkHost(hostS.glowcap_host_vow_index(
 			hostRaw,
 			source,
-			key as bigint,
+			key,
 			ab(out),
 		));
 	} else {
-		const bytes = utf8Encoder.encode(key as string);
+		const bytes = utf8Encoder.encode(key);
 		const fn = op === "get" ? hostS.glowcap_host_vow_get : hostS.glowcap_host_vow_untag;
 		checkHost(fn(
 			hostRaw,
@@ -197,13 +204,8 @@ export function promiseFor(
 		h.attend(); // the settle's bytes arrive on the inbound loop
 		return await awaitDrivenVow(h, vow);
 	};
-	const project = (
-		op: "index" | "untag" | "get",
-		key: string | bigint,
-	): RemotePromise => {
-		const projected = projectVow(h.hostRaw, vow, op, key);
-		return promiseFor(h, projected);
-	};
+	const project = (...projection: Projection): RemotePromise =>
+		promiseFor(h, projectVow(h.hostRaw, vow, ...projection));
 	try {
 		h.vowMinted(vow, true);
 		const promise = pipelineable
@@ -392,18 +394,18 @@ export class RemotePromise extends Promise<Argument> {
 	readonly #reject: (reason?: unknown) => void;
 	// Issues a projection op (index/untag/get) at this vow; set only for far.
 	readonly #project:
-		| ((op: "index" | "untag" | "get", key: string | bigint) => RemotePromise)
+		| ((...projection: Projection) => RemotePromise)
 		| undefined;
 
 	private constructor(
 		state: PromiseState,
 		begin: (trackGc: boolean) => Promise<Argument>,
-		project?: (op: "index" | "untag" | "get", key: string | bigint) => RemotePromise,
+		project?: (...projection: Projection) => RemotePromise,
 	) {
 		// The executor only captures settlement functions. The factory schedules
 		// progress after construction; observation controls only result delivery.
-		let resolve!: (value: Argument | PromiseLike<Argument>) => void;
-		let reject!: (reason?: unknown) => void;
+		let resolve: (value: Argument | PromiseLike<Argument>) => void = uncaptured;
+		let reject: (reason?: unknown) => void = uncaptured;
 		super((res, rej) => {
 			resolve = res;
 			reject = rej;
@@ -420,7 +422,7 @@ export class RemotePromise extends Promise<Argument> {
 		vow: bigint,
 		hostOwner: VowOutcomeOwner,
 		begin: () => Promise<Argument>,
-		project: (op: "index" | "untag" | "get", key: string | bigint) => RemotePromise,
+		project: (...projection: Projection) => RemotePromise,
 	): RemotePromise {
 		return new RemotePromise({ tag: "far", vow, hostOwner }, begin, project);
 	}
@@ -488,7 +490,7 @@ export class RemotePromise extends Promise<Argument> {
 		return this.#state.vow;
 	}
 
-	#projectOp(op: "index" | "untag" | "get", key: string | bigint): RemotePromise {
+	#projectOp(...projection: Projection): RemotePromise {
 		// A pipeline behind a send that never left is itself a send that never
 		// left. Carrying the same reason forward means the whole chain fails
 		// where it is awaited rather than throwing at the link that was
@@ -500,7 +502,7 @@ export class RemotePromise extends Promise<Argument> {
 				"this promise is await-only and cannot be projected",
 			);
 		}
-		return this.#project(op, key);
+		return this.#project(...projection);
 	}
 
 	/** Pipeline an `op:index` for `i` at this answer (ADR-0004): a new

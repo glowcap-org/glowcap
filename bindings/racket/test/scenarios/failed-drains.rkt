@@ -11,14 +11,20 @@
          "../../private/host.rkt"
          "../../private/session.rkt"
          (only-in "../../private/session/establish.rkt" establish-dialed-locator-session)
-         (only-in "../../private/session/state.rkt" current-transport-close-ms session-released?
+         (only-in "../../private/session/state.rkt" session-released?
                   session-wire-failure)
+         (only-in "../../private/session/close.rkt" begin-session-close/locked!)
+         (only-in "../../private/pump.rkt" feed-bytes!)
          (only-in "../../private/promise.rkt" session-vow-state)
-         (only-in "../../private/action.rkt" current-drain-retry-ms host-pump-drain)
-         (only-in "../../private/host/state.rkt" host-drain-failing? host-ptr)
+         (only-in "../../private/host/state.rkt" call-with-host host-drain-failing? host-ptr)
          "../../private/constants.rkt"
          "../../private/errors.rkt"
          "support.rkt")
+
+(define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
+(define current-transport-close-ms
+  (test-hook "session/transport-end.rkt" 'current-transport-close-ms))
+(define host-pump-drain (test-hook "action.rkt" 'host-pump-drain))
 
 ;; One Host's drain fails for as many tries as `failures` holds. Every other drain is
 ;; the library's own. `tries` holds the time of each failed one, newest first. The
@@ -64,7 +70,31 @@
     (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
   (values r (fetch-while-serving (rig-dialed r) (rig-accepted r) "echo")))
 
-(parameterize ([current-drain-retry-ms retry-ms])
+;; Section: a failing drain holds the CLOSE of a session that a cancel has ended, and bytes
+;; arrive for it. The Host refuses them, and that alone ends the reading: the session is
+;; released before its CLOSE, and bytes that come after the end are no failure.
+(parameterize ([current-memory-retry-ms retry-ms])
+  (define-values (r _echo) (open-echo))
+  (define c (rig-accepted r))
+  (define m (rig-exporter r))
+  (call-with-host m
+    (lambda ()
+      (begin-session-close/locked! c (close-options 'failed-drains 'cancel grace-unspecified))))
+  (fail-drains! m +inf.0)
+  (define fed (within 5 "bytes after the end" (lambda () (feed-bytes! c #"3:abc"))))
+  (define released? (session-released? c))
+  (set! failures 0)
+  (expect (void? fed) (format "bytes after the end are no failure: ~s" fed))
+  (expect released? "a refused feed ends the reading at once")
+  (expect (not (unbox (session-wire-failure c))) "bytes after the end fail their session")
+  (await-recovery! m)
+  (expect-one-record! m "bytes after the end")
+  (define closed (within 5 "a close after late bytes" (lambda () (session-close! c))))
+  (expect (void? closed) (format "a close after late bytes is clean: ~s" closed))
+  (close-rig! r))
+(printf "racket test OK: bytes after the end of a session are dropped\n")
+
+(parameterize ([current-memory-retry-ms retry-ms])
   ;; Section: either side's drain fails four times and then works, while the sessions
   ;; stay open. The calls that run meanwhile are answered, and neither session has a
   ;; failure. No try comes sooner than the interval, whatever the callers do.

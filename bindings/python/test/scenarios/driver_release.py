@@ -202,8 +202,9 @@ async def _a_session_release_that_failed_after_its_commit_is_never_repeated() ->
                 accepted.close_transport()
                 assert listener.host.get_session(handle) is None
                 assert freed == [handle], freed
-                (failure,) = accepted.terminal_failures
-                assert isinstance(failure, GlowcapError) and failure.code == ERR_IO, failure
+                (failure,) = listener.host.take_failures()
+                assert failure.operation == "host.release" and failure.primary_result == ERR_IO, failure
+                assert accepted.terminal_failures == ()
             finally:
                 _loop_module._driver.glowcap_driver_session_release = release
     finally:

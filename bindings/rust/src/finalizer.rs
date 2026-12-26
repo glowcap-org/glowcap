@@ -11,7 +11,10 @@ use std::rc::Rc;
 
 use crate::context::ContextInner;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::driver_loop::handle::{LoopHandle, Released};
+use crate::driver_loop::{
+	LoopShared,
+	handle::{LoopHandle, Released},
+};
 use crate::host::{HostShared, check_host};
 use crate::session_shared::SessionShared;
 use crate::sys::{self, host as ffi_host};
@@ -38,6 +41,12 @@ enum PendingRelease {
 		store: *mut crate::sys::loam::GlowcapLoamStore,
 	},
 	Session(Rc<SessionShared>),
+	/// A loop's session that no wrapper holds.
+	#[cfg(not(target_arch = "wasm32"))]
+	LoopSession {
+		lp: Rc<LoopShared>,
+		raw: *mut ffi_host::GlowcapHostSession,
+	},
 	Host {
 		raw: *mut ffi_host::GlowcapHost,
 		context: Rc<ContextInner>,
@@ -101,6 +110,11 @@ pub(crate) fn park_session(shared: Rc<SessionShared>) {
 	PENDING.with(|pending| pending.borrow_mut().push_back(PendingRelease::Session(shared)));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn park_loop_session(lp: Rc<LoopShared>, raw: *mut ffi_host::GlowcapHostSession) {
+	PENDING.with(|pending| pending.borrow_mut().push_back(PendingRelease::LoopSession { lp, raw }));
+}
+
 pub(crate) fn park_host(raw: *mut ffi_host::GlowcapHost, context: Rc<ContextInner>, refusal_reported: bool) {
 	PENDING.with(|pending| {
 		pending.borrow_mut().push_back(PendingRelease::Host {
@@ -146,7 +160,12 @@ pub(crate) fn discard_host_sessions(host: &Rc<HostShared>) {
 	reclaim_empty_queue();
 }
 
+/// Release this Host's parked sessions. Inside a callback they stay parked,
+/// because the Host refuses a session release there.
 pub(crate) fn drain_host_sessions(host: &Rc<HostShared>) -> Result<()> {
+	if crate::trampoline::inside_callback() {
+		return Ok(());
+	}
 	loop {
 		let parked = PENDING.with(|pending| {
 			let mut pending = pending.borrow_mut();
@@ -238,6 +257,8 @@ fn drain_batch(count: usize) -> bool {
 					park_session(shared);
 				}
 			}
+			#[cfg(not(target_arch = "wasm32"))]
+			PendingRelease::LoopSession { lp, raw } => lp.release_unclaimed_session(raw),
 			PendingRelease::Host {
 				raw,
 				context,

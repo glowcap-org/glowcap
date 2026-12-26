@@ -405,11 +405,12 @@ pub fn settleAnswerTargetGuaranteed(
 
 /// Break a local promise projection the Node owns with an owned `reason`,
 /// consumed on every outcome. A target nobody holds any more makes the
-/// break moot. Any other refusal is this peer's failure to surface.
+/// break moot. Any other refusal fails this Peer closed, because its partner
+/// waits for an answer nothing can send.
 pub fn breakAnswerTargetGuaranteed(self: *Peer, target: session.AnswerTarget, reason: []const u8) bool {
     settleAnswerTargetGuaranteed(self, target, .{ .@"break" = .{ .message = reason } }) catch |err| {
         // tolerant: a target that is gone has nobody left to hear the break.
-        if (!answerTargetGone(err)) self.emitFailure(err);
+        if (!answerTargetGone(err)) self.failClosed(err);
         return false;
     };
     return true;

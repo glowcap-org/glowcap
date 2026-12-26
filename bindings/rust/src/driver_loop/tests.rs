@@ -154,7 +154,7 @@ fn dropped_listener_setup_retires_a_committed_ready_listener() {
 		listener,
 		armed: true,
 	};
-	lp.dispatch(lp.driver.drain_events().unwrap());
+	lp.dispatch_events().unwrap();
 	assert!(lp.listeners.borrow().contains(&listener));
 
 	drop(pending);

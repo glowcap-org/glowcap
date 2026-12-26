@@ -14,8 +14,11 @@
          (only-in "../../private/session/establish.rkt"
                   abandon-establishment! establish-accepted-session
                   establish-dialed-locator-session)
-         (only-in "../../private/session/state.rkt" session-released? session-transport-reported?)
+         (only-in "../../private/session/state.rkt"
+                  session-released? session-transport-reported? session-wire-failure)
          "support.rkt")
+
+(define library-partner-abort (test-hook "session/state.rkt" 'library-partner-abort))
 
 ;; Section: a close whose frames were all written reports too, on the side that asked
 ;; for it and on a session its Host closes.
@@ -126,3 +129,91 @@
   (expect (= (length ended) 2) (format "both listeners run: ~a" (length ended)))
   (close-rig! r))
 (printf "racket test OK: a session whose finishing threads were ended is still released\n")
+
+;; Section: a session the Host dialed for itself fails. No caller holds it, so the Host
+;; keeps the failure once as an action's, and neither a later verb nor the Host's close
+;; raises it.
+(let ()
+  (define exporter (make-host (crypto-random-bytes 32)))
+  (define dialer (make-host (crypto-random-bytes 32)))
+  (define-values (calls-in calls-out) (make-pipe))
+  (define-values (replies-in replies-out) (make-pipe))
+  (host-publish exporter "svc" void)
+  (define accepting
+    (thread
+     (lambda ()
+       (with-handlers ([exn:fail? void])
+         (session-serve
+          (establish-accepted-session exporter "tcp" "127.0.0.1:9018"
+                                      (port-transport calls-in replies-out)
+                                      #:designator-scheme DESIGNATOR-SCHEME-ADDRESS
+                                      #:verified-channel-key #f))))))
+  (define dialed #f)
+  (define connector
+    (make-byte-connector
+     (list TRANSPORT-TCP)
+     (lambda (m loc timeout-ms _introducer pending)
+       (set! dialed
+             (establish-dialed-locator-session m loc (port-transport replies-in calls-out)
+                                               #:verified-channel-key #f
+                                               #:pending-dial pending
+                                               #:handshake-timeout-ms timeout-ms))
+       dialed)))
+  (define fetched
+    (within 5 "a capability from a session the Host dials"
+            (lambda ()
+              (host-enliven dialer "ocapn://127.0.0.1%3A9018.tcp/s/c3Zj" #:connector connector))))
+  (when (exn? fetched) (raise fetched))
+  (sync-idle!)
+  (expect (null? (host-take-failures! dialer)) "a session the Host dialed starts clean")
+  (write-bytes #"not a frame" replies-out)
+  (sync-idle!)
+  (expect (session-released? dialed) "a malformed frame ends the session the Host dialed")
+  (define kept (host-take-failures! dialer))
+  (expect (equal? (map failure-event-operation kept) '("host.action"))
+          (format "the failure of a session the Host dialed is one record: ~s" kept))
+  (expect (regexp-match? #rx"MalformedFrame" (failure-event-primary-message (car kept)))
+          (format "the record says why: ~s" kept))
+  (define echo (host-spawn dialer (lambda (_method n) n)))
+  (expect (equal? (host-send dialer echo 'echo 3) 3) "another call of that Host answers")
+  (define closed (within 5 "closing a Host whose dial failed" (lambda () (host-close! dialer))))
+  (expect (void? closed) (format "a failed dial does not fail its Host: ~s" closed))
+  (void (within 5 "closing the exporter" (lambda () (host-close! exporter))))
+  (expect (sync/timeout 5 accepting) "the exporter's serve returns"))
+(printf "racket test OK: the failure of a session the Host dialed is on its list once\n")
+
+;; Section: the partner's abort cannot be read when its session is released. The library
+;; alone says whether a session failed, so its Host keeps that failure once, beside any the
+;; session has. Whoever asks for the abort is told.
+(for ([failed? (in-list '(#f #t))])
+  (define r (open-rig void))
+  (define c (rig-accepted r))
+  (define library-read (unbox library-partner-abort))
+  (when failed? ((rig-end-stream! r) #"9:ab"))
+  (set-box! library-partner-abort (lambda _arguments (values ERR-INVALID-ARGUMENT #f 0 0)))
+  (define outcome
+    (within 5 "a session whose partner abort is unread"
+            (lambda () (if failed? (session-serve c) (session-close! c)))))
+  (set-box! library-partner-abort library-read)
+  (define failure (unbox (session-wire-failure c)))
+  (cond
+    [failed?
+     (expect (and (eq? outcome failure)
+                  (exn:fail:glowcap? failure)
+                  (equal? (abort-info-error-name (exn:fail:glowcap-abort failure)) "TruncatedFrame")
+                  (zero? (exn:fail:glowcap-secondary-count failure)))
+             (format "an unread partner abort is no consequence of a failure: ~s" failure))]
+    [else
+     (expect (and (void? outcome) (not failure))
+             (format "an unread partner abort fails no session: ~s" (or failure outcome)))])
+  (define kept (host-take-failures! (rig-exporter r)))
+  (expect (equal? (map (lambda (each)
+                         (list (failure-event-operation each) (failure-event-primary-result each)))
+                       kept)
+                  (list (list "host.release" ERR-INVALID-ARGUMENT)))
+          (format "an unread partner abort is one record of its Host: ~s" kept))
+  (define asked (with-handlers ([exn:fail? values]) (session-partner-abort c)))
+  (expect (and (exn:fail:glowcap? asked) (= (exn:fail:glowcap-code asked) ERR-INVALID-ARGUMENT))
+          (format "asking for an unread partner abort says why: ~s" asked))
+  (close-rig! r))
+(printf "racket test OK: a partner abort that cannot be read is kept by its Host\n")

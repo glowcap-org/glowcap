@@ -91,10 +91,7 @@ impl LoopShared {
 			return Ok(());
 		}
 		let closed = self.driver.close_listener(listener)?;
-		let events = self.driver.drain_events()?;
-		if !events.is_empty() {
-			self.dispatch(events);
-		}
+		self.dispatch_events()?;
 		if closed {
 			self.finish_listener_close(listener);
 		} else {
@@ -122,7 +119,7 @@ impl LoopShared {
 		}
 	}
 
-	fn finish_listener_close(&self, listener: u64) {
+	fn finish_listener_close(self: &Rc<Self>, listener: u64) {
 		self.closing_listeners.borrow_mut().remove(&listener);
 		self.listeners.borrow_mut().remove(&listener);
 		self.discard_accepts(listener);
@@ -153,7 +150,7 @@ impl LoopShared {
 	/// Release accepted sessions that a closing server never yielded. The
 	/// FFI listener-close contract preserves committed events. The public
 	/// server contract transfers only sessions returned by `accept`.
-	pub(crate) fn discard_accepts(&self, listener: u64) {
+	pub(crate) fn discard_accepts(self: &Rc<Self>, listener: u64) {
 		let queued = self.accepts.borrow().len();
 		for _ in 0..queued {
 			let Some((accepted_by, session)) = self.accepts.borrow_mut().pop_front() else {
@@ -177,11 +174,20 @@ impl LoopShared {
 	}
 
 	/// Release a handle the binding never transferred to an application. The
-	/// loop remains its owner on refusal, so tracking is removed only after the
-	/// FFI release commits.
-	pub(super) fn release_unclaimed_session(&self, session: *mut ffi_host::GlowcapHostSession) {
-		if self.ffi_session_release(session).is_ok() {
-			self.unclaimed_sessions.borrow_mut().remove(&(session as usize));
+	/// driver refuses that inside a callback, so there the release waits for the
+	/// callback to return. No other refusal clears with time, so one is recorded
+	/// and the handle stays with the loop until the loop's own release.
+	pub(crate) fn release_unclaimed_session(self: &Rc<Self>, session: *mut ffi_host::GlowcapHostSession) {
+		if crate::trampoline::inside_callback() {
+			crate::finalizer::park_loop_session(Rc::clone(self), session);
+			return;
+		}
+		let released = self.ffi_session_release(session);
+		self.unclaimed_sessions.borrow_mut().remove(&(session as usize));
+		let Err(error) = released else { return };
+		match self.wrapper.borrow().as_ref().and_then(Weak::upgrade) {
+			Some(host) => host.report_host_failure("host.release", &error),
+			None => crate::record_runtime_failure(crate::FailureLayer::Driver, "host.release", error),
 		}
 	}
 

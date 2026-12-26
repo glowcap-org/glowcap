@@ -345,8 +345,10 @@ async def _submit_dial_report(host: Host, ticket: int, route_index: int, submit:
             return True
         # An allocation refusal leaves the exact report uncommitted.
         try:
-            await asyncio.sleep(0.01)
+            await host.wait_for_retry(lambda: host.released)
         except asyncio.CancelledError:
+            # Only the Host's CANCEL_DIAL ends a dial without its report. Any other
+            # cancellation is lost here, because the Host still waits for the report.
             if host.dial_cancel_requested(ticket, route_index):
                 raise
     return False
@@ -396,6 +398,7 @@ async def run_dial_ticket(host: Host, ticket: int, route_index: int) -> None:
         # A reported dial retires close-relevant pending work; wake any parked
         # close driver.
         host.signal_close_activity()
+        session.host_dialed = True
         session.serve()
         session = None
     except BaseException as error:

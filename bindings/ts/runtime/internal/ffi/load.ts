@@ -21,7 +21,7 @@
 // a `library-resolution` event in `takeRuntimeFailures()`, and the cause a
 // failed load of the resolved path names.
 
-import { ffi, injected_adapter_key } from "./runtime.ts";
+import { ffi, injectedAdapter } from "./runtime.ts";
 import { noteResolution, resolveNoting } from "./resolution_notes.ts";
 import { archiveListingViolation } from "./archive_hygiene.ts";
 import { libFile } from "./surface.ts";
@@ -58,7 +58,7 @@ type HostModules = {
 // ignores paths and there is no archive cascade to run, so `host` is null and
 // the stubbed `node:*` imports above are never touched. Deno and Bun get the
 // real built-ins. No top-level await: see the import note above.
-const host: HostModules | null = (globalThis as Record<symbol, unknown>)[injected_adapter_key] !== undefined ? null : {
+const host: HostModules | null = injectedAdapter() !== undefined ? null : {
 	process: nodeProcess,
 	fs: nodeFs,
 	path: nodePath,
@@ -71,15 +71,9 @@ const host: HostModules | null = (globalThis as Record<symbol, unknown>)[injecte
 function hostOnly(): never {
 	throw new Error("glowcap archive resolution needs a host runtime (Deno/Bun)");
 }
-const process = host?.process ??
-	// The host abstraction supplies only the fields the binding reads, and the
-	// full `node:process` surface is the outside world's, unknown here.
-	({
-		env: {} as Record<string, string | undefined>,
-		arch: "",
-		platform: "",
-		pid: 0,
-	} as unknown as typeof import("node:process"));
+const process: { readonly env: HostModules["process"]["env"]; readonly arch: string; readonly platform: string } =
+	host?.process ??
+		{ env: {}, arch: "", platform: "" };
 const existsSync = host?.fs.existsSync ?? hostOnly;
 const mkdirSync = host?.fs.mkdirSync ?? hostOnly;
 const readFileSync = host?.fs.readFileSync ?? hostOnly;
@@ -111,18 +105,8 @@ function sleepSync(ms: number): boolean {
 }
 
 function envGranted(variable: string): boolean {
-	const deno = (globalThis as {
-		Deno?: {
-			permissions?: {
-				querySync(d: { name: "env"; variable: string }): { state: string };
-			};
-		};
-	}).Deno;
-	if (deno?.permissions?.querySync) {
-		return deno.permissions.querySync({ name: "env", variable }).state ===
-			"granted";
-	}
-	return true;
+	if (typeof Deno === "undefined" || Deno.permissions?.querySync == null) return true;
+	return Deno.permissions.querySync({ name: "env", variable }).state === "granted";
 }
 
 function envVar(name: string): string | null {
@@ -167,47 +151,18 @@ function packageDir(): string | null {
 	return dirname(fileURLToPath(import.meta.url));
 }
 
-let cachedContract: Contract | null = null;
-
-function requireField<T>(
-	raw: Record<string, unknown>,
-	key: keyof Contract,
-): T {
-	if (!(key in raw) || raw[key as string] === undefined || raw[key as string] === null) {
-		throw new Error(`c-abi-resolve.json missing required field ${String(key)}`);
-	}
-	return raw[key as string] as T;
-}
+/** The packaged release contract, whose shape the type checker holds. Importing
+ * it works for remote JSR modules and local files. */
+const contract: Contract = releaseContract;
 
 function loadContract(): Contract {
-	if (cachedContract !== null) return cachedContract;
-	// Importing the packaged contract works for remote JSR modules and local files.
-	const raw: Record<string, unknown> = releaseContract;
-	cachedContract = {
-		abi_version: requireField(raw, "abi_version"),
-		default_release_base_url: requireField(raw, "default_release_base_url"),
-		tarball_template: requireField(raw, "tarball_template"),
-		release_tag_template: requireField(raw, "release_tag_template"),
-		cache_layout: requireField(raw, "cache_layout"),
-		version_header: requireField(raw, "version_header"),
-		checkout_marker: requireField(raw, "checkout_marker"),
-		package_copies: requireField(raw, "package_copies"),
-		marker_shared_stem: requireField(raw, "marker_shared_stem"),
-		bare_name_refused_os: requireField(raw, "bare_name_refused_os"),
-		user_agent: requireField(raw, "user_agent"),
-		max_tarball_bytes: requireField(raw, "max_tarball_bytes"),
-		max_sums_bytes: requireField(raw, "max_sums_bytes"),
-		extract_prefix: requireField(raw, "extract_prefix"),
-		require_https: requireField(raw, "require_https"),
-		require_checksum: requireField(raw, "require_checksum"),
-	};
-	if (cachedContract.require_https !== true) {
+	if (contract.require_https !== true) {
 		throw new Error("c-abi-resolve.json: require_https must be true");
 	}
-	if (cachedContract.require_checksum !== true) {
+	if (contract.require_checksum !== true) {
 		throw new Error("c-abi-resolve.json: require_checksum must be true");
 	}
-	return cachedContract;
+	return contract;
 }
 
 /**
@@ -582,7 +537,7 @@ export function libPath(stem: string): string {
 	// have been built from the (stubbed) node imports; an injected adapter at
 	// call time still means no cascade.
 	if (
-		host === null || (globalThis as Record<symbol, unknown>)[injected_adapter_key] !== undefined
+		host === null || injectedAdapter() !== undefined
 	) {
 		return stem;
 	}

@@ -44,11 +44,24 @@ pub const ForwardContext = struct {
     }
 
     /// Resolution borrows the producer's settlement scope across reentry.
+    /// Nobody retries it, so a value the wire refuses reaches the partner as
+    /// a break that names the refusal.
     pub fn complete(self: *const ForwardContext, resolution: vat_mod.Resolution) void {
-        self.tryComplete(resolution) catch |err| switch (self.answer) {
-            .wire => |wire| wire.port.peer.emitFailure(err),
-            .local => unreachable,
+        self.tryComplete(resolution) catch |err| {
+            if (resolution != .fulfilled) return self.failAnswer(err);
+            self.tryComplete(.{ .broken = engine.Broken.unnamed(@errorName(err)) }) catch |break_err| self.failAnswer(break_err);
         };
+    }
+
+    /// The partner waits for an answer that not even a break can settle, so
+    /// its Peer fails with `err`. An answer it no longer holds, or one on a
+    /// closed session, has nobody left to tell.
+    fn failAnswer(self: *const ForwardContext, err: anyerror) void {
+        if (engine.Peer.answerTargetGone(err)) return;
+        switch (self.answer) {
+            .wire => |wire| wire.port.peer.failClosed(err),
+            .local => unreachable,
+        }
     }
 
     /// Return a wire admission refusal to the caller that owns any provisional

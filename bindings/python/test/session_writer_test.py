@@ -465,15 +465,12 @@ class SessionWriterTest(unittest.TestCase):
                 await asyncio.sleep(0)
                 self.assertTrue(session.is_closing)
                 # An all-zero responder handshake has an invalid identity element.
-                with self.assertRaises(GlowcapError) as caught:
-                    await _pump._feed(session, bytes(8947))
-                refusal = caught.exception
-                self.assertEqual(refusal.code, _abi.ERR_CLOSED)
-                self.assertIn("IdentityElement", str(refusal))
-                for observe in (closing, session.closed()):
-                    with self.assertRaises(GlowcapError) as observed:
-                        await asyncio.wait_for(observe, 3)
-                    self.assertIs(observed.exception, refusal)
+                await _pump._feed(session, bytes(8947))
+                observed = await asyncio.wait_for(asyncio.gather(closing, session.closed(), return_exceptions=True), 3)
+                self.assertIs(observed[0], observed[1])
+                self.assertIsInstance(observed[0], GlowcapError)
+                self.assertEqual(observed[0].code, _abi.ERR_SESSION)
+                self.assertIn("IdentityElement", str(observed[0]))
             finally:
                 session.close_transport()
                 await asyncio.gather(closing, host.close(), remote.close(), return_exceptions=True)
@@ -510,7 +507,7 @@ class SessionWriterTest(unittest.TestCase):
                 asyncio.run(run(resume))
 
     def test_feed_refusal_precedes_abort_delivery_failure(self) -> None:
-        async def run(chunk: bytes, code: int, fail_write: bool, fail_diagnostic: bool) -> None:
+        async def run(chunk: bytes, error_name: str, fail_write: bool, fail_diagnostic: bool) -> None:
             write_failure = OSError("abort delivery failed")
             diagnostic_failure = RuntimeError("abort diagnostic failed")
 
@@ -545,35 +542,29 @@ class SessionWriterTest(unittest.TestCase):
                     with self.assertRaises(GlowcapError) as caught:
                         await asyncio.wait_for(session.serve(), 3)
                 refusal = caught.exception
-                self.assertEqual(refusal.code, code)
-                consequences = list(refusal.secondary)
-                abort = refusal.abort
+                self.assertEqual(refusal.code, _abi.ERR_SESSION)
+                consequences = list(getattr(refusal, "secondary", ()))
+                expected = [write_failure] if fail_write else []
                 if fail_diagnostic:
-                    self.assertIs(consequences.pop(0), diagnostic_failure)
-                    # The report of the closed transport reads the cause again.
-                    self.assertIsNone(abort)
-                    abort = consequences.pop(0).abort
-                self.assertEqual(consequences, [write_failure] if fail_write else [])
-                self.assertEqual(abort.error_name, "MalformedFrame" if code == _abi.ERR_CODEC else "FrameTooLarge")
+                    expected.append(diagnostic_failure)
+                self.assertEqual(consequences, expected)
+                self.assertEqual(refusal.abort.error_name, error_name)
                 for observe in (session.closed, session.close, session.closed):
                     with self.assertRaises(GlowcapError) as observed:
                         await asyncio.wait_for(observe(), 3)
                     self.assertIs(observed.exception, refusal)
-                expected = (refusal,)
-                if fail_diagnostic:
-                    expected += (diagnostic_failure,)
-                self.assertEqual(session.terminal_failures, expected)
+                self.assertEqual(session.terminal_failures, (refusal,))
             finally:
                 session.close_transport()
                 # Cleanup may observe the failure under test too. It must not
                 # replace a failing assertion with a second teardown exception.
                 await asyncio.gather(host.close(), return_exceptions=True)
 
-        for chunk, code in ((b"this is not a frame", _abi.ERR_CODEC), (b"2000000:", _abi.ERR_FRAME_TOO_LARGE)):
+        for chunk, error_name in ((b"this is not a frame", "MalformedFrame"), (b"2000000:", "FrameTooLarge")):
             for fail_write in (False, True):
                 for fail_diagnostic in (False, True):
-                    with self.subTest(code=code, fail_write=fail_write, fail_diagnostic=fail_diagnostic):
-                        asyncio.run(run(chunk, code, fail_write, fail_diagnostic))
+                    with self.subTest(error_name=error_name, fail_write=fail_write, fail_diagnostic=fail_diagnostic):
+                        asyncio.run(run(chunk, error_name, fail_write, fail_diagnostic))
 
     def test_the_drain_only_wakes_the_writer(self) -> None:
         session = _Session()

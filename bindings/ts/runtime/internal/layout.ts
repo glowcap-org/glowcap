@@ -23,6 +23,10 @@ import { WASM_LAYOUT_STRUCTS } from "@glowcap/abi";
  * declares; the wasm32 layout rebuilds the same names at its own offsets. */
 export type LayoutNumbers = { readonly [K in keyof typeof abi64]: number };
 
+function isLayoutName(name: string): name is keyof LayoutNumbers {
+	return name in abi64;
+}
+
 /** The active ABI layout: the mirror's constant names plus the pointer width
  * and the width-aware accessors for pointer/`usize` fields. */
 export type AbiLayout = LayoutNumbers & {
@@ -84,7 +88,11 @@ export function fnv1a32(name: string): number {
  * mismatch is a build-skew failure (`zig build wasm-abi-layout-check` holds
  * the pair), refused loudly rather than marshalled wrong. */
 export function layoutFromWasmDescriptor(words: Uint32Array): AbiLayout {
-	const nums: Record<string, number> = { ...abi64 };
+	const nums: Record<keyof LayoutNumbers, number> = { ...abi64 };
+	// The module also describes structs this binding never reads.
+	const set = (name: string, value: number): void => {
+		if (isLayoutName(name)) nums[name] = value;
+	};
 	let i = 0;
 	for (const row of WASM_LAYOUT_STRUCTS) {
 		if (i + 3 > words.length) {
@@ -104,15 +112,15 @@ export function layoutFromWasmDescriptor(words: Uint32Array): AbiLayout {
 				`wasm layout descriptor ${row.prefix} field count ${fieldCount} != manifest ${row.fields.length}`,
 			);
 		}
-		nums[`${row.prefix}_SIZE`] = size;
+		set(`${row.prefix}_SIZE`, size);
 		for (const field of row.fields) {
-			nums[`${row.prefix}_${field}_OFF`] = words[i++];
+			set(`${row.prefix}_${field}_OFF`, words[i++]);
 		}
 	}
 	if (i !== words.length) {
 		throw new Error(`wasm layout descriptor decoded ${i} of ${words.length} words`);
 	}
-	return withAccessors(nums as LayoutNumbers, 4);
+	return withAccessors(nums, 4);
 }
 
 /** The active layout. Live binding: reads through `L` see the adapter's

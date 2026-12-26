@@ -12,7 +12,6 @@ from .._abi_value import _arg_to_c
 from .._errors import GlowcapError, _check_host, _host_last_error
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
-from .._ffi_ocapn import _byte_buf
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
 from .._trampoline import _inside_turn
 from .finalizer import _HostFinalizerState, _release_finalizer_state, _retire_finalizer_state
@@ -20,6 +19,7 @@ from .state import HostMixinBase
 
 if TYPE_CHECKING:
     from .._loop import DriverLoop
+    from .._session import Session
     from . import Host
 
 
@@ -48,6 +48,8 @@ class _LifecycleMixin(HostMixinBase):
         self._finalizer.detach()
         self._finalizer = None
         self._driver_loop = loop
+        # The loop drains this Host from here on and retries its own failures.
+        self._drain_ended(None)
         assert self._finalizer_state is not None
         return self._finalizer_state
 
@@ -68,7 +70,7 @@ class _LifecycleMixin(HostMixinBase):
         if self._raw is None:
             return
         self._release_started = True
-        self._retire_drain_retry()
+        self._retire_retry_timer()
         for session in list(self._sessions.values()):
             session._ffi_owner_did_release()
         self._sessions.clear()
@@ -86,9 +88,10 @@ class _LifecycleMixin(HostMixinBase):
         self._vows.clear()
         self._behavior_entries.clear()
 
-    def _track_session_retirement_failure(self, error: BaseException) -> None:
-        """Retain a session cleanup consequence once Host/loop close owns it."""
-        if self._release_started:
+    def _track_session_retirement_failure(self, session: Session, error: BaseException) -> None:
+        """Retain a session cleanup consequence once Host/loop close owns it. The
+        failure of a session the Host dialed for itself is never the Host's."""
+        if self._release_started and not session.host_dialed:
             self._record_terminal_failure(error)
 
     def take_failures(self):
@@ -166,15 +169,8 @@ class _LifecycleMixin(HostMixinBase):
 
     def _break_resolver(self, resolver: int, message: str) -> None:
         self._assert_owner()
-        raw = self.raw_or_none
-        if not raw:
-            return
-        data = message.encode()
-        _buf, ptr = _byte_buf(data)
-        # The awaitable can finish after its calling session retired the answer.
-        _check_host(_host.glowcap_host_resolver_abandon(raw, resolver, ptr, len(data)))
-        self.signal_close_activity()
-        self.schedule_kick()
+        self._gc.park_answer(resolver, message.encode())
+        self.drain_gc()
 
     def _finish_release(self) -> None:
         if not self._raw:
@@ -182,7 +178,7 @@ class _LifecycleMixin(HostMixinBase):
         # A loop-adopted host has no finalizer: the FFI handle belongs to
         # the DriverLoop, and `_begin_release` already refused this path.
         assert self._finalizer is not None and self._finalizer_state is not None
-        self._retire_drain_retry()
+        self._retire_retry_timer()
         finalizer = self._finalizer
         state = self._finalizer_state
 

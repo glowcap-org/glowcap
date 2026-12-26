@@ -12,6 +12,7 @@ const engine = @import("engine");
 const host_mod = @import("../../host.zig");
 const host_close = @import("../close.zig");
 const pump_schedule = @import("schedule.zig");
+const ended = @import("../session/ended.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
@@ -40,7 +41,7 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     if (!peer.sessionIsClosed()) {
         // The frames ahead of the abort keep their place whether or not it
         // joins them, so the finish owes them either way.
-        if (kind == .graceful_shutdown) session.flow.ended = .finished;
+        if (kind == .graceful_shutdown) ended.mark(session, .finished);
         peer.commitAbortOutbound(.{ .kind = kind, .message = message }) catch |err| {
             peer.closeSession();
             first_error = err;
@@ -109,37 +110,59 @@ pub fn endSession(self: *Host, session: *HostSession, err: anyerror) void {
         session.served.port.peer.recordSecondaryFailure(cleanup_err);
 }
 
+/// End `session` when its Peer closed itself over an answer it could not send
+/// (`Peer.failClosed`), with the cause the Peer recorded. No verb met that
+/// failure, so the pump looks for it on each visit. False for any other
+/// session.
+pub fn endFailedPeer(self: *Host, session: *HostSession) bool {
+    const peer = session.served.port.peer;
+    if (!peer.sessionIsClosed() or session.lifecyclePhase().condemned() or ended.failed(session)) return false;
+    const cause = peer.lastAbort() orelse return false;
+    ended.mark(session, .failed);
+    retire(self, session, session.served.closeReason(cause.error_name)) catch |err| peer.recordSecondaryFailure(err);
+    return true;
+}
+
 /// `session`'s Peer failed with `err`, and it is closed after this. When the
 /// engine already projected `err` on its way out, nothing is recorded or sent
 /// again. Otherwise `Peer.failClosed` records the cause, sends the abort the
-/// table gives if it gives one, and closes.
+/// table gives if it gives one, and closes. A session the Host already failed
+/// keeps its cause, and `err` joins it as a consequence.
 pub fn peerFailed(session: *HostSession, err: anyerror) void {
     const peer = session.served.port.peer;
-    if (!session.lifecyclePhase().condemned()) session.flow.ended = .failed;
-    if (!holdsCause(peer, err)) return peer.failClosed(err);
+    const later = ended.failed(session);
+    if (!session.lifecyclePhase().condemned()) ended.mark(session, .failed);
+    if (!holdsCause(peer, err)) {
+        if (!later) return peer.failClosed(err);
+        peer.recordSecondaryFailure(err);
+    }
     // A cause the table gives no abort leaves the Peer recorded and not
     // closed, so close it without recording again.
     if (!peer.sessionIsClosed()) peer.closeSession();
 }
 
-/// The Host ends `session` for its own failure `err`, which becomes the
-/// recorded cause (`HostSession.Ended.failed`).
-pub fn failSession(session: *HostSession, err: anyerror) void {
-    session.flow.ended = .failed;
-    session.served.port.peer.recordFailure(err);
+/// The Host ends `session` for its own failure `err` (`ended.fail`), and the
+/// caller condemns it. False for a session already condemned: it keeps how it
+/// ended, `err` is recorded beside that, and nothing is left to condemn.
+fn failSession(session: *HostSession, err: anyerror) bool {
+    if (session.lifecyclePhase().condemned()) {
+        session.served.port.peer.recordSecondaryFailure(err);
+        return false;
+    }
+    ended.fail(session, err);
+    return true;
 }
 
 /// Condemn a session for `err`, a shortage or a Host failure that left it
 /// unable to go on, and tell its partner `message`.
 pub fn condemnExhausted(self: *Host, session: *HostSession, err: anyerror, message: []const u8) void {
-    if (session.lifecyclePhase().condemned()) return session.served.port.peer.recordSecondaryFailure(err);
-    failSession(session, err);
+    if (!failSession(session, err)) return;
     condemnAndClose(self, session, .resource_exhausted, message);
 }
 
-/// Whether the Peer's recorded cause is `err`. An open Peer can carry an older
-/// cause, a forwarded answer it could not complete (`ForwardContext.complete`),
-/// so only the same error is this failure.
+/// Whether the Peer's recorded cause is `err`. An open Peer can carry the
+/// record of a failure that did not close it (`Peer.emitFailure`), so only the
+/// same error is this failure.
 fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
     const cause = peer.lastAbort() orelse return false;
     return std.mem.eql(u8, cause.error_name, @errorName(err));
@@ -154,9 +177,8 @@ fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
 /// session's vows break with. An abort that cannot be encoded is recorded
 /// beside it.
 pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8, cause: anyerror) void {
-    if (session.lifecyclePhase().condemned()) return;
+    if (!failSession(session, cause)) return;
     const peer = session.served.port.peer;
-    failSession(session, cause);
     if (!peer.sessionIsClosed()) peer.commitAbortOutbound(.{
         .kind = kind,
         .message = message,
@@ -178,12 +200,23 @@ pub fn condemnUnsealed(self: *Host, session: *HostSession, cause: anyerror) void
     const peer = session.served.port.peer;
     if (session.lifecyclePhase().condemned()) {
         if (!session.discardsOutput(1)) return;
-        failSession(session, error.QueuedOutputDiscarded);
+        ended.fail(session, error.QueuedOutputDiscarded);
         return peer.recordSecondaryFailure(cause);
     }
-    failSession(session, cause);
+    ended.fail(session, cause);
     if (!peer.sessionIsClosed()) peer.closeSession();
     host_close.startSessionCancellation(self, session);
+}
+
+/// Retire a session whose sealed channel refused `cause`, with no abort and no
+/// flush, because no plaintext may follow the refusal. One already cancelled
+/// stays cancelled.
+pub fn retireUnsealed(self: *Host, session: *HostSession, cause: anyerror) void {
+    _ = failSession(session, cause);
+    const hold = self.callback_latch.hold();
+    defer hold.release();
+    retireQuietly(self, session, "sealed channel refused") catch |err|
+        session.served.port.peer.recordSecondaryFailure(err);
 }
 
 /// The pump's half of a cancelled session. One a deferred condemn closed

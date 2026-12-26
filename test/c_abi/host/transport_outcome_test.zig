@@ -9,6 +9,7 @@ const glowcap = @import("glowcap");
 const host = @import("c_abi_host");
 const harness = @import("harness.zig");
 const table = @import("../../support/transport_end_table.zig");
+const SealedPair = @import("sealed_pair.zig").SealedPair;
 
 const stream_framing = glowcap.foundation.stream_framing;
 const State = table.State;
@@ -67,13 +68,17 @@ const Rig = struct {
     session: ?*host.GlowcapHostSession = null,
     /// The frames the writer took and has not finished.
     unwritten: u32 = 0,
+    /// The pair behind a state only a sealed session reaches.
+    sealed: ?*SealedPair = null,
 
     fn deinit(self: *Rig) void {
+        if (self.sealed) |pair| return pair.destroy();
         _ = host.glowcap_host_release(self.client);
         _ = host.glowcap_host_release(self.server);
     }
 
     fn init(state: State, whole_host: bool) !Rig {
+        if (state == .take_failed or state == .finished_take_failed) return failTake(state, whole_host);
         const client = try harness.newHost(0xa1);
         errdefer _ = host.glowcap_host_release(client);
         const server = try harness.newHost(0xa2);
@@ -127,6 +132,26 @@ const Rig = struct {
         try harness.expectOk(host.glowcap_host_session_feed_bytes(self.session, stream.items.ptr, stream.items.len));
     }
 
+    /// A tell the Host takes and has no memory to seal, behind a FINISH that
+    /// ended or on an open session.
+    fn failTake(state: State, whole_host: bool) !Rig {
+        const sealed = try SealedPair.create();
+        errdefer sealed.destroy();
+        try harness.expectOk(host.glowcap_host_publish(sealed.acceptor, "widget", 6, accept, null, null));
+        try sealed.pump();
+        var rig: Rig = .{ .client = sealed.dialer, .server = sealed.acceptor, .session = sealed.pair.a, .sealed = sealed };
+        var fetched: harness.CapturedSettle = .{};
+        var vow: u64 = 0;
+        try harness.expectOk(host.glowcap_host_session_fetch(rig.session, "widget", 6, &vow));
+        sealed.watches.add(rig.client, vow, &fetched);
+        try sealed.pump();
+        const widget = try fetched.requireRef();
+        try harness.expectOk(host.glowcap_host_session_tell(rig.session, &widget, "note", 4, null, 0));
+        if (state == .finished_take_failed) try rig.close(harness.close_finish_unbounded, 100, whole_host);
+        try sealed.refuseTake();
+        return rig;
+    }
+
     fn openAnd(self: *Rig, state: State, whole_host: bool) !void {
         const hosts = [_]?*host.GlowcapHost{ self.client, self.server };
         try harness.expectOk(host.glowcap_host_publish(self.server, "widget", 6, accept, null, null));
@@ -146,9 +171,9 @@ const Rig = struct {
             .idle, .failed, .partner_aborted, .cut, .cut_failed => {},
             // A tell needs no answer, so a FINISH behind it ends at once.
             .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .cut_unwritten => try harness.expectOk(host.glowcap_host_session_tell(pair.a, &widget, "note", 4, null, 0)),
-            .finishing, .finishing_unwritten, .expired, .cut_finishing, .cut_finishing_unwritten => try harness.expectOk(host.glowcap_host_session_fetch(pair.a, "widget", 6, &vow)),
+            .finishing, .finishing_unwritten, .expired, .failed_finishing, .failed_expired, .cut_finishing, .cut_finishing_unwritten => try harness.expectOk(host.glowcap_host_session_fetch(pair.a, "widget", 6, &vow)),
             .finished => {},
-            .handshake, .input_held, .cut_handshake => unreachable,
+            .handshake, .input_held, .take_failed, .finished_take_failed, .cut_handshake => unreachable,
         }
         if (state == .finishing or state == .cut_finishing) _ = try takeAll(pair.a);
         switch (state) {
@@ -158,6 +183,13 @@ const Rig = struct {
             .failed => {
                 // One frame of one byte that no codec accepts.
                 try std.testing.expect(host.glowcap_host_session_feed_bytes(pair.a, "1:\xff", 3) != c.GLOWCAP_OK);
+            },
+            .failed_finishing, .failed_expired => {
+                const options = if (state == .failed_expired) harness.closeFinish(50) else harness.close_finish_unbounded;
+                try self.close(options, 100, whole_host);
+                try std.testing.expect(host.glowcap_host_session_feed_bytes(pair.a, "1:\xff", 3) != c.GLOWCAP_OK);
+                // The grace runs out, and nothing about the failure changes.
+                if (state == .failed_expired) self.progress(200, whole_host);
             },
             .cut_failed => try std.testing.expect(host.glowcap_host_session_feed_bytes(pair.a, "1:\xff9:ab", 7) != c.GLOWCAP_OK),
             .partner_aborted => {
@@ -182,15 +214,20 @@ const Rig = struct {
     }
 
     fn close(self: *Rig, options: host.GlowcapCloseOptions, now_ms: i64, whole_host: bool) !void {
+        try harness.expectOk(if (whole_host)
+            host.glowcap_host_close(self.client, &options, 100)
+        else
+            host.glowcap_host_session_close(self.session, &options, 100));
+        self.progress(now_ms, whole_host);
+    }
+
+    fn progress(self: *Rig, now_ms: i64, whole_host: bool) void {
         var state: u32 = 0;
-        if (whole_host) {
-            try harness.expectOk(host.glowcap_host_close(self.client, &options, 100));
-            // An expired grace is this call's result.
-            _ = host.glowcap_host_close_progress(self.client, now_ms, &state);
-        } else {
-            try harness.expectOk(host.glowcap_host_session_close(self.session, &options, 100));
-            _ = host.glowcap_host_session_close_progress(self.session, now_ms, &state);
-        }
+        // An expired grace is the call's result.
+        _ = if (whole_host)
+            host.glowcap_host_close_progress(self.client, now_ms, &state)
+        else
+            host.glowcap_host_session_close_progress(self.session, now_ms, &state);
         // A finish ends once the embedder heard of the output behind it.
         drainActions(self.client);
     }
@@ -219,11 +256,9 @@ const Rig = struct {
 fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
     var rig = try Rig.init(state, whole_host);
     defer rig.deinit();
-    var held: [64]u8 = undefined;
-    const before: ?[]const u8 = if (try rig.lastAbort()) |name| held: {
-        @memcpy(held[0..name.len], name);
-        break :held held[0..name.len];
-    } else null;
+    // Failure names are static, so the first ones outlive the report.
+    const before = try rig.lastAbort();
+    const consequence = try rig.lastConsequence();
     try std.testing.expectEqual(state.hostFailed(), before != null);
 
     const expected = table.expected(state, how);
@@ -241,7 +276,7 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         try std.testing.expectEqualStrings("", try rig.lastConsequence());
     } else {
         try std.testing.expectEqualDeep(before, recorded);
-        try std.testing.expectEqualStrings("", try rig.lastConsequence());
+        try std.testing.expectEqualStrings(consequence, try rig.lastConsequence());
     }
 }
 

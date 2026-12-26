@@ -362,6 +362,66 @@ Deno.test("a read that fails on an open session is its whole failure", async () 
 	});
 });
 
+Deno.test("a failed read is a close's result only while that close still owes output", async () => {
+	const closes = [
+		{ whole: true, options: { pending: "cancel" }, wait: 0, owes: false, breaks: false },
+		{ whole: false, options: { pending: "cancel" }, wait: 0, owes: false, breaks: true },
+		{ whole: true, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
+		{ whole: false, options: { pending: "finish", graceMs: 20 }, wait: 60, owes: false, breaks: false },
+		{ whole: true, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
+		{ whole: false, options: { pending: "finish", graceMs: null }, wait: 0, owes: true, breaks: false },
+	] as const;
+	for (const { whole, options, wait, owes, breaks } of closes) {
+		await withRig(async (rig) => {
+			const { accepted, acceptSide, dialed } = rig;
+			const at = `${whole ? "Host" : "session"} ${JSON.stringify(options)}`;
+			const lost = new Error("the read failed");
+			const read = Promise.withResolvers<never>();
+			const reading = Promise.withResolvers<void>();
+			const readLost = () => {
+				reading.resolve();
+				return read.promise;
+			};
+			// A finish runs out of its grace waiting for this answer.
+			dialed.host.publish("ask", () => new Promise<null>(() => {}));
+			const asking = wait > 0 ? accepted.send(await accepted.fetch("ask"), "ask", []) : Promise.resolve();
+			const asked = outcome(asking.then(() => {}));
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			const broken = new Error("the write failed");
+			if (breaks) acceptSide.write = () => Promise.reject(broken);
+			const held = holdWrites(acceptSide);
+			accepted.host.publish("last", () => null);
+			deliverTogether(rig, "last", () => acceptSide.read = readLost);
+			const fetched = outcome(dialed.fetch("last").then(() => {}));
+			await within(Promise.all([held.parked, reading.promise]), 2_000, `the held reply: ${at}`);
+			const closing = outcome(whole ? accepted.host.close(options) : accepted.close(options));
+			if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+			read.reject(lost);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			// The frame in flight is decided by its own write.
+			held.resume();
+			const served = await within(rig.acceptedServing, 2_000, `serve: ${at}`);
+			const closed = await within(closing, 2_000, `close: ${at}`);
+			// A grace the Host's own close spent is the Host's failure, not its sessions'.
+			if (wait > 0 && !whole) {
+				const late = served.status === "rejected" ? served.reason : null;
+				assert(
+					late instanceof GlowcapError && late.code === TIMEOUT,
+					`${at}: serve hid the spent grace: ${late}`,
+				);
+				assert(closed.status === "rejected" && closed.reason === late, `${at}: two results`);
+			} else if (owes || breaks) {
+				const cause = breaks ? broken : lost;
+				assert(served.status === "rejected" && served.reason === cause, `${at}: serve hid ${cause}`);
+			} else assert(served.status === "fulfilled", `${at}: serve reported the failed read`);
+			assert(closed.status === "fulfilled" || closed.reason !== lost || owes, `${at}: close reported the read`);
+			// best-effort: the partner may still be writing to the channel that closed.
+			await outcome(dialed.close());
+			await within(Promise.all([fetched, asked]), 2_000, "the calls the close cut short");
+		});
+	}
+});
+
 // A frame of nine bytes, cut after two.
 const CUT_FRAME = new TextEncoder().encode("9:ab");
 

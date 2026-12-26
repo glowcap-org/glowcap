@@ -78,7 +78,7 @@ pub(crate) fn drain(host: &Rc<HostShared>) -> crate::Result<()> {
 	if let Some(failure) = host.take_background_failure() {
 		return Err(failure);
 	}
-	host.release_dropped();
+	release_parked(host);
 	Ok(())
 }
 
@@ -89,24 +89,28 @@ pub(crate) fn parked(host: &HostShared) -> bool {
 		&& host.resolver_abandon_pending.borrow().is_empty())
 }
 
-/// Make every parked release. One the Host refuses holds back no other. A
-/// refusal for want of memory or room clears with time, so that release stays
-/// parked and the first such refusal is returned. Any other is for good, so
-/// the Host records it and the release is dropped.
+/// Make every parked release, and return whether any left its queue. One the
+/// Host refuses holds back no other work. A refusal for want of memory or room
+/// clears with time, so that release stays parked for the next drain or the
+/// Host's tick, whichever comes first. Any other is for good, so the Host
+/// records it and the release is dropped.
 ///
 /// Inside a callback the Host refuses to release a vow, so there every parked
 /// release waits for the drain that follows it.
-pub(crate) fn release_parked(host: &HostShared) -> crate::Result<()> {
+pub(crate) fn release_parked(host: &Rc<HostShared>) -> bool {
 	if host.raw().is_null() {
 		retire(host);
-		return Ok(());
+		return false;
 	}
 	if crate::trampoline::inside_callback() {
-		return Ok(());
+		return false;
 	}
 	#[cfg(test)]
-	if host.kicks.release_starved.get() && parked(host) {
-		return Err(crate::Error::from_code(sys::ERR_INTERNAL));
+	if host.kicks.release_starved.get() {
+		if parked(host) {
+			host.start_tick();
+		}
+		return false;
 	}
 	let references = release_each(host, &host.gc_pending, |token| {
 		let raw = crate::sys::GlowcapReference { id: token };
@@ -127,7 +131,10 @@ pub(crate) fn release_parked(host: &HostShared) -> crate::Result<()> {
 		// literal borrowed for the call, and `resolver` is an integer passed by value.
 		unsafe { ffi::glowcap_host_resolver_abandon(host.raw(), resolver, reason.as_ptr(), reason.len()) }
 	});
-	references.and(vows).and(resolvers)
+	if parked(host) {
+		host.start_tick();
+	}
+	references | vows | resolvers
 }
 
 /// What became of one release, by the rule stated at `glowcap_host_ref_release`.
@@ -148,24 +155,25 @@ impl Released {
 	}
 }
 
-fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: impl Fn(u64) -> i32) -> crate::Result<()> {
+fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: impl Fn(u64) -> i32) -> bool {
 	let mut kept = Vec::new();
-	let mut refused = Ok(());
+	let mut released = false;
 	loop {
 		let Some(id) = parked.borrow_mut().pop_front() else {
 			break;
 		};
 		match Released::from_result(release(id)) {
-			Released::Done(Ok(())) => {}
-			Released::Done(Err(error)) => host.report_host_failure("host.release", &error),
-			Released::Kept(error) => {
-				kept.push(id);
-				refused = refused.and(Err(error));
+			Released::Done(result) => {
+				released = true;
+				if let Err(error) = result {
+					host.report_host_failure("host.release", &error);
+				}
 			}
+			Released::Kept(_) => kept.push(id),
 		}
 	}
 	parked.borrow_mut().extend(kept);
-	refused
+	released
 }
 
 /// Drop binding queues after their FFI Host owner has been consumed.
@@ -322,10 +330,10 @@ mod tests {
 					sys::OK
 				}
 			};
-			let refused = release_each(&owner.shared(), &queue, release).unwrap_err();
-			assert_eq!(refused.code(), code);
+			assert!(release_each(&owner.shared(), &queue, release));
 			assert_eq!(released.take(), [1, 3]);
-			assert_eq!(queue.take(), [2]);
+			assert_eq!(*queue.borrow(), [2]);
+			assert!(!release_each(&owner.shared(), &queue, release), "none left the queue");
 		}
 		assert!(owner.take_failures().unwrap().is_empty());
 	}
@@ -335,7 +343,7 @@ mod tests {
 		let owner = crate::Host::new_host();
 		for code in [sys::ERR_INTERNAL, sys::WOULD_BLOCK, sys::ERR_SESSION] {
 			let queue = RefCell::new(VecDeque::from([1]));
-			release_each(&owner.shared(), &queue, |_| -code).unwrap();
+			assert!(release_each(&owner.shared(), &queue, |_| -code));
 			assert!(queue.take().is_empty());
 			let failures = owner.take_failures().unwrap();
 			assert_eq!(failures.len(), 1, "{failures:?}");

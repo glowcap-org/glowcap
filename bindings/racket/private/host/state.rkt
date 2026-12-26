@@ -55,12 +55,14 @@
 ;; release all route through the loop via the hooks below; `owed` records the
 ;; post-lock work drains have taken and not yet run, and `gift-tickets` boxes
 ;; the NEED_GIFT_ID tickets taken and not yet answered, oldest first.
-;; `drain-failing?` is true from a failed library drain until one succeeds.
+;; `drain-failing?` is true from a failed library drain until one succeeds, and
+;; `retry-tick` boxes the semaphore the Host's one retry timer posts, or #f when no timer
+;; runs.
 ;;
 ;; A thread can be killed inside any table operation, and an `equal?`-based
 ;; table it was using then blocks every later caller. Each table here is keyed
 ;; by `eq?` or `eqv?`.
-(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets drain-failing?))
+(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets drain-failing? retry-tick))
 
 ;; The binding state of a live library Host nothing has used yet.
 (define (make-host-state ptr context diagnostic-id seed codec captp-version features)
@@ -68,7 +70,7 @@
         (box (make-semaphore 0)) (make-hasheq) (make-hasheqv) (make-hasheqv)
         (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f)
         codec captp-version features (box #f) (make-hasheq)
-        (make-owed-fires) (box '()) (box #f)))
+        (make-owed-fires) (box '()) (box #f) (box #f)))
 
 ;; One exact primary plus the first exact consequence and total consequence
 ;; count. This is the binding attachment behind the shared diagnostic shape;
@@ -235,8 +237,8 @@
      (check rc))))
 
 ;; Keep what work of `m` failed with: "host.drain" for the library's drain,
-;; "host.action" for one action a drain took, or "host.release" for a release. That work
-;; serves every session of the Host, so its failure is raised to no caller.
+;; "host.action" for one action a drain took, with the session a DIAL opened, or
+;; "host.release" for a release. No caller waits on that work, so none is raised its failure.
 (define (host-record-binding-failure! m operation error)
   (host-record-callerless-failure! m operation error
                                    #:layer FAILURE-LAYER-BINDING #:layer-name 'binding))
@@ -299,12 +301,18 @@
 
 ;; Release one FFI session handle through its owner: the loop for a
 ;; loop-adopted host, `glowcap_host_session_release` for a byte-fed one.
-;; A refused release of a session is never one to try again, so it is only recorded.
+;; The Host refuses only a call it will always refuse, so a refusal is recorded and never
+;; tried again. The handle then lives until its Host is released.
 (define (ffi-session-release! m ptr)
   (define lp (host-loop-of m))
   (if lp
       ((unbox loop-session-release-hook) lp ptr)
-      (void (host-release-done? m (glowcap_host_session_release ptr)))))
+      (host-record-release! m (glowcap_host_session_release ptr))))
+
+;; Keep the failure of a release that is over, or nothing when it answered OK.
+(define (host-record-release! m rc)
+  (unless (= rc OK)
+    (host-record-binding-failure! m "host.release" (host-failure (release-result-code rc)))))
 
 ;; Whether a release that answered `rc` is over, by the rule `glowcap_host_ref_release`
 ;; states. #f means the Host had no memory or no room for it, so the caller keeps the
@@ -313,8 +321,7 @@
   (cond
     [(or (= rc ERR-INTERNAL) (= rc WOULD-BLOCK)) #f]
     [else
-     (unless (= rc OK)
-       (host-record-binding-failure! m "host.release" (host-failure (release-result-code rc))))
+     (host-record-release! m rc)
      #t]))
 
 ;; ── The reentrant host lock ───────────────────────────────────────────────────

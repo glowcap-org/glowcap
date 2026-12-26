@@ -137,7 +137,7 @@ export function prepareListenerLoop(
 			);
 		}
 		return {
-			loop: host.driverLoop != null ? host.driverLoop as DriverLoop : DriverLoop.takeHost(host),
+			loop: DriverLoop.of(host),
 			ownsLoop: false,
 		};
 	}

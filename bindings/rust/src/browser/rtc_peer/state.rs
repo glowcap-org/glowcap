@@ -265,11 +265,22 @@ impl Inner {
 	}
 
 	pub(super) fn fail(self: &Rc<Self>, kind: io::ErrorKind, message: impl Into<String>) {
-		self.state
-			.borrow_mut()
-			.failure
-			.get_or_insert_with(|| Failure(kind, message.into()));
+		let message = message.into();
+		let open = {
+			let mut state = self.state.borrow_mut();
+			state.failure.get_or_insert_with(|| Failure(kind, message.clone()));
+			if state.closing {
+				None
+			} else {
+				state.channel_status.clone()
+			}
+		};
 		self.close();
+		// The close discards what the channel received and nobody read, so its
+		// reader must see this failure and never a clean end.
+		if let Some(channel) = open {
+			channel.fail(kind, message);
+		}
 	}
 	pub(super) fn close(self: &Rc<Self>) {
 		let (status, cancellations, graceful) = {

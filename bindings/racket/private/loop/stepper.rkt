@@ -25,7 +25,7 @@
          "../pump.rkt"
          "../action.rkt"
          "../promise.rkt"
-         (combine-in "../session.rkt" "../session/state.rkt")
+         (combine-in "../session.rkt" "../session/state.rkt" "../session/transport-end.rkt")
          "../transport.rkt"
          "../callback.rkt"
          "accept-queue.rkt"
@@ -61,21 +61,6 @@
          loop-step-wait-ms
          loop-session-release!
          loop-claim-reference-exporter)
-
-;; ── Errors ───────────────────────────────────────────────────────────────────
-
-;; The driver archive's own thread-local last-error slot, symbol-disjoint from
-;; the `glowcap_host_*` family's even though one library carries both.
-(define (driver-last-error) (read-last-error glowcap_driver_last_error))
-
-;; The driver archive's typed cause for the call that just failed.
-(define (driver-last-error-cause)
-  (define raw (make-GlowcapBreakCause 0 0 0))
-  (glowcap_driver_last_error_cause raw)
-  (define fields (break-cause-fields<-c raw))
-  (or (apply break-cause-from-fields fields) fields))
-
-(define (check/driver code) (check-with code driver-last-error driver-last-error-cause))
 
 ;; ── The loop ─────────────────────────────────────────────────────────────────
 
@@ -630,11 +615,20 @@
 ;; A loop-owned session's release: through the loop, so the FFI tier
 ;; unhooks the wire it is polling. After FFI teardown the handles are
 ;; already freed with the loop; the guard keeps a straggling finalizer from
-;; touching them.
+;; touching them. A failure is the Host's, whether or not it consumed the handle. No
+;; refusal clears with time, so nothing uses the handle again, and the loop's own release
+;; frees one the driver kept.
 (define (loop-session-release! lp ptr)
   (when (loop-ffi-live? lp)
-    (check/driver (glowcap_driver_session_release (driver-loop-handle lp) ptr))
-    (hash-remove! (driver-loop-closed-ptrs lp) (session-key ptr))))
+    (define result ((unbox driver-session-release) (driver-loop-handle lp) ptr))
+    (hash-remove! (driver-loop-closed-ptrs lp) (session-key ptr))
+    (with-handlers ([raised-failure?
+                     (lambda (failure)
+                       (host-record-binding-failure! (driver-loop-host lp) "host.release" failure))])
+      (check/driver (release-result-code result)))))
+
+;; The driver's release of a session. A test replaces it with one that fails.
+(define driver-session-release (box glowcap_driver_session_release))
 
 (define (loop-claim-reference-exporter lp reference)
   (define-values (rc ptr)

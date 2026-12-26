@@ -105,7 +105,7 @@ const Trial = struct {
     fn expectHoldsCounted(self: *Trial) !void {
         var wires = self.rig.runtime.wires.valueIterator();
         while (wires.next()) |entry| {
-            const movable = HostRuntime.testing.listable(&self.rig.runtime, entry.*);
+            const movable = HostRuntime.testing.held_input.listable(&self.rig.runtime, entry.*);
             if (movable and !self.rig.runtime.held_wires.contains(entry.*)) {
                 self.tally.stale_hold += 1;
                 return error.HeldInputNotCounted;
