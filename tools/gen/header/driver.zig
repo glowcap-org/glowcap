@@ -157,7 +157,12 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\#endif
         \\
         \\/* A stepping CapTP loop over one Host moved into glowcap_driver_take_host.
-        \\   The driver owns that Host after a successful move. */
+        \\   The driver owns that Host after a successful move.
+        \\
+        \\   One thread drives a loop at a time. A call that takes the loop claims it
+        \\   for the calling thread, and every later call must come from that thread
+        \\   until glowcap_driver_detach_thread hands it on. glowcap_driver_wake is the
+        \\   one call any thread may make. */
         \\typedef struct GlowcapDriverLoop GlowcapDriverLoop;
         \\
     );
@@ -224,7 +229,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try E.emitFn(&b, gpa, "glowcap_driver_dial", &.{ "loop", "locator", "options", "out_operation_id" }, "Begin a non-blocking dial from one borrowed locator view. Null options inherit\nprovider defaults; a payload is interpreted only by the selected provider.\nPre-admission failures return directly and mint no operation id. After admission,\ntransport completion and the CapTP handshake advance through step; OPENED or\nOPEN_FAILED carries the returned operation id. A transient transport fault\nparks the dial for GLOWCAP_DISCOVERY_DIAL_RETRY_MS and dials again, up to\nGLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS attempts within the handshake deadline;\nOPEN_FAILED carries a permanent fault or the exhausted budget.");
     try E.emitFn(&b, gpa, "glowcap_driver_adopt_external", &.{ "loop", "transport", "transport_len", "subject", "role", "out_operation_id" }, "Begin adoption of one externally established provider connection. Pre-admission failures return directly and mint no operation id. The subject is interpreted only by the provider registered under transport. role selects the Host/session half; after admission, OPENED or OPEN_FAILED carries the returned operation id.");
     try E.emitFn(&b, gpa, "glowcap_driver_listen", &.{ "loop", "transport", "transport_len", "designator", "designator_len", "options", "out_listener" }, "Begin listener construction through a registered provider. Null options inherit\nprovider defaults; a payload is interpreted only by the selected provider.\nLISTENER_READY or LISTENER_FAILED carries the returned Context-unique listener id;\nACCEPTED uses the same id.");
-    try E.emitFn(&b, gpa, "glowcap_driver_listener_locator", &.{ "loop", "listener", "out_locator" }, "Borrow the active listener's complete locator view until it is advertised\nagain, closed, or its loop is released. Clone through libglowcap_ocapn to retain it.");
+    try E.emitFn(&b, gpa, "glowcap_driver_listener_locator", &.{ "loop", "listener", "out_locator" }, "Borrow the active listener's complete locator view until it is advertised\nagain, closed, or its loop is stepped or released. A step retires a listener\nwhose provider failed. Clone through libglowcap_ocapn to retain it.");
     try E.emitFn(&b, gpa, "glowcap_driver_listener_restoration_state", &.{ "loop", "listener", "out", "cap", "out_len" }, "Query or copy opaque transport-owned state sufficient to restore this listener's local address. A null/zero output queries the exact size; a short buffer is untouched. Treat returned bytes as sensitive provider vocabulary, never as locator data.");
     try E.emitFn(&b, gpa, "glowcap_driver_listener_advertise", &.{ "loop", "listener", "locator" }, "Replace an active listener's complete advertised locator from a borrowed\nview while preserving its transport and identity posture. The loop clones the\nvalue before returning.");
     try E.emitFn(&b, gpa, "glowcap_driver_listener_select", &.{ "loop", "listener" }, "Select this listener locator as the Host's acceptable location. A connection\nthat arrives while the Host has no selected location is closed.");
@@ -240,7 +245,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try E.emitFn(&b, gpa, "glowcap_driver_session_lifecycle_state", &.{ "loop", "session", "out_state" }, "Write one loop-owned session's GLOWCAP_LIFECYCLE_* phase. CLOSED means the\ntransport is closed while the handle remains valid for explicit release. A finite\nfinish grace expiry returns GLOWCAP_ERR_TIMEOUT together with CLOSED.");
     try E.emitFn(&b, gpa, "glowcap_driver_session_serve", &.{ "loop", "session" }, "Begin delivering this session's inbound application frames: the embedder has\nfinished its post-open setup (publishes, spawns), so a partner's pipelined\nfirst frames can no longer outrun the objects they name. A session surfaced\nby an OPENED or ACCEPTED event holds its inbound until this call; handshake\nframes were never held, and early bytes wait unread and replay in order now.\nReplaying resident bytes may invoke GlowcapHostBehavior synchronously before\nthis call returns; binding runtimes must install their Host delivery context\nfirst. Idempotent.");
     try E.emitFn(&b, gpa, "glowcap_driver_session_release", &.{ "loop", "session" }, "Release one loop-owned session and its wire.");
-    try E.emitFn(&b, gpa, "glowcap_driver_last_error", &.{ "out_buf", "cap" }, "Query or copy this archive's thread-local error message." ++ header_emit.last_error_freshness_doc);
+    try E.emitFn(&b, gpa, "glowcap_driver_last_error", &.{ "out_buf", "cap" }, "Query or copy this archive's thread-local error message. NULL or cap 0 queries\nits length. Otherwise at most cap-1 bytes and a NUL are written. The return is\nthe full length, so a complete read needs cap of at least that length plus one." ++ header_emit.last_error_freshness_doc);
     try E.emitFn(&b, gpa, "glowcap_driver_last_error_cause", &.{"out_cause"}, "Copy the preceding driver operation's typed local cause without clearing it. A null output is a no-op. Zero fields mean no named cause. Like the message, the cause is per-thread and belongs to the last glowcap_driver_* call on this thread: a failing call that names a cause sets it, and the next driver call clears it on entry, so read it straight after the failure. A dial of a transport with no registered provider sets the local transport-unavailable cause. Diagnostic text never establishes provenance.");
     try E.emitFn(&b, gpa, "glowcap_driver_clear_last_error", &.{}, "Clear this archive's thread-local error message.");
 

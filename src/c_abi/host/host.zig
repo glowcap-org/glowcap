@@ -371,7 +371,8 @@ pub fn glowcap_host_set_trace_queue(
     return host_trace.setTraceQueue(host, capacity, payload_cap);
 }
 
-/// Pop one trace record, borrowed until the next pop. WOULD_BLOCK when empty.
+/// Pop one trace record, borrowed until the next pop or until
+/// `glowcap_host_set_trace_queue` replaces the queue. WOULD_BLOCK when empty.
 pub fn glowcap_host_next_trace(
     host: ?*GlowcapHost,
     out: ?*c.GlowcapTraceEvent,

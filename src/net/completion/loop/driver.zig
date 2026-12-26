@@ -125,8 +125,9 @@ pub fn Machine(
         /// `n` connections have been fully served and closed (the test-shaped
         /// stop condition). Per-connection failures close only their
         /// connection. The errors that escape here are loop-global, namely a
-        /// backend poll failure, listener accept failure, or listener accept
-        /// re-arm failure.
+        /// backend poll failure, listener accept failure, listener accept
+        /// re-arm failure, or the peer factory refusing an accepted
+        /// connection, whose socket is closed first.
         pub fn run(self: *Self, stop: Stop) !void {
             const claimed = affinity.latch(self);
             if (comptime builtin.optimize.runtimeSafety()) std.debug.assert(claimed);

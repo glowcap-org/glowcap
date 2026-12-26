@@ -66,9 +66,16 @@ pub const Netlayer = struct {
         const failure = self.recordedFailure();
         const allocator = self.allocator;
         self.threaded.deinit();
-        allocator.free(self.text);
+        freeText(allocator, self.text);
         allocator.destroy(self);
         return failure;
+    }
+
+    /// Free the copied configuration. It holds the control credential and the
+    /// service key, so the bytes are wiped before the allocator takes them.
+    pub fn freeText(allocator: std.mem.Allocator, text: []u8) void {
+        std.crypto.secureZero(u8, text);
+        allocator.free(text);
     }
 
     /// Provider children retire while an installed package still owns a lease.

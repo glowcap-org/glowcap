@@ -43,6 +43,7 @@ pub const Backend = struct {
 
     pub const Fd = i32;
     pub const ConnectTarget = signaling.ConnectTarget;
+    pub const Options = signaling.Options;
     pub const ListenerAddress = void;
 
     /// Sentinel listen handle: reachability is a signaling inbox, not a socket.
@@ -55,7 +56,7 @@ pub const Backend = struct {
 
     const ConnectionOps = connections.Machine(Self, Fd);
     const SignalingOps = signaling.Machine(Self, Fd, ConnectionOps);
-    const LifecycleOps = lifecycle.Machine(Self, Fd);
+    const LifecycleOps = lifecycle.Machine(Self, Fd, SignalingOps);
     const ReadinessOps = readiness.Machine(Self, SignalingOps, ConnectionOps);
 
     allocator: std.mem.Allocator,
@@ -85,6 +86,11 @@ pub const Backend = struct {
     /// is not visible until its copy completes. This prevents producers from
     /// oversubscribing the inbox in that interval.
     signal_reservations: usize = 0,
+    /// Inbound exchanges admitted and not yet taken by an accept or closed,
+    /// at most `signaling.max_inbound_exchanges`. A signaling thread admits
+    /// one under `signal_mutex`. The loop thread retires one without the
+    /// lock, which can only lower the count an admission reads.
+    inbound_exchanges: std.atomic.Value(usize) = .init(0),
     signal_payloads: signaling.SignalPayloadPool,
     /// Wake pair for foreign-thread signaling and owner stop requests.
     signal_wake: net.wake_channel.WakeChannel,
@@ -96,6 +102,8 @@ pub const Backend = struct {
     /// preserving the inbox's pre-reserved capacity while work is applied.
     signal_work: std.ArrayList(signaling.SignalIn) = .empty,
     next_fd: Fd = 1,
+    /// `Options.establish_ms`.
+    establish_ms: u32,
     /// Descriptors outside this backend that a `submitPoll` waits on.
     watched: std.ArrayList(readiness.Watched) = .empty,
     /// The park's poll set, this backend's readiness then each watch.
@@ -110,6 +118,7 @@ pub const Backend = struct {
         authority: SignalingAuthority,
         read_buffers: u16,
         read_buffer_bytes: u32,
+        options: Options,
     ) !Backend {
         const signal_wake = try net.wake_channel.WakeChannel.open();
         errdefer signal_wake.deinit();
@@ -121,7 +130,7 @@ pub const Backend = struct {
         var signal_work = std.ArrayList(signaling.SignalIn).empty;
         errdefer signal_work.deinit(allocator);
         try signal_work.ensureTotalCapacity(allocator, signaling.max_signal_in);
-        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_accept_stash);
+        var accept_stash = try std.Deque(signaling.AcceptOutcome).initCapacity(allocator, signaling.max_inbound_exchanges);
         errdefer accept_stash.deinit(allocator);
         var signal_payloads = try signaling.SignalPayloadPool.init(allocator);
         errdefer signal_payloads.deinit(allocator);
@@ -139,6 +148,7 @@ pub const Backend = struct {
             .resident = resident,
             .signaling = authority,
             .readiness_fd = fd,
+            .establish_ms = options.establish_ms,
             .conns = std.AutoHashMap(Fd, connections.Entry).init(allocator),
             .by_id = std.AutoHashMap(usize, Fd).init(allocator),
             .pending_dials = std.AutoHashMap(Fd, signaling.DialRow).init(allocator),

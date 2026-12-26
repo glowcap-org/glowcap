@@ -2,7 +2,8 @@
 
 /// Accepted loop connections each endpoint may retain before the completion
 /// backend claims them. The Rust sidecar producer queue and Zig backend stash
-/// share this admission posture.
+/// share this admission posture. The sidecar holds the same number of arrivals
+/// between their first packet and their first stream, and refuses one past it.
 pub const accept_queue_bound: usize = 128;
 
 /// Raw bytes a non-blocking iroh reader asks from one QUIC chunk at a time.

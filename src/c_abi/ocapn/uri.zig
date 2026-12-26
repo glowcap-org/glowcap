@@ -310,6 +310,9 @@ fn appendHint(payload: *LocatorPayload, name: []const u8, value: model.HintValue
     try model.validateLocatorHintAddition(payload.peer(), name);
     try payload.hints.ensureUnusedCapacity(payload.allocator, 1);
     try payload.hint_views.ensureUnusedCapacity(payload.allocator, 1);
+    // Growth moved the rows the borrowed view names, so it follows them now
+    // and a later refusal leaves it reading live rows.
+    if (payload.hint_views.items.len != 0) payload.view.hints = payload.hint_views.items.ptr;
     const owned_name = try payload.allocator.dupe(u8, name);
     errdefer payload.allocator.free(owned_name);
     const owned_value = try model.cloneHintValue(payload.allocator, value);
@@ -536,8 +539,8 @@ pub export fn glowcap_uri_format_peer(
 
 /// Format a sturdyref locator (peer + swissnum) as an `ocapn://…/s/<swiss>` URI.
 /// Same hint-array and buffer contract as glowcap_uri_format_peer. `swissnum` is
-/// borrowed. `captp_version` selects the profile-specific swissnum spelling.
-/// An unknown value is refused.
+/// borrowed, and it may be null when `swissnum_len` is 0. `captp_version`
+/// selects the profile-specific swissnum spelling. An unknown value is refused.
 pub export fn glowcap_uri_format_sturdyref(
     captp_version: u32,
     transport: ?[*]const u8,
@@ -567,7 +570,9 @@ pub export fn glowcap_uri_format_sturdyref(
     };
     const t = transport orelse return GLOWCAP_ERR_NULL_POINTER;
     const d = designator orelse return GLOWCAP_ERR_NULL_POINTER;
-    const sw = swissnum orelse return GLOWCAP_ERR_NULL_POINTER;
+    // An empty swissnum is a name like any other, and a caller with no bytes
+    // to point at may pass null for it.
+    const sw: []const u8 = if (swissnum_len == 0) &.{} else (swissnum orelse return GLOWCAP_ERR_NULL_POINTER)[0..swissnum_len];
     const alloc = ctx.library_allocator;
 
     const entries = buildHints(alloc, hint_keys, hint_key_lens, hint_vals, hint_val_lens, hint_count) catch |err| return buildErrToCode(err);
@@ -579,7 +584,7 @@ pub export fn glowcap_uri_format_sturdyref(
             .designator = d[0..designator_len],
             .hints = .{ .entries = entries, .wire_form = .map },
         },
-        .swissnum = sw[0..swissnum_len],
+        .swissnum = sw,
     };
     return format.sturdyref(profile, sturdyref, out, cap, out_len);
 }

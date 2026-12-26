@@ -1,9 +1,74 @@
-//! Raw accept custody. The caller holds the mutex across generation checks
-//! and queue mutations. Async establishments carry only a generation token.
+//! Accept admission: incoming connections on their way to a first stream, and
+//! the raw connections the loop has not claimed. The caller holds the queue's
+//! mutex across generation checks and queue mutations. Async establishments
+//! carry only a generation token.
 
-use super::{EV_ACCEPT, Readiness};
+use super::{ACCEPT_QUEUE_BOUND, AcceptedRaw, EV_ACCEPT, Readiness};
+use iroh::Endpoint;
+use iroh::endpoint::Incoming;
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::task::JoinSet;
+
+/// Incoming connections working toward their first stream. Each runs on its
+/// own task, so a dialer that stalls its handshake or never opens a stream
+/// delays no other dialer. At most `ACCEPT_QUEUE_BOUND` are in flight, and an
+/// incoming connection past that is refused.
+pub(crate) struct Establishing<G> {
+	tasks: JoinSet<(G, Option<AcceptedRaw>)>,
+}
+
+impl<G: Send + 'static> Establishing<G> {
+	pub(crate) fn new() -> Self {
+		Self { tasks: JoinSet::new() }
+	}
+
+	/// The next connection that has its first bidirectional stream, or `None`
+	/// once the endpoint is closed. `admit` decides each incoming connection
+	/// as it arrives, and the token it grants returns with the connection.
+	/// `deadline` covers the handshake and the first stream together.
+	///
+	/// Dropping this future loses nothing: establishments in flight stay in
+	/// `self` for the next call.
+	pub(crate) async fn next(
+		&mut self,
+		ep: &Endpoint,
+		deadline: Duration,
+		mut admit: impl FnMut() -> Option<G>,
+	) -> Option<(G, AcceptedRaw)> {
+		loop {
+			tokio::select! {
+				incoming = ep.accept() => {
+					let incoming = incoming?;
+					match admit() {
+						Some(token) if self.tasks.len() < ACCEPT_QUEUE_BOUND => {
+							self.tasks.spawn(async move { (token, establish(incoming, deadline).await) });
+						}
+						_ => incoming.refuse(),
+					}
+				}
+				Some(done) = self.tasks.join_next() => {
+					if let Ok((token, Some(raw))) = done {
+						return Some((token, raw));
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Carry one incoming connection through its handshake to its first
+/// bidirectional stream. Unsolicited datagrams, failed handshakes, and dialers
+/// that stall are routine, and each ends here by dropping its connection.
+async fn establish(incoming: Incoming, deadline: Duration) -> Option<AcceptedRaw> {
+	let established = async {
+		let conn = incoming.accept().ok()?.await.ok()?;
+		let (send, recv) = conn.accept_bi().await.ok()?;
+		Some(AcceptedRaw { conn, send, recv })
+	};
+	tokio::time::timeout(deadline, established).await.ok().flatten()
+}
 
 pub(crate) struct Queue<T> {
 	enabled: bool,
@@ -26,6 +91,12 @@ impl<T> Queue<T> {
 		self.enabled.then_some(self.generation)
 	}
 
+	/// The token for a connection arriving now, or `None` while admission is
+	/// sealed or the queue has no room for what the connection would become.
+	pub(crate) fn admission(&self) -> Option<u64> {
+		self.generation().filter(|_| self.ready.len() < ACCEPT_QUEUE_BOUND)
+	}
+
 	pub(crate) fn set_enabled(&mut self, enabled: bool) -> VecDeque<T> {
 		self.enabled = enabled;
 		if enabled {
@@ -35,7 +106,7 @@ impl<T> Queue<T> {
 	}
 
 	pub(crate) fn push(&mut self, generation: u64, value: T) -> bool {
-		if self.generation() != Some(generation) || self.ready.len() == super::ACCEPT_QUEUE_BOUND {
+		if self.generation() != Some(generation) || self.ready.len() == ACCEPT_QUEUE_BOUND {
 			return false;
 		}
 		self.ready.push_back(value);

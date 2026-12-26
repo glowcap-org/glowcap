@@ -29,12 +29,15 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
             return self.ready.len() != 0;
         }
 
-        /// Nothing here waits on a timer.
-        pub fn waitBoundMs(_: *const Self, requested_ms: i32) i32 {
-            return requested_ms;
+        /// The wait that still turns in time for the first establishment
+        /// deadline. The clock is read only while an answerer is waiting.
+        pub fn waitBoundMs(self: *const Self, requested_ms: i32) i32 {
+            const due_ms = Signaling.nextAdoptDueMs(self) orelse return requested_ms;
+            const left: i32 = @intCast(std.math.clamp(due_ms - net.clock.nowMonotonicMs(), 0, std.math.maxInt(i32)));
+            return if (requested_ms < 0) left else @min(requested_ms, left);
         }
 
-        fn dispatchReady(self: *Self, record: ReadyEvent) !void {
+        fn dispatchReady(self: *Self, record: ReadyEvent) void {
             const fd = self.by_id.get(record.subject) orelse return;
             if (self.pending_dials.getPtr(fd)) |row| {
                 if (record.events & ev.candidate != 0) Signaling.pumpLocalCandidates(self, fd, &row.peer) catch |err| return Signaling.failDial(self, fd, err);
@@ -78,7 +81,8 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
 
         /// Non-blocking harvest: drain the signaling wake and apply the thread-safe
         /// queue first (so a row registered this round can claim the events drained
-        /// this round), then drain resident readiness records.
+        /// this round), then drain resident readiness records, then fail each
+        /// answerer still short of open at its deadline.
         fn harvestReadiness(self: *Self) !bool {
             try self.signal_wake_failure.check();
             var pfds = [_]std.posix.pollfd{
@@ -106,11 +110,12 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
                 while (true) {
                     const n = try self.resident.drainReady(&events_buf);
                     if (n == 0) break;
-                    for (events_buf[0..n]) |record| try dispatchReady(self, record);
+                    for (events_buf[0..n]) |record| dispatchReady(self, record);
                     if (n < events_buf.len) break;
                     try self.ready.ensureUnusedCapacity(self.allocator, events_buf.len * 2);
                 }
             }
+            try Signaling.expireAdopts(self);
             return woke;
         }
 
@@ -180,7 +185,7 @@ pub fn Machine(comptime Self: type, comptime Signaling: type, comptime Connectio
             for (self.watched.items) |row| {
                 self.park_fds.appendAssumeCapacity(.{ .fd = row.fd, .events = row.events, .revents = 0 });
             }
-            _ = net.poll.wait(self.park_fds.items, timeout_ms) catch |err| return err;
+            _ = net.poll.wait(self.park_fds.items, waitBoundMs(self, timeout_ms)) catch |err| return err;
             try completeWatches(self, self.park_fds.items[1..]);
 
             _ = try harvestReadiness(self);

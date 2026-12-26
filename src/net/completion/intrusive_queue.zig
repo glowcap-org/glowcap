@@ -49,9 +49,14 @@ pub fn Queue(
             self.count += 1;
         }
 
-        pub fn pop(self: *Self, items: anytype) ?*Item {
+        /// The item `pop` would return, left queued.
+        pub fn first(self: *const Self, items: anytype) ?*Item {
             if (self.head == 0) return null;
-            const item = items.get(self.head) orelse unreachable;
+            return items.get(self.head) orelse unreachable;
+        }
+
+        pub fn pop(self: *Self, items: anytype) ?*Item {
+            const item = self.first(items) orelse return null;
             self.removeQueued(items, item);
             return item;
         }

@@ -4,6 +4,7 @@
 //! ciphertext is identical to plaintext so completion tests can
 //! drive the existing WebSocket fixture without a second protocol oracle.
 
+const std = @import("std");
 const glowcap = @import("glowcap");
 
 const foundation = glowcap.foundation;
@@ -22,6 +23,9 @@ pub const FakeRuntime = struct {
     /// Model a record engine: one receive step consumes every offered
     /// ciphertext byte, and later steps hand the rest out with no new input.
     whole_records: bool = false,
+    /// The most plaintext one pass-through receive step yields, the way an
+    /// engine yields one small record of many it holds.
+    receive_step_bytes: usize = std.math.maxInt(usize),
     record: [record_bytes]u8 = undefined,
     record_start: usize = 0,
     record_end: usize = 0,
@@ -68,7 +72,7 @@ pub const FakeRuntime = struct {
             .handshake => .{ .status = .established },
             .shutdown => self.cleanShutdown(exchange),
             .transmit => copyTransmit(exchange),
-            .receive => if (self.whole_records) self.recordReceive(exchange) else copyReceive(exchange),
+            .receive => if (self.whole_records) self.recordReceive(exchange) else self.copyReceive(exchange),
         } };
     }
 
@@ -87,9 +91,9 @@ pub const FakeRuntime = struct {
         } };
     }
 
-    fn copyReceive(exchange: tls.engine.Exchange) tls.engine.Step {
+    fn copyReceive(self: *const FakeRuntime, exchange: tls.engine.Exchange) tls.engine.Step {
         if (exchange.ciphertext_in.len == 0) return .{ .interest = .{ .read = true } };
-        const count = @min(exchange.ciphertext_in.len, exchange.plaintext_out.len);
+        const count = @min(exchange.ciphertext_in.len, exchange.plaintext_out.len, self.receive_step_bytes);
         @memcpy(exchange.plaintext_out[0..count], exchange.ciphertext_in[0..count]);
         return .{ .transfer = .{
             .ciphertext_consumed = count,

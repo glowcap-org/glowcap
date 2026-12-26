@@ -130,6 +130,8 @@ pub fn CompletionBackend(comptime Platform: type) type {
             pub const retryPendingDialCloses = DialRace.retryPendingCloses;
             pub const retryPendingSecureSends = Tls.retryPendingSends;
             pub const retryPendingCloses = Lifecycle.retryPendingCloses;
+            pub const endOverdueCloses = Lifecycle.endOverdueCloses;
+            pub const closeGraceWaitMs = Lifecycle.closeGraceWaitMs;
             pub const serviceRegistration = Registration.service;
             pub const registrationWaitMs = Registration.waitMs;
             pub const resolverCompleted = DialRace.resolverCompleted;
@@ -178,6 +180,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
 
         const RecvRetryQueue = Types.RecvRetryQueue;
         const CloseRetryQueue = Types.CloseRetryQueue;
+        const CloseGraceQueue = Types.CloseGraceQueue;
         const TlsMap = Types.TlsMap;
         const TlsSendRetryQueue = Types.TlsSendRetryQueue;
 
@@ -218,6 +221,9 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// supplies the links, so retries visit only owed closes and cannot fail
         /// while trying to allocate their own recovery bookkeeping.
         close_retries: CloseRetryQueue = .{},
+        /// Closes still sending their goodbye, oldest first. `Lifecycle`
+        /// shuts down the socket under each one whose grace has run out.
+        close_graces: CloseGraceQueue = .{},
         /// Sparse secure-only state. Clear connections keep the plain
         /// `RelayConn` footprint. This table allocates only after a WSS dial.
         secure: TlsMap = .empty,
@@ -336,6 +342,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             std.debug.assert(self.dial_close_retry_tail == null);
             std.debug.assert(self.recv_retries.count == 0);
             std.debug.assert(self.close_retries.count == 0);
+            std.debug.assert(self.close_graces.count == 0);
             std.debug.assert(self.secure.count() == 0);
             std.debug.assert(self.tls_send_retries.count == 0);
             self.platform.deinit();
