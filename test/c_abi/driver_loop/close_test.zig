@@ -408,26 +408,26 @@ test "detach_thread hands a set-up loop between threads at quiescent boundaries 
     try std.testing.expect(!failed.load(.acquire));
 }
 
-fn releaseFromForeignThread(owned: *TestLoop, result: *std.atomic.Value(i32)) void {
-    var failure = cdrv.GlowcapDriverFailure.init();
-    result.store(owned.release(&failure), .release);
+fn claimFromForeignThread(owned: *const TestLoop, result: *std.atomic.Value(i32)) void {
+    result.store(cd.glowcap_host_publish(owned.host, "widget", 6, widgetBehavior, null, null), .release);
 }
 
-test "a foreign-thread driver release is a nonfatal refusal" {
+test "a loop releases on another thread after the thread that drove it has exited" {
     var owned_loop = try newLoop(0x34);
     defer owned_loop.deinit();
 
-    // Claim the Host on this thread. A foreign finalizer or consumer cannot
-    // silently transfer a live loop; it receives a retryable refusal and the
-    // owning thread retains the deterministic release barrier.
-    try expectOk(cd.glowcap_host_publish(owned_loop.host, "widget", 6, widgetBehavior, null, null));
-    var result = std.atomic.Value(i32).init(c.GLOWCAP_OK);
-    const worker = try std.Thread.spawn(.{}, releaseFromForeignThread, .{ &owned_loop, &result });
+    var claimed = std.atomic.Value(i32).init(c.GLOWCAP_ERR_INTERNAL);
+    const worker = try std.Thread.spawn(.{}, claimFromForeignThread, .{ &owned_loop, &claimed });
     worker.join();
+    try expectOk(claimed.load(.acquire));
 
-    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, result.load(.acquire));
+    // The owning thread is gone, so no other verb can ever run here again.
+    // Release is terminal and takes the loop, as a finalizer needs.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned_loop.raw, 0));
     var release_report = cdrv.GlowcapDriverFailure.init();
-    try expectOk(owned_loop.release(&release_report));
+    const released = c.ReleaseResult.fromRaw(owned_loop.release(&release_report));
+    try std.testing.expectEqual(c.ReleaseResult.Ownership.consumed, released.ownership);
+    try std.testing.expectEqual(c.GLOWCAP_OK, released.failure);
 }
 
 test "a loop built over a counting context releases every byte it took" {

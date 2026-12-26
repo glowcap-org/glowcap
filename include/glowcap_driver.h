@@ -185,7 +185,9 @@ int32_t glowcap_driver_step_wait_ms(GlowcapDriverLoop *loop, int32_t *out_wait_m
 /* Release listeners, wires, events, provider adapters, and the moved Host.
    out_failure must identify the current version/layout before the call. NULL loop is
    a no-op. Invalid output, reentry, or live storage attachments refuse before
-   consumption. Once teardown begins, the result consumes the handle and
+   consumption. Because release is terminal, any thread may call it once every
+   other call on the loop has returned, as a finalizer does after the driving
+   thread has exited. No other verb gains cross-thread permission. Once teardown begins, the result consumes the handle and
    out_failure carries the causes teardown observed, in order. The primary is the
    earliest, including one latched before release, and keeps its carrier phase and
    detail. secondary_result and secondary_name name the next cause, which may come
