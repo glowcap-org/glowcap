@@ -8,6 +8,8 @@ import { encodeWireText } from "./internal/wire_text.ts";
 import { NOT_FOUND } from "@glowcap/abi";
 import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
+import { hostGc } from "./host/state.ts";
+import type { HostGc } from "./gc.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { type Ptr } from "./internal/ffi/runtime.ts";
 import { refStruct } from "./abi_value.ts";
@@ -30,7 +32,7 @@ import {
 	publishHosted,
 	spawnHosted,
 } from "./trampoline.ts";
-import { type Argument, type Behavior, Ref, refFromId, type SessionProfile } from "./value.ts";
+import { type Argument, type Behavior, Ref, type SessionProfile } from "./value.ts";
 import { awaitMinted, fetchLike, listenFar, RemotePromise } from "./promise.ts";
 import { type PartnerIdentity } from "./session/identity.ts";
 
@@ -50,6 +52,9 @@ export interface SendRedeemingResult {
 	via: Session | null;
 }
 
+// Keep the reference constructor off the public Session.
+export let turnGc: (session: Session) => HostGc | undefined;
+
 /** A live CapTP session with one OCapN partner, the one object an application
  * holds, over one byte-fed `GlowcapHostSession` the shared `Host` minted.
  *
@@ -62,6 +67,9 @@ export interface SendRedeemingResult {
  */
 export class Session {
 	readonly #state: SessionState;
+	static {
+		turnGc = (session) => session.#state.gcEnabled ? hostGc(session.#state.hostOwner) : undefined;
+	}
 	private constructor(ptr: Ptr, host: Host, transport: Channel) {
 		this.#state = new SessionState(ptr, host, transport, this);
 		host.registerSession(ptr, this);
@@ -288,7 +296,7 @@ export class Session {
 		const pending = outU64(vow);
 		return pending !== 0n
 			? await awaitMinted(this.#state, pending, "owned")
-			: this.#state.hostOwner.adoptOwnedRef(outU64(reference));
+			: this.#state.adoptOwnedRef(outU64(reference));
 	}
 
 	/** Spawn a local actor and return an owned capability to it. The `Ref`
@@ -334,17 +342,9 @@ export class Session {
 		);
 		if (code === NOT_FOUND) return null;
 		checkHost(code);
-		const ref = refFromId(outU64(out));
-		// Join the Host publication to the identity this session surfaced, so a
-		// later local send to the returned Ref composes in process. Skipped when the
-		// identity is already known: `publish` on this session recorded its own.
-		if (!this.#state.hosted.has(ref.id)) {
-			const ctx = this.#state.hostOwner.publicationCtx(name);
-			if (ctx !== undefined) {
-				this.#state.hosted.set(ref.id, ctx);
-			}
-		}
-		return ref;
+		// A Session publication can shadow a Host alias. Only the native
+		// lookup knows which actor owns this newly projected identity.
+		return this.#state.adoptOwnedRef(outU64(out));
 	}
 
 	/** Wrap `target` (local or far) in a revocable caretaker (ADR-0016).
@@ -409,12 +409,6 @@ export class Session {
 			hostS.glowcap_host_session_enliven,
 			true,
 		);
-	}
-
-	/** Apply this Session's opt-in to an FFI-projected application value.
-	 * Binding-internal: the trampoline uses it for delivered arguments. */
-	trackGcArgument(value: Argument): Argument {
-		return this.#state.gcEnabled ? this.#state.hostOwner.trackGcArgument(value) : value;
 	}
 
 	/** Eventual-send `verb(args)` to `target` and return a `RemotePromise` for
@@ -641,6 +635,5 @@ export class Session {
  * sent in that same session. Capture the session synchronously inside the
  * turn (it is null once the turn returns) to reply on a later turn. */
 export function currentSession(): Session | null {
-	const s = currentTurnSession();
-	return s instanceof Session ? s : null;
+	return currentTurnSession();
 }

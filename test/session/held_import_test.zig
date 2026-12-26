@@ -226,3 +226,23 @@ fn prepareCanonicalPin(allocator: std.mem.Allocator) !void {
     try std.testing.expectEqual(@as(u64, 1), s.imports.holds(position(9)));
     // Session teardown readies the memo's batch before destroying its outbox.
 }
+
+test "the Host release snapshot names one incarnation even after position reuse" {
+    var s = session.Session.init(std.testing.allocator);
+    defer s.deinit();
+    const pos = position(9);
+    try s.registerImport(pos);
+    try s.noteForeignRouteId(pos, .from(31));
+    try std.testing.expect(s.hostImportIdentity(pos) == null);
+    _ = try s.noteHostCapability(pos, 7);
+    const original = s.hostImportIdentity(pos).?;
+    try s.imports.decrement(pos, 1);
+    try s.registerImport(pos);
+    _ = try s.noteHostCapability(pos, 8);
+    const replacement = s.hostImportIdentity(pos).?;
+    try std.testing.expectEqual(@as(u64, 7), original.ref);
+    try std.testing.expectEqual(@as(u64, 1), original.lifted_retains);
+    try std.testing.expectEqual(@as(u64, 31), original.route_id.?.int());
+    try std.testing.expectEqual(@as(u64, 8), replacement.ref);
+    try std.testing.expect(replacement.route_id == null);
+}

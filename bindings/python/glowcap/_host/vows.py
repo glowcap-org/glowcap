@@ -87,12 +87,26 @@ class VowTable:
             return future
         del self._rows[vow]
         del self._unobserved[vow]
-        ok, payload = row.state
-        if ok:
-            future.set_result(payload)
-        else:
-            future.set_exception(payload)
+        self._deliver(future, row.track_gc, *row.state)
         return future
+
+    def _deliver(self, future: asyncio.Future, track_gc: bool, ok: bool, payload) -> None:
+        """Only a value about to leave the table needs finalizers."""
+        if future.done():
+            if ok:
+                self._gc.discard_argument(payload)
+            return
+        if not ok:
+            future.set_exception(payload)
+            return
+        if track_gc:
+            try:
+                self._gc.track_argument(payload)
+            except BaseException as failure:
+                self._gc.discard_after_failure(payload, failure)
+                future.set_exception(failure)
+                return
+        future.set_result(payload)
 
     def settle(self, vow: int, ok: bool, payload) -> None:
         # The drain's settle arms: fire the waiter, or record the outcome for a
@@ -103,22 +117,10 @@ class VowTable:
             if ok:
                 self._gc.discard_argument(payload)
             return
-        if ok and row.track_gc:
-            try:
-                self._gc.track_argument(payload)
-            except BaseException as failure:
-                self._gc.discard_after_failure(payload, failure)
-                raise
         previous = row.state
         if isinstance(previous, asyncio.Future):
             del self._rows[vow]
-            if previous.done():
-                if ok:
-                    self._gc.discard_argument(payload)
-            elif ok:
-                previous.set_result(payload)
-            else:
-                previous.set_exception(payload)
+            self._deliver(previous, row.track_gc, ok, payload)
             return
         row.state = (ok, payload)
         self._unobserved[vow] = None

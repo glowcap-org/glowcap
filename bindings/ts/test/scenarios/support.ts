@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { connectTcp, listenLoopback, type NetConn } from "../tcp.ts";
 import { NOT_FOUND } from "@glowcap/abi";
-import { type Argument, GlowcapError, type Host, type Ref } from "../../runtime/mod.ts";
+import { type Argument, GlowcapError, Host, type Ref } from "../../runtime/mod.ts";
 import { refFromId } from "../../runtime/value.ts";
 
 import { _connectIroh } from "../../iroh/impl.ts";
@@ -17,6 +17,15 @@ export function assert(cond: boolean, msg: string): asserts cond {
 	if (!cond) {
 		console.error(`${runtime} test FAILED: ${msg}`);
 		process.exit(1);
+	}
+}
+
+/** Observe callback lifetime without keeping a second registry of published names. */
+export class CallbackProbe extends Host {
+	onlyCallback(): bigint {
+		assert(this._behaviorEntries.size === 1, "expected one hosted behavior");
+		const [ctx] = this._behaviorEntries.keys();
+		return ctx;
 	}
 }
 

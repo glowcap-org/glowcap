@@ -69,6 +69,31 @@ pub const HostedBehavior = struct {
         return self.callAndReply(inst, session, turn, msg.verb, input.args);
     }
 
+    /// The callback receives one retain per argument leaf on both routes.
+    /// Record a refusal before either route can inspect the reply.
+    fn invoke(
+        self: *HostedBehavior,
+        turn: *actors.Turn,
+        verb: ?[]const u8,
+        c_args: []const shared.GlowcapArgument,
+        reply: *shared.GlowcapArgument,
+    ) error{ForeignBehaviorBroke}!void {
+        reply.* = shared.zero_argument;
+        const code = self.behavior(
+            self.ctx,
+            @ptrCast(turn),
+            if (verb) |method| method.ptr else null,
+            if (verb) |method| method.len else 0,
+            if (c_args.len > 0) c_args.ptr else null,
+            c_args.len,
+            reply,
+        );
+        if (code != shared.GLOWCAP_OK) {
+            turn.refusal_code = code;
+            return error.ForeignBehaviorBroke;
+        }
+    }
+
     /// Run the foreign callback over `c_args` and read its reply into the turn
     /// arena. Both argument routes end here. A turn that forwarded its answer
     /// reads nothing: the answer rides the forwarded vow and `out_reply` is
@@ -93,20 +118,8 @@ pub const HostedBehavior = struct {
         verb: ?[]const u8,
         c_args: []shared.GlowcapArgument,
     ) anyerror!model.Argument {
-        var reply = shared.zero_argument;
-        const code = self.behavior(
-            self.ctx,
-            @ptrCast(turn),
-            if (verb) |method| method.ptr else null,
-            if (verb) |method| method.len else 0,
-            if (c_args.len > 0) c_args.ptr else null,
-            c_args.len,
-            &reply,
-        );
-        if (code != shared.GLOWCAP_OK) {
-            turn.refusal_code = code;
-            return error.ForeignBehaviorBroke;
-        }
+        var reply: shared.GlowcapArgument = undefined;
+        try self.invoke(turn, verb, c_args, &reply);
         if (turn.forwarded) return .{ .void = {} };
         // A reply nobody receives is left with the behavior, so a capability
         // in it gains no name on the session.
@@ -138,12 +151,8 @@ pub const HostedBehavior = struct {
             host_turn.releaseValues(input_values);
             return err;
         };
-        var reply = shared.zero_argument;
-        const code = self.behavior(self.ctx, @ptrCast(turn), if (input.verb) |method| method.ptr else null, if (input.verb) |method| method.len else 0, if (c_args.len == 0) null else c_args.ptr, c_args.len, &reply);
-        if (code != shared.GLOWCAP_OK) {
-            turn.refusal_code = code;
-            return error.ForeignBehaviorBroke;
-        }
+        var reply: shared.GlowcapArgument = undefined;
+        try self.invoke(turn, input.verb, c_args, &reply);
         if (turn.forwarded) return;
         const value = try shared.valueFromCWith(driver_core.Value, error{}, inst, marshal.decodeHostCapability, turn.arena, reply, 0, false);
         try host_turn.prepareLocalReply(value);

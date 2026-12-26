@@ -17,7 +17,6 @@ import { parkActions, runAction } from "../action.ts";
 import { checkHost, GlowcapError, hostError } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
 import { refStruct } from "../abi_value.ts";
-import { releaseRef } from "../gc.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { ab, outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
@@ -27,7 +26,7 @@ import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
-import { MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
+import { hostGc, MAX_UNOBSERVED_OUTCOMES, type VowOutcome } from "./state.ts";
 
 async function yieldToRuntime(): Promise<void> {
 	const scheduler: unknown = Reflect.get(globalThis, "scheduler");
@@ -58,7 +57,7 @@ export abstract class HostDrive extends HostApplication {
 			this._vows.delete(vow);
 			if (row.state.tag === "awaited") row.state.waiter.reject(error);
 			else if (row.state.tag === "settled" && "ok" in row.state.outcome) {
-				this._gc.discardArgument(row.state.outcome.ok);
+				hostGc(this).discardArgument(row.state.outcome.ok);
 			}
 		}
 		this.clearVowRows();
@@ -71,15 +70,24 @@ export abstract class HostDrive extends HostApplication {
 		this._vows.set(vow, { state: { tag: "minted" }, trackGc });
 	}
 
-	/** Select finalizer tracking for this outcome before delivery. Existing
-	 * automatic tracking needs no second walk or registration. Binding-internal. */
 	trackVowOutcome(vow: bigint): void {
 		const row = this._vows.get(vow);
-		if (row == null || row.trackGc) return;
-		row.trackGc = true;
-		if (row.state.tag === "settled" && "ok" in row.state.outcome) {
-			this._gc.trackArgument(row.state.outcome.ok);
+		if (row) row.trackGc = true;
+	}
+
+	/** Only the observer needs finalizers. Until delivery the table owns
+	 * the entire outcome, including replies that will never be observed. */
+	#observe(trackGc: boolean, outcome: VowOutcome): { ok: Argument } | { err: unknown } {
+		if (trackGc && "ok" in outcome) {
+			const gc = hostGc(this);
+			try {
+				gc.trackArgument(outcome.ok);
+			} catch (err) {
+				gc.discardArgument(outcome.ok);
+				return { err };
+			}
 		}
+		return outcome;
 	}
 
 	/** The vow's eventual outcome: the fulfilled wire value, or a rejection:
@@ -106,26 +114,25 @@ export abstract class HostDrive extends HostApplication {
 		}
 		this._vows.delete(vow);
 		this.forgetUnobserved(vow);
-		const outcome = row.state.outcome;
+		const outcome = this.#observe(row.trackGc, row.state.outcome);
 		return "ok" in outcome ? Promise.resolve(outcome.ok) : Promise.reject(outcome.err);
 	}
 
 	/** The drain's settle arms: fire the waiter, or record the outcome for a
 	 * late observation (bounded FIFO: an outcome nobody ever awaits is evicted
 	 * at the cap). Binding-internal: `action.ts` calls it. */
-	settleVow(vow: bigint, outcome: { ok: Argument } | { err: GlowcapError }): void {
+	settleVow(vow: bigint, outcome: VowOutcome): void {
 		const row = this._vows.get(vow);
 		if (row === undefined) {
-			if ("ok" in outcome) this._gc.discardArgument(outcome.ok);
+			if ("ok" in outcome) hostGc(this).discardArgument(outcome.ok);
 			return;
 		}
 		const previous = row.state;
-		if (row.trackGc && "ok" in outcome) this._gc.trackArgument(outcome.ok);
-		if (row.state.tag === "awaited") {
-			const waiter = row.state.waiter;
+		if (previous.tag === "awaited") {
 			this._vows.delete(vow);
-			if ("ok" in outcome) waiter.resolve(outcome.ok);
-			else waiter.reject(outcome.err);
+			const result = this.#observe(row.trackGc, outcome);
+			if ("ok" in result) previous.waiter.resolve(result.ok);
+			else previous.waiter.reject(result.err);
 			return;
 		}
 		// Minted, or an already-settled row re-settled: hold for a late observation.
@@ -144,7 +151,7 @@ export abstract class HostDrive extends HostApplication {
 		// A replacement also retires the stored, unexposed projection after the
 		// table relinquishes it, before scheduling any cleanup progress.
 		if (previous.tag === "settled" && "ok" in previous.outcome) {
-			this._gc.discardArgument(previous.outcome.ok);
+			hostGc(this).discardArgument(previous.outcome.ok);
 		}
 	}
 
@@ -165,7 +172,7 @@ export abstract class HostDrive extends HostApplication {
 		this._vows.delete(vow);
 		this.forgetUnobserved(vow);
 		if (row?.state.tag === "settled" && "ok" in row.state.outcome) {
-			this._gc.discardArgument(row.state.outcome.ok);
+			hostGc(this).discardArgument(row.state.outcome.ok);
 		}
 	}
 
@@ -178,58 +185,46 @@ export abstract class HostDrive extends HostApplication {
 		this._parkedReleases.push(release);
 	}
 
-	/** Track every newly projected capability occurrence in an application
-	 * value. The exposing operation selects this cleanup. Binding-internal. */
-	trackGcArgument(value: Argument): Argument {
-		return this._gc.trackArgument(value);
-	}
-
 	/** Retire an application projection hidden by a failed observation. */
 	discardGcArgument(value: Argument): void {
-		this._gc.discardArgument(value);
+		hostGc(this).discardArgument(value);
 	}
 
 	/** Keep an independent occurrence of a reference or far answer from this Host.
 	 * Releasing either wrapper leaves the other usable. The returned occurrence
 	 * is collected when unreachable, even when ordinary Session GC is off. */
 	retain(ref: Ref | RemotePromise): Ref {
-		if (ref instanceof RemotePromise) return this.adoptOwnedRef(retainPromiseId(this.raw, this, ref));
+		if (ref instanceof RemotePromise) return hostGc(this).adoptRef(retainPromiseId(this.raw, this, ref));
 		const out = new Uint8Array(8);
 		checkHost(hostS.glowcap_host_ref_retain(this.raw, ab(refStruct(ref)), ab(out)));
-		return this.adoptOwnedRef(outU64(out));
+		return hostGc(this).adoptRef(outU64(out));
 	}
 
 	/** Give back one occurrence. A successful release spends only this wrapper. */
 	release(ref: Ref): void {
-		const rc = releaseRef(this.raw, ref);
+		const rc = hostGc(this).releaseRef(this.raw, ref);
 		if (rc !== OK) {
 			const failure = hostError(releaseResultCode(rc));
 			if (!releaseResultConsumed(rc)) throw failure;
 			this.recordCallerlessBindingFailure("host.release", failure);
 		}
-		this._gc.disarm(ref);
-		ref.markReleased();
-	}
-
-	/** Adopt an independently owned C reference. Binding-internal. */
-	adoptOwnedRef(id: bigint): Ref {
-		return this._gc.adoptRef(id);
+		this.scheduleKick();
 	}
 
 	trackVow(handle: object, vow: bigint): void {
-		this._gc.trackVow(handle, vow);
+		hostGc(this).trackVow(handle, vow);
 	}
 
 	parkVowRelease(vow: bigint): void {
-		this._gc.parkVow(vow);
+		hostGc(this).parkVow(vow);
 	}
 
 	drainGc(): void {
-		this._gc.drainGc();
+		hostGc(this).drainGc();
 	}
 
 	disarmGc(ref: Ref): void {
-		this._gc.disarm(ref);
+		hostGc(this).disarm(ref);
 	}
 
 	/** Run every parked release, always outside a callback frame where the C
@@ -365,7 +360,7 @@ export abstract class HostDrive extends HostApplication {
 			const timer = setTimeout(() => {
 				this._endRetryTick();
 				try {
-					this._gc.drainGc();
+					hostGc(this).drainGc();
 				} catch (error) {
 					this.recordCallerlessBindingFailure("host.release", error);
 				}
@@ -413,7 +408,7 @@ export abstract class HostDrive extends HostApplication {
 		// together is what keeps a queued fact from waiting on the next verb.
 		traceDrainHost(this._raw);
 		// A release refused for want of memory or room is tried again here.
-		this._gc.drainGc();
+		hostGc(this).drainGc();
 		while (true) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first

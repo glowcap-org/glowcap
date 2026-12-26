@@ -300,6 +300,8 @@ test "repeated lift is canonical and partial then final release tracks wire reta
     const first = try host.liftCapability(session, .{ .far = model.FarRef.object(7) });
     const repeated = try host.liftCapability(session, .{ .far = model.FarRef.object(7) });
     try std.testing.expectEqual(first, repeated);
+    try std.testing.expectError(error.ImportKindConflict, host.liftCapability(session, .{ .far = model.FarRef.promise(7) }));
+    try std.testing.expectEqual(@as(?u64, 2), host.capabilities.retainCount(first));
     try host.releaseCapability(first, 1);
     try std.testing.expect(session.served.port.peer.session_state.hasImport(.from(7)));
     try std.testing.expectEqual(model.Reference{ .far = model.FarRef.object(7) }, try host.lowerCapability(session, first));
@@ -401,6 +403,18 @@ test "repeated lift reuses identity without inventing a wire retain" {
     try std.testing.expect(!stale.eql(replacement));
     try std.testing.expectError(error.UnknownCapability, host.lowerCapability(session, stale));
     try std.testing.expectEqual(model.Reference{ .far = model.FarRef.object(7) }, try host.lowerCapability(session, replacement));
+
+    // The wire position can retire before its old Host handle. Releasing
+    // that handle must leave the next occupant's sole retain untouched.
+    const state = &session.served.port.peer.session_state;
+    try state.imports.decrement(.from(7), 1);
+    try session.served.port.peer.importObject(7);
+    const current = try host.liftCapability(session, .{ .far = model.FarRef.object(7) });
+    try host.releaseCapability(replacement, 1);
+    try std.testing.expectEqual(current.raw(), state.hostImportIdentity(.from(7)).?.ref);
+    try std.testing.expectEqual(@as(u64, 1), state.importRefcount(.from(7)));
+    try std.testing.expectEqual(model.Reference{ .far = model.FarRef.object(7) }, try host.lowerCapability(session, current));
+    try host.releaseCapability(current, 1);
 }
 
 test "bootstrap is a canonical Host capability without wire-retain accounting" {

@@ -57,12 +57,12 @@ export async function assertRejects(fn: () => Promise<unknown>, includes?: strin
 }
 
 /** `fn` must throw synchronously with a message containing `includes`. */
-export function rejects(fn: () => unknown, includes: string): void {
+export function rejects(fn: () => unknown, includes: string): unknown {
 	try {
 		fn();
 	} catch (error) {
 		assert(String(error).includes(includes), `expected ${String(error)} to include ${includes}`);
-		return;
+		return error;
 	}
 	throw new Error(`expected refusal containing ${includes}`);
 }

@@ -24,7 +24,7 @@ async fn released_local_targets_are_refused_without_spending_another_occurrence(
 			assert_eq!(session.send(&target, "bump", &[]).await.unwrap(), Argument::Integer(1));
 			let stale = target.clone();
 			let caretaker = session.caretaker(&target).unwrap();
-			session.release(target).unwrap();
+			session.release(&target).unwrap();
 			assert!(stale.released());
 			assert!(!retained.released());
 			assert_eq!(
@@ -48,7 +48,7 @@ async fn released_local_targets_are_refused_without_spending_another_occurrence(
 				session.send(&retained, "bump", &[]).await.unwrap(),
 				Argument::Integer(2)
 			);
-			session.release(retained).unwrap();
+			session.release(&retained).unwrap();
 			session.close(crate::PendingWork::Cancel).await.unwrap();
 			peer.close(crate::PendingWork::Cancel).await.unwrap();
 		})
@@ -83,10 +83,12 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 					})
 					.unwrap();
 				assert_eq!(target.retain_for(&foreign).unwrap_err().kind(), ErrorKind::NotFound);
+				assert_eq!(peer.release(&target).unwrap_err().kind(), ErrorKind::NotFound);
+				assert!(!target.released(), "a foreign Host cannot spend this occurrence");
 				let retained = target.retain_for(&session.host()).unwrap();
 				assert_eq!(target, retained);
 				let spent = target.clone();
-				session.release(target).unwrap();
+				session.release(&target).unwrap();
 				assert!(spent.released());
 				assert_eq!(
 					spent.retain_for(&session.host()).unwrap_err().kind(),
@@ -96,7 +98,7 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 				assert_eq!(session.send(&retained, "get", &[]).await.unwrap().as_i64(), Some(17));
 				assert!(!retired.get());
 				let last = retained.retain_for(&session.host()).unwrap();
-				session.release(retained).unwrap();
+				session.release(&retained).unwrap();
 				let stale = Ref::bare_id(last.id());
 				drop(last);
 				crate::gc::release_parked(&session.shared.host);
@@ -110,8 +112,12 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 					ErrorKind::NotFound
 				);
 			}
-			session.release(control).unwrap();
+			let owner = session.host();
 			session.close(crate::PendingWork::Cancel).await.unwrap();
+			assert!(session.release(&control).is_err());
+			assert!(!control.released());
+			owner.release(&control).unwrap();
+			assert!(control.released());
 			peer.close(crate::PendingWork::Cancel).await.unwrap();
 			let closed = foreign.spawn(|_, _| Ok(Argument::Void)).unwrap();
 			foreign.close(crate::PendingWork::Cancel).await.unwrap();

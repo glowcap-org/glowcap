@@ -920,9 +920,9 @@ int32_t glowcap_host_gift_id_failed(GlowcapHost *host, uint64_t ticket);
    swiss-number). The Host Vat owns the object; this session selects its first
    Port projection. Releasing that session does not run free. On success, free,
    if non-NULL, runs exactly once at Host teardown; a failed construction runs it
-   after this call takes ownership. *out_ref receives the opaque Host-scoped
-   capability. Refused inside a callback (ctx stays yours on a null-pointer or
-   reentry refusal). */
+   after this call takes ownership. *out_ref receives one owned retain.
+   Release it through glowcap_host_ref_release. The name stays bound. Refused
+   inside a callback (ctx stays yours on a null-pointer or reentry refusal). */
 int32_t glowcap_host_session_publish(GlowcapHostSession *session, const uint8_t *name, size_t name_len, GlowcapHostBehavior behavior, void *ctx, GlowcapHostCtxFree free, GlowcapReference *out_ref);
 /* Spawn a hosted object in the Host Vat and create its first projection on this
    session, without a fetchable name. It becomes reachable once a reply or
@@ -1248,10 +1248,10 @@ int32_t glowcap_host_ref_retain(GlowcapHost *host, const GlowcapReference *ref, 
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_host_ref_release(GlowcapHost *host, const GlowcapReference *ref, uint64_t delta);
-/* Write to *out_ref the opaque Host-scoped capability currently published under
-   name, or return GLOWCAP_ERR_NOT_FOUND when the Host has no such alias. The actor
-   in the Host-owned Vat is lazily projected onto session when needed; the
-   returned identity itself carries no export position and retains no name. */
+/* Look up name on the session first, then among Host aliases. Return
+   GLOWCAP_ERR_NOT_FOUND when neither has it. Each success writes one owned
+   retain to *out_ref, even for repeated looks at the same actor. Release it
+   through glowcap_host_ref_release. */
 int32_t glowcap_host_session_published_ref(GlowcapHostSession *session, const uint8_t *name, size_t name_len, GlowcapReference *out_ref);
 /* Break every far vow currently parked on session, queueing each vow's FAIL
    completion inside this call with the partner's retained abort diagnostic when

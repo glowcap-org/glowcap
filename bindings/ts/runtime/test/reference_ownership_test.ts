@@ -1,14 +1,18 @@
 // Every native retain goes back to its Host. Failed adoption queues it, and a
 // refused release is kept or dropped by the rule `glowcap_host_ref_release`
 // states.
-import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, WOULD_BLOCK } from "@glowcap/abi";
+import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { real, replacing } from "../../test/host_calls.ts";
+import { StagingAllocationError } from "../adapter.ts";
+import { encodeArgs } from "../abi_value.ts";
+import { ffi } from "../internal/ffi/runtime.ts";
 import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
+import { L } from "../internal/layout.ts";
 import { secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { Ref, refFromId } from "../value.ts";
-import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
+import { assert, assertDeepEquals, assertEquals, assertRejects, rejects } from "../../test/assert.ts";
 import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { StarvingAllocator, withRig } from "../../test/ending_rig.ts";
 
@@ -19,7 +23,8 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 		class RefusingGc extends HostGc {
 			override trackRef(ref: Ref): Ref {
 				super.trackRef(ref);
-				throw failure;
+				if (ref.id === 19n) throw failure;
+				return ref;
 			}
 		}
 		const gc = new RefusingGc();
@@ -46,7 +51,17 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 		assert(observed === failure, "adoption replaced its original failure");
 		assertEquals(gc.pending.length, 1);
 		assertEquals(gc.pending[0], 19n);
-		if (refusesSchedule) assert(secondaryFailures(failure).includes(cleanup), "cleanup failure was lost");
+		if (refusesSchedule) {
+			assert(secondaryFailures(failure).includes(cleanup), "cleanup failure was lost");
+			continue;
+		}
+		gc.pending.length = 0;
+		const args = [refFromId(17n), [refFromId(19n), refFromId(17n)]];
+		const keep: Uint8Array[] = [];
+		const encoded = encodeArgs(args, keep);
+		const error = rejects(() => gc.readTurnArguments(ffi.pointerOf(encoded), 2n), failure.message);
+		assert(error === failure, "batch adoption replaced its original failure");
+		assertDeepEquals(gc.pending.map(Number), [17, 19, 17]);
 	}
 });
 
@@ -225,4 +240,65 @@ Deno.test("a deferred answer's refused break follows the release rule", async ()
 			assertDeepEquals(recorded(host), clears ? [] : ["host.release"]);
 		});
 	}
+});
+
+Deno.test("a release pass keeps retries, interrupted work and new arrivals in order", async () => {
+	const gc = new HostGc();
+	const attempts: bigint[] = [];
+	const failure = new Error("interrupted before the native call");
+	gc.bind({
+		released: false,
+		hostRaw: 0n,
+		insideTurn: false,
+		kick() {},
+		recordRelease(error) {
+			throw error;
+		},
+		releaseKept() {},
+		abandonVow() {},
+		scheduleDrain() {},
+	});
+	gc.pending.push(7n, 7n, 11n, 17n);
+	const calls = {
+		glowcap_host_ref_release(_host: unknown, bytes: Uint8Array) {
+			attempts.push(new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(L.REF_ID_OFF, true));
+			if (attempts.length === 1) {
+				gc.pending.push(19n);
+				gc.drainGc();
+				return WOULD_BLOCK;
+			}
+			if (attempts.length === 3) throw failure;
+			return OK;
+		},
+	};
+	await replacing(calls, () => {
+		assert(rejects(() => gc.drainGc(), failure.message) === failure);
+		assertDeepEquals(attempts.map(Number), [7, 7, 11]);
+		assertDeepEquals(gc.pending.map(Number), [7, 11, 17, 19]);
+		gc.drainGc();
+		assertDeepEquals(attempts.slice(3).map(Number), [7, 11, 17, 19]);
+		assertEquals(gc.pending.length, 0);
+	});
+});
+
+Deno.test("a staging refusal preserves both explicit and parked release rights", async () => {
+	await using host = new Host();
+	const ref = host.spawn(() => null);
+	const failure = new StagingAllocationError("no staging memory");
+	let attempts = 0;
+	await replacing({
+		glowcap_host_ref_release() {
+			attempts++;
+			if (attempts === 1) assert(ref.released, "the handle must be reserved across callbacks");
+			throw failure;
+		},
+	}, () => {
+		assert(rejects(() => host.release(ref), failure.message) === failure);
+		assert(!ref.released);
+		host.discardGcArgument(ref);
+		host.drainGc();
+	});
+	assert(attempts >= 2);
+	host.drainGc();
+	assertEquals(host.takeFailures().length, 0);
 });

@@ -108,7 +108,7 @@ async fn converse(sturdyref_path: String, port: u16) -> Result<(), Fail> {
 				drop(cap);
 				Ok(())
 			} else {
-				session.release(cap)
+				session.release(&cap)
 			}
 		};
 		let made = session.send(&probe, "make", &[]).await?;
@@ -135,7 +135,7 @@ async fn converse(sturdyref_path: String, port: u16) -> Result<(), Fail> {
 		let mode = if automatic { "drop" } else { "release" };
 		println!("rust-goblins-interop: Goblins reclaimed the object after {mode} with the session open");
 	}
-	session.release(probe)?;
+	session.release(&probe)?;
 
 	println!("rust-goblins-interop OK: keyed handshake + enliven/dedup + echo deliver/resolve with live Goblins");
 	session.close(glowcap::PendingWork::Cancel).await?;

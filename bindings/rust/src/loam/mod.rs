@@ -315,9 +315,7 @@ impl Attachment {
 				.store
 				.executor
 				.check(owner.store.executor.restore(owner.raw.get(), object, &mut raw))?;
-			let mut reference = Ref::bare_id(raw.id);
-			reference.attach_guard(crate::gc::owned_guard(&owner.host, raw.id));
-			Ok(reference)
+			Ok(Ref::owned(&owner.host, raw.id))
 		};
 		let use_ref = owner.behind_commit(|| restore(&resource.raw.r#use)).await?;
 		let control = owner.behind_commit(|| restore(&resource.raw.control)).await?;

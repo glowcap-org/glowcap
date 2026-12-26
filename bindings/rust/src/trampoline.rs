@@ -34,7 +34,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::host::host_last_error;
 use crate::session_shared::{Caretaker, SessionShared};
 use crate::sys::host as ffi;
-use crate::{Argument, Error, Ref, Result, SendArena, args_from_sys, sys};
+use crate::value::{Projection, decode_arguments};
+use crate::{Argument, Error, Ref, Result, SendArena, sys};
 
 mod registration;
 pub(crate) use registration::register_actor_cell;
@@ -343,28 +344,22 @@ unsafe fn trampoline_body(
 			core::slice::from_raw_parts(verb, verb_len)
 		}))
 	};
-	// The one owned lift per deliver: the borrowed C args become owned Rust
-	// values before any behavior code can run.
-	// SAFETY: the host lends the argument tree for the callback's duration, the
-	// window this lift copies out of.
-	let mut args = match unsafe { args_from_sys(args, args_len) } {
+	// A turn without an application Session always transfers owned
+	// occurrences. Only manual mode needs to look up the Session.
+	let projection = if args_len == 0 || host.release_on_drop() {
+		Projection::Owned(&host)
+	} else {
+		match turn_session(&host, turn) {
+			Ok(Some(_)) => Projection::Manual,
+			Ok(None) => Projection::Owned(&host),
+			Err(error) => return turn_break(turn, &error.to_string()),
+		}
+	};
+	// SAFETY: the Host lends the entire argument tree for this callback.
+	let args = match unsafe { decode_arguments(args, args_len, projection) } {
 		Ok(args) => args,
 		Err(error) => return turn_break(turn, &error.to_string()),
 	};
-	let session = match turn_session(&host, turn) {
-		Ok(session) => session,
-		Err(error) => return turn_break(turn, &error.to_string()),
-	};
-	if let Some(session) = session.as_ref() {
-		crate::gc::track_arguments(session, &mut args);
-	} else {
-		// Local C delivery transfers independent observation retains too.
-		// Queue keepers retire after reply preparation; these guards let a
-		// behavior hold its occurrences and consume each one on final drop.
-		for argument in &mut args {
-			crate::gc::track_owned_argument(&host, argument);
-		}
-	}
 	let _guard = TurnGuard::enter(turn, &host);
 	let outcome = (cell.behavior.borrow_mut())(verb.as_deref(), &args);
 	settle_reply(turn, outcome, out_reply)

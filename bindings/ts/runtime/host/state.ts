@@ -33,7 +33,7 @@ import type { HostOptions } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab, outPointer, outU32, outU64 } from "../internal/seam.ts";
-import { type DriverLoopHandle, Session } from "../session.ts";
+import type { DriverLoopHandle, Session } from "../session.ts";
 import { traceAttachHost, traceDetachHost } from "../trace.ts";
 import { type BehaviorEntry, insideTurn } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
@@ -61,17 +61,7 @@ import {
 	unregisterHostFinalizer,
 } from "./finalizer.ts";
 
-// One encoder/decoder pair for the whole module: both are stateless here.
-class HostedBehaviorMap extends Map<bigint, bigint> {
-	constructor(readonly behaviorIds: Set<bigint>) {
-		super();
-	}
-
-	override set(refId: bigint, ctx: bigint): this {
-		this.behaviorIds.add(ctx);
-		return super.set(refId, ctx);
-	}
-}
+export type VowOutcome = { ok: Argument } | { err: GlowcapError };
 
 // A host vow's pending state: exactly three shapes, so the illegal "settled AND
 // a live waiter" combination cannot be represented. Minted the instant the vow
@@ -83,9 +73,9 @@ type VowState =
 	| { tag: "minted" }
 	| {
 		tag: "awaited";
-		waiter: { resolve: (v: Argument) => void; reject: (e: GlowcapError) => void };
+		waiter: { resolve: (v: Argument) => void; reject: (e: unknown) => void };
 	}
-	| { tag: "settled"; outcome: { ok: Argument } | { err: GlowcapError } };
+	| { tag: "settled"; outcome: VowOutcome };
 
 interface VowRow {
 	state: VowState;
@@ -95,7 +85,15 @@ interface VowRow {
 /** Cap on stored outcomes whose vow is never awaited, so the store cannot grow
  * without bound; the oldest un-awaited outcome is evicted at the cap. */
 export const MAX_UNOBSERVED_OUTCOMES = BINDING_UNOBSERVED_OUTCOME_CAP;
+// Only the binding can adopt a raw id. A public or symbol-keyed method
+// would let JavaScript issue a second wrapper without a second retain.
+export let hostGc: (host: HostState) => HostGc;
+
 export abstract class HostState {
+	static {
+		hostGc = (host) => host.#gc;
+	}
+
 	abstract designator(): string;
 	abstract scheduleKick(): void;
 	abstract kickActions(): Promise<void>;
@@ -107,7 +105,6 @@ export abstract class HostState {
 	abstract abandonVow(vow: bigint): void;
 	abstract discardGcArgument(value: Argument): void;
 	abstract send(target: Ref, verb: string | null, args?: Argument[]): Promise<Argument>;
-	abstract adoptOwnedRef(id: bigint): Ref;
 	abstract trackVowOutcome(vow: bigint): void;
 	protected readonly _context: Context;
 	protected readonly _diagnosticId: bigint;
@@ -127,7 +124,7 @@ export abstract class HostState {
 	protected _releasePromise: Promise<void> | null = null;
 	protected readonly _finalizerState: HostFinalizerState;
 	/** Host-owned finalizer registry and release queue. */
-	protected readonly _gc: HostGc;
+	readonly #gc: HostGc;
 	// Every live session by its GlowcapHostSession address, so a FLUSH action
 	// routes to the transport that owns the bytes, a dialed exporter stays
 	// reachable for teardown, and `exporterFor` maps a redeemed reply's route
@@ -186,16 +183,6 @@ export abstract class HostState {
 	// mid-turn); the drain runs them once the enclosing feed unwinds, so a
 	// mid-turn close never leaks its C handle. Mirrors Python/Rust.
 	protected readonly _parkedReleases: Array<() => void> = [];
-	// Trampoline ctx ids of this host's live Host publicationes, by published name.
-	// FFI actor retirement drops their strong behavior ownership; Host release
-	// is the final catch-all. Keyed by name so `Session.publishedRef` can find the
-	// ctx. A durable publication's name is its swiss number, which is the
-	// capability to fetch it, so the map is kept out of an inspected Host the
-	// way the seed is.
-	readonly #publications: Map<string, bigint> = new Map();
-	protected get _publications(): Map<string, bigint> {
-		return this.#publications;
-	}
 	// Every Session.spawn/publish trampoline on this Host. Actors live in the
 	// Host Vat and remain callable through sibling Ports after the Port that
 	// first projected them closes.
@@ -330,17 +317,17 @@ export abstract class HostState {
 			context,
 			releaseFailureReported: false,
 		};
-		this.hosted = new HostedBehaviorMap(this._finalizerState.behaviorIds);
+		this.hosted = new Map();
 		registerHostFinalizer(this, this._finalizerState);
 		try {
 			// The host's own key designator, the name a partner knows it by:
 			// the live trace reports it as this host's endpoint so one peer stays
 			// one node in a feed several producers share.
 			traceAttachHost(this._raw, this.designator(), this._context, this._diagnosticId);
-			this._gc = new HostGc();
+			this.#gc = new HostGc();
 			// deno-lint-ignore no-this-alias -- GcHandle object closes over Host fields
 			const host = this;
-			this._gc.bind({
+			this.#gc.bind({
 				get released() {
 					return host._raw === NULL;
 				},
@@ -548,16 +535,14 @@ export abstract class HostState {
 	 * the Host records, and the references the tell carried are released. Null admits the turn: the Host is below the cap,
 	 * or a caller holds the answer. The library refuses the question for a
 	 * near call, whose caller waits for the return. Binding-internal. */
-	refuseTellAtCap(turn: Ptr, args: Argument[]): GlowcapError | null {
+	refuseTellAtCap(turn: Ptr): GlowcapError | null {
 		if (this._toldRunning < BINDING_BEHAVIOR_TASK_CAP) return null;
 		const out = new Uint8Array(4);
 		if (hostS.glowcap_host_turn_has_answer(turn, ab(out)) !== OK || outU32(out) !== 0) return null;
-		const refusal = new GlowcapError(
+		return new GlowcapError(
 			WOULD_BLOCK,
 			`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
 		);
-		for (const value of args) this.discardGcArgument(value);
-		return refusal;
 	}
 
 	protected _settleResolver(resolver: bigint, value: Argument): void {
@@ -580,7 +565,7 @@ export abstract class HostState {
 
 	protected _breakResolver(resolver: bigint, message: string): void {
 		if (this._raw === NULL) return;
-		this._gc.breakResolver(resolver, message);
+		this.#gc.breakResolver(resolver, message);
 	}
 
 	/** Arm the shared close-activity waiter. A close driver arms before it

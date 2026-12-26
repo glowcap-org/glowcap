@@ -132,7 +132,8 @@ def run() -> None:
         # Close the ownership cycle: Host -> behavior -> Host.
         # The process-global trampoline lookup must not turn it into a root.
         host.publish("finalized", lambda _verb, _args: host.released)
-        return host, host._publications["finalized"]
+        (ctx,) = host._behavior_entries
+        return host, ctx
 
     finalizer_loop = asyncio.new_event_loop()
     finalized, finalized_ctx = finalizer_loop.run_until_complete(make_finalizable_host())
@@ -160,7 +161,7 @@ def run() -> None:
         attempts += 1
         return ERR_INVALID_ARGUMENT if attempts == 1 else 0
 
-    retry_state = _host_module._HostFinalizerState(ctypes.c_void_p(1), {}, [], {}, None, 0)
+    retry_state = _host_module._HostFinalizerState(ctypes.c_void_p(1), None, 0)
     _host_module._host.glowcap_host_release = refuse_once
     try:
         _host_module._release_finalizer_state(retry_state, checked=False)
@@ -203,7 +204,7 @@ def run() -> None:
         def _release_handle(self) -> None:
             pass
 
-    consumed_state = _host_module._HostFinalizerState(ctypes.c_void_p(2), {}, [], {}, FinalizerRecorder(), 73)
+    consumed_state = _host_module._HostFinalizerState(ctypes.c_void_p(2), FinalizerRecorder(), 73)
     _host_module._host.glowcap_host_release = lambda _raw: -ERR_IO
     try:
         _host_module._release_finalizer_state(consumed_state, checked=False)

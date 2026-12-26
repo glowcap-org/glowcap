@@ -1,3 +1,4 @@
+import type { Session } from "./session.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import type { Argument, Behavior } from "./value.ts";
 
@@ -5,10 +6,10 @@ import type { Argument, Behavior } from "./value.ts";
  * ingress session, and the Host maps that borrowed handle onto the binding's
  * public wrapper. */
 export interface TurnHostOwner {
-	turnSession(ptr: Ptr): object | null;
-	trackTurnArguments(session: object | null, args: Argument[]): void;
+	turnSession(ptr: Ptr): Session | null;
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean;
-	refuseTellAtCap(turn: Ptr, args: Argument[]): Error | null;
+	refuseTellAtCap(turn: Ptr): Error | null;
+	discardGcArgument(value: Argument): void;
 }
 
 /** One hosted object's behavior and Host-local reference resolver. */
@@ -21,7 +22,7 @@ export interface BehaviorEntry {
 	/** Resolve a local Host capability id to its entry, or null before the entry
 	 * joins the Host's local-composition index. */
 	resolveLocal: ((refId: bigint) => BehaviorEntry | undefined) | null;
-	/** The Host capability a session spawn indexed this entry under, so the
+	/** The Host capability a session indexed this entry under, so the
 	 * library's free callback retires that row with the entry. */
 	hostedId?: bigint;
 }
@@ -38,10 +39,10 @@ export interface FfiBehaviorOwner {
 }
 
 /** Register a hosted object's behavior, returning its pointer-sized ctx id. */
-export function registerBehavior(entry: BehaviorEntry, ffiOwner?: FfiBehaviorOwner): bigint {
+export function registerBehavior(entry: BehaviorEntry, ffiOwner: FfiBehaviorOwner): bigint {
 	const id = nextId++;
 	registry.set(id, new WeakRef(entry));
-	if (ffiOwner !== undefined) ffiOwners.set(id, new WeakRef(ffiOwner));
+	ffiOwners.set(id, new WeakRef(ffiOwner));
 	return id;
 }
 

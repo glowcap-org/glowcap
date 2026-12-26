@@ -41,7 +41,7 @@
  ["host/state.rkt" (call-with-host host-session-for-ptr
                                    call-with-hosted-registration call-with-publication)]
  ["promise.rkt" (await-vow session-far-send)]
- ["gc.rkt" (track-arguments! adopt-host-reference)])
+ ["gc.rkt" (read-turn-arguments adopt-host-reference)])
 
 (provide (all-defined-out))
 
@@ -151,7 +151,6 @@
 (define (serve-foreign-call/latched weak-host v turn verb-ptr verb-len args-ptr args-len
                                     out-reply run)
   (define method (decode-verb verb-ptr verb-len))
-  (define args (args<-c args-ptr args-len))
   ;; Almost every library verb resumes queued Host work, so a turn can start inside
   ;; any of them, also inside a call to this Host from another Host's behavior. The
   ;; registration names the Host, and the caller of the verb keeps it alive.
@@ -163,7 +162,7 @@
   (define-values (session-rc session-ptr*) (glowcap_host_turn_session turn))
   (check/host session-rc)
   (define arriving (and session-ptr* (host-session-for-ptr owner session-ptr*)))
-  (when arriving (track-arguments! arriving args))
+  (define args (read-turn-arguments arriving args-ptr args-len))
   (define outcome
     (with-handlers ([converts-to-broken? (lambda (error) (cons 'broken error))])
       (cons 'ok
@@ -324,10 +323,9 @@
            (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
                                          tramp #f #f))
          (check/host rc)
-         (install!)
-         (define id (GlowcapReference-id p))
-         (bind-export! v actor id)
-         (make-ref/internal id)))]
+         (GlowcapReference-id p))
+       (lambda (id)
+         (adopt-host-reference m id (lambda () (install!) (bind-export! v actor id)))))]
     [else
      (define turn (current-turn-for c))
      (define bound (box #f))
@@ -343,11 +341,13 @@
                (glowcap_host_turn_spawn turn tramp ctx free)
                (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
          (check/host rc)
-         (install!)
-         (define id (GlowcapReference-id p))
-         (bind-export! v actor id)
-         (set-box! bound id)
-         (adopt-host-reference m id)))]))
+         (GlowcapReference-id p))
+       (lambda (id)
+         (adopt-host-reference m id
+           (lambda ()
+             (set-box! bound id)
+             (install!)
+             (bind-export! v actor id)))))]))
 
 ;; ADR-0016 caretaker factory: spawn a forwarding actor over `target`, host
 ;; it, and record the live box for `revoke-caretaker!`. Session's

@@ -1,32 +1,17 @@
 //! Host reference, vow, and abandoned-reply retirement. Distributed reference
 //! GC (ADR-0025) is on by default and set per Host. Vow and deferred-reply
 //! cleanup are always active.
-//! Owns the
-//! [`CapabilityGuard`] death rite, recursive application-value tracking, and the
-//! `glowcap_host_ref_release` drain. The Host owns the policy and pending
-//! queue because a Ref may outlive its arrival session.
+//! The Host owns the release queues because a Ref may outlive the
+//! session that delivered it.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use crate::Argument;
 use crate::Ref;
 use crate::host::HostShared;
-use crate::session_shared::SessionShared;
 use crate::sys::{self, host as ffi};
-
-/// Drops to one parked `glowcap_host_ref_release` delta of 1 for a Host id.
-/// The drop only parks the id and schedules the Host action drain:
-/// it may run inside a behavior trampoline (a behavior dropping a `Ref`), where
-/// the host-driving verbs are refused, so the release itself always runs on the
-/// pumping task, never here.
-#[derive(Debug)]
-pub(crate) struct CapabilityGuard {
-	pub(crate) token: u64,
-	pub(crate) host: Weak<HostShared>,
-	armed: Cell<bool>,
-}
 
 /// One public Host vow's release right. The wrapper may die inside a behavior,
 /// so Drop only parks the id. The owner-loop drain performs the C call.
@@ -51,20 +36,6 @@ impl Drop for VowGuard {
 				return;
 			}
 			host.vow_gc_pending.borrow_mut().push_back(self.vow);
-			host.kick_committed();
-		}
-	}
-}
-
-impl Drop for CapabilityGuard {
-	fn drop(&mut self) {
-		if self.armed.get()
-			&& let Some(host) = self.host.upgrade()
-		{
-			if host.raw().is_null() {
-				return;
-			}
-			host.gc_pending.borrow_mut().push_back(self.token);
 			host.kick_committed();
 		}
 	}
@@ -125,30 +96,6 @@ pub(crate) fn release_parked(host: &Rc<HostShared>) -> bool {
 	references | vows | resolvers
 }
 
-/// What became of one release, by the rule stated at `glowcap_host_ref_release`.
-pub(crate) enum Released {
-	/// Never to be tried again: consumed, or refused for good.
-	Done(crate::Result<()>),
-	/// Refused for want of memory or room, which clears with time.
-	Kept(crate::Error),
-}
-
-impl Released {
-	// A positive result already consumed the release, even when it encodes
-	// a failure. Decide retry on the original sign before decoding it.
-	fn retryable(rc: i32) -> bool {
-		matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK)
-	}
-
-	pub(crate) fn from_result(rc: i32) -> Self {
-		let result = crate::host::check_host(sys::release_result_code(rc));
-		match result {
-			Err(error) if Self::retryable(rc) => Self::Kept(error),
-			result => Self::Done(result),
-		}
-	}
-}
-
 fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: impl Fn(u64) -> i32) -> bool {
 	// Try the starting batch once. A callback may park more work during
 	// release, so let go of the borrow before crossing the ABI.
@@ -159,7 +106,7 @@ fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: imp
 			break;
 		};
 		let rc = release(id);
-		if Released::retryable(rc) {
+		if matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK) {
 			// Reuse queue space without copying an error nobody will read.
 			parked.borrow_mut().push_back(id);
 			continue;
@@ -179,57 +126,21 @@ pub(crate) fn retire(host: &HostShared) {
 	host.resolver_abandon_pending.borrow_mut().clear();
 }
 
-/// One shared guard owns each occurrence transferred by C, including local
-/// callback observations. Clones share its FFI retain. Equal ids received
-/// independently must retain separate guards. The Rc lets behavior state
-/// outlive its argument tree, and Weak prevents an FFI actor/Host cycle.
-/// Explicit owned outcomes use this same guard even when automatic release
-/// is disabled. Their existing vow row selects tracking once, before delivery.
-pub(crate) fn owned_guard(host: &Rc<HostShared>, id: u64) -> Rc<CapabilityGuard> {
-	Rc::new(CapabilityGuard {
-		token: id,
-		host: Rc::downgrade(host),
-		armed: Cell::new(true),
-	})
-}
-
-pub(crate) fn disarm(reference: &Ref) {
-	if let Some(guard) = reference.guard() {
-		guard.armed.set(false);
-	}
-}
-
-/// Attach one finalizer unit to every capability occurrence in a value the
-/// FFI Host has just projected to this GC-enabled session. The walk mutates
-/// only `Ref` leaves. Container identity and application data stay unchanged.
-/// Each FFI occurrence owns one Host retain, so repeated equal ids remain
-/// distinct guards rather than being deduplicated in the binding.
-pub(crate) fn track_argument(shared: &Rc<SessionShared>, argument: &mut Argument) {
-	if !shared.host.release_on_drop() {
-		return;
-	}
-	track_owned_argument(&shared.host, argument);
-}
-
 /// Track an application-owned projection, independent of a Session opt-in.
-pub(crate) fn track_owned_argument(host: &Rc<HostShared>, argument: &mut Argument) {
-	visit_references(argument, &mut |reference| {
-		if reference.guard().is_none() {
-			reference.attach_guard(owned_guard(host, reference.id()));
-		}
-	});
+pub(crate) fn track_owned_argument(host: &Rc<HostShared>, argument: &Argument) {
+	visit_references(argument, &mut |reference| reference.track(host));
 }
 
 /// Retire manual occurrences discarded before exposure. Existing guarded
-/// leaves keep their normal death rite; unguarded leaves park one release
+/// leaves keep their finalizers; unguarded leaves park one release
 /// each, including repeated equal ids. No guard allocation or FFI call.
-pub(crate) fn discard_unexposed(host: &Rc<HostShared>, argument: &mut Argument) {
+pub(crate) fn discard_unexposed(host: &Rc<HostShared>, argument: &Argument) {
 	if host.raw().is_null() {
 		return;
 	}
 	let mut parked = false;
 	visit_references(argument, &mut |reference| {
-		if reference.guard().is_none() {
+		if !reference.is_tracked() {
 			host.gc_pending.borrow_mut().push_back(reference.id());
 			parked = true;
 		}
@@ -239,16 +150,11 @@ pub(crate) fn discard_unexposed(host: &Rc<HostShared>, argument: &mut Argument) 
 	}
 }
 
-fn visit_references(argument: &mut Argument, visit: &mut impl FnMut(&mut Ref)) {
+fn visit_references(argument: &Argument, visit: &mut impl FnMut(&Ref)) {
 	match argument {
 		Argument::Reference(reference) => visit(reference),
-		Argument::List(items) | Argument::Set(items) => {
+		Argument::List(items) | Argument::Set(items) | Argument::Tagged { value: items, .. } => {
 			for item in items {
-				visit_references(item, visit);
-			}
-		}
-		Argument::Tagged { value, .. } => {
-			for item in value {
 				visit_references(item, visit);
 			}
 		}
@@ -272,22 +178,23 @@ fn visit_references(argument: &mut Argument, visit: &mut impl FnMut(&mut Ref)) {
 	}
 }
 
-pub(crate) fn track_arguments(shared: &Rc<SessionShared>, arguments: &mut [Argument]) {
-	for argument in arguments {
-		track_argument(shared, argument);
+/// The caller still owns a refused release. Only a consumed result spends
+/// the occurrence, even when the Host reports a post-commit failure.
+pub(crate) fn release_ref(host: &Rc<HostShared>, reference: &Ref) -> crate::Result<()> {
+	// A committed release can pump a callback before C returns. No clone
+	// may spend this unit again while another retain keeps the id live.
+	let raw = reference.begin_release()?;
+	// SAFETY: the caller checked the live Host. The reference is a
+	// local borrowed for this call and the Host validates its identity.
+	let rc = unsafe { ffi::glowcap_host_ref_release(host.raw(), &raw, 1) };
+	let result = crate::host::check_host(sys::release_result_code(rc));
+	if sys::release_result_consumed(rc) {
+		// The final remote retain may have queued a FLUSH on an idle Host.
+		host.kick_committed();
+	} else {
+		reference.restore_refused_release();
 	}
-}
-
-/// Release one capability retain deterministically, because the application says it is
-/// done with the capability rather than because a handle dropped.
-///
-/// Lives here beside the finalizer path because both end in the same Host verb.
-pub(crate) fn release_ref(host_raw: *mut crate::sys::host::GlowcapHost, id: u64) -> Released {
-	let raw = crate::sys::GlowcapReference { id };
-	// SAFETY: `host_raw` is the `GlowcapHost` handle its caller, `Session::release`, takes from the session's
-	// `HostShared`, live for the call; `raw` is a local `GlowcapReference` borrowed for the call and read only during
-	// it.
-	Released::from_result(unsafe { crate::sys::host::glowcap_host_ref_release(host_raw, &raw, 1) })
+	result
 }
 
 #[cfg(test)]

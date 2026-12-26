@@ -37,8 +37,8 @@ const GLOWCAP_ERR_WOULD_BLOCK = shared.GLOWCAP_ERR_WOULD_BLOCK;
 /// swiss-number). The Host Vat owns the object. This session selects its first
 /// Port projection. Releasing that session does not run `free`. On success,
 /// `free`, if non-null, runs exactly once at Host teardown. A failed
-/// construction runs it after this call takes ownership. `*out_ref` receives
-/// the opaque Host-scoped capability.
+/// construction runs it after this call takes ownership. Release the owned
+/// retain in `*out_ref` with `glowcap_host_ref_release`. The name stays bound.
 /// Refused inside a callback (ctx stays the caller's on a null-pointer or
 /// reentry refusal).
 pub fn glowcap_host_session_publish(
@@ -376,9 +376,8 @@ pub fn glowcap_host_vow_get(host: ?*GlowcapHost, vow: u64, field: ?[*]const u8, 
 
 // ── GC, teardown, diagnostics ────────────────────────────────────────────────
 
-/// Return the opaque Host capability published under `name`, lazily
-/// projecting its actor from the Host-owned Vat onto `session` when needed. The returned
-/// identity itself is Host-scoped and carries no export position.
+/// Look up the session publication before Host aliases. Every successful
+/// lookup returns one owned retain, released with `glowcap_host_ref_release`.
 pub fn glowcap_host_session_published_ref(
     raw: ?*GlowcapHostSession,
     name: ?[*]const u8,

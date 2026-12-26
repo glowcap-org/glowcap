@@ -113,9 +113,7 @@ pub(crate) async fn resolve(shared: &Rc<SessionShared>, target: &Ref) -> Result<
 		shared.host.vow_minted(vow, Some(shared));
 		return await_minted(shared, vow).await?.into_result();
 	}
-	let mut value = Argument::Reference(Ref::from_sys(&reference));
-	crate::gc::track_owned_argument(&shared.host, &mut value);
-	Ok(value)
+	Ok(Argument::Reference(Ref::owned(&shared.host, reference.id)))
 }
 
 pub(crate) fn send_promise(
@@ -422,9 +420,7 @@ impl RemotePromise {
 
 	fn retain_in(&self, host: &Rc<crate::host::HostShared>) -> Result<Ref> {
 		let raw = PromiseArgument::from(self).mint(host)?;
-		let mut reference = Ref::from_sys(&raw);
-		reference.attach_guard(crate::gc::owned_guard(host, raw.id));
-		Ok(reference)
+		Ok(Ref::owned(host, raw.id))
 	}
 
 	// The addressable answer, or None for observer vows and refused calls.
@@ -443,10 +439,9 @@ impl RemotePromise {
 	/// their own policy and outcome.
 	///
 	/// Selecting pending custody adds no FFI retain, payload copy, future
-	/// wrapper or heap allocation. Reply tracking uses the existing walk and
-	/// one shared guard allocation per occurrence. An already settled manual
-	/// outcome receives that tracking once here. Automatic outcomes already
-	/// own those guards and incur no second walk.
+	/// wrapper or heap allocation. Tracking attaches a weak Host to each
+	/// existing occurrence. A settled manual outcome needs one walk here.
+	/// An automatic outcome already owns its references.
 	pub fn with_owned_outcome(self) -> Self {
 		match self.state {
 			PromiseState::Call(vow) | PromiseState::Observer(vow) => self.session.host.own_vow_outcome(vow),

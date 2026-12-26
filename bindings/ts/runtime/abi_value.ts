@@ -4,11 +4,6 @@
 // `L`, and pointer-width fields go through its width-aware accessors, so the
 // same body projects the 64-bit dlopen targets and the wasm32 browser module.
 // Zig alone owns the CapTP wire codecs and protocol semantics.
-// All of this is package-internal: the peer/vat/connection
-// modules import what they need (`encodeArgs`, `readArg`, `readArgArray`,
-// `refStruct`); the barrel exposes none of it. `encodeArg`, `readReference`,
-// and `writeReference` are module-private, used only by their exported wrappers.
-
 import { decodeWireText, encodeWireText } from "./internal/wire_text.ts";
 import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { L } from "./internal/layout.ts";
@@ -41,13 +36,23 @@ import { type Argument, isReference, Kw, liveRefId, PSet, PStruct, Ref, refFromI
 const TEXT_ENCODER = new TextEncoder();
 const EMPTY_ARGS = new Uint8Array(0);
 
-function writeReference(dv: DataView, off: number, ref: Ref): void {
-	dv.setBigUint64(off + L.REF_ID_OFF, liveRefId(ref), true);
+function writeReference(dv: DataView, off: number, id: bigint): void {
+	dv.setBigUint64(off + L.REF_ID_OFF, id, true);
+}
+
+/** One borrowed C argument for a synchronous batch of already parked retains. */
+export function parkedReferenceSlot(): (id: bigint) => Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(L.REF_SIZE);
+	const view = new DataView(bytes.buffer);
+	return (id) => {
+		writeReference(view, 0, id);
+		return bytes;
+	};
 }
 
 export function refStruct(ref: Ref): Uint8Array {
 	const buf = new Uint8Array(L.REF_SIZE);
-	writeReference(new DataView(buf.buffer), 0, ref);
+	writeReference(new DataView(buf.buffer), 0, liveRefId(ref));
 	return buf;
 }
 
@@ -133,14 +138,14 @@ function encodeArg(
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_VOID, true);
 	} else if (isReference(arg)) {
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
-		writeReference(dv, off + L.ARG_REFERENCE_OFF, arg);
+		writeReference(dv, off + L.ARG_REFERENCE_OFF, liveRefId(arg));
 	} else if (arg instanceof Promise) {
 		const ref = lower?.get(arg);
 		if (ref === undefined) {
 			throw new GlowcapError(UNSUPPORTED_VALUE, "a promise is passable only as a send or tell argument");
 		}
 		dv.setUint32(off + L.ARG_KIND_OFF, ARG_REFERENCE, true);
-		writeReference(dv, off + L.ARG_REFERENCE_OFF, ref);
+		writeReference(dv, off + L.ARG_REFERENCE_OFF, liveRefId(ref));
 	} else if (Array.isArray(arg)) {
 		writeItems(ARG_LIST, arg);
 	} else if (arg instanceof PSet) {
@@ -187,11 +192,10 @@ function encodeStructEntries(
 	return buf;
 }
 
-function readReference(view: DataView, off: number): Ref {
-	return refFromId(view.getBigUint64(off + L.REF_ID_OFF, true));
-}
+// The caller chooses ownership once. Only native reference leaves need it.
+type TrackRef = (ref: Ref) => void;
 
-export function readArg(view: DataView, off: number): Argument {
+export function readArg(view: DataView, off: number, track?: TrackRef): Argument {
 	// The `(bytes, len)` and `(items, len)` pairs each appear in several arms; read
 	// them through one spelling so the ARG struct layout lives in one place.
 	const argBytes = () =>
@@ -204,6 +208,7 @@ export function readArg(view: DataView, off: number): Argument {
 		readArgArray(
 			L.getPtr(view, off + L.ARG_ITEMS_OFF),
 			L.getUsize(view, off + L.ARG_ITEMS_LEN_OFF),
+			track,
 		);
 	const kind = view.getUint32(off + L.ARG_KIND_OFF, true);
 	switch (kind) {
@@ -223,8 +228,12 @@ export function readArg(view: DataView, off: number): Argument {
 			return new Sym(argString());
 		case ARG_ERROR:
 			return new Error(argString());
-		case ARG_REFERENCE:
-			return readReference(view, off + L.ARG_REFERENCE_OFF);
+		case ARG_REFERENCE: {
+			const id = view.getBigUint64(off + L.ARG_REFERENCE_OFF + L.REF_ID_OFF, true);
+			const ref = refFromId(id);
+			track?.(ref);
+			return ref;
+		}
 		case ARG_LIST:
 			return argItems();
 		case ARG_SET:
@@ -244,6 +253,7 @@ export function readArg(view: DataView, off: number): Argument {
 			return readStruct(
 				L.getPtr(view, off + L.ARG_ITEMS_OFF),
 				L.getUsize(view, off + L.ARG_ITEMS_LEN_OFF),
+				track,
 			);
 		default:
 			throw new GlowcapError(
@@ -253,7 +263,7 @@ export function readArg(view: DataView, off: number): Argument {
 	}
 }
 
-function readStruct(ptrValue: Ptr, len: bigint): PStruct {
+function readStruct(ptrValue: Ptr, len: bigint, track?: TrackRef): PStruct {
 	if (len % 2n !== 0n) {
 		throw new GlowcapError(INTERNAL, "glowcap ABI returned an odd Struct item count");
 	}
@@ -266,15 +276,15 @@ function readStruct(ptrValue: Ptr, len: bigint): PStruct {
 		if (typeof key !== "string") {
 			throw new GlowcapError(INTERNAL, "glowcap ABI returned a non-String Struct key");
 		}
-		entries.push([key, readArg(view, (i + 1) * L.ARG_SIZE)]);
+		entries.push([key, readArg(view, (i + 1) * L.ARG_SIZE, track)]);
 	}
 	return new PStruct(entries);
 }
 
-export function readArgArray(ptrValue: Ptr, len: bigint): Argument[] {
+export function readArgArray(ptrValue: Ptr, len: bigint, track?: TrackRef): Argument[] {
 	if (ptrValue === NULL || len === 0n) return [];
 	const view = new DataView(ffi.readMemory(ptrValue, Number(len) * L.ARG_SIZE));
 	const out: Argument[] = [];
-	for (let i = 0; i < Number(len); i++) out.push(readArg(view, i * L.ARG_SIZE));
+	for (let i = 0; i < Number(len); i++) out.push(readArg(view, i * L.ARG_SIZE, track));
 	return out;
 }

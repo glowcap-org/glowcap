@@ -231,8 +231,8 @@ async fn walk(peer_uri: String, dead_uri: String) {
 	// The clone is what keeps the released capability nameable after the move,
 	// so the two refusals below are behavior rather than a type-system carve-out.
 	let spent = minted.clone();
-	expect("release the minted capability", session.release(minted));
-	if session.release(spent.clone()).is_ok() {
+	expect("release the minted capability", session.release(&minted));
+	if session.release(&spent).is_ok() {
 		fail("releasing a spent capability twice was accepted".to_string());
 	}
 	let through_spent = send_handle(&session, &spent, "ping", &[], "send through a released capability");

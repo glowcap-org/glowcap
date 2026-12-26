@@ -12,11 +12,13 @@ There is one value vocabulary from application through FFI. Re-exported from the
 from __future__ import annotations
 
 import array
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeAlias
 
 _REF_MINT = object()
+_SPENT = object()
 
 
 @dataclass(frozen=True, init=False)
@@ -32,21 +34,35 @@ class Ref:
     Target equality.
     """
 
+    # One release right: manual (None), tracked (a finalizer), or spent.
+    # Only id participates in dataclass equality and hashing.
+    __slots__ = ("id", "_release", "__weakref__")
+
     id: int
 
     def __init__(self, id: int, mint=None):
         if mint is not _REF_MINT:
             raise TypeError("Ref capabilities are minted by a glowcap Host")
         object.__setattr__(self, "id", id)
+        object.__setattr__(self, "_release", None)
+
+    def __copy__(self) -> Ref:
+        """Copies share one release right. Use Host.retain for another."""
+        return self
+
+    def __deepcopy__(self, memo: dict) -> Ref:
+        return self
 
     @property
     def released(self) -> bool:
         """True once :meth:`Session.release` has given this capability back."""
-        return getattr(self, "_released_flag", False)
+        return self._release is _SPENT
 
-    def _mark_released(self) -> None:
-        """Mark this handle spent. Called by :meth:`Session.release`."""
-        object.__setattr__(self, "_released_flag", True)
+    def _reserve_release(self) -> weakref.finalize | None:
+        """Hold the old release right across callbacks until C commits."""
+        prior = self._live()._release
+        object.__setattr__(self, "_release", _SPENT)
+        return prior
 
     def _live(self) -> Ref:
         """Return this capability for ABI marshalling.

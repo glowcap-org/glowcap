@@ -190,7 +190,7 @@ async fn scenario() {
 	other.leave().await.unwrap();
 	drop((room, other, client));
 	for reference in publications {
-		accepted.release(reference).unwrap();
+		accepted.release(&reference).unwrap();
 	}
 	drop((seat, other_seat));
 	accepted.close(PendingWork::Cancel).await.unwrap();

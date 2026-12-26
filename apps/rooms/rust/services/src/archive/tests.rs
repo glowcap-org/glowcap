@@ -174,7 +174,7 @@ async fn scenario() {
 	drop(archive2);
 	client2.session().close(PendingWork::Cancel).await.unwrap();
 	drop(client2);
-	accepted2.release(publication2).unwrap();
+	accepted2.release(&publication2).unwrap();
 	accepted2.close(PendingWork::Cancel).await.unwrap();
 	serving2.await.unwrap().unwrap();
 	runtime2.close(PendingWork::Cancel).await.unwrap();
@@ -224,7 +224,7 @@ async fn scenario() {
 	assert!(accepted.is_open());
 	retirement(&accepted).await;
 	drop((archive, reference, owner, root));
-	accepted.release(publication).unwrap();
+	accepted.release(&publication).unwrap();
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	drop(client);
 	accepted.close(PendingWork::Cancel).await.unwrap();

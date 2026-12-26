@@ -93,7 +93,7 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 					Ok(Argument::Void)
 				})
 				.unwrap();
-			session.release(explicit).unwrap();
+			session.release(&explicit).unwrap();
 			crate::gc::release_parked(&session.shared.host);
 			assert!(session.send(&stale, "probe", &[]).await.is_err());
 			session.send(&fence, "fence", &[]).await.unwrap();

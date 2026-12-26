@@ -24,7 +24,7 @@ import { _connectIroh } from "../../iroh/impl.ts";
 import { recordCallerlessFailure, reportFailure } from "../../runtime/context.ts";
 import { wrapSymbols } from "../../runtime/internal/ffi/adapters/ptr_wrap.ts";
 
-import { assert, eqBytes, ok } from "./support.ts";
+import { assert, CallbackProbe, eqBytes, ok } from "./support.ts";
 
 export async function run(): Promise<void> {
 	{
@@ -225,10 +225,10 @@ export async function run(): Promise<void> {
 	// callback, while the process-global trampoline lookup stays weak so the cycle
 	// remains collectable; deterministic release removes the lookup immediately.
 	{
-		const host = new Host();
+		const host = new CallbackProbe();
 		host.publish("cycle", () => host.designator());
-		const ctx = host.publicationCtx("cycle");
-		assert(ctx != null && entryFor(ctx) != null, "a live Host retains its callback entry");
+		const ctx = host.onlyCallback();
+		assert(entryFor(ctx) != null, "a live Host retains its callback entry");
 		const closing = host.close();
 		assert(entryFor(ctx) != null, "Host close retains callbacks until its barrier completes");
 		await closing;

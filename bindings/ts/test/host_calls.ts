@@ -20,7 +20,7 @@ Object.assign(ffi, {
 });
 
 /** Run `body` with some calls replaced, beside those already replaced. */
-export async function replacing(calls: Symbols, body: () => Promise<void>): Promise<void> {
+export async function replacing(calls: Symbols, body: () => void | Promise<void>): Promise<void> {
 	const outer = replaced;
 	replaced = { ...outer, ...calls };
 	try {

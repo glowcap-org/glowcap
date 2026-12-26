@@ -13,19 +13,10 @@ Releases before 0.1.10 are in the
 
 ### Added
 
-- A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md)
-  by session key, project or harness. The command line and Deployment page
-  show who would join. Update the controller, directory and web app together
-  for the `rooms.review.v2` report.
-- Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot).
-  Omit a managed bot from the target to plan its permanent removal. Use
-  `configure --unmanage KEY` to keep it instead. Existing projects stay
-  unmanaged until you adopt them with `configure --adopt KEY`.
+- A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md) by session key, project or harness. The command line and Deployment page show who would join. Update the controller, directory and web app together for the `rooms.review.v2` report.
+- Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot). Omit a managed bot to plan removal or use `configure --unmanage KEY` to keep it. Existing projects stay unmanaged until you adopt them with `configure --adopt KEY`.
 
-  The plan shows omitted managed bots and bots marked `removed` with the rooms
-  they’ll leave, access they’ll revoke and local data they’ll lose. Review
-  the whole plan and run `configure --apply --confirm DIGEST` on the host.
-  A plain apply refuses pending deletions before making changes.
+  Review the rooms, access and local data each omitted or explicitly removed bot will lose. A plain apply refuses pending deletions. Run `configure --apply --confirm DIGEST` on the host to approve the plan.
 
 - The Rooms peer skill can wake an existing Codex thread when someone mentions the bot or sends a DM. [Test automatic replies](docs/rooms/external-agent.md#check-that-the-agent-wakes-up) before leaving the terminal.
 
@@ -55,6 +46,9 @@ Releases before 0.1.10 are in the
 - A Rooms bot shows a Claude Code subagent as one step of the turn, named by the subagent's title, whose card holds the task, the subagent's own steps, and its answer. Before, the task and the answer showed as two `raw` steps and the subagent's work did not show. A Pi subagent's card holds its task and its answer, or the error it failed with.
 
 ### Changed
+
+- **Breaking (Rust)** Pass `&reference` to `session.release` so you can retry a refusal. After the session closes, use `host.release(&reference)`.
+- **Breaking (Racket)** A refused `session-release!` or `host-release-reference!` now raises and leaves the reference with you. Retry transient refusals on the original Host.
 
 - **Breaking:** a connection you feed bytes to yourself can end while received messages still wait to be handled, or while messages you sent are still queued. The session then fails with `ReceivedInputDiscarded` or `QueuedOutputDiscarded`. Before, both ended cleanly. A graceful close that the partner cuts off with messages still queued reports `QueuedOutputDiscarded` too, and a cancel does not. Losing only reference releases or the final abort is never a discard. Write everything queued before you report the close, and catch a `serve` error per session to keep a server accepting.
 - **Breaking (C):** `glowcap_host_session_transport_closed` takes `transport_end` (how the transport ended), `frames_unwritten` (frames you took and have not finished writing, buffered ones included) and `out_outcome`. The outcome says whether the end was clean, your transport error stands, or the session failed for the reason `glowcap_host_session_last_abort` names. `GLOWCAP_OK` means only that the report was accepted. Report `GLOWCAP_TRANSPORT_ABANDONED` when you let go of a working transport yourself, and delete any flag you kept to decide whether a read error counts.
@@ -164,6 +158,12 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Releasing a reference on the wrong Host no longer spends it in Rust or Racket.
+  In Racket, `host-release-reference!` and `session-release!` now raise
+  `ERR-NOT-FOUND` in this case. Give the reference back to the Host that issued it.
+- JavaScript callers now get the same checks as TypeScript callers when they
+  try to construct a `Ref` or change its identity. Obtain references through
+  the Host or Session that owns them.
 - A reply or a sturdyref fetch waiting on a session's outbound pressure now continues when that pressure clears without a frame being taken. Before, it waited until the embedder next took bytes for that session, which could be never.
 - A handoff or dial that joins a connection attempt nobody was waiting on any longer now races its second route at once. Before, it waited for the route already running to fail first. An application that refuses a WebRTC signaling exchange fails that dial once, where the driver dialed again up to four times.
 - A Host no longer keeps a capability it returned from a call when nobody receives the reply. A partner that asked for no answer, or released the answer before the reply, could make a Host hold one more object per call until the session closed.

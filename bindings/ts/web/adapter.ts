@@ -21,7 +21,7 @@
 // reports.
 
 import type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "@glowcap/runtime/adapter";
-import { type AbiLayout, layoutFromWasmDescriptor } from "@glowcap/runtime/adapter";
+import { type AbiLayout, layoutFromWasmDescriptor, StagingAllocationError } from "@glowcap/runtime/adapter";
 import { INVALID_ARGUMENT } from "@glowcap/abi";
 
 /** The wasm exports the adapter itself drives; every `glowcap_*` symbol the
@@ -116,7 +116,7 @@ export function makeWebAdapter(
 		} else {
 			const ptr = exports.glowcap_wasm_alloc(buf.length) >>> 0;
 			if (ptr === 0) {
-				throw new Error(
+				throw new StagingAllocationError(
 					`glowcap wasm: linear-memory allocation failed for ${buf.length} bytes ` +
 						`(${slots.length} staged allocations, ${exports.memory.buffer.byteLength} bytes of linear memory)`,
 				);

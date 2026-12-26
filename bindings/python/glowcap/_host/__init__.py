@@ -62,7 +62,6 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
-    from .._value import Argument
 from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
@@ -235,20 +234,10 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # FFI Host while the first owner is still joining its DIAL tasks.
         self._release_task: asyncio.Task | None = None
         self._release_started = False
-        # Trampoline ctx of each Host publication, by published name, so
-        # `Session.published_ref` can find the one it must bind. The registry is
-        # process-global, not host-scoped, so nothing drops these when the host
-        # dies: close() frees them, or one row leaks per Host publication per Host
-        # generation.
-        self._publications: dict[str, int] = {}
         # Every ordinary Session.spawn/publish trampoline on this Host. Actors
         # live in the Host Vat, so closing the Port that first projected one
         # must not unregister behavior another Port can still call.
         self._hosted: dict[int, int] = {}
-        # Ctx ids a re-publish displaced. Existing capabilities and gifts still
-        # reach the old Host-Vat actor, so its trampoline stays registered until
-        # close() drops it with the rest.
-        self._displaced_publications: list[int] = []
         # Strong ownership of process-global callback entries belongs to the
         # Host, not the global lookup. This map may contain a behavior that
         # captures this Host; Python's collector can reclaim that local cycle.
@@ -262,9 +251,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
             diagnostic_id = ctypes.c_uint64()
             _check_host(_host.glowcap_host_diagnostic_id(self._raw, ctypes.byref(diagnostic_id)))
             self._diagnostic_id = diagnostic_id.value
-            self._finalizer_state = _HostFinalizerState(
-                self._raw, self._publications, self._displaced_publications, self._hosted, context, self._diagnostic_id
-            )
+            self._finalizer_state = _HostFinalizerState(self._raw, context, self._diagnostic_id)
             self._finalizer = None
             assert _driver_loop is not None
             _driver_loop._adopt_host_finalizer_state(self._finalizer_state)
@@ -305,9 +292,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
                 _retain_cleanup_failure(error, cleanup)
             raise
         self._diagnostic_id = diagnostic_id.value
-        self._finalizer_state = _HostFinalizerState(
-            out, self._publications, self._displaced_publications, self._hosted, context, self._diagnostic_id
-        )
+        self._finalizer_state = _HostFinalizerState(out, context, self._diagnostic_id)
         self._finalizer = weakref.finalize(self, _release_finalizer_state, self._finalizer_state, checked=False)
         # The host's own key designator, the name a partner knows it by:
         # the live trace reports it as this host's endpoint so one peer stays
@@ -457,7 +442,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         if not self.schedule_on_loop(scheduled):
             self._trace_refresh_pending = True
 
-    def _refuse_tell_at_cap(self, turn: int, args: list[Argument]) -> GlowcapError | None:
+    def _refuse_tell_at_cap(self, turn: int) -> GlowcapError | None:
         """Binding-internal: refuse a tell before its behavior runs while
         ``BINDING_BEHAVIOR_TASK_CAP`` told behaviors are still running. A
         behavior can act before it returns an awaitable, so a refusal after
@@ -466,19 +451,14 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         keeps a partner that tells faster than the behaviors finish from
         growing the task set without limit. The caller breaks the turn with
         the refusal, which the library records, and the references the tell
-        carried are released here. None admits the turn. The library refuses
+        carried are released by the caller. None admits the turn. The library refuses
         the question for a near call, whose caller waits for the return."""
         if self._told_running < _abi.BINDING_BEHAVIOR_TASK_CAP:
             return None
         has_answer = ctypes.c_uint32(0)
         if _host.glowcap_host_turn_has_answer(turn, ctypes.byref(has_answer)) != _abi.OK or has_answer.value:
             return None
-        refusal = GlowcapError(
-            _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
-        )
-        for value in args:
-            self._gc.discard_argument(value)
-        return refusal
+        return GlowcapError(_abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running")
 
     def _defer_turn_to_awaitable(self, turn: int, pending: Awaitable[object]) -> bool:
         """Binding-internal (the trampoline's async-behavior arm): defer

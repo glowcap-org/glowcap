@@ -29,7 +29,7 @@ impl VowOutcome {
 		// Taking it makes repeated upgrades free of a second walk or guard.
 		if let Some(owner) = self.discard_host.take()
 			&& let Some(host) = owner.upgrade()
-			&& let Some(Ok(value)) = &mut self.value
+			&& let Some(Ok(value)) = &self.value
 		{
 			crate::gc::track_owned_argument(&host, value);
 		}
@@ -47,7 +47,7 @@ impl VowOutcome {
 
 impl Drop for VowOutcome {
 	fn drop(&mut self) {
-		if let Some(Ok(value)) = &mut self.value
+		if let Some(Ok(value)) = &self.value
 			&& let Some(host) = self.discard_host.as_ref().and_then(Weak::upgrade)
 		{
 			crate::gc::discard_unexposed(&host, value);

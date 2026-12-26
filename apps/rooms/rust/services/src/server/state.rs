@@ -620,7 +620,7 @@ impl State {
 	pub fn give_back(&self, connection: u64, capability: Ref) {
 		match self.connections.get(&connection) {
 			Some(held) if held.session.is_open() => {
-				if let Err(cause) = held.session.release(capability) {
+				if let Err(cause) = held.session.release(&capability) {
 					self.report(Notice::ReleaseFailed(cause));
 				}
 			}

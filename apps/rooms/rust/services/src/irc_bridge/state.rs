@@ -108,7 +108,7 @@ impl State {
 	}
 	pub fn release(&self, id: u64, capability: Ref) {
 		if let Some(session) = self.sessions.get(&id).filter(|s| s.is_open())
-			&& let Err(error) = session.release(capability)
+			&& let Err(error) = session.release(&capability)
 		{
 			(self.report)(Notice::ReleaseFailed(error.to_string()));
 		}

@@ -190,12 +190,17 @@ pub const Registry = struct {
         return self.install(reservation.id, target, null);
     }
 
-    /// Copy existing authority. Only a live row can gain a retain, and
-    /// this path has neither an allocator nor permission to mint an id.
-    pub fn retainRef(self: *Registry, ref: Ref) error{ UnknownCapability, CapabilityClosed, RetainOverflow }!Ref {
+    fn liveSlot(self: *Registry, ref: Ref) error{ UnknownCapability, CapabilityClosed }!*Slot {
         const entry = self.lookup(ref) orelse return error.UnknownCapability;
         const slot = &self.slots.items[entry.value_ptr.*];
         if (slot.state != .live) return error.CapabilityClosed;
+        return slot;
+    }
+
+    /// Copy existing authority. Only a live row can gain a retain, and
+    /// this path has neither an allocator nor permission to mint an id.
+    pub fn retainRef(self: *Registry, ref: Ref) error{ UnknownCapability, CapabilityClosed, RetainOverflow }!Ref {
+        const slot = try self.liveSlot(ref);
         try slot.addRetain();
         return ref;
     }
@@ -206,6 +211,23 @@ pub const Registry = struct {
             error.UnknownCapability, error.CapabilityClosed => error.UnknownCapability,
             error.RetainOverflow => error.RetainOverflow,
         };
+    }
+
+    /// The session memo names a candidate. Check its home, position and
+    /// descriptor before adding a retain, all under the same registry lookup.
+    pub fn retainImport(
+        self: *Registry,
+        ref: Ref,
+        home: engine.PeerHandle,
+        far: model.FarRef,
+    ) error{ UnknownCapability, ForeignArgument, ImportKindConflict, RetainOverflow }!Ref {
+        const slot = self.liveSlot(ref) catch return error.UnknownCapability;
+        const target = slot.state.live.target;
+        if (target != .remote) return error.ForeignArgument;
+        if (target.remote.peer_handle != home or !std.meta.eql(target.remote.far, far))
+            return error.ImportKindConflict;
+        try slot.addRetain();
+        return ref;
     }
 
     /// Retain a target without taking ownership of a new actor root.

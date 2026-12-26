@@ -123,11 +123,11 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 							Case::Valid => {
 								let result = lookup.await.unwrap();
 								assert_eq!(result.id(), id);
-								assert_eq!(result.guard().is_some(), automatic);
+								assert_eq!(result.is_tracked(), automatic);
 								drop(result);
 								crate::gc::release_parked(&client.shared.host);
 								if !automatic {
-									client.release(Ref::bare_id(id)).unwrap();
+									client.release(&Ref::bare_id(id)).unwrap();
 								}
 							}
 							Case::Malformed => assert_eq!(lookup.await.unwrap_err().kind(), ErrorKind::Broken),
@@ -159,12 +159,12 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 						}
 						client.send(&target, "barrier", &[]).await.unwrap();
 						crate::gc::release_parked(&client.shared.host);
-						client.release(anchor).unwrap();
+						client.release(&anchor).unwrap();
 						// Source/export roots cannot keep this client registry
 						// row alive. Only leaked consumer occurrences can do so.
 						let mut remaining = 0;
 						for _ in 0..3 {
-							match client.release(Ref::bare_id(id)) {
+							match client.release(&Ref::bare_id(id)) {
 								Err(error) => {
 									assert_eq!(error.kind(), ErrorKind::NotFound);
 									break;
@@ -176,7 +176,7 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 							leaked.push((profile, automatic, case, remaining));
 						}
 					}
-					client.release(target).unwrap();
+					client.release(&target).unwrap();
 					client.close(crate::PendingWork::Cancel).await.unwrap();
 					server.close().await.unwrap();
 					serving.await.unwrap().unwrap();
@@ -253,7 +253,7 @@ async fn a_lookup_answered_with_no_capability_names_none_of_what_it_asked_for() 
 					assert!(!shown.contains(part), "{operation} failure shows {part:?}");
 				}
 			}
-			client.release(target).unwrap();
+			client.release(&target).unwrap();
 			client.close(crate::PendingWork::Cancel).await.unwrap();
 			server.close().await.unwrap();
 			serving.await.unwrap().unwrap();

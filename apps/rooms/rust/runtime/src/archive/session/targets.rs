@@ -166,7 +166,7 @@ impl<P: Platform> Target<P> {
 	}
 	fn release_reference(&self, session: &Session) -> Result<(), Error> {
 		if session.is_open() {
-			Ok(session.release(self.reference.clone())?)
+			Ok(session.release(&self.reference)?)
 		} else {
 			Ok(())
 		}

@@ -607,11 +607,7 @@ struct RestoredOccurrences {
 }
 impl RestoredOccurrences {
 	fn into_refs(mut self) -> (Ref, Ref) {
-		let refs = self.ids.map(|id| {
-			let mut reference = Ref::bare_id(id);
-			reference.attach_guard(crate::gc::owned_guard(&self.host, id));
-			reference
-		});
+		let refs = self.ids.map(|id| Ref::owned(&self.host, id));
 		self.ids = [0; 2];
 		let [access, control] = refs;
 		(access, control)

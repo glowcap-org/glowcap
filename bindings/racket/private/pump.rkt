@@ -46,7 +46,7 @@
  ["action.rkt"
   (drain-host-actions! retry-later!)]
  ["gc.rkt"
-  (drain-host-gc!)])
+  (drain-host-gc! host-gc-pending?)])
 
 (provide (all-from-out "drain-effects.rkt")
          with-session-drain
@@ -74,7 +74,7 @@
 (define (await-session-written! c covering who)
   (define m (session-host c))
   (when (eq? (await-writer c covering who
-                           (lambda () (run-orphaned-fires! m) (pump-wake-evt m)))
+                           (lambda () (run-orphaned-fires! m) (pump-wake-evt m #:drains-gc? #f)))
              'exited)
     (raise-session-wire-failure! c)
     (raise-glowcap who ERR-CLOSED "the connection closed before its queued frames were written")))
@@ -168,11 +168,14 @@
 
 ;; `alarm-evt` stays ready once it fires, so a passed deadline costs at most
 ;; one extra loop before the raise rather than spinning.
-(define (pump-wake-evt m #:unless [ended? (lambda () #f)])
+(define (pump-wake-evt m #:unless [ended? (lambda () #f)] #:drains-gc? [drains-gc? #t])
   (define gen (host-progress-evt m #:allow-released? #t))
   (refuse-released-early m ended?)
   (define deadline (current-pump-deadline))
-  (if deadline (choice-evt gen (alarm-evt deadline)) gen))
+  ;; A finalizer may have signalled the previous generation during the drain.
+  (cond [(and drains-gc? (host-gc-pending? m)) always-evt]
+        [deadline (choice-evt gen (alarm-evt deadline))]
+        [else gen]))
 
 (define (pump-deadline-passed?)
   (define deadline (current-pump-deadline))

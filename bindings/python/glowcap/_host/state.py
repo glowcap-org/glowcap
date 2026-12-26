@@ -51,9 +51,7 @@ class HostState(Protocol):
     _dial_tasks: dict[tuple[int, int], asyncio.Task[Any]]
     _cancelling_dials: set[tuple[int, int]]
     _release_task: asyncio.Task[Any] | None
-    _publications: dict[str, int]
     _hosted: dict[int, int]
-    _displaced_publications: list[int]
     _behavior_entries: dict[int, _BehaviorEntry]
     _connectors: dict[str, Connector]
 

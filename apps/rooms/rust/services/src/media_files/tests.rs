@@ -156,7 +156,7 @@ async fn scenario() {
 	super::upload_tests::run(client.session(), &peer).await;
 	pending_lifetime(client.session(), false).await;
 	pending_lifetime(client.session(), true).await;
-	peer.release(root).unwrap();
+	peer.release(&root).unwrap();
 	drop((direct, file, duplicate, session, sources));
 	assert!(client.session().is_open());
 	client.session().close(PendingWork::Cancel).await.unwrap();
@@ -216,7 +216,7 @@ async fn pressure(session: &Session) {
 		assert_eq!(owner.usage(), Usage::default());
 		owner.close().await.unwrap();
 		for root in roots {
-			session.release(root).unwrap();
+			session.release(&root).unwrap();
 		}
 	}
 	let mut owner = MediaFiles::default();
@@ -235,7 +235,7 @@ async fn pressure(session: &Session) {
 		} else {
 			leases.push(admitted.unwrap().materialize().await.unwrap());
 		}
-		session.release(root).unwrap();
+		session.release(&root).unwrap();
 	}
 	assert_eq!(owner.usage().files, MAX_SOURCES);
 	owner.close().await.unwrap();
@@ -259,7 +259,7 @@ async fn pressure(session: &Session) {
 		if n == 0 {
 			oldest = Some(file);
 		}
-		session.release(root).unwrap();
+		session.release(&root).unwrap();
 	}
 	assert!(
 		oldest.unwrap().read(0, 1).await.is_err(),
@@ -333,5 +333,5 @@ async fn pending_lifetime(session: &Session, cancel: bool) {
 		assert_eq!(owner.usage(), Usage::default());
 	}
 	assert!(session.is_open());
-	session.release(root).unwrap();
+	session.release(&root).unwrap();
 }

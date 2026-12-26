@@ -109,6 +109,6 @@ async fn run_case(profile: HostProfile, automatic: bool) {
 		client.send(&reference, "read", &[]).await.unwrap().as_str(),
 		Some("retained compound reference")
 	);
-	client.release(target).unwrap();
+	client.release(&target).unwrap();
 	pair.close().await;
 }

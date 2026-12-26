@@ -1,5 +1,8 @@
 //! Host-scoped capability identities and Passable value projection.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 #[cfg(feature = "async")]
 use crate::{Error, Result, sys};
 
@@ -9,17 +12,44 @@ use crate::{Error, Result, sys};
 /// Occurrence-local release state does not change Target equality. The raw id
 /// and C layout stay private to the binding.
 #[derive(Debug, Clone)]
-pub struct Ref {
-	id: u64,
+pub struct Ref(Rc<Occurrence>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReleaseState {
 	#[cfg(feature = "async")]
-	#[allow(dead_code)]
-	guard: Option<std::rc::Rc<crate::gc::CapabilityGuard>>,
-	released: std::rc::Rc<std::cell::Cell<bool>>,
+	Live,
+	#[cfg(feature = "loam")]
+	Borrowed,
+	Spent,
+}
+
+/// Clones share one release right. Independent projections of the same id
+/// have distinct occurrences, even when their public identities compare equal.
+#[derive(Debug)]
+struct Occurrence {
+	id: u64,
+	state: Cell<ReleaseState>,
+	#[cfg(feature = "async")]
+	owner: std::cell::OnceCell<std::rc::Weak<crate::host::HostShared>>,
+}
+
+#[cfg(feature = "async")]
+impl Drop for Occurrence {
+	fn drop(&mut self) {
+		if self.state.get() == ReleaseState::Live
+			&& let Some(host) = self.owner.get().and_then(std::rc::Weak::upgrade)
+			&& !host.raw().is_null()
+		{
+			// Drop can run inside a behavior. Only the Host drain calls C.
+			host.gc_pending.borrow_mut().push_back(self.id);
+			host.kick_committed();
+		}
+	}
 }
 
 impl PartialEq for Ref {
 	fn eq(&self, other: &Self) -> bool {
-		self.id == other.id
+		self.0.id == other.0.id
 	}
 }
 
@@ -27,55 +57,58 @@ impl Eq for Ref {}
 
 impl std::hash::Hash for Ref {
 	fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-		self.id.hash(state);
+		self.0.id.hash(state);
 	}
 }
 
 impl Ref {
 	pub fn released(&self) -> bool {
-		self.released.get()
+		self.0.state.get() == ReleaseState::Spent
 	}
 
 	#[cfg(feature = "async")]
-	pub(crate) fn mark_released(&self) {
-		self.released.set(true);
+	pub(crate) fn restore_refused_release(&self) {
+		self.0.state.set(ReleaseState::Live);
 	}
 
 	#[cfg(feature = "async")]
 	pub(crate) fn id(&self) -> u64 {
-		self.id
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn guard(&self) -> Option<&crate::gc::CapabilityGuard> {
-		self.guard.as_deref()
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn attach_guard(&mut self, guard: std::rc::Rc<crate::gc::CapabilityGuard>) {
-		debug_assert!(self.guard.is_none());
-		self.guard = Some(guard);
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn bare_id(id: u64) -> Ref {
-		Ref {
-			id,
-			#[cfg(feature = "async")]
-			guard: None,
-			released: std::rc::Rc::new(std::cell::Cell::new(false)),
-		}
+		self.0.id
 	}
 }
 
-// The C marshaling layer: used only by the async host tier, so it compiles
-// only with it: dead-code linting stays live instead of blanket-allowed.
 #[cfg(feature = "async")]
 impl Ref {
+	pub(crate) fn is_tracked(&self) -> bool {
+		self.0.owner.get().is_some()
+	}
+
+	pub(crate) fn track(&self, host: &Rc<crate::host::HostShared>) {
+		self.0.owner.get_or_init(|| Rc::downgrade(host));
+	}
+
+	pub(crate) fn bare_id(id: u64) -> Self {
+		Self::new(id, ReleaseState::Live)
+	}
+
+	fn new(id: u64, state: ReleaseState) -> Self {
+		Self(Rc::new(Occurrence {
+			id,
+			state: Cell::new(state),
+			owner: std::cell::OnceCell::new(),
+		}))
+	}
+
+	pub(crate) fn owned(host: &Rc<crate::host::HostShared>, id: u64) -> Self {
+		let reference = Self::bare_id(id);
+		reference.track(host);
+		reference
+	}
+
 	/// Own this capability independently on the given Host. The returned
 	/// occurrence survives releasing this one, and its final drop releases
 	/// its retain. Ordinary clones still share one occurrence.
-	/// Independent release state and a drop guard allocate for that occurrence.
+	/// Each occurrence allocates once for its identity and release state.
 	///
 	/// Foreign, released and closed-Host references are refused before the
 	/// retain is acquired. This neither calls the target nor certifies it.
@@ -88,9 +121,7 @@ impl Ref {
 		// occurrence and the callee validates its ownership before retaining.
 		// retained is a writable local out-parameter, read only on success.
 		crate::host::check_host(unsafe { sys::host::glowcap_host_ref_retain(shared.raw(), &raw, &mut retained) })?;
-		let mut reference = Ref::from_sys(&retained);
-		reference.attach_guard(crate::gc::owned_guard(&shared, retained.id));
-		Ok(reference)
+		Ok(Ref::owned(&shared, retained.id))
 	}
 
 	pub(crate) fn to_sys(&self) -> Result<sys::GlowcapReference> {
@@ -104,11 +135,25 @@ impl Ref {
 				"this capability was released and is no longer usable".to_string(),
 			));
 		}
-		Ok(self.id)
+		Ok(self.id())
 	}
 
-	pub(crate) fn from_sys(r: &sys::GlowcapReference) -> Ref {
-		Ref::bare_id(r.id)
+	#[cfg(feature = "loam")]
+	pub(crate) fn borrowed(r: &sys::GlowcapReference) -> Ref {
+		Self::new(r.id, ReleaseState::Borrowed)
+	}
+
+	pub(crate) fn begin_release(&self) -> Result<sys::GlowcapReference> {
+		#[cfg(feature = "loam")]
+		if self.0.state.get() == ReleaseState::Borrowed {
+			return Err(Error::with_detail(
+				sys::ERR_INVALID_ARGUMENT,
+				"the Loam call owns this reference".into(),
+			));
+		}
+		let raw = self.to_sys()?;
+		self.0.state.set(ReleaseState::Spent);
+		Ok(raw)
 	}
 }
 
@@ -276,6 +321,17 @@ impl From<Vec<Argument>> for Argument {
 	}
 }
 
+/// Who owns each reference in a projected tree. A vow can acquire an
+/// automatic owner later, while a Loam call never transfers its retain.
+#[cfg(feature = "async")]
+#[derive(Clone, Copy)]
+pub(crate) enum Projection<'a> {
+	Manual,
+	Owned(&'a Rc<crate::host::HostShared>),
+	#[cfg(feature = "loam")]
+	Borrowed,
+}
+
 /// Project a received C argument tree into owned Rust values.
 ///
 /// # Safety
@@ -283,6 +339,17 @@ impl From<Vec<Argument>> for Argument {
 /// for the duration of the call.
 #[cfg(feature = "async")]
 pub(crate) unsafe fn arg_from_sys(c: &sys::GlowcapArgument) -> Result<Argument> {
+	// SAFETY: the caller supplies the live views required by the decoder.
+	unsafe { decode_argument(c, Projection::Manual) }
+}
+
+/// Copy a tree and apply the caller's ownership policy at each reference.
+///
+/// # Safety
+/// All nested C views must remain valid for the copy. Each owned reference
+/// must transfer a distinct retain on the supplied Host.
+#[cfg(feature = "async")]
+pub(crate) unsafe fn decode_argument(c: &sys::GlowcapArgument, projection: Projection<'_>) -> Result<Argument> {
 	// SAFETY: every arm reads the view the caller's contract above declares
 	// live, so one block covers the whole projection rather than repeating that
 	// one sentence at a dozen leaves.
@@ -295,12 +362,17 @@ pub(crate) unsafe fn arg_from_sys(c: &sys::GlowcapArgument) -> Result<Argument> 
 			sys::ARG_STRING => Argument::String(text_from_sys(c)),
 			sys::ARG_SYMBOL => Argument::Symbol(text_from_sys(c)),
 			sys::ARG_ERROR => Argument::Error(text_from_sys(c)),
-			sys::ARG_REFERENCE => Argument::Reference(Ref::from_sys(&c.reference)),
-			sys::ARG_LIST => Argument::List(args_from_sys(c.items, c.items_len)?),
-			sys::ARG_SET => Argument::Set(args_from_sys(c.items, c.items_len)?),
+			sys::ARG_REFERENCE => Argument::Reference(match projection {
+				Projection::Manual => Ref::bare_id(c.reference.id),
+				Projection::Owned(host) => Ref::owned(host, c.reference.id),
+				#[cfg(feature = "loam")]
+				Projection::Borrowed => Ref::borrowed(&c.reference),
+			}),
+			sys::ARG_LIST => Argument::List(decode_arguments(c.items, c.items_len, projection)?),
+			sys::ARG_SET => Argument::Set(decode_arguments(c.items, c.items_len, projection)?),
 			sys::ARG_TAGGED => Argument::Tagged {
 				tag: text_from_sys(c),
-				value: args_from_sys(c.items, c.items_len)?,
+				value: decode_arguments(c.items, c.items_len, projection)?,
 			},
 			sys::ARG_KEYWORD => Argument::Keyword(text_from_sys(c)),
 			sys::ARG_VOID => Argument::Void,
@@ -309,7 +381,7 @@ pub(crate) unsafe fn arg_from_sys(c: &sys::GlowcapArgument) -> Result<Argument> 
 				digits: text_from_sys(c),
 			},
 			sys::ARG_INTEGERS => Argument::Integers(integers_from_sys(c)?),
-			sys::ARG_STRUCT => Argument::Struct(struct_from_sys(c.items, c.items_len)?),
+			sys::ARG_STRUCT => Argument::Struct(struct_from_sys(c.items, c.items_len, projection)?),
 			other => {
 				return Err(Error::with_detail(
 					sys::ERR_INTERNAL,
@@ -340,7 +412,11 @@ unsafe fn integers_from_sys(c: &sys::GlowcapArgument) -> Result<Vec<i64>> {
 }
 
 #[cfg(feature = "async")]
-unsafe fn struct_from_sys(ptr: *const sys::GlowcapArgument, len: usize) -> Result<Vec<(String, Argument)>> {
+unsafe fn struct_from_sys(
+	ptr: *const sys::GlowcapArgument,
+	len: usize,
+	projection: Projection<'_>,
+) -> Result<Vec<(String, Argument)>> {
 	if !len.is_multiple_of(2) {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
@@ -366,7 +442,7 @@ unsafe fn struct_from_sys(ptr: *const sys::GlowcapArgument, len: usize) -> Resul
 		// inside the entries the caller declares valid at `ptr`; the key and value arguments carry the borrowed views
 		// that same contract declares live for the call, which `text_from_sys` and `arg_from_sys` read only during it
 		// and return as owned values.
-		entries.push(unsafe { (text_from_sys(key), arg_from_sys(&*ptr.add(i + 1))?) });
+		entries.push(unsafe { (text_from_sys(key), decode_argument(&*ptr.add(i + 1), projection)?) });
 	}
 	Ok(entries)
 }
@@ -421,13 +497,33 @@ pub(crate) unsafe fn owned_from_view(ptr: *const u8, len: usize) -> Vec<u8> {
 /// `ptr` must point to `len` valid `GlowcapArgument`s (or be null) whose
 /// borrowed views are live for the duration of the call.
 #[cfg(feature = "async")]
-pub(crate) unsafe fn args_from_sys(ptr: *const sys::GlowcapArgument, len: usize) -> Result<Vec<Argument>> {
+pub(crate) unsafe fn decode_arguments(
+	ptr: *const sys::GlowcapArgument,
+	len: usize,
+	projection: Projection<'_>,
+) -> Result<Vec<Argument>> {
 	if ptr.is_null() {
 		return Ok(Vec::new());
 	}
 	// SAFETY: the caller declares `len` valid arguments at `ptr`, and the null
 	// case returned above.
-	(0..len).map(|i| unsafe { arg_from_sys(&*ptr.add(i)) }).collect()
+	(0..len)
+		.map(|i| unsafe { decode_argument(&*ptr.add(i), projection) })
+		.collect()
+}
+
+// Loam copies the value spine but the Call keeps every capability retain.
+// Decode that distinction at the leaves without a second tree traversal.
+#[cfg(feature = "loam")]
+pub(crate) unsafe fn borrowed_argument(c: &sys::GlowcapArgument) -> Result<Argument> {
+	// SAFETY: the caller keeps the call arena live throughout the copy.
+	unsafe { decode_argument(c, Projection::Borrowed) }
+}
+
+#[cfg(feature = "loam")]
+pub(crate) unsafe fn borrowed_arguments(ptr: *const sys::GlowcapArgument, len: usize) -> Result<Vec<Argument>> {
+	// SAFETY: the caller keeps the invocation array and its views live throughout the copy.
+	unsafe { decode_arguments(ptr, len, Projection::Borrowed) }
 }
 
 #[cfg(all(test, feature = "async"))]
@@ -436,11 +532,57 @@ mod tests {
 	use crate::SendArena;
 
 	#[test]
+	fn decoding_assigns_one_release_right_per_nested_occurrence() {
+		let host = crate::Host::new_host();
+		let shared = host.shared();
+		let leaf = Argument::Reference(Ref::bare_id(7));
+		let original = Argument::Struct(vec![("pair".into(), Argument::List(vec![leaf.clone(), leaf]))]);
+		let mut arena = SendArena::default();
+		let raw = arena.one(&original).unwrap();
+		for projection in [Projection::Manual, Projection::Owned(&shared)] {
+			// SAFETY: original and arena keep the whole tree live through the copy.
+			let Argument::Struct(fields) = (unsafe { decode_argument(&raw, projection) }).unwrap() else {
+				panic!("missing fields")
+			};
+			let [Argument::Reference(first), Argument::Reference(second)] = fields[0].1.as_list().unwrap() else {
+				panic!("missing pair")
+			};
+			assert_eq!(first, second);
+			for reference in [first, second] {
+				assert_eq!(reference.is_tracked(), matches!(projection, Projection::Owned(_)));
+				assert_eq!(reference.begin_release().unwrap().id, 7);
+			}
+		}
+	}
+
+	#[cfg(feature = "loam")]
+	#[test]
+	fn copying_a_call_argument_does_not_transfer_its_release_right() {
+		let original = Argument::Struct(vec![("field".into(), Argument::Reference(Ref::bare_id(7)))]);
+		let mut arena = SendArena::default();
+		let raw = arena.one(&original).unwrap();
+		// SAFETY: original and arena keep all views in raw alive through the copy.
+		let copy = unsafe { borrowed_argument(&raw) }.unwrap();
+		let Argument::Struct(fields) = copy else {
+			panic!("missing fields")
+		};
+		let Argument::Reference(reference) = &fields[0].1 else {
+			panic!("missing reference")
+		};
+		let host = crate::Host::new_host();
+		assert_eq!(
+			host.release(&reference.clone()).unwrap_err().kind(),
+			crate::ErrorKind::InvalidArgument
+		);
+		assert_eq!(reference.live_id().unwrap(), 7);
+	}
+
+	#[test]
 	fn released_occurrences_cannot_marshal_even_when_the_identity_has_another_retain() {
 		let released = Ref::bare_id(7);
 		let clone = released.clone();
 		let retained = Ref::bare_id(7);
-		released.mark_released();
+		released.begin_release().unwrap();
 		assert!(clone.released());
 		assert_eq!(clone, retained);
 		assert_eq!(retained.to_sys().unwrap().id, 7);

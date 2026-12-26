@@ -108,8 +108,8 @@ async fn scenario() {
 	assert_eq!(report.reply_failures, 1);
 	assert_eq!(worker.await.unwrap(), report);
 	drop((archive, reference, root, owner));
-	accepted.release(publication).unwrap();
-	accepted.release(ping).unwrap();
+	accepted.release(&publication).unwrap();
+	accepted.release(&ping).unwrap();
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	drop(client);
 	accepted.close(PendingWork::Cancel).await.unwrap();

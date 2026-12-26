@@ -66,12 +66,12 @@ async fn abandoned_owned_observations_retire_late_capability_replies() {
 						.unwrap();
 					client.send(&target, "barrier", &[]).await.unwrap();
 					crate::gc::release_parked(&client.shared.host);
-					client.release(anchor).unwrap();
+					client.release(&anchor).unwrap();
 					assert_eq!(
-						client.release(Ref::bare_id(id)).unwrap_err().kind(),
+						client.release(&Ref::bare_id(id)).unwrap_err().kind(),
 						ErrorKind::NotFound
 					);
-					client.release(target).unwrap();
+					client.release(&target).unwrap();
 					client.close(crate::PendingWork::Cancel).await.unwrap();
 					server.close().await.unwrap();
 					serving.await.unwrap().unwrap();
@@ -143,19 +143,19 @@ async fn check_reply_custody(owned: bool) {
 							};
 							let id = reference.id();
 							if !owned {
-								assert_eq!(reference.guard().is_some(), automatic);
+								assert_eq!(reference.is_tracked(), automatic);
 							}
 							// Equal identities are independent occurrences. The
 							// opaque nested occurrence must retire with the value.
 							drop(reply);
 							crate::gc::release_parked(&client.shared.host);
-							let released = client.release(Ref::bare_id(id));
+							let released = client.release(&Ref::bare_id(id));
 							if automatic || owned {
 								match released {
 									Err(error) => assert_eq!(error.kind(), ErrorKind::NotFound),
 									Ok(()) => {
 										if compound {
-											client.release(Ref::bare_id(id)).unwrap();
+											client.release(&Ref::bare_id(id)).unwrap();
 										}
 										leaked.push((profile, automatic, compound, settled));
 									}
@@ -163,7 +163,7 @@ async fn check_reply_custody(owned: bool) {
 							} else {
 								released.unwrap();
 								if compound {
-									client.release(Ref::bare_id(id)).unwrap();
+									client.release(&Ref::bare_id(id)).unwrap();
 								}
 							}
 						}
@@ -174,16 +174,16 @@ async fn check_reply_custody(owned: bool) {
 							panic!("expected capability result");
 						};
 						let id = result.id();
-						assert!(result.guard().is_some());
+						assert!(result.is_tracked());
 						assert_eq!(client.send(&result, "read", &[]).await.unwrap(), Argument::Void);
 						drop(result);
 						crate::gc::release_parked(&client.shared.host);
 						assert_eq!(
-							client.release(Ref::bare_id(id)).unwrap_err().kind(),
+							client.release(&Ref::bare_id(id)).unwrap_err().kind(),
 							ErrorKind::NotFound
 						);
 					}
-					client.release(target).unwrap();
+					client.release(&target).unwrap();
 					client.close(crate::PendingWork::Cancel).await.unwrap();
 					server.close().await.unwrap();
 					serving.await.unwrap().unwrap();

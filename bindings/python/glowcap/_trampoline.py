@@ -3,10 +3,9 @@
 Every hosted object: a :meth:`Session.spawn` / :meth:`Session.publish`
 actor, a caretaker or attenuator proxy, or a Host publication registers here
 and shares a single process-lifetime ``GlowcapHostBehavior`` whose ctx is the
-entry's registry id packed as a pointer-sized integer. A Host-spawned actor
-also passes the shared ``free`` callback, which returns its entry when the
-actor is collected. Every other registration passes NULL and lasts until its
-Host closes.
+entry's registry id packed as a pointer-sized integer. The Vat calls the
+shared ``free`` callback when it retires the actor, so a displaced publication
+keeps its behavior as long as a live capability still holds it.
 Settlements never cross the C boundary as callbacks. They ride the action
 queue (SETTLE/FAIL, :mod:`glowcap._host`).
 
@@ -39,7 +38,7 @@ from ._errors import GlowcapError, VowBroken, _check_host, _host_last_error
 from ._ffi_host import _host, _HostBehavior, _HostCtxFree, _selector_buf
 from ._ffi_ocapn import _Argument, _byte_buf, _Reference
 from ._promise import PromiseState, RemotePromise, _FarArguments, _send_far
-from ._value import Forward, Ref, _ref_from_id
+from ._value import Forward, Ref
 
 _OK = _abi.OK
 
@@ -52,15 +51,15 @@ class _BehaviorEntry:
     library call runs it. Any call that finishes queued work can run one.
 
     The resolver lets a :class:`Forward` chain, such as a caretaker over an
-    attenuator, compose in process. A Host publication has no resolver until a session
-    projects it and records that Host identity in the shared hosted index.
+    attenuator, compose in process. Host publications resolve through the
+    native Host, which also knows when a Session shadows a Host alias.
     """
 
     run: Callable
     # Resolve a local Host capability id to its entry, or None when the entry
     # has not joined the Host's local-composition index.
     resolve_local: Callable[[int], _BehaviorEntry | None] | None
-    # The Host capability a session spawn indexed this entry under, so the
+    # The Host capability a session indexed this entry under, so the
     # library's free callback retires that row with the entry.
     hosted_id: int | None = None
     # The Host this entry is registered with, which retains the entry. Weak, so
@@ -70,9 +69,8 @@ class _BehaviorEntry:
 
 # Process-global callback lookup is weak: the owning Host strongly retains each
 # entry, so a behavior that closes over that Host forms a collectable Host-local
-# cycle rather than a process-global root. Host.close removes the weak rows
-# deterministically after FFI teardown. A registration that passed the library
-# _HOSTED_FREE also leaves at that callback.
+# cycle rather than a process-global root. The Vat retires each row through
+# _HOSTED_FREE when it frees the actor.
 #
 # Every Host on every thread shares the id counter, so taking an id and
 # claiming its rows happen under one lock: a shared id would let one actor's
@@ -237,17 +235,15 @@ class _TurnState(threading.local):
 _turn_state = _TurnState()
 
 
-def _turn_arriving_session(host, turn: int):
-    """Resolve the core-owned turn to its Session wrapper, or to ``host``.
-
-    The turn is authoritative for ingress. A local turn and an internal
-    redeemed session have no public wrapper, in which case Host identity still
-    supports turn verbs and async settlement while per-session policy remains
-    absent.
-    """
+def _turn_arguments(host, turn: int, ptr, count: int):
+    if not count:
+        return []
     out = ctypes.c_void_p()
     _check_host(_host.glowcap_host_turn_session(turn, ctypes.byref(out)))
-    return host.get_session(out.value) or host
+    session = host.get_session(out.value) if out.value else None
+    if session is None or not session.gc_enabled:
+        return [_arg_from_c(ptr[i]) for i in range(count)]
+    return host.gc.read_turn_arguments(ptr, count)
 
 
 def _current_turn_for(session: object) -> int | None:
@@ -374,17 +370,16 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
     if host is None:
         return _turn_break(turn, "the hosted object's Host is gone")
     try:
-        arriving = _turn_arriving_session(host, turn)
         verb = ctypes.string_at(verb_ptr, verb_len).decode(errors="replace") if verb_ptr else None
-        args = [_arg_from_c(args_ptr[i]) for i in range(args_len)]
-        refusal = host._refuse_tell_at_cap(turn, args)
+        refusal = host._refuse_tell_at_cap(turn)
         if refusal is not None:
+            if args_len:
+                host.gc.discard_after_failure([_arg_from_c(args_ptr[i]) for i in range(args_len)], refusal)
             # The Host records the returned code with the break's text. A
             # non-OK return drops what the turn sent, and no behavior ran.
             broke = _turn_break(turn, str(refusal))
             return _abi.WOULD_BLOCK if broke == _OK else broke
-        if getattr(arriving, "gc_enabled", False):
-            getattr(arriving, "gc").track_arguments(args)
+        args = _turn_arguments(host, turn, args_ptr, args_len)
         return _settle_reply(host, turn, _run_hosted(entry, verb, args, turn=(turn, host)), out_reply)
     except BaseException as error:
         return _turn_break(turn, _break_reason(error))
@@ -396,12 +391,13 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
 _TRAMPOLINE = _HostBehavior(_trampoline_body)
 
 
-def _turn_spawn(turn: int, ctx_id: int, free) -> int:
+def _turn_spawn(turn: int, ctx_id: int) -> int:
     """Spawn a hosted object from INSIDE a turn: the turn-time form the host
-    allows where the top-level spawn is refused. Returns its opaque Host id.
-    ``free`` is the library's destructor for ``ctx_id``."""
+    allows where the top-level spawn is refused. Returns its opaque Host id."""
     out = _Reference()
-    _check_host(_host.glowcap_host_turn_spawn(turn, _TRAMPOLINE, ctypes.c_void_p(ctx_id), free, ctypes.byref(out)))
+    _check_host(
+        _host.glowcap_host_turn_spawn(turn, _TRAMPOLINE, ctypes.c_void_p(ctx_id), _HOSTED_FREE, ctypes.byref(out))
+    )
     return out.id
 
 
@@ -484,7 +480,7 @@ def _spawn_hosted(session, behavior) -> Ref:
     ctx = session.host._register_behavior(entry)
     try:
         if turn is not None:
-            ref_id = _turn_spawn(turn, ctx, _HOSTED_FREE)
+            ref_id = _turn_spawn(turn, ctx)
         else:
             out = _Reference()
             _check_host(
@@ -507,24 +503,24 @@ def _spawn_hosted(session, behavior) -> Ref:
 def _publish_hosted(session, name: str, behavior) -> Ref:
     # Register + publish by swiss name; records the Host id in hosted.
     session.guard_open()
-    ctx = session.host._register_behavior(_actor_entry(session, behavior))
     swiss = name.encode()
     buf, ptr = _byte_buf(swiss)
     out = _Reference()
+    entry = _actor_entry(session, behavior)
+    ctx = session.host._register_behavior(entry)
     try:
         _check_host(
             _host.glowcap_host_session_publish(
-                session.raw, ptr, len(swiss), _TRAMPOLINE, ctypes.c_void_p(ctx), None, ctypes.byref(out)
+                session.raw, ptr, len(swiss), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE, ctypes.byref(out)
             )
         )
     except BaseException:
-        # free = NULL: the C tier never owns the row, so a refused publish
-        # must drop it here or the registry pins the behavior forever.
         session.host._unregister_behavior(ctx)
         raise
     ref_id = out.id
+    entry.hosted_id = ref_id
     session.hosted[ref_id] = ctx
-    return _ref_from_id(ref_id)
+    return session.host.gc.adopt_ref(ref_id)
 
 
 class Caretaker:

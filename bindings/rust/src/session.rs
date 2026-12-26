@@ -184,7 +184,7 @@ impl Session {
 			return Ok(None);
 		}
 		check_host(rc)?;
-		Ok(Some(Ref::bare_id(reference.id)))
+		Ok(Some(Ref::owned(&self.shared.host, reference.id)))
 	}
 
 	/// Give a capability back to the partner, now, because this application is
@@ -197,29 +197,11 @@ impl Session {
 	/// is on (the default). This verb also works for a handle outside that
 	/// automatic seam.
 	///
-	/// `cap` is taken by value, so the handle you released is gone. A clone
-	/// made earlier reads [`Ref::released`] as true and is a caller error to
-	/// use. Another occurrence may keep the same Host identity live, so the
-	/// binding refuses the spent occurrence before local dispatch or ABI use.
-	///
-	/// A capability from another Host, or one already released, is an error.
-	pub fn release(&self, cap: Ref) -> Result<()> {
+	/// A refusal leaves the occurrence and its clones usable. After this
+	/// session closes, use [`Host::release`](crate::Host::release).
+	pub fn release(&self, cap: &Ref) -> Result<()> {
 		self.shared.guard_open()?;
-		if cap.released() {
-			return Err(Error::with_detail(
-				sys::ERR_INVALID_ARGUMENT,
-				"capability already released".to_string(),
-			));
-		}
-		match crate::gc::release_ref(self.shared.host.raw(), cap.id()) {
-			crate::gc::Released::Done(result) => {
-				crate::gc::disarm(&cap);
-				cap.mark_released();
-				result
-			}
-			// Dropping `cap` parks the release for a later drain.
-			crate::gc::Released::Kept(error) => Err(error),
-		}
+		crate::gc::release_ref(&self.shared.host, cap)
 	}
 
 	/// Spawn a local actor and return a capability to it. Pass the returned `Ref`

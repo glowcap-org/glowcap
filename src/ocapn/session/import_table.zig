@@ -142,6 +142,10 @@ pub const ImportTable = struct {
         /// without claiming a wire occurrence. The home memo owns this same-
         /// Session release batch until identity retirement or Session teardown.
         host_hold: ?*ImportRelease = null,
+
+        fn routeId(self: *const Identity) ?model.CapabilityRouteId {
+            return if (self.node_route_id == 0) null else .from(self.node_route_id);
+        }
     };
     // Three scalar identity/count words plus one cold local-hold pointer.
     const identity_budget_bytes = std.mem.alignForward(
@@ -192,8 +196,7 @@ pub const ImportTable = struct {
     /// The node-unique capability route `position` was enrolled under, or null.
     pub fn routeIdOf(self: *const ImportTable, position: Id) ?model.CapabilityRouteId {
         const map = self.identities orelse return null;
-        const id = (map.get(position.int()) orelse return null).node_route_id;
-        return if (id == 0) null else .from(id);
+        return (map.getPtr(position.int()) orelse return null).routeId();
     }
 
     /// Record the route id for one import the Session has already proved held.
@@ -221,21 +224,19 @@ pub const ImportTable = struct {
             std.debug.assert(map.remove(position.int()));
     }
 
-    /// Opaque Host capability naming this live import incarnation.
-    pub fn hostRefOf(self: *const ImportTable, position: Id) ?u64 {
-        const map = self.identities orelse return null;
-        const ref = (map.get(position.int()) orelse return null).host_ref;
-        return if (ref == 0) null else ref;
-    }
+    /// Scalar snapshot of one live incarnation. The Host may publish a GC
+    /// message that removes the row before it retires the corresponding route.
+    pub const HostIdentity = struct {
+        ref: u64,
+        lifted_retains: u64,
+        route_id: ?model.CapabilityRouteId,
+    };
 
-    pub const HostIdentity = struct { ref: u64, lifted_retains: u64 };
-
-    /// Host identity and claimed wire-retain count for this live import.
     pub fn hostIdentityOf(self: *const ImportTable, position: Id) ?HostIdentity {
         const map = self.identities orelse return null;
-        const identity = map.get(position.int()) orelse return null;
+        const identity = map.getPtr(position.int()) orelse return null;
         if (identity.host_ref == 0) return null;
-        return .{ .ref = identity.host_ref, .lifted_retains = identity.lifted_retains };
+        return .{ .ref = identity.host_ref, .lifted_retains = identity.lifted_retains, .route_id = identity.routeId() };
     }
 
     /// Attach `host_ref` to an import the Session has already proved held.

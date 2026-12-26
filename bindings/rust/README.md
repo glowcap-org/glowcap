@@ -257,7 +257,11 @@ Dropping the last copy releases the application's hold, even when the session
 has not opted into GC. Releasing it explicitly also works, and then the drop
 does nothing.
 
-`Ref::clone` shares that occurrence, including its explicit release state.
+To give a reference back early, call `session.release(&reference)` or,
+after the session closes, `host.release(&reference)`. A refusal leaves the
+reference available for retry. A completed release spends every clone,
+even if the Host reports a later error.
+
 When captured work must survive release of the original,
 `reference.retain_for(&host)` returns an independently owned occurrence that
 releases on final drop. It refuses foreign, released, or closed-Host inputs.

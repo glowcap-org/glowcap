@@ -313,6 +313,19 @@
         "a break after the commit keeps the published trampoline")
 (expect (host-unpublish break-publish-host "kept") "the interrupted publication bound its name")
 
+;; A failure after registration cannot roll the name back or unroot its callback.
+(define adopted-tramp (make-publication-trampoline break-publish-host (lambda _ (void))))
+(expect (with-handlers ([symbol? (lambda (reason) (eq? reason 'adoption-failed))])
+          (call-with-publication break-publish-host adopted-tramp
+            (lambda ()
+              (check/host (glowcap_host_publish (host-ptr break-publish-host)
+                                                (pin-immobile #"bound") 5 adopted-tramp #f #f)))
+            (lambda (_) (raise 'adoption-failed))))
+        "a failed adoption reaches its caller")
+(expect (hash-ref (host-keep break-publish-host) adopted-tramp #f)
+        "the published behavior stays rooted after failed adoption")
+(expect (host-unpublish break-publish-host "bound") "the committed name remains bound")
+
 (define break-mint-entropy (make-bytes HOST-DURABLE-ENTROPY-LEN 9))
 (define break-mint-reference (host-spawn break-publish-host (lambda _ (void))))
 (define (mint-durable! out)

@@ -85,6 +85,6 @@ pub(super) async fn run(runtime: Rc<Runtime>, client: &Client<HostPlatform>, lin
 		let report = owner.close().await.unwrap();
 		assert_eq!(report.refused, 0);
 		assert_eq!(worker.await.unwrap(), report);
-		client.session().release(root).unwrap();
+		client.session().release(&root).unwrap();
 	}
 }

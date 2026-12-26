@@ -12,9 +12,8 @@ from .._constants_gen import SESSION_LIMIT_OPTIONS_ABI_VERSION
 from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host, _SessionLimitOptions
 from .._ffi_ocapn import _byte_buf, _Reference
-from .._gc import release_ref
 from .._promise import RemotePromise, _retain_promise_id
-from .._trampoline import _TRAMPOLINE, _BehaviorEntry
+from .._trampoline import _HOSTED_FREE, _TRAMPOLINE, _BehaviorEntry
 from .._trampoline import _register_behavior as _register_global_behavior
 from .._trampoline import _unregister_behavior as _unregister_global_behavior
 from .._value import Behavior, Ref
@@ -37,18 +36,14 @@ class _PublicationMixin(HostMixinBase):
         if isinstance(ref, RemotePromise):
             return self._gc.adopt_ref(_retain_promise_id(self, ref))
         raw = self.raw
-        c_ref = _ref_to_c(ref._live())
+        c_ref = _ref_to_c(ref)
         out = _Reference()
         _check_host(_host.glowcap_host_ref_retain(raw, ctypes.byref(c_ref), ctypes.byref(out)))
         return self._gc.adopt_ref(out.id)
 
     def release(self, ref: Ref) -> None:
         """Give back one occurrence, spending this wrapper after success."""
-        failure = release_ref(self.raw, ref._live())
-        self._gc.disarm(ref)
-        ref._mark_released()
-        if failure is not None:
-            raise failure
+        self._gc.release_ref(self.raw, ref)
 
     def register_connector(self, connector: Connector) -> None:
         """Retain an explicit byte-fed connector for future handoff dials.
@@ -213,22 +208,16 @@ class _PublicationMixin(HostMixinBase):
         # A Host publication is bound to no single session: its forwards always go
         # through the host, and a turn it runs belongs to whichever session
         # the deliver arrived on.
-        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         data = name.encode()
         buf, ptr = _byte_buf(data)
+        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         try:
-            _check_host(_host.glowcap_host_publish(self.raw, ptr, len(data), _TRAMPOLINE, ctypes.c_void_p(ctx), None))
+            _check_host(
+                _host.glowcap_host_publish(self.raw, ptr, len(data), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE)
+            )
         except BaseException:
-            # free = NULL: the C tier never owns the row, so a refused publish
-            # must drop it here or the registry pins the behavior forever.
             self._unregister_behavior(ctx)
             raise
-        prior = self._publications.get(name)
-        if prior is not None:
-            # Replacement moves discovery only. Existing capabilities and
-            # deposited gifts can still call the old actor.
-            self._displaced_publications.append(prior)
-        self._publications[name] = ctx
 
     def publish_reference(self, reference: Ref, entropy: bytes | None = None) -> str:
         """Publish the exact held reference, preserving its original authority.
@@ -239,7 +228,7 @@ class _PublicationMixin(HostMixinBase):
         entropy_bytes = secrets.token_bytes(_abi.HOST_DURABLE_ENTROPY_LEN) if entropy is None else bytes(entropy)
         if len(entropy_bytes) != _abi.HOST_DURABLE_ENTROPY_LEN:
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "invalid durable entropy length")
-        c_ref = _ref_to_c(reference._live())
+        c_ref = _ref_to_c(reference)
         ebuf, eptr = _byte_buf(entropy_bytes)
         out = (ctypes.c_ubyte * _abi.HOST_DURABLE_SWISS_LEN)()
         written = _host.glowcap_host_publish_reference(
@@ -264,11 +253,6 @@ class _PublicationMixin(HostMixinBase):
         if rc == _abi.ERR_NOT_FOUND:
             return False
         _check_host(rc)
-        # The alias is gone but the actor is not: its trampoline row moves to
-        # the displaced list, as a replacement displaces one.
-        prior = self._publications.pop(name, None)
-        if prior is not None:
-            self._displaced_publications.append(prior)
         self.schedule_kick()
         return True
 
@@ -291,23 +275,20 @@ class _PublicationMixin(HostMixinBase):
             entropy_bytes = bytes(entropy)
             if len(entropy_bytes) != width:
                 raise GlowcapError(_ERR_INVALID_ARGUMENT, f"durable entropy must be exactly {width} bytes")
-        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         ebuf, eptr = _byte_buf(entropy_bytes)
         swiss_len = _abi.HOST_DURABLE_SWISS_LEN
         out = (ctypes.c_ubyte * swiss_len)()
+        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         try:
             written = _host.glowcap_host_publish_durable(
-                raw, eptr, len(entropy_bytes), _TRAMPOLINE, ctypes.c_void_p(ctx), None, out, swiss_len
+                raw, eptr, len(entropy_bytes), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE, out, swiss_len
             )
             if written <= 0:
                 _check_host(written)
         except BaseException:
-            # free = NULL: the C tier never owns the row, so a refused publish
-            # must drop it here or the registry pins the behavior forever.
             self._unregister_behavior(ctx)
             raise
         name = bytes(out[:written]).decode("ascii")
-        self._publications[name] = ctx
         self.schedule_kick()
         return name
 
@@ -342,9 +323,6 @@ class _PublicationMixin(HostMixinBase):
         if rc == _abi.ERR_NOT_FOUND:
             return False
         _check_host(rc)
-        prior = self._publications.pop(swiss, None)
-        if prior is not None:
-            self._displaced_publications.append(prior)
         self.schedule_kick()
         return True
 
@@ -369,7 +347,7 @@ class _PublicationMixin(HostMixinBase):
         prior redeem already dialed -- a cache hit that opens no new session.
         :meth:`Session.send_redeeming` suppresses its own sending session and
         surfaces only a different exporter. Binding-internal."""
-        c_ref = _ref_to_c(ref._live())
+        c_ref = _ref_to_c(ref)
         if self._driver_loop is not None:
             out_value = self._driver_loop.claim_reference_exporter(c_ref)
         else:

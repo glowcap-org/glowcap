@@ -10,17 +10,33 @@ import {
 	FEATURE_PIPELINING,
 	FEATURE_UNTAG,
 } from "@glowcap/abi";
-import { type CaptpVersion, captpVersionId, type Codec, codecId, featureMask, refFromId } from "../value.ts";
+import {
+	type CaptpVersion,
+	captpVersionId,
+	type Codec,
+	codecId,
+	featureMask,
+	isReference,
+	liveRefId,
+	Ref,
+	refFromId,
+	setRefReleased,
+} from "../value.ts";
+import { GlowcapError } from "../errors.ts";
 import { assertEquals } from "../../test/assert.ts";
 
-function assertThrows(fn: () => unknown, message: string): void {
+function assertThrows(
+	fn: () => unknown,
+	message: string,
+	expected: typeof TypeError | typeof GlowcapError = TypeError,
+): void {
 	try {
 		fn();
 	} catch (err) {
-		if (err instanceof TypeError && err.message.includes(message)) return;
-		throw new Error(`expected TypeError containing "${message}", got ${String(err)}`);
+		if (err instanceof expected && err.message.includes(message)) return;
+		throw new Error(`expected ${expected.name} containing "${message}", got ${String(err)}`);
 	}
-	throw new Error(`expected TypeError containing "${message}"`);
+	throw new Error(`expected ${expected.name} containing "${message}"`);
 }
 
 Deno.test("codecId names only concrete built-in codecs", () => {
@@ -68,6 +84,30 @@ Deno.test("Ref equality follows opaque Host identity, not wrapper occurrence", (
 	assertEquals(first === repeated, false);
 	assertEquals(first.equals(repeated), true);
 	assertEquals(first.equals(other), false);
-	first.markReleased();
+	setRefReleased(first, true);
 	assertEquals(first.equals(repeated), true);
+});
+
+Deno.test("JavaScript callers cannot mint a Ref or retarget a live occurrence", () => {
+	const fake = Object.create(Ref.prototype, { id: { value: 17n }, released: { value: false } });
+	assertEquals(isReference(fake), false);
+	assertThrows(() => liveRefId(fake), "expected a Host reference");
+	assertThrows(() => Reflect.construct(Ref, [17n]), "only a Host");
+	const ref = refFromId(17n);
+	assertEquals(Reflect.set(ref, "id", 18n), false);
+	assertEquals(ref.id, 17n);
+	setRefReleased(ref, true);
+	assertEquals(ref.released, true);
+});
+
+Deno.test("a replacement getter cannot revive a released occurrence", () => {
+	const ref = refFromId(17n);
+	setRefReleased(ref, true);
+	const descriptor = Object.getOwnPropertyDescriptor(Ref.prototype, "released")!;
+	try {
+		Object.defineProperty(Ref.prototype, "released", { get: () => false });
+		assertThrows(() => liveRefId(ref), "released", GlowcapError);
+	} finally {
+		Object.defineProperty(Ref.prototype, "released", descriptor);
+	}
 });

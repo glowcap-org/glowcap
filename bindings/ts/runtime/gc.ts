@@ -5,13 +5,14 @@
 // the release queue directly. Public
 // vow lifetime is mandatory and uses the same Host-owned scheduler.
 
+import { StagingAllocationError } from "./adapter.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { INTERNAL, OK, releaseResultCode, WOULD_BLOCK } from "@glowcap/abi";
+import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
 import { hostError, retainSecondaryFailure } from "./errors.ts";
-import { refStruct } from "./abi_value.ts";
+import { parkedReferenceSlot, readArgArray, refStruct } from "./abi_value.ts";
 import { ab } from "./internal/seam.ts";
-import { type Argument, isReference, PSet, PStruct, Ref, refFromId, Tagged } from "./value.ts";
+import { type Argument, isReference, PSet, PStruct, Ref, refFromId, setRefReleased, Tagged } from "./value.ts";
 
 /** Host callbacks HostGc needs without importing Host. */
 export interface GcHandle {
@@ -47,6 +48,7 @@ export class HostGc {
 	readonly #pendingVowIds = new Set<bigint>();
 	#h: GcHandle | null = null;
 	#scheduled = false;
+	#draining = false;
 
 	/** Bind the live Host once so track/drain can schedule progress. */
 	bind(h: GcHandle): void {
@@ -103,6 +105,25 @@ export class HostGc {
 		}
 	}
 
+	/** C hands over the entire argument tree at once. If registration fails,
+	 * finish the copy so discard can return even the unvisited suffix. */
+	readTurnArguments(ptr: Ptr, count: bigint): Argument[] {
+		let failure: { error: unknown } | undefined;
+		const args = readArgArray(ptr, count, (ref) => {
+			if (failure) return;
+			try {
+				this.trackRef(ref);
+			} catch (error) {
+				failure = { error };
+			}
+		});
+		if (failure) {
+			this.discardArgument(args);
+			throw failure.error;
+		}
+		return args;
+	}
+
 	/** Attach one finalizer unit to every capability occurrence in a value the
 	 * FFI Host has just projected. Containers stay intact; equal ids in two
 	 * leaves remain two guards because FFI projection minted two retains. */
@@ -146,12 +167,22 @@ export class HostGc {
 		}
 	}
 
-	trackArguments(values: Argument[]): Argument[] {
-		for (const value of values) this.trackArgument(value);
-		return values;
+	releaseRef(hostRaw: Ptr, ref: Ref): number {
+		const bytes = ab(refStruct(ref));
+		// A committed release can run a callback before returning.
+		setRefReleased(ref, true);
+		let rc;
+		try {
+			rc = hostS.glowcap_host_ref_release(hostRaw, bytes, 1n);
+		} catch (error) {
+			if (error instanceof StagingAllocationError) setRefReleased(ref, false);
+			throw error;
+		}
+		if (releaseResultConsumed(rc)) this.disarm(ref);
+		else setRefReleased(ref, false);
+		return rc;
 	}
 
-	/** Disarm a tracked ref after deterministic release committed. */
 	disarm(ref: Ref): void {
 		this.#registry?.unregister(ref);
 	}
@@ -173,46 +204,72 @@ export class HostGc {
 	 * running behavior to return. */
 	drainGc(): void {
 		const h = this.#h;
-		if (h === null || h.released) return;
+		if (h === null || h.released || this.#draining) return;
 		if (this.pending.length === 0 && this.pendingVows.length === 0 && this.#pendingBreaks.length === 0) return;
-		const refs = this.#releaseEach(h, this.pending, (token) => releaseRef(h.hostRaw, refFromId(token)));
-		const vows = !h.insideTurn && this.#releaseEach(h, this.pendingVows, (vow) => {
-			h.abandonVow(vow);
-			const rc = hostS.glowcap_host_vow_release(h.hostRaw, vow);
-			if (!isKept(rc)) this.#pendingVowIds.delete(vow);
-			return rc;
-		});
-		// The awaitable can finish after its calling session retired the answer,
-		// which the Host accepts.
-		const breaks = !h.insideTurn &&
-			this.#releaseEach(
-				h,
-				this.#pendingBreaks,
-				({ resolver, reason }) =>
-					hostS.glowcap_host_resolver_abandon(h.hostRaw, resolver, ab(reason), BigInt(reason.length)),
-			);
-		if (refs || vows || breaks) h.kick();
-	}
 
-	/** Make each queued release, by the rule `glowcap_host_ref_release` states.
-	 * One refused for want of memory or room goes back to the queue for the
-	 * Host's next retry tick, and holds back no other. Any other failure is
-	 * recorded, and that release is dropped. A release can run a behavior whose
-	 * own call drains these queues, so the batch leaves the queue before the
-	 * first one. Returns whether any release is over. */
-	#releaseEach<T>(h: GcHandle, queue: T[], release: (entry: T) => number): boolean {
-		let over = false;
-		for (const entry of queue.splice(0)) {
-			const rc = release(entry);
-			if (isKept(rc)) {
-				queue.push(entry);
-				h.releaseKept();
-				continue;
+		let kept = false;
+		let released = false;
+		// A callback may append more work. Compact only the starting prefix,
+		// preserving refused releases and any unattempted suffix on a throw.
+		const drain = <T>(queue: T[], release: (entry: T) => number, ids?: Set<T>) => {
+			const count = queue.length;
+			let read = 0;
+			let write = 0;
+			try {
+				while (read < count && this.#h === h) {
+					const entry = queue[read];
+					const rc = release(entry);
+					if (this.#h !== h) return;
+					read++;
+					if (isKept(rc)) {
+						queue[write++] = entry;
+						kept = true;
+						continue;
+					}
+					released = true;
+					ids?.delete(entry);
+					if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
+				}
+			} catch (error) {
+				// Staging failed before the native call. Keep this occurrence
+				// and the untouched suffix for the Host's memory retry.
+				if (!(error instanceof StagingAllocationError)) throw error;
+				kept = true;
+			} finally {
+				if (this.#h === h) {
+					if (read < queue.length) queue.copyWithin(write, read);
+					queue.length -= read - write;
+				}
 			}
-			if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
-			over = true;
+		};
+
+		this.#draining = true;
+		try {
+			if (this.pending.length) {
+				const slot = parkedReferenceSlot();
+				drain(this.pending, (token) => hostS.glowcap_host_ref_release(h.hostRaw, slot(token), 1n));
+			}
+			if (h.insideTurn) return;
+			if (this.pendingVows.length) {
+				drain(this.pendingVows, (vow) => {
+					h.abandonVow(vow);
+					return hostS.glowcap_host_vow_release(h.hostRaw, vow);
+				}, this.#pendingVowIds);
+			}
+			if (this.#pendingBreaks.length) {
+				drain(
+					this.#pendingBreaks,
+					({ resolver, reason }) =>
+						hostS.glowcap_host_resolver_abandon(h.hostRaw, resolver, ab(reason), BigInt(reason.length)),
+				);
+			}
+		} finally {
+			this.#draining = false;
+			if (this.#h === h) {
+				if (kept) h.releaseKept();
+				if (released) h.kick();
+			}
 		}
-		return over;
 	}
 
 	/** Transfer one callerless vow release to the Host owner loop. */
@@ -265,10 +322,4 @@ export class HostGc {
 /** Whether a refused release made nothing and can still succeed. */
 function isKept(rc: number): boolean {
 	return rc === INTERNAL || rc === WOULD_BLOCK;
-}
-
-/** Release one application retain, and return the FFI release result. The Host
- * resolves whether any wire GC is required. */
-export function releaseRef(hostRaw: Ptr, ref: Ref): number {
-	return hostS.glowcap_host_ref_release(hostRaw, ab(refStruct(ref)), 1n);
 }

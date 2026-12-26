@@ -62,7 +62,7 @@ pub async fn run() {
 		assert!(matches!(preparation.await, Err(interface::Error::InvalidSequence)));
 		pair.client.send(&target, "barrier", &[]).await.unwrap();
 		assert_eq!(releases.get(), 1, "sequence reply leaked with automatic={automatic}");
-		pair.client.release(target).unwrap();
+		pair.client.release(&target).unwrap();
 		pair.close().await;
 		proxy.unwrap().await.unwrap();
 	}

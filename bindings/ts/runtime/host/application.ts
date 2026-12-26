@@ -29,7 +29,7 @@ import { selectorBuffer, selectorLength } from "../internal/selector.ts";
 import { ab, outPointer, outU64 } from "../internal/seam.ts";
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import { finishFetch, withFarArgs } from "../promise.ts";
-import { Session } from "../session.ts";
+import type { Session } from "../session.ts";
 import {
 	type BehaviorEntry,
 	currentTurnFor,
@@ -42,6 +42,7 @@ import {
 import type { Connector } from "../transport.ts";
 import { settled } from "../settled.ts";
 import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
+import { hostGc } from "./state.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
 const utf8Decoder = new TextDecoder();
@@ -137,7 +138,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			await this.kickActions();
 			return finishFetch(await this.awaitVow(vow), operation, this);
 		} finally {
-			this._gc.parkVow(vow);
+			hostGc(this).parkVow(vow);
 		}
 	}
 
@@ -251,7 +252,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		// through the host, and a turn it runs belongs to whichever session
 		// the deliver arrived on.
 		const bytes = encodeWireText(name);
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		try {
 			checkHost(hostS.glowcap_host_publish(
 				this._raw,
@@ -262,14 +263,9 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				hostedFreePointer(),
 			));
 		} catch (err) {
-			// Nothing else drops a trampoline row, so a refused publish has to
-			// take its own back or it pins the behavior for the process's life.
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
-		// Replacement moves discovery only. Existing capabilities and deposited
-		// gifts can still call the old actor.
-		this._publications.set(name, ctx);
 		this.scheduleKick();
 	}
 
@@ -289,7 +285,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				`durable entropy must be exactly ${HOST_DURABLE_ENTROPY_LEN} bytes`,
 			);
 		}
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		const swiss = new Uint8Array(HOST_DURABLE_SWISS_LEN);
 		let written: number;
 		try {
@@ -309,7 +305,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			throw err;
 		}
 		const name = utf8Decoder.decode(swiss.subarray(0, written));
-		this._publications.set(name, ctx);
 		this.scheduleKick();
 		return name;
 	}
@@ -323,7 +318,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	spawn(behavior: Behavior): Ref {
 		const turn = currentTurnFor(this);
 		const raw = turn === null ? this.raw : NULL;
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		const out = new Uint8Array(8);
 		try {
 			checkHost(
@@ -335,7 +330,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
-		return this.adoptOwnedRef(outU64(out));
+		return hostGc(this).adoptRef(outU64(out));
 	}
 
 	/** Eventual-send `verb(args)` to `target` at its actual home, local or
@@ -378,7 +373,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			await this.kickActions();
 			return await this.awaitVow(vow);
 		} finally {
-			this._gc.parkVow(vow);
+			hostGc(this).parkVow(vow);
 		}
 	}
 
@@ -415,8 +410,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	}
 
 	/** Retain one callback entry for this Host's FFI lifetime. */
-	registerHostedBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
-		const ctx = registerBehavior(entry, ffiOwned ? this : undefined);
+	registerHostedBehavior(entry: BehaviorEntry): bigint {
+		const ctx = registerBehavior(entry, this);
 		this._behaviorEntries.set(ctx, entry);
 		this._finalizerState.behaviorIds.add(ctx);
 		return ctx;
@@ -429,9 +424,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		if (hostedId !== undefined && this.hosted.get(hostedId) === ctx) this.hosted.delete(hostedId);
 		this._behaviorEntries.delete(ctx);
 		this._finalizerState.behaviorIds.delete(ctx);
-		for (const [name, held] of this._publications) {
-			if (held === ctx) this._publications.delete(name);
-		}
 	}
 
 	/** Undo a refused callback mint before it joins Host authority. */
@@ -471,7 +463,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const rc = hostS.glowcap_host_remove_durable(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
-		this._publications.delete(swiss);
 		this.scheduleKick();
 		return true;
 	}
@@ -485,17 +476,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const rc = hostS.glowcap_host_unpublish(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
-		this._publications.delete(name);
 		this.scheduleKick();
 		return true;
-	}
-
-	/** The trampoline ctx of the Host publication published under `name`, or undefined
-	 * when this host published none. Binding-internal: `Session.publishedRef`
-	 * uses it to record the Host identity a session surfaced for the Host publication,
-	 * so a local send to that identity composes in process. */
-	publicationCtx(name: string): bigint | undefined {
-		return this._publications.get(name);
 	}
 
 	/** Track a live session by its session address. Binding-internal: the
@@ -560,13 +542,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const existing = this._sessions.get(ptr);
 		if (existing !== undefined) return existing;
 		return this._driverLoop?.adoptSession(ptr) ?? null;
-	}
-
-	/** Apply the ingress Session's distributed-GC opt-in before application
-	 * behavior receives newly projected arguments. Binding-internal. */
-	trackTurnArguments(session: object | null, args: Argument[]): void {
-		if (!(session instanceof Session)) return;
-		for (const value of args) session.trackGcArgument(value);
 	}
 
 	/** The live `Session` homing remote `ref`, or null for a local, stale,

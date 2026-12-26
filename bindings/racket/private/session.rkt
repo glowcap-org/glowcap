@@ -26,6 +26,7 @@
 ;; never stops this side reading.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          "constants.rkt"
          "abi-value.rkt"
          "ffi-ocapn.rkt"
@@ -67,7 +68,7 @@
                      (void))])
     (handle-transport-loss! c)))
 
-;; Distributed GC (`session-with-gc!` / `track-argument!` / `drain-gc!`) lives in
+;; Distributed GC (`session-with-gc!` / `drain-gc!`) lives in
 ;; `private/gc.rkt`.
 
 ;; ── The action drain ──────────────────────────────────────────────────────────
@@ -260,14 +261,16 @@
 (define (session-published-ref c name)
   (define m (session-host c))
   (define nb (string->bytes/utf-8 name))
-  (define-values (rc capability)
-    (call-with-host m
-      (lambda ()
-        (glowcap_host_session_published_ref
-         (session-ptr c) (pin-immobile nb) (bytes-length nb)))))
-  (cond
-    [(= rc ERR-NOT-FOUND) #f]
-    [else (check/host rc) (make-ref/internal (GlowcapReference-id capability))]))
+  (call-with-host m
+    (lambda ()
+      (call-as-atomic
+       (lambda ()
+         (define-values (rc capability)
+           (glowcap_host_session_published_ref
+            (session-ptr c) (pin-immobile nb) (bytes-length nb)))
+         (cond
+           [(= rc ERR-NOT-FOUND) #f]
+           [else (check/host rc) (adopt-host-reference m (GlowcapReference-id capability))]))))))
 
 ;; Wrap `target` in a revocable caretaker (ADR-0016). Returns the proxy capability
 ;; to hand a partner; every call through it forwards to `target` until

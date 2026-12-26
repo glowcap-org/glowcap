@@ -200,7 +200,7 @@ async fn scenario() {
 	assert_eq!(report.publication_failures, 0);
 	assert_eq!(worker.await.unwrap(), report);
 	assert!(root.shares().await.is_err());
-	accepted.release(ping).unwrap();
+	accepted.release(&ping).unwrap();
 	other.session().close(PendingWork::Cancel).await.unwrap();
 	assert!(other_service.await.unwrap().is_ok());
 	drop((other_child, other_share, other));

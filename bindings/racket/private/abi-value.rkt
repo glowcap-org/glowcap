@@ -205,10 +205,7 @@
     (set-GlowcapArgument-bytes-len! c (* 8 n))))
 
 ;; ── Marshalling (decode) ─────────────────────────────────────────────────────
-(define (ref<-c r)
-  (make-ref/internal (GlowcapReference-id r)))
-
-(define (arg<-c c)
+(define (arg<-c c [project-ref make-ref/internal])
   (define k (GlowcapArgument-kind c))
   (cond
     [(= k ARG-INTEGER) (GlowcapArgument-integer c)]
@@ -217,11 +214,11 @@
     [(= k ARG-BYTES) (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c))]
     [(= k ARG-STRING) (bytes->string/utf-8 (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c)) UFFFD)]
     [(= k ARG-SYMBOL) (sym (bytes->string/utf-8 (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c)) UFFFD))]
-    [(= k ARG-REFERENCE) (ref<-c (GlowcapArgument-reference c))]
-    [(= k ARG-LIST) (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c))]
-    [(= k ARG-SET) (pset (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c)))]
+    [(= k ARG-REFERENCE) (project-ref (GlowcapReference-id (GlowcapArgument-reference c)))]
+    [(= k ARG-LIST) (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c) project-ref)]
+    [(= k ARG-SET) (pset (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c) project-ref))]
     [(= k ARG-TAGGED) (tagged-arg (bytes->string/utf-8 (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c)) UFFFD)
-                                  (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c)))]
+                                  (args<-c (GlowcapArgument-items c) (GlowcapArgument-items-len c) project-ref))]
     [(= k ARG-KEYWORD) (kw (bytes->string/utf-8 (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c)) UFFFD))]
     [(= k ARG-ERROR) (error-arg (bytes->string/utf-8 (bytes<-c (GlowcapArgument-bytes c) (GlowcapArgument-bytes-len c)) UFFFD))]
     [(= k ARG-VOID) (void)]
@@ -243,10 +240,10 @@
         (define key (arg<-c (ptr-ref (GlowcapArgument-items c) _GlowcapArgument i)))
         (unless (string? key)
           (raise-glowcap 'glowcap ERR-INTERNAL "ABI returned a non-String Struct key"))
-        (cons key (arg<-c (ptr-ref (GlowcapArgument-items c) _GlowcapArgument (add1 i))))))]
+        (cons key (arg<-c (ptr-ref (GlowcapArgument-items c) _GlowcapArgument (add1 i)) project-ref))))]
     [else (raise-glowcap 'glowcap ERR-INTERNAL
                          "ABI returned unknown argument kind: ~a" k)]))
 
-(define (args<-c ptr len)
+(define (args<-c ptr len [project-ref make-ref/internal])
   (if (or (not ptr) (zero? len)) '()
-      (for/list ([i (in-range len)]) (arg<-c (ptr-ref ptr _GlowcapArgument i)))))
+      (for/list ([i (in-range len)]) (arg<-c (ptr-ref ptr _GlowcapArgument i) project-ref))))

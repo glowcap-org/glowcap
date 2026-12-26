@@ -266,9 +266,10 @@ export enum Reachability {
 	LocalDiscovery = IROH_REACH_LOCAL_DISCOVERY,
 }
 
-export function isReference(v: unknown): v is Ref {
-	return v instanceof Ref;
-}
+export let isReference: (v: unknown) => v is Ref;
+/** Local dispatch and ABI projection must both check the private release flag. */
+export let liveRefId: (ref: Ref) => bigint;
+export let setRefReleased: (ref: Ref, released: boolean) => void;
 
 // ── Capability layer: `Ref`, `Behavior`, and `Forward` over the one value
 // vocabulary above. There is no second application tree to lower or lift.
@@ -288,13 +289,31 @@ export class Ref {
 	private constructor(
 		/** Opaque identity in the Host that minted this handle. */
 		readonly id: bigint,
-	) {}
+		mint: typeof mintRef,
+	) {
+		// TypeScript erases private constructors and readonly fields. Keep
+		// the same contract for JS callers. The private release flag can
+		// still change when the Host consumes this occurrence.
+		if (mint !== mintRef) throw new TypeError("only a Host can mint a Ref");
+		Object.freeze(this);
+	}
 
 	static {
 		// Hand the private constructor to the module-scoped mint below, so
 		// `refFromId` stays binding-internal without publishing a public
 		// factory on the exported class.
-		mintRef = (id) => new Ref(id);
+		isReference = (v): v is Ref => typeof v === "object" && v !== null && #released in v;
+		liveRefId = (ref) => {
+			if (!isReference(ref)) throw new TypeError("expected a Host reference");
+			if (ref.#released) {
+				throw new GlowcapError(INVALID_ARGUMENT, "this capability was released and is no longer usable");
+			}
+			return ref.id;
+		};
+		setRefReleased = (ref, released) => {
+			ref.#released = released;
+		};
+		mintRef = (id) => new Ref(id, mintRef);
 	}
 
 	// Set by Session.release. Not a memory flag: release spends the
@@ -314,12 +333,6 @@ export class Ref {
 	equals(other: Ref): boolean {
 		return this.id === other.id;
 	}
-
-	/** Mark this handle spent. Called by {@link Session.release}; every use
-	 * after it throws. */
-	markReleased(): void {
-		this.#released = true;
-	}
 }
 
 /** Mint a Ref from the FFI Host's opaque id. Binding-internal: deliberately
@@ -327,15 +340,6 @@ export class Ref {
  * FFI capability handle. */
 export function refFromId(id: bigint): Ref {
 	return mintRef(id);
-}
-
-/** Binding-internal use check shared by local dispatch and ABI projection.
- * Equality and release bookkeeping still read the immutable identity. */
-export function liveRefId(ref: Ref): bigint {
-	if (ref.released) {
-		throw new GlowcapError(INVALID_ARGUMENT, "this capability was released and is no longer usable");
-	}
-	return ref.id;
 }
 
 /** A behavior's tail-forward of its answer to another capability, the

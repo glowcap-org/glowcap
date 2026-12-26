@@ -471,7 +471,8 @@
 ;; atomic section: a shared id would let one actor's free retire another's
 ;; live trampoline. That section covers `spawn` too, so a kill leaves no row whose
 ;; actor was never spawned. The wait for the Host lock comes first.
-(define (call-with-hosted-registration m tramp on-free spawn)
+;; After C commits, only its free callback may retire the registration.
+(define (call-with-hosted-registration m tramp on-free spawn adopt)
   (call-with-host m
     (lambda ()
       (call-as-atomic
@@ -480,9 +481,11 @@
          (set! next-hosted-id (add1 id))
          (host-retain! m tramp)
          (hash-set! hosted-owners id (vector (make-weak-box m) tramp on-free))
-         (with-handlers ([(lambda (_) #t)
-                          (lambda (e) (release-hosted-id! id) (raise e))])
-           (spawn (cast id _intptr _pointer) hosted-free)))))))
+         (define capability
+           (with-handlers ([(lambda (_) #t)
+                            (lambda (e) (release-hosted-id! id) (raise e))])
+             (spawn (cast id _intptr _pointer) hosted-free)))
+         (adopt capability))))))
 
 ;; Retain `tramp` for Host `m` and run `publish`, which binds a name to it. The
 ;; Host never owns a published trampoline (its free callback is #f), so the
@@ -491,15 +494,19 @@
 ;; whatever `publish` raises is a refusal that bound nothing, after which the
 ;; trampoline is retired. The wait for the Host lock comes first and still honors a
 ;; break.
-(define (call-with-publication m tramp publish)
+;; Adopting the result can fail after the name is bound. Keep the callback
+;; rooted in that case, even when the caller never receives a reference.
+(define (call-with-publication m tramp publish [adopt values])
   (call-with-host m
     (lambda ()
       (call-as-atomic
        (lambda ()
          (host-retain! m tramp)
-         (with-handlers ([(lambda (_) #t)
-                          (lambda (e) (host-retire! m tramp) (raise e))])
-           (publish)))))))
+         (define result
+           (with-handlers ([(lambda (_) #t)
+                            (lambda (e) (host-retire! m tramp) (raise e))])
+             (publish)))
+         (adopt result))))))
 
 ;; ── Session registry ──────────────────────────────────────────────────────────
 (define (session-key ptr) (cast ptr _pointer _uintptr))
