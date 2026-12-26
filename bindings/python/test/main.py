@@ -178,6 +178,7 @@ def main() -> int:
     runtime.run_managed(allocator_failures._refused_success_report_rechecks_the_established_dial(retire=True))
     runtime.run_managed(allocator_failures._refused_pending_mint_retires_its_channel())
     runtime.run_managed(allocator_failures._cancel_arm_can_run_inside_its_own_dial_worker())
+    runtime.run_managed(allocator_failures._drain_failure_keeps_the_actions_already_popped())
     runtime.run_managed(runtime._driver_completion_preserves_failure_category())
     runtime.run_managed(runtime._runtime_open_is_transactional())
     print("python test OK: Runtime.open preserves caller-owned Hosts across failed provider setup")

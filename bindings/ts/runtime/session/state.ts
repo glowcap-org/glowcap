@@ -20,6 +20,7 @@ import { L } from "../internal/layout.ts";
 import { type CloseOptions, encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
 import { type MintAwaitHandle, type PromiseFactoryHandle } from "../promise.ts";
 import {
+	coreEndedSession,
 	flushOutbound as pumpFlushOutbound,
 	type HandshakeBudget,
 	lastAbort as pumpLastAbort,
@@ -65,14 +66,14 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// terminal wire fault does not fail an unrelated Host drain. Retain the
 	// exact first value here for both observable Session boundaries.
 	#wireFailure: { readonly error: unknown } | null = null;
-	// Once inbound EOF/read/protocol failure owns teardown, a failed attempt to
-	// write cleanup onto that known-dead stream is secondary, not a new cause.
-	#transportLost = false;
+	// Nothing more arrives from the partner: its stream ended, or a read or
+	// protocol failure ended this side's reading.
+	#inboundEnded = false;
 	// The `performance.now()` instant by which this session's close ends. The
 	// wait for the partner and the wait for the channel's own close share it.
 	#closeDeadline: number | null = null;
-	// Armed when the core delivers this session's CLOSE and cleared when the
-	// writer commits it.
+	// Armed when the partner's stream ends or the core delivers this session's
+	// CLOSE, and cleared when the writer commits that CLOSE or the channel closes.
 	#closeTimer: ReturnType<typeof setTimeout> | null = null;
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
@@ -131,6 +132,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 	get outboundScratch(): PumpHandle["outboundScratch"] {
 		return this.#outboundScratch;
+	}
+	get lastWritingPass(): number {
+		return this.#outbound.lastWritingPass;
 	}
 	written(covering: number): Promise<void> {
 		return this.#outbound.written(covering);
@@ -283,22 +287,27 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return Math.max(0, this.#closeDeadline - now);
 	}
 
+	/** Bound the writer's last passes, which wait for the partner to read. A
+	 * partner that stops reading would hold this session and every close that
+	 * joins it, so the wait ends at the deadline and the channel's `close` stops
+	 * the parked write. Before the core delivers CLOSE, the serve loop still
+	 * reports the transport and closes the channel, so expiry only ends its
+	 * wait. A loop-backed session's driver keeps the same deadline. */
+	startCloseDeadline(): void {
+		if (this.#closeTimer !== null || this.#transportClose !== null || isLoopChannel(this.#transport)) return;
+		this.#closeTimer = setTimeout(() => {
+			const closing = this.closeDelivered;
+			const unread = closing ? "the session's close" : "what the session queued";
+			const failure = new GlowcapError(TIMEOUT, `the partner did not read ${unread} before its deadline`);
+			this.recordWireFailure(failure);
+			this.#host.recordRetirementFailure(failure);
+			if (closing) void settled(this.closeTransport());
+			else this.#outbound.expire(failure);
+		}, this.#closeTimeLeft());
+	}
+
 	closeAfterFlush(result: number): void {
-		// The writer's last pass waits for the partner to read. A partner that
-		// stops reading would hold this session and every close that joins it,
-		// so the wait ends at the deadline and the channel's `close` stops the
-		// parked write. A loop-backed session's driver keeps the same deadline.
-		if (this.#closeTimer === null && !isLoopChannel(this.#transport)) {
-			this.#closeTimer = setTimeout(() => {
-				const failure = new GlowcapError(
-					TIMEOUT,
-					"the partner did not read the session's close before its deadline",
-				);
-				this.recordWireFailure(failure);
-				this.#host.recordRetirementFailure(failure);
-				void settled(this.closeTransport());
-			}, this.#closeTimeLeft());
-		}
+		this.startCloseDeadline();
 		this.#outbound.closeAfterFlush(result);
 	}
 
@@ -324,18 +333,20 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		if (this.#wireFailure === null) this.#wireFailure = { error };
 	}
 
-	markTransportLost(): void {
-		this.#transportLost = true;
+	markInboundEnded(): void {
+		this.#inboundEnded = true;
 	}
 
 	recordOutboundFailure(error: unknown): void {
 		// A pump records before retiring a damaged stream. If the wrapper is
 		// already released here, local teardown caused this late write refusal;
 		// the committed closed state remains authoritative.
-		if (!this.#released && this.#transportClose === null && !this.#transportLost) {
-			if (this.#wireFailure === null) this.recordWireFailure(error);
-			else retainSecondaryFailure(this.#wireFailure.error, error);
-		}
+		if (this.#released || this.#transportClose !== null) return;
+		// The core ended this session and the partner's stream ended too, so the
+		// failed write was cleanup for a session that is already over.
+		if (this.#inboundEnded && coreEndedSession(this.#ptr)) return;
+		if (this.#wireFailure === null) this.recordWireFailure(error);
+		else retainSecondaryFailure(this.#wireFailure.error, error);
 	}
 
 	throwWireFailure(): void {
@@ -511,6 +522,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	 * deadline has no caller left and is recorded. A loop-backed session's
 	 * driver keeps the deadline instead. */
 	async #closeChannel(): Promise<void> {
+		if (this.#closeTimer !== null) clearTimeout(this.#closeTimer);
 		const transport = this.#transport;
 		const closing = transport.close();
 		if (closing == null || isLoopChannel(transport)) return closing;

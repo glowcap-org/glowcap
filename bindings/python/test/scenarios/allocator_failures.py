@@ -166,3 +166,45 @@ async def _cancel_arm_can_run_inside_its_own_dial_worker() -> None:
     await asyncio.wait_for(stopped.wait(), 1)
     await asyncio.wait_for(host.close(), 1)
     assert not host.terminal_failures
+
+
+async def _drain_failure_keeps_the_actions_already_popped() -> None:
+    """A drain that runs out of memory at one action has already handed over
+    the ones before it, and nothing pops those again."""
+    from glowcap import _action
+    from glowcap._session import Session
+
+    class Channel:
+        def __init__(self) -> None:
+            self.wrote = asyncio.Event()
+
+        async def write(self, _data: bytes) -> None:
+            self.wrote.set()
+
+        def close(self) -> None:
+            pass
+
+    original = _action._host.glowcap_host_pump_drain
+
+    def drain_then_refuse(*args):
+        code = original(*args)
+        return ERR_INTERNAL if code == 0 else code
+
+    host = Host()
+    channel = Channel()
+    session = Session._open_dialed_locator(host, tcp.locator("127.0.0.1", 9010), channel)
+    try:
+        _action._host.glowcap_host_pump_drain = drain_then_refuse
+        try:
+            await host.kick_actions()
+        except GlowcapError as error:
+            assert error.code == ERR_INTERNAL, error
+        else:
+            raise AssertionError("the drain lost its own failure")
+        finally:
+            _action._host.glowcap_host_pump_drain = original
+        # The hello left only if its popped FLUSH reached the writer.
+        await asyncio.wait_for(channel.wrote.wait(), 1)
+    finally:
+        session.close_transport()
+        await host.close()

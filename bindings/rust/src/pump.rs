@@ -86,9 +86,10 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 
 /// Run the inbound loop: read packets and hand them to the core
 /// (behaviors run and vow completions queue inside the feed), then
-/// drain the action queue. Returns when the connection closes cleanly. A
-/// transport or protocol error ends the loop and the teardown below breaks
-/// the vows.
+/// drain the action queue. Returns when the connection closes cleanly. The end
+/// of the partner's stream stops only the reading, so what the Host queued is
+/// written before the transport is reported closed. A transport or protocol
+/// error ends the loop at once. The teardown below breaks the vows.
 pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
 	let Some(mut reader) = channel.reader.borrow_mut().take() else {
@@ -108,7 +109,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 				_ = shared.closed.notified() => return Ok(()),
 				read = reader.read() => {
 					match read {
-						Ok(None) => return Ok(()), // clean EOF
+						Ok(None) => return writer::write_remaining(&shared).await, // clean EOF
 						Ok(Some(_)) if shared.close_delivered() => return Ok(()),
 						Ok(Some(chunk)) => feed(&shared, chunk).await?,
 						// A read cancelled by our own close, or one that fails
@@ -135,6 +136,9 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	// retired the session, and its writer owns the transport close.
 	if !shared.released.get() && !channel.retiring.get() && !shared.close_delivered() {
 		shared.closing.set(true);
+		if let Err(error) = &outcome {
+			shared.record_wire_failure(error.clone());
+		}
 		let message = b"connection closed";
 		// SAFETY: `shared.ptr.get()` is this `SessionShared`'s `GlowcapHostSession` handle, live because
 		// `shared.released` is false (checked above) and only the session's teardown releases it; `message` is a
@@ -142,19 +146,17 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 		let reported = check_host(unsafe {
 			ffi::glowcap_host_session_transport_closed(shared.ptr.get(), message.as_ptr(), message.len())
 		});
-		if outcome.is_ok() {
-			outcome = reported;
+		// The first failure is the cause, so what the Host reports discarding
+		// after one is its consequence.
+		if let Err(error) = reported {
+			shared.record_wire_consequence(error);
 		}
 		// Route the break's FAIL completions before the release retires the
 		// connection.
-		if let Err(error) = shared.host.kick_actions().await
-			&& outcome.is_ok()
-		{
-			outcome = Err(error);
+		if let Err(error) = shared.host.kick_actions().await {
+			shared.record_wire_consequence(error);
 		}
-		if let Err(error) = &outcome {
-			shared.record_wire_failure(error.clone());
-		}
+		outcome = shared.terminal_result();
 		shared.close_transport();
 	}
 	outcome
@@ -399,6 +401,10 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 		let Some(sink) = guard.inner.as_mut() else {
 			return Ok(false); // the transport is gone; the frame is released
 		};
+		// The take made room that held input may be waiting for, and only a
+		// drain runs that input. Scheduled before the write, it does not wait
+		// for the partner to read.
+		shared.host.kick_committed();
 		// Once a frame leaves the core, cancellation is terminal until the
 		// transport flush confirms every buffered byte was handed onward.
 		if in_flight.is_none() {

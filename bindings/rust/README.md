@@ -393,6 +393,10 @@ After a channel is transferred to the Host, the Host owns closing it:
   receive the error. Unrelated sessions keep running.
 - `serve()` reports a previously retained outbound failure instead of clean
   EOF.
+- When the partner ends its stream, the session writes what the Host already
+  queued before it closes the channel. `serve()` fails if a write fails, or
+  with a timeout if frames are still unread at the close deadline. What the
+  Host then discards is kept in that error's `secondary_errors()`.
 - A refused channel or handshake closes the transferred channel before
   returning its error. Cancelling an unfinished handshake abandons its
   channel.

@@ -17,10 +17,7 @@ import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
 import { Connector } from "../transport.ts";
 import { assert } from "../../test/assert.ts";
-import { channelPair, within } from "../../test/channel_pair.ts";
-
-// Kept from before any test replaces it, so the virtual clock can wait in real time.
-const realSetTimeout = globalThis.setTimeout;
+import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 
 Deno.test("a pending dial can drain its own cancellation before acknowledging retirement", async () => {
 	const host = new Host();
@@ -62,40 +59,20 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 	assert(outcome.status === "rejected", "the cancelled fetch settled successfully");
 });
 
-/**
- * Host close must refuse with TIMEOUT and `message` within one close deadline.
- * A virtual clock runs until it does: each timer waits at most 20 ms, and the
- * time it asked for passes on `performance.now` when it fires.
- */
+/** Host close must refuse with TIMEOUT and `message` within one close deadline
+ * of a virtual clock. */
 async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
-	const realNow = performance.now;
-	const started = realNow.call(performance);
-	let now = started;
-	performance.now = () => now;
-	const install = (value: unknown) =>
-		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
-	install((handler: () => void, delay = 0) => {
-		const due = now + delay;
-		return realSetTimeout(() => {
-			now = Math.max(now, due);
-			handler();
-		}, Math.min(delay, 20));
-	});
-	let closed: PromiseSettledResult<void>;
-	try {
+	let closed: PromiseSettledResult<void> | undefined;
+	const waited = await withVirtualClock(async () => {
 		[closed] = await within(Promise.allSettled([host.close()]), 3_000, "Host close past its deadline");
-	} finally {
-		install(realSetTimeout);
-		performance.now = realNow;
-	}
-	assert(closed.status === "rejected", "the Host close hid its missed deadline");
+	});
+	assert(closed?.status === "rejected", "the Host close hid its missed deadline");
 	assert(
 		closed.reason instanceof GlowcapError && closed.reason.code === TIMEOUT &&
 			closed.reason.message.includes(message),
 		`the Host close reported ${String(closed.reason)}`,
 	);
 	assert(host.released, "the missed deadline left the Host unreleased");
-	const waited = now - started;
 	assert(waited <= DRIVER_TRANSPORT_CLOSE_MS + 1, `the Host close took ${waited} ms`);
 }
 

@@ -53,8 +53,11 @@ export interface PumpHandle {
 	readonly closing: boolean;
 	/** Exact first byte-channel failure retained by the owning Session. */
 	readonly wireFailure: { readonly error: unknown } | null;
-	/** Record that inbound/protocol teardown already owns the terminal state. */
-	markTransportLost(): void;
+	/** Record that nothing more arrives from the partner. A write that fails
+	 * once the core has also ended the session is then not a new failure. */
+	markInboundEnded(): void;
+	/** End every wait on the writer at the close deadline. */
+	startCloseDeadline(): void;
 	/** Retain an exact terminal failure discovered by this pump. */
 	recordWireFailure(error: unknown): void;
 	/** Retain an outbound failure before retiring the damaged stream. */
@@ -65,6 +68,8 @@ export interface PumpHandle {
 	requestFlush(): number;
 	/** Wait until that pass has finished. */
 	written(covering: number): Promise<void>;
+	/** The latest finished pass that took any frame. */
+	readonly lastWritingPass: number;
 	/** Resolves once the session's writer has exited. */
 	readonly writerExited: Promise<void>;
 	/** Session-owned metadata reused by the writer's one drain at a time. */
@@ -77,6 +82,8 @@ export interface PumpHandle {
 	write(data: Uint8Array): Promise<void>;
 	drainParkedReleases(): void;
 	kickActions(): Promise<void>;
+	/** Start an action drain without waiting for it. The Host retains its failure. */
+	scheduleKick(): void;
 	/** Teardown barrier: drain current effects and join all admitted drains. */
 	settleActions(): Promise<void>;
 	/** Wake any parked close driver after an FFI verb that can advance
@@ -175,7 +182,8 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 			// release choreography below. Returning here would resolve serve()
 			// while the Host still indexed a dead session.
 			if (chunk === null) {
-				h.markTransportLost();
+				h.markInboundEnded();
+				await finishOutput(h);
 				break; // clean EOF
 			}
 			if (h.closeDelivered) break;
@@ -185,10 +193,8 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 		// A read cancelled by our own close, or one that fails after the core
 		// ended the session, is a clean shutdown; any other failure is a real
 		// fault a caller's `serve().catch(...)` should see.
-		if (h.closeDelivered) {
-			h.markTransportLost();
-		} else if (!h.closing) {
-			h.markTransportLost();
+		h.markInboundEnded();
+		if (!h.closeDelivered && !h.closing) {
 			h.recordWireFailure(err);
 			failed = true;
 			failure = err;
@@ -218,7 +224,7 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 		const msg = utf8Encoder.encode("connection closed");
 		// The core retires the session whatever the report returns, so each
 		// step runs even when an earlier one failed. The first failure is the
-		// one serve() reports.
+		// one serve() reports, and it retains the ones that follow.
 		const steps: Array<() => void | Promise<void>> = [
 			() => checkHost(hostS.glowcap_host_session_transport_closed(h.ptr, ab(msg), BigInt(msg.length))),
 			// The physical loss retires close-relevant session state; wake
@@ -231,17 +237,35 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 			try {
 				await step();
 			} catch (err) {
-				if (!failed && !wasClosing) {
-					h.recordWireFailure(err);
-					failed = true;
-					failure = err;
+				if (wasClosing) continue;
+				if (failed) {
+					retainSecondaryFailure(failure, err);
+					continue;
 				}
+				h.recordWireFailure(err);
+				failed = true;
+				failure = err;
 			}
 		}
 	}
 
 	if (failed) throw failure;
 	if (h.wireFailure !== null) throw h.wireFailure.error;
+}
+
+/** Write everything the Host queued before the partner ended its stream. The
+ * partner ended only its own direction and may still be reading, so the
+ * transport is not closed yet. Written frames make room for work outbound
+ * pressure held back, so drain and write again until a drain leaves the writer
+ * nothing to take. The waits end at the session's close deadline. */
+async function finishOutput(h: PumpHandle): Promise<void> {
+	h.startCloseDeadline();
+	while (!h.released && !h.closeDelivered) {
+		const writingPass = h.lastWritingPass;
+		await h.settleActions();
+		await h.written(h.requestFlush());
+		if (h.lastWritingPass === writingPass) return;
+	}
 }
 
 /** Feed freshly read transport packets to the core. The Host session decides
@@ -329,9 +353,13 @@ async function resumeFeed(h: PumpHandle): Promise<void> {
  * close. FINISH still admits input that can fail. The u32 projection is
  * call-scoped storage, named in the memory ledger, with no per-session field. */
 function inputAlreadyClosed(h: PumpHandle): boolean {
-	if (!h.closing) return false;
+	return h.closing && coreEndedSession(h.ptr);
+}
+
+/** Whether the core has ended this session and is only tearing it down. */
+export function coreEndedSession(ptr: Ptr): boolean {
 	const state = new Uint8Array(4);
-	const rc = hostS.glowcap_host_session_lifecycle_state(h.ptr, ab(state));
+	const rc = hostS.glowcap_host_session_lifecycle_state(ptr, ab(state));
 	if (rc !== OK && rc !== TIMEOUT) checkHost(rc);
 	const lifecycle = new DataView(state.buffer).getUint32(0, true);
 	return lifecycleClosed(lifecycle) || lifecycle === LIFECYCLE_TERMINATING;
@@ -451,6 +479,9 @@ export async function flushOutbound(h: PumpHandle): Promise<boolean> {
 				releaseManagedFrame(mf);
 			}
 			wrote = true;
+			// The take may have made room for held input, which the next drain
+			// runs. A partner slow to read this frame must not delay it.
+			h.scheduleKick();
 			const prefixBytes = prefix.subarray(0, Number(outUsize(prefixLen)));
 			if (prefixBytes.length > 0) await h.write(prefixBytes);
 			await h.write(frame);

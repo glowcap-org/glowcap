@@ -16,8 +16,6 @@ export interface WriterOwner {
 	closeTransport(): Promise<void>;
 	/** Settle an explicit close with the CLOSE action's result. */
 	finishClose(result: number): void;
-	/** Resume Host work that outbound backpressure parked. */
-	scheduleKick(): void;
 	/** Register the running writer so Host release waits for it. */
 	trackWriter(writer: Promise<void>): void;
 }
@@ -32,6 +30,8 @@ export class Outbound {
 	#stopped = false;
 	#started = 0;
 	#finished = 0;
+	#lastWriting = 0;
+	#expired: GlowcapError | null = null;
 	#progress: Array<() => void> = [];
 	#closeResult: number | null = null;
 	#exited: Promise<void> = Promise.resolve();
@@ -68,10 +68,23 @@ export class Outbound {
 		return covering;
 	}
 
+	/** The latest finished pass that took any frame from the core. */
+	get lastWritingPass(): number {
+		return this.#lastWriting;
+	}
+
+	/** Fail every wait on a pass, now and later, with `failure`. The writer
+	 * keeps its pass in flight until the transport closes. */
+	expire(failure: GlowcapError): void {
+		this.#expired = failure;
+		this.#notifyProgress();
+	}
+
 	/** Wait until pass `covering` has finished. A writer that exited first
 	 * closed the transport, so frames it had not taken never leave. */
 	async written(covering: number): Promise<void> {
 		while (this.#finished < covering) {
+			if (this.#expired !== null) throw this.#expired;
 			if (this.#phase === "exited") {
 				throw new GlowcapError(CLOSED, "the connection closed before its queued frames were written");
 			}
@@ -111,9 +124,7 @@ export class Outbound {
 		for (const resolve of waiters) resolve();
 	}
 
-	/** Each wake drains everything queued, so FLUSH actions coalesce. Taken
-	 * frames lower the queue the core's backpressure measures, so a pass that
-	 * wrote schedules a drain for the work that pressure parked. */
+	/** Each wake drains everything queued, so FLUSH actions coalesce. */
 	async #run(): Promise<void> {
 		try {
 			while (!this.#stopped) {
@@ -126,9 +137,8 @@ export class Outbound {
 				// `wanted`, so the next pass drains its frames and then closes.
 				const closing = this.#phase === "closing";
 				this.#started++;
-				let wrote: boolean;
 				try {
-					wrote = await this.#owner.flushOutbound();
+					if (await this.#owner.flushOutbound()) this.#lastWriting = this.#started;
 				} catch {
 					// flushOutbound retained the exact cause and retired the session.
 					break;
@@ -140,7 +150,6 @@ export class Outbound {
 					void settled(this.#owner.closeTransport());
 					break;
 				}
-				if (wrote) this.#owner.scheduleKick();
 			}
 		} finally {
 			this.#phase = "exited";

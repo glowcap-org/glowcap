@@ -90,3 +90,29 @@ export async function within<T>(promise: Promise<T>, milliseconds: number, label
 		clearTimeout(timer);
 	}
 }
+
+/** Run `body` with a clock whose timers each wait at most 20 ms: the time a
+ * timer asked for passes on `performance.now` when it fires. Returns the
+ * virtual milliseconds `body` took. */
+export async function withVirtualClock(body: () => Promise<void>): Promise<number> {
+	const realNow = performance.now;
+	const started = realNow.call(performance);
+	let now = started;
+	performance.now = () => now;
+	const install = (value: unknown) =>
+		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
+	install((handler: () => void, delay = 0) => {
+		const due = now + delay;
+		return realSetTimeout(() => {
+			now = Math.max(now, due);
+			handler();
+		}, Math.min(delay, 20));
+	});
+	try {
+		await body();
+	} finally {
+		install(realSetTimeout);
+		performance.now = realNow;
+	}
+	return now - started;
+}

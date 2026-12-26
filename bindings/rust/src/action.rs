@@ -49,9 +49,11 @@ unsafe extern "C" fn park_arm(
 }
 
 /// Run `glowcap_host_pump_drain` with park-only arms. Return decoded actions
-/// in queue order. The hooks struct and the parked vec stay alive for the
-/// duration of the C call.
-pub(crate) fn park(host: &HostShared) -> Result<(Vec<HostAction>, bool)> {
+/// in queue order, and whether the Host yielded with work left. A drain that
+/// fails has already handed out the actions it returns, and the Host keeps
+/// only the rest for the next drain. The hooks struct and the parked vec stay
+/// alive for the duration of the C call.
+pub(crate) fn park(host: &HostShared) -> (Vec<HostAction>, Result<bool>) {
 	let mut parked: Vec<HostAction> = Vec::new();
 	let hooks = ffi::GlowcapHostPumpHooks {
 		ctx: &mut parked as *mut Vec<HostAction> as *mut core::ffi::c_void,
@@ -66,8 +68,8 @@ pub(crate) fn park(host: &HostShared) -> Result<(Vec<HostAction>, bool)> {
 	// SAFETY: `host.raw()` is the `GlowcapHost` handle `HostShared` owns from `glowcap_host_new_in`, released only by
 	// its teardown, and the `&HostShared` borrow keeps it for the call; `hooks` is a local `GlowcapHostPumpHooks` whose
 	// `ctx` is `parked`, and `acted` and `yielded` are local out-parameters the callee writes, all live for the call.
-	check_host(unsafe { ffi::glowcap_host_pump_drain(host.raw(), &hooks, &mut acted, &mut yielded) })?;
-	Ok((parked, yielded != 0))
+	let drained = check_host(unsafe { ffi::glowcap_host_pump_drain(host.raw(), &hooks, &mut acted, &mut yielded) });
+	(parked, drained.map(|()| yielded != 0))
 }
 
 /// Per-arm I/O for the generated [`host_action_gen::dispatch`] inventory.

@@ -60,7 +60,7 @@ async fn hosted_callback_uses_its_registered_host_without_an_adapter_bracket() {
 			host.tell(&factory, "make", &[]).unwrap();
 			// FFI settlement and release may pump callbacks synchronously.
 			// Drive the same FFI pump without the adapter's TLS bracket.
-			crate::action::park(&host.shared).unwrap();
+			crate::action::park(&host.shared).1.unwrap();
 			assert!(called.get(), "FFI callback must find its registration owner");
 			drop(factory);
 			host.close(PendingWork::Cancel).await.unwrap();

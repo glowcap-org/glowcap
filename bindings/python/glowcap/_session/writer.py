@@ -20,17 +20,14 @@ class WriterOwner(Protocol):
 
     async def flush_outbound(self) -> bool:
         """Take and write every queued frame, returning whether any left the
-        core. A raise has already retained its cause and retired the session."""
+        core. Each taken frame starts an action drain before its write. A raise
+        has already retained its cause and retired the session."""
         ...
 
     def close_transport(self) -> None: ...
 
     def _finish_close(self, result: int) -> None:
         """Settle an explicit close with the CLOSE action's result."""
-        ...
-
-    def _writer_wrote(self) -> None:
-        """Resume Host work that outbound backpressure parked."""
         ...
 
     def _own_writer(self, task: asyncio.Task[None]) -> None:
@@ -46,6 +43,7 @@ class Outbound:
         "_stopped",
         "_started",
         "_finished",
+        "_wrote",
         "_progress",
         "_close_result",
         "_task",
@@ -59,6 +57,7 @@ class Outbound:
         self._stopped = False
         self._started = 0
         self._finished = 0
+        self._wrote = 0
         self._progress = asyncio.Event()
         self._close_result: int | None = None
         self._task: asyncio.Task[None] | None = None
@@ -68,6 +67,11 @@ class Outbound:
         """The core already ended this session. Reading is over, and the writer
         closes the transport after its final drain."""
         return self._close_result is not None
+
+    @property
+    def write_passes(self) -> int:
+        """How many passes have written a frame."""
+        return self._wrote
 
     async def exited(self) -> None:
         """Return once no writer runs."""
@@ -123,9 +127,7 @@ class Outbound:
             self._task.cancel()
 
     async def _run(self) -> None:
-        # Each wake drains everything queued, so FLUSH actions coalesce. Taken
-        # frames lower the queue the core's backpressure measures, so a pass
-        # that wrote schedules a drain for the work that pressure parked.
+        # Each wake drains everything queued, so FLUSH actions coalesce.
         try:
             while not self._stopped:
                 if not self._wake.is_set():
@@ -137,7 +139,8 @@ class Outbound:
                 closing = self._phase == "closing"
                 self._started += 1
                 try:
-                    wrote = await self._owner.flush_outbound()
+                    if await self._owner.flush_outbound():
+                        self._wrote += 1
                 except Exception:
                     # flush_outbound retained the exact cause and retired the
                     # session.
@@ -148,8 +151,6 @@ class Outbound:
                 if closing:
                     self._owner.close_transport()
                     break
-                if wrote:
-                    self._owner._writer_wrote()
         finally:
             self._phase = "exited"
             if self._close_result is not None:
