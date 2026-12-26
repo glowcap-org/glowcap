@@ -1,3 +1,4 @@
+// An early WebRTC answer leaves the directory admission deadline in force.
 import { type Behavior, type Ref, RemotePromise } from "@glowcap/runtime";
 import { refFromId } from "../../../bindings/ts/runtime/value.ts";
 import { within, withVirtualClock } from "../../../bindings/ts/test/channel_pair.ts";
