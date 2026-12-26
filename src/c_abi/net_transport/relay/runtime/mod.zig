@@ -222,25 +222,22 @@ const MultiplexedRuntime = struct {
     /// reactor failure already owns every connection's exact consequence and
     /// ends this wait. The abortive cleanup below is the final fallback.
     fn retireConnections(self: *MultiplexedRuntime) void {
-        self.mutex.lock();
-        for (self.connections.items) |conn| {
-            if (!conn.release_requested.swap(true, .acq_rel))
-                _ = conn.events.fetchAnd(0, .acq_rel);
-        }
-        self.mutex.unlock();
-        self.signalControl();
-
         while (!self.hasTerminalFailure()) {
             self.mutex.lock();
             var joined = true;
+            var transferred = false;
+            // Each pass takes the whole table, so a dial that lands its
+            // connection during this wait is transferred like the rest.
             for (self.connections.items) |conn| {
-                if (!conn.release_complete.load(.acquire)) {
-                    joined = false;
-                    break;
-                }
+                if (conn.release_complete.load(.acquire)) continue;
+                joined = false;
+                if (conn.release_requested.swap(true, .acq_rel)) continue;
+                _ = conn.events.fetchAnd(0, .acq_rel);
+                transferred = true;
             }
             self.mutex.unlock();
             if (joined) return;
+            if (transferred) self.signalControl();
             std.Io.sleep(self.io, .fromMilliseconds(1), .real) catch |err| {
                 self.noteFailure(err);
                 return;
@@ -274,6 +271,12 @@ const MultiplexedRuntime = struct {
         return self.failures.hasTerminal();
     }
 
+    /// True once release began or the reactor's terminal failure ended it.
+    /// Either way nothing would poll a new dial, listener, or connection.
+    pub fn refusesWork(self: *const MultiplexedRuntime) bool {
+        return self.stopping.load(.acquire) or self.hasTerminalFailure();
+    }
+
     pub fn signalReady(self: *MultiplexedRuntime) void {
         _ = self.ready_wake.nudge() catch {
             self.noteFailure(error.WakeNudgeFailed);
@@ -281,7 +284,7 @@ const MultiplexedRuntime = struct {
     }
 
     pub fn addConnectionLocked(self: *MultiplexedRuntime, conn: *ConnState) !u64 {
-        if (self.stopping.load(.acquire)) return error.Closing;
+        if (self.refusesWork()) return error.Closing;
         if (self.next_connection == std.math.maxInt(u64)) return error.Closing;
         const id = self.next_connection;
         self.next_connection += 1;
@@ -347,7 +350,7 @@ const MultiplexedRuntime = struct {
         };
 
         self.mutex.lock();
-        if (self.stopping.load(.acquire) or self.listener != .empty) {
+        if (self.refusesWork() or self.listener != .empty) {
             self.mutex.unlock();
             var failure = net.netlayer.ListenFailure.init(error.BindFailed);
             if (Reactor.destroyListenerSetup(self, setup)) |cleanup| failure.noteChain(cleanup);

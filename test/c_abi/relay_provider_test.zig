@@ -294,6 +294,59 @@ test "relay C provider preserves the final tail until explicit connection releas
     try server_future.await(io);
 }
 
+test "relay C provider settles a close and refuses a dial after its reactor has failed" {
+    if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
+        return error.SkipZigTest;
+
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const listen_address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server = try listen_address.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+    var server_future = try io.concurrent(serveUpgradesUntilClose, .{ io, &server, 1 });
+    var server_joined = false;
+    errdefer if (!server_joined) wait.joinedUnwinding("server", server_future.cancel(io));
+
+    var url_store: [64]u8 = undefined;
+    const url = try std.mem.print(&url_store, "ws://localhost:{d}/relay", .{server.socket.address.getPort()});
+    const config = copiedTrustConfig(url);
+    var runtime: ?*relay_archive.GlowcapRelayRuntime = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_runtime_new(&config, &runtime));
+    var released = false;
+    defer if (!released) {
+        _ = relay_archive.glowcap_relay_runtime_release(runtime, null, 0, null);
+    };
+
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
+    const table = keyedTable(provider);
+    try harness.startKeyedDial(table, 91);
+    try harness.waitForConnect(io, table, 91);
+    var conn: u64 = 0;
+    var failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_connect.?(table.ctx, 91, &conn, &failure));
+
+    // The close is in flight when the reactor ends, so only the provider can
+    // finish it. The connection's CLOSED record is the reactor's last act.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.conn_close.?(table.ctx, conn, &failure));
+    relay_archive.white_box.failReactor(runtime, error.WakeDrainFailed);
+    _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_CLOSED);
+    failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, table.conn_close.?(table.ctx, conn, &failure));
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.conn_close.?(table.ctx, conn, &failure));
+
+    // Nothing would poll a new connection, so the dial is refused at start.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, harness.keyedDialCode(table, 92));
+
+    released = true;
+    const result = c.ReleaseResult.fromRaw(relay_archive.glowcap_relay_runtime_release(runtime, null, 0, null));
+    try std.testing.expectEqual(.consumed, result.ownership);
+    server_joined = true;
+    try server_future.await(io);
+}
+
 test "relay C provider holds a connection's events until finish_connect hands over its id" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
