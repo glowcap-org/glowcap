@@ -495,6 +495,13 @@ pub fn Projection(
                 runtime.mutex.unlock();
                 return GLOWCAP_OK;
             };
+            if (runtime.hasTerminalFailure() and !state.release_complete.load(.acquire)) {
+                // The reactor ends at a terminal failure, so no graceful
+                // close would ever finish. Close here: the I/O lock waits out
+                // a reactor call still inside this connection.
+                state.closeAndRetain();
+                state.release_complete.store(true, .release);
+            }
             if (state.release_complete.load(.acquire)) {
                 const failure = state.claimFailure();
                 std.debug.assert(runtime.by_id.remove(conn_id));

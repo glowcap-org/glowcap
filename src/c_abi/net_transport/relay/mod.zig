@@ -24,6 +24,12 @@ pub const white_box = if (@import("builtin").is_test) struct {
     pub const ConnectionState = @import("connection/state.zig").State;
     /// `glowcap_relay_runtime_new` with a test-owned allocator.
     pub const runtimeNewWith = runtimeNewIn;
+    /// End the reactor with a terminal failure, as a wake fault does.
+    pub fn failReactor(relay_runtime: ?*GlowcapRelayRuntime, cause: anyerror) void {
+        const multiplexed = &payloadFromOpaque(relay_runtime).?.runtime;
+        multiplexed.noteFailure(cause);
+        multiplexed.signalControl();
+    }
 } else struct {};
 
 pub const GlowcapRelayConfig = contract.GlowcapRelayConfig;

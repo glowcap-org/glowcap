@@ -45,7 +45,7 @@ pub fn Machine(
 
             runtime.mutex.lock();
             defer runtime.mutex.unlock();
-            if (runtime.stopping.load(.acquire) or findLocked(runtime, job.request_id) != null)
+            if (runtime.refusesWork() or findLocked(runtime, job.request_id) != null)
                 return error.ConnectionLost;
             try runtime.jobs.append(runtime.allocator, job);
             errdefer _ = runtime.jobs.pop();

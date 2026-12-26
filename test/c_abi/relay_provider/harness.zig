@@ -49,6 +49,11 @@ pub fn drain(
 
 /// Start one keyed-relay dial to a fixed test identity.
 pub fn startKeyedDial(table: *const c.GlowcapMultiplexedTransport, request_id: u64) !void {
+    try std.testing.expectEqual(c.GLOWCAP_OK, keyedDialCode(table, request_id));
+}
+
+/// The provider's answer to one keyed dial request.
+pub fn keyedDialCode(table: *const c.GlowcapMultiplexedTransport, request_id: u64) i32 {
     const identity = glowcap.crypto.SecretKey.fromSeed(
         @as([glowcap.crypto.seed_bytes]u8, @splat(0x63)),
     );
@@ -66,10 +71,7 @@ pub fn startKeyedDial(table: *const c.GlowcapMultiplexedTransport, request_id: u
         .hint_wire_form = c.GLOWCAP_HINTS_MAP,
     };
     var failure = c.transport_provider.emptyProviderFailure();
-    try std.testing.expectEqual(
-        c.GLOWCAP_OK,
-        table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure),
-    );
+    return table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure);
 }
 
 /// Wait for the dial's connect record. Until `finish_connect` hands over the
