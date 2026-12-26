@@ -252,6 +252,9 @@ pub const Connection = struct {
     /// their one pollable descriptor and one caller-owned deadline. A refused
     /// wait is the failure's cause unless the transport latched its own. At
     /// the deadline the transport's held failure comes first, then `CloseTimedOut`.
+    /// A blocking iroh stream has no descriptor to wait on. Its close waits for
+    /// the partner's acknowledgement up to the Rust library's own bound, whatever
+    /// `timeout_ms` says.
     pub fn closeGracefully(self: *Connection, timeout_ms: i32) ?foundation.FailureChain {
         std.debug.assert(timeout_ms >= 0);
         const deadline = clock.nowMs(self.io) +| timeout_ms;

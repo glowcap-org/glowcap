@@ -28,12 +28,14 @@
 //!   `catch_unwind` and maps a panic to the function's error return.
 //!
 mod channel;
+mod close;
 mod conn;
 mod constants_gen;
 mod peer_connection;
 mod signaling;
 
 use channel::*;
+use close::*;
 
 use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
@@ -42,8 +44,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use bytes::BytesMut;
-use tokio::runtime::Handle;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
 use webrtc::peer_connection::{
 	PeerConnection, PeerConnectionEventHandler, RTCIceCandidateInit, RTCIceServer, RTCPeerConnectionIceEvent,
@@ -68,13 +69,6 @@ const CHANNEL_LABEL: &str = "ocapn";
 /// per-endpoint cost, so a process holding many endpoints, or one endpoint
 /// holding many peers, should say what it wants instead.
 const WORKER_THREADS: usize = 2;
-
-/// Maximum time the crate may retain one peer after glowcap has committed its
-/// local close. WebRTC close is control-plane teardown, not application grace.
-/// It must not make the endpoint's final release barrier unbounded. Fifteen
-/// seconds matches the transport-level dead-peer bound used by the iroh
-/// sidecar and is ample for SCTP/DTLS shutdown without licensing a stuck task.
-const PEER_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 // The wire vocabulary shared with the Zig resident, which owns it in
 // `src/net/transport/webrtc/sidecar.zig`: the return codes `OK`, `ERR`,
@@ -297,6 +291,12 @@ struct PeerShared {
 	/// Signalled when C try-write admits bytes, and when close releases a drain
 	/// task waiting for work.
 	outbound_ready: Arc<Notify>,
+	/// Signalled when the drain task has handed every admitted packet to WebRTC.
+	outbound_sent: Notify,
+	/// Whether ICE last reported a working path to the partner.
+	partner_reachable: AtomicBool,
+	/// Turns true once the peer's close is over, which ends its channel tasks.
+	retired: watch::Sender<bool>,
 	open: Arc<Mutex<OpenGate>>,
 	/// Locally gathered ICE candidates, serialized as JSON, awaiting the caller
 	/// to drain and ferry to the far peer.
@@ -617,8 +617,11 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(
 	unsafe { borrowed(endpoint, ERR as isize, drain) }
 }
 
-/// Release an endpoint. Peers retain the runtime defensively, but callers must
-/// still release every peer first so no readiness can outlive its owner.
+/// Release an endpoint after every peer created from it is released. Waits for
+/// those peers' closes and channel tasks, which end within `PEER_CLOSE_TIMEOUT`
+/// of each peer's release. Answers `OK`, or `ERR` when a peer's close dropped
+/// admitted packets, failed or timed out, or one of its tasks panicked. A peer
+/// that is still unreleased has no such bound, and this call waits for it.
 ///
 /// # Safety
 /// `endpoint` must be null or an owned endpoint handle not previously freed.

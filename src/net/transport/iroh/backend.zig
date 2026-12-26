@@ -217,11 +217,11 @@ pub fn CompletionBackend(comptime Platform: type) type {
 
             var it = self.conns.iterator();
             while (it.next()) |entry| {
-                sidecar.glowcap_iroh_sidecar_conn_free(entry.value_ptr.cconn);
+                sidecar.releaseConn(entry.value_ptr.cconn);
             }
             self.conns.deinit();
             self.by_id.deinit();
-            while (self.accept_stash.popFront()) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+            while (self.accept_stash.popFront()) |cconn| sidecar.releaseConn(cconn);
             self.accept_stash.deinit(self.allocator);
             self.platform.deinit();
             self.wake_channel.deinit();
@@ -317,7 +317,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const entry = self.conns.getPtr(fd) orelse return;
             std.debug.assert(entry.pending.read_ud == null and entry.pending.write_ud == null);
             std.debug.assert(self.by_id.remove(self.resident.loopConnId(entry.cconn)));
-            sidecar.glowcap_iroh_sidecar_conn_free(entry.cconn);
+            sidecar.releaseConn(entry.cconn);
             std.debug.assert(self.conns.remove(fd));
         }
 
@@ -371,7 +371,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const ud = self.accept_ud orelse return;
             const cconn = self.accept_stash.popFront() orelse return;
             const fd = self.allocFd(cconn) catch |err| {
-                sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+                sidecar.releaseConn(cconn);
                 self.ready.appendReserved(.{ .user_data = ud, .result = -1, .failure = err, .failure_origin = .retired_arrival });
                 self.accept_ud = null;
                 return;
@@ -387,11 +387,11 @@ pub fn CompletionBackend(comptime Platform: type) type {
             while (!self.accept_enabled or self.accept_stash.len < max_accept_stash) {
                 const cconn = sidecar.glowcap_iroh_sidecar_endpoint_try_accept(self.endpoint) orelse return;
                 if (!self.accept_enabled) {
-                    sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+                    sidecar.releaseConn(cconn);
                     continue;
                 }
                 if (sidecar.glowcap_iroh_sidecar_conn_set_nonblocking(self.endpoint, cconn) != 0) {
-                    sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+                    sidecar.releaseConn(cconn);
                     continue;
                 }
                 self.accept_stash.pushBackAssumeCapacity(cconn);
@@ -458,7 +458,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                     self.ready.appendReserved(.{ .user_data = ud, .result = -1 });
                     self.accept_ud = null;
                 }
-                while (self.accept_stash.popFront()) |cconn| sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+                while (self.accept_stash.popFront()) |cconn| sidecar.releaseConn(cconn);
                 self.stashAccepts();
                 self.ready.appendReserved(.{ .user_data = user_data, .result = 0 });
                 return;
@@ -497,7 +497,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                 };
                 const cconn: *CConn = @ptrCast(opaque_conn);
                 self.bindFd(fd, cconn) catch |err| {
-                    sidecar.glowcap_iroh_sidecar_conn_free(cconn);
+                    sidecar.releaseConn(cconn);
                     self.ready.appendReserved(.{ .user_data = done.value, .result = -1, .failure = err });
                     return;
                 };

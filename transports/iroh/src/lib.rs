@@ -43,7 +43,10 @@ mod key_agreement_test;
 #[cfg(test)]
 mod lifecycle_test;
 mod nonblocking;
+#[cfg(test)]
+mod release_test;
 
+use conn::farewell;
 use connect::*;
 use nonblocking::*;
 
@@ -52,11 +55,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::fd::AsRawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use iroh::address_lookup::memory::MemoryLookup;
-use iroh::endpoint::{ConnectError, Connection, ConnectionError, RecvStream, SendStream, presets};
+use iroh::endpoint::{ConnectError, Connection, ConnectionError, RecvStream, SendStream, StoppedError, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -98,10 +101,11 @@ const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// the timeout beside it, so it is stated rather than assumed.
 const IROH_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Maximum lifetime of an admitted non-blocking write after local close. The
-/// loop-facing free remains immediate, while a peer that never restores QUIC
-/// flow-control credit cannot strand a detached task and its bounded batch for
-/// the endpoint's remaining lifetime. Endpoint release then allows its connection
+/// How long a released connection waits for its partner to acknowledge the last
+/// bytes. On the blocking surface `conn_free` itself waits. On the readiness
+/// surface `conn_free` returns at once and the writer task waits, so a peer that
+/// never restores QUIC flow-control credit cannot strand that task and its
+/// bounded batch for the endpoint's remaining lifetime. Endpoint release then allows its connection
 /// closes the same bound again to drain, or `SILENT_CLOSE_TIMEOUT` when the
 /// endpoint has received no datagram.
 const CLOSE_DRAIN_TIMEOUT: std::time::Duration = IDLE_TIMEOUT;
@@ -289,6 +293,9 @@ pub struct GlowcapIrohConn {
 	rt: tokio::runtime::Handle,
 	conn: Connection,
 	send: Mutex<Option<SendStream>>,
+	/// Set once a blocking write succeeds. A connection that wrote nothing has no
+	/// bytes for its release to wait on.
+	written: AtomicBool,
 	recv: Mutex<Option<RecvStream>>,
 	/// Serializes the one ownership transition that takes both streams. The
 	/// steady read/write path still locks each direction independently.
@@ -525,6 +532,10 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_close(ep: *mut GlowcapIro
 /// one `glowcap_iroh_sidecar_endpoint_close` started, and waits for peers to
 /// acknowledge the queued connection closes, for `CLOSE_DRAIN_TIMEOUT` at most.
 /// The longest release is therefore those two bounds added together.
+///
+/// Returns 0 after shutdown, or -1 when teardown, the close, a connection's
+/// release, or a writer task panicked. A connection that was lost or whose write
+/// failed answers that on its own handle and never fails this release.
 ///
 /// An endpoint that has received no datagram has completed no handshake. It has
 /// no writers, and its second wait is only `SILENT_CLOSE_TIMEOUT`, whose

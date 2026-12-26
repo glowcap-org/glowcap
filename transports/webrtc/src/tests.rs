@@ -8,6 +8,7 @@ use crate::signaling::*;
 use std::io::{Read, Write};
 use std::time::Duration;
 
+mod farewell;
 mod ice_config;
 mod terminal;
 
@@ -78,6 +79,9 @@ fn test_shared(
 			closed: false,
 		})),
 		outbound_ready: Arc::new(Notify::new()),
+		outbound_sent: Notify::new(),
+		partner_reachable: AtomicBool::new(false),
+		retired: watch::Sender::new(false),
 		open,
 		local_candidates: Arc::new(Mutex::new(CandidateQueue::new())),
 		remote_candidates: Mutex::new(RemoteCandidates {

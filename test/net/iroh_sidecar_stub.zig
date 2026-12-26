@@ -7,6 +7,8 @@ const crypto = @import("crypto");
 const iroh = @import("iroh");
 
 pub var conn_free_count: usize = 0;
+/// The partner never acknowledges, so every release answers -1.
+pub var conn_free_fails = false;
 pub var admission_enabled = false;
 pub var admission_fails = false;
 pub var ready_records: usize = 0;
@@ -29,6 +31,7 @@ pub var accept_burst: usize = 0;
 
 pub fn reset() void {
     conn_free_count = 0;
+    conn_free_fails = false;
     admission_enabled = false;
     admission_fails = false;
     ready_records = 0;
@@ -86,8 +89,9 @@ export fn glowcap_iroh_sidecar_conn_write(_: *anyopaque, _: [*]const u8, _: usiz
 export fn glowcap_iroh_sidecar_conn_flush(_: *anyopaque) callconv(.c) i32 {
     return 0;
 }
-export fn glowcap_iroh_sidecar_conn_free(_: *anyopaque) callconv(.c) void {
+export fn glowcap_iroh_sidecar_conn_free(_: *anyopaque) callconv(.c) i32 {
     conn_free_count += 1;
+    return if (conn_free_fails) -1 else 0;
 }
 export fn glowcap_iroh_sidecar_endpoint_close(_: *anyopaque) callconv(.c) void {
     endpoint_closed = true;

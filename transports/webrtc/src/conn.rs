@@ -94,7 +94,10 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_conn_try_send_packet(
 	unsafe { borrowed(peer, ERR as isize, send) }
 }
 
-/// Close the channel, waking any packet receiver with end of stream.
+/// Close the channel, waking any packet receiver with end of stream. No packet is
+/// admitted afterward, and every packet admitted before is sent to the partner
+/// ahead of the close, for `CLOSE_DRAIN_TIMEOUT` at most. Returns at once, and
+/// `endpoint_free` waits for that delivery and reports packets it dropped.
 /// Idempotent. `peer_free` still frees the handle afterward.
 ///
 /// # Safety
@@ -112,7 +115,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_conn_close(peer: *mut GlowcapWeb
 		// buffer now, and closing while a runtime task still holds a message
 		// makes shutdown depend on the crate's internals to make progress.
 		publish_peer_closed(&peer.shared);
-		close_peer_async(peer);
+		close_shared_async(&peer.shared);
 	}))
 	.is_err()
 	{
@@ -120,8 +123,8 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_conn_close(peer: *mut GlowcapWeb
 	}
 }
 
-/// Free a peer created by `peer_new`, closing its connection and releasing its
-/// reference to the endpoint-owned runtime.
+/// Free a peer created by `peer_new`, closing its connection as `conn_close` does
+/// and releasing its reference to the endpoint-owned runtime.
 ///
 /// # Safety
 /// `peer` must have come from `peer_new` and not been freed. Null is ignored.
@@ -137,7 +140,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_free(peer: *mut GlowcapWebr
 		reclaimed(peer, |peer| {
 			// Same ordering as `conn_close`: free a parked poller before closing.
 			publish_peer_closed(&peer.shared);
-			close_peer_async(&peer);
+			close_shared_async(&peer.shared);
 			// `peer` drops here; the endpoint owns the shared runtime.
 			Ok::<(), core::convert::Infallible>(())
 		})

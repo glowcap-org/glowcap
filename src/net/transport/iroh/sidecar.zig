@@ -28,7 +28,7 @@ pub extern fn glowcap_iroh_sidecar_conn_remote_node_id(conn: *const CConn, out_k
 pub extern fn glowcap_iroh_sidecar_conn_read(conn: *CConn, buf: [*]u8, len: usize) isize;
 pub extern fn glowcap_iroh_sidecar_conn_write(conn: *CConn, buf: [*]const u8, len: usize) isize;
 pub extern fn glowcap_iroh_sidecar_conn_flush(conn: *CConn) i32;
-pub extern fn glowcap_iroh_sidecar_conn_free(conn: *CConn) void;
+pub extern fn glowcap_iroh_sidecar_conn_free(conn: *CConn) i32;
 pub extern fn glowcap_iroh_sidecar_endpoint_close(ep: *CEndpoint) void;
 pub extern fn glowcap_iroh_sidecar_endpoint_free(ep: *CEndpoint) i32;
 
@@ -47,6 +47,16 @@ pub extern fn glowcap_iroh_sidecar_conn_set_nonblocking(ep: *CEndpoint, conn: *C
 pub extern fn glowcap_iroh_sidecar_conn_id(conn: *const CConn) usize;
 pub extern fn glowcap_iroh_sidecar_conn_try_read(conn: *CConn, buf: [*]u8, len: usize) isize;
 pub extern fn glowcap_iroh_sidecar_conn_try_write(conn: *CConn, buf: [*]const u8, len: usize) isize;
+
+/// Release a connection whose owner has no last bytes to answer for: one that
+/// wrote nothing on the blocking surface, or one on the readiness surface,
+/// whose writer task delivers the last bytes after this returns. Neither waits
+/// for the partner. A blocking connection that wrote is released in `stream.zig`.
+pub fn releaseConn(conn: *CConn) void {
+    // tolerant: a connection of either kind answers -1 only when its teardown
+    // panicked, and the sidecar keeps that for `endpoint_free` to report.
+    _ = glowcap_iroh_sidecar_conn_free(conn);
+}
 
 /// `conn_try_read` / `conn_try_write` return this when the operation cannot make
 /// progress without blocking. Distinct from 0 (clean end of stream) and -1

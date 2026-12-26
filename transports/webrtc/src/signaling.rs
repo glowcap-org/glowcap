@@ -57,6 +57,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				closed: false,
 			})),
 			outbound_ready: Arc::new(Notify::new()),
+			outbound_sent: Notify::new(),
+			partner_reachable: AtomicBool::new(false),
+			retired: watch::Sender::new(false),
 			open: Arc::new(Mutex::new(OpenGate {
 				open: false,
 				closed: false,
@@ -68,10 +71,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				early: CandidateQueue::new(),
 			}),
 		});
-		let handler = Arc::new(PeerEvents {
-			shared: shared.clone(),
-			runtime: endpoint.runtime().handle().clone(),
-		});
+		let handler = Arc::new(PeerEvents { shared: shared.clone() });
 		let pc = match peer_connection::build(
 			endpoint.runtime(),
 			handler,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				Err(_) => return std::ptr::null_mut(),
 			};
 			*shared.dc.lock().unwrap() = Some(dc.clone());
-			wire_channel(dc, shared.clone());
+			wire_channel(dc, &shared);
 		}
 
 		let peer = Box::new(GlowcapWebrtcPeer { shared, pc });

@@ -114,8 +114,11 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_write(
 			None => return -1,
 		};
 		match conn.rt.block_on(send.write_all(src)) {
-			// `caller_slice` bounded the length by `isize::MAX` bytes.
-			Ok(()) => src.len() as isize,
+			Ok(()) => {
+				conn.written.store(true, Ordering::Relaxed);
+				// `caller_slice` bounded the length by `isize::MAX` bytes.
+				src.len() as isize
+			}
 			Err(_) => -1,
 		}
 	};
@@ -135,12 +138,45 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_flush(conn: *mut GlowcapIrohC
 	unsafe { borrowed(conn, -1, |conn| if conn.conn.close_reason().is_some() { -1 } else { 0 }) }
 }
 
-/// Gracefully close the connection: finish the send stream (the partner's read
-/// sees clean end of stream) and queue a QUIC close. Idempotent. Borrows the
-/// handle. `glowcap_iroh_sidecar_conn_free` runs it first, so it is not
-/// exported: no C caller needs the close without the free.
-fn conn_close(conn: &GlowcapIrohConn) {
-	if catch_unwind(AssertUnwindSafe(|| {
+/// The partner did not acknowledge every byte of a finished stream.
+#[derive(Debug)]
+pub(crate) struct Unacknowledged;
+
+/// End a send stream so that its partner keeps the last bytes: finish it, then
+/// wait until `deadline` for the partner to acknowledge every byte. Closing the
+/// QUIC connection earlier would discard whatever is still in flight. Fails when
+/// the deadline passes, the partner stops the stream, or the connection is lost
+/// first. A partner that closed the connection reads no more, so nothing is owed
+/// to it and its close is a success. Both surfaces release through here.
+pub(crate) async fn farewell(mut send: SendStream, deadline: tokio::time::Instant) -> Result<(), Unacknowledged> {
+	send.finish().map_err(|_| Unacknowledged)?;
+	match tokio::time::timeout_at(deadline, send.stopped()).await {
+		Ok(Ok(None) | Err(StoppedError::ConnectionLost(ConnectionError::ApplicationClosed(_)))) => Ok(()),
+		Ok(Ok(Some(_)) | Err(_)) | Err(_) => Err(Unacknowledged),
+	}
+}
+
+/// Run the farewell of a blocking connection and wait for it. The runtime polls
+/// it and this thread waits on a channel, because `Handle::block_on` panics when
+/// the caller is itself inside a Tokio runtime.
+fn farewell_blocking(rt: &tokio::runtime::Handle, send: SendStream) -> Result<(), Unacknowledged> {
+	let (done, outcome) = std::sync::mpsc::sync_channel(1);
+	rt.spawn(async move {
+		let deadline = tokio::time::Instant::now() + CLOSE_DRAIN_TIMEOUT;
+		// best-effort: the receiver outlives this send, since the caller waits for it.
+		let _ = done.send(farewell(send, deadline).await);
+	});
+	outcome.recv().unwrap_or(Err(Unacknowledged))
+}
+
+/// Close the connection gracefully. The readiness surface hands its last bytes to
+/// the writer task and returns. The blocking surface waits for the partner to
+/// acknowledge what it wrote, then closes QUIC, and the partner reads every byte
+/// before its end of stream. Fails when accepted bytes may be lost.
+/// `glowcap_iroh_sidecar_conn_free` runs this first, so it is not exported: no C
+/// caller needs the close without the free.
+fn conn_close(conn: &GlowcapIrohConn) -> Result<(), Unacknowledged> {
+	catch_unwind(AssertUnwindSafe(|| {
 		// On the readiness surface, ownership has already transferred to the
 		// tasks. Let the writer drain every admitted byte and finish its stream;
 		// closing the QUIC connection here would discard the final owned batch.
@@ -153,51 +189,63 @@ fn conn_close(conn: &GlowcapIrohConn) {
 			drop(out);
 			nb.close_work.notify_one();
 			nb.write_work.notify_one();
-			return;
+			return Ok(());
 		}
-		if let Ok(mut send) = conn.send.try_lock()
-			&& let Some(send) = send.as_mut()
-		{
-			// Best-effort graceful finish, but only when no writer is mid-call:
-			// blocking on `send` here would deadlock a writer parked on QUIC
-			// flow control, which the `conn.close()` below is what unblocks.
-			if send.finish().is_err() {
-				conn.writers.record_failure();
-			}
-		}
-		// The compatibility surface may have a thread parked in a blocking call;
-		// close the connection to wake it without waiting on its stream lock.
+		// Take the stream only when no writer is mid-call. Waiting for the lock
+		// would deadlock with a writer parked on QUIC flow control, which the
+		// close below unblocks and which then answers -1 to its own caller.
+		let send = conn.send.try_lock().ok().and_then(|mut send| send.take());
+		let delivered = match send {
+			_ if !conn.written.load(Ordering::Relaxed) => Ok(()),
+			Some(send) => farewell_blocking(&conn.rt, send),
+			None => Err(Unacknowledged),
+		};
+		// A thread may be parked in a blocking call. Closing the connection wakes
+		// it without waiting on its stream lock.
 		conn.conn.close(0u32.into(), b"");
+		delivered
 	}))
-	.is_err()
-	{
+	.unwrap_or_else(|_| {
 		conn.writers.record_failure();
-	}
+		Err(Unacknowledged)
+	})
 }
 
 /// Release a connection handle. Closes the connection if still open. Every
-/// connection must be freed before its endpoint.
+/// connection must be freed before its endpoint. Returns 0, or -1 when accepted
+/// bytes may not have reached the partner or the teardown failed. The handle is
+/// freed on every outcome.
+///
+/// A blocking connection that wrote bytes waits here until the partner has
+/// acknowledged all of them, for `CLOSE_DRAIN_TIMEOUT` at most. One that wrote
+/// nothing, or whose write is still parked on another thread, closes without
+/// waiting. The answer is -1 when the wait ends without the acknowledgement, and
+/// when a parked write kept release from waiting for the bytes written before it.
+/// A partner that closed the connection first reads no more, which is a success.
+/// A readiness connection never waits here. Its writer task does this instead, and
+/// nothing reports what that task could not deliver.
 ///
 /// Safe to call while another thread is parked in a blocking `conn_read` or
 /// `conn_write` on the same handle (the teardown a binding hits when it releases
 /// a connection whose inbound loop is still parked on a read): closing the QUIC
-/// connection makes the parked call return at once, and acquiring both stream
+/// connection makes the parked call return, and acquiring both stream
 /// locks before the drop fences against it, once the locks are free, no
 /// blocking call is still borrowing this box, so the free below cannot race one.
 ///
 /// # Safety
 /// `conn` must be null or an owned connection handle not already freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_free(conn: *mut GlowcapIrohConn) {
+pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_free(conn: *mut GlowcapIrohConn) -> i32 {
 	// SAFETY: this function's `# Safety` contract makes `conn` null or an owned connection handle from `make_conn`
 	// that has not been freed, and `as_ref` maps null to `None`. `conn_ref` is last used before `reclaimed`
 	// takes the allocation back.
 	let Some(conn_ref) = (unsafe { conn.as_ref() }) else {
-		return;
+		return 0;
 	};
-	// Unblock any parked blocking read/write (closes the connection without
-	// taking a stream lock, so a writer parked on flow control cannot deadlock).
-	conn_close(conn_ref);
+	// Deliver the last bytes, then close, which unblocks any parked blocking read
+	// or write. It never waits for a stream lock, so a writer parked on flow
+	// control cannot deadlock it.
+	let closed = conn_close(conn_ref);
 	if conn_ref.nb.get().is_none() {
 		let _ = catch_unwind(AssertUnwindSafe(|| {
 			// Fence: wait out an in-flight blocking call. A reader/writer holds
@@ -212,7 +260,7 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_free(conn: *mut GlowcapIrohCo
 	// freed memory.
 	let writers = conn_ref.writers.clone();
 	// SAFETY: the lock fence ended all borrows, and this call owns the allocation.
-	if unsafe {
+	let reclaimed = unsafe {
 		reclaimed(conn, |inner| {
 			let inner = *inner;
 			// The reader has no useful work after local release; abort it. The writer
@@ -225,10 +273,11 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_free(conn: *mut GlowcapIrohCo
 			}
 			Ok::<(), core::convert::Infallible>(())
 		})
-	} != 0
-	{
+	};
+	if reclaimed != 0 {
 		writers.record_failure();
 	}
+	if closed.is_err() { -1 } else { reclaimed }
 }
 
 #[cfg(test)]

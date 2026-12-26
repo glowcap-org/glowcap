@@ -178,9 +178,8 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_conn_set_nonblocking(
 		let reader = ep.rt.spawn(nb_reader(nb.clone(), recv));
 		let writer_permit = conn_ref.writers.acquire();
 		let writer = ep.rt.spawn(async move {
-			if nb_writer(nb, send).await.is_ok() {
-				writer_permit.succeed();
-			}
+			nb_writer(nb, send).await;
+			writer_permit.succeed();
 		});
 		let _ = conn_ref.nb_tasks.set((reader, writer));
 		// The connection starts writable: the loop may flush as soon as it has
