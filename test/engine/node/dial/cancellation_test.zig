@@ -30,6 +30,26 @@ test "a give accepted after owner cancellation opens no dial and fails its answe
     try std.testing.expect(node.nextAction() == null);
 }
 
+test "dial effect admission and rollback act only on the scheduled route" {
+    var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x47)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(.{});
+    try node.acceptInlineGive(recipient, 1, "give", "ocapn://127.0.0.1%3A9050.tcp");
+    const ticket = node.nextAction().?.dial.pending;
+    node.rollbackDialEffect(ticket, 0);
+    node.rollbackDialEffect(ticket, 0);
+    for ([_]usize{ 1, std.math.maxInt(usize) }) |index| {
+        try std.testing.expect(!node.dialEffectBeginnable(ticket, index));
+        try std.testing.expect(!node.beginDialEffect(ticket, index));
+    }
+    try std.testing.expect(node.dialEffectBeginnable(ticket, 0));
+    try std.testing.expect(node.beginDialEffect(ticket, 0));
+    node.rollbackDialEffect(ticket, std.math.maxInt(usize));
+    try std.testing.expect(!node.beginDialEffect(ticket, 0));
+    try std.testing.expect(node.pendingDialForCompletion(ticket, 0) != null);
+}
+
 test "a cancelled dial whose executor refused it leaves without a cancellation report" {
     var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x46)));
     defer node.deinit();
