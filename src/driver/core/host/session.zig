@@ -194,11 +194,8 @@ pub const HostSession = struct {
     pub fn takeOutbound(self: *HostSession) HostError!?foundation.Frame {
         try self.host.refuseReentry();
         // Taking bytes is what makes queued pressure actionable, so a refused
-        // resume pump gets its bounded retry (see `Host.resume_pump_refused`),
-        // and the Node actions this session's pressure parked come back to the
-        // queue on the seats their parking reserved (ADR-0017).
+        // resume pump gets its bounded retry (see `Host.resume_pump_refused`).
         self.host.resume_pump_refused = false;
-        host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
         const channel = self.sealed orelse {
             const frame = self.served.takeOutbound() orelse return null;
             self.wakePressured();
@@ -218,17 +215,41 @@ pub const HostSession = struct {
         };
     }
 
-    /// A taken CapTP frame is the outbound drain pressured work waits for: an
-    /// enliven, and the events the waterline held
-    /// (`Served.FedProgress.held`). Either marks the session for the pump
-    /// that continues it.
+    /// A taken CapTP frame that leaves the session under its waterline marks
+    /// it for the pump when work waits on that pressure: an enliven, a parked
+    /// Node action, or the events the waterline held
+    /// (`Served.FedProgress.held`). A drain reports no relief of its own
+    /// (`Peer.latchOutboundRelief`), so this is its wake.
     fn wakePressured(self: *HostSession) void {
         const peer = self.served.port.peer;
-        const events_freed = peer.hasEvent() and !peer.outboundSaturated();
-        if (self.flow.enliven == .pressured) {
-            self.flow.enliven = .ready;
-        } else if (!events_freed) return;
-        host_pump.markDirty(self.host, self.peer_handle);
+        if (peer.outboundSaturated()) return;
+        if (self.flow.enliven == .pressured or peer.hasEvent() or
+            self.host.parked_node_actions.contains(self.peer_handle))
+            host_pump.markDirty(self.host, self.peer_handle);
+    }
+
+    /// The pump found this session at its waterline. When work is parked on
+    /// that pressure, latch the relief that brings the pump back
+    /// (`Peer.latchOutboundRelief`). A relief clears its latch, so a session
+    /// that fills again before the pump reaches it needs the latch set again.
+    /// Fails with `OutOfMemory`, the session marked for the next pump.
+    pub fn awaitPressureCleared(self: *HostSession) error{OutOfMemory}!void {
+        if (self.flow.enliven != .pressured and !self.host.parked_node_actions.contains(self.peer_handle)) return;
+        self.served.port.peer.latchOutboundRelief() catch |err| {
+            host_pump.markDirty(self.host, self.peer_handle);
+            return err;
+        };
+    }
+
+    /// The pump found this session under its waterline, so the work parked on
+    /// its pressure continues: the Node actions return to the queue on the
+    /// seats their parking reserved (ADR-0017), and a pressured enliven is
+    /// ready again. Both wakes end here, a taken frame (`wakePressured`) and
+    /// the relief a saturated session latched for a charge that falls with
+    /// no frame.
+    pub fn pressureCleared(self: *HostSession) void {
+        host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
+        if (self.flow.enliven == .pressured) self.flow.enliven = .ready;
     }
 
     /// One transport-ready packet: `prefixBytes()` followed by the owned

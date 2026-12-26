@@ -124,7 +124,8 @@ fn pumpVerb(self: *Host) !void {
 /// (`endSession`). An ending whose cleanup fails records that failure on
 /// its session, and the drain continues.
 ///
-/// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`,
+/// What returns: a session drive's `OutOfMemory` or `OutboundBackpressure`
+/// and a parked enliven's `OutOfMemory` (`enliven_parking.advance`), each of
 /// which leaves the session dirty, and a refusal of the shared Vat
 /// (`VatReleased`, `ReenteredAdmission`) from a session's drive or a local
 /// turn. A local turn's `OutOfMemory`, a Node action's failure, and the resume
@@ -148,6 +149,7 @@ fn drainWork(self: *Host) !void {
                     // An ending session already queued its terminal actions.
                     // Never advance an ingress or encode turn on its Peer again.
                     if (session.isTerminating()) continue :work;
+                    if (session.outboundPressured()) try session.awaitPressureCleared() else session.pressureCleared();
                     const progress = session.served.driveFedBudgeted(&self.vat) catch |err| switch (err) {
                         error.EventServeOutOfMemory => {
                             // The event was already removed from Peer.events before
@@ -197,12 +199,19 @@ fn drainWork(self: *Host) !void {
                     // when a taken frame makes room (`HostSession.takeOutbound`)
                     // or its charge falls under the budget (`Served.holdsEvents`).
                     if (progress == .drained and session.flow.enliven == .ready)
-                        enliven_parking.advance(self, session);
+                        try enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
                         session.flow.enliven == .idle and
                         session.pendingOperations() == 0 and
                         !self.parked_node_actions.contains(peer_handle))
                     {
+                        // A queued Node action may be one this session owes,
+                        // returned from its parked row. The finish waits for
+                        // the queue to empty and looks again.
+                        if (self.node.hasAction()) {
+                            scheduleDeferredSessionWork(self, peer_handle);
+                            continue :work;
+                        }
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
                     }
@@ -279,11 +288,15 @@ fn drainNodeAction(self: *Host) !bool {
 
 /// Move the peeked Node action off the shared queue into `recipient`'s parked
 /// row (ADR-0017): the recipient's outbound pressure is that partner's flow
-/// control, and the queue behind it belongs to other sessions. Every fallible
+/// control, and the queue behind it belongs to other sessions. It returns
+/// when the pump finds the recipient under its waterline
+/// (`HostSession.pressureCleared`). Every fallible
 /// step precedes the take, including the queue seat the action returns to, so
 /// a refusal here leaves the action at the queue head and this pass ends on
 /// the pressure as before, while the return never allocates.
 fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
+    // A saturated recipient reports the charge that falls with no frame.
+    if (self.sessions.get(recipient)) |session| try session.served.port.peer.latchOutboundRelief();
     const gop = try self.parked_node_actions.getOrPut(self.allocator, recipient);
     if (!gop.found_existing) gop.value_ptr.* = .empty;
     errdefer if (!gop.found_existing) {
@@ -295,9 +308,9 @@ fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
 }
 
 /// Return `recipient`'s parked Node actions to the queue, in the order they
-/// parked, on the seats their parking reserved. Called when the embedder
-/// takes that recipient's outbound bytes and when the recipient's session is
-/// released: a parked deferred settle also owes projections to other
+/// parked, on the seats their parking reserved. Called when the pump finds
+/// the recipient under its waterline and when the recipient's session ends or
+/// is released: a parked deferred settle also owes projections to other
 /// sessions, and an action bound only for the released recipient finds no
 /// session and is consumed.
 pub fn requeueParkedNodeActions(self: *Host, recipient: engine.PeerHandle) void {
@@ -417,6 +430,9 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
                     const reason: engine.Broken = .{ .detail = f.reason.text, .cause = f.reason.cause };
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
+                    // An ending session hears nothing more, and the pump no
+                    // longer visits it to return a parked row.
+                    if (!session.wireLive()) return .done;
                     session.served.port.peer.sendAnswerTargetResolutionCopying(
                         answer.answer,
                         .{ .@"break" = .{ .message = reason.render(&buffer) } },

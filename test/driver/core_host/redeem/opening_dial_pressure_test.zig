@@ -5,6 +5,7 @@ const glowcap = @import("glowcap");
 const fixtures = @import("opening_dial_test.zig");
 const harness = @import("../harness.zig");
 const test_host = @import("../../../support/core_host.zig");
+const pressure_support = @import("../../../support/pressure.zig");
 
 const tcp = glowcap.ocapn.model.transport.tcp;
 const iroh = glowcap.ocapn.model.transport.iroh;
@@ -210,6 +211,38 @@ test "core host: opening dial: outbound drain resumes adopted waiters" {
     try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
     try std.testing.expect(joined.result() == .ready);
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
+}
+
+test "core host: opening dial: a waiter refused at the waterline resumes when the charge falls with no frame to take" {
+    const allocator = std.testing.allocator;
+    var client = fixtures.newHost(allocator, 0x78);
+    defer client.deinit();
+    var server = fixtures.newHost(allocator, 0x79);
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const ref = harness.tcpSturdyref(address, "one");
+    const accepted = try harness.publishAndOpenAccepted(&server, tcp, address, &.{});
+    _ = try accepted.served.publish(&server.vat, "one", harness.Widget, .{});
+    const first = try fixtures.openDial(&client, tcp, ref);
+    const joined = try client.enlivenCapability(allocator, ref);
+    defer joined.deinit();
+    const pair = harness.Pair{ .ah = &client, .a = first.session, .bh = &server, .b = accepted };
+    try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+
+    // The session holds a charge and no encoded frame, so no outbound drain
+    // will ever report the relief.
+    const held = try pressure_support.hold(first.session.served.port.peer);
+    try std.testing.expect(try client.exporterDialed(first.ticket, 0, first.session));
+    _ = try harness.drainActions(allocator, &.{&client}, &dials);
+    try std.testing.expect(first.session.flow.enliven == .pressured);
+    try std.testing.expect(!first.session.served.hasOutbound());
+
+    held.release();
+    try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+    try std.testing.expect(joined.result() == .ready);
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
 }
 

@@ -161,6 +161,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A reply or a sturdyref fetch waiting on a session's outbound pressure now continues when that pressure clears without a frame being taken. Before, it waited until the embedder next took bytes for that session, which could be never.
 - A Host no longer keeps a capability it returned from a call when nobody receives the reply. A partner that asked for no answer, or released the answer before the reply, could make a Host hold one more object per call until the session closed.
 - A session whose outbound queue is full leaves the calls it has already accepted waiting until the queue has room for their replies, and runs each one as the queue drains. Before, calls released together, such as those sent ahead to an answer that then settled, all ran at once and their replies grew the queue past its limit.
 - Releasing a promise on a session whose outbound queue is full now succeeds, since the release frees what the peer holds for it. Before, it was refused with `OutboundBackpressure` and the caller had to try again.
