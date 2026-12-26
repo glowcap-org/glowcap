@@ -474,11 +474,16 @@ fn peer_release_joins_its_close_at_endpoint_release() {
 	// SAFETY: `peer` is the non-null owned handle `peer_new` returned (asserted above), closed (idempotently) and then
 	// freed exactly once here; `endpoint` is the live handle from `test_endpoint_new`, freed after its only peer and
 	// not used again.
-	unsafe {
+	let shared = unsafe {
+		let shared = Arc::downgrade(&(*peer).shared);
 		glowcap_webrtc_sidecar_conn_close(peer);
 		glowcap_webrtc_sidecar_peer_free(peer);
 		assert_eq!(glowcap_webrtc_sidecar_endpoint_free(endpoint), OK);
-	}
+		shared
+	};
+	// An offering peer owns a data channel from birth. Nothing may keep the
+	// peer, and through it the endpoint's runtime, alive past endpoint release.
+	assert!(shared.upgrade().is_none());
 }
 
 /// An oversized length or capacity is refused at entry: an in-range call on the
