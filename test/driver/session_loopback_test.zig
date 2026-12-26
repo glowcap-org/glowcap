@@ -588,7 +588,20 @@ fn settleUnobservedCapabilityOnce(io: std.Io, address: ip.IpAddress, allocator: 
         .fulfilled => |arg| try std.testing.expectEqualStrings("object", arg.string),
         .broken => return error.CallBroke,
     }
-    const greeter_again = switch (try echoed.settle(arena)) {
+    // The capability fits in the reply itself, with no caller storage.
+    var empty = std.heap.FixedBufferAllocator.init(&.{});
+    {
+        // Refuse the answer release after the copy has acquired its retain.
+        const peer = echoed.home.served.port.peer;
+        const before = peer.pending_send_bytes;
+        const registry = &session.runtime.core.capabilities;
+        const held = registry.retainCount(greeter);
+        peer.pending_send_bytes = std.math.maxInt(usize);
+        defer peer.pending_send_bytes = before;
+        try std.testing.expectError(error.OutboundBackpressure, echoed.settle(empty.allocator()));
+        try std.testing.expectEqual(held, registry.retainCount(greeter));
+    }
+    const greeter_again = switch (try echoed.settle(empty.allocator())) {
         .fulfilled => |arg| switch (arg) {
             .capability => |cap| cap,
             else => return error.WrongReplyShape,

@@ -48,6 +48,30 @@ test "remote capability cleanup survives session cancellation and termination" {
     try std.testing.expectError(error.UnknownCapability, host.releaseCapability(second, 1));
 }
 
+test "capability receipts preserve repeated occurrences and unwind a stale suffix" {
+    const a = std.testing.allocator;
+    var host = test_host.init(a, @splat(0x65), .{ .thread_policy = .unchecked });
+    defer host.deinit();
+    const ref = try host.retainLocalCapability(try host.vat.spawn(LocalActor, .{}));
+    defer host.releaseCapabilityTerminal(ref);
+    const stale = try host.retainLocalCapability(try host.vat.spawn(LocalActor, .{}));
+    host.releaseCapabilityTerminal(stale);
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+
+    const values = [_]core.Value{
+        .{ .capability = ref },
+        .{ .tagged = .{ .tag = "nested", .value = &.{.{ .capability = ref }} } },
+        .{ .capability = stale },
+    };
+    try std.testing.expectError(error.UnknownCapability, host.retainValueCapabilities(arena.allocator(), &values));
+    try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(ref));
+    const held = try host.retainValueCapabilities(arena.allocator(), values[0..2]);
+    defer host.releaseCapabilityRetains(held);
+    try std.testing.expectEqualSlices(core.Capability, &.{ ref, ref }, held);
+    try std.testing.expectEqual(@as(?u64, 3), host.capabilities.retainCount(ref));
+}
+
 fn nestedValue(backing: [][1]core.Value, containers: usize) core.Value {
     backing[containers][0] = .{ .void = {} };
     var depth = containers;

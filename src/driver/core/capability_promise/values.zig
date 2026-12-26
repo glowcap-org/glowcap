@@ -7,7 +7,6 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const model = @import("model");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const settled_data = @import("settled_data.zig");
@@ -17,20 +16,14 @@ const Host = host_mod.Host;
 
 /// Everything the clone walk can refuse. The walk is recursive, so its set is
 /// spelled from the non-recursive steps it takes.
-pub const CloneError = error{ ValueTooDeep, ValueTooLarge, UnknownCapability } ||
+const CloneError = settled_data.FitRefusal ||
     std.mem.Allocator.Error ||
     foundation.error_sets.Of(capability.Registry.retainResolved);
 
-/// A structural copy: capabilities keep their identity whatever they settled
-/// to. Held replies and answer data are read through this one.
-pub fn cloneValues(
-    self: *Host,
-    allocator: std.mem.Allocator,
+const Snapshot = struct {
     values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-) CloneError![]value_mod.Value {
-    return cloneSlice(self, allocator, values, retained, null, 0);
-}
+    retained: []const capability.Ref,
+};
 
 /// The copy a send queues. A promise that already settled to data lowers as
 /// that data at the depth it sits, so the copy also refuses data that would not
@@ -40,103 +33,69 @@ pub fn cloneForSend(
     self: *Host,
     allocator: std.mem.Allocator,
     values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-) CloneError![]value_mod.Value {
-    var room = settled_data.Room.forSend(self);
-    return cloneSlice(self, allocator, values, retained, &room, 0);
-}
-
-/// The items of the container at `depth`. `room` is what a send may read
-/// through, and null makes the copy structural (`cloneValues`).
-fn cloneValuesAt(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError![]value_mod.Value {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return cloneSlice(self, allocator, values, retained, room, depth + 1);
-}
-
-/// `values` as elements at `depth`.
-fn cloneSlice(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError![]value_mod.Value {
-    const out = try allocator.alloc(value_mod.Value, values.len);
-    for (values, 0..) |value, index|
-        out[index] = try cloneValue(self, allocator, value, retained, room, depth);
-    return out;
-}
-
-fn cloneValue(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    value: value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError!value_mod.Value {
-    return switch (value) {
-        .bytes => |bytes| .{ .bytes = try allocator.dupe(u8, bytes) },
-        .symbol => |symbol| .{ .symbol = try allocator.dupe(u8, symbol) },
-        .capability => |ref| blk: {
-            // A send lowers a promise that settled to data as that data, at the
-            // depth the capability sits, so the data must fit there.
-            // A reference the Host does not hold reads as nothing here, and
-            // the retain below refuses it.
-            if (room) |send_room| try settled_data.fits(self, send_room, &value, depth);
-            const owned = try self.capabilities.retainResolved(ref);
-            errdefer _ = self.capabilities.release(self.allocator, owned, 1) catch unreachable;
-            try retained.append(allocator, owned);
-            break :blk .{ .capability = owned };
-        },
-        .@"error" => |reason| .{ .@"error" = .{
-            .message = try allocator.dupe(u8, reason.message),
-        } },
-        .string => |string| .{ .string = try allocator.dupe(u8, string) },
-        .integer => |integer| .{ .integer = integer },
-        .integers => |words| blk: {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            break :blk .{ .integers = try allocator.dupe(i64, words) };
-        },
-        .boolean => |boolean| .{ .boolean = boolean },
-        .list => |items| .{ .list = try cloneValuesAt(self, allocator, items, retained, room, depth) },
-        .void => .{ .void = {} },
-        .float64 => |float| .{ .float64 = float },
-        .set => |items| .{ .set = try cloneValuesAt(self, allocator, items, retained, room, depth) },
-        .tagged => |tagged| .{ .tagged = .{
-            .tag = try allocator.dupe(u8, tagged.tag),
-            .value = try cloneValuesAt(self, allocator, tagged.value, retained, room, depth),
-        } },
-        .keyword => |keyword| .{ .keyword = try allocator.dupe(u8, keyword) },
-        .big_integer => |big| .{ .big_integer = .{
-            .negative = big.negative,
-            .digits = try allocator.dupe(u8, big.digits),
-        } },
-        .@"struct" => |entries| blk: {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            const out = try allocator.alloc(value_mod.Value.StructEntry, entries.len);
-            for (entries, 0..) |entry, index| out[index] = .{
-                .key = try allocator.dupe(u8, entry.key),
-                .value = try cloneValue(self, allocator, entry.value, retained, room, depth + 1),
-            };
-            break :blk .{ .@"struct" = out };
-        },
+) CloneError!Snapshot {
+    var copy = SendCopy{
+        .host = self,
+        .allocator = allocator,
+        .room = settled_data.Room.forSend(self),
     };
+    errdefer self.releaseCapabilityRetains(copy.retained.items);
+    const owned = try copy.slice(values, 0);
+    return .{ .values = owned, .retained = copy.retained.items };
 }
 
-pub fn rollbackRetains(self: *Host, retained: []const capability.Ref) void {
-    var index = retained.len;
-    while (index != 0) {
-        index -= 1;
-        const retired = self.capabilities.release(self.allocator, retained[index], 1) catch unreachable;
-        std.debug.assert(retired == null);
+const SendCopy = struct {
+    host: *Host,
+    allocator: std.mem.Allocator,
+    retained: std.ArrayList(capability.Ref) = .empty,
+    room: settled_data.Room,
+
+    fn slice(self: *SendCopy, values: []const value_mod.Value, depth: usize) CloneError![]value_mod.Value {
+        const out = try self.allocator.alloc(value_mod.Value, values.len);
+        for (out, values) |*dest, value| dest.* = try self.item(value, depth);
+        return out;
     }
-}
+
+    fn item(self: *SendCopy, value: value_mod.Value, depth: usize) CloneError!value_mod.Value {
+        return switch (value) {
+            inline .bytes, .symbol, .string, .keyword => |bytes, tag| @unionInit(value_mod.Value, @tagName(tag), try self.allocator.dupe(u8, bytes)),
+            .capability => |ref| blk: {
+                // A send lowers a promise that settled to data as that data, at the
+                // depth the capability sits, so the data must fit there.
+                // A reference the Host does not hold reads as nothing here, and
+                // the retain below refuses it.
+                try settled_data.fits(self.host, &self.room, &value, depth);
+                const owned = try self.host.capabilities.retainResolved(ref);
+                errdefer _ = self.host.capabilities.release(self.host.allocator, owned, 1) catch unreachable;
+                try self.retained.append(self.allocator, owned);
+                break :blk .{ .capability = owned };
+            },
+            .@"error" => |reason| .{ .@"error" = .{
+                .message = try self.allocator.dupe(u8, reason.message),
+            } },
+            .integers => |words| blk: {
+                _ = try value_mod.itemsDepth(depth);
+                break :blk .{ .integers = try self.allocator.dupe(i64, words) };
+            },
+            .integer, .boolean, .void, .float64 => value,
+            inline .list, .set => |items, tag| @unionInit(value_mod.Value, @tagName(tag), try self.slice(items, try value_mod.itemsDepth(depth))),
+            .tagged => |tagged| .{ .tagged = .{
+                .tag = try self.allocator.dupe(u8, tagged.tag),
+                .value = try self.slice(tagged.value, try value_mod.itemsDepth(depth)),
+            } },
+            .big_integer => |big| .{ .big_integer = .{
+                .negative = big.negative,
+                .digits = try self.allocator.dupe(u8, big.digits),
+            } },
+            .@"struct" => |entries| blk: {
+                const child_depth = try value_mod.itemsDepth(depth);
+                const out = try self.allocator.alloc(value_mod.Value.StructEntry, entries.len);
+                for (entries, 0..) |entry, index| out[index] = .{
+                    .key = try self.allocator.dupe(u8, entry.key),
+                    .value = try self.item(entry.value, child_depth),
+                };
+                break :blk .{ .@"struct" = out };
+            },
+        };
+    }
+};

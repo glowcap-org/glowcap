@@ -204,63 +204,20 @@ fn unshared(session: *HostSession, position: u64) bool {
     return session.served.port.peer.session_state.exportRefcount(.from(position)) == 1;
 }
 
-fn countValueCapabilitiesAt(
-    values: []const value_mod.Value,
-    depth: usize,
-) error{ OutOfMemory, ValueTooDeep }!usize {
-    var count: usize = 0;
-    for (values) |*value| {
-        const added: usize = switch (value.*) {
-            .capability => 1,
-            .integers => blk: {
-                _ = try itemsDepth(depth);
-                break :blk 0;
-            },
-            .list, .set => |items| try countValueCapabilitiesAt(items, try itemsDepth(depth)),
-            .tagged => |tagged| try countValueCapabilitiesAt(tagged.value, try itemsDepth(depth)),
-            .@"struct" => |entries| blk: {
-                const items_depth = try itemsDepth(depth);
-                var nested: usize = 0;
-                for (entries) |entry| nested = std.math.add(
-                    usize,
-                    nested,
-                    try countValueCapabilitiesAt(&.{entry.value}, items_depth),
-                ) catch return error.OutOfMemory;
-                break :blk nested;
-            },
-            else => 0,
-        };
-        count = std.math.add(usize, count, added) catch return error.OutOfMemory;
+fn countOccurrence(count: *usize, _: capability.Ref) !void {
+    count.* = std.math.add(usize, count.*, 1) catch return error.OutOfMemory;
+}
+
+const RetainReceipt = struct {
+    host: *Host,
+    refs: []capability.Ref,
+    len: usize = 0,
+
+    fn acquire(self: *RetainReceipt, ref: capability.Ref) !void {
+        self.refs[self.len] = try self.host.capabilities.retainResolved(ref);
+        self.len += 1;
     }
-    return count;
-}
-
-fn countValueCapabilities(values: []const value_mod.Value) error{ OutOfMemory, ValueTooDeep }!usize {
-    return countValueCapabilitiesAt(values, 0);
-}
-
-fn retainValueCapabilitiesInto(
-    self: *Host,
-    values: []const value_mod.Value,
-    out: []capability.Ref,
-    index: *usize,
-    depth: usize,
-) !void {
-    for (values) |*value| switch (value.*) {
-        .capability => |ref| {
-            out[index.*] = try self.capabilities.retainResolved(ref);
-            index.* += 1;
-        },
-        .list, .set => |items| try retainValueCapabilitiesInto(self, items, out, index, try itemsDepth(depth)),
-        .tagged => |tagged| try retainValueCapabilitiesInto(self, tagged.value, out, index, try itemsDepth(depth)),
-        .@"struct" => |entries| {
-            const items_depth = try itemsDepth(depth);
-            for (entries) |entry|
-                try retainValueCapabilitiesInto(self, &.{entry.value}, out, index, items_depth);
-        },
-        else => {},
-    };
-}
+};
 
 /// Take one Host retain on every capability in `values`, in walk order, for
 /// an owner such as a Loam call that needs a separate receipt. Local delivery
@@ -271,12 +228,15 @@ pub fn retainValueCapabilities(
     arena: std.mem.Allocator,
     values: []const value_mod.Value,
 ) ![]capability.Ref {
-    const retained = try arena.alloc(capability.Ref, try countValueCapabilities(values));
-    var index: usize = 0;
-    errdefer releaseCapabilityRetains(self, retained[0..index]);
-    try retainValueCapabilitiesInto(self, values, retained, &index, 0);
-    std.debug.assert(index == retained.len);
-    return retained;
+    var count: usize = 0;
+    for (values) |*value| try value.forEachCapability(&count, countOccurrence);
+    if (count == 0) return &.{};
+
+    var receipt = RetainReceipt{ .host = self, .refs = try arena.alloc(capability.Ref, count) };
+    errdefer releaseCapabilityRetains(self, receipt.refs[0..receipt.len]);
+    for (values) |*value| try value.forEachCapability(&receipt, RetainReceipt.acquire);
+    std.debug.assert(receipt.len == count);
+    return receipt.refs;
 }
 
 /// Release retains `retainValueCapabilities` took, while their owner still

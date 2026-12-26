@@ -4,6 +4,7 @@
 const std = @import("std");
 const BreakCause = @import("foundation").break_cause.BreakCause;
 const host_mod = @import("../../host.zig");
+const value_copy = @import("../../value_copy.zig");
 const value_mod = @import("../../value.zig");
 const action_mod = @import("../action.zig");
 const Host = host_mod.Host;
@@ -72,17 +73,20 @@ pub const LocalReply = union(enum) {
     value: *const value_mod.Value,
 
     pub fn own(self: LocalReply, host: *Host, allocator: std.mem.Allocator) !value_mod.Value {
-        const copy = @import("../../value_copy.zig").copy;
-        switch (self) {
-            .plain => |arg| return copy(value_mod.Value, allocator, arg.*),
-            .value => |value| {
-                const owned = try copy(value_mod.Value, allocator, value.*);
-                try retainValues(host, &.{owned});
-                return owned;
-            },
-        }
+        return switch (self) {
+            .plain => |arg| value_copy.copy(value_mod.Value, allocator, arg.*),
+            .value => |value| ownValue(host, allocator, value.*),
+        };
     }
 };
+
+/// Copy one reply directly into its destination. The root travels by value
+/// and the copy itself records every retain, including repeated references.
+pub fn ownValue(self: *Host, allocator: std.mem.Allocator, value: value_mod.Value) !value_mod.Value {
+    const owned = try value_copy.copy(value_mod.Value, allocator, value);
+    try retainValues(self, &.{owned});
+    return owned;
+}
 
 /// Acquire each occurrence independently. The stable tree is the rollback
 /// receipt if a later capability has already retired.

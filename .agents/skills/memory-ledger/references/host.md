@@ -252,8 +252,9 @@ custody costs.
     before publication.
   - A drained completion moves to its vow row without another clone
     (`holdDrained`). The Zig Session's drive keeps its retains there, and
-    `takeHeld` clones the reply once into the caller's arena when `settle`
-    reads it, for a reply no listener awaited.
+    `takeHeld` uses `completion.ownValue` when `settle` reads a reply no
+    listener awaited. Only descendants and byte leaves need arena storage.
+    The copied tree records retains for rollback if answer release fails.
   - Actions move through drains and parked tables without another clone. Their
     inline arena state, the diagnostic presence word of a local completion (it
     has no originating peer), and archive-neutral turn failure text add inline

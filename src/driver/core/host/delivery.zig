@@ -68,10 +68,9 @@ fn beginDeliverNamedValues(
     const arena = try pending.begin(&session.served, &self.vat, mode, verb, terminal);
     errdefer pending.msg_arena.deinit();
     pending.completion = namedCompletion(session);
-    var retained: std.ArrayList(capability.Ref) = .empty;
-    errdefer promise_values.rollbackRetains(self, retained.items);
-    const held = try promise_values.cloneForSend(self, arena, values, &retained);
-    pending.held = .{ .ctx = session, .values = held, .deliver = deliverHeldValues };
+    const snapshot = try promise_values.cloneForSend(self, arena, values);
+    errdefer self.releaseCapabilityRetains(snapshot.retained);
+    pending.held = .{ .ctx = session, .values = snapshot.values, .deliver = deliverHeldValues };
     try session.served.armNamedFetch(&self.vat, pending, name);
     namedBegun(self, session);
 }

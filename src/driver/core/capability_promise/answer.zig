@@ -24,7 +24,7 @@ const capability_promise = @import("../capability_promise.zig");
 const operations = @import("operations.zig");
 const promise_chain = @import("chain.zig");
 const answer_outcome = @import("answer_outcome.zig");
-const promise_values = @import("values.zig");
+const completion = @import("../host/capabilities/completion.zig");
 const promise_pressure = @import("pressure.zig");
 const promise_projection = @import("projection.zig");
 const promise_row = @import("row.zig");
@@ -430,10 +430,8 @@ pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
     const seat = try arena.allocator().create(Row.SettledData.Seat);
-    var retained: std.ArrayList(capability.Ref) = .empty;
-    errdefer promise_values.rollbackRetains(self, retained.items);
-    const cloned = try promise_values.cloneValues(self, arena.allocator(), &.{value}, &retained);
-    return .{ .storage = arena.state, .value = cloned[0], .seat = seat };
+    const cloned = try completion.ownValue(self, arena.allocator(), value);
+    return .{ .storage = arena.state, .value = cloned, .seat = seat };
 }
 
 /// Give back what settled data owns: a Host retain per capability inside it

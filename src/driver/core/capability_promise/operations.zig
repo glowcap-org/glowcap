@@ -107,15 +107,13 @@ pub fn queuedCancel(id: capability.PromiseId) PendingCancel.Fallible {
 fn ownMessage(self: *Host, verb: ?[]const u8, values: []const value_mod.Value) !Row.PendingOperation.OwnedMessage {
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
-    var retained: std.ArrayList(capability.Ref) = .empty;
-    errdefer promise_values.rollbackRetains(self, retained.items);
     const owned_verb = if (verb) |method| try arena.allocator().dupe(u8, method) else null;
-    const owned_values = try promise_values.cloneForSend(self, arena.allocator(), values, &retained);
+    const snapshot = try promise_values.cloneForSend(self, arena.allocator(), values);
     return .{
         .storage = arena.state,
         .verb = owned_verb,
-        .values = owned_values,
-        .retained_capabilities = retained.items,
+        .values = snapshot.values,
+        .retained_capabilities = snapshot.retained,
     };
 }
 
@@ -133,7 +131,7 @@ fn queueMessage(
     errdefer self.promise_queues.remove(self.allocator, source.peer_handle, id);
     var message = try ownMessage(self, verb, values);
     errdefer {
-        promise_values.rollbackRetains(self, message.retained_capabilities);
+        self.releaseCapabilityRetains(message.retained_capabilities);
         message.storage.promote(self.allocator).deinit();
     }
     const result_vow = switch (kind) {

@@ -14,11 +14,10 @@ const capability_promise = @import("../capability_promise.zig");
 const host_mod = @import("../host.zig");
 const host_action = @import("../host/action.zig");
 const lower = @import("../host/capabilities/lower.zig");
-const promise_values = @import("../capability_promise/values.zig");
+const completion = @import("../host/capabilities/completion.zig");
 const release = @import("release.zig");
 const settlement = @import("settlement.zig");
 const value_mod = @import("../value.zig");
-const capability = @import("../capability.zig");
 
 const Host = host_mod.Host;
 
@@ -133,16 +132,16 @@ pub const Held = union(enum) {
 pub fn takeHeld(self: *Host, vow_id: u64, arena: std.mem.Allocator) !Held {
     const row = self.vows.get(vow_id) orelse return host_mod.HostError.NoSuchVow;
     if (!row.settled or row.handle_released or row.peer() == null) return .pending;
-    var retained: std.ArrayList(capability.Ref) = .empty;
-    errdefer promise_values.rollbackRetains(self, retained.items);
     const reply: value_mod.Reply = switch (row.completion) {
         .none => return .queued,
         .failed => |failed| .{ .broken = .{ .detail = try arena.dupe(u8, failed.message.bytes()), .cause = failed.cause } },
         .fulfilled => |fulfilled| if (row.held_retains)
-            .{ .fulfilled = (try promise_values.cloneValues(self, arena, &.{fulfilled.value}, &retained))[0] }
+            .{ .fulfilled = try completion.ownValue(self, arena, fulfilled.value) }
         else
             return error.AlreadySettled,
     };
+    // A refused wire release leaves the row and its original retains live.
+    errdefer if (reply == .fulfilled) lower.releaseValueCapabilitiesTerminal(self, &.{reply.fulfilled});
     try release.release(self, vow_id);
     return .{ .taken = reply };
 }
