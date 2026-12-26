@@ -31,7 +31,8 @@ pub const State = struct {
     claimed: bool = false,
     closed: std.atomic.Value(bool) = .init(false),
     release_requested: std.atomic.Value(bool) = .init(false),
-    release_complete: std.atomic.Value(bool) = .init(false),
+    /// Published and collected under the runtime lock.
+    release_complete: bool = false,
     raw_closed: bool = false,
     close_deadline_ms: ?i64 = null,
     close_events: c_short = 0,
