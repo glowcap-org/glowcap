@@ -204,6 +204,12 @@ pub const Attachment = struct {
         return .{ .target = entry.id };
     }
 
+    /// Take custody of one occurrence for already admitted attachment work.
+    pub fn retainOccurrence(self: *Attachment, ref: driver.Capability) !driver.Capability {
+        try self.host.claimOwner();
+        return self.host.capabilities.retainResolved(ref);
+    }
+
     /// Construct a dependent runtime facet from two live capabilities. The
     /// source id only selects the already-held endpoint entry. It never restores
     /// authority. Both actor retains transfer into the facet on successful spawn.
@@ -211,12 +217,10 @@ pub const Attachment = struct {
         if (self.closing) return error.AttachmentClosed;
         const source_entry = self.liveEntry(source) orelse return error.NotDurable;
         const guard = try self.host.retainLocalCapability(source_entry.actor.?);
-        const retained = self.host.retainValueCapabilities(self.allocator, &.{.{ .capability = target }}) catch |err| {
+        const held_target = self.retainOccurrence(target) catch |err| {
             self.host.releaseCapabilityTerminal(guard);
             return err;
         };
-        defer self.allocator.free(retained);
-        const held_target = retained[0];
         if (self.dependent_facets == std.math.maxInt(usize)) {
             self.host.releaseCapabilityTerminal(held_target);
             self.host.releaseCapabilityTerminal(guard);

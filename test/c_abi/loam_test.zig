@@ -217,15 +217,24 @@ test "Loam C value topology covers actual nested projections and owned reply con
     try std.testing.expect(traffic.demand.allocations <= projection.allocations);
     traffic.demand = .{};
     const Refused = struct {
-        fn capability(_: void, _: shared.GlowcapReference) !driver.Capability {
+        fn capability(_: void, _: shared.GlowcapReference) error{UnexpectedCapability}!driver.Capability {
             return error.UnexpectedCapability;
         }
     };
-    const result = try shared.valuesFromCWith(driver.Value, anyerror, {}, Refused.capability, allocator, args.ptr, args.len, 0, true);
+    const result = try shared.valueFromCWith(driver.Value, error{UnexpectedCapability}, {}, Refused.capability, allocator, args[0], 0, true);
     try std.testing.expect(traffic.demand.bytes <= copy.bytes);
     try std.testing.expect(traffic.demand.allocations <= copy.allocations);
-    try std.testing.expectEqualDeep(value, result[0]);
-    try std.testing.expect(result[0].tagged.value[0].@"struct"[0].value.string.ptr != value.tagged.value[0].@"struct"[0].value.string.ptr);
+    try std.testing.expectEqualDeep(value, result);
+    try std.testing.expect(result.tagged.value[0].@"struct"[0].value.string.ptr != value.tagged.value[0].@"struct"[0].value.string.ptr);
+
+    var scalar = shared.zero_argument;
+    scalar.kind = shared.GLOWCAP_ARG_INTEGER;
+    scalar.integer = 42;
+    const no_allocation = std.testing.failing_allocator;
+    try std.testing.expectEqualDeep(
+        driver.Value{ .integer = 42 },
+        try shared.valueFromCWith(driver.Value, error{UnexpectedCapability}, {}, Refused.capability, no_allocation, scalar, 0, true),
+    );
 }
 
 test "Loam C LMDB atomic resource creation and reopen" {

@@ -54,6 +54,7 @@ pub const Control = struct {
 
 pub fn control(raw: anytype) !*Control {
     const self: *Control = @ptrCast(@alignCast(raw orelse return error.NullPointer));
+    try self.owner.value.host.claimOwner();
     try owners.EvaluationGuard.check(self.owner.store);
     return self;
 }

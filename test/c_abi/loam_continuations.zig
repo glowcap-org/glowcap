@@ -104,6 +104,32 @@ fn references(value: c.GlowcapLoamEffectResult, expected: u64) ![2]shared.Glowca
     return .{ first, second };
 }
 
+const ForeignContinuation = struct {
+    handle: union(enum) {
+        pending: *c.GlowcapLoamPendingContinuation,
+        active: *c.GlowcapLoamContinuation,
+    },
+    code: i32 = 0,
+    wrong_thread: bool = false,
+
+    fn release(self: *ForeignContinuation) void {
+        self.code = switch (self.handle) {
+            .pending => |pending| c.glowcap_loam_pending_continuation_release(pending),
+            .active => |active| c.glowcap_loam_continuation_release(active),
+        };
+        var text: [96]u8 = undefined;
+        const len = c.glowcap_loam_last_error(&text, text.len);
+        self.wrong_thread = std.mem.find(u8, text[0..@min(len, text.len)], "WrongThread") != null;
+    }
+
+    fn expectRefusal(self: *ForeignContinuation) !void {
+        const thread = try std.Thread.spawn(.{}, release, .{self});
+        thread.join();
+        try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, self.code);
+        try std.testing.expect(self.wrong_thread);
+    }
+};
+
 pub fn check(owner: *c.embedding.Attachment, backend: *n.GlowcapLoamLmdb, probe: *Probe) !void {
     probe.owner = owner;
     try sizing();
@@ -123,6 +149,8 @@ pub fn check(owner: *c.embedding.Attachment, backend: *n.GlowcapLoamLmdb, probe:
     }
     try std.testing.expectEqual(@as(usize, 1), probe.callback_count);
     try std.testing.expectEqual(.uncertain, owner.store.value.phase);
+    var foreign_pending: ForeignContinuation = .{ .handle = .{ .pending = probe.pending.? } };
+    try foreign_pending.expectRefusal();
     var continuation: ?*c.GlowcapLoamContinuation = null;
     try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_pending_continuation_take(probe.pending, &continuation));
     var absent: u32 = 1;
@@ -141,6 +169,8 @@ pub fn check(owner: *c.embedding.Attachment, backend: *n.GlowcapLoamLmdb, probe:
     }
     try std.testing.expect(continuation != null);
     probe.pending = null;
+    var foreign_active: ForeignContinuation = .{ .handle = .{ .active = continuation.? } };
+    try foreign_active.expectRefusal();
     var execution: ?*c.GlowcapLoamEffectExecution = null;
     try executionRefusals(owner, backend, continuation.?, probe);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_continuation_execute_copying(continuation, 0, "get", 3, null, 0, 4096, &execution));

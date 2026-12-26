@@ -288,6 +288,35 @@ pub const PreparedCapability = struct {
     lowered: LoweredCapability,
     committed: bool = false,
 
+    /// A reply may share a projection across many leaves. Keep only the
+    /// receipts for fresh projections until the entire reply has decoded.
+    pub const Batch = struct {
+        host: *Host,
+        session: *HostSession,
+        arena: std.mem.Allocator,
+        receipts: @import("receipt_list.zig").ReceiptList(CapabilityLoweringReceipt, 1) = .{},
+
+        pub fn lower(self: *Batch, ref: capability.Ref) !model.Reference {
+            var prepared = try prepareCapability(self.host, self.session, ref);
+            errdefer prepared.deinit();
+            if (prepared.lowered.receipt) |receipt| {
+                try self.receipts.ensureOne(self.arena);
+                self.receipts.appendAssumeCapacity(receipt);
+            }
+            return prepared.reference();
+        }
+
+        pub fn commit(self: *Batch) void {
+            for (self.receipts.items()) |receipt| receipt.commit(self.host);
+            self.receipts.truncate(0);
+        }
+
+        pub fn deinit(self: *Batch) void {
+            rollbackCapabilityLowerings(self.host, self.receipts.items());
+            self.receipts.deinit(self.arena);
+        }
+    };
+
     pub fn reference(self: *const PreparedCapability) model.Reference {
         return self.lowered.reference;
     }

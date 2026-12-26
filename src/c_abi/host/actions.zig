@@ -35,12 +35,12 @@ pub fn resolverFulfill(
 pub fn resolverFulfillValue(host: ?*c.GlowcapHost, resolver_id: u64, value: ?*const shared.GlowcapArgument) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const c_value = value orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    const converted = marshal.valueMessageFromC(inst, null, 0, @ptrCast(c_value), 1) catch |err| return host_error.errToCode(err);
+    const converted = marshal.valueFromC(inst, c_value.*) catch |err| return host_error.errToCode(err);
     // Lowering rollback receipts must survive listener reentry, independently
     // of the C argument scratch a nested top-level call may reuse.
     var arena = std.heap.ArenaAllocator.init(inst.allocator);
     defer arena.deinit();
-    inst.core.resolverFulfillValue(resolver_id, converted.args[0], arena.allocator()) catch |err| return host_error.errToCode(err);
+    inst.core.resolverFulfillValue(resolver_id, converted, arena.allocator()) catch |err| return host_error.errToCode(err);
     return shared.GLOWCAP_OK;
 }
 

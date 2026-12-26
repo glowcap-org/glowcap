@@ -149,6 +149,9 @@ fn replyBehavior(
         // is refused, so the refusal lands after a leaf was lent.
         reply.pair = .{ args_support.argBytes("lent before the refusal"), leaf(c.GLOWCAP_ARG_BIG_INTEGER, "007") };
         out.* = container(c.GLOWCAP_ARG_LIST, &reply.pair);
+    } else if (std.mem.eql(u8, name, "bad-ref")) {
+        reply.items = .{ h.argRef(reply.widget), h.argRef(reply.widget), leaf(c.GLOWCAP_ARG_BIG_INTEGER, "007") };
+        out.* = container(c.GLOWCAP_ARG_LIST, &reply.items);
     } else if (std.mem.eql(u8, name, "bad-struct")) {
         // A struct holding a key and no value is refused after the leaf.
         reply.fields[0] = h.argStr("key");
@@ -452,6 +455,25 @@ test "a reply holding a reference and a lent byte leaf delivers both" {
     try std.testing.expectEqual(.fulfilled, settled.kind);
     try std.testing.expectEqualStrings(rig.reply.expectedText(0), settled.rendered[0..settled.rendered_len]);
     try std.testing.expectEqualStrings("[r x\"bytes-1\"]", settled.rendered[0..settled.rendered_len]);
+}
+
+test "a malformed served C reply rolls back its shared fresh projection" {
+    var rig: Rig = undefined;
+    try rig.open(0x96, "127.0.0.1:7996");
+    defer rig.deinit();
+    const unprojected = try retainLocal(rig.server(), "near");
+    defer h.expectOk(cd.glowcap_host_ref_release(rig.server(), &unprojected, 1)) catch unreachable;
+    rig.reply.widget = unprojected;
+    const exports = try cd.testing.exportCount(rig.pair.b);
+
+    const refused = try rig.call(&rig.plain_target, "bad-ref");
+    try std.testing.expect(refused.fired);
+    try std.testing.expectEqual(.failed, refused.kind);
+    try std.testing.expectEqual(exports, try cd.testing.exportCount(rig.pair.b));
+    try std.testing.expectEqual(@as(c_int, 1), cd.glowcap_host_session_is_open(rig.pair.b));
+
+    const valid = try rig.call(&rig.plain_target, "ref");
+    _ = try valid.requireRef();
 }
 
 test "a tell to a behavior that writes a reply succeeds and retains nothing" {

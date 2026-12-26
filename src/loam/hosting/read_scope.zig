@@ -143,9 +143,9 @@ pub const Scope = struct {
         const index = for (self.cache, 0..) |entry, index| {
             if (!entry.occupied) break index;
         } else return error.ContinuationCapacity;
-        const held = try self.owner.host.retainValueCapabilities(self.backing.working.allocator(), &.{.{ .capability = target }});
+        const held = try self.owner.retainOccurrence(target);
         self.retain();
-        self.cache[index] = .{ .occupied = true, .target = held[0], .role = role };
+        self.cache[index] = .{ .occupied = true, .target = held, .role = role };
         // spawn consumes Endpoint even on refusal; its destructor clears the
         // reserved weak entry and releases the independent target/scope retains.
         const actor = try self.owner.host.vat.spawn(driver.Hosting(Endpoint), .{ .inner = .{ .scope = self, .index = index } });

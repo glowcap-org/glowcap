@@ -315,6 +315,7 @@ pub const lastAbortToC = value.lastAbortToC;
 pub const sliceFromC = value.sliceFromC;
 pub const itemsFromC = value.itemsFromC;
 pub const argumentFromCWith = value.argumentFromCWith;
+pub const valueFromCWith = value.valueFromCWith;
 pub const argsFromCWith = value.argsFromCWith;
 pub const valuesFromCWith = value.valuesFromCWith;
 pub const argumentToCWith = value_to_c.argumentToCWith;
