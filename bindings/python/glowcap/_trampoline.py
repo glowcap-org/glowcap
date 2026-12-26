@@ -198,7 +198,7 @@ def _send_local(session, ctx: int, verb: str | None, args: list) -> RemotePromis
         except Exception as error:
             raise VowBroken(str(error) or type(error).__name__)
 
-    return RemotePromise(PromiseState.local(), begin)
+    return RemotePromise(PromiseState.Local(begin))
 
 
 async def _tell_local(session, ctx: int, verb: str | None, args: list) -> None:

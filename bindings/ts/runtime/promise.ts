@@ -342,7 +342,12 @@ export function sendFar(
 
 /** The state of a `RemotePromise`: `far`, `observer`, `local`, or `failed`. */
 export type PromiseState =
-	| { readonly tag: "far"; readonly vow: bigint; readonly hostOwner: VowOutcomeOwner }
+	| {
+		readonly tag: "far";
+		readonly vow: bigint;
+		readonly hostOwner: VowOutcomeOwner;
+		readonly project: (...projection: Projection) => RemotePromise;
+	}
 	| { readonly tag: "observer"; readonly vow: bigint; readonly hostOwner: VowOutcomeOwner }
 	// A local result borrows its wrappers. This bit carries selection only to
 	// a fresh native operation reached through Forward, without a new adapter.
@@ -392,15 +397,10 @@ export class RemotePromise extends Promise<Argument> {
 	#started = false;
 	readonly #resolve: (value: Argument | PromiseLike<Argument>) => void;
 	readonly #reject: (reason?: unknown) => void;
-	// Issues a projection op (index/untag/get) at this vow; set only for far.
-	readonly #project:
-		| ((...projection: Projection) => RemotePromise)
-		| undefined;
 
 	private constructor(
 		state: PromiseState,
 		begin: (trackGc: boolean) => Promise<Argument>,
-		project?: (...projection: Projection) => RemotePromise,
 	) {
 		// The executor only captures settlement functions. The factory schedules
 		// progress after construction; observation controls only result delivery.
@@ -414,7 +414,6 @@ export class RemotePromise extends Promise<Argument> {
 		this.#begin = begin;
 		this.#resolve = resolve;
 		this.#reject = reject;
-		this.#project = project;
 	}
 
 	/** A far answer that settles a host vow (pipelinable). */
@@ -424,7 +423,7 @@ export class RemotePromise extends Promise<Argument> {
 		begin: () => Promise<Argument>,
 		project: (...projection: Projection) => RemotePromise,
 	): RemotePromise {
-		return new RemotePromise({ tag: "far", vow, hostOwner }, begin, project);
+		return new RemotePromise({ tag: "far", vow, hostOwner, project }, begin);
 	}
 
 	/** A local-send handle (not pipelinable). */
@@ -495,13 +494,14 @@ export class RemotePromise extends Promise<Argument> {
 		// where it is awaited rather than throwing at the link that was
 		// written, which is the difference between one `.catch` and none.
 		if (this.#state.tag === "failed") return RemotePromise.failed(this.#state.error);
-		if (this.#state.tag !== "far" || this.#project === undefined) {
+		if (this.#state.tag !== "far") {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
 				"this promise is await-only and cannot be projected",
 			);
 		}
-		return this.#project(...projection);
+		const { project } = this.#state;
+		return project(...projection);
 	}
 
 	/** Pipeline an `op:index` for `i` at this answer (ADR-0004): a new
