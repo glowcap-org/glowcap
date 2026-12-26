@@ -116,6 +116,7 @@ fn adoptionErrorCode(err: anyerror) i32 {
     switch (err) {
         error.HostNotQuiescent => shared.setLastError("driver: release live sessions and borrowed actions, and report outstanding dials before transfer", .{}),
         error.ReenteredHost => shared.setLastError("driver: host transfer refused inside a callback", .{}),
+        error.WrongThread => shared.setLastError("driver: host transfer refused off the thread that drives the host: WrongThread", .{}),
         error.HostClosing => shared.setLastError("driver: a closing host cannot transfer to a new driver", .{}),
         else => shared.setLastError("driver: {s}", .{@errorName(err)}),
     }

@@ -26,6 +26,7 @@ const crypto = @import("crypto");
 /// Live sessions, borrowed actions, and outstanding dial effects still have
 /// an external owner.
 pub const RuntimeAdoptionError = error{
+    WrongThread,
     ReenteredHost,
     HostClosing,
     HostNotQuiescent,
@@ -35,6 +36,7 @@ pub const RuntimeAdoptionError = error{
 /// executor that took a dial action must report its result before transfer,
 /// even after the action's payload is no longer borrowed.
 pub fn checkRuntimeAdoption(self: *const Host) RuntimeAdoptionError!void {
+    try admission.checkOwnerIfClaimed(self);
     if (self.callback_latch.isHeld()) return error.ReenteredHost;
     if (self.lifecyclePhase() != .active) return error.HostClosing;
     if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action or
