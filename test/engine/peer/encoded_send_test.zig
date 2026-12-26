@@ -151,7 +151,7 @@ test "a deliver past the outbound budget is refused before it allocates" {
     @memset(big, 'x');
 
     try std.testing.expectError(
-        error.OutboundBackpressure,
+        error.OutboundTooLarge,
         peer.sendBorrowed(answeredDeliver(&.{.{ .bytes = big }})),
     );
     try std.testing.expect(peer.pending_send.isEmpty());

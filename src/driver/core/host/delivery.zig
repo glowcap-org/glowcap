@@ -27,32 +27,8 @@ const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
 /// Begin a caller-owned fetch-then-send chain as one session operation.
-pub fn beginSendNamed(
-    self: *Host,
-    session: *HostSession,
-    pending: *pending_send.PendingSend,
-    name: []const u8,
-    msg: actors.Message,
-    terminal: actors.Listener,
-) !void {
-    return beginDeliverNamed(self, session, pending, name, msg, terminal, false);
-}
-
-/// The fire-and-forget arm of the same admitted fetch/deliver transaction.
-pub fn beginTellNamed(
-    self: *Host,
-    session: *HostSession,
-    pending: *pending_send.PendingSend,
-    name: []const u8,
-    msg: actors.Message,
-    terminal: actors.Listener,
-) !void {
-    return beginDeliverNamed(self, session, pending, name, msg, terminal, true);
-}
-
-/// `beginSendNamed` for owning-tier values. `values` are borrowed for this
-/// call, and the chain keeps its own copy with a retain on each capability
-/// until the chain ends.
+/// `values` are borrowed for this call, and the chain keeps its own copy with
+/// a retain on each capability until the chain ends.
 pub fn beginSendNamedValues(
     self: *Host,
     session: *HostSession,
@@ -65,6 +41,7 @@ pub fn beginSendNamedValues(
     return beginDeliverNamedValues(self, session, pending, name, verb, values, terminal, .send);
 }
 
+/// The fire-and-forget arm of the same admitted fetch-then-deliver chain.
 pub fn beginTellNamedValues(
     self: *Host,
     session: *HostSession,
@@ -75,24 +52,6 @@ pub fn beginTellNamedValues(
     terminal: actors.Listener,
 ) !void {
     return beginDeliverNamedValues(self, session, pending, name, verb, values, terminal, .tell);
-}
-
-fn beginDeliverNamed(
-    self: *Host,
-    session: *HostSession,
-    pending: *pending_send.PendingSend,
-    name: []const u8,
-    msg: actors.Message,
-    terminal: actors.Listener,
-    tell_only: bool,
-) !void {
-    try admitNamed(self, session);
-    const completion = namedCompletion(session);
-    if (tell_only)
-        try session.served.beginTellNamedCompleting(&self.vat, pending, name, msg, terminal, completion)
-    else
-        try session.served.beginSendNamedCompleting(&self.vat, pending, name, msg, terminal, completion);
-    namedBegun(self, session);
 }
 
 fn beginDeliverNamedValues(

@@ -579,8 +579,8 @@ pub fn releaseCapabilityTerminalNested(self: *Host, ref: capability.Ref) void {
 }
 
 /// `releaseCapabilityTerminalNested` that returns a promise the release
-/// retires instead of retiring its row, for the loop in
-/// `capability_promise.abandon` that releases a chain one row at a time.
+/// retires instead of retiring its row, for the loops in
+/// `capability_promise/release.zig` that retire each row in turn.
 pub fn releaseLink(self: *Host, ref: capability.Ref) ?capability.PromiseId {
     self.assertOwner();
     const owed = releaseRetains(self, ref, 1) catch |err| return retireFailedRelease(self, ref, err);

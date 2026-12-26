@@ -21,7 +21,6 @@ NULL and the Host drops its entries at close.
 from __future__ import annotations
 
 import ctypes
-import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -226,13 +225,17 @@ def _host_key_material(identity: bytes) -> Iterator[ctypes.Array[ctypes.c_char]]
     """Lend the 64-byte seed that ``glowcap_host_new_in`` copies: the durable
     32-byte ``identity``, then a session-key root drawn here, at this binding's
     entropy boundary, because the library draws none (ADR-0028). The root is
+    read straight into the buffer, so no other object holds it. It is
     fresh per Host, so every CapTP session signs with its own key and a restart
     cannot recreate a prior session's handoff names. The buffer is cleared on
     exit, because the Host replaces its own copy of the root at each session."""
     material = (ctypes.c_char * 64)()
     try:
         ctypes.memmove(material, identity, 32)
-        ctypes.memmove(ctypes.byref(material, 32), secrets.token_bytes(32), 32)
+        root = memoryview(material).cast("B")[32:]
+        with open("/dev/urandom", "rb", buffering=0) as entropy:
+            if entropy.readinto(root) != len(root):
+                raise OSError("the system entropy source returned a short read")
         yield material
     finally:
         ctypes.memset(material, 0, len(material))

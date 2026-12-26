@@ -465,7 +465,7 @@ def _resolve_lib_path(stem: str) -> str:
         raise RuntimeError(
             "glowcap: could not resolve an absolute path for "
             f"{name}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache "
-            "(a bare library name is refused on Windows and macOS, where the loader also searches the working directory)"
+            "(a bare library name is refused on this system, where the loader also searches the working directory)"
         )
     _note(f"loading bare {name} via the OS search path")
     return name

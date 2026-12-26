@@ -115,8 +115,10 @@ pub fn checkCAbiResolvePorts(
             }
             // ADR-0023: refuse a bare library name where the loader also
             // searches the working directory (a planted library would load).
-            if (std.mem.find(u8, contents, "a bare library name is refused on Windows and macOS") == null) {
-                try appendViolation(gpa, violations, "{s}: must refuse a bare library name on Windows and macOS (ADR-0023)", .{path});
+            // The contract names those systems, and the shared cases hold
+            // each port to it.
+            if (std.mem.find(u8, contents, "bare_name_refused_os") == null) {
+                try appendViolation(gpa, violations, "{s}: must refuse a bare library name by the contract's `bare_name_refused_os` (ADR-0023)", .{path});
             }
         }
         // Extract hygiene (ADR-0023): reject links/traversal before extract.

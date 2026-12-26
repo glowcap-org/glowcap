@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Generic, TypeVar
 
 _State = TypeVar("_State")
@@ -12,8 +13,10 @@ class _DeferredReleases(Generic[_State]):
     """Release states the library refused, each held once, in arrival order.
 
     The lock is reentrant because the collector can run a finalizer on the
-    thread that already holds it. A finalizer only adds, so ``take`` removes
-    the states it copied and leaves any that arrived meanwhile.
+    thread that already holds it. ``drain`` takes one state at a time, so an
+    interrupt between releases leaves the rest held for the next drain. The
+    state in hand at an interrupt is not put back: its release may already have
+    consumed the handle, and a second release would free it twice.
     """
 
     def __init__(self) -> None:
@@ -24,12 +27,16 @@ class _DeferredReleases(Generic[_State]):
         with self._lock:
             self._states.setdefault(state)
 
-    def take(self) -> list[_State]:
-        with self._lock:
-            states = list(self._states)
-            for state in states:
+    def drain(self, release: Callable[[_State], object]) -> None:
+        """Retry each state held now, once. A state refused again is added
+        back by ``release`` and waits for the next drain."""
+        for _ in range(len(self)):
+            with self._lock:
+                state = next(iter(self._states), None)
+                if state is None:
+                    return
                 del self._states[state]
-        return states
+            release(state)
 
     def __len__(self) -> int:
         with self._lock:

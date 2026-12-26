@@ -6,6 +6,8 @@
 ;; takes every frame the core had queued by then. The session supplies the
 ;; pass and the close; this leaf owns only the thread and its phases.
 
+(require "../kept-thread.rkt")
+
 (provide make-outbound
          outbound-request!
          outbound-written-state
@@ -47,7 +49,8 @@
   (when (eq? (outbound-phase w) 'idle)
     (set-outbound-phase! w 'running)
     (call-with-parameterization (outbound-parameterization w)
-      (lambda () (thread (lambda () (run w)))))))
+      ;; Kept, because the session's close waits for this thread to exit.
+      (lambda () (kept-thread (lambda () (run w)))))))
 
 ;; Where pass `covering` stands: 'written once it has finished, 'exited when
 ;; the writer exited first, or 'pending. An exited writer closed the
@@ -148,6 +151,16 @@
       (if (eq? state 'pending)
           (begin (sync/timeout 5 progress) (loop))
           state)))
+
+  (test-case "the writer outlives the custodian its session was made under"
+    (define maker (make-custodian))
+    (define-values (w events progress)
+      (parameterize ([current-custodian maker]) (recording-writer)))
+    (check-eq? (await-state w (outbound-request! w) progress) 'written)
+    (custodian-shutdown-all maker)
+    (check-false (outbound-close-after-flush! w 'done))
+    (check-not-false (sync/timeout 5 progress))
+    (check-equal? (events) '(pass pass (finish done))))
 
   (test-case "a pass covers every request made before it began"
     (define-values (w events progress) (recording-writer))

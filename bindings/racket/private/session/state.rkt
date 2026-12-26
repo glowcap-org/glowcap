@@ -10,6 +10,7 @@
          "../errors.rkt"
          "../atomic.rkt"
          "../async.rkt"
+         "../kept-thread.rkt"
          "../pending-writes.rkt"
          "../host/state.rkt"
          "outbound.rkt")
@@ -67,12 +68,13 @@
 ;; writer's last pass and the transport's own close both wait on that partner,
 ;; so the wait ends after `timeout-ms`. The first call arms it, and the transport
 ;; closing disarms it. A loop-backed session's driver keeps the same deadline.
+;; Host close waits on this thread, so it outlives the caller that armed it.
 (define (arm-session-close-deadline! c timeout-ms)
   (define wait (close-wait (make-semaphore 0) #f))
   (when (and (not (host-loop-of (session-host c)))
              (box-cas-strong! (session-close-deadline c) #f wait))
     (void
-     (thread
+     (kept-thread
       (lambda ()
         (unless (sync/timeout (/ timeout-ms 1000.0) (semaphore-peek-evt (close-wait-done wait)))
           (dynamic-wind
@@ -91,12 +93,15 @@
          (sync (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
-;; End the transport under a write or close the partner never read, and return
-;; the failure.
+;; End the transport under a write the partner never read or a close of its own
+;; that never finished, and return the failure, which names the one it was.
 (define (abort-unread-close! c)
   (define failure
     (make-glowcap-error
-     ERR-TIMEOUT "the partner did not read the session's close before its deadline"))
+     ERR-TIMEOUT
+     (if (unbox (session-transport-close-started? c))
+         "the channel did not finish closing before its deadline"
+         "the partner did not read the session's close before its deadline")))
   (record-session-wire-failure! c failure)
   (define transport (async-connection-transport (session-async c)))
   (when (abortable-transport? transport)

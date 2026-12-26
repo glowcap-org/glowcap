@@ -201,14 +201,14 @@ pub const HostSession = struct {
         host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
         const channel = self.sealed orelse {
             const frame = self.served.takeOutbound() orelse return null;
-            self.wakePressuredEnliven();
+            self.wakePressured();
             self.traceOutboundFrame(&frame);
             return frame;
         };
         if (channel.takeWire(self.host.allocator) catch return error.OutOfMemory) |wire| return wire;
         if (!channel.isOpen()) return null;
         var frame = self.served.takeOutbound() orelse return null;
-        self.wakePressuredEnliven();
+        self.wakePressured();
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
         return channel.sealFrame(self.host.allocator, frame.bytes()) catch |err| {
@@ -218,11 +218,16 @@ pub const HostSession = struct {
         };
     }
 
-    /// A taken CapTP frame is the outbound drain a pressured enliven waits
-    /// for, so it marks the session for the pump that continues the enliven.
-    fn wakePressuredEnliven(self: *HostSession) void {
-        if (self.flow.enliven != .pressured) return;
-        self.flow.enliven = .ready;
+    /// A taken CapTP frame is the outbound drain pressured work waits for: an
+    /// enliven, and the events the waterline held
+    /// (`Served.FedProgress.held`). Either marks the session for the pump
+    /// that continues it.
+    fn wakePressured(self: *HostSession) void {
+        const peer = self.served.port.peer;
+        const events_freed = peer.hasEvent() and !peer.outboundSaturated();
+        if (self.flow.enliven == .pressured) {
+            self.flow.enliven = .ready;
+        } else if (!events_freed) return;
         host_pump.markDirty(self.host, self.peer_handle);
     }
 
@@ -242,21 +247,43 @@ pub const HostSession = struct {
 
     pub const StreamOutbound = TransportOutbound;
 
+    /// The next outbound frame. A drain that finds none resumes held input
+    /// once and looks again. A resume that still leaves nothing to take moved
+    /// nothing the transport can act on (the waterline is held by bytes that
+    /// are not frames yet, or memory was short), so it waits for the next
+    /// drain instead of trying again here.
     pub fn takeStreamOutbound(self: *HostSession) HostError!?StreamOutbound {
-        while (true) {
-            if (try self.takeOutbound()) |payload| {
-                var outbound = StreamOutbound{ .payload = payload };
-                if (self.sealed == null) {
-                    outbound.prefix_len = foundation.stream_framing.renderPrefix(
-                        &outbound.prefix,
-                        payload.bytes().len,
-                    ).len;
-                }
-                return outbound;
-            }
-            if (!self.flow.feed_resume_pending) return null;
-            try stream_feed.resumeFeedTail(self.host, self);
+        if (try self.takeFramedOutbound()) |outbound| return outbound;
+        if (!self.flow.feed_resume_pending) return null;
+        try self.resumeAtDrain();
+        return self.takeFramedOutbound();
+    }
+
+    fn takeFramedOutbound(self: *HostSession) HostError!?StreamOutbound {
+        const payload = try self.takeOutbound() orelse return null;
+        var outbound = StreamOutbound{ .payload = payload };
+        if (self.sealed == null) {
+            outbound.prefix_len = foundation.stream_framing.renderPrefix(
+                &outbound.prefix,
+                payload.bytes().len,
+            ).len;
         }
+        return outbound;
+    }
+
+    /// The drain's resume. A drain has no caller that can own an arbitrary
+    /// dispatch error, so a cause outside `HostError` ends the session with
+    /// that cause recorded, as a refused tail does. Allocation pressure moved
+    /// nothing, and the next drain tries again.
+    fn resumeAtDrain(self: *HostSession) HostError!void {
+        self.resumeHeldInput() catch |err| {
+            if (err == error.OutOfMemory) self.flow.feed_resume_pending = true;
+            inline for (@typeInfo(HostError).error_set.error_names.?) |name| {
+                if (err == @field(anyerror, name)) return @field(HostError, name);
+            }
+            host_pump.endSession(self.host, self, err);
+            return HostError.SessionCondemned;
+        };
     }
 
     pub fn takeTransportOutbound(self: *HostSession) HostError!?TransportOutbound {
@@ -267,6 +294,17 @@ pub const HostSession = struct {
             else
                 null,
         };
+    }
+
+    /// Leave held input for the drain that makes room. A drain that takes a
+    /// frame finds the cue when it runs out of frames, and a charge lowered
+    /// with no frame to take brings a drain through the relief latch, as it
+    /// does for refused input. Nothing is dispatched here, so a session that
+    /// stays at its waterline asks for no further drain.
+    fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
+        self.flow.feed_resume_pending = self.hasCompleteStreamInput();
+        if (!self.flow.feed_resume_pending) return;
+        self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
     }
 
     /// Resume input already retained by a previous feed, without treating an
@@ -282,14 +320,25 @@ pub const HostSession = struct {
         try self.host.checkSession(self);
         if (!self.canResumeStreamInput()) return;
         if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
+        try self.resumeHeldInput();
+    }
 
+    /// Move the input this session holds: the plaintext tail, then a sealed
+    /// channel's staged records. It stops at the opening hello and at the
+    /// waterline, and a session already there moves nothing. `resumeFeed` and
+    /// the outbound drain both resume through it, so the drain that makes
+    /// room moves everything a stop left behind.
+    fn resumeHeldInput(self: *HostSession) !void {
+        if (self.outboundPressured()) return self.awaitRelief();
         const was_open = self.served.port.peer.sessionIsOpen();
         if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
             try stream_feed.resumeFeedTail(self.host, self);
             if (!was_open and self.served.port.peer.sessionIsOpen()) return;
         }
         if (self.sealed) |channel| {
-            if (self.outboundPressured()) return;
+            // The tail's last frame reached the waterline with a record
+            // still staged.
+            if (self.outboundPressured()) return self.awaitRelief();
             if (channel.hasStagedInbound()) {
                 try self.host.feedBytes(self, &.{});
                 if (!was_open and self.served.port.peer.sessionIsOpen()) return;

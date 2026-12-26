@@ -377,7 +377,7 @@ int32_t glowcap_loam_call_append_reference(GlowcapLoamCall *call, const GlowcapR
 int32_t glowcap_loam_call_replace_reference(GlowcapLoamCall *call, size_t index, const GlowcapReference *reference);
 /* Remove a committed strong field without revoking its target or publication. Indices name the committed list throughout invocation. Payload and removals commit together. */
 int32_t glowcap_loam_call_remove_reference(GlowcapLoamCall *call, size_t index);
-/* Copy the immediate thread-local Loam error into caller storage. Returns bytes copied. Text is diagnostic; return codes own branching. */
+/* Read the immediate thread-local Loam error. Text is diagnostic; return codes own branching. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. */
 size_t glowcap_loam_last_error(uint8_t *buf, size_t len);
 /* Privileged creation stages a fresh owner, root resource, grant, content, and use/control endpoints atomically. The first content edge strongly retains its resource and is excluded from application field indices. Owner identity is fresh namespace data, not authority. Output names remain provisional until commit. Failure aborts staging; no capability escapes. */
 int32_t glowcap_loam_resource_stage(GlowcapLoamStore *raw, const GlowcapLoamPolicy *policy, const uint8_t *owner_id, uint64_t kind, uint64_t schema, uint32_t version, const uint8_t *payload, size_t payload_len, uint16_t delegation_depth, GlowcapLoamResource *out_resource);

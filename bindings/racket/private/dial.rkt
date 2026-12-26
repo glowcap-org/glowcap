@@ -27,9 +27,8 @@
          (only-in "abi-value.rkt" DEFAULT-FEATURES-SYMBOL)
          "action.rkt"
          "session/state.rkt"
-         ;; The handshake bound lives with the deadline machinery it feeds, so
-         ;; the dial and the accept rule spell their default with one constant.
-         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain))
+         (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain)
+         (only-in "session/establish.rkt" handshake-budget-ms))
 
 (lazy-require
  ["loop.rkt"
@@ -139,6 +138,7 @@
                    "supply exactly one of #:providers or #:connectors"))
   (check-runtime-host-options adopted-host seed profile codec captp-version features
                               local-turn-budget)
+  (define handshake-ms (or (handshake-budget-ms 'open-runtime handshake-timeout-ms) 0))
   (define m (runtime-host-for adopted-host seed profile codec captp-version features
                               local-turn-budget))
   (cond
@@ -151,7 +151,7 @@
      (define existing-loop (host-loop-of m))
      (define lp (or existing-loop
                     (open-driver-loop #:host m
-                                      #:handshake-ms (or handshake-timeout-ms 0))))
+                                      #:handshake-ms handshake-ms)))
      (with-handlers ([(lambda (_) #t)
                       (lambda (e)
                         (when (and (not existing-loop) (not adopted-host))

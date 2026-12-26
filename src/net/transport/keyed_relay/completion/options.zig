@@ -1,6 +1,7 @@
 //! Retained-memory policy for one completion-backed relay connection.
 
 const protocol = @import("../../../websocket.zig").client_protocol;
+const tcp_keepalive = @import("../../../completion/tcp_keepalive.zig");
 const tls_runtime_owner = @import("../../../tls/runtime_owner.zig");
 
 /// Default per-connection storage for one masked WebSocket send. This includes
@@ -57,7 +58,18 @@ pub const Registration = struct {
     /// Time one leg may take to connect, secure, and upgrade. A leg still
     /// short of the relay's hold at that point is closed and replaced.
     handshake_ms: i64 = registration_handshake_ms,
+    /// TCP keepalive on a leg waiting at the relay. A leg can wait there for
+    /// days and nothing above it speaks, so a relay host that vanishes, or a
+    /// path that forgets the idle connection, would otherwise leave the
+    /// listener unreachable with nothing to end the wait. A leg whose probes
+    /// fail is replaced. The setting stays on the connection the leg becomes
+    /// unless the Loop applies its own. Null leaves the wait unbounded.
+    keepalive: ?tcp_keepalive.Keepalive = registration_keepalive,
 };
+
+/// Default keepalive for a waiting registration leg: a dead relay is noticed
+/// within a minute, at one probe each half minute of silence.
+pub const registration_keepalive: tcp_keepalive.Keepalive = .{ .idle_sec = 30, .interval_sec = 10, .count = 3 };
 
 /// Default time a registration leg may take to reach the relay's hold. A
 /// leg spends it on a TCP connect, a TLS handshake, and a WebSocket upgrade.

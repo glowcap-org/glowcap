@@ -4,8 +4,8 @@ import { ffi, type Symbols } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
 
 /** How long one off-thread park waits before stepping anyway. A wake (or any
- * readiness) returns early; the bound exists because an in-flight handshake's
- * budget expiry is a clock fact no kernel readiness reports. */
+ * readiness) returns early. A loop that fails sets its exit flag without a
+ * wake, and the parker reads that flag when the park returns. */
 const PARK_MS = 1_000;
 
 /** How many polls in a row may fail before the parker gives its loops the
@@ -55,17 +55,7 @@ export class Parker {
 		this.#rows.push({ loop, dup, exited, failed });
 		if (!this.#running) {
 			this.#running = true;
-			void this.#run()
-				.catch((error: unknown) => {
-					for (const row of this.#rows.splice(0)) {
-						row.failed(error);
-						this.#calls().close(row.dup);
-						row.exited();
-					}
-				})
-				.finally(() => {
-					this.#running = false;
-				});
+			void this.#run();
 		} else {
 			// The parker is mid-cycle on the previous set; wake any polled member
 			// so it rebuilds with this row included rather than a quantum later.
@@ -74,7 +64,26 @@ export class Parker {
 		return gone;
 	}
 
+	/** Park until no loop is left. Every row leaves through the one exit at
+	 * the end, in the same turn that clears `#running`, so a loop that joins
+	 * during the last poll leaves with the others and the next join starts a
+	 * new run. */
 	async #run(): Promise<void> {
+		let failure: unknown = null;
+		try {
+			await this.#park();
+		} catch (error) {
+			failure = error;
+		}
+		this.#running = false;
+		for (const row of this.#rows.splice(0)) {
+			if (failure != null) row.failed(failure);
+			this.#calls().close(row.dup);
+			row.exited();
+		}
+	}
+
+	async #park(): Promise<void> {
 		let pollFailures = 0;
 		while (this.#rows.length > 0) {
 			for (let i = this.#rows.length - 1; i >= 0; i--) {
@@ -98,9 +107,7 @@ export class Parker {
 			const n = Number(await this.#calls().poll(ab(set), BigInt(rows.length), PARK_MS));
 			if (n >= 0) pollFailures = 0;
 			else if (++pollFailures > POLL_FAILURES_MAX) {
-				const error = new GlowcapError(IO, "poll of loop readiness descriptors failed");
-				for (const row of rows) row.failed(error);
-				break;
+				throw new GlowcapError(IO, "poll of loop readiness descriptors failed");
 			}
 			for (const row of rows) {
 				if (row.loop.parkWantsExit()) continue;
@@ -110,10 +117,6 @@ export class Parker {
 					row.failed(error);
 				}
 			}
-		}
-		for (const row of this.#rows.splice(0)) {
-			this.#calls().close(row.dup);
-			row.exited();
 		}
 	}
 }

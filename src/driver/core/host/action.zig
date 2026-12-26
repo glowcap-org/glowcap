@@ -220,6 +220,14 @@ pub fn peekAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
     }
     try resumeWorkForActionDrain(self);
+    return liveHead(self);
+}
+
+/// The first queued action an embedder will be handed, after dropping the
+/// dead rows in front of it. A dead row is never handed out, so it is no
+/// pending work: close, finish, and the drain's resume all ask this instead
+/// of whether the queue is empty.
+pub fn liveHead(self: *Host) ?HostAction {
     while (self.actions.peek()) |action| {
         if (actionLive(self, action)) return action;
         _ = self.actions.pop(self.allocator) orelse unreachable;
@@ -228,13 +236,15 @@ pub fn peekAction(self: *Host) HostError!?HostAction {
 }
 
 /// Whether a queued action still has work behind it. A gift request whose
-/// handoff settled and a dial whose pending row cannot begin are dead. Peek
-/// drops them by this predicate, and `takeAction` and `popAction` skip the
-/// same rows, so a peeked action is the one taken.
+/// handoff settled, a dial whose pending row cannot begin, and a flush or
+/// close whose session was released are dead. Peek drops them by this
+/// predicate, and `takeAction` and `popAction` skip the same rows, so a
+/// peeked action is the one taken.
 fn actionLive(self: *const Host, action: HostAction) bool {
     return switch (action) {
         .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.dialEffectBeginnable(dial.ticket, dial.route_index),
+        .flush, .close => |peer_handle| self.sessions.contains(peer_handle),
         else => true,
     };
 }
@@ -246,7 +256,7 @@ fn beginEffect(self: *Host, action: HostAction) bool {
     return switch (action) {
         .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.beginDialEffect(dial.ticket, dial.route_index),
-        else => true,
+        else => actionLive(self, action),
     };
 }
 
@@ -296,14 +306,9 @@ pub fn popAction(self: *Host) ?HostAction {
         if (beginEffect(self, candidate)) break candidate;
     } else return null;
     switch (action) {
-        .flush => |peer_handle| {
-            if (self.sessions.get(peer_handle)) |session|
-                session.control.flush_action_pending = false;
-        },
-        .close => |peer_handle| {
-            if (self.sessions.get(peer_handle)) |session|
-                session.control.close_action_pending = false;
-        },
+        // `beginEffect` handed these out, so their session is registered.
+        .flush => |peer_handle| self.sessions.get(peer_handle).?.control.flush_action_pending = false,
+        .close => |peer_handle| self.sessions.get(peer_handle).?.control.close_action_pending = false,
         .resume_work => self.resume_action_pending = false,
         else => {},
     }
@@ -314,7 +319,7 @@ pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // External actions already wake the embedder and must leave before more
     // core work is admitted. Pumping while one is parked lets a drain grow an
     // unbounded action suffix before the reactor can honor its first effect.
-    if (self.actions.peek() != null) return;
+    if (liveHead(self) != null) return;
     // A refused pump stands down until the pressure could have moved (a new
     // drain pass, or the embedder taking outbound bytes). Without this, a
     // session whose refusal cannot clear inside this pass (its connection is

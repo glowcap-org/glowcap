@@ -287,7 +287,11 @@ pub fn cancelInlineGivesForPeer(self: *Node, recipient_peer: PeerHandle) void {
         if (kept == waiters.items.len) continue;
         releaseWaiterReservations(self, waiters.items.len - kept);
         waiters.shrinkRetainingCapacity(kept);
-        if (!dialing.abandoned() or dialing.attempts.in_flight != 0) continue;
+        if (!dialing.abandoned()) continue;
+        if (dialing.attempts.in_flight != 0) {
+            dialing.attempts.withdrawUnbegun();
+            continue;
+        }
         var owned = dialing.*;
         std.debug.assert(state.by_identity.remove(owned.plan.identity));
         state.pending.removeByPtr(entry.key_ptr);

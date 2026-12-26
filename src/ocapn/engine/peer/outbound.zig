@@ -41,7 +41,7 @@ pub const PendingBatch = struct {
         const item_charge = try pendingOutboundCharge(item);
         const batch_charge = std.math.add(usize, self.charge, item_charge) catch
             return error.OutboundBackpressure;
-        if (batch_charge > self.peer.outbound_budget) return error.OutboundBackpressure;
+        if (batch_charge > self.peer.outbound_budget) return error.OutboundTooLarge;
         if (!self.admitted) try checkOutboundWaterline(self.peer);
         const reservation = try budget.reserveSeat(self.peer, item_charge);
         self.admitted = true;

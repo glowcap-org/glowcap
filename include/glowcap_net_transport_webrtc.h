@@ -311,12 +311,10 @@ int32_t glowcap_webrtc_peer_release(GlowcapWebrtcPeer *peer);
    netlayer's signaling carries send_offer, and listens through the listen verbs
    when it carries send_answer. */
 int32_t glowcap_webrtc_transport_provider(GlowcapWebrtcNetlayer *netlayer, GlowcapTransportProvider *out_provider);
-/* Copy the calling thread's last webrtc-transport error into out_buf, the webrtc
-   sibling of glowcap_last_error, reading libglowcap_net_transport_webrtc's own
-   per-thread slot. A glowcap_webrtc_* call that returns GLOWCAP_ERR_IO records its
-   concrete cause here. Copies at most cap-1 bytes and NUL-terminates when cap>0;
-   out_buf NULL or cap 0 queries the length. Returns the full message length, or 0
-   when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last webrtc-transport error, the webrtc sibling of
+   glowcap_last_error, from libglowcap_net_transport_webrtc's own per-thread slot.
+   A glowcap_webrtc_* call that returns GLOWCAP_ERR_IO records its concrete cause
+   here. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_webrtc_last_error(uint8_t *out_buf, size_t cap);
 /* Clear the calling thread's webrtc-transport last-error slot. */
 void glowcap_webrtc_clear_last_error(void);

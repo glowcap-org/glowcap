@@ -67,8 +67,7 @@ int32_t glowcap_relay_transport_provider(GlowcapRelayRuntime *runtime, GlowcapTr
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_relay_runtime_release(GlowcapRelayRuntime *runtime, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
-/* Copy this archive's calling-thread diagnostic, NUL-terminating when cap is
-   nonzero. NULL or zero capacity queries the full length. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read this archive's calling-thread diagnostic. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_relay_last_error(uint8_t *out_buf, size_t cap);
 /* Clear this archive's calling-thread diagnostic. */
 void glowcap_relay_clear_last_error(void);

@@ -423,7 +423,7 @@ use reactor::{ConnPtr, IrohLoop};
 
 mod waiters;
 use waiters::{
-	DispatcherEnd, LoopState, ReadGate, ReadyWakers, dispatch, end_loop, readiness_failure, remove_conn_wakers,
+	DispatcherEnd, Gate, LoopState, ReadyWakers, Side, dispatch, end_loop, readiness_failure, remove_conn_wakers,
 };
 
 /// A byte stream over one iroh QUIC connection: the iroh sibling of a

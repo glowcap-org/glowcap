@@ -57,6 +57,9 @@
 (define-glowcap-onion glowcap_onion_accept*
   (_fun #:blocking? #t _pointer _uint32 _size _pointer _pointer _size _pointer -> _int32)
   #:c-id glowcap_onion_accept)
+(define-glowcap-onion glowcap_onion_accept_ready*
+  (_fun _pointer _uint32 _size _pointer _pointer _size _pointer -> _int32)
+  #:c-id glowcap_onion_accept_ready)
 (define-glowcap-onion glowcap_onion_conn_read_frame*
   (_fun #:blocking? #t _pointer (_or-null _GlowcapManagedFrame-pointer) _pointer _size _pointer -> _int32)
   #:c-id glowcap_onion_conn_read_frame)

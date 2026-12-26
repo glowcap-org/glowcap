@@ -145,3 +145,71 @@ test "a waiting event holds the local promise its argument names" {
         state.abandonLocalPromiseProjection(later.export_position);
     }
 }
+
+/// Share a fresh local promise with the partner, as one argument of a call.
+fn sharedProjection(peer: *engine.Peer) !@TypeOf(peer.session_state).LocalPromiseProjection {
+    const projection = try peer.session_state.allocateLocalPromiseProjection();
+    try peer.session_state.registerImport(.from(9));
+    try peer.sendBorrowed(.{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(9) },
+        .args = &.{.{ .reference = .{ .near = model.NearRef.promise(projection.export_position.int()) } }},
+    } });
+    try pump(peer);
+    discardOutbound(peer);
+    return projection;
+}
+
+/// The partner settles the promise and returns its one mention of it.
+fn settleAndReturn(peer: *engine.Peer, projection: anytype) !void {
+    try peer.sendAnswerResolutionCopying(projection.answer_name, .{ .fulfill = .{ .bytes = "settled" } });
+    try pump(peer);
+    discardOutbound(peer);
+    try receive(peer, .{ .gc_export = .{
+        .positions = &.{projection.export_position.int()},
+        .deltas = &.{1},
+    } });
+    peer.session_state.collectLocalPromiseProjectionsNow();
+}
+
+test "a waiting reply holds the local promise its value names" {
+    inline for (.{ model.CaptpVersion.next, model.CaptpVersion.v1_0 }) |profile| {
+        var peer = fixture.openPeerWith(std.testing.allocator, .{ .captp_version = profile });
+        defer peer.deinit();
+        const state = &peer.session_state;
+        const projection = try sharedProjection(&peer);
+        const answer = model.AnswerPosition.from(7);
+        try state.registerExport(.from(41));
+        try state.installOutboundAnswer(answer);
+        state.installOutboundResolver(answer, .from(41));
+
+        try receive(&peer, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(41) },
+            .args = &.{ .{ .symbol = "fulfill" }, .{ .reference = .{ .far = model.FarRef.promise(projection.export_position.int()) } } },
+        } });
+        try settleAndReturn(&peer, projection);
+        try std.testing.expect(state.hasExport(projection.export_position));
+
+        var event = peer.pollEvent().?;
+        try std.testing.expectEqual(engine.EventKind.resolve, event.kind());
+        event.deinit();
+        state.collectLocalPromiseProjectionsNow();
+        try std.testing.expect(!state.hasExport(projection.export_position));
+    }
+}
+
+test "an event holding a local promise may be dropped after its session is gone" {
+    var peer = fixture.openPeerWith(std.testing.allocator, .{});
+    var peer_live = true;
+    defer if (peer_live) peer.deinit();
+    const projection = try sharedProjection(&peer);
+    try peer.session_state.registerExport(.from(50));
+    try receive(&peer, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(50) },
+        .args = &.{.{ .reference = .{ .far = model.FarRef.promise(projection.export_position.int()) } }},
+    } });
+
+    var event = peer.pollEvent().?;
+    peer.deinit();
+    peer_live = false;
+    event.deinit();
+}

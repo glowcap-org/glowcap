@@ -24,6 +24,10 @@ pub const Row = struct {
     origin: Origin,
     state: State = .pending,
     abandoned: bool = false,
+    /// The last cycle search that read this row's data (`settled_data`), so
+    /// one search reads it once however many values name it. It sits in the
+    /// padding after `abandoned`.
+    searched: u32 = 0,
     /// Intrusive links by id. Map growth can move the rows.
     previous: u64 = 0,
     next: u64 = 0,
@@ -282,6 +286,16 @@ pub const Row = struct {
         /// `max_lifted_answer_bytes`, returned when the data is freed. Zero
         /// for a vow's data, which takes no charge.
         charge: u32 = 0,
+        /// Where the data waits, once its row is retired, for a release
+        /// already running to reach its capabilities (`release.zig`). It is
+        /// allocated from `arena` with the data and holds nothing until then.
+        seat: *Seat,
+
+        pub const Seat = struct {
+            next: ?*Seat,
+            data: SettledData,
+            origin_peer: ?engine.PeerHandle,
+        };
     };
 
     pub const State = union(enum) {

@@ -1166,10 +1166,8 @@ int32_t glowcap_host_session_partner_identity(GlowcapHostSession *session, Glowc
    this connection's realizer already asserted. Asserting the same key twice is
    the same statement made twice and succeeds. */
 int32_t glowcap_host_session_bind_verified_channel_key(GlowcapHostSession *session, const uint8_t *designator, size_t designator_len);
-/* Copy the calling thread's last glowcap_host_* error into out_buf, the host
-   sibling of glowcap_last_error, reading this archive's own per-thread slot.
-   Copies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap
-   0 queries the length. Returns the full message length, or 0 when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last glowcap_host_* error, the host sibling of
+   glowcap_last_error, from this archive's own per-thread slot. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_host_last_error(uint8_t *out_buf, size_t cap);
 /* Copy the preceding Host operation's failure metadata without clearing it. A null output is a no-op. Zero fields mean no named failure. Diagnostic text never establishes provenance. */
 void glowcap_host_last_error_cause(GlowcapBreakCause *out_cause);

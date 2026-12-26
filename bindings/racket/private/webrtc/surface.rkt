@@ -144,9 +144,9 @@
 ;; the exchange id names the accept for `webrtc-server-fail-exchange!`. A raise
 ;; means no exchange started: the listener is closed, the offerer's key is not a
 ;; key, too many accepts are in
-;; flight, or the signaling refused the answer. An accept has no deadline of its
-;; own, so one whose offerer goes quiet holds its place until the application
-;; gives it up.
+;; flight, or the signaling refused the answer. The library closes an accept
+;; whose data channel has not opened by its establishment deadline, so an
+;; offerer that goes quiet does not keep its place.
 (define (webrtc-server-provide-offer! s designator sdp)
   (unless (string? designator)
     (raise-argument-error 'webrtc-server-provide-offer! "string?" designator))

@@ -22,7 +22,7 @@ int32_t glowcap_loam_sqlite_restore(GlowcapLoamSqlite *raw, GlowcapLoamAttachmen
 int32_t glowcap_loam_sqlite_commit(GlowcapLoamSqlite *raw);
 /* Run one bounded collection batch of work_limit steps on the SQLite owner and commit it like commit. Returns OK when the batch commits and UNCHANGED when it is refused or aborted, with the cause in last_error. Poll glowcap_loam_store_collecting on the paired Store for whether a cycle remains. */
 int32_t glowcap_loam_sqlite_collect(GlowcapLoamSqlite *raw, size_t work_limit);
-/* Copy the immediate storage companion error into caller storage. Returns bytes copied. */
+/* Read the immediate storage companion error. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. */
 size_t glowcap_loam_sqlite_last_error(uint8_t *buf, size_t len);
 /* Return this archive's reflected callable and layout fingerprint before the first ordinary call. */
 uint64_t glowcap_loam_sqlite_archive_fingerprint(void);

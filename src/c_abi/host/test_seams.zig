@@ -63,6 +63,11 @@ pub fn configuredSessionLimits(host_handle: ?*c.GlowcapHost) !engine.SessionLimi
     return inst.core.opts.limits;
 }
 
+pub fn exportCount(raw: ?*c.GlowcapHostSession) !usize {
+    const session_ptr = instance.sessionFrom(raw) orelse return error.NullPointer;
+    return session_ptr.served.port.exports.count();
+}
+
 pub fn importRefcount(raw: ?*c.GlowcapHostSession, position: u64) !u64 {
     const session_ptr = instance.sessionFrom(raw) orelse return error.NullPointer;
     return session_ptr.served.port.peer.session_state.importRefcount(.from(position));

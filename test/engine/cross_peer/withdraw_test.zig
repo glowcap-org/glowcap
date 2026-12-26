@@ -389,7 +389,7 @@ test "withdraw queue failure preserves the gift and rolls back a fresh projectio
             },
         };
         const answer = peer.session_state.answerTargetNamed(.fromWire(.from(7))).?;
-        peer.sendWithdrawSettled(answer, prepared) catch |err| switch (err) {
+        peer.sendWithdrawSettled(answer, prepared, .producer) catch |err| switch (err) {
             error.OutOfMemory => {
                 saw_send_oom = true;
                 try std.testing.expect(peer.giftRegistry().giftLive(gift_id_a[0..]));
@@ -412,7 +412,7 @@ test "withdraw queue failure preserves the gift and rolls back a fresh projectio
                         return error.TestUnexpectedPending;
                     },
                 };
-                try peer.sendWithdrawSettled(answer, retry);
+                try peer.sendWithdrawSettled(answer, retry, .producer);
                 try std.testing.expect(!peer.giftRegistry().giftLive(gift_id_a[0..]));
             },
             else => return err,

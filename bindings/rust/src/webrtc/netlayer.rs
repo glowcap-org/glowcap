@@ -157,8 +157,20 @@ impl<F: Future + Unpin> Future for CatchUnwind<F> {
 	}
 }
 
-fn panicked_offer() -> Error {
-	Error::with_detail(sys::ERR_IO, "the signaling offer panicked".to_string())
+fn panicked(operation: &str, payload: &(dyn std::any::Any + Send)) -> Error {
+	Error::with_detail(
+		sys::ERR_INTERNAL,
+		format!("{operation} callback panicked: {}", crate::panic_message(payload)),
+	)
+}
+
+/// Run one callback the C library makes. A panic must not cross the C frame,
+/// so it becomes a refusal with its message on record.
+fn contained(operation: &str, body: impl FnOnce() -> i32) -> i32 {
+	catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
+		record(operation, panicked(operation, payload.as_ref()));
+		REFUSED
+	})
 }
 
 impl State {
@@ -177,7 +189,7 @@ impl State {
 				Ok(future) => CatchUnwind(future).await,
 				Err(payload) => Err(payload),
 			};
-			let answer = answer.unwrap_or_else(|_| Err(panicked_offer()));
+			let answer = answer.unwrap_or_else(|payload| Err(panicked("webrtc-signaling-offer", payload.as_ref())));
 			if !state.exchanges.borrow().contains_key(&exchange) {
 				return;
 			}
@@ -409,7 +421,7 @@ pub(super) unsafe extern "C" fn send_offer_trampoline(
 	sdp: *const u8,
 	sdp_len: usize,
 ) -> i32 {
-	catch_unwind(AssertUnwindSafe(|| {
+	contained("webrtc-signaling-offer", || {
 		// SAFETY: the C library passes back the `ctx` registered in `Netlayer::new`, and the three views are borrowed
 		// for this call, which copies what the exchange keeps. A null introducer with a zero length is a dial no
 		// session introduced.
@@ -434,8 +446,7 @@ pub(super) unsafe extern "C" fn send_offer_trampoline(
 			),
 			_ => refuse_text("webrtc-signaling-offer"),
 		}
-	}))
-	.unwrap_or(REFUSED)
+	})
 }
 
 pub(super) unsafe extern "C" fn send_answer_trampoline(
@@ -446,7 +457,7 @@ pub(super) unsafe extern "C" fn send_answer_trampoline(
 	sdp: *const u8,
 	sdp_len: usize,
 ) -> i32 {
-	catch_unwind(AssertUnwindSafe(|| {
+	contained("webrtc-signaling-answer", || {
 		// SAFETY: as `send_offer_trampoline`.
 		let (state, designator, sdp) = unsafe {
 			(
@@ -459,8 +470,7 @@ pub(super) unsafe extern "C" fn send_answer_trampoline(
 			(Some(designator), Some(sdp)) => state.send_answer(exchange, designator, sdp),
 			_ => refuse_text("webrtc-signaling-answer"),
 		}
-	}))
-	.unwrap_or(REFUSED)
+	})
 }
 
 pub(super) unsafe extern "C" fn send_candidate_trampoline(
@@ -469,23 +479,23 @@ pub(super) unsafe extern "C" fn send_candidate_trampoline(
 	ice: *const u8,
 	ice_len: usize,
 ) -> i32 {
-	catch_unwind(AssertUnwindSafe(|| {
+	contained("webrtc-signaling-candidate", || {
 		// SAFETY: as `send_offer_trampoline`.
 		let (state, ice) = unsafe { (state_of(ctx), borrow_text(ice, ice_len)) };
 		match ice {
 			Some(ice) => state.send_candidate(exchange, ice),
 			None => refuse_text("webrtc-signaling-candidate"),
 		}
-	}))
-	.unwrap_or(REFUSED)
+	})
 }
 
 pub(super) unsafe extern "C" fn done_trampoline(ctx: *mut c_void, exchange: u64) {
-	// A panic must not cross the C frame. The exchange then stays until close.
-	let _ = catch_unwind(AssertUnwindSafe(|| {
+	// This callback has no result to refuse with. After a panic the exchange stays until close.
+	contained("webrtc-exchange-done", || {
 		// SAFETY: as `send_offer_trampoline`.
 		unsafe { state_of(ctx) }.done(exchange);
-	}));
+		0
+	});
 }
 
 /// One WebRTC netlayer: the C handle and the signaling state its callbacks

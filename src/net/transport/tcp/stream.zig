@@ -250,16 +250,22 @@ pub const Listener = struct {
         return connectionOverRaw(peer, raw);
     }
 
+    /// Accept one connection as a peer-less frame stream. `.wait` blocks until
+    /// one arrives. `.ready` answers null when none is queued.
     pub fn acceptFrameStream(
         self: *Listener,
+        mode: accept_gate.AcceptMode,
         allocator: std.mem.Allocator,
         codec_id: model.CodecId,
         max_frame_bytes: usize,
         read_buf: []u8,
         write_buf: []u8,
         options: StreamOptions,
-    ) netlayer.AcceptError!FrameStream {
-        const stream = self.profile.acceptStream(options) catch |err| return classifyAccept(err);
+    ) netlayer.AcceptError!?FrameStream {
+        const stream = switch (mode) {
+            .wait => self.profile.acceptStream(options) catch |err| return classifyAccept(err),
+            .ready => (self.profile.acceptReadyStream(options) catch |err| return classifyAccept(err)) orelse return null,
+        };
         return FrameStream.initStream(self.profile.socket.io, allocator, stream, codec_id, max_frame_bytes, read_buf, write_buf);
     }
 

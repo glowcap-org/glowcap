@@ -106,9 +106,9 @@ class ReleaseNotes(unittest.TestCase):
             "delete its directory under `~/.local/lib/glowcap/` and the\n`~/.local/bin/glowcap` link.",
             "ghcr.io/owner/project-rooms:v0.1.0 --http-bind=0.0.0.0",
             "127.0.0.1:8080:8080",
-            f"The image's digest is `{IMAGE_DIGEST}`.",
+            f"The image's digest is `{IMAGE_DIGEST}`, and its build provenance is attested",
             f"gh attestation verify oci://ghcr.io/owner/project-rooms@{IMAGE_DIGEST} --repo owner/project \\\n  {SIGNER}",
-            f"[SPDX]({base}/glowcap-rooms-{TAG}.spdx.json)",
+            f"The software bill of materials ([SPDX]({base}/glowcap-rooms-{TAG}.spdx.json))\nlists the contents of the linux/amd64 image",
             "cargo add glowcap@=0.1.0",
             "pip install glowcap==0.1.0",
             "deno add jsr:@glowcap/runtime@0.1.0 jsr:@glowcap/tcp@0.1.0",
@@ -176,14 +176,17 @@ class ReleaseNotes(unittest.TestCase):
         sbom = "Take the bill of materials the scan job reported"
         sbom_attest = "Attest the image's software bill of materials"
         render = "Render the release page and download every provenance bundle"
+        # The bill of materials is checked before anything is pushed.
+        self.assertLess(names.index(sbom), names.index(publish))
         self.assertLess(names.index(publish), names.index(attest))
-        self.assertLess(names.index(attest), names.index(sbom))
-        self.assertLess(names.index(sbom), names.index(sbom_attest))
+        self.assertLess(names.index(attest), names.index(sbom_attest))
         self.assertLess(names.index(sbom_attest), names.index(render))
-        digest = f"${{{{ steps.{step(release, publish)['id']}.outputs.digest }}}}"
-        for name in (attest, sbom_attest):
+        # Provenance names the index. The bill of materials names the one
+        # platform image the scanner read.
+        for name, output in ((attest, "digest"), (sbom_attest, "scanned")):
             with self.subTest(step=name):
-                self.assertEqual(step(release, name)["with"]["subject-digest"], digest, "the digest the publish output")
+                subject = f"${{{{ steps.{step(release, publish)['id']}.outputs.{output} }}}}"
+                self.assertEqual(step(release, name)["with"]["subject-digest"], subject)
                 self.assertIs(step(release, name)["with"]["push-to-registry"], True)
 
     def test_refuses_facts_that_would_mislead_a_reader(self):

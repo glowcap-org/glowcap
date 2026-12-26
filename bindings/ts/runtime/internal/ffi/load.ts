@@ -592,7 +592,7 @@ export function libPath(stem: string): string {
 		if (dir !== null) return `${dir.replace(/\/$/, "")}/${file}`;
 		if (bareNameRefused(hostTargetTriple().split("-")[1])) {
 			throw new Error(
-				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on Windows and macOS, where the loader also searches the working directory)`,
+				`glowcap: could not resolve an absolute path for ${file}; set GLOWCAP_LIB_DIR or populate the abi-versioned cache (a bare library name is refused on this system, where the loader also searches the working directory)`,
 			);
 		}
 		noteResolution(`loading bare ${file} via the OS search path`);

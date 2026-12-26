@@ -307,7 +307,7 @@ pub export fn glowcap_sturdyref_borrow_locator(
 }
 
 fn appendHint(payload: *LocatorPayload, name: []const u8, value: model.HintValue) !void {
-    try model.validateLocatorHintAddition(payload.peer(), name);
+    try model.validateLocatorHintAddition(payload.peer(), name, value);
     try payload.hints.ensureUnusedCapacity(payload.allocator, 1);
     try payload.hint_views.ensureUnusedCapacity(payload.allocator, 1);
     // Growth moved the rows the borrowed view names, so it follows them now
@@ -321,10 +321,9 @@ fn appendHint(payload: *LocatorPayload, name: []const u8, value: model.HintValue
     payload.refreshView() catch |err| {
         // Projection is the commit point for a C-visible mutation. Keep the
         // already borrowed view authoritative if validation ever grows a
-        // new refusal. The just-appended ownership is still ours to undo, and
-        // no library-side invariant may terminate the process.
-        const appended = payload.hints.pop().?;
-        model.freeHintEntry(payload.allocator, appended);
+        // refusal the addition check lacks. The row leaves the list here,
+        // and the `errdefer`s above free the name and value it held.
+        _ = payload.hints.pop().?;
         payload.hint_views.shrinkRetainingCapacity(payload.hints.items.len);
         return err;
     };

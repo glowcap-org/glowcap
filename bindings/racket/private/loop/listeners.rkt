@@ -208,8 +208,7 @@
               (set! wait-ms (loop-step-wait-ms lp)))]))))
     (when wait-ms
       (parameterize-break breaks?
-        (run-drain-effects! m fx)
-        (when (drain-effects-productive? fx) (host-bump-progress! m))
+        (run-drain-effects+bump! m fx #:idle-silent? #t)
         (if (>= wait-ms 0)
             (sync/timeout (/ wait-ms 1000.0) progress)
             (sync progress)))
@@ -342,11 +341,7 @@
          (unless (lifecycle-closed? lifecycle)
            (set! wait-ms (loop-step-wait-ms lp)))
          effects)))
-    (run-drain-effects! m fx)
-    ;; A productive pass advanced state a sibling driver may be parked on;
-    ;; an idle pass stays silent so parked drivers cannot wake each other in
-    ;; an endless idle exchange.
-    (when (drain-effects-productive? fx) (host-bump-progress! m))
+    (run-drain-effects+bump! m fx #:idle-silent? #t)
     (unless (lifecycle-closed? state)
       (if (>= wait-ms 0)
           (sync/timeout (/ wait-ms 1000.0) gen)
@@ -383,7 +378,7 @@
   (define caller-breaks? (break-enabled))
   ;; Once the listener is closed, no later call repeats the steps after it.
   ;; They run with breaks deferred, one failure does not skip the next step,
-  ;; and the first failure is raised after the last.
+  ;; and the first failure is raised after the last, carrying the later ones.
   (parameterize-break #f
     (when (box-cas-strong! (loop-server-closed? s) #f #t)
       (define lp (loop-server-lp s))
@@ -391,7 +386,7 @@
         (define listener (loop-server-listener s))
         (define failure #f)
         (define (attempt step)
-          (with-handlers ([exn? (lambda (e) (unless failure (set! failure e)))])
+          (with-handlers ([exn? (lambda (e) (set! failure (if failure (retain-cleanup-failure failure e) e)))])
             (step)))
         (attempt
          (lambda ()

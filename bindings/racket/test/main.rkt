@@ -5,6 +5,7 @@
 
 (require "scenarios/support.rkt"
          "scenarios/diagnostics.rkt"
+         "scenarios/ffi-parent.rkt"
          "scenarios/host-options.rkt"
          "scenarios/actors-and-sessions.rkt"
          "scenarios/framing-and-gc.rkt"
@@ -14,6 +15,7 @@
          "scenarios/listeners.rkt"
          "scenarios/abandoned-dial.rkt"
          "scenarios/rejected-handshake.rkt"
+         "scenarios/silent-acceptor.rkt"
          "scenarios/released-owners.rkt"
          "scenarios/iroh-loop-failure.rkt"
          "scenarios/proxies.rkt"

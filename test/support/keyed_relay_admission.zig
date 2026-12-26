@@ -23,8 +23,9 @@ pub const AdmissionPlatform = struct {
     pub const adapter_depth = 0;
     pub const ConnectTarget = ip.IpAddress;
 
-    pub fn applyKeepalive(_: *AdmissionPlatform, _: Fd, _: net.completion.Keepalive) !void {
-        return error.OperationUnsupported;
+    pub fn applyKeepalive(self: *AdmissionPlatform, _: Fd, keepalive: net.completion.Keepalive) !void {
+        if (self.fail_keepalive) return error.OperationUnsupported;
+        self.keepalive = keepalive;
     }
 
     pub fn wireFraming(_: *AdmissionPlatform, _: Fd) glowcap.ocapn.model.transport.WireFraming {
@@ -32,6 +33,8 @@ pub const AdmissionPlatform = struct {
     }
 
     fail_dial: bool = false,
+    fail_keepalive: bool = false,
+    keepalive: ?net.completion.Keepalive = null,
     fail_recv: bool = false,
     fail_send: bool = false,
     fail_close: bool = false,

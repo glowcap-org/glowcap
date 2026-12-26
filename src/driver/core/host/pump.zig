@@ -193,6 +193,9 @@ fn drainWork(self: *Host) !void {
                         markDirty(self, peer_handle);
                         queueUniqueSessionAction(self, .flush, peer_handle);
                     }
+                    // `.held` schedules nothing: the session is marked again
+                    // when a taken frame makes room (`HostSession.takeOutbound`)
+                    // or its charge falls under the budget (`Served.holdsEvents`).
                     if (progress == .drained and session.flow.enliven == .ready)
                         enliven_parking.advance(self, session);
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
@@ -293,10 +296,10 @@ fn parkNodeAction(self: *Host, recipient: engine.PeerHandle) !void {
 
 /// Return `recipient`'s parked Node actions to the queue, in the order they
 /// parked, on the seats their parking reserved. Called when the embedder
-/// takes that recipient's outbound bytes, the one event that can have moved
-/// its pressure, and when the recipient's session is released: a parked
-/// deferred settle also owes projections to other sessions, and an action
-/// bound only for the released recipient finds no session and is consumed.
+/// takes that recipient's outbound bytes and when the recipient's session is
+/// released: a parked deferred settle also owes projections to other
+/// sessions, and an action bound only for the released recipient finds no
+/// session and is consumed.
 pub fn requeueParkedNodeActions(self: *Host, recipient: engine.PeerHandle) void {
     var row = (self.parked_node_actions.fetchRemove(recipient) orelse return).value;
     for (row.items) |action| self.node.pushParked(action);
@@ -387,11 +390,13 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
                         capability_promise.discardRoute(self, s.route_id);
                         return .done;
                     };
-                    try session.served.port.settleFar(
+                    const taken = try session.served.port.settleFar(
                         &self.vat,
                         answer.answer,
                         .{ .fulfilled = .{ .reference = .{ .routed = .{ .id = s.route_id, .kind = s.kind } } } },
                     );
+                    // A vow released before its gift arrived has no listener.
+                    if (!taken) capability_promise.discardRoute(self, s.route_id);
                     markDirty(self, answer.recipient_peer);
                 },
                 .deferred => |deferred| return capability_promise.fulfill(
@@ -405,7 +410,7 @@ fn execNodeAction(self: *Host, action: engine.Node.Action) !ActionOutcome {
             switch (f.dest) {
                 .answer => |answer| {
                     const session = self.sessions.get(answer.recipient_peer) orelse return .done;
-                    try session.served.port.settleFar(&self.vat, answer.answer, .{ .broken = .{ .detail = f.reason.text, .cause = f.reason.cause } });
+                    _ = try session.served.port.settleFar(&self.vat, answer.answer, .{ .broken = .{ .detail = f.reason.text, .cause = f.reason.cause } });
                     markDirty(self, answer.recipient_peer);
                 },
                 .served_answer => |answer| {

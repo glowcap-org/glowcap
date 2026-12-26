@@ -406,7 +406,7 @@ test "inline gift recipient refusal publishes no prepared deposit" {
     const failure = node.nextAction().?.fail;
     try std.testing.expectEqual(recipient_id, failure.dest.answer.recipient_peer);
     try std.testing.expectEqual(answer, failure.dest.answer.answer);
-    try std.testing.expectEqualStrings("OutboundBackpressure", failure.reason.text);
+    try std.testing.expectEqualStrings("OutboundTooLarge", failure.reason.text);
     try std.testing.expect(recipient.sessionIsOpen());
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
     try std.testing.expect(node.nextAction() == null);

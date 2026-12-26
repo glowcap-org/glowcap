@@ -189,6 +189,27 @@ fn returnCharge(self: *Host, origin_peer: engine.PeerHandle, bytes: u32) void {
     session.served.port.peer.session_state.returnHostData(bytes);
 }
 
+/// Each session's count of lifted answer bytes is what the rows charged to
+/// it hold: a settled answer's row, and the data a row settled to. Run at
+/// the end of each Host verb in a test build.
+pub fn checkCharges(self: *Host) void {
+    if (comptime !@import("builtin").is_test) return;
+    var sessions = self.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        var held: u64 = 0;
+        var rows = self.capability_promises.valueIterator();
+        while (rows.next()) |row| {
+            if (row.origin.peer() != session.*.peer_handle) continue;
+            if (row.origin == .answer) held += row.origin.answer.seat_charge;
+            held += switch (row.state) {
+                .settling_data, .fulfilled_data => |data| data.charge,
+                else => 0,
+            };
+        }
+        std.debug.assert(held == session.*.served.port.peer.session_state.inbound_answers.host_data_bytes);
+    }
+}
+
 /// Subscribe a new promise to a pending answer: the session's subscription,
 /// which holds the bound and the payload retain, the Node seat, and the
 /// registry row, each rolled back by a later refusal.
@@ -352,6 +373,10 @@ fn fulfillData(
 /// is the one the session took to retain the resolution. It is taken before
 /// the copy, because the copy owns the settled answers inside the data through
 /// here as well, and each must see what the ones around it hold.
+///
+/// The data is read through the answer's promise at `at`, and the room there
+/// is charged for the stored value before the copy, so a copy that fails costs
+/// the lift as much as one it keeps.
 fn ownAnswerData(
     self: *Host,
     session: *HostSession,
@@ -363,6 +388,7 @@ fn ownAnswerData(
     const state = &session.served.port.peer.session_state;
     const bytes = try state.chargeHostData(stored.resolution_charge);
     errdefer state.returnHostData(bytes);
+    try at.room.read(&argument);
     var data = try ownData(self, session, argument, custody, at);
     data.charge = bytes;
     return data;
@@ -384,10 +410,9 @@ pub fn dataState(self: *Host, id: capability.PromiseId, data: Row.SettledData) R
 
 /// Own `argument` under `session`: one arena holds the value, and every
 /// capability inside it holds a Host retain. The vow origin stages its data
-/// settlement through this, and its copy is one per vow, so it takes no
-/// charge. The data is read at `at`, and the room there is charged for the
-/// stored value before the copy, so a copy that fails costs the lift as much as
-/// one it keeps.
+/// settlement through this. That data arrived in one frame and is copied once
+/// per vow, so it takes no session charge and none of the room at `at`, which
+/// is left for the settled answers the data names.
 pub fn ownData(
     self: *Host,
     session: *HostSession,
@@ -395,14 +420,15 @@ pub fn ownData(
     custody: capability_lift.Custody,
     at: capability_lift.Nest,
 ) !Row.SettledData {
-    try at.room.read(&argument);
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
+    // Before any retain is taken, so a refusal here has nothing to undo.
+    const seat = try arena.allocator().create(Row.SettledData.Seat);
     const value = switch (custody) {
         .borrowed => |receipts| try capability_lift.ownNested(self, session, arena.allocator(), argument, receipts, at),
         .partner, .queued => try capability_lift.ownValueAt(self, session, arena.allocator(), argument, custody.input(), at),
     };
-    return .{ .arena = arena, .value = value };
+    return .{ .arena = arena, .value = value, .seat = seat };
 }
 
 /// Own a clone of `value` for a promise: a Host retain per capability inside
@@ -412,10 +438,11 @@ pub fn ownData(
 pub fn cloneData(self: *Host, value: value_mod.Value) !Row.SettledData {
     var arena = std.heap.ArenaAllocator.init(self.allocator);
     errdefer arena.deinit();
+    const seat = try arena.allocator().create(Row.SettledData.Seat);
     var retained: std.ArrayList(capability.Ref) = .empty;
     errdefer promise_values.rollbackRetains(self, retained.items);
     const cloned = try promise_values.cloneValues(self, arena.allocator(), &.{value}, &retained);
-    return .{ .arena = arena, .value = cloned[0] };
+    return .{ .arena = arena, .value = cloned[0], .seat = seat };
 }
 
 /// Give back what settled data owns: a Host retain per capability inside it

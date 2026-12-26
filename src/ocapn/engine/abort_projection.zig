@@ -144,6 +144,7 @@ pub fn classify(err: anyerror) Classification {
         error.LocalDeliveryCapExceeded,
         error.LocalTurnLimitExceeded,
         error.OutboundBackpressure,
+        error.OutboundTooLarge,
         => .{ .domain = .session, .abort = .{
             .kind = .resource_exhausted,
             .message = "inbound message would push a session resource past its cap",

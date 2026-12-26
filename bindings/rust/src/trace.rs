@@ -495,7 +495,7 @@ pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() 
 		let replaced = state.sink.replace(Rc::from(sink));
 		state.self_label = self_label.map(str::to_string);
 		state.t0 = Instant::now();
-		(replaced, state.hosts.iter().map(|h| h.cookie).collect())
+		(replaced, state.hosts.iter().map(|h| h.cookie).collect::<Vec<_>>())
 	});
 	drop(replaced);
 	install_tap(cookies);
@@ -510,16 +510,18 @@ pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() 
 				return None;
 			}
 			state.installation = None;
-			Some((state.sink.take(), state.hosts.iter().map(|h| h.raw).collect::<Vec<_>>()))
+			Some((
+				state.sink.take(),
+				state.hosts.iter().map(|h| (h.raw, h.cookie)).collect::<Vec<_>>(),
+			))
 		});
 		let Some((sink, hosts)) = retired else {
 			return;
 		};
 		// Clearing a tap calls nothing back, so every handle read above is still registered.
-		for raw in hosts {
-			// SAFETY: `raw` is a handle `attach_host` registered, live until `detach_host`; a null callback clears the
-			// tap, and the null ctx is never read.
-			unsafe { ffi::glowcap_host_set_trace(raw, None, std::ptr::null_mut()) };
+		for (raw, cookie) in hosts {
+			// SAFETY: `raw` is a handle `attach_host` registered, live until `detach_host`.
+			unsafe { set_tap(raw, cookie, false) };
 		}
 		drop(sink);
 	}
@@ -528,15 +530,31 @@ pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() 
 /// Install the tap on each Host in `cookies` that is still registered. Installing replays the Host's active
 /// sessions into the sink, and a sink may release a Host, so each handle is read from the registry just
 /// before its own call.
-fn install_tap(cookies: Vec<usize>) {
+fn install_tap(cookies: impl IntoIterator<Item = usize>) {
 	for cookie in cookies {
 		let raw = STATE.with(|state| state.borrow().hosts.iter().find(|h| h.cookie == cookie).map(|h| h.raw));
 		if let Some(raw) = raw {
 			// SAFETY: `raw` is a handle `attach_host` registered and `detach_host` has not removed, read with no
-			// callback since; `on_ffi_event` matches the callback signature, and `cookie` is an integer ctx the
-			// callback never dereferences.
-			unsafe { ffi::glowcap_host_set_trace(raw, Some(on_ffi_event), cookie as *mut c_void) };
+			// callback since.
+			unsafe { set_tap(raw, cookie, true) };
 		}
+	}
+}
+
+/// Install this module's tap on one Host, or clear it. Nobody waits on the
+/// result, so a Host that refuses the change gets the refusal on its own
+/// failure record.
+///
+/// # Safety
+/// `raw` is a live Host handle registered under `cookie`.
+unsafe fn set_tap(raw: *mut ffi::GlowcapHost, cookie: usize, install: bool) {
+	let callback: Option<unsafe extern "C" fn(*mut c_void, *const ffi::GlowcapTraceEvent)> =
+		if install { Some(on_ffi_event) } else { None };
+	// SAFETY: the caller keeps `raw` live; `on_ffi_event` matches the callback signature, and `cookie` is an integer
+	// ctx the callback never dereferences and a cleared tap never reads.
+	let code = unsafe { ffi::glowcap_host_set_trace(raw, callback, cookie as *mut c_void) };
+	if let Err(error) = crate::host::check_host(code) {
+		report_callback_failure(cookie, "trace-tap", error);
 	}
 }
 
@@ -574,11 +592,7 @@ pub(crate) fn attach_host(
 		});
 		state.sink.is_some().then_some(cookie)
 	});
-	if let Some(cookie) = install {
-		// SAFETY: `raw` is the live host handle this function was just given; `on_ffi_event` matches the callback
-		// signature, and `cookie` is an integer ctx the callback never dereferences.
-		unsafe { ffi::glowcap_host_set_trace(raw, Some(on_ffi_event), cookie as *mut c_void) };
-	}
+	install_tap(install);
 }
 
 /// Binding-internal: a released Host leaves the registry. The core dropped

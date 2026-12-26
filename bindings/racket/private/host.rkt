@@ -25,6 +25,7 @@
          "abi-value.rkt"
          "trampoline.rkt"
          "host/state.rkt"
+         "kept-thread.rkt"
          (only-in "session/state.rkt" await-armed-close! retain-partner-abort!))
 
 (provide (all-defined-out))
@@ -84,20 +85,38 @@
   ;; key and a restart cannot recreate a prior session's handoff names; the
   ;; durable half stays exactly `seed`, since a keyed locator's designator
   ;; derives from it.
-  (define-values (context-rc context) (glowcap_context_new))
-  (check context-rc)
+  ;; Every argument that can refuse is resolved before the root is drawn or the
+  ;; Context made, so a refusal leaves neither behind.
+  (define codec-code (codec-id selected-codec))
+  (define version-code (captp-version-id selected-captp-version))
+  (define features-mask (feature-mask features))
+  (unless (and (exact-nonnegative-integer? local-turn-budget) (<= local-turn-budget #xffffffff))
+    (raise-glowcap 'make-host ERR-INVALID-ARGUMENT
+                   "#:local-turn-budget must be an exact integer from 0 through 4294967295"))
+  (parameterize-break #f
+    (make-host/unbroken durable-seed codec-code version-code features-mask local-turn-budget
+                        selected-codec selected-captp-version features)))
+
+;; The Context, the Host and the root they are made from have no owner until the
+;; Host's finalizer is registered, so the caller's breaks wait for that.
+(define (make-host/unbroken durable-seed codec-code version-code features-mask local-turn-budget
+                            selected-codec selected-captp-version features)
   (define root (crypto-random-bytes 32))
   (define seed+root (bytes-append durable-seed root))
   (define sbuf (pin-immobile seed+root)) ; pin: the GC may move it mid-call
-  (define-values (rc ptr)
-    (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 (codec-id selected-codec)
-                        (captp-version-id selected-captp-version) (feature-mask features)
-                        local-turn-budget 0))
-  ;; The Host copied both halves and moves its root forward at each session,
+  ;; The Host copies both halves and moves its root forward at each session,
   ;; so every copy of the root made here is cleared.
-  (memset sbuf 0 64)
-  (bytes-fill! seed+root 0)
-  (bytes-fill! root 0)
+  (define (clear-root!)
+    (memset sbuf 0 64)
+    (bytes-fill! seed+root 0)
+    (bytes-fill! root 0))
+  (define-values (context-rc context) (glowcap_context_new))
+  (unless (= context-rc OK) (clear-root!))
+  (check context-rc)
+  (define-values (rc ptr)
+    (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 codec-code version-code features-mask
+                        local-turn-budget 0))
+  (clear-root!)
   (with-handlers ([(lambda (_) #t)
                    (lambda (error)
                      (glowcap_context_release context)
@@ -122,6 +141,9 @@
     (check/host identity-rc))
   (define m (host ptr context diagnostic-id durable-seed (make-semaphore 1) (box #f) (make-hash) (box (make-semaphore 0))
                   (make-hasheq) (make-hash) (make-hash) (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f) selected-codec selected-captp-version features (box #f) (make-hash)))
+  ;; Registered before anything else can raise, so a Host that never reaches
+  ;; its caller is still released.
+  (register-finalizer m host-finalize!)
   ;; The host's own key designator, the name a partner knows it by: the
   ;; live trace reports it as this host's endpoint so one peer stays one node
   ;; in a feed several producers share.
@@ -129,7 +151,6 @@
    m host-install-trace! (designator-from-seed durable-seed)
    (lambda (operation error)
      (host-record-callerless-failure! m operation error)))
-  (register-finalizer m host-finalize!)
   m)
 
 ;; A host with a fresh random identity seed. Entropy is drawn at the binding
@@ -240,7 +261,8 @@
       (release-result (host-runtime-primary m))))
   (publish-host-release! m barrier outcome))
 
-;; Install the one retained worker while the caller holds the Host lock. The
+;; Install the one retained worker while the caller holds the Host lock. Every
+;; closer waits on it, so it outlives the caller that started it. The
 ;; caller decides whether to join its barrier; callback-unwind drains only
 ;; install it, because joining before the lock is released would deadlock the
 ;; worker's first close-progress step.
@@ -253,7 +275,7 @@
                      (raise error))])
     (set-release-barrier-worker!
      barrier
-     (thread (lambda () (run-host-release-worker! m barrier close-sessions?)))))
+     (kept-thread (lambda () (run-host-release-worker! m barrier close-sessions?)))))
   barrier)
 
 (define (begin-host-close/locked! m options)

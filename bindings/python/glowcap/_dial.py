@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, TypedDict
 
 from . import _constants as _abi
-from ._abi_value import _c_uint
+from ._abi_value import _validate_handshake_timeout
 from ._errors import GlowcapError, TerminalFailures, _check_host, _retain_cleanup_failure
 from ._ffi_host import _host
 from ._ffi_ocapn import _LocatorHintView, _LocatorView
@@ -42,11 +42,6 @@ class _HostOptions(TypedDict, total=False):
     context: Context
     frame_cap: int
     local_turn_budget: int
-
-
-def _validate_handshake_timeout(handshake_timeout_ms: int | None) -> None:
-    if handshake_timeout_ms is not None:
-        _c_uint("handshake_timeout_ms", handshake_timeout_ms, ctypes.c_uint32)
 
 
 def _composition(values, label):

@@ -252,12 +252,14 @@ pub const Event = struct {
     /// shortening rewrote the arguments. Synthetic calls without an admission
     /// record leave this null, and `gc` falls back to its own walk.
     introduced_far_imports: ?[]model.ImportPosition = null,
-    /// For a `.deliver` event this session validated: how many reference and
-    /// handoff slots its application arguments hold, at every depth, counted
-    /// by the same validate walk. The Vat hands it to the delivery, and a
-    /// Host handler whose delivery holds none reads the frame's views with
-    /// no lift. Pipelined replay preserves this count. Null for other kinds
-    /// and synthetic delivers without an admission record.
+    /// For a `.deliver` or `.resolve` event this session validated: how many
+    /// reference and handoff slots its arguments or its value hold, at every
+    /// depth, counted by the same validate walk. The Vat hands a deliver's
+    /// count to the delivery, and a Host handler whose delivery holds none
+    /// reads the frame's views with no lift. An event that holds none names
+    /// no export, so `holdLocalExports` skips its walk. Pipelined replay
+    /// preserves this count. Null for other kinds and synthetic events
+    /// without an admission record.
     reference_slots: ?u32 = null,
     /// Additional local answers sharing this resolve's one next-profile wire
     /// callback. The originating frame remains single-owner. Consumers project
@@ -318,7 +320,7 @@ pub const Event = struct {
                 if (call.resolve_me_desc) |resolver| walk.reference(resolver);
                 if (self.reference_slots != 0) walk.arguments(call.args);
             },
-            .resolve => |reply| if (reply.resolution == .fulfill) walk.argument(reply.resolution.fulfill),
+            .resolve => |reply| if (reply.resolution == .fulfill and self.reference_slots != 0) walk.argument(reply.resolution.fulfill),
             .listen => |listen| {
                 walk.reference(listen.target);
                 walk.reference(listen.listener);

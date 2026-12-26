@@ -186,6 +186,37 @@ test "first completed admitted id route wins and late losers are stale" {
     try std.testing.expect(node.nextAction() == null);
 }
 
+test "a racing dial whose last waiter left begins no route still queued" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x3c)));
+    defer node.deinit();
+
+    const recipient = try node.registerPeer(routeOptions());
+    const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x3d))).publicKey().toDesignator();
+    const id_locator = try allocator.print(
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh%7Cocapn%3A%2F%2F{s}.noise-relay",
+        .{ key[0..], key[0..], sealedName(key)[0..] },
+    );
+    defer allocator.free(id_locator);
+
+    try node.acceptInlineGive(recipient, 1, "give", id_locator);
+    const first = node.nextAction().?.dial;
+    try std.testing.expectEqual(@as(usize, 0), first.route_index);
+    // The second route is published and waits its turn in the queue.
+    node.cancelInlineGivesForPeer(recipient);
+    try std.testing.expect(node.nextAction() == null);
+
+    // A waiter that joins the running dial gets the withdrawn route back.
+    try node.acceptInlineGive(recipient, 2, "give", id_locator);
+    try std.testing.expectEqual(
+        engine.Node.DialFailure.retry,
+        try node.dialFailed(first.pending, 0, .peer_unreachable, "iroh unavailable"),
+    );
+    const second = node.nextAction().?.dial;
+    try std.testing.expectEqual(first.pending, second.pending);
+    try std.testing.expectEqual(@as(usize, 1), second.route_index);
+}
+
 test "id route weak fallbacks redeem without claiming the outer identity" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x36)));

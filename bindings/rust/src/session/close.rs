@@ -71,13 +71,13 @@ impl Session {
 	/// [`Session::accept_over`]).
 	pub fn break_far_promises(&self, message: &str) -> Result<()> {
 		self.shared.guard_open()?;
+		// The FAIL completions are queued Host actions, and this drain routes them.
+		self.shared.host.schedule_kick()?;
 		// SAFETY: `self.shared.ptr` is this session's `GlowcapHostSession` handle, which `guard_open` above proved live;
 		// `message` borrows the caller's `&str` for the call, and the callee copies it.
 		check_host(unsafe {
 			ffi::glowcap_host_session_break_far_vows(self.shared.ptr.get(), message.as_ptr(), message.len())
 		})?;
-		// The FAIL completions are queued Host actions. Route them now.
-		self.shared.host.schedule_kick_or_record();
 		Ok(())
 	}
 
@@ -260,10 +260,9 @@ impl Drop for Session {
 			return;
 		}
 		// Anywhere else, an owned session's close request is refused only by
-		// the loop's own terminal failure or by a missing LocalSet, and the
-		// fallback records exactly those: the loop retains the first, and
-		// `close_transport` records the second through its kick. Retaining the
-		// refusal here too would be the same cause twice, so it is not.
+		// the loop's own terminal failure or by a missing LocalSet. The loop
+		// retains the first. The second loses nothing: `close_transport` parks
+		// the release, and the next drain or the Host's close retires it.
 		if request_session_close(&self.shared, PendingWork::Cancel)
 			.and_then(|()| ensure_session_close_driver(&self.shared))
 			.is_err()
@@ -295,8 +294,6 @@ fn request_close_on_owner(shared: &Rc<SessionShared>, pending: PendingWork) -> R
 	// A close request or escalation is close-relevant activity: a driver
 	// parked on a now-superseded wait must re-check progress.
 	shared.host.note_close_activity();
-	// The close request committed, so a refused progress kick is latched for
-	// Host close rather than reported as a refused close.
-	shared.host.schedule_kick_or_record();
+	shared.host.kick_committed();
 	Ok(())
 }

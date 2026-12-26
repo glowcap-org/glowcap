@@ -19,6 +19,11 @@
 const std = @import("std");
 const ReleaseResult = @import("c_abi_shared").ReleaseResult;
 
+/// Shared copy rule for every archive-local diagnostic reader, which all read
+/// through `c_abi/shared/last_error.zig`. The buffer and its capacity are the
+/// reader's two parameters, whatever a header names them.
+pub const last_error_copy_doc = " A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one.";
+
 /// Shared freshness rule for every archive-local diagnostic reader. Keeping
 /// this sentence here prevents one header from promising sticky diagnostics
 /// while the entrypoint gate enforces per-call facts everywhere.

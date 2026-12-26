@@ -289,19 +289,22 @@ fn serveResolve(self: *Vat, port: *Port, resolve: model.view.Resolve, answer: en
 /// guard as `serveResolve`'s fulfilled arm. A broken reason is borrowed for
 /// the call. With no listener parked, the application notification is consumed
 /// on the answer row, so a late `on` is refused `AlreadySettled`
-/// instead of parking forever. The parameter admits no `.give`: the
+/// instead of parking forever, and the result is false: nothing took the
+/// outcome, so whatever it references is still the caller's to give back.
+/// The parameter admits no `.give`: the
 /// executor that calls this exists to redeem gives before the vat sees
 /// them, and the narrower type makes that contract unrepresentable rather
 /// than a runtime trap an external caller could hit.
-pub fn settleFar(self: *Vat, port: *Port, answer: engine.OutboundAnswerTarget, outcome: Outcome) Error!void {
+pub fn settleFar(self: *Vat, port: *Port, answer: engine.OutboundAnswerTarget, outcome: Outcome) Error!bool {
     const listener = port.far_listeners.get(answer) orelse {
         port.peer.session_state.consumeOutboundAnswerNotification(answer);
-        return;
+        return false;
     };
     switch (outcome) {
         .fulfilled => |*value| try fireFulfilledFar(self, port, answer, listener, .fromOwned(value), .copied),
         .broken => |reason| fireBrokenFar(port, answer, listener, reason),
     }
+    return true;
 }
 
 /// Break outstanding far-vow listeners and those registered by their callbacks.

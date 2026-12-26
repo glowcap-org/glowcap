@@ -26,9 +26,16 @@ pub(super) struct LoopState {
 	failure: Option<Error>,
 }
 
-/// What a reader does after the library reported no buffered bytes.
+/// Which half of a connection a caller is waiting on.
+#[derive(Clone, Copy)]
+pub(super) enum Side {
+	Read,
+	Write,
+}
+
+/// What a reader or writer does after the library reported it would block.
 #[derive(Debug, PartialEq)]
-pub(super) enum ReadGate {
+pub(super) enum Gate {
 	/// A readiness record arrived first: ask the library again.
 	Probe,
 	/// Nothing is recorded: the waker is stored for the next record.
@@ -40,24 +47,27 @@ pub(super) enum ReadGate {
 }
 
 impl LoopState {
-	/// Decide a read that found nothing buffered. A recorded edge is spent on one more probe before the loop's
-	/// end counts, because the library returns buffered bytes ahead of its end of stream or its fault.
-	pub(super) fn read_gate(&mut self, key: usize, waker: &Waker) -> ReadGate {
-		match self.conns.get_mut(&key) {
-			None => ReadGate::End,
-			Some(slot) if slot.readable => {
-				slot.readable = false;
-				ReadGate::Probe
-			}
-			Some(_) if self.closed => match &self.failure {
-				Some(failure) => ReadGate::Failed(failure.clone()),
-				None => ReadGate::End,
-			},
-			Some(slot) => {
-				slot.read_waker = Some(waker.clone());
-				ReadGate::Park
-			}
+	/// Decide a read or write the library said would block. A recorded edge is spent on one more probe before the
+	/// loop's end counts, because the library returns buffered bytes ahead of its end of stream or its fault.
+	pub(super) fn gate(&mut self, key: usize, side: Side, waker: &Waker) -> Gate {
+		let Some(slot) = self.conns.get_mut(&key) else {
+			return Gate::End;
+		};
+		let (ready, parked) = match side {
+			Side::Read => (&mut slot.readable, &mut slot.read_waker),
+			Side::Write => (&mut slot.writable, &mut slot.write_waker),
+		};
+		if std::mem::take(ready) {
+			return Gate::Probe;
 		}
+		if self.closed {
+			return match &self.failure {
+				Some(failure) => Gate::Failed(failure.clone()),
+				None => Gate::End,
+			};
+		}
+		*parked = Some(waker.clone());
+		Gate::Park
 	}
 
 	/// Track a connection.
@@ -76,18 +86,10 @@ impl LoopState {
 	}
 
 	/// What a dial receives once the dispatcher ended.
-	fn refusal(&self) -> Error {
+	pub(super) fn refusal(&self) -> Error {
 		self.failure
 			.clone()
 			.unwrap_or_else(|| Error::from_code(sys::ERR_CLOSED))
-	}
-
-	/// The error for a write on a closed connection.
-	pub(super) fn closed_write(&self) -> io::Error {
-		match &self.failure {
-			Some(failure) => io::Error::other(failure.clone()),
-			None => io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed"),
-		}
 	}
 
 	/// Close every connection and take every waiter. The first end decides the
@@ -105,7 +107,6 @@ impl LoopState {
 		EndedWaiters {
 			wakers,
 			dials: self.dials.drain().map(|(_, sender)| sender).collect(),
-			refusal: self.refusal(),
 		}
 	}
 }
@@ -114,16 +115,13 @@ impl LoopState {
 struct EndedWaiters {
 	wakers: Vec<Waker>,
 	dials: Vec<oneshot::Sender<Result<usize>>>,
-	refusal: Error,
 }
 
 pub(super) fn end_loop(state: &Mutex<LoopState>, failure: Option<Error>) {
 	let ended = lock_iroh(state, "iroh-loop-state-lock-poison").end(failure);
-	for sender in ended.dials {
-		// A failed send means the dial future was cancelled, and the map no
-		// longer owns a connection handle.
-		drop(sender.send(Err(ended.refusal.clone())));
-	}
+	// A dial reads a dropped sender as a loop that ended before the dial
+	// finished. It takes `refusal` and cancels the dial still in flight.
+	drop(ended.dials);
 	for waker in ended.wakers {
 		waker.wake();
 	}
@@ -257,7 +255,7 @@ mod tests {
 		assert!(!state.dials.contains_key(&2));
 		state.admit_conn(4);
 		let waker = count_waker(&Arc::new(AtomicUsize::new(0)));
-		assert_eq!(state.read_gate(4, &waker), ReadGate::End);
+		assert_eq!(state.gate(4, Side::Read, &waker), Gate::End);
 	}
 
 	#[test]
@@ -317,7 +315,7 @@ mod tests {
 		let waker = count_waker(&count);
 		let mut state = LoopState::default();
 		state.conns.insert(3, ConnSlot::default());
-		assert_eq!(state.read_gate(3, &waker), ReadGate::Park);
+		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Park);
 
 		// The final frame and the close can arrive as one record.
 		let mut wakers = ReadyWakers::default();
@@ -329,12 +327,12 @@ mod tests {
 		);
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 1);
-		assert_eq!(state.read_gate(3, &waker), ReadGate::Probe);
-		assert_eq!(state.read_gate(3, &waker), ReadGate::Park);
+		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Probe);
+		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Park);
 
 		drop(state.end(None));
-		assert_eq!(state.read_gate(3, &waker), ReadGate::End);
-		assert_eq!(state.read_gate(4, &waker), ReadGate::End);
+		assert_eq!(state.gate(3, Side::Read, &waker), Gate::End);
+		assert_eq!(state.gate(4, Side::Read, &waker), Gate::End);
 	}
 
 	/// A loop with one parked reader and one pending dial.
@@ -350,7 +348,7 @@ mod tests {
 		let (sender, receiver) = oneshot::channel();
 		state.admit_dial(1, sender).unwrap();
 		state.admit_conn(3);
-		assert_eq!(state.read_gate(3, &count_waker(&count)), ReadGate::Park);
+		assert_eq!(state.gate(3, Side::Read, &count_waker(&count)), Gate::Park);
 		(Arc::new(Mutex::new(state)), count, receiver)
 	}
 
@@ -361,17 +359,17 @@ mod tests {
 		DispatcherEnd::new(Arc::clone(&state)).finish(Err(cause.clone()));
 
 		assert_eq!(count.load(Ordering::Relaxed), 1);
-		assert_eq!(dial.try_recv(), Ok(Err(cause.clone())));
+		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
 		// A shutdown after the failure keeps the cause.
 		end_loop(&state, None);
 		let mut state = state.lock().unwrap();
 		let waker = count_waker(&count);
-		assert_eq!(state.read_gate(3, &waker), ReadGate::Failed(cause.clone()));
-		assert_eq!(crate::session_shared::io_err(state.closed_write()), cause);
+		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Failed(cause.clone()));
+		assert_eq!(state.gate(3, Side::Write, &waker), Gate::Failed(cause.clone()));
 		let (sender, _receiver) = oneshot::channel();
 		assert_eq!(state.admit_dial(2, sender), Err(cause.clone()));
 		state.admit_conn(4);
-		assert_eq!(state.read_gate(4, &waker), ReadGate::Failed(cause));
+		assert_eq!(state.gate(4, Side::Read, &waker), Gate::Failed(cause));
 	}
 
 	#[tokio::test]
@@ -390,10 +388,11 @@ mod tests {
 			assert_eq!(task.await.unwrap_err().is_panic(), panics);
 
 			assert_eq!(count.load(Ordering::Relaxed), 1);
-			let refused = dial.try_recv().unwrap().unwrap_err();
+			assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+			let refused = state.lock().unwrap().refusal();
 			assert_eq!(refused.code(), sys::ERR_INTERNAL);
-			let gate = state.lock().unwrap().read_gate(3, &count_waker(&count));
-			assert_eq!(gate, ReadGate::Failed(refused));
+			let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
+			assert_eq!(gate, Gate::Failed(refused));
 		}
 	}
 
@@ -404,8 +403,9 @@ mod tests {
 		end_loop(&state, None);
 		drop(end);
 
-		assert_eq!(dial.try_recv().unwrap().unwrap_err().code(), sys::ERR_CLOSED);
-		let gate = state.lock().unwrap().read_gate(3, &count_waker(&count));
-		assert_eq!(gate, ReadGate::End);
+		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+		assert_eq!(state.lock().unwrap().refusal().code(), sys::ERR_CLOSED);
+		let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
+		assert_eq!(gate, Gate::End);
 	}
 }

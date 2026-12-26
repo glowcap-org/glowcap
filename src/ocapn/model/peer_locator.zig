@@ -28,13 +28,13 @@ pub const PeerLocator = struct {
 pub const TransportDesignatorError = transport.SymbolError || error{ EmptyDesignator, LocatorTextNotUtf8 };
 pub const ValidationError = TransportDesignatorError || hints.ValidationError;
 
-/// Validate adding one named hint to an already-valid locator. Storage owners
-/// perform their own transactional allocation, but model invariants have one
-/// authority here.
-pub fn validateHintAddition(locator: PeerLocator, name: []const u8) hints.ValidationError!void {
+/// Validate adding one hint to an already-valid locator, so the locator with
+/// the hint added passes `validate`. Storage owners perform their own
+/// transactional allocation, but model invariants have one authority here.
+pub fn validateHintAddition(locator: PeerLocator, name: []const u8, value: hints.HintValue) hints.ValidationError!void {
     if (locator.hints.wire_form == .boolean_false) return error.InvalidFalseHints;
     if (locator.hints.entries.len >= hints.max_count) return error.TooManyHints;
-    try hints.validateName(name);
+    try hints.validateEntry(.{ .name = name, .value = value });
     for (locator.hints.entries) |entry| {
         if (std.mem.eql(u8, entry.name, name)) return error.DuplicateHintName;
     }

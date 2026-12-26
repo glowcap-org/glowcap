@@ -53,10 +53,12 @@ pub fn Machine(
 
             const has_ready = backend.ready.len() > 0;
             // One consumed platform completion can fail a pending connect,
-            // recv, and send together. Reserve the complete projection of a
+            // recv, and send together, and the resolver's wake can settle
+            // every dial still pending. Reserve the complete projection of a
             // full pass before asking the platform to surrender any terminal
             // record.
-            backend.ready.ensureUnusedCapacity(backend.allocator, pass_records * 3) catch {
+            const pass_room = pass_records * 3 + backend.pending_dials.count() * 2;
+            backend.ready.ensureUnusedCapacity(backend.allocator, pass_room) catch {
                 if (has_ready) return backend.ready.drain(out);
                 return error.OutOfMemory;
             };

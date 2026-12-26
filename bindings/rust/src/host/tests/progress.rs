@@ -31,7 +31,7 @@ fn kicks_before_a_drain_starts_share_it() {
 }
 
 #[test]
-fn a_committed_tell_keeps_its_result_when_the_kick_is_refused() {
+fn a_tell_refused_for_want_of_a_local_set_queues_nothing() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
@@ -47,21 +47,21 @@ fn a_committed_tell_keeps_its_result_when_the_kick_is_refused() {
 			}
 		})
 		.unwrap();
-	// Outside a LocalSet the drain cannot be scheduled, yet the Host holds the send.
-	host.tell(&actor, "notify", &[]).expect("the Host queued the send");
-	let refused = host
-		.shared
-		.take_background_failure()
-		.expect("the Host keeps the refused kick");
+	// Outside a LocalSet no drain can carry the send, so the Host is never asked to queue it.
+	let refused = host.tell(&actor, "notify", &[]).unwrap_err();
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
+	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
+	assert!(
+		host.shared.take_background_failure().is_none(),
+		"a refusal is the caller's alone"
+	);
 	tokio::task::LocalSet::new().block_on(&runtime, async {
 		host.shared.schedule_kick().unwrap();
 		tokio::task::yield_now().await;
-		assert_eq!(
-			calls.get(),
-			1,
-			"a caller that retried on the error would have sent twice"
-		);
+		assert_eq!(calls.get(), 0, "the refused tell queued nothing");
+		host.tell(&actor, "notify", &[]).expect("the retry is the only send");
+		tokio::task::yield_now().await;
+		assert_eq!(calls.get(), 1, "a caller that retries on the error sends once");
 		host.close(crate::PendingWork::Cancel).await.unwrap();
 	});
 }

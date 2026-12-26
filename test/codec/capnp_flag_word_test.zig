@@ -81,3 +81,41 @@ test "a locator flag word with a bit past the empty-hints bit is refused" {
     flags.set(flags.get() | 2);
     try expectRefused(bytes);
 }
+
+test "a deliver that asks for no answer and still names one is refused" {
+    const allocator = std.testing.allocator;
+    var frame = try capnp.encodeMessage(allocator, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(7) },
+        .args = &.{},
+        .answer = null,
+        .resolve_me_desc = null,
+    } });
+    defer frame.deinit();
+    const bytes = try allocator.dupe(u8, frame.bytes());
+    defer allocator.free(bytes);
+    const view = try capnp.decodeMessageView(.{ .bytes = bytes, .shape = .word });
+    _ = try capnp.decodeBody(.{ .bytes = bytes, .shape = .word });
+    const answer: Word = .{ .bytes = bytes, .index = view.body.data_idx + 1 };
+    answer.set(3);
+    try expectRefused(bytes);
+}
+
+test "the flag bit on a value that has no use for it is refused" {
+    const allocator = std.testing.allocator;
+    var frame = try capnp.encodeMessage(allocator, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(7) },
+        .args = &.{.{ .integer = 5 }},
+        .answer = null,
+        .resolve_me_desc = null,
+    } });
+    defer frame.deinit();
+    const bytes = try allocator.dupe(u8, frame.bytes());
+    defer allocator.free(bytes);
+    _ = try capnp.decodeBody(.{ .bytes = bytes, .shape = .word });
+    // The envelope follows the root pointer, and its first word is the
+    // message kind, which carries no flag on any arm.
+    const kind: Word = .{ .bytes = bytes, .index = 1 };
+    try std.testing.expectEqual(@as(u64, @backingInt(capnp.layout.Kind.deliver)), kind.get());
+    kind.set(kind.get() | capnp.layout.data0_flag);
+    try expectRefused(bytes);
+}

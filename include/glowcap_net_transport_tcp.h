@@ -116,9 +116,10 @@ int32_t glowcap_tcp_listen(GlowcapTcpNetlayer *netlayer, const uint8_t *host, si
 /* The OS-resolved local port of a listener (useful after binding to port 0). */
 int32_t glowcap_tcp_listener_port(GlowcapTcpListener *listener, uint16_t *out_port);
 /* Return the borrowed listening descriptor. Park an external reactor on it and
-   call glowcap_tcp_accept after it is readable. Readiness is advisory: serialize
-   accept consumers when the reactor must not park. The listener owns the fd; do
-   not close it or use it after glowcap_tcp_listener_release. */
+   call glowcap_tcp_accept_ready after it is readable. Readiness is advisory: a
+   connection can vanish before it is taken, and glowcap_tcp_accept would then wait
+   for the next one. The listener owns the fd; do not close it or use it after
+   glowcap_tcp_listener_release. */
 int32_t glowcap_tcp_listener_readiness_fd(GlowcapTcpListener *listener, int32_t *out_fd);
 /* Block until a client connects, returning an owned connection framing on
    `codec`. `options` has the same inherit-or-override contract as
@@ -129,6 +130,15 @@ int32_t glowcap_tcp_listener_readiness_fd(GlowcapTcpListener *listener, int32_t 
    provide out_error_len. It receives the full length; out_error receives at most
    error_cap - 1 bytes and is NUL-terminated when error_cap is nonzero. */
 int32_t glowcap_tcp_accept(GlowcapTcpListener *listener, const GlowcapTcpStreamOptions *options, uint32_t codec, size_t max_frame_bytes, GlowcapTcpConn **out_conn, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
+/* As glowcap_tcp_accept without the wait. Returns GLOWCAP_ERR_WOULD_BLOCK when no
+   connection is queued, so a reactor parked on glowcap_tcp_listener_readiness_fd
+   never waits inside the call.
+
+   out_error/out_error_len optionally capture this call's diagnostic before an
+   off-thread runtime regains control: omit all three diagnostic arguments, or
+   provide out_error_len. It receives the full length; out_error receives at most
+   error_cap - 1 bytes and is NUL-terminated when error_cap is nonzero. */
+int32_t glowcap_tcp_accept_ready(GlowcapTcpListener *listener, const GlowcapTcpStreamOptions *options, uint32_t codec, size_t max_frame_bytes, GlowcapTcpConn **out_conn, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
 /* Block for one whole frame as an owned managed frame. Returns GLOWCAP_ERR_CLOSED
    on graceful EOF, GLOWCAP_ERR_IO on a socket fault.
 
@@ -169,11 +179,9 @@ void glowcap_tcp_listener_shutdown(GlowcapTcpListener *listener);
 /* After stopping new calls, invoking shutdown, and joining the embedding's
    operation leases, close and free the listener. Release must not race call initiation. */
 void glowcap_tcp_listener_release(GlowcapTcpListener *listener);
-/* Copy the calling thread's last TCP-transport error into out_buf, the tcp
-   sibling of glowcap_last_error, reading this archive's own per-thread slot. A
-   glowcap_tcp_* call that returns GLOWCAP_ERR_IO records its concrete cause here.
-   Copies at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0
-   queries the length. Returns the full message length, or 0 when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last TCP-transport error, the tcp sibling of
+   glowcap_last_error, from this archive's own per-thread slot. A glowcap_tcp_*
+   call that returns GLOWCAP_ERR_IO records its concrete cause here. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_tcp_last_error(uint8_t *out_buf, size_t cap);
 /* Clear the calling thread's TCP-transport last-error slot. */
 void glowcap_tcp_clear_last_error(void);

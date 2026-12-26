@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const model = @import("model");
+const session = @import("session");
 
 const bootstrap = @import("../bootstrap.zig");
 const engine = @import("../mod.zig");
@@ -38,15 +39,23 @@ pub const PendingWithdrawGroup = struct {
 
 /// Commit a prepared withdrawal settlement. Preparation owns the one outbound
 /// clone and accepted replay count. The message publishes before the gift
-/// moves, so a send refusal leaves the gift retryable.
+/// moves, so a send refusal leaves the gift retryable. A withdraw answered as
+/// its frame arrives is a served call's answer (`.completion`), with no one
+/// to send it again. One answered from its parked wait stays parked on a
+/// refusal, so it is a `.producer`.
 pub fn sendWithdrawSettled(
     self: *Peer,
     answer: session.AnswerTarget,
     prepared_in: bootstrap.PreparedWithdraw,
+    admission: Peer.OutboundAdmission,
 ) !void {
     var prepared = prepared_in;
     defer prepared.deinit(self.allocator);
-    try outbound.enqueueAnswerTargetResolutionOwned(self, answer, try prepared.takeResolution());
+    const resolution = try prepared.takeResolution();
+    switch (admission) {
+        .producer => try outbound.enqueueAnswerTargetResolutionOwned(self, answer, resolution),
+        .completion => try outbound.settleServedAnswerOwned(self, answer, resolution),
+    }
     prepared.apply(self.allocator, self.localObjectProjection(), self.giftRegistry());
 }
 
@@ -152,7 +161,7 @@ fn settlePendingWithdrawGroup(
                 index += 1;
                 continue;
             };
-            try sendWithdrawSettled(self, entry.answer, settled_withdraw);
+            try sendWithdrawSettled(self, entry.answer, settled_withdraw, .producer);
         }
         var settled = group.rows.swapRemove(index);
         self.pending_withdraw_bytes -= settled.receive.retainedBytes();

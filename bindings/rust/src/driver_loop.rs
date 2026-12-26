@@ -35,7 +35,7 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::driver_event::failure_error as driver_event_failure;
 pub use crate::driver_event::{DriverEventFailure, LoopEvent};
-use crate::host::{HostShared, try_spawn_local, try_spawn_local_handle};
+use crate::host::{HostShared, Kick, try_spawn_local, try_spawn_local_handle};
 use crate::host_action_gen::HostAction;
 use crate::session::Session;
 use crate::session_shared::{SessionShared, io_err};
@@ -472,8 +472,17 @@ impl LoopShared {
 	/// `LocalSet` the step is refused, and the driver keeps its queued work for a
 	/// later step.
 	pub(crate) fn schedule_step(self: &Rc<Self>) -> Result<()> {
+		match self.try_schedule_step() {
+			Kick::Scheduled => Ok(()),
+			Kick::Unscheduled(refused) => Err(Error::with_detail(sys::ERR_INTERNAL, refused.to_string())),
+		}
+	}
+
+	/// `schedule_step`, with a missing `LocalSet` as an answer in place of
+	/// an error, for a caller whose work is already committed.
+	pub(crate) fn try_schedule_step(self: &Rc<Self>) -> Kick {
 		if self.released.get() || self.step_scheduled.get() {
-			return Ok(());
+			return Kick::Scheduled;
 		}
 		let scheduled = ScheduledStep::new(self);
 		if try_spawn_local(async move {
@@ -485,26 +494,21 @@ impl LoopShared {
 				lp.fail_background(error);
 			}
 		}) {
-			return Ok(());
+			return Kick::Scheduled;
 		}
-		Err(Error::with_detail(
-			sys::ERR_INTERNAL,
-			"driver progress requires a running LocalSet; queued work was not discarded".to_string(),
-		))
+		Kick::Unscheduled("driver progress requires a running LocalSet; queued work was not discarded")
 	}
 
-	/// Schedule a step for work already committed, where a refusal must not read
-	/// as the work's own failure. The wrapper Host retains the refusal for its
-	/// next verb head. A loop with no Host has no later verb to report it, so
-	/// the refusal ends that loop.
-	pub(crate) fn schedule_step_or_record(self: &Rc<Self>) {
-		let Err(error) = self.schedule_step() else {
+	/// Schedule a step for work already committed. A step that finds no
+	/// `LocalSet` leaves that work queued, and under a wrapper Host the next
+	/// verb's kick steps for it. A loop with no Host has no later verb, so
+	/// there the missing step ends the loop.
+	pub(crate) fn step_committed(self: &Rc<Self>) {
+		let Kick::Unscheduled(refused) = self.try_schedule_step() else {
 			return;
 		};
-		let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
-		match host {
-			Some(host) => host.record_background_failure(error),
-			None => self.fail_background(error),
+		if self.wrapper.borrow().as_ref().and_then(Weak::upgrade).is_none() {
+			self.fail_background(Error::with_detail(sys::ERR_INTERNAL, refused.to_string()));
 		}
 	}
 
@@ -547,7 +551,7 @@ impl LoopShared {
 		// scheduled is the Host's to report, not a refusal of this call.
 		match host {
 			Some(host) => host.schedule_served_kick(),
-			None => self.schedule_step_or_record(),
+			None => self.step_committed(),
 		}
 		Ok(())
 	}

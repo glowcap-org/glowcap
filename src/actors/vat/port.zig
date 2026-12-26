@@ -245,7 +245,7 @@ pub const Port = struct {
         }
     }
 
-    pub fn settleFar(self: *Port, vat: *Vat, answer: engine.OutboundAnswerTarget, outcome: Outcome) Error!void {
+    pub fn settleFar(self: *Port, vat: *Vat, answer: engine.OutboundAnswerTarget, outcome: Outcome) Error!bool {
         return serve_mod.settleFar(vat, self, answer, outcome);
     }
 

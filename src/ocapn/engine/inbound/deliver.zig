@@ -363,12 +363,12 @@ fn commitForwardingCallback(
     if (!stores) {
         prepared.commitRelease(self);
         if (forwarding.carries_answer)
-            try copying.answerTargetView(self, target, .{ .@"break" = .{ .message = resolution_chain.reply_answer_reference_message } });
+            try copying.servedAnswerTargetView(self, target, .{ .@"break" = .{ .message = resolution_chain.reply_answer_reference_message } });
         reply.complete(&self.session_state, null);
         return;
     }
     prepared.commitShortening(self);
-    try copying.answerTargetView(self, target, forwarding.carried);
+    try copying.servedAnswerTargetView(self, target, forwarding.carried);
     reply.complete(&self.session_state, held);
     held = null;
 }
@@ -414,6 +414,7 @@ fn surface(
 
     const event_index = self.events.pending().len - 1;
     const was_closed = self.session_state.state == .closed;
+    self.events.pending()[event_index].reference_slots = introduced.reference_slots;
     if (resolve) |callback| {
         try self.session_state.applyValidatedResolverCallbackResolve(callback.*, introduced);
         self.session_state.applyPromiseSettlingFollowers(callback.answer, callback.resolution);
@@ -421,7 +422,6 @@ fn surface(
     } else {
         const body = parse.body();
         try self.session_state.applyValidatedInboundDeliverView(body, introduced);
-        self.events.pending()[event_index].reference_slots = introduced.reference_slots;
         if (route.classified.resolver) |*resolver|
             resolver.commit(&self.session_state);
         if (route.callback == .node_resolver)

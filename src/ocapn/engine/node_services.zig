@@ -26,6 +26,7 @@ pub const OutboundStagingError = std.mem.Allocator.Error || session.Error || cod
     QueueCapExceeded,
     CapabilitySpaceExhausted,
     OutboundBackpressure,
+    OutboundTooLarge,
     MalformedView,
     ExportRangeExhausted,
     ProxyRecipientCapExceeded,

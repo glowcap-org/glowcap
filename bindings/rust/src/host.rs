@@ -51,6 +51,7 @@ pub(crate) use lifecycle::OwnedTaskRegistration;
 #[cfg(not(target_arch = "wasm32"))]
 mod loop_teardown;
 mod progress;
+pub(crate) use progress::Kick;
 mod public;
 mod publication;
 mod send;

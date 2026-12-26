@@ -148,6 +148,7 @@ fn generateTcp(gpa: std.mem.Allocator) ![]u8 {
         .hand_wrapped = &.{
             "glowcap_tcp_connect",
             "glowcap_tcp_accept",
+            "glowcap_tcp_accept_ready",
             "glowcap_tcp_conn_read_frame",
             "glowcap_tcp_conn_write_frame",
             "glowcap_tcp_conn_release",
@@ -204,6 +205,7 @@ fn generateOnion(gpa: std.mem.Allocator) ![]u8 {
             "glowcap_onion_listen",
             "glowcap_onion_listener_wait",
             "glowcap_onion_accept",
+            "glowcap_onion_accept_ready",
             "glowcap_onion_conn_read_frame",
             "glowcap_onion_conn_write_frame",
             "glowcap_onion_conn_release",

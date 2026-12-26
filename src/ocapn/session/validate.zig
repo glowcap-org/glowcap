@@ -110,7 +110,7 @@ fn validateStartSession(
             model.Preference.baseline,
         .remote_received => preference,
     };
-    try locator_vocabulary.validateStartSession(self, local_preference, other_preference, ss.acceptable_location);
+    try locator_vocabulary.validateStartSession(local_preference, other_preference, ss.acceptable_location);
 }
 
 /// CapTP preference encoded in start-session location hints. Absent names mean

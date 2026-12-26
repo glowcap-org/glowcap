@@ -10,6 +10,7 @@ test {
     _ = @import("core_host/finish_test.zig");
     _ = @import("core_host/pressure_test.zig");
     _ = @import("core_host/committed_send_test.zig");
+    _ = @import("core_host/reply_bound_test.zig");
     _ = @import("core_host/reply_pressure_test.zig");
     _ = @import("core_host/stream_tail_test.zig");
     _ = @import("core_host/resumable_inbound_test.zig");
@@ -83,6 +84,7 @@ test {
     _ = @import("core_host/identity/provenance_test.zig");
     _ = @import("core_host/defer_test.zig");
     _ = @import("core_host/defer_abort_test.zig");
+    _ = @import("core_host/released_answer_reply_test.zig");
     _ = @import("core_host/finish_pressure_test.zig");
     _ = @import("core_host/settling_requeue_test.zig");
     _ = @import("core_host/trace_test.zig");

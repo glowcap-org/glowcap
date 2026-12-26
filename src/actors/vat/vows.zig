@@ -79,6 +79,13 @@ pub fn breakVow(self: *Vat, resolver: u64, reason: Broken) Error!void {
     try settleResolver(self, resolver, .{ .broken = reason });
 }
 
+/// False only when `resolver` owes its answer to a partner that released
+/// it (`forwarding.answerIsHeard`).
+pub fn resolverIsHeard(self: *const Vat, resolver: u64) bool {
+    const vow = self.resolver_vows.get(resolver) orelse return true;
+    return forwarding.answerIsHeard(self, .{ .local = vow });
+}
+
 fn settleResolver(self: *Vat, resolver: u64, outcome: Outcome) Error!void {
     try self.admitMutation();
     if (self.turn_depth != 0) return error.SettleInTurn;

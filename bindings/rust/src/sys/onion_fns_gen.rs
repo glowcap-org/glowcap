@@ -78,6 +78,15 @@ unsafe extern "C" {
 		error_cap: usize,
 		out_error_len: *mut usize,
 	) -> c_int;
+	pub fn glowcap_onion_accept_ready(
+		listener: *mut GlowcapOnionListener,
+		codec: c_uint,
+		max_frame_bytes: usize,
+		out_conn: *mut *mut GlowcapOnionConn,
+		out_error: *mut c_uchar,
+		error_cap: usize,
+		out_error_len: *mut usize,
+	) -> c_int;
 	pub fn glowcap_onion_conn_read_frame(
 		conn: *mut GlowcapOnionConn,
 		out_frame: *mut GlowcapManagedFrame,

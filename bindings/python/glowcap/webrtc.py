@@ -490,8 +490,10 @@ class Server(DriverServer):
         started: the listener is closed, the offerer's key is not a key, too
         many accepts are in flight, or the authority refused the answer.
 
-        An accept has no deadline of its own. One whose offerer goes quiet holds
-        its place until the application calls :meth:`fail_exchange`."""
+        The library closes an accept whose data channel has not opened by its
+        establishment deadline, and the listener reports that accept as timed
+        out. An offerer that goes quiet therefore does not keep its place, and
+        :meth:`fail_exchange` gives an accept up sooner."""
         self._guard_open()
         return self._signaler.provide_offer(designator, sdp)
 

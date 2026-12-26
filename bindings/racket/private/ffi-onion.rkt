@@ -27,6 +27,7 @@
                      glowcap_onion_listen*
                      glowcap_onion_listener_wait*
                      glowcap_onion_accept*
+                     glowcap_onion_accept_ready*
                      glowcap_onion_conn_read_frame*
                      glowcap_onion_conn_write_frame*
                      glowcap_onion_conn_release*
@@ -35,8 +36,8 @@
          glowcap_onion_connect
          glowcap_onion_listen
          glowcap_onion_listener_wait
-         glowcap_onion_accept
-         glowcap_onion_conn_read_frame
+         glowcap_onion_accept_ready
+         glowcap_onion_conn_begin_read_frame
          glowcap_onion_conn_write_frame
          glowcap_onion_conn_release
          glowcap_onion_listener_release)
@@ -66,16 +67,18 @@
               (call/without-diagnostic glowcap_onion_listener_wait*
                                        listener timeout-ms out))))
 
-(define (glowcap_onion_accept listener codec max-frame)
+;; The place's own thread makes this call, so it takes only a queued circuit and
+;; answers WOULD-BLOCK otherwise.
+(define (glowcap_onion_accept_ready listener codec max-frame)
   (call/out _pointer #f
             (lambda (out)
-              (call/without-diagnostic glowcap_onion_accept*
+              (call/without-diagnostic glowcap_onion_accept_ready*
                                        listener codec max-frame out))))
 
 ;; Both frame calls wait on the partner, so each runs off the place on its own
-;; lane. A read returns `(values rc diagnostic bytes)`.
-(define (glowcap_onion_conn_read_frame lane live-conn release-frame)
-  (read-frame/off-place lane live-conn glowcap_onion_conn_read_frame* release-frame))
+;; lane. A read starts as `begin-read-frame/off-place` describes.
+(define (glowcap_onion_conn_begin_read_frame lane live-conn release-frame refuse)
+  (begin-read-frame/off-place lane live-conn glowcap_onion_conn_read_frame* release-frame refuse))
 
 ;; Write the bytes of `frame` and return `(values rc diagnostic)`. The frame
 ;; cstruct carries only the payload's raw address, so the call borrows the payload

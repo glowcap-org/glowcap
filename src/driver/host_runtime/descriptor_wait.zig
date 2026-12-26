@@ -76,7 +76,7 @@ const Result = union(enum) {
     paced,
 };
 
-const Error = net.WaitError || net.readiness.QueryError;
+const Error = net.WaitError || net.readiness.QueryError || error{Canceled};
 
 /// Members the ready set can hold at once: every resident's readiness
 /// descriptor, every `watchFd` descriptor, and the two wakes
@@ -97,7 +97,9 @@ pub fn reserveQuery(self: *HostRuntime, residents: usize, listeners: usize) !voi
 
 /// Wait for a row of `extra_fd_scratch` to be ready, for at most `timeout_ms`
 /// (negative waits forever, zero never blocks and never rests).
-/// With no row the wait rests for the bound, since nothing can end it sooner.
+/// With no row nothing but the caller's I/O task can end the wait sooner, so
+/// it sleeps for the bound and a cancellation returns `Canceled`. That is the
+/// only way this wait reports one.
 ///
 /// A due armed by a refusal stands for the kernel as well as for the rest: while
 /// it is in the future the poll is not issued at all, and the wait takes the
@@ -112,9 +114,10 @@ pub fn reserveQuery(self: *HostRuntime, residents: usize, listeners: usize) !voi
 pub fn wait(self: *HostRuntime, mode: Mode, limit: Wait, sampled_ms: ?i64) Error!Result {
     const rows = self.extra_fd_scratch.items.len;
     if (rows == 0) {
-        // No descriptor can end this wait, so it is a rest to the bound.
         const budget = limit.remaining(if (limit == .deadline) sampled_ms orelse net.clock.nowMs(self.io) else null);
-        rest(self, if (budget < 0) std.math.maxInt(i32) else budget);
+        if (budget == 0) return .timeout;
+        const sleep_ms = if (budget < 0) std.math.maxInt(i32) else budget;
+        try std.Io.sleep(self.io, std.Io.Duration.fromMilliseconds(sleep_ms), .awake);
         return .timeout;
     }
     // Admission reserved these rows (`providers.reserveWaitScratch`).

@@ -142,6 +142,35 @@ test "locator hint allocation refusal preserves the published view" {
     try std.testing.expectEqual(@as(usize, 0), after.?.hint_count);
 }
 
+test "a text hint that is not UTF-8 is refused before the locator holds it" {
+    const CountingHost = @import("../support/c_abi_counting_alloc.zig").CountingHost;
+    var counting: CountingHost = .{};
+    const spec = counting.spec();
+    var context: ?*c.GlowcapContext = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_context_new_with_allocator(&spec, &context));
+
+    var locator: ?*c.GlowcapLocator = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_locator_new_in(
+        context,
+        "tcp".ptr,
+        "tcp".len,
+        "host:1".ptr,
+        "host:1".len,
+        c.GLOWCAP_HINTS_MAP,
+        &locator,
+    ));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_locator_add_string(locator, "route".ptr, "route".len, "\xff".ptr, 1));
+
+    var held: ?*const c.GlowcapLocatorView = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_locator_borrow_view(locator, &held));
+    try std.testing.expectEqual(@as(usize, 0), held.?.hint_count);
+    try std.testing.expectEqual(c.GLOWCAP_OK, c.glowcap_locator_add_bytes(locator, "route".ptr, "route".len, "\xff".ptr, 1));
+
+    c.glowcap_locator_release(locator);
+    c.glowcap_context_release(context);
+    try std.testing.expect(counting.balanced());
+}
+
 test "parse a peer URI with hints; look up and enumerate them" {
     const uri = "ocapn://abc123.iroh?direct-addresses=127.0.0.1:5000,%5B::1%5D:5001";
     var loc: ?*c.GlowcapLocator = null;

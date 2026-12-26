@@ -135,6 +135,14 @@ pub const Turn = struct {
     pub fn hasAnswer(self: *const Turn) !bool {
         return try forwarding.destination(self) != null;
     }
+    /// Whether anybody receives this turn's reply. A near call's caller
+    /// does. A tell has no answer, and a served caller may have released
+    /// its answer before the call ran.
+    pub fn answerIsHeard(self: *const Turn) bool {
+        if (self.origin == .local) return true;
+        const answer = (forwarding.destination(self) catch unreachable) orelse return false;
+        return forwarding.answerIsHeard(self.vat, answer);
+    }
     /// Spawn a new actor in this vat (see `Vat.spawn`).
     pub fn spawn(self: *Turn, comptime Behavior: type, initial: Behavior) Error!Ref {
         return self.vat.spawn(Behavior, initial);

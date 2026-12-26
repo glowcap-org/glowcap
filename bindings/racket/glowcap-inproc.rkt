@@ -27,6 +27,7 @@
          "private/constants.rkt"
          "private/ffi-inproc.rkt"
          "private/locator.rkt"
+         (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
          "private/seam.rkt"
@@ -65,28 +66,30 @@
   (if (bytes? designator) designator (string->bytes/utf-8 designator)))
 
 (define (make-inproc-netlayer)
-  (define-values (rc h) (glowcap_inproc_netlayer_new))
-  (check/inproc rc)
-  (define nl (inproc-netlayer (make-ffi-parent h glowcap_inproc_netlayer_release)))
-  (register-transport-finalizer! nl "inproc-netlayer.finalize" inproc-netlayer-release!)
-  nl)
+  (call-as-atomic ; the handle has its owner before a break or kill can land
+   (lambda ()
+     (define-values (rc h) (glowcap_inproc_netlayer_new))
+     (check/inproc rc)
+     (define nl (inproc-netlayer (make-ffi-parent h glowcap_inproc_netlayer_release)))
+     (register-transport-finalizer! nl "inproc-netlayer.finalize" inproc-netlayer-release!)
+     nl)))
 
-(define (inproc-connector)
+;; A Host connector that dials designators `nl` listens on. The caller keeps
+;; `nl` and releases it after the sessions it carried.
+(define (inproc-connector nl)
   (make-byte-connector
    (list TRANSPORT-INPROC)
    (lambda (m loc handshake-timeout-ms _introducer pending-dial)
-     (define nl (make-inproc-netlayer))
      (define cn #f)
      (define (close!)
-       (when cn (inproc-connection-release! cn) (set! cn #f))
-       (inproc-netlayer-release! nl))
-     (with-handlers ([(lambda (_) #t) (lambda (e) (close!) (raise e))])
+       (when cn (inproc-connection-release! cn) (set! cn #f)))
+     (with-handlers ([(lambda (_) #t) (lambda (e) (raise-after-cleanups e (list close!)))])
        (set! cn (inproc-netlayer-connect nl (locator-designator loc)))
        (define transport
          (async-transport
           (lambda (frame) (inproc-connection-write-frame! cn frame))
           void
-          (lambda (_wake-evt) (inproc-connection-read-frame cn))
+          (resumable-read (lambda () (inproc-connection-begin-read cn)))
           close!))
        (establish-dialed-locator-session
         m loc transport
@@ -179,15 +182,16 @@
 ;; end of stream. Other threads in the place keep running, unless Racket was built
 ;; without OS threads.
 (define (inproc-connection-read-frame cn)
-  (define-values (code diagnostic frame)
-    (glowcap_inproc_conn_read_frame (inproc-connection-read-lane cn)
-                                    (live-handle 'inproc-connection-read-frame cn)
-                                    glowcap_managed_frame_release))
-  (cond
-    [(= code ERR-CLOSED) eof]
-    [else
-     (check-with code (lambda () diagnostic))
-     frame]))
+  (call-with-values (lambda () (inproc-connection-begin-read cn)) await-call))
+
+;; Start that read and answer `(values done take)`: `done` is ready once the
+;; frame or the end of stream arrived, and `take` then answers it.
+(define (inproc-connection-begin-read cn)
+  (glowcap_inproc_conn_begin_read_frame
+   (inproc-connection-read-lane cn)
+   (live-handle 'inproc-connection-read-frame cn)
+   glowcap_managed_frame_release
+   (lambda (code diagnostic) (check-with code (lambda () diagnostic)))))
 
 ;; Answers the FFI handle, or raises once it is released.
 (define ((live-handle who cn))
@@ -209,10 +213,14 @@
   (check/inproc rc))
 
 ;; Shutdown ends a read in progress. The handle is freed once the read lane is
-;; idle, so no C call still uses it.
+;; idle, so no C call still uses it. Shutdown reads the handle and uses it in
+;; one atomic section, so a second releaser cannot free it in between.
 (define (inproc-connection-release! cn)
   (when (inproc-connection-handle cn)
-    (glowcap_inproc_conn_shutdown (inproc-connection-handle cn))
+    (call-as-atomic
+     (lambda ()
+       (define h (inproc-connection-handle cn))
+       (when h (glowcap_inproc_conn_shutdown h))))
     (call-when-idle
      (list (inproc-connection-read-lane cn))
      (lambda ()

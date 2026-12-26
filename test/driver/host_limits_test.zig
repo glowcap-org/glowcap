@@ -82,6 +82,7 @@ test "a zero frame cap or queue cap is refused at construction and by the limit 
     try std.testing.expectError(error.InvalidSessionLimit, host.setSessionLimits(0, null, null, null, null));
     // A refused patch changes nothing, including the fields it would accept.
     try std.testing.expectError(error.InvalidSessionLimit, host.setSessionLimits(4096, 0, null, null, null));
+    try std.testing.expectError(error.InvalidSessionLimit, host.setSessionLimits(null, null, null, 0, null));
     try std.testing.expectEqual(before, host.opts.limits);
 }
 

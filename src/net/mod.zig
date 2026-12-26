@@ -108,6 +108,8 @@ pub const onion = @import("transport/onion/mod.zig");
 /// gathered behind one name so a resident never reaches into `completion/` or a
 /// sibling for it. See `socket.zig`.
 pub const socket = @import("socket.zig");
+/// Whether a listener's accept waits for an arrival or takes only a queued one.
+pub const AcceptMode = @import("accept_gate.zig").AcceptMode;
 /// Nonblocking socket calls behind the TCP completion backend, one body per
 /// OS, for a bench or probe that drives a socket without a loop above it.
 pub const socket_tcp = @import("completion/socket_tcp.zig");

@@ -33,15 +33,17 @@ pub const Hold = struct {
     }
 };
 
-/// Reserve one large charge through production admission and set the budget to
-/// that charge, so the Peer sits at its waterline however much is drained or
-/// encoded while it is held. A Host session's budget is its configured high
-/// water, so the charge never exceeds it and the budget stays what the Host set.
+/// Reserve one large charge and set the budget to that charge, so the Peer sits
+/// at its waterline however much is drained or encoded while it is held. The
+/// reservation is taken as a completion, so a Peer already at its waterline
+/// can be held there through a drain. A Host session's budget is its
+/// configured high water, so the charge never exceeds it and the budget stays
+/// what the Host set.
 /// Producers are refused until `release`.
 pub fn hold(peer: *engine.Peer) !Hold {
     const budget = peer.outbound_budget;
     const charge = @min(hold_charge, budget);
-    const reservation = try peer.reservePendingCharged(charge, .producer);
+    const reservation = try peer.reservePendingCharged(charge, .completion);
     peer.outbound_budget = charge;
     return .{ .peer = peer, .reservation = reservation, .budget = budget };
 }

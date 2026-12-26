@@ -89,6 +89,24 @@ test "core host finish observes a negotiating session's terminal release" {
     try std.testing.expectEqual(Host.LifecyclePhase.closed, host.lifecyclePhase());
 }
 
+test "core host close completes in one progress call over a released session's undrained actions" {
+    const allocator = std.testing.allocator;
+    var host = test_host.init(allocator, @as([32]u8, @splat(0x2c)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+
+    try host.ensureAdvertisedLocator("tcp");
+    const session = try host.openDialedLocator(tcpLocator("127.0.0.1:7083"));
+    try host.beginSessionClose(session, .cancel, 0);
+    try host.releaseSession(session);
+
+    // Nothing was drained between the session's close and its release, so
+    // whatever it queued is still in the action queue with no session behind it.
+    host.beginClose(.cancel, 0);
+    try host.progressClose(0);
+    try std.testing.expectEqual(Host.LifecyclePhase.closed, host.lifecyclePhase());
+    try std.testing.expect((try host.nextAction()) == null);
+}
+
 test "core host close leaves terminal session shells for explicit release" {
     const allocator = std.testing.allocator;
     var host = test_host.init(allocator, @as([32]u8, @splat(0x2b)), Host.Options.init(.unchecked, frame_cap));
@@ -193,11 +211,12 @@ test "core host finish waits for an admitted named-send chain" {
     var pending: driver.PendingSend = undefined;
     defer pending.deinit();
     var outcome = CapturedString{};
-    try client.beginSendNamed(
+    try client.beginSendNamedValues(
         pair.a,
         &pending,
         "missing-during-close",
-        .{ .verb = "poke", .args = &.{} },
+        "poke",
+        &.{},
         .{ .ctx = &outcome, .func = CapturedString.record },
     );
     client.beginClose(.{ .finish = .unbounded }, 0);

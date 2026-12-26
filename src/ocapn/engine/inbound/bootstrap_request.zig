@@ -31,7 +31,7 @@ pub fn apply(self: *Peer, action: bootstrap.Request) !void {
             }
             const answer = self.session_state.answerTargetNamed(req.answer) orelse return error.InvalidReference;
             switch (try bootstrap.resolveForWithdraw(self.allocator, &self.session_state, self.giftRegistry(), self.gifterSessionResolver(), self.localObjectProjection(), scope, req)) {
-                .settled => |msg| try self.sendWithdrawSettled(answer, msg),
+                .settled => |msg| try self.sendWithdrawSettled(answer, msg, .completion),
                 // The gift's deposit has not arrived yet (it travels on
                 // a different session); park the withdraw, `step`
                 // settles it once the deposit lands.

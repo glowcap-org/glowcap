@@ -68,7 +68,8 @@ decodes that decision, so changing codecs cannot create a reference or change Ca
 behavior.
 
 The module graph enforces that split. Protocol modules cannot import adapters,
-and Syrup and Cap'n Proto cannot import one another. The architecture check
+and Syrup cannot import Cap'n Proto. Cap'n Proto imports Syrup for one thing:
+a signed handoff travels as the Syrup bytes its signature covers. The architecture check
 rejects `std.Io`, threads, and platform calls in the portable core
 ([ADR-0011](decisions/adr/ADR-0011-compiler-enforced-layers.md)).
 

@@ -190,10 +190,9 @@ int32_t glowcap_onion_listen(GlowcapOnionNetlayer *netlayer, uint8_t *out_servic
 int32_t glowcap_onion_listener_wait(GlowcapOnionListener *listener, int32_t timeout_ms, uint32_t *out_ready, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
 /* Hand back the descriptor this listener's circuits arrive on, so your loop can
    poll instead of blocking. Park on it with whatever your loop uses and call
-   glowcap_onion_accept once it is readable. Readiness means an accept can make
-   progress; it is not a nonblocking guarantee, because another accept consumer or
-   a close can consume that state first. Serialize accept consumers when a loop must
-   not park. An onion service's forward target is an ordinary local socket, which is
+   glowcap_onion_accept_ready once it is readable. Readiness is advisory: a circuit
+   can vanish before it is taken, and glowcap_onion_accept would then wait for the
+   next one. An onion service's forward target is an ordinary local socket, which is
    why this is a real descriptor rather than a synthesized readiness fd. Owned by the
    listener: do not close it, and do not use it after glowcap_onion_listener_release. */
 int32_t glowcap_onion_listener_readiness_fd(GlowcapOnionListener *listener, int32_t *out_fd);
@@ -213,6 +212,15 @@ int32_t glowcap_onion_conn_readiness_fd(GlowcapOnionConn *conn, int32_t *out_fd)
    provide out_error_len. It receives the full length; out_error receives at most
    error_cap - 1 bytes and is NUL-terminated when error_cap is nonzero. */
 int32_t glowcap_onion_accept(GlowcapOnionListener *listener, uint32_t codec, size_t max_frame_bytes, GlowcapOnionConn **out_conn, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
+/* As glowcap_onion_accept without the wait. Returns GLOWCAP_ERR_WOULD_BLOCK when
+   no circuit is queued, so a loop parked on glowcap_onion_listener_readiness_fd
+   never waits inside the call.
+
+   out_error/out_error_len optionally capture this call's diagnostic before an
+   off-thread runtime regains control: omit all three diagnostic arguments, or
+   provide out_error_len. It receives the full length; out_error receives at most
+   error_cap - 1 bytes and is NUL-terminated when error_cap is nonzero. */
+int32_t glowcap_onion_accept_ready(GlowcapOnionListener *listener, uint32_t codec, size_t max_frame_bytes, GlowcapOnionConn **out_conn, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
 /* Block for one whole frame as an owned managed frame. Returns
    GLOWCAP_ERR_CLOSED on graceful EOF.
 
@@ -264,11 +272,9 @@ void glowcap_onion_listener_shutdown(GlowcapOnionListener *listener);
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_onion_listener_release(GlowcapOnionListener *listener, uint8_t *out_error, size_t error_cap, size_t *out_error_len);
-/* Copy the calling thread's last onion-transport error into out_buf, the onion
-   sibling of glowcap_last_error, reading this archive's own per-thread slot. A
-   glowcap_onion_* call that returns a cause-bearing code records it here. Copies
-   at most cap-1 bytes and NUL-terminates when cap>0; out_buf NULL or cap 0 queries
-   the length. Returns the full message length, or 0 when none is set. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
+/* Read the calling thread's last onion-transport error, the onion sibling of
+   glowcap_last_error, from this archive's own per-thread slot. A glowcap_onion_*
+   call that returns a cause-bearing code records it here. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. Every status-returning call clears the slot before validation; read it immediately after a failing call, and treat zero length as no additional detail. */
 size_t glowcap_onion_last_error(uint8_t *out_buf, size_t cap);
 /* Clear the calling thread's onion-transport last-error slot. */
 void glowcap_onion_clear_last_error(void);

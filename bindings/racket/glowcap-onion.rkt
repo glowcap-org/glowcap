@@ -62,6 +62,7 @@
          "private/ffi-onion.rkt"
          "private/ffi-shared.rkt"
          "private/locator.rkt"
+         (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
          "private/finalizer-diagnostics.rkt"
@@ -176,14 +177,16 @@
                              #:auth-secret [auth-secret #f]
                              #:service-key [service-key #f]
                              #:forward [forward #f])
-  (define h
-    (new-onion-handle socks control auth-kind auth-secret service-key forward))
-  (define nl
-    (onion-netlayer
-     (make-ffi-parent h (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
-                         glowcap_onion_netlayer_shutdown)))
-  (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
-  nl)
+  (call-as-atomic ; the handle has its owner before a break or kill can land
+   (lambda ()
+     (define h
+       (new-onion-handle socks control auth-kind auth-secret service-key forward))
+     (define nl
+       (onion-netlayer
+        (make-ffi-parent h (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
+                            glowcap_onion_netlayer_shutdown)))
+     (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
+     nl)))
 
 ;; Install one configured onion package into an FFI driver. Registration
 ;; retains the package before the constructor reference is released; shutdown
@@ -195,15 +198,17 @@
                                  #:auth-secret [auth-secret #f]
                                  #:service-key [service-key #f]
                                  #:forward [forward #f])
-  (define h
-    (new-onion-handle socks control auth-kind auth-secret service-key forward))
-  (dynamic-wind
-   void
-   (lambda ()
-     (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-     (check/onion (glowcap_onion_transport_provider h package))
-     (driver-loop-add-provider! lp package))
-   (lambda () (check/onion (glowcap_onion_netlayer_release h)))))
+  ;; Breaks wait until the constructor's reference is released.
+  (parameterize-break #f
+    (define h
+      (new-onion-handle socks control auth-kind auth-secret service-key forward))
+    (dynamic-wind
+     void
+     (lambda ()
+       (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+       (check/onion (glowcap_onion_transport_provider h package))
+       (driver-loop-add-provider! lp package))
+     (lambda () (check/onion (glowcap_onion_netlayer_release h))))))
 
 (define (onion-provider #:socks socks
                         #:control [control #f]
@@ -236,10 +241,20 @@
    (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define nl #f)
      (define cn #f)
+     ;; Each release runs even when the one before it raises.
+     (define (release-connection!)
+       (define held cn)
+       (set! cn #f)
+       (when held (onion-connection-release! held)))
+     (define (release-netlayer!)
+       (define held nl)
+       (set! nl #f)
+       (when held (onion-netlayer-release! held)))
      (define (close!)
-       (when cn (onion-connection-release! cn) (set! cn #f))
-       (when nl (onion-netlayer-release! nl) (set! nl #f)))
-     (with-handlers ([(lambda (_) #t) (lambda (e) (close!) (raise e))])
+       (dynamic-wind void release-connection! release-netlayer!))
+     (with-handlers ([(lambda (_) #t)
+                      (lambda (e)
+                        (raise-after-cleanups e (list release-connection! release-netlayer!)))])
        (set! nl (make-onion-netlayer #:socks socks #:control control
                                      #:auth-kind auth-kind #:auth-secret auth-secret
                                      #:service-key service-key #:forward forward))
@@ -248,13 +263,7 @@
          (async-transport
           (lambda (frame) (onion-connection-write-frame! cn frame))
           void
-          (lambda (wake-evt)
-            (define fd (onion-connection-readiness-fd cn))
-            (define ready (unsafe-file-descriptor->semaphore fd 'read))
-            (unless ready (error 'onion-connector "connection fd ~a is not pollable" fd))
-            (if (eq? (sync ready wake-evt) ready)
-                (onion-connection-read-frame cn)
-                'woke))
+          (resumable-read (lambda () (onion-connection-begin-read cn)))
           close!))
        (establish-dialed-locator-session
         m loc transport
@@ -440,9 +449,10 @@
    #:accept
    (lambda ()
      (define-values (rc h)
-       (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
-     (check/onion rc)
-     (onion-connection h (make-lane) (make-lane) nl))
+       (glowcap_onion_accept_ready (onion-listener-handle lst) (codec-id codec) max-frame))
+     (and (not (= rc WOULD-BLOCK))
+          (begin (check/onion rc)
+                 (onion-connection h (make-lane) (make-lane) nl))))
    #:release onion-connection-release!
    #:finalizer "onion-connection.finalize"))
 
@@ -499,15 +509,16 @@
 ;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful end
 ;; of stream. Other threads in the place keep running.
 (define (onion-connection-read-frame cn)
-  (define-values (code diagnostic frame)
-    (glowcap_onion_conn_read_frame (onion-connection-read-lane cn)
-                                   (live-handle 'onion-connection-read-frame cn)
-                                   glowcap_managed_frame_release))
-  (cond
-    [(= code ERR-CLOSED) eof]
-    [else
-     (check-with code (lambda () diagnostic))
-     frame]))
+  (call-with-values (lambda () (onion-connection-begin-read cn)) await-call))
+
+;; Start that read and answer `(values done take)`: `done` is ready once the
+;; frame or the end of stream arrived, and `take` then answers it.
+(define (onion-connection-begin-read cn)
+  (glowcap_onion_conn_begin_read_frame
+   (onion-connection-read-lane cn)
+   (live-handle 'onion-connection-read-frame cn)
+   glowcap_managed_frame_release
+   (lambda (code diagnostic) (check-with code (lambda () diagnostic)))))
 
 (define (onion-connection-write-frame! cn frame)
   (define-values (code diagnostic)
@@ -521,14 +532,19 @@
   (or (onion-connection-handle cn) (error who "connection is closed")))
 
 ;; Shutdown ends a read or write in progress. The handle is freed once both lanes
-;; are idle, so no C call still uses it.
+;; are idle, so no C call still uses it. Shutdown reads the handle and uses it in
+;; one atomic section, so a second releaser cannot free it in between.
 (define (onion-connection-release! cn)
   (when (onion-connection-handle cn)
     (define shutdown-failure #f)
     (define release-failure #f)
     (with-handlers ([(lambda (_) #t)
                      (lambda (raised) (set! shutdown-failure raised))])
-      (check/onion (glowcap_onion_conn_shutdown (onion-connection-handle cn))))
+      (check/onion
+       (call-as-atomic
+        (lambda ()
+          (define h (onion-connection-handle cn))
+          (if h (glowcap_onion_conn_shutdown h) OK)))))
     (with-handlers ([exn:fail? (lambda (raised) (set! release-failure raised))])
       (call-when-idle
        (list (onion-connection-read-lane cn) (onion-connection-write-lane cn))

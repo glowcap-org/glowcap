@@ -140,11 +140,15 @@ impl IrohLoop {
 			request_id,
 			armed: true,
 		};
-		let result = receiver
-			.await
-			.unwrap_or_else(|_| Err(Error::from_code(sys::ERR_CLOSED)));
-		guard.armed = false;
-		result
+		match receiver.await {
+			// The dispatcher finished this dial, so nothing is left to cancel.
+			Ok(result) => {
+				guard.armed = false;
+				result
+			}
+			// The loop ended first, and the guard cancels the dial still in flight.
+			Err(_) => Err(lock_iroh(&self.state, "iroh-loop-state-lock-poison").refusal()),
+		}
 	}
 
 	// The dispatcher task: park on the readiness fd, and on each wake drain the

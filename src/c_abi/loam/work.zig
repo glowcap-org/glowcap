@@ -32,6 +32,8 @@ pub const Work = struct {
         try self.owner.worker.complete(self.slot, self.owner.value);
     }
     pub fn destroy(self: *Work) !void {
+        // Release edits the slot counts `next` reads on the Host thread.
+        try self.owner.value.host.claimOwner();
         try self.owner.worker.release(self.slot);
         self.planned = null;
         self.evaluation = null;

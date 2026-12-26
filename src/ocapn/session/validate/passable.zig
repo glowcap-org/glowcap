@@ -297,6 +297,10 @@ fn validateNearReference(self: *Session, near: model.NearRef, comptime perspecti
 /// queued call or a waiting event, so one naming a resolver could name the
 /// export minted there afterward. Every other export a value can name is kept
 /// by a local owner for as long as a retained message names it.
+///
+/// The sending side has no twin of this rule. A resolver the partner gave us
+/// is an import here, and whether a value may name it is for the partner's
+/// own table to say.
 fn validateNearValue(self: *const Session, near: model.NearRef) Error!void {
     if (near.export_position.int() != bootstrap_position and !self.exports.valueHeld(near.export_position))
         return error.InvalidReference;

@@ -257,6 +257,55 @@ test "completion WSS send waits behind a control reply the platform refused to w
     try std.testing.expectEqual(@as(?i32, 7), sent);
 }
 
+test "completion WSS holds a ping behind a send the platform refused to write" {
+    var fake = fake_tls.FakeRuntime{};
+    var runtime = fake.erased();
+    var owner = try net.tls.runtime_owner.Owner.init(std.testing.allocator, &runtime);
+    defer std.debug.assert(owner.release() == .released);
+    var backend = try secureBackend(&owner);
+    defer admission.deinitAdmissionBackend(&backend);
+
+    const fd = try startSecureRelay(&backend);
+    var completions: [2]net.completion.Completion = undefined;
+    try completeSecureUpgrade(&backend, 71, &completions);
+
+    // A data frame and a ping arrive together, and the ping stays retained
+    // behind the delivered data.
+    try backend.submitRecv(180, fd);
+    var input = [_]u8{ 0x82, 1, 'x', 0x89, 0 };
+    try backend.platform.completeRecv(&input);
+    var delivered = false;
+    for (0..4) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion| {
+            if (completion.user_data == 180) delivered = true;
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+        }
+    }
+    try std.testing.expect(delivered);
+
+    // The reply is staged and its write refused, so no send is armed while
+    // the frame holds the seat. The next receive reads the retained ping.
+    backend.platform.fail_send = true;
+    try backend.submitSend(181, fd, "payload");
+    try std.testing.expect(backend.platform.pending_send == null);
+    try backend.submitRecv(182, fd);
+
+    const writes = backend.platform.send_submits;
+    backend.platform.fail_send = false;
+    var sent: ?i32 = null;
+    for (0..8) |_| {
+        const count = try backend.poll(&completions, 0);
+        for (completions[0..count]) |completion| {
+            if (completion.user_data == 181) sent = completion.result;
+            if (completion.borrowed.active()) backend.recycleBorrowed(completion);
+        }
+    }
+    try std.testing.expectEqual(@as(?i32, 7), sent);
+    // The payload and then the pong.
+    try std.testing.expectEqual(writes + 2, backend.platform.send_submits);
+}
+
 test "completion WSS writes nothing more once its socket close is queued" {
     var fake = fake_tls.FakeRuntime{};
     var runtime = fake.erased();

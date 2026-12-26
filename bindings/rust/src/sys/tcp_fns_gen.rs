@@ -61,6 +61,16 @@ unsafe extern "C" {
 		error_cap: usize,
 		out_error_len: *mut usize,
 	) -> c_int;
+	pub fn glowcap_tcp_accept_ready(
+		listener: *mut GlowcapTcpListener,
+		options: *const GlowcapTcpStreamOptions,
+		codec: c_uint,
+		max_frame_bytes: usize,
+		out_conn: *mut *mut GlowcapTcpConn,
+		out_error: *mut c_uchar,
+		error_cap: usize,
+		out_error_len: *mut usize,
+	) -> c_int;
 	pub fn glowcap_tcp_conn_read_frame(
 		conn: *mut GlowcapTcpConn,
 		out_frame: *mut GlowcapManagedFrame,

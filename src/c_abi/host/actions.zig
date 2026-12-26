@@ -161,15 +161,16 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
                 slot.route_index = dial.route_index;
                 return shared.GLOWCAP_OK;
             },
+            // The core hands out a flush or close only for a registered session.
             .flush => |peer_handle| {
-                const session = inst.core.sessionForPeer(peer_handle) orelse continue;
+                const session = inst.core.sessionForPeer(peer_handle).?;
                 slot.* = marshal.zero_action;
                 slot.kind = c.GLOWCAP_HOST_ACTION_FLUSH;
                 slot.session = @ptrCast(session);
                 return shared.GLOWCAP_OK;
             },
             .close => |peer_handle| {
-                const session = inst.core.sessionForPeer(peer_handle) orelse continue;
+                const session = inst.core.sessionForPeer(peer_handle).?;
                 slot.* = marshal.zero_action;
                 slot.kind = c.GLOWCAP_HOST_ACTION_CLOSE;
                 slot.session = @ptrCast(session);

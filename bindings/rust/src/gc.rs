@@ -50,7 +50,7 @@ impl Drop for VowGuard {
 				return;
 			}
 			host.vow_gc_pending.borrow_mut().push_back(self.vow);
-			host.schedule_kick_or_record();
+			host.kick_committed();
 		}
 	}
 }
@@ -64,7 +64,7 @@ impl Drop for CapabilityGuard {
 				return;
 			}
 			host.gc_pending.borrow_mut().push_back(self.token);
-			host.schedule_kick_or_record();
+			host.kick_committed();
 		}
 	}
 }
@@ -181,7 +181,7 @@ pub(crate) fn discard_unexposed(host: &Rc<HostShared>, argument: &mut Argument) 
 		}
 	});
 	if parked {
-		host.schedule_kick_or_record();
+		host.kick_committed();
 	}
 }
 

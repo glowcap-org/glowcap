@@ -22,6 +22,7 @@
          "host.rkt"
          "host/state.rkt"
          "pump.rkt"
+         "kept-thread.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
          "host-action-gen.rkt"
@@ -53,12 +54,14 @@
 ;; guard, strand the opened session, and could end the thread while it holds
 ;; the Host lock. A break waits while C runs, so the canceller never waits for
 ;; the worker, and `on-exit` reports what the cancellation finished. The worker
-;; absorbs only the break its own cancellation sent.
+;; absorbs only the break its own cancellation sent. It is a kept thread: the
+;; Host waits for every dial to report, so a worker ended with the custodian
+;; of whichever thread happened to drain the DIAL would hold the Host's close.
 (define (spawn-dial-worker start body #:on-exit [on-exit void])
   (define cancelled? (box #f))
   (define (cancelled-now?) (unbox cancelled?))
   (dial-worker
-   (thread
+   (kept-thread
     (lambda ()
       (with-handlers ([(lambda (e) (and (exn:break? e) (unbox cancelled?))) void])
         ;; Breaks are off outside the body, so none can land between the body
@@ -108,9 +111,12 @@
   ;; holds the arm while the drain calls it.
   (void/reference-sink arm arm-cb hooks)
   ;; The drain may also run a resumed behavior turn, whose failure is its own.
-  (when callback-failure (raise callback-failure))
-  (check/host rc)
-  (values (reverse parked) (not (zero? yielded))))
+  ;; The actions parked before it are already out of the Host's queue, so the
+  ;; failure is answered beside them.
+  (values (reverse parked)
+          (not (zero? yielded))
+          (or callback-failure
+              (with-handlers ([exn:fail? values]) (check/host rc) #f))))
 
 ;; ── Execute ───────────────────────────────────────────────────────────────────
 ;; Honor one parked action under the host lock: FLUSH/CLOSE wake the named
@@ -237,7 +243,7 @@
   (let loop ([fires '()] [popped? #f])
     ;; The FFI drain resumes queued Host work before its first external
     ;; action and may synchronously invoke a behavior.
-    (define-values (parked yielded?)
+    (define-values (parked yielded? failure)
       (parameterize ([current-deliver-owner m])
         (park-host-actions! m)))
     (define any-popped? (or popped? (pair? parked)))
@@ -245,6 +251,7 @@
       (for/fold ([fires fires]) ([a (in-list parked)])
         (apply-parked-action! m a fires)))
     (cond
+      [failure (drain-effects (reverse f) #f any-popped? failure)]
       [yielded?
        ;; The continuation reacquires the host lock only after the current
        ;; effects have run and the Racket scheduler has received a turn.
@@ -255,8 +262,9 @@
            m
            (lambda () no-drain-effects)
            (lambda () (drain-host-actions! m))))
-        any-popped?)]
-      [(null? parked) (drain-effects (reverse f) #f any-popped?)]
+        any-popped?
+        #f)]
+      [(null? parked) (drain-effects (reverse f) #f any-popped? #f)]
       [else
        (loop f any-popped?)])))
 
@@ -294,8 +302,7 @@
            (check/host wrc)
            (set! wait-ms w))
          effects)))
-    (run-drain-effects! m fx)
-    (when (drain-effects-productive? fx) (host-bump-progress! m))
+    (run-drain-effects+bump! m fx #:idle-silent? #t)
     (cond
       [(lifecycle-closed? state) close-code]
       [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]

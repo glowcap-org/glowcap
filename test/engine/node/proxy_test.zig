@@ -296,6 +296,85 @@ test "a next proxy settling listener follows shortening on its home session" {
     try std.testing.expectEqual(late_target, late_settling_body.listen.target.near.export_position.int());
 }
 
+/// Drain what `peer` has to send and return the listener position of the
+/// shortening listen among it.
+fn sentShorteningListener(peer: *engine.Peer) !u64 {
+    while ((try peer.step()) != .idle) {}
+    var listener: ?u64 = null;
+    while (peer.takeOutbound()) |frame_in| {
+        var frame = frame_in;
+        defer frame.deinit();
+        const body = try codec.syrup.decodeBodyForProfile(.next, frame.view());
+        if (body == .listen and body.listen.mode == .shortening_only)
+            listener = body.listen.listener.far.import_position.int();
+    }
+    return listener orelse error.TestExpectedEqual;
+}
+
+test "a proxy past the shortening walk listens where its row is keyed" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x42)));
+    defer node.deinit();
+
+    const home = try node.registerPeer(.{ .captp_version = .next });
+    const recipient = try node.registerPeer(.{});
+    var home_counterpart = try openKeyedSessionWithCounterpart(
+        allocator,
+        &node,
+        node.peer(home).?,
+        @as([crypto.seed_bytes]u8, @splat(0x43)),
+    );
+    defer home_counterpart.deinit();
+
+    // Three edges under a walk of two. Each callback names a target that is
+    // its own root, so the partner grows the chain past the bound from the
+    // head: 4 to 5, 5 to 6, 6 to 7.
+    const home_peer = node.peer(home).?;
+    const state = &home_peer.session_state;
+    state.limits.max_resolution_chain = 2;
+    try state.registerImport(.from(4));
+    try engine.listen.ensureShorteningListener(home_peer, .from(4));
+    for ([_]u64{ 4, 5, 6 }) |source| {
+        const resolver = try sentShorteningListener(home_peer);
+        const args = [_]model.Argument{
+            .{ .symbol = "fulfill" },
+            .{ .reference = .{ .near = model.NearRef.promise(source + 1) } },
+        };
+        var shortening = try codec.syrup.encodeMessageForProfile(allocator, .next, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(resolver) },
+            .args = &args,
+        } });
+        defer shortening.deinit();
+        try home_peer.recvBorrowed(shortening.view());
+    }
+    _ = try sentShorteningListener(home_peer);
+    const keyed = state.shortenedPromiseTarget(.from(4));
+    try std.testing.expectEqual(model.ImportPosition.from(6), keyed);
+
+    const route = try node.enrollForeign(home, model.FarRef.promise(4));
+    const rewritten = (try node.proxyForeignPromiseFulfill(recipient, route.routed.id)).?;
+    const recipient_import = rewritten.near.export_position.int();
+    node.peer(recipient).?.session_state.exports.retain(.from(recipient_import));
+
+    while ((try home_peer.step()) != .idle) {}
+    var listen = home_peer.takeOutbound().?;
+    defer listen.deinit();
+    const body = try codec.syrup.decodeBodyForProfile(.next, listen.view());
+    try std.testing.expectEqual(model.ListenMode.settling_only, body.listen.mode);
+    try std.testing.expectEqual(keyed.int(), body.listen.target.near.export_position.int());
+    const listener = body.listen.listener.far.import_position.int();
+    try std.testing.expect(node.isProxyHomeListener(home, listener));
+
+    const payload = try allocator.dupe(u8, "past the walk");
+    try std.testing.expect(node.consumeProjectedProxyListenerFire(home, listener, .{
+        .fulfill = .{ .bytes = payload },
+    }));
+    try std.testing.expectEqualStrings(
+        "past the walk",
+        projection_support.resolution(&node.peer(recipient).?.session_state, .from(recipient_import)).?.fulfill.bytes,
+    );
+}
+
 test "proxyForeignPromise multi-introduce shares one home listen and materializes into each store" {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(15)));

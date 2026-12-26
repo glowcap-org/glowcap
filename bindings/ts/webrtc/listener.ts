@@ -92,9 +92,10 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 	 *
 	 * The browser builds its answer asynchronously, so a failure after this
 	 * returns (the offer is malformed, `answer` throws, or ICE finds no route)
-	 * ends the accept and is kept as a callerless failure on the Host. An
-	 * accept has no deadline of its own. One whose offerer goes quiet holds its
-	 * place until the application calls `failExchange`. */
+	 * ends the accept and is kept as a callerless failure on the Host. The
+	 * library closes an accept whose data channel has not opened by its
+	 * establishment deadline, so an offerer that goes quiet does not keep its
+	 * place, and `failExchange` gives an accept up sooner. */
 	provideOffer(designator: string, sdp: string): bigint {
 		if (this.#closing != null) {
 			throw new GlowcapError(CLOSED, "webrtc provide_offer: the listener is closed");

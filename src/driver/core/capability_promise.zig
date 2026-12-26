@@ -10,8 +10,9 @@
 //! `capability_promise/answer.zig`, the vow watcher in
 //! `capability_promise/vow.zig`, the queued operations in
 //! `capability_promise/operations.zig`, the walk over a chain of settled
-//! promises in `capability_promise/chain.zig`, and the bounds on reading
-//! settled data in `capability_promise/settled_data.zig`.
+//! promises in `capability_promise/chain.zig`, the bounds on reading
+//! settled data in `capability_promise/settled_data.zig`, and the retiring
+//! of a row nothing holds in `capability_promise/release.zig`.
 
 const std = @import("std");
 const identity = @import("host/capabilities/identity.zig");
@@ -25,6 +26,7 @@ const promise_chain = @import("capability_promise/chain.zig");
 const origins = @import("capability_promise/origins.zig");
 const promise_operations = @import("capability_promise/operations.zig");
 const promise_projection = @import("capability_promise/projection.zig");
+const promise_release = @import("capability_promise/release.zig");
 const promise_row = @import("capability_promise/row.zig");
 const promise_vow = @import("capability_promise/vow.zig");
 const settled_data = @import("capability_promise/settled_data.zig");
@@ -52,6 +54,8 @@ pub const pendingEnd = promise_chain.pendingEnd;
 const chainRefusal = promise_chain.chainRefusal;
 pub const resolvedRef = promise_chain.resolvedRef;
 pub const SettledRoom = settled_data.Room;
+pub const abandon = promise_release.abandon;
+pub const retireProvisionalData = promise_release.retireProvisionalData;
 pub const queueSendValues = promise_operations.queueSendValues;
 pub const queueTellValues = promise_operations.queueTellValues;
 pub const queueListen = promise_operations.queueListen;
@@ -64,6 +68,7 @@ const retireOperationTerminal = promise_operations.retireOperationTerminal;
 pub fn checkLinks(self: *Host) void {
     if (comptime !@import("builtin").is_test) return;
     promise_projection.checkLinks(self);
+    promise_answer.checkCharges(self);
     origins.checkLists(self);
     self.promise_queues.check(self);
 }
@@ -313,7 +318,7 @@ fn freeDrainedQueues(self: *Host, row: *Row) void {
     drained.deinit(self.allocator);
 }
 
-fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
+pub fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
     freeDrainedQueues(self, row);
     removeRow(self, id, row);
 }
@@ -496,72 +501,6 @@ fn breakPromiseImpl(
     }
     operations.deinit(self.allocator);
     return .done;
-}
-
-/// Retire a settled-data row a borrowed lift made and never committed. The
-/// lift's own receipts hold every retain the data names and undo them one by
-/// one, so this frees only the row and its arena and never reads the value.
-pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
-    const row = self.capability_promises.getPtr(id) orelse unreachable;
-    var settled = row.state.fulfilled_data;
-    const origin_peer = row.origin.peer();
-    discardDrained(self, id, row);
-    promise_answer.discardData(self, &settled, origin_peer);
-}
-
-/// Mark a promise whose application identity was rolled back or finally
-/// released. Pending Node work keeps the row only as a terminal recipient. A
-/// fulfilled row releases the capability retain it owns immediately. A chain
-/// of fulfilled rows releases one row at a time: each release that retires
-/// the next row's last retain hands that row back here, so the stack holds
-/// one frame however long the chain is.
-pub fn abandon(self: *Host, id: capability.PromiseId) void {
-    var next: ?capability.PromiseId = id;
-    while (next) |current| {
-        const owed = retireAbandoned(self, current) orelse return;
-        next = identity.releaseLink(self, owed);
-    }
-}
-
-/// Retire one abandoned row and return the capability its fulfillment still
-/// owes a release, which the caller releases once the row is gone.
-fn retireAbandoned(self: *Host, id: capability.PromiseId) ?capability.Ref {
-    const row = self.capability_promises.getPtr(id) orelse return null;
-    var resolved: ?capability.Ref = null;
-    var data: ?Row.SettledData = null;
-    switch (row.state) {
-        .pending => {
-            // A lifted answer or watched vow nothing waits on, with no
-            // application retain, no owed projection, and no queued
-            // operation, leaves at once instead of holding its seat to the
-            // settlement. One a settle has begun keeps its state.
-            if (row.origin != .inline_give and row.projections.items.len == 0 and !row.hasOperations()) {
-                finishOrigin(self, id, row);
-                discardDrained(self, id, row);
-                return null;
-            }
-            row.abandoned = true;
-            return null;
-        },
-        .settling, .settling_data, .breaking => {
-            row.abandoned = true;
-            return null;
-        },
-        .fulfilled => |ref| resolved = ref,
-        .fulfilled_data => |settled| data = settled,
-        // A broken row still owing a projection its break stays for the
-        // pump, which removes it once the break is delivered.
-        .broken => if (row.projections.items.len != 0) {
-            row.abandoned = true;
-            return null;
-        },
-    }
-    const origin_peer = row.origin.peer();
-    discardDrained(self, id, row);
-    // Terminal GC failure may condemn the home and invoke listeners that
-    // grow this map. Finish retiring its row before releasing the result.
-    if (data) |*settled| promise_answer.releaseData(self, settled, origin_peer);
-    return resolved;
 }
 
 /// Retire every promise edge owned by a session before its Port is freed:

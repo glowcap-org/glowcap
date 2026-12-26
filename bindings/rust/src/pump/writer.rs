@@ -192,7 +192,7 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 				shared.close_transport();
 				break;
 			}
-			Ok(true) => shared.host.schedule_kick_or_record(),
+			Ok(true) => shared.host.kick_committed(),
 			Ok(false) => {}
 		}
 	}

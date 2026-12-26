@@ -376,7 +376,8 @@ test "onion listener returns Unix-socket removal failure" {
 fn blockedOnionAccept(listener: *onion.Listener, out_err: *?anyerror) void {
     var read_buf: [64]u8 = undefined;
     var write_buf: [64]u8 = undefined;
-    var stream = listener.acceptFrameStream(
+    var stream = (listener.acceptFrameStream(
+        .wait,
         std.testing.allocator,
         .syrup,
         frame_cap,
@@ -385,7 +386,7 @@ fn blockedOnionAccept(listener: *onion.Listener, out_err: *?anyerror) void {
     ) catch |err| {
         out_err.* = err;
         return;
-    };
+    }).?;
     stream.deinit();
     out_err.* = error.UnexpectedAccept;
 }

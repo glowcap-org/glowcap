@@ -177,11 +177,12 @@ test "failed application operation leaves a provisional exporter retireable" {
 
     failing.fail_index = failing.alloc_index;
     var pending: driver.core.PendingSend = undefined;
-    try std.testing.expectError(error.OutOfMemory, client.beginSendNamed(
+    try std.testing.expectError(error.OutOfMemory, client.beginSendNamedValues(
         pair.a,
         &pending,
         "anything",
-        .{ .verb = "call", .args = &.{} },
+        "call",
+        &.{},
         .{ .ctx = null, .func = struct {
             fn fire(_: ?*anyopaque, _: actors.Resolution) void {}
         }.fire },

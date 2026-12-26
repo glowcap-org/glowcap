@@ -99,7 +99,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_relay_runtime_new_in", &.{ "context", "config", "out_runtime" }, "Create a relay runtime whose owned state uses `context`.");
     try emitFn(&b, gpa, "glowcap_relay_transport_provider", &.{ "runtime", "out_provider" }, "Fill `out_provider` with the shared keyed-relay/noise-relay multiplexed package.\nInstall it once with glowcap_driver_add_provider; the driver retains its lease.");
     try emitFn(&b, gpa, "glowcap_relay_runtime_release", &.{ "runtime", "out_error", "error_cap", "out_error_len" }, "Release the caller's runtime reference. The provider lease keeps the runtime\nalive until its driver is released. out_error/out_error_len optionally capture\nthis call's diagnostic before an off-thread runtime regains control: omit all\nthree diagnostic arguments, or provide out_error_len.");
-    try emitFn(&b, gpa, "glowcap_relay_last_error", &.{ "out_buf", "cap" }, "Copy this archive's calling-thread diagnostic, NUL-terminating when cap is\nnonzero. NULL or zero capacity queries the full length." ++ header_emit.last_error_freshness_doc);
+    try emitFn(&b, gpa, "glowcap_relay_last_error", &.{ "out_buf", "cap" }, "Read this archive's calling-thread diagnostic." ++ header_emit.last_error_copy_doc ++ header_emit.last_error_freshness_doc);
     try emitFn(&b, gpa, "glowcap_relay_clear_last_error", &.{}, "Clear this archive's calling-thread diagnostic.");
 
     try b.appendSlice(gpa,

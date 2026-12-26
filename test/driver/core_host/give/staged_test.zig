@@ -153,11 +153,9 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
             held.deinit();
             call = null;
         } else {
+            // A release frees what the partner holds, so a full queue takes it.
             const held = try pressure.hold(port.peer);
-            try std.testing.expectError(error.OutboundBackpressure, gifter.vowRelease(staged_vow));
-            held.release();
-            try std.testing.expect(gifter.vows.contains(staged_vow));
-            try std.testing.expect(port.peer.canObserveAnswer(wire_vow.far));
+            defer held.release();
             try gifter.vowRelease(staged_vow);
         }
         try std.testing.expectEqual(@as(usize, 0), gifter.vows.count());

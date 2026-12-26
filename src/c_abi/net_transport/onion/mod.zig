@@ -197,6 +197,31 @@ pub export fn glowcap_onion_accept(
         out_error,
         error_cap,
         out_error_len,
+        .wait,
+    );
+}
+
+/// As `glowcap_onion_accept` without the wait. Returns `GLOWCAP_ERR_WOULD_BLOCK`
+/// when no circuit is queued.
+pub export fn glowcap_onion_accept_ready(
+    listener: ?*GlowcapOnionListener,
+    codec: u32,
+    max_frame_bytes: usize,
+    out_conn: ?*?*GlowcapOnionConn,
+    out_error: ?[*]u8,
+    error_cap: usize,
+    out_error_len: ?*usize,
+) i32 {
+    c.lastErrorClear();
+    return framed.accept(
+        listener,
+        codec,
+        max_frame_bytes,
+        out_conn,
+        out_error,
+        error_cap,
+        out_error_len,
+        .ready,
     );
 }
 

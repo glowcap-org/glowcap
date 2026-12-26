@@ -286,6 +286,12 @@ pub fn Hosting(comptime B: type) type {
                 if (lease) |held| held.release();
                 if (turn.origin == .served) return .{ .viewed = try value_views.argument(&reply) };
             }
+            // A reply nobody receives gives its capabilities no name on this
+            // session, since no partner could ever release one.
+            if (!turn.answerIsHeard()) {
+                if (lease) |held| held.release();
+                return .{ .returned = .{ .void = {} } };
+            }
             return .{ .returned = try host.lowerValue(session, turn.arena, reply) };
         }
 

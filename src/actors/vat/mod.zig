@@ -463,11 +463,13 @@ pub const Vat = struct {
         if (self.queue_copy_active) return error.ReenteredAdmission;
     }
 
-    /// A turn or queue drive owns execution, including retired-state cleanup.
-    /// Adapters may enqueue effects here, but defer an independent drive until
-    /// the outer boundary returns.
+    /// A turn, a queue drive, or a failed turn's drop owns execution, including
+    /// retired-state cleanup. Adapters may enqueue effects here, but defer an
+    /// independent drive until the outer boundary returns. The drop counts
+    /// because its listeners run while later participants still hold what the
+    /// failed turn made.
     pub fn isExecuting(self: *const Vat) bool {
-        return self.queue_copy_active or self.turn_depth != 0 or self.drive_depth != 0;
+        return self.queue_copy_active or self.turn_depth != 0 or self.drive_depth != 0 or self.drop_depth != 0;
     }
 
     pub const hasRetiredState = frame.hasRetiredState;
@@ -548,6 +550,7 @@ pub const Vat = struct {
     pub const reserveResolverPair = vows_mod.reserveResolverPair;
     pub const spawnReservedVow = vows_mod.spawnReservedVow;
     pub const fulfillVow = vows_mod.fulfillVow;
+    pub const resolverIsHeard = vows_mod.resolverIsHeard;
     pub const breakVow = vows_mod.breakVow;
     pub const breakVowTerminal = vows_mod.breakVowTerminal;
     pub const on = vows_mod.on;

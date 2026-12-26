@@ -17,6 +17,7 @@ const sparse_index = @import("../sparse_index.zig");
 const host_mod = @import("../host.zig");
 const close_mod = @import("../close.zig");
 const host_pump = @import("pump.zig");
+const host_action = @import("action.zig");
 const enliven_mod = @import("../enliven.zig");
 
 const Host = host_mod.Host;
@@ -147,7 +148,6 @@ pub const SessionTimers = struct {
             const session = host.sessions.get(peer).?;
             std.debug.assert(session.lifecyclePhase() == .finishing);
             session.flow.close_timed_out = true;
-            self.retire(host.allocator, self.positions.getEntry(peer).?);
             startSessionCancellation(host, session);
         }
     }
@@ -277,7 +277,10 @@ pub fn beginSessionClose(
 /// Commit a terminal owner verdict while a behavior callback may still be
 /// running. The deferred work row makes `finishVerb` the only place that
 /// condemns the session, breaks vows, cancels ingress, and queues effects.
+/// A finishing session's deadline ends here, because only a finishing session
+/// can time out.
 pub fn startSessionCancellation(self: *Host, session: *HostSession) void {
+    self.session_close_timing.release(self.allocator, session.peer_handle);
     session.control.phase = .cancel_pending;
     self.finishSessionOpen(session);
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);
@@ -363,7 +366,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
             self.node.pendingDialCount() != 0 or
             self.node.pendingGiftEffects() != 0 or
             self.parked_node_actions.count() != 0 or
-            self.actions.peek() != null or
+            host_action.liveHead(self) != null or
             self.retry_last_action or
             pending_flush)
         {
@@ -385,7 +388,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
             host_pump.condemnAndClose(self, session.*, terminal.abort_kind, "host closing");
     }
     const pending_flush = self.pending_flush.peek() != null;
-    if (self.actions.peek() == null and
+    if (host_action.liveHead(self) == null and
         !self.retry_last_action and
         !pending_flush and
         self.pending_enliven_count == 0 and

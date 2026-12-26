@@ -64,6 +64,20 @@ pub fn answerTargetView(
     );
 }
 
+/// `answerTargetView` for the answer to a call this Peer served or forwarded,
+/// which outbound pressure does not refuse (`outbound.settleServedAnswerOwned`).
+pub fn servedAnswerTargetView(
+    self: *Peer,
+    target: session.AnswerTarget,
+    resolution: model.view.Resolution,
+) !void {
+    return outbound.settleServedAnswerOwned(
+        self,
+        target,
+        try resolution.toOwned(self.allocator),
+    );
+}
+
 pub fn cloneResolution(self: *Peer, resolution: model.Resolution) !model.Resolution {
     return switch (resolution) {
         .fulfill => |value| .{ .fulfill = try model.cloneArgument(self.allocator, value) },

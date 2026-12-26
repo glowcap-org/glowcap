@@ -238,6 +238,9 @@ when the sender's session ends, even when the message remains.
   `ValueTooLarge` (`GLOWCAP_ERR_INVALID_ARGUMENT` over C) and a lift breaks the
   promise it was reading. A promise whose data would hold the promise itself
   breaks as a resolution cycle.
+- **A session's lifted promises share one byte bound.** The copies they hold at
+  once stay within `max_lifted_answer_bytes`. A call whose lift would pass it
+  fails with `LiftedAnswerBytesExceeded`, and the session stays open.
 - **Profiles and negotiated features constrain routing.** Only the Node selects
   a route bundle. A physical-session open refuses one, and a give falls back to
   a single claimed location unless both sessions negotiated multi-location

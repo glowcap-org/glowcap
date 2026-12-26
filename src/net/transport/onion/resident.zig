@@ -415,18 +415,25 @@ pub const Listener = struct {
 
     /// As `accept`, but yielding a peer-less `FrameStream` for a host that owns
     /// its own peer. No handshake runs on this side: Tor connected to the local
-    /// endpoint, so the stream is already transparent.
+    /// endpoint, so the stream is already transparent. `.wait` blocks until a
+    /// circuit arrives. `.ready` answers null when none is queued.
     pub fn acceptFrameStream(
         self: *Listener,
+        mode: accept_gate.AcceptMode,
         allocator: std.mem.Allocator,
         codec_id: model.CodecId,
         max_frame_bytes: usize,
         read_buf: []u8,
         write_buf: []u8,
-    ) netlayer.AcceptError!frame_stream.FrameStream {
-        self.gate.lock(self.io);
+    ) netlayer.AcceptError!?frame_stream.FrameStream {
+        if (!(self.gate.lockFor(self.io, mode) catch |err| return accept_gate.classify(err))) return null;
         defer self.gate.unlock(self.io);
-        const stream = try self.acceptStreamLocked();
+        const accepted = self.gate.acceptStream(self.io, &self.server, mode) catch |err| return accept_gate.classify(err);
+        const stream = switch (accepted) {
+            .stream => |stream| stream,
+            .would_block => return null,
+            .arrival_failed => |err| return err,
+        };
         return frame_stream.FrameStream.initStream(
             self.io,
             allocator,
@@ -448,7 +455,7 @@ pub const Listener = struct {
 
     /// Claim one ready unframed stream for the event-driven provider.
     pub fn acceptReadyStream(self: *Listener) accept_gate.AcceptError!socket.ReadyAccept {
-        self.gate.lock(self.io);
+        if (!try self.gate.lockFor(self.io, .ready)) return .would_block;
         defer self.gate.unlock(self.io);
         return self.gate.acceptStream(self.io, &self.server, .ready);
     }

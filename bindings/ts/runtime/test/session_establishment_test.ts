@@ -1,8 +1,16 @@
 // Session construction keeps the operation failure when retiring its channel fails.
-import { CLOSED, DESIGNATOR_SCHEME_ADDRESS, TIMEOUT, WOULD_BLOCK } from "@glowcap/abi";
+import {
+	CLOSED,
+	DESIGNATOR_SCHEME_ADDRESS,
+	DRIVER_MAX_WAIT_MS,
+	INVALID_ARGUMENT,
+	TIMEOUT,
+	WOULD_BLOCK,
+} from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { bareLocator } from "../locator.ts";
+import { handshakeBudgetMs } from "../pump.ts";
 import { type Channel, Session } from "../session.ts";
 import { assert, assertEquals, assertRejects } from "../../test/assert.ts";
 
@@ -139,4 +147,18 @@ Deno.test("a parked accept counts its handshake budget from the partner's first 
 		install(realSetTimeout);
 		await host.close();
 	}
+});
+
+Deno.test("a handshake budget no timer can honor is refused", () => {
+	for (const ms of [Number.NaN, -1, 0.5, 1.5, Number.POSITIVE_INFINITY, DRIVER_MAX_WAIT_MS + 1]) {
+		let refused: unknown;
+		try {
+			handshakeBudgetMs(ms);
+		} catch (error) {
+			refused = error;
+		}
+		assert(refused instanceof GlowcapError && refused.code === INVALID_ARGUMENT, `${ms} was accepted`);
+	}
+	for (const ms of [1, DRIVER_MAX_WAIT_MS]) assertEquals(handshakeBudgetMs(ms), ms);
+	for (const unbounded of [null, 0]) assertEquals(handshakeBudgetMs(unbounded), null);
 });

@@ -377,9 +377,15 @@ pub fn settleServedAnswerOwned(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
-    if (!session.ForwardedReply.targetIsLive(&self.session_state, target))
-        return model.freeResolution(self.allocator, resolution);
+    if (!answerTargetIsHeld(self, target)) return model.freeResolution(self.allocator, resolution);
     return enqueueAnswerTargetResolutionAdmitted(self, target, resolution, .fresh, .completion);
+}
+
+/// Whether the partner still holds the answer of a call this Peer served.
+/// A reply to one it released is dropped (`settleServedAnswerOwned`), so a
+/// caller asks before it mints anything only that reply would name.
+pub fn answerTargetIsHeld(self: *Peer, target: session.AnswerTarget) bool {
+    return session.ForwardedReply.targetIsLive(&self.session_state, target);
 }
 
 /// Settle a local promise projection the Node owns, keeping the settlement
@@ -528,7 +534,10 @@ fn enqueueAnswerSettlementOwned(
     var reservation = switch (admission) {
         .fresh => self.reservePendingCharged(charge.total, settlement.admission),
         .guaranteed => self.reservePendingCharged(charge.total, settlement.admission) catch |err| switch (err) {
-            error.OutOfMemory, error.OutboundBackpressure => return deferAnswerSettlement(self, settlement, inventory),
+            // The store holds a deferred resolution under its own cap, and the
+            // carrier that retries it is a fixed small charge, so a resolution
+            // the budget can never hold defers as pressure does.
+            error.OutOfMemory, error.OutboundBackpressure, error.OutboundTooLarge => return deferAnswerSettlement(self, settlement, inventory),
         },
         .staged => |staged| transferAnswerStaging(self, staged.owner, item, settlement.admission),
     } catch |err| {

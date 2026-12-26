@@ -4,4 +4,4 @@
 /// The first 64 bits of SHA-256 over every frame of glowcap's own wire
 /// in the generator's corpus, in lowercase hex (ADR-0001). The hint
 /// tokens of a CapTP version or codec that glowcap owns carry it.
-pub const fingerprint = "8dab31b219896873";
+pub const fingerprint = "7ce0830272810e14";

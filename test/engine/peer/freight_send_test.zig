@@ -92,7 +92,7 @@ test "freight past the outbound budget is refused before its frame exists" {
     defer peer.allocator = std.testing.allocator;
     failing.fail_index = failing.alloc_index;
     const views = [_]view.Argument{.{ .bytes = big }};
-    try std.testing.expectError(error.OutboundBackpressure, peer.sendFreight(target, .fromViews(&views), .from(42)));
+    try std.testing.expectError(error.OutboundTooLarge, peer.sendFreight(target, .fromViews(&views), .from(42)));
     try std.testing.expect(peer.pending_send.isEmpty());
     try std.testing.expect(peer.session_state.outboundAnswer(.from(42)) == null);
 }

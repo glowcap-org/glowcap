@@ -208,14 +208,17 @@ uses encrypted iroh discovery and can be reached by peers holding its locator.
 For persistent supervised hosting and HTTPS, use the
 [deployment guide]({tree}/apps/rooms/web/deploy/README.md).
 
-The image's digest is `{image_digest}`. Its build provenance and its software
-bill of materials ([SPDX]({base}/glowcap-rooms-{tag}.spdx.json)) are attested
+The image's digest is `{image_digest}`, and its build provenance is attested
 in the registry:
 
 ```sh
 gh attestation verify oci://{image}@{image_digest} --repo {slug} \\
   {signer}
 ```
+
+The software bill of materials ([SPDX]({base}/glowcap-rooms-{tag}.spdx.json))
+lists the contents of the linux/amd64 image and is attested to that image in
+the registry.
 
 # Install a language package
 

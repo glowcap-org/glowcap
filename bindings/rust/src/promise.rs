@@ -78,6 +78,9 @@ pub(crate) fn listen_far(shared: &Rc<SessionShared>, target: &crate::Ref) -> Rem
 	if let Err(error) = shared.drain_gc() {
 		return failed(error, shared);
 	}
+	if let Err(error) = shared.host.schedule_kick() {
+		return failed(error, shared);
+	}
 	let wire = match target.to_sys() {
 		Ok(wire) => wire,
 		Err(error) => return failed(error, shared),
@@ -92,9 +95,6 @@ pub(crate) fn listen_far(shared: &Rc<SessionShared>, target: &crate::Ref) -> Rem
 		return failed(error, shared);
 	}
 	shared.host.vow_minted(vow, Some(shared));
-	if let Err(error) = shared.host.schedule_kick() {
-		shared.host.settle_vow(vow, Err(error));
-	}
 	RemotePromise::observer(vow, Rc::clone(shared))
 }
 
@@ -137,6 +137,9 @@ pub(crate) fn send_promise(
 		return failed(error, shared);
 	}
 	if let Err(error) = shared.drain_gc() {
+		return failed(error, shared);
+	}
+	if let Err(error) = shared.host.schedule_kick() {
 		return failed(error, shared);
 	}
 	// The target is checked before any promise argument is minted, so a refused
@@ -198,12 +201,9 @@ pub(crate) fn send_promise(
 		return failed(error, shared);
 	}
 	shared.host.vow_minted(vow, Some(shared));
-	// The deliver is queued; the kick (scheduled, so a synchronous batch of
-	// pipelined sends travels together) flushes it whether or not the
-	// handle is ever awaited.
-	if let Err(error) = shared.host.schedule_kick() {
-		shared.host.settle_vow(vow, Err(error));
-	}
+	// The deliver is queued, and the drain admitted above flushes it
+	// whether or not the handle is ever awaited. A synchronous batch of
+	// pipelined sends shares that one drain and travels together.
 	RemotePromise::admitted(vow, Rc::clone(shared))
 }
 
@@ -230,6 +230,7 @@ pub(crate) fn tell_target(
 			shared.guard_open()?;
 			shared.attend_inbound()?;
 			shared.drain_gc()?;
+			shared.host.schedule_kick()?;
 			let mut arena = SendArena::for_host(&shared.host);
 			let (args_ptr, args_len) = arena.build(args)?;
 			// SAFETY: `shared.host.raw()` is the live Host handle of `shared.host`, which `far_vow` showed minted
@@ -245,7 +246,6 @@ pub(crate) fn tell_target(
 					args_len,
 				)
 			}))?;
-			shared.host.schedule_kick_or_record();
 			Ok(())
 		}
 	}
@@ -522,6 +522,9 @@ impl RemotePromise {
 				);
 			}
 		};
+		if let Err(error) = self.session.host.schedule_kick() {
+			return RemotePromise::failed(error, Rc::clone(&self.session));
+		}
 		let mut vow: u64 = 0;
 		let _arrival = DeliverGuard::enter(&self.session);
 		let rc = match &op {
@@ -544,9 +547,6 @@ impl RemotePromise {
 		match check_host(rc) {
 			Ok(()) => {
 				self.session.host.vow_minted(vow, Some(&self.session));
-				if let Err(error) = self.session.host.schedule_kick() {
-					self.session.host.settle_vow(vow, Err(error));
-				}
 				RemotePromise::admitted(vow, Rc::clone(&self.session))
 			}
 			Err(error) => RemotePromise::failed(error, Rc::clone(&self.session)),

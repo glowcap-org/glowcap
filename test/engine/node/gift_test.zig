@@ -251,7 +251,7 @@ test "inline gift staging refuses a complete message that exceeds the recipient 
     try std.testing.expect(retained_charge > 0);
     recipient.outbound_budget = retained_charge - 1;
 
-    try std.testing.expectError(error.OutboundBackpressure, recipient.sendBorrowed(message));
+    try std.testing.expectError(error.OutboundTooLarge, recipient.sendBorrowed(message));
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(@as(usize, 0), recipient.queuedOutboundBytes());
@@ -361,7 +361,7 @@ test "same-exporter inline deposits share one cumulative outbound reservation" {
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x7a));
     try handoff_fixtures.heard(try node.provideGiftId(first, &first_id));
     const refused = try node.provideGiftId(second, &second_id);
-    try std.testing.expectEqual(error.OutboundBackpressure, refused.unobserved);
+    try std.testing.expectEqual(error.OutboundTooLarge, refused.unobserved);
     try std.testing.expectEqual(.stale, try node.provideGiftId(second, &second_id));
 
     try std.testing.expect(node.nextAction() == null);

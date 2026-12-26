@@ -62,6 +62,13 @@ const IdentityRouteValidator = struct {
 pub fn validateLocator(locator: anytype) Error!?crypto.DurableName {
     if (!std.mem.eql(u8, locator.transport, model.transport.id)) return null;
     locator_vocabulary.validateLocatorShape(locator) catch return error.UnparseableId;
+    return try validateShapedLocator(locator);
+}
+
+/// `validateLocator` for an identity locator whose shape the caller has
+/// already validated, so admission walks the hint list for shape once.
+pub fn validateShapedLocator(locator: anytype) Error!crypto.DurableName {
+    std.debug.assert(std.mem.eql(u8, locator.transport, model.transport.id));
     const expected = idKey(locator.designator) orelse return error.UnparseableId;
     const routes = hintString(locator.hints, model.transport.hint_via) orelse
         return error.UnparseableId;

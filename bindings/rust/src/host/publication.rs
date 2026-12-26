@@ -241,20 +241,23 @@ pub struct Resolver {
 }
 
 impl Resolver {
-	fn live_id(&self) -> Result<u64> {
-		self.id.ok_or_else(|| {
+	/// The head of every settle: the live id, with the drain that will carry
+	/// the settle already scheduled, so a refusal here settled nothing.
+	fn admit_settle(&self) -> Result<u64> {
+		let id = self.id.ok_or_else(|| {
 			Error::with_transport_detail(sys::ERR_INVALID_ARGUMENT, Some("resolver already settled".into()))
-		})
+		})?;
+		self.shared.schedule_kick()?;
+		Ok(id)
 	}
 
 	/// Settle the deferred answer fulfilled with a capability-free `value`.
 	/// Top-level: refused inside a behavior callback. The settle pumps the
 	/// sessions the deferred answers dirtied. A refused conversion or FFI
-	/// settle leaves this resolver live so the caller can retry or break it.
-	/// Once the settle commits it returns success, and a pump that cannot be
-	/// scheduled is reported by Host close.
+	/// settle, or a call outside a `LocalSet`, leaves this resolver live so
+	/// the caller can retry or break it.
 	pub fn fulfill(&mut self, value: &Argument) -> Result<()> {
-		let id = self.live_id()?;
+		let id = self.admit_settle()?;
 		let mut arena = crate::SendArena::default();
 		let c_value = arena.one(value)?;
 		// SAFETY: `self.shared.raw.get()` is this `HostShared`'s handle from `glowcap_host_new_in`, kept alive by the
@@ -265,9 +268,6 @@ impl Resolver {
 		self.id = None;
 		// A settle can advance a FINISH close; wake any parked close driver.
 		self.shared.note_close_activity();
-		// The settle committed, so a refused progress kick is latched for
-		// Host close rather than reported as a failed settle.
-		self.shared.schedule_kick_or_record();
 		Ok(())
 	}
 
@@ -275,7 +275,7 @@ impl Resolver {
 	/// the original caller session and ordinary handoff staging. Failed
 	/// preparation leaves this resolver available for retry or explicit break.
 	pub fn fulfill_value(&mut self, value: &Argument) -> Result<()> {
-		let id = self.live_id()?;
+		let id = self.admit_settle()?;
 		let mut arena = crate::SendArena::default();
 		let c_value = arena.one(value)?;
 		// SAFETY: as `fulfill` above; `c_value` is a `GlowcapArgument` the local `arena` built from `value`, borrowed
@@ -283,16 +283,13 @@ impl Resolver {
 		check_host(unsafe { ffi::glowcap_host_resolver_fulfill_value(self.shared.raw.get(), id, &c_value) })?;
 		self.id = None;
 		self.shared.note_close_activity();
-		// The settle committed, so a refused progress kick is latched for
-		// Host close rather than reported as a failed settle.
-		self.shared.schedule_kick_or_record();
 		Ok(())
 	}
 
 	/// Settle the deferred answer broken with the worker's own words. The
 	/// same top-level, one-shot contract as [`Resolver::fulfill`].
 	pub fn break_with(&mut self, reason: &str) -> Result<()> {
-		let id = self.live_id()?;
+		let id = self.admit_settle()?;
 		// SAFETY: as `fulfill` above for the handle; `reason` borrows the caller's `&str` for the call, and the callee
 		// reads it only during the call.
 		check_host(unsafe {
@@ -301,9 +298,6 @@ impl Resolver {
 		self.id = None;
 		// A settle can advance a FINISH close; wake any parked close driver.
 		self.shared.note_close_activity();
-		// The settle committed, so a refused progress kick is latched for
-		// Host close rather than reported as a failed settle.
-		self.shared.schedule_kick_or_record();
 		Ok(())
 	}
 }
@@ -316,7 +310,7 @@ impl Drop for Resolver {
 			&& !self.shared.raw().is_null()
 		{
 			self.shared.resolver_abandon_pending.borrow_mut().push_back(id);
-			self.shared.schedule_kick_or_record();
+			self.shared.kick_committed();
 		}
 	}
 }

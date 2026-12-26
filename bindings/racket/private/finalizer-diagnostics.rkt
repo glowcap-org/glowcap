@@ -120,6 +120,10 @@
    (record-runtime-failure! 'binding "library-resolution"
                             (exn:fail note (current-continuation-marks)))))
 
+;; A cleanup failure that the failure raised before it could not carry.
+(install-unretained-failure-sink!
+ (lambda (error) (record-runtime-failure! 'binding "cleanup" error)))
+
 (define (take-runtime-failures!)
   (call-with-semaphore
    gate

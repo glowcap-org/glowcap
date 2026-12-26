@@ -176,7 +176,7 @@ impl<T> Executor for ArchiveExecutor<T> {
 	}
 	fn last_error(&self, buf: &mut [u8]) -> usize {
 		// SAFETY: `buf` is a live mutable slice; the reader needs no handle, reads the calling thread's last-error
-		// slot, and copies at most `buf.len()` bytes into it, returning the count.
+		// slot, and writes at most `buf.len()` bytes into it, returning the detail's full length.
 		unsafe { (self.archive.last_error)(buf.as_mut_ptr(), buf.len()) }
 	}
 }

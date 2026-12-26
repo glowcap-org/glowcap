@@ -232,9 +232,7 @@ impl Session {
 		&self,
 		behavior: impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static,
 	) -> Result<Ref> {
-		let mut reference = self.shared.spawn_actor(outcome_behavior(behavior))?;
-		reference.attach_guard(crate::gc::owned_guard(&self.shared.host, reference.id()));
-		Ok(reference)
+		self.shared.spawn_actor(outcome_behavior(behavior))
 	}
 
 	/// Publish an actor so a partner can [`fetch`](Session::fetch) it by `name`
@@ -253,7 +251,8 @@ impl Session {
 	/// [`revoke`](Caretaker::revoke) it, after which each call breaks with
 	/// `Revoked`. `target` may be a capability you imported over the wire, the
 	/// proxy forwards transparently, so this hands out a revocable view of
-	/// authority you do not own locally.
+	/// authority you do not own locally. The proxy owns its actor's local root
+	/// as a [`spawn`](Session::spawn) result does.
 	pub fn caretaker(&self, target: &Ref) -> Result<Caretaker> {
 		crate::trampoline::caretaker_proxy(&self.shared, target)
 	}
@@ -262,6 +261,8 @@ impl Session {
 	/// forwards only the calls whose verb is in `verbs` and breaks every other
 	/// with `Attenuated`. Returns the proxy capability to hand a partner. `target`
 	/// may be a wire-imported capability, so this narrows authority you hold.
+	/// The proxy owns its actor's local root as a [`spawn`](Session::spawn)
+	/// result does.
 	pub fn attenuate(&self, target: &Ref, verbs: &[&str]) -> Result<Ref> {
 		crate::trampoline::attenuate_proxy(&self.shared, target, verbs)
 	}

@@ -30,6 +30,11 @@ impl<G: Send + 'static> Establishing<G> {
 	/// refused before its handshake.
 	/// `deadline` covers the handshake and the first stream together.
 	///
+	/// A packet with a forged source address takes a seat and can never
+	/// finish its handshake, so it would hold the seat for the whole deadline.
+	/// Once half the seats are taken, an arrival proves its address before
+	/// it takes one, which costs it one more round trip.
+	///
 	/// Dropping this future loses nothing: establishments in flight stay in
 	/// `self` for the next call.
 	pub(crate) async fn next(
@@ -42,6 +47,11 @@ impl<G: Send + 'static> Establishing<G> {
 			tokio::select! {
 				incoming = ep.accept() => {
 					let incoming = incoming?;
+					if self.tasks.len() >= ACCEPT_QUEUE_BOUND / 2 && !incoming.remote_addr_validated() {
+						// The retry refuses only a validated address, which the guard excludes.
+						incoming.retry().ok();
+						continue;
+					}
 					match admit(self.tasks.len()) {
 						Some(token) => {
 							self.tasks.spawn(async move { (token, establish(incoming, deadline).await) });

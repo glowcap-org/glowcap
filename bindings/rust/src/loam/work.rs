@@ -114,7 +114,7 @@ impl Drop for Retirement {
 		}
 		if !self.completed {
 			crate::finalizer::park_loam_work(Rc::clone(&self.owner), self.raw);
-			self.owner.host.schedule_kick_or_record();
+			self.owner.host.kick_committed();
 		// SAFETY: `self.raw` is this `Retirement`'s work handle from `glowcap_loam_next_work`; the branch is reached
 		// only when `completed` is set, after the worker retired and the core took the result, and a refusal parks the
 		// handle rather than reusing it.
@@ -169,7 +169,7 @@ pub(super) fn start(owner: Rc<AttachmentInner>, raw: *mut ffi::GlowcapLoamWork) 
 		let result = execute(custody).await;
 		// The completion may settle a write or free a worker slot, so the
 		// Host drains again through its one kick owner.
-		host.schedule_kick_or_record();
+		host.kick_committed();
 		result
 	})
 }

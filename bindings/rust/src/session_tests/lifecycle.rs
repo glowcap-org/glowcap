@@ -420,10 +420,8 @@ async fn a_host_retained_view_does_not_close_on_drop() {
 }
 
 #[tokio::test]
-async fn a_session_dropped_outside_its_local_set_latches_the_refused_close() {
-	// A byte-fed session, so no loop tier stands between the drop and its
-	// Host: the refusal below reaches the Host only through the drop's own
-	// fallback.
+async fn a_session_dropped_outside_its_local_set_leaves_the_host_able_to_close() {
+	// A byte-fed session, so no loop tier stands between the drop and its Host.
 	let local = LocalSet::new();
 	let (host, session) = local
 		.run_until(async {
@@ -447,15 +445,16 @@ async fn a_session_dropped_outside_its_local_set_latches_the_refused_close() {
 		})
 		.await;
 
-	// A drop has no result channel, and outside its LocalSet it cannot spawn
-	// the close driver either. The connection still ends, and the exact
-	// refusal waits for the next barrier that can report it.
+	// Outside its LocalSet a drop cannot spawn the close driver, so it ends
+	// the connection itself. Nothing is lost, and what the session queued and
+	// nobody drained holds no later Host close open.
+	let shared = Rc::clone(&session.shared);
 	drop(session);
-	let error = local
+	assert!(shared.released.get());
+	local
 		.run_until(host.close(crate::PendingWork::Cancel))
 		.await
-		.expect_err("the refused close driver was not reported at the Host's close barrier");
-	assert!(error.to_string().contains("LocalSet"), "{error}");
+		.expect("a session dropped without its close driver is no failure of the Host's close");
 }
 
 // One partner that publishes `svc`, serves it, and ends when the client closes.

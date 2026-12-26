@@ -35,6 +35,7 @@ impl Host {
 	pub fn tell<'a>(&self, target: &Ref, verb: impl Into<Option<&'a str>>, args: &[Argument]) -> Result<()> {
 		let verb = verb.into();
 		self.shared.guard_handle()?;
+		self.shared.schedule_kick()?;
 		let target = target.to_sys()?;
 		let mut arena = SendArena::for_host(&self.shared);
 		let (args, count) = arena.build(args)?;
@@ -64,7 +65,6 @@ impl Host {
 				)
 			}
 		}))?;
-		self.shared.schedule_kick_or_record();
 		Ok(())
 	}
 	/// Admit an eventual send using the target's actual local or foreign home.
@@ -74,6 +74,7 @@ impl Host {
 		let verb = verb.into();
 		let admission = (|| {
 			self.shared.guard_handle()?;
+			self.shared.schedule_kick()?;
 			let target = target.to_sys()?;
 			let mut arena = SendArena::for_host(&self.shared);
 			let (args, count) = arena.build(args)?;
@@ -105,9 +106,6 @@ impl Host {
 				}
 			}))?;
 			self.shared.owned_vow_minted(vow);
-			if let Err(error) = self.shared.schedule_kick() {
-				self.shared.settle_vow(vow, Err(error));
-			}
 			Ok(vow)
 		})();
 		HostPromise {

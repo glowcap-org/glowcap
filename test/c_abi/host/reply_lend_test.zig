@@ -34,6 +34,7 @@ const Reply = struct {
     expected_len: [2]usize = .{ 0, 0 },
     widget: c.GlowcapReference = .{ .id = 0 },
     forward_to: c.GlowcapReference = .{ .id = 0 },
+    forward_verb: []const u8 = "poke",
     items: [3]Arg = undefined,
     fields: [2]Arg = undefined,
     rich: [11]Arg = undefined,
@@ -154,7 +155,7 @@ fn replyBehavior(
         reply.pair = .{ args_support.argBytes("lent before the refusal"), container(c.GLOWCAP_ARG_STRUCT, reply.fields[0..1]) };
         out.* = container(c.GLOWCAP_ARG_LIST, &reply.pair);
     } else if (std.mem.eql(u8, name, "forward")) {
-        const code = cd.glowcap_host_turn_forward(turn, &reply.forward_to, "poke", 4, null, 0, out);
+        const code = cd.glowcap_host_turn_forward(turn, &reply.forward_to, reply.forward_verb.ptr, reply.forward_verb.len, null, 0, out);
         // The forwarded answer rides the forwarded vow, so what this reply
         // holds is not read. Poison it to prove that.
         out.kind = 0xdead;
@@ -466,6 +467,25 @@ test "a tell to a behavior that writes a reply succeeds and retains nothing" {
     try std.testing.expect(rig.tap.arena_bytes < 4096);
     try std.testing.expectEqual(live_before, try cd.testing.liveCapabilityCount(rig.server()));
     try std.testing.expectEqual(@as(c_int, 1), cd.glowcap_host_session_is_open(rig.pair.b));
+}
+
+test "a tell to a behavior that replies with a reference gives it no name on the session" {
+    var rig: Rig = undefined;
+    try rig.open(0xb4, "127.0.0.1:7989");
+    defer rig.deinit();
+    const exports = try cd.testing.exportCount(rig.pair.b);
+    for (0..3) |_| try h.expectOk(cd.glowcap_host_session_tell(rig.pair.a, &rig.plain_target, "ref", 3, null, 0));
+    try rig.pump();
+    try std.testing.expectEqual(@as(usize, 3), rig.reply.calls);
+    try std.testing.expectEqual(exports, try cd.testing.exportCount(rig.pair.b));
+
+    // A tell forwarded to a second behavior reaches it with no answer either.
+    try h.expectOk(cd.glowcap_host_session_spawn(rig.pair.b, replyBehavior, &rig.reply, null, &rig.reply.forward_to));
+    rig.reply.forward_verb = "ref";
+    for (0..3) |_| try h.expectOk(cd.glowcap_host_session_tell(rig.pair.a, &rig.plain_target, "forward", 7, null, 0));
+    try rig.pump();
+    try std.testing.expectEqual(@as(usize, 9), rig.reply.calls);
+    try std.testing.expectEqual(exports, try cd.testing.exportCount(rig.pair.b));
 }
 
 test "a forwarded served turn reads nothing from its out_reply and settles on the forwarded vow" {

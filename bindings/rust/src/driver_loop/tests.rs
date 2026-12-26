@@ -124,7 +124,7 @@ async fn a_silent_loop_dial_reaches_its_ffi_handshake_deadline() {
 #[test]
 fn refused_background_step_is_terminal_and_observable() {
 	let lp = LoopShared::open(sys::DRIVER_DEFAULT_HANDSHAKE_MS, sys::DRIVER_DEFAULT_SETTLE_MS).unwrap();
-	lp.schedule_step_or_record();
+	lp.step_committed();
 	let retained = lp.terminal_failure.borrow().clone().unwrap();
 	assert_eq!(retained.code(), sys::ERR_INTERNAL);
 	assert!(retained.to_string().contains("running LocalSet"), "{retained}");

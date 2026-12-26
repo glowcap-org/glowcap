@@ -27,4 +27,7 @@ pub const Error = error{
     /// This is local backpressure: no protocol state was discarded, and the
     /// caller must drain frames before retrying.
     OutboundBackpressure,
+    /// One send retains more than the whole outbound budget, so no drain
+    /// admits it. Nothing was staged, and the refusal is final.
+    OutboundTooLarge,
 };

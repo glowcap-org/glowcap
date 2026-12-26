@@ -213,11 +213,12 @@ pub fn neutralPositionsBacking(reader: Reader, loc: StructLoc, i: u16) Error!mod
 
 /// Borrow text or bytes as a slice straight into the segment, with no copy.
 /// The list must be a byte list, the one form the encoder writes, so a list
-/// of another element size cannot carry the same value.
+/// of another element size cannot carry the same value, empty or not. An
+/// absent field is a null pointer and reads as empty.
 pub fn borrowedData(reader: Reader, loc: StructLoc, i: u16) Error![]const u8 {
     const list = try followList(reader, loc, i);
+    if (list.elem != .byte) return if (try reader.pointerIsNull(loc, i)) &.{} else Error.MalformedFrame;
     if (list.count == 0) return &.{};
-    if (list.elem != .byte) return Error.MalformedFrame;
     return reader.byteSlice(list.data_idx, list.count);
 }
 

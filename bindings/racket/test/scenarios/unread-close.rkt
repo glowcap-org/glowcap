@@ -107,12 +107,14 @@
   teller)
 
 ;; A session close ends at the deadline and names the partner that did not
-;; read, and the Host close after it completes.
+;; read, and the Host close after it completes. Nothing here arms the deadline,
+;; so the close itself must, and the wait is the binding's own.
 (with-socket-pair
   (lambda (dialed dialer sink reader out)
     (void (park-writer! dialed sink reader out))
-    (arm-session-close-deadline! dialed 100)
-    (define closed (within 3 "the unread session close" (lambda () (session-close! dialed))))
+    (define closed
+      (within (+ 3 (/ DRIVER-TRANSPORT-CLOSE-MS 1000)) "the unread session close"
+              (lambda () (session-close! dialed))))
     (expect (timeout-failure? closed) (format "an unread session close times out: ~s" closed))
     (define host-closed (within 3 "the Host close" (lambda () (host-close! dialer))))
     (expect (void? host-closed) (format "the Host close completes: ~s" host-closed))))
@@ -133,6 +135,25 @@
                 (unless (eq? (outbound-written-state writer +inf.0) 'exited)
                   (sleep 0)
                   (loop)))))))
+
+;; A session close whose caller is ended with its custodian still ends at the
+;; deadline, so the Host close after it completes.
+(with-socket-pair
+  (lambda (dialed dialer sink reader out)
+    (kill-thread (park-writer! dialed sink reader out))
+    (define caller (make-custodian))
+    (define closing
+      (parameterize ([current-custodian caller])
+        (thread
+         (lambda ()
+           (arm-session-close-deadline! dialed 300)
+           (with-handlers ([exn? void]) (session-close! dialed))))))
+    (sleep 0.05)
+    (custodian-shutdown-all caller)
+    (expect (sync/timeout 1 closing) "the custodian ends the closing caller")
+    (define closed (within 3 "the Host close after an ended closer" (lambda () (host-close! dialer))))
+    (expect (or (void? closed) (timeout-failure? closed))
+            (format "the Host close after an ended closer completes: ~s" closed))))
 
 ;; A partner that reads sees an ordinary close, which disarms the deadline.
 (with-socket-pair

@@ -44,6 +44,7 @@ export const tcpS = lazySymbols(() => libPath("glowcap_net_transport_tcp"), {
 		outBuffers: [4, 5, 7],
 		nonblocking: true,
 	},
+	glowcap_tcp_accept_ready: { parameters: [P, B, "u32", U, B, B, U, B], result: I, outBuffers: [4, 5, 7] },
 	glowcap_tcp_conn_read_frame: { parameters: [P, B, B, U, B], result: I, outBuffers: [1, 2, 4], nonblocking: true },
 	glowcap_tcp_conn_write_frame: { parameters: [P, B, B, U, B], result: I, outBuffers: [2, 4], nonblocking: true },
 	glowcap_tcp_conn_shutdown: { parameters: [P], result: I },

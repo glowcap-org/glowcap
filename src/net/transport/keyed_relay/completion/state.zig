@@ -124,6 +124,14 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             data_remaining: u64 = 0,
             fragmented: bool = false,
 
+            /// A staged frame holds the send seat until its last byte is
+            /// written. A secure write the platform refused has no send armed
+            /// while it waits to be tried again, and its frame still holds
+            /// the seat.
+            pub fn sendSeatTaken(c: *const RelayConn) bool {
+                return c.pending.get(.send) or c.ws_send_kind != .none;
+            }
+
             pub fn deinit(c: *RelayConn, allocator: std.mem.Allocator) void {
                 c.upgrade_buf.deinit(allocator);
                 c.raw_in.deinit(allocator);

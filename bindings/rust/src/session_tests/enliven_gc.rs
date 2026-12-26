@@ -103,3 +103,36 @@ async fn owned_actor_drop_retires_its_local_root_without_gc_opt_in() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn a_dropped_caretaker_or_attenuator_retires_its_proxy_actor() {
+	LocalSet::new()
+		.run_until(async {
+			let server = listen("127.0.0.1:0").await.unwrap();
+			let locator = tcp::locator("127.0.0.1", server.port().unwrap());
+			let serving = tokio::task::spawn_local(async move {
+				server.accept().await.unwrap().serve().await.unwrap();
+			});
+			let session = connect(&locator, ConnectOptions::default()).await.unwrap();
+			let target = session.spawn(|_, _| Ok("alive".into())).unwrap();
+
+			let caretaker = session.caretaker(&target).unwrap();
+			let narrowed = session.attenuate(&target, &["probe"]).unwrap();
+			let stale = [Ref::bare_id(caretaker.proxy.id()), Ref::bare_id(narrowed.id())];
+			for proxy in &stale {
+				assert_eq!(session.send(proxy, "probe", &[]).await.unwrap().as_str(), Some("alive"));
+			}
+			drop(caretaker);
+			drop(narrowed);
+			session.shared.drain_gc().unwrap();
+			for proxy in &stale {
+				assert!(
+					session.send(proxy, "probe", &[]).await.is_err(),
+					"a dropped proxy kept its actor"
+				);
+			}
+			session.close(crate::PendingWork::Cancel).await.unwrap();
+			serving.await.unwrap();
+		})
+		.await;
+}

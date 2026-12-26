@@ -42,7 +42,9 @@ export interface WebSocketChannelOptions {
 	inboundHighWaterBytes?: number;
 	/** Maximum time to wait for the browser's close event after requesting a
 	 * close. The WebSocket API has no force-close primitive, so expiry rejects
-	 * the barrier instead of parking Host retirement forever. */
+	 * the barrier instead of parking Host retirement forever. A Session over
+	 * this channel also keeps its own close deadline, and the earlier one ends
+	 * the close. */
 	closeTimeoutMs?: number;
 }
 

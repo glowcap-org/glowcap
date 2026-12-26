@@ -509,6 +509,8 @@ fn projectBackedGive(ctx: model.view.LazyHandoff.Ctx) model.view.ProjectError!mo
 test "handoff equality releases lazy hints on success mismatch and allocator refusal" {
     // Model ownership is the authority: comparison borrows both arguments and
     // releases its temporary materializations even without a receive arena.
+    const hint_bytes = 4096;
+    const long_hint: [hint_bytes]u8 = @splat('h');
     var give: model.Handoff = .{ .give = .{
         .recipient_key = "recipient",
         .exporter = .{
@@ -517,6 +519,7 @@ test "handoff equality releases lazy hints on success mismatch and allocator ref
             .hints = .{ .entries = &.{
                 .{ .name = "address", .value = .{ .string = "127.0.0.1:9" } },
                 .{ .name = "enabled", .value = .{ .boolean = true } },
+                .{ .name = "payload", .value = .{ .bytes = &long_hint } },
             } },
         },
         .gifter_exporter_session = "session",
@@ -539,10 +542,19 @@ test "handoff equality releases lazy hints on success mismatch and allocator ref
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, lazy, true });
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, projected, true });
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ projected, lazy, true });
-        // This field compares after hints, so a mismatch must release both.
+        // A field that differs answers before either hint list is read.
         give.give.gifter_side = "other-side";
         try std.testing.checkAllAllocationFailures(std.testing.allocator, compareHintedHandoffs, .{ lazy, projected, false });
         give.give.gifter_side = "side";
+        // A long hint costs its bytes, whichever shape carries it.
+        for ([_][2]model.view.Argument{ .{ lazy, lazy }, .{ lazy, projected }, .{ projected, projected } }) |pair| {
+            var small = model.equality.CompareBudget.init(hint_bytes / 64);
+            try std.testing.expectError(error.CompareBudgetExhausted, model.equality.viewArgumentsEqualBounded(
+                pair[0],
+                pair[1],
+                .{ .scratch = std.testing.allocator, .budget = &small },
+            ));
+        }
     }
 }
 
@@ -557,5 +569,34 @@ fn compareHintedHandoffs(
         a,
         b,
         .{ .scratch = allocator, .budget = &budget },
+    ));
+}
+
+test "comparing long byte values spends the budget by their length" {
+    const long_a: [4096]u8 = @splat('a');
+    var long_b = long_a;
+    long_b[long_b.len - 1] = 'b';
+
+    // Two visits cannot pay for reading four kilobytes twice over.
+    var small: model.equality.CompareBudget = .{ .remaining = 2 };
+    try std.testing.expectError(error.CompareBudgetExhausted, model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = &long_b },
+        .{ .scratch = std.testing.allocator, .budget = &small },
+    ));
+
+    // A different length answers without reading, so it costs the one visit.
+    var one: model.equality.CompareBudget = .{ .remaining = 1 };
+    try std.testing.expect(!try model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = long_b[0..100] },
+        .{ .scratch = std.testing.allocator, .budget = &one },
+    ));
+
+    var enough: model.equality.CompareBudget = .{ .remaining = 1024 };
+    try std.testing.expect(!try model.equality.viewArgumentsEqualBounded(
+        .{ .string = &long_a },
+        .{ .string = &long_b },
+        .{ .scratch = std.testing.allocator, .budget = &enough },
     ));
 }

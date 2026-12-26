@@ -5,9 +5,10 @@
 // to the relay `init({ relayUrl })` named and drives the ordinary handshake
 // over it. The relay only moves bytes; session authority stays end to end.
 
+import { handshakeBudgetMs } from "../runtime/pump.ts";
 import { webSocketChannel } from "../runtime/websocket.ts";
 import { _relayUrl } from "./mod.ts";
-import { IROH_RELAY_DIAL_ALLOWANCE_MS } from "./relay_budget.ts";
+import { relayedIrohBudgetMs } from "./relay_budget.ts";
 
 // The relay accepts this socket first and dials the far endpoint only after, so
 // from the browser's side that dial and the handshake are one serial wait on
@@ -72,6 +73,10 @@ export async function _connectIroh(
 	const relayUrl = _relayUrl();
 	if (relayUrl === null) throw new Error(FFI_ONLY);
 	const runtimeApi = await import("@glowcap/runtime");
+	// Refused before the relay is contacted, so a bad budget opens no socket.
+	const asked = handshakeBudgetMs(
+		handshakeTimeoutMs === undefined ? runtimeApi.HANDSHAKE_TIMEOUT_MS : handshakeTimeoutMs,
+	);
 	const hints = new Map<string, string>();
 	if (directAddresses.length > 0) {
 		hints.set(runtimeApi.HINT_DIRECT_ADDRESSES, directAddresses);
@@ -88,13 +93,12 @@ export async function _connectIroh(
 		}, { once: true });
 	});
 	const channel = webSocketChannel(ws);
-	const asked = handshakeTimeoutMs === undefined ? runtimeApi.HANDSHAKE_TIMEOUT_MS : handshakeTimeoutMs;
 	try {
 		return await runtimeApi.Session.establishDialedLocator(
 			(host as InstanceType<typeof runtimeApi.Host> | undefined) ?? new runtimeApi.Host(),
 			runtimeApi.bareLocator(runtimeApi.TRANSPORT_IROH, nodeId),
 			channel,
-			asked ? asked + IROH_RELAY_DIAL_ALLOWANCE_MS : asked,
+			relayedIrohBudgetMs(asked),
 			nodeId,
 		);
 	} catch (err) {

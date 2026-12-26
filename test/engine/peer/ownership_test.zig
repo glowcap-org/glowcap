@@ -171,7 +171,7 @@ test "outbound waterline gates new producers and lets queued work finish" {
         const payload = @as([512]u8, @splat(0x5a));
         const outbound: model.Message = .{ .deliver = .{ .target = target, .args = &.{.{ .bytes = &payload }} } };
         peer.outbound_budget = 256;
-        try std.testing.expectError(error.OutboundBackpressure, peer.sendBorrowed(.{ .deliver = .{
+        try std.testing.expectError(error.OutboundTooLarge, peer.sendBorrowed(.{ .deliver = .{
             .target = target,
             .args = &.{.{ .bytes = &payload }},
             .answer = .from(19),
@@ -182,7 +182,7 @@ test "outbound waterline gates new producers and lets queued work finish" {
         try std.testing.expectEqual(@as(usize, 0), peer.queuedOutboundBytes());
 
         peer.outbound_budget = 0;
-        try std.testing.expectError(error.OutboundBackpressure, peer.sendBorrowed(outbound));
+        try std.testing.expectError(error.OutboundTooLarge, peer.sendBorrowed(outbound));
         peer.outbound_budget = std.math.maxInt(usize);
         try peer.sendBorrowed(outbound);
         const first_charge = peer.queuedOutboundBytes();

@@ -174,7 +174,8 @@ pub const Listener = struct {
         options: StreamOptions,
     ) AcceptError!Connection {
         return switch (self.acceptOutcome(read_buf, write_buf, options, .wait)) {
-            .would_block => error.ConnectionLost,
+            // A waiting accept ends with a connection, a failure, or the close.
+            .would_block => unreachable,
             .connection => |connection| connection,
             .arrival_failed, .listener_failed => |err| err,
         };
@@ -187,7 +188,7 @@ pub const Listener = struct {
         options: StreamOptions,
         mode: accept_gate.AcceptMode,
     ) union(enum) { connection: Connection, would_block, arrival_failed: AcceptError, listener_failed: AcceptError } {
-        self.gate.lock(self.io);
+        if (!(self.gate.lockFor(self.io, mode) catch |err| return .{ .listener_failed = err })) return .would_block;
         defer self.gate.unlock(self.io);
         const accepted = self.gate.acceptStream(self.io, &self.server, mode) catch |err| return .{ .listener_failed = err };
         const stream = switch (accepted) {
@@ -206,6 +207,21 @@ pub const Listener = struct {
         self.gate.lock(self.io);
         defer self.gate.unlock(self.io);
         const stream = try (try self.gate.acceptStream(self.io, &self.server, .wait)).unwrap();
+        return self.configured(stream, options);
+    }
+
+    /// Take one queued stream without waiting, or null when none is queued.
+    pub fn acceptReadyStream(self: *Listener, options: StreamOptions) AcceptError!?Stream {
+        if (!try self.gate.lockFor(self.io, .ready)) return null;
+        defer self.gate.unlock(self.io);
+        return switch (try self.gate.acceptStream(self.io, &self.server, .ready)) {
+            .stream => |stream| try self.configured(stream, options),
+            .would_block => null,
+            .arrival_failed => |err| err,
+        };
+    }
+
+    fn configured(self: *Listener, stream: Stream, options: StreamOptions) AcceptError!Stream {
         configureStream(stream, options) catch |err| {
             stream.close(self.io);
             return err;

@@ -53,6 +53,9 @@
 (define-glowcap-tcp glowcap_tcp_accept*
   (_fun #:blocking? #t _pointer (_or-null _GlowcapTcpStreamOptions-pointer) _uint32 _size _pointer _pointer _size _pointer -> _int32)
   #:c-id glowcap_tcp_accept)
+(define-glowcap-tcp glowcap_tcp_accept_ready*
+  (_fun _pointer (_or-null _GlowcapTcpStreamOptions-pointer) _uint32 _size _pointer _pointer _size _pointer -> _int32)
+  #:c-id glowcap_tcp_accept_ready)
 (define-glowcap-tcp glowcap_tcp_conn_read_frame*
   (_fun #:blocking? #t _pointer (_or-null _GlowcapManagedFrame-pointer) _pointer _size _pointer -> _int32)
   #:c-id glowcap_tcp_conn_read_frame)

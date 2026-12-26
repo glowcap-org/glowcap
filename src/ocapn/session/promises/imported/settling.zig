@@ -384,6 +384,9 @@ pub fn prepareSettlingMove(
     if (source_entry.row_id != source.row_id or !source_entry.listenerArmed())
         return error.InvalidReference;
     const target_entry = findImportedPromise(self, target) orelse return error.InvalidReference;
+    // The partner discarded this target's settling listener when it shortened
+    // onto a promise of this side, so a listener moved here is never fired.
+    if (target_entry.shortened_to_own) return error.InvalidReference;
     var plan: SettlingMovePlan = .{
         .source = source,
         .target = target,

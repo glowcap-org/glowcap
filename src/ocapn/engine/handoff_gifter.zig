@@ -201,9 +201,10 @@ pub fn mintGive(
         const locator = codec.signed.readLocatorView(exporter_loc, &cursor) catch
             return error.UnsupportedArgument;
         if (cursor != exporter_loc.len) return error.UnsupportedArgument;
-        const carries_routes = session.validate.carriesRouteVocabulary(locator) catch
-            return error.UnsupportedArgument;
-        break :source if (carries_routes) exporter.session_location else exporter_loc;
+        break :source if (session.validate.carriesRouteVocabulary(locator))
+            exporter.session_location
+        else
+            exporter_loc;
     };
     const dialable = if (recipient.route_vocabulary)
         null

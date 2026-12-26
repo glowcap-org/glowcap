@@ -209,7 +209,7 @@ async fn callback_sends_and_tells_use_the_active_turn() {
 }
 
 #[test]
-fn a_committed_settle_succeeds_when_its_progress_kick_is_refused() {
+fn a_settle_refused_for_want_of_a_local_set_leaves_its_resolver_live() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
@@ -234,21 +234,22 @@ fn a_committed_settle_succeeds_when_its_progress_kick_is_refused() {
 		.expect("the worker defers its answer");
 		answer
 	});
-	// Outside a LocalSet the settle commits but its progress kick is refused.
+	// Outside a LocalSet no drain can carry the settle, so nothing is settled.
 	let mut resolver = saved.borrow_mut().take().unwrap();
-	resolver
-		.fulfill(&"settled".into())
-		.expect("a committed settle reports success");
-	assert!(resolver.fulfill(&"again".into()).is_err(), "the settle committed once");
-	// The refused kick is latched and surfaces, as itself, at the next
-	// progress head, which settles the waiting answer with it.
+	let refused = resolver.fulfill(&"lost".into()).unwrap_err();
+	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
 	tokio::task::LocalSet::new().block_on(&runtime, async {
-		host.shared.schedule_kick().unwrap();
+		resolver
+			.fulfill(&"settled".into())
+			.expect("the retry is the only settle");
+		assert!(resolver.fulfill(&"again".into()).is_err(), "the settle committed once");
 		let settled = tokio::time::timeout(std::time::Duration::from_secs(2), answer)
 			.await
 			.unwrap();
-		let error = settled.expect_err("the waiter receives the latched kick failure");
-		assert!(error.to_string().contains("LocalSet"), "{error}");
+		assert_eq!(
+			settled.expect("the waiter receives the settled value"),
+			"settled".into()
+		);
 		drop(worker);
 		host.close(PendingWork::Cancel).await.unwrap();
 	});

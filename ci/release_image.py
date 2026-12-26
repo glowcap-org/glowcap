@@ -29,9 +29,10 @@ Callers: release-host.yml and release.yml, from the checkout root, one verb per 
   publish ARTIFACTS    release job, after the run's artifacts are downloaded.
                        Reads GH_TOKEN, GITHUB_ACTOR, IMAGE, VERSION,
                        GITHUB_REPOSITORY, GITHUB_SHA, and each platform's
-                       IMAGE_SHA256_<ARCH>, and appends
-                       `digest=sha256:...`, the attestation subject, to
-                       GITHUB_OUTPUT.
+                       IMAGE_SHA256_<ARCH>, and appends to GITHUB_OUTPUT
+                       `digest=sha256:...`, the index the provenance is
+                       attested to, and `scanned=sha256:...`, the platform
+                       image the bill of materials describes.
 
 Publication checks each platform's image artifact against the digest its
 build job reported, loads it, and pushes it as IMAGE:vVERSION-ARCH, then creates the
@@ -181,6 +182,7 @@ def publish(artifacts, env):
         fail(f"{image}:v{version} serves {platforms}")
     with open(env["GITHUB_OUTPUT"], "a") as output:
         output.write(f"digest=sha256:{hashlib.sha256(index).hexdigest()}\n")
+        output.write(f"scanned={sources[PLATFORMS.index(SCANNED)].split('@')[1]}\n")
 
 
 def sbom_name(version):

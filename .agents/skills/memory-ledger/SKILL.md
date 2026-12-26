@@ -43,9 +43,7 @@ declaration under `src/`.
   before actor replacement, which also removes the need for a sever copy.
 - **Staged batch custody walks**: `Custody.updateIn`, called by
   `local_custody.update`. A staged batch walks its tree once to hold the local
-  references it names and once to return them, outside the inventory below. The
-  inventory is freed before the return runs, so one shared walk keeps the two
-  over the same occurrences and the waiting batch retains no slot list. A
+  references it names and once to return them, outside the inventory below. A
   recipient session with no projected actor and no local promise projection
   skips both walks, and neither allocates.
 - **Outbound tree inventory**: `session.inventory.ofMessage` and
@@ -243,7 +241,7 @@ declaration under `src/`.
     scans nothing.
   - Held by behavior tests, not a budget test.
 - **Proxy fan-out**: `proxy_admission.foreignPromiseFulfill`,
-  `passable_batches.stage`. One home `op:listen` is shared across recipients,
+  `passable/staging.zig`'s `stage`. One home `op:listen` is shared across recipients,
   never N listens. The Host lifts the fire once.
   - Each recipient owns one bounded materialization because its references,
     gives, and promise positions differ. Object occurrences mint one
@@ -415,9 +413,11 @@ declaration under `src/`.
   stages the recipient, and commit records exports from the same tree. Freed
   at commit or abandonment.
 - **Handoff canonicalization**: one owned signing-domain buffer per certificate.
-  An immediate withdrawal never owns the inbound tree. A Syrup-forwarded give
-  carries its exact signed envelope, so receive bypasses typed hints. Cap'n
-  Proto's lazy hints project into bounded scratch freed before return: once
+  An immediate withdrawal never owns the inbound tree. A forwarded give
+  carries its exact signed Syrup envelope on both codecs, so receive bypasses
+  typed hints. A give built from typed fields renders that envelope into
+  scratch freed before return, in `encode_records.encodeHandoffGive` on Cap'n
+  Proto. Cap'n Proto's lazy hints project into bounded scratch too: once
   per certificate in `canonical.zig`, shared by both render passes, once
   per pass in `signing.writePeerLocatorRecord` when a decoded hinted locator
   is re-encoded (the one allocation the Syrup measure pass makes), and once

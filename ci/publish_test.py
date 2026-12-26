@@ -4,8 +4,8 @@ Read the workflow's own jobs: every registry job runs in its environment after
 the contract job, with an OIDC token where the registry binds one and with the
 catalog account's secrets for the Racket catalog, and the registry steps skip a
 version the registry already holds, the crate's through ci/crate_publish.py.
-A job that holds a token uploads and runs nothing else from outside the
-repository. This does not reach a registry or GitHub runners.
+A job that holds a token or a secret uploads and runs nothing else from outside
+the repository. This does not reach a registry or GitHub runners.
 """
 
 import json
@@ -32,6 +32,13 @@ UPLOADS = {
         "Publish the crate",
     ],
     "jsr": ["actions/checkout", "./.github/actions/pins", "denoland/setup-deno", "Publish the workspace packages"],
+    "racket": [
+        "actions/checkout",
+        "./.github/actions/pins",
+        "actions/setup-python",
+        "Read the newest public release for the catalog",
+        "Point the catalog at the release's binding archive",
+    ],
 }
 # The jobs that run code from outside the repository, and the upload each one serves.
 UNPRIVILEGED = {
@@ -40,6 +47,7 @@ UNPRIVILEGED = {
     "crates-io-verify": None,
     "crates-io-install": "crates-io",
     "jsr-install": "jsr",
+    "racket-install": "racket",
 }
 VALIDATE = ".github/workflows/validate-release.yml"
 
@@ -73,7 +81,11 @@ class PublishWorkflow(unittest.TestCase):
 
     def test_a_job_that_holds_a_registry_identity_only_uploads(self):
         found = jobs(PUBLISH)
-        holders = {name for name, job in found.items() if "id-token" in job.get("permissions", {})}
+        holders = {
+            name
+            for name, job in found.items()
+            if "id-token" in job.get("permissions", {}) or "environment" in job or "secrets." in json.dumps(job)
+        }
         self.assertEqual(holders, set(UPLOADS))
         for name, labels in UPLOADS.items():
             with self.subTest(job=name):
@@ -87,7 +99,7 @@ class PublishWorkflow(unittest.TestCase):
                 self.assertNotIn("secrets.", json.dumps(job))
                 if upload is not None:
                     self.assertEqual(job["needs"], ["contract", upload])
-                    language = {"pypi": "python", "crates-io": "rust", "jsr": "typescript"}[upload]
+                    language = {"pypi": "python", "crates-io": "rust", "jsr": "typescript", "racket": "racket"}[upload]
                     self.assertEqual(
                         run(job, "Install the published version in a fresh consumer"),
                         f'python3 tools/check/binding_packages.py --registry "$VERSION" {language}',
@@ -128,15 +140,19 @@ class PublishWorkflow(unittest.TestCase):
         self.assertNotIn("--dry-run", source)
         self.assertEqual(run(found["crates-io"], "Publish the crate"), "python3 ci/crate_publish.py")
 
-    def test_the_racket_job_edits_the_catalog_with_its_environment_secrets_then_installs(self):
-        job = jobs(PUBLISH)["racket"]
+    def test_the_racket_jobs_edit_then_install_from_the_catalog_one_version_at_a_time(self):
+        found = jobs(PUBLISH)
+        job = found["racket"]
+        reader = found["racket-install"]
         self.assertNotIn("id-token", json.dumps(job))
-        self.assertEqual(
-            job["concurrency"], {"group": "publish-racket-catalog", "queue": "max", "cancel-in-progress": False}
-        )
-        newest = step(job, "Read the newest public release for the catalog")
-        self.assertEqual(newest["run"], "python3 ci/github_release.py version --newest")
-        self.assertEqual(newest["id"], "newest")
+        # Both hold the catalog's group and re-read the newest release inside it.
+        for holder in (job, reader):
+            self.assertEqual(
+                holder["concurrency"], {"group": "publish-racket-catalog", "queue": "max", "cancel-in-progress": False}
+            )
+            newest = step(holder, "Read the newest public release for the catalog")
+            self.assertEqual(newest["run"], "python3 ci/github_release.py version --newest")
+            self.assertEqual(newest["id"], "newest")
         publish = step(job, "Point the catalog at the release's binding archive")
         self.assertEqual(publish["run"], 'python3 ci/racket_catalog.py publish "$RELEASE_TAG"')
         self.assertEqual(
@@ -147,19 +163,14 @@ class PublishWorkflow(unittest.TestCase):
                 "RACKET_CATALOG_PASSWORD": "${{ secrets.RACKET_CATALOG_PASSWORD }}",
             },
         )
-        names = [item.get("name") for item in job["steps"]]
-        install = step(job, "Install the published version in a fresh consumer")
-        self.assertLess(names.index(newest["name"]), names.index(publish["name"]))
-        self.assertLess(names.index(publish["name"]), names.index(install["name"]))
+        install = step(reader, "Install the published version in a fresh consumer")
         self.assertEqual(publish["if"], "steps.newest.outputs.version == needs.contract.outputs.version")
         self.assertEqual(install["if"], publish["if"])
-        self.assertEqual(
-            run(job, "Install the published version in a fresh consumer"),
-            'python3 tools/check/binding_packages.py --registry "$VERSION" racket',
-        )
+        names = [item.get("name") for item in reader["steps"]]
+        self.assertLess(names.index(newest["name"]), names.index(install["name"]))
         # The consumer is a reader's Racket, pinned with the toolchain, in both
         # workflows that install from the catalog.
-        for path, name in ((PUBLISH, "racket"), (VALIDATE, "registries")):
+        for path, name in ((PUBLISH, "racket-install"), (VALIDATE, "registries")):
             with self.subTest(path):
                 setups = [
                     item

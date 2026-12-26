@@ -43,6 +43,12 @@ pub const ExportRow = struct {
     purpose: ResolverPurpose = .none,
     binding: slot_ops.Binding,
 
+    /// The mentions the partner holds. One count is the local baseline every
+    /// row carries from its mint.
+    pub fn wireMentions(self: *const ExportRow) u64 {
+        return self.count - 1;
+    }
+
     pub fn slot(self: *const ExportRow, position: ExportTable.Id) Slot {
         return slot_ops.local(self.binding, position.int());
     }
@@ -248,29 +254,7 @@ pub const ExportTable = struct {
     /// projected actors alone (`custody.zig`).
     pub fn updateActorCustodyIn(self: *ExportTable, args: []const model.Argument, through_stamp: u64, comptime change: Custody.Change) void {
         if (self.projected_count == 0) return;
-        updateCustodyIn(self, args, through_stamp, change, updateActorCustody);
-    }
-
-    /// Visit every occurrence of our exports in the trees under `args` and
-    /// apply `updateRow(owner, position, through_stamp, change)` to each. The
-    /// row operation decides which rows take custody.
-    pub fn updateCustodyIn(
-        owner: anytype,
-        args: []const model.Argument,
-        through_stamp: u64,
-        comptime change: Custody.Change,
-        comptime updateRow: anytype,
-    ) void {
-        const Visit = struct {
-            owner: @TypeOf(owner),
-            stamp: u64,
-
-            fn apply(ctx: @This(), reference: model.Reference) bool {
-                if (reference.exportPosition()) |position| _ = updateRow(ctx.owner, position, ctx.stamp, change);
-                return false;
-            }
-        };
-        _ = model.anyReference(args, Visit{ .owner = owner, .stamp = through_stamp }, Visit.apply);
+        Custody.updateTree(self, args, through_stamp, change, updateActorCustody);
     }
 
     /// Remove a queued row, including an unshared projection withdrawn by
@@ -296,21 +280,21 @@ pub const ExportTable = struct {
             const row = self.rows.getPtr(index).?;
             const actor = &row.purpose.projected_actor;
             self.unqueueActor(index, row);
-            if (row.count == 1 and actor.local_owners == 0) return self.positionAt(index);
+            if (row.wireMentions() == 0 and actor.local_owners == 0) return self.positionAt(index);
         }
         return null;
     }
 
     pub fn wireHeld(self: *const ExportTable, position: Id) u64 {
-        const total = self.count(position);
-        return if (total == 0) 0 else total - 1;
+        const row = self.rowPtr(position) orelse return 0;
+        return row.wireMentions();
     }
 
     /// Whether a partner's value may name `position`: the partner holds a wire
     /// mention of it, and it is no resolver. One row read answers both.
     pub fn valueHeld(self: *const ExportTable, position: Id) bool {
         const row = self.rowPtr(position) orelse return false;
-        return row.count > 1 and !row.purpose.isCallback();
+        return row.wireMentions() != 0 and !row.purpose.isCallback();
     }
 
     /// What `position`'s export is for, when it is a resolver: null for a
@@ -450,7 +434,7 @@ pub const ExportTable = struct {
                 self.projected_count -= 1;
             }
             self.rows.remove(index);
-        } else if (row.count == 1 and row.purpose == .projected_actor) {
+        } else if (row.wireMentions() == 0 and row.purpose == .projected_actor) {
             self.queueReleased(position, row);
         }
     }

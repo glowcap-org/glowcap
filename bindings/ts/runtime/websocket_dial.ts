@@ -6,6 +6,7 @@ import { abortable } from "./internal/cancellation.ts";
 import { GlowcapError, retainCleanupFailures } from "./errors.ts";
 import type { Host } from "./host.ts";
 import type { Locator } from "./locator.ts";
+import { handshakeBudgetMs } from "./pump.ts";
 import { Session } from "./session.ts";
 import type { ConnectorRequest } from "./transport.ts";
 import { openWebSocketChannel, type WebSocketByteChannel } from "./websocket.ts";
@@ -58,11 +59,12 @@ async function openWithin(
 	budgetMs: number | null,
 	signal: AbortSignal | undefined,
 ): Promise<WebSocketByteChannel> {
-	if (!budgetMs) return await openWebSocketChannel(url, undefined, signal);
+	const limitMs = handshakeBudgetMs(budgetMs);
+	if (limitMs === null) return await openWebSocketChannel(url, undefined, signal);
 	const deadline = new AbortController();
 	const timer = setTimeout(
-		() => deadline.abort(new GlowcapError(TIMEOUT, `the server did not open the WebSocket within ${budgetMs}ms`)),
-		budgetMs,
+		() => deadline.abort(new GlowcapError(TIMEOUT, `the server did not open the WebSocket within ${limitMs}ms`)),
+		limitMs,
 	);
 	try {
 		return await openWebSocketChannel(
