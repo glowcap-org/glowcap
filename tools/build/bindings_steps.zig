@@ -384,14 +384,15 @@ pub fn registerChecks(
         if (gated) check_step.dependOn(&lint.step);
     }
 
-    // Type-check the same root scope. `deno run` does not type-check, so every
-    // demo, interop driver, and probe outside the binding workspace shipped
-    // unchecked; the first run found a real one. The directories are named
-    // rather than passing `.` because `site/zig-pkg/` is Zig's generated
-    // fetched-package tree and carries third-party fixtures that are not ours
-    // to compile; the site's capture scripts are named on their own for that.
+    // Type-check every TypeScript module outside the binding workspace.
+    // `deno run` does not type-check, so a module no root here reaches fails
+    // only when a run gets to its stale line, and `source-check` refuses one
+    // (`checkTypeChecked` in `test_wiring.zig`). The roots are named instead
+    // of passing `.` because `site/zig-pkg/` is Zig's fetched-package tree
+    // and carries third-party fixtures that are not ours to compile, so the
+    // site's own modules are named one by one.
     const deno_check_root = execution.addSystemCommand(b, .build_tool, &.{
-        "deno", "check", "apps", "bindings/proofs", "interop", "test/driver/transports", "test/support/transport", "transports", "bench", "tools", "site/scripts",
+        "deno", "check", "apps", "bindings/proofs", "interop", "test", "transports", "bench", "tools", "ui", "site/brand_mark.ts", "site/scripts", "site/video",
     });
     // The Rooms page and its proofs import the generated browser module's
     // declarations from zig-out, so the type check needs that build first.
@@ -404,13 +405,10 @@ pub fn registerChecks(
     const mypy_check = execution.addSystemCommand(b, .build_tool, &(commands.mypy ++ .{ "bindings/python/glowcap", "tools/run-with-timeout.py" }));
     bindings_fmt_check_step.dependOn(&mypy_check.step);
 
-    // Type-check the TypeScript binding. `deno-test` and `wasm-host-test`
-    // both run their entry without type-checking (modern `deno run` does not
-    // type-check by default), so a type error would otherwise ship silently;
-    // check the public entry points, the test suite, and the wasm browser-binding
-    // proof here. The graph is the Deno one: the experimental
-    // Node adapter imports `node:ffi`, which Deno cannot resolve, so it stays out
-    // (it is `@ts-nocheck` and only loaded under Node).
+    // Type-check the TypeScript binding: its `check` task takes every module
+    // beneath it, so a new test or harness is checked without being listed.
+    // The Bun adapter is `@ts-nocheck`, because its ambient types exist only
+    // under Bun.
     const deno_check = execution.addSystemCommand(b, .build_tool, &.{ "deno", "task", "check" });
     deno_check.setCwd(b.path("bindings/ts"));
     bindings_fmt_check_step.dependOn(&deno_check.step);

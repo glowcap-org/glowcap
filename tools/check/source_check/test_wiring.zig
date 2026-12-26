@@ -7,6 +7,7 @@ const std = @import("std");
 const appendViolation = @import("violation_log.zig").appendViolation;
 const blankComments = @import("text_match.zig").blankComments;
 const entry_wiring = @import("entry_wiring.zig");
+const source_tree = @import("source_tree.zig");
 
 pub fn check(
     io: std.Io,
@@ -15,6 +16,7 @@ pub fn check(
     violations: *std.ArrayList([]const u8),
 ) !void {
     try checkTypeScript(io, gpa, root, violations);
+    try checkTypeChecked(io, gpa, root, violations);
     try checkCheckerTests(io, gpa, root, violations);
 }
 
@@ -57,7 +59,7 @@ fn checkTypeScriptSuite(
     var owners: std.ArrayList(u8) = .empty;
     defer owners.deinit(gpa);
     for (suite.owners) |owner| {
-        const body = (try @import("source_tree.zig").readSourceSubject(io, gpa, root, owner)) orelse {
+        const body = (try source_tree.readSourceSubject(io, gpa, root, owner)) orelse {
             try appendViolation(gpa, violations, "{s}: failed to read the owner of the {s} tests", .{ owner, suite.dir });
             return;
         };
@@ -94,6 +96,83 @@ fn checkTypeScriptSuite(
             .{ suite.dir, entry.path },
         );
     }
+}
+
+/// The build file whose first `deno check` command names the type-checked
+/// roots, each a directory or one file.
+const type_check_owner = "tools/build/bindings_steps.zig";
+
+/// Trees a type check reaches without a root in that command. The binding's
+/// `check` task globs every module beneath it, and the site step lists each
+/// example it walks.
+const type_checked_whole = [_][]const u8{ "bindings/ts", "site/examples" };
+
+/// Every TypeScript module is under a type-checked root. `deno run` and
+/// `deno test --no-check` start a module without checking its types, so one
+/// outside every root fails only when a run reaches the stale line.
+fn checkTypeChecked(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    root: std.Io.Dir,
+    violations: *std.ArrayList([]const u8),
+) !void {
+    const owner = (try source_tree.readSourceSubject(io, gpa, root, type_check_owner)) orelse {
+        try appendViolation(gpa, violations, "{s}: failed to read the owner of the type-checked roots", .{type_check_owner});
+        return;
+    };
+    defer gpa.free(owner);
+    blankComments(owner);
+    const roots = typeCheckRoots(owner) orelse {
+        try appendViolation(gpa, violations, "{s}: no `deno check` command names the type-checked roots", .{type_check_owner});
+        return;
+    };
+
+    var top = try root.openDir(io, ".", .{ .iterate = true });
+    defer top.close(io);
+    var entries = top.iterate();
+    while (try entries.next(io)) |entry| {
+        if (entry.kind != .directory or !source_tree.sourceTreeDirectory(entry.name)) continue;
+        const files = (try source_tree.collectSourceFiles(io, gpa, root, entry.name, source_tree.isTypeScriptPath)) orelse continue;
+        defer {
+            for (files) |path| gpa.free(path);
+            gpa.free(files);
+        }
+        for (files) |path| {
+            if (typeChecked(roots, path)) continue;
+            try appendViolation(
+                gpa,
+                violations,
+                "{s}: no type check reaches it, so add its directory to the `deno check` command in {s}",
+                .{ path, type_check_owner },
+            );
+        }
+    }
+}
+
+/// The arguments of the first `deno check` command in `source`, still quoted.
+fn typeCheckRoots(source: []const u8) ?[]const u8 {
+    const command = "\"deno\", \"check\",";
+    const start = (std.mem.find(u8, source, command) orelse return null) + command.len;
+    const len = std.mem.findScalar(u8, source[start..], '}') orelse return null;
+    return source[start..][0..len];
+}
+
+/// True when `path` is a root in `roots`, or sits beneath one or beneath a
+/// tree checked whole.
+fn typeChecked(roots: []const u8, path: []const u8) bool {
+    for (type_checked_whole) |tree| if (beneath(tree, path)) return true;
+    var quoted = std.mem.splitScalar(u8, roots, '"');
+    _ = quoted.next();
+    while (quoted.next()) |name| {
+        if (beneath(name, path)) return true;
+        _ = quoted.next();
+    }
+    return false;
+}
+
+fn beneath(tree: []const u8, path: []const u8) bool {
+    if (!std.mem.startsWith(u8, path, tree)) return false;
+    return path.len == tree.len or path[tree.len] == '/';
 }
 
 const checker_root = entry_wiring.checker_root;
@@ -182,6 +261,25 @@ fn imports(gpa: std.mem.Allocator, block: []const u8, path: []const u8) !bool {
     const line = try gpa.print("_ = @import(\"source_check/{s}\");", .{path});
     defer gpa.free(line);
     return std.mem.find(u8, block, line) != null;
+}
+
+test "a TypeScript module is type-checked only beneath a named root" {
+    const roots = typeCheckRoots(
+        \\    const check = add(b, &.{ "deno", "fmt", "--check" });
+        \\    const types = add(b, &.{
+        \\        "deno", "check", "apps", "site/brand_mark.ts", "test",
+        \\    });
+        \\    const later = add(b, &.{ "deno", "check", "elsewhere" });
+    ).?;
+    try std.testing.expect(typeChecked(roots, "apps/rooms/web/main.tsx"));
+    try std.testing.expect(typeChecked(roots, "site/brand_mark.ts"));
+    try std.testing.expect(typeChecked(roots, "test/interface/typescript/pair.ts"));
+    try std.testing.expect(typeChecked(roots, "bindings/ts/runtime/gc.ts"));
+    // A sibling whose name only starts with a root's is outside it.
+    try std.testing.expect(!typeChecked(roots, "tests/pair.ts"));
+    try std.testing.expect(!typeChecked(roots, "site/video/render.ts"));
+    try std.testing.expect(!typeChecked(roots, "elsewhere/a.ts"));
+    try std.testing.expect(typeCheckRoots("add(b, &.{ \"deno\", \"fmt\" });") == null);
 }
 
 test "a module's tests run only when the root's test block imports the module" {

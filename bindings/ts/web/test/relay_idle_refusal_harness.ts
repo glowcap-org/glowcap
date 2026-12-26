@@ -38,7 +38,7 @@ for (const value of REFUSED) {
 	}).spawn();
 	const stdout = collect(relay.stdout);
 	const stderr = collect(relay.stderr);
-	let timer: number | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	const status = await Promise.race([
 		relay.status,
 		new Promise<null>((resolve) => {
