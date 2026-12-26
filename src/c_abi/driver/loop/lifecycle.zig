@@ -91,7 +91,7 @@ fn buildInstance(
     errdefer alloc.destroy(inst);
     inst.* = .{
         .allocator = alloc,
-        .threaded = shared.io_threads.init(alloc),
+        .threaded = try shared.io_threads.init(alloc),
         .host_handle = host_handle,
         .runtime = undefined,
         .providers = undefined,

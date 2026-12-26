@@ -57,7 +57,11 @@ pub fn create(
     payload.calls = .{};
     payload.failure_mutex = .{};
     payload.terminal_failure = null;
-    payload.threaded = c.io_threads.init(allocator);
+    payload.threaded = c.io_threads.init(allocator) catch |err| {
+        state.Netlayer.freeText(allocator, text);
+        allocator.destroy(payload);
+        return c.failInternal("onion netlayer_new", err);
+    };
     payload.resident = .{
         .io = payload.threaded.io(),
         .config = .{
