@@ -145,6 +145,10 @@ impl LoopShared {
 	/// release owner and the initiating failure remains primary.
 	pub(crate) fn close(self: &Rc<Self>) {
 		if let Err(primary) = self.request_close(PendingWork::Cancel) {
+			// No close task will run, so the park task ends here with the loop.
+			if let Some(park) = self.park.borrow_mut().take() {
+				park.abort();
+			}
 			let terminal = match self.driver.release_or_defer() {
 				Ok(()) => primary,
 				Err(cleanup) => primary.with_secondary(cleanup),
@@ -158,6 +162,32 @@ impl LoopShared {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// A loop dropped outside its `LocalSet` cannot spawn the close task, so it
+	/// releases at once. Its park task must end there too. Left alive, it would
+	/// find the loop released on its next poll and report that as a failure.
+	#[test]
+	fn a_loop_closed_outside_its_local_set_stops_its_park_task() {
+		let runtime = tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+			.expect("current-thread runtime");
+		let local = tokio::task::LocalSet::new();
+		let lp = LoopShared::open(sys::DRIVER_DEFAULT_HANDSHAKE_MS, sys::DRIVER_DEFAULT_SETTLE_MS).unwrap();
+		local.block_on(&runtime, async {
+			lp.ensure_started().unwrap();
+			tokio::task::yield_now().await;
+		});
+
+		lp.close();
+		assert!(lp.released.get());
+		local.block_on(&runtime, async {
+			for _ in 0..4 {
+				tokio::task::yield_now().await;
+			}
+		});
+		assert!(lp.terminal_failure.borrow().is_none(), "the park task outlived its loop");
+	}
 
 	#[test]
 	fn close_timeout_remains_primary_when_driver_release_also_fails() {
