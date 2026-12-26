@@ -169,3 +169,44 @@ test "a second fire on the same answer is refused" {
         try std.testing.expectError(error.UnexpectedMessage, pair.p1.step());
     }
 }
+
+test "a resolver export is refused as a value on every carrier" {
+    const allocator = std.testing.allocator;
+    // The partner holds the resolver and may call it. Passed as a value it
+    // would sit in a queued call or a waiting event past the release that
+    // frees its row, and name whatever export is minted there next.
+    const resolver: u64 = 41;
+    const object: u64 = 42;
+    const asked = model.AnswerPosition.from(7);
+    const as_value: model.Argument = .{ .reference = .{ .far = model.FarRef.object(resolver) } };
+    const ordinary: model.Argument = .{ .reference = .{ .far = model.FarRef.object(object) } };
+    const nested = [_]model.Argument{as_value};
+    const Probe = struct { target: u64, args: []const model.Argument, refused: bool };
+    const probes = [_]Probe{
+        .{ .target = object, .args = &.{as_value}, .refused = true },
+        .{ .target = object, .args = &.{.{ .list = &nested }}, .refused = true },
+        // The answer it settles carries it no further than a call does.
+        .{ .target = resolver, .args = &.{ .{ .symbol = "fulfill" }, as_value }, .refused = true },
+        // An ordinary export the partner holds is still a value.
+        .{ .target = object, .args = &.{ordinary}, .refused = false },
+    };
+    for (profiles) |version| for (probes) |probe| {
+        var pair = try syrupPair(allocator, version);
+        defer pair.deinit();
+        try grantExport(&pair.p1, &pair.p2, resolver);
+        try grantExport(&pair.p1, &pair.p2, object);
+        try pair.p1.session_state.installOutboundAnswer(asked);
+        pair.p1.session_state.installOutboundResolver(asked, .from(resolver));
+
+        var frame = try glowcap.ocapn.codec.syrup.encodeMessageForProfile(allocator, version, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(probe.target) },
+            .args = probe.args,
+        } });
+        defer frame.deinit();
+        const received = pair.p1.recvBorrowed(frame.view());
+        if (probe.refused) {
+            try std.testing.expectError(error.InvalidReference, received);
+            try std.testing.expect(pair.p1.session_state.outbound_answers.isQuestion(asked));
+        } else try received;
+    };
+}

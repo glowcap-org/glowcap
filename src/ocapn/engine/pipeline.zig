@@ -225,7 +225,7 @@ fn drainPipelinedCalls(
     // Undispatched calls temporarily belong to the drain's local array.
     // Nested import release must not collect capabilities that those accepted
     // calls still own. Restore tracing after their ownership has transferred.
-    const collection_pause = session.Session.LocalPromiseCustody.pauseCollection(&peer.session_state);
+    const collection_pause = session.Session.LocalCustody.pauseCollection(&peer.session_state);
     defer collection_pause.deinit(&peer.session_state);
     const calls = try peer.session_state.takeAnswerPayloadCalls(payload);
     defer peer.allocator.free(calls);
@@ -519,7 +519,7 @@ fn deliverDrainedCallLocally(peer: *Peer, queued: session.QueuedCall, near: mode
         .reference_slots = queued.reference_slots,
         .allocator = peer.allocator,
     });
-    peer.events.backPtr().?.holdProjectedActors(peer.actor_event_custody);
+    peer.events.backPtr().?.holdLocalExports(&peer.session_state);
     imports_transferred = true;
     peer.local_delivery_depth += 1;
 }

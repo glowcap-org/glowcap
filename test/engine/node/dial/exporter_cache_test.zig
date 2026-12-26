@@ -1,5 +1,6 @@
 //! The Node's exporter identity cache: one row per identity a completed dial
-//! cached, each session's rows evicted together and no other session's.
+//! cached, each session's rows evicted together and no other session's, and
+//! no row for a key-named exporter whose session has not proved the key.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -74,4 +75,26 @@ test "exporter cache evicts a long chain whole and keeps an interleaved session'
 
     node.evictExporterCache(second);
     try std.testing.expectEqual(@as(usize, 0), node.redeems.dials.exporters.count());
+}
+
+test "a key-named exporter is cached only once its session proves the key" {
+    const allocator = std.testing.allocator;
+    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x45)));
+    defer node.deinit();
+
+    const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x46))).publicKey().toDesignator();
+    const locator = try allocator.print("ocapn://{s}.iroh", .{key[0..]});
+    defer allocator.free(locator);
+
+    // The hints that chose this route are outside the cached identity, so a
+    // session that proved nothing must not answer a later dial for the key.
+    const unproved = try node.registerPeer(.{});
+    try dialTo(&node, locator, 0, unproved);
+    try std.testing.expectEqual(@as(usize, 0), node.redeems.dials.exporters.count());
+
+    const proved = try node.registerPeer(.{});
+    node.peer(proved).?.bindVerifiedChannelKey(crypto.PeerKey.fromDesignator(&key).?);
+    try dialTo(&node, locator, 0, proved);
+    const reused = try node.stageDial(locator);
+    try std.testing.expect(reused == .open and reused.open == proved);
 }

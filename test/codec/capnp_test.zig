@@ -572,3 +572,40 @@ test "Cap'n Proto set of scalars keeps each element's pointer word null (canonic
         try std.testing.expectEqual(@as(u64, 0), ptr_word);
     }
 }
+
+test "text and bytes are read only from a byte list" {
+    const allocator = std.testing.allocator;
+    const text = "sixteen bytes ok";
+    const args = [_]model.Argument{.{ .string = text }};
+    var frame = try capnp.encodeMessage(allocator, .{ .deliver = .{
+        .target = .{ .far = model.FarRef.object(7) },
+        .args = &args,
+    } });
+    defer frame.deinit();
+
+    const bytes = try allocator.dupe(u8, frame.bytes());
+    defer allocator.free(bytes);
+    var pointer_word: ?usize = null;
+    for (1..bytes.len / 8) |i| {
+        const word = std.mem.readInt(u64, bytes[i * 8 ..][0..8], .little);
+        if (word == 0 or wire.pointerKind(word) != .list) continue;
+        const list = wire.decodeListPointer(word);
+        if (list.elem == .byte and list.count == text.len) pointer_word = i;
+    }
+    const at = pointer_word orelse return error.TestUnexpectedResult;
+    const word = std.mem.readInt(u64, bytes[at * 8 ..][0..8], .little);
+    const list = wire.decodeListPointer(word);
+
+    // Both forms point at the same content and stay inside the segment: a
+    // list of two 64-bit elements, and a list of sixteen bits.
+    const other_forms = [_]u64{
+        wire.encodeListPointer(list.offset, .eight_bytes, 2),
+        wire.encodeListPointer(list.offset, .bit, list.count),
+    };
+    for (other_forms) |form| {
+        std.mem.writeInt(u64, bytes[at * 8 ..][0..8], form, .little);
+        const view = glowcap.foundation.FrameView{ .bytes = bytes, .shape = .word };
+        try std.testing.expectError(capnp.Error.MalformedFrame, capnp.decodeBody(view));
+        try std.testing.expectError(capnp.Error.MalformedFrame, capnp.decodeOwned(allocator, view));
+    }
+}

@@ -64,7 +64,7 @@ const Reserved = struct {
 
     fn abandon(self: *Reserved, node: *Node) void {
         if (self.pipeline) |target| target.retire(target);
-        if (self.custody_owned) local_custody.release(&self.recipient.session_state, self.payload, self.export_stamp);
+        if (self.custody_owned) local_custody.update(&self.recipient.session_state, self.payload, self.export_stamp, .release);
         if (self.staged_row) |row| self.recipient.cancelPendingReservation(row);
         var remaining = self.claimed_leases;
         for (self.gifts) |gift| {
@@ -203,7 +203,7 @@ fn reserve(
     // An outbound carrier keeps its place in the recipient's queue while it
     // stages, so later sends to that recipient cannot overtake it.
     reserved.staged_row = try recipient.reserveStagedRow();
-    try local_custody.acquire(&recipient.session_state, payload, inventory, reserved.export_stamp);
+    local_custody.update(&recipient.session_state, payload, reserved.export_stamp, .retain);
     reserved.custody_owned = true;
     reserved.pipeline = try pipeline_target.prepare(self, recipient_peer, payload, reserved.gifts);
     reserved.first_ticket = try actions.claimTicketRange(self, counts.objects);

@@ -112,14 +112,15 @@ custody costs.
   promise. Its `then` method adds a chained promise so decoder failures reach
   the awaiter's rejection callback. No reply or capability wrapper is copied.
 
-- **Projected actor events**: `Port.prepareProjection` creates one
-  `Event.ActorCustody` link at the first projection. The last owner frees it.
-  A transferred event can outlive its Peer, which detaches this link before
-  tearing down the session. `Event.holdProjectedActors` takes one local hold
-  per projected object occurrence in the admitted frame. Disposal revisits
-  the frame's immutable parse with its admission stamp, so a reused position
-  cannot release another object. Each event adds a nullable custody pointer
-  and a 64-bit stamp, with no per-event allocation.
+- **Events that name our exports**: the Session creates one
+  `LocalCustody.Link` before its first projected actor or local promise
+  projection (`Port.prepareProjection`, `local_promise.allocate`). The last
+  owner frees it. A transferred event can outlive its Session, which severs
+  the link at teardown. `Event.holdLocalExports` takes one local hold per
+  occurrence of such a row in the admitted frame. Disposal revisits the
+  frame's immutable parse with its admission stamp, so a reused position
+  cannot release another row. Each event adds a nullable link pointer and a
+  64-bit stamp, with no per-event allocation.
 
   The export row's existing purpose union holds the stamp, local count and
   release-queue links within the existing 48-byte row. The table stores two

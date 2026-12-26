@@ -204,9 +204,10 @@ pub const Session = struct {
     /// accounting ends when a settlement moves here. Answer GC, local-promise
     /// retirement, and teardown release the exact charge.
     retained_sent_answer_bytes: usize = 0,
-    /// Owned bytes in pipelined calls queued against pending inbound answers,
-    /// bounded by `limits.max_queued_call_bytes`. A drain or a payload release
-    /// returns each call's exact charge. `u32` like its limit.
+    /// Owned bytes in pipelined calls queued against pending inbound answers
+    /// and in the names of projections waiting on them, bounded by
+    /// `limits.max_queued_call_bytes`. A drain or a payload release returns
+    /// each exact charge. `u32` like its limit.
     queued_call_bytes: u32 = 0,
     import_release_outbox: ?*@import("import_release_outbox.zig").Outbox = null,
     /// Promises the partner relayed under the next profile (ADR-0039), keyed
@@ -231,6 +232,9 @@ pub const Session = struct {
     /// since released and re-registered at the same position must miss, never
     /// false-match.
     store_stamp_counter: u64 = 0,
+    /// The link holders outside the stores keep to this Session
+    /// (`LocalCustody.Link`). Null until a row takes custody.
+    custody_link: ?*local_promise.Custody.Link = null,
     /// Whether this side has sent its `op:start-session` half (ADR-0002).
     handshake_local_sent: bool,
     /// Whether the partner's `op:start-session` half has been observed.
@@ -365,6 +369,8 @@ pub const Session = struct {
     pub const subscribeHostPromise = answer_notifications.subscribeHostPromise;
     pub const unsubscribeHostPromise = answer_notifications.unsubscribeHostPromise;
     pub const moveHostPromise = answer_notifications.moveHostPromise;
+    pub const chargeHostData = answer_notifications.chargeHostData;
+    pub const returnHostData = answer_notifications.returnHostData;
     pub const releaseAnswerPayload = answer_notifications.releasePayload;
     pub const returnReleasedCharges = answer_notifications.returnReleasedCharges;
     pub const answerPayloadResolution = answer_notifications.resolution;
@@ -494,7 +500,7 @@ pub const Session = struct {
     pub const LocalPromiseProjection = local_promise.Projection;
     pub const allocateLocalPromiseProjection = local_promise.allocate;
     pub const answerForLocalPromiseExport = local_promise.answerForExport;
-    pub const LocalPromiseCustody = local_promise.Custody;
+    pub const LocalCustody = local_promise.Custody;
     pub const abandonLocalPromiseProjection = local_promise.abandon;
     pub const oweHostPromise = local_promise.oweHostPromise;
     pub const releaseOwedHostPromise = local_promise.releaseOwedHostPromise;

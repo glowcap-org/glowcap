@@ -83,7 +83,7 @@ pub const Batch = struct {
             owner.cancelInlinePassableStaging(reservation);
         }
         if (self.local_custody_owned) {
-            local_custody.release(&owner.session_state, &self.payload, self.export_stamp);
+            local_custody.update(&owner.session_state, &self.payload, self.export_stamp, .release);
             self.local_custody_owned = false;
         }
         if (self.payload_owned) {
@@ -358,13 +358,13 @@ pub fn finish(self: *Node, batch_id: passable.BatchId) !void {
     // Return pre-recording custody only under a synchronous collection pause.
     // On retryable refusal the restored original tree reacquires that custody;
     // on consumption Session recording takes over before tracing resumes.
-    const collection_pause = session_mod.Session.LocalPromiseCustody.pauseCollection(&recipient.session_state);
+    const collection_pause = session_mod.Session.LocalCustody.pauseCollection(&recipient.session_state);
     defer collection_pause.deinit(&recipient.session_state);
     var return_custody = true;
     defer if (return_custody and batch.payload_owned and !batch.local_custody_owned) {
-        // These counts were just returned, and the synchronous pause admits no
-        // competing owner, so restoration cannot overflow.
-        local_custody.restore(&recipient.session_state, &batch.payload, batch.export_stamp);
+        // The synchronous pause admits no other owner and no collection, so
+        // each row the release left is still there to hold again.
+        local_custody.update(&recipient.session_state, &batch.payload, batch.export_stamp, .retain);
         batch.local_custody_owned = true;
     };
     switch (batch.payload) {
@@ -386,7 +386,7 @@ pub fn finish(self: *Node, batch_id: passable.BatchId) !void {
     // so a failed turn can withdraw them.
     const provisional = recipient.stagedRowProvisional(batch_id);
     if (batch.local_custody_owned) {
-        local_custody.release(&recipient.session_state, &batch.payload, batch.export_stamp);
+        local_custody.update(&recipient.session_state, &batch.payload, batch.export_stamp, .release);
         batch.local_custody_owned = false;
     }
     // The row owns its tree until an enqueue consumes it, and a refusal

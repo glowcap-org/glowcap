@@ -267,7 +267,7 @@ fn applyPlainOwnedFrame(
     if (decoded_body.* == .resolve) self.events.pending()[event_index].answer = .{
         .resolve = self.session_state.outboundAnswerTarget(decoded_body.resolve.answer) orelse unreachable,
     };
-    self.events.pending()[event_index].holdProjectedActors(self.actor_event_custody);
+    self.events.pending()[event_index].holdLocalExports(&self.session_state);
     appended = false;
 
     // op:get / op:index / op:untag responder (ADR-0004): apply above

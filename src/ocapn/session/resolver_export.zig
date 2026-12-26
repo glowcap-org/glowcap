@@ -157,8 +157,10 @@ pub fn resolverPurpose(self: *const Session, resolver_export: model.ExportPositi
 /// partner. An answer row that has already left needs no clearing.
 pub fn removeOutboundResolver(self: *Session, resolver_export: model.ExportPosition) bool {
     const purpose = self.exports.clearPurpose(resolver_export) orelse return false;
-    if (purpose == .application_answer) {
-        if (self.outbound_answers.getPtr(purpose.application_answer)) |row| row.clearResolverExport();
+    switch (purpose) {
+        .application_answer => |answer| if (self.outbound_answers.getPtr(answer)) |row| row.clearResolverExport(),
+        .node_settling => |node| if (node.hold) |hold| hold.giveBackListener(self),
+        else => {},
     }
     return true;
 }
@@ -198,13 +200,21 @@ pub fn answerForResolverExport(self: *const Session, resolver_export: model.Expo
     };
 }
 
-/// Make a fresh listener export the Node's settling consumer. The export's
-/// row is present and bare, as every listener the Node allocates is.
+/// Make a fresh listener export the Node's settling consumer of the promise
+/// at `target`, a live import with no promise entry. The export's row is
+/// present and bare, as every listener the Node allocates is. The listener
+/// holds the import row until its callback is consumed or it is retired
+/// or removed, so a release made meanwhile waits and the partner cannot
+/// reuse the position under the Node's proxy. The hold is the one fallible
+/// step, taken before anything changes.
 pub fn installNodeSettlingResolver(
     self: *Session,
     resolver_export: model.ExportPosition,
-) void {
-    self.exports.setPurpose(resolver_export, .{ .node_settling = .{} });
+    target: model.ImportPosition,
+) !void {
+    const hold = try session.ImportRelease.prepareForListener(self, target);
+    hold.take(self);
+    self.exports.setPurpose(resolver_export, .{ .node_settling = .{ .hold = hold } });
 }
 
 /// Conclude a Node-only settling callback before its deliver event is surfaced
@@ -236,6 +246,7 @@ pub fn completeNodeSettlingResolverCallback(
         listen_claims.concludeSettling(&entry.sent_listen_modes);
         entry.settling_node_claimed = false;
     }
+    if (node.hold) |hold| hold.giveBackListener(self);
     const retired: session.RetiredResolver = .{ .state = .complete };
     _ = self.exports.replacePurpose(resolver_export, .{ .retired = retired });
     releaseRetiredIfUnmentioned(self, resolver_export, retired);
@@ -254,6 +265,7 @@ pub fn retireNodeSettlingResolver(
             // A claimed promise's listener follows that promise's consumers.
             if (node.settling_source.some()) |source|
                 if (self.detachPromiseSettlingNodeConsumer(source, resolver_export)) return;
+            if (node.hold) |hold| hold.giveBackListener(self);
             const retired: session.RetiredResolver = .{
                 .settling_source = node.settling_source,
                 .state = .pending,

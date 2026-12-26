@@ -191,14 +191,14 @@ test "a stored answer and staged value keep their projected actor until both ret
     const mentions = try allocator.alloc(model.Argument, 2);
     @memset(mentions, .{ .reference = reference });
     try state.storeResolution(.from(1), .{ .fulfill = .{ .list = mentions } });
-    try answers.Session.LocalPromiseCustody.retain(&state, reference, state.store_stamp_counter);
+    try std.testing.expect(answers.Session.LocalCustody.update(&state, position, state.store_stamp_counter, .retain));
 
     state.exports.decrementHeld(position, 1);
     try std.testing.expectEqual(@as(u64, 0), state.exports.wireHeld(position));
     try std.testing.expect(state.exports.takeReleasedActor() == null);
     try state.storeResolution(.from(1), .{ .fulfill = .{ .integer = 0 } });
     try std.testing.expect(state.exports.takeReleasedActor() == null);
-    answers.Session.LocalPromiseCustody.release(&state, reference, state.store_stamp_counter);
+    try std.testing.expect(answers.Session.LocalCustody.update(&state, position, state.store_stamp_counter, .release));
     try std.testing.expectEqual(position, state.exports.takeReleasedActor().?);
     state.releaseUnsharedExport(position);
     try std.testing.expect(!state.exports.contains(position));

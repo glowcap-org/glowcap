@@ -39,6 +39,11 @@ pub const RetiredResolver = struct {
 
 pub const NodeSettlingResolver = struct {
     settling_source: PromiseIncarnation = .none,
+    /// The hold this listener keeps on its promise's import row when no
+    /// promise entry carries one, as under V1.0, which keeps no entries.
+    /// The Node keys the listener's proxy on that position, so the partner
+    /// must not reuse it while the listener waits.
+    hold: ?*ImportRelease = null,
 };
 
 /// The answer pairing is authority. Trace state is temporary scratch in the
@@ -54,8 +59,9 @@ pub const LocalPromiseAnswer = struct {
     /// This projection's index in `local_promise.Registry.projections`, which
     /// `abandon` reads instead of searching the list.
     registry_index: u32,
-    /// Node-adopted payload occurrences waiting before Session recording.
-    staging_owners: u32 = 0,
+    /// Occurrences in trees held outside the Session's stores
+    /// (`local_promise.Custody`).
+    outside_owners: u32 = 0,
     gc_mark: bool = false,
     /// The settlement is stored and its carrier still owed: outbound pressure
     /// refused the carrier at a terminal commit, and the Peer retries it.

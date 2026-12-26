@@ -12,8 +12,12 @@
 //! is the next one minted. The partner agreed to that reuse when it released
 //! the position: `op:gc-exports` is its statement that no mention is in
 //! flight, and the stream is ordered, so nothing it sends afterward can mean
-//! the old object. The bootstrap position sits below the base and keeps its
-//! own row.
+//! the old object. A message it sent before the release can still be held
+//! here, queued on a pending answer or waiting as an event, so a value never
+//! names a row the partner's release alone can free: a resolver is refused as
+//! a value (`validate/passable.zig`), and a projected actor's row and a local
+//! promise projection's wait for their local owners (`local_promise.Custody`).
+//! The bootstrap position sits below the base and keeps its own row.
 //!
 //! An export row holds the binding of the authoritative `slot.Slot` for its
 //! position and rebuilds the cell from its index, so `Session.exportSlot`
@@ -198,16 +202,10 @@ pub const ExportTable = struct {
         self.projected_count += 1;
     }
 
-    /// Whether an owned local message needs custody for any of its arguments.
-    pub fn namesActor(self: *const ExportTable, args: []const model.Argument) bool {
-        if (self.projected_count == 0) return false;
-        return model.anyReference(args, self, struct {
-            fn visit(table: *const ExportTable, reference: model.Reference) bool {
-                const position = reference.exportPosition() orelse return false;
-                const row = table.rowPtr(position) orelse return false;
-                return row.purpose == .projected_actor;
-            }
-        }.visit);
+    /// Whether `position`'s row is one a tree outside the stores holds.
+    pub fn takesCustody(self: *const ExportTable, position: Id) bool {
+        const row = self.rowPtr(position) orelse return false;
+        return row.purpose == .projected_actor or row.purpose == .local_promise_answer;
     }
 
     fn projectedRow(self: *ExportTable, position: Id) ?*ExportRow {

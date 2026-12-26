@@ -113,9 +113,9 @@ fn projectionAt(owner: *session.Session, position: model.ExportPosition) *LocalP
 
 /// A projection the partner or a local owner still holds directly. Only a
 /// projection without such a root can be garbage. A settlement whose carrier
-/// is still owed is a local producer root, like a staging owner.
+/// is still owed is a local producer root, like an outside owner.
 fn selfRooted(owner: *session.Session, position: model.ExportPosition, projection: *const LocalPromiseAnswer) bool {
-    if (projection.staging_owners != 0 or projection.settlement_deferred or owner.exports.wireHeld(position) != 0) return true;
+    if (projection.outside_owners != 0 or projection.settlement_deferred or owner.exports.wireHeld(position) != 0) return true;
     const row = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
     if (row.status() == .pending) return true;
     return if (row.payload) |value| value.hasConsequences() else false;

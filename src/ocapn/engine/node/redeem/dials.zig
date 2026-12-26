@@ -523,10 +523,14 @@ fn prepareReady(
     const losing_flights = pending_view.attempts.losingFlights(route_index);
     const waiter_count = pending_view.waiters.items.len;
     const redeem_only = !pending_view.application_owned and !selected;
-    const cache_identity = if (pending_view.plan.source == .id)
-        authenticated_identity
-    else
-        route_index == 0 or authenticated_identity;
+    // A session found by a peer's name must have proved that name. A route
+    // whose designator names a key caches only on that proof, because hints
+    // are outside the cached identity and a give chooses them. A primary
+    // route whose designator names no key has only its address to prove,
+    // and reaching it is that proof.
+    const cache_identity = authenticated_identity or
+        (pending_view.plan.source == .peer_locator and route_index == 0 and
+            demandedPartnerForPath(self, pending_view.plan, 0) == null);
     // Route advice is scoped to this exact exporter session and becomes live
     // only after that session answers the authenticated withdrawal. A weak
     // carrier still cannot populate the durable-identity cache above, but it

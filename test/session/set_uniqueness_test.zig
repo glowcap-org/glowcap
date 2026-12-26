@@ -18,6 +18,8 @@ const startSessionMessageWithKey = harness.startSessionMessageWithKey;
 test "distinct nested hash collisions preserve checkpoint mapping after sorting on both codecs" {
     const allocator = std.testing.allocator;
     const identity: [13]u8 = @splat('a');
+    // The members are lists, read once each, so their hashes charge nothing.
+    var hash_budget = model.equality.CompareBudget.init(0);
     var references: [12]model.SturdyRef = undefined;
     var nested: [12][65]model.Argument = undefined;
     var elements: [14]model.Argument = undefined;
@@ -35,8 +37,8 @@ test "distinct nested hash collisions preserve checkpoint mapping after sorting 
         values[64] = .{ .reference = .{ .sturdy = reference } };
         elements[index + 1] = .{ .list = values };
         if (index > 0) try std.testing.expectEqual(
-            model.equality.argumentHash(elements[1]),
-            model.equality.argumentHash(elements[index + 1]),
+            try model.equality.argumentHash(elements[1], &hash_budget),
+            try model.equality.argumentHash(elements[index + 1], &hash_budget),
         );
     }
     const args = [_]model.Argument{.{ .set = &elements }};
@@ -222,6 +224,64 @@ test "a wide equal-hashed set pair is refused by the comparison bound, not groun
         session.Error.DuplicateSetElement,
         narrow.recordRecvView(model.view.Body.fromOwned(&narrow_deliver)),
     );
+}
+
+test "sets nested inside sets spend the comparison bound on their repeated hashing" {
+    const allocator = std.testing.allocator;
+
+    // One wide set wrapped in a chain of sets. Each wrapping set hashes its
+    // members to group them, and hashing the member that holds the chain reads
+    // the wide set again. Every element is distinct, so no comparison runs: the
+    // only repeated work is that hashing, once per wrapping set.
+    const wide = 2048;
+    const wraps = 40;
+    var innermost: [wide]model.Argument = undefined;
+    for (&innermost, 0..) |*element, i| element.* = .{ .integer = @intCast(i) };
+    var levels: [wraps][2]model.Argument = undefined;
+    var chain: model.Argument = .{ .set = &innermost };
+    for (&levels, 0..) |*level, i| {
+        level.* = .{ chain, .{ .integer = @intCast(i) } };
+        chain = .{ .set = level };
+    }
+    var args = [_]model.Argument{chain};
+    const deliver = model.Message{ .deliver = .{
+        .target = .{ .near = .{ .export_position = .from(7) } },
+        .args = &args,
+        .answer = null,
+    } };
+
+    var bounded = session.Session.init(allocator);
+    defer bounded.deinit();
+    try bounded.registerExport(.from(7));
+    try std.testing.expect(wide * (wraps - 1) > bounded.limits.max_compare_visits);
+    try std.testing.expectError(
+        session.Error.CompareBudgetExhausted,
+        bounded.recordRecvView(model.view.Body.fromOwned(&deliver)),
+    );
+
+    // The value itself is sound, so a session that allows the work admits it.
+    var generous = session.Session.initWith(allocator, .{ .limits = .{ .max_compare_visits = 1 << 24 } });
+    defer generous.deinit();
+    try generous.registerExport(.from(7));
+    try generous.recordRecvView(model.view.Body.fromOwned(&deliver));
+
+    // A set of sets charges one visit per inner element, so ordinary nesting
+    // stays far inside the default bound.
+    var small: [16][16]model.Argument = undefined;
+    var members: [16]model.Argument = undefined;
+    for (&small, &members, 0..) |*set, *member, i| {
+        for (set, 0..) |*element, j| element.* = .{ .integer = @intCast(i * 16 + j) };
+        member.* = .{ .set = set };
+    }
+    var small_args = [_]model.Argument{.{ .set = &members }};
+    var tight = session.Session.initWith(allocator, .{ .limits = .{ .max_compare_visits = 16 * 16 } });
+    defer tight.deinit();
+    try tight.registerExport(.from(7));
+    try tight.recordRecvView(model.view.Body.fromOwned(&model.Message{ .deliver = .{
+        .target = .{ .near = .{ .export_position = .from(7) } },
+        .args = &small_args,
+        .answer = null,
+    } }));
 }
 
 test "a sent duplicate set element or struct key is refused pre-commit, not at encode" {
