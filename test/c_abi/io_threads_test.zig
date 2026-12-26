@@ -7,7 +7,13 @@ const posix = std.posix;
 
 const c = @import("c_abi_shared");
 
-fn embedderHandler(_: posix.SIG) callconv(.c) void {}
+var embedder_signals: std.atomic.Value(u32) = .init(0);
+
+/// Counts, so an optimized build cannot fold it into the backend's own empty
+/// handler and leave the two with one address.
+fn embedderHandler(_: posix.SIG) callconv(.c) void {
+    _ = embedder_signals.fetchAdd(1, .monotonic);
+}
 
 /// The address of the handler the process runs for `signal`.
 fn installed(signal: posix.SIG) usize {
