@@ -1,9 +1,5 @@
 import type { CDPSession, Page } from "playwright";
-import type { Engine } from "../src/engine/engine.ts";
-
-declare global {
-	var __ocv: { engine?: Engine } | undefined;
-}
+import type {} from "../src/inspection.ts";
 
 /** Keep the sampler in the page. Only the completed measurements cross back. */
 export async function measureFrames(page: Page, cdp: CDPSession, seconds: number, loop: boolean) {

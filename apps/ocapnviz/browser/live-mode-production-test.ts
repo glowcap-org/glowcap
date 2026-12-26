@@ -10,6 +10,7 @@
  * public https origin, where the browser guards this machine and forbids every
  * other one. */
 
+import type {} from "../src/inspection.ts";
 import type { Browser, Page } from "playwright";
 
 import { launchHeadless } from "../scripts/support/headless.ts";
@@ -204,18 +205,8 @@ function contentType(pathname: string): string {
 
 async function worldSnapshot(page: Page): Promise<WorldSnapshot> {
 	return await page.evaluate(() => {
-		type Peer = { peer: { id: string; label: string } };
-		type Session = { session: { id: string } };
-		type Engine = {
-			queries: {
-				peers: Iterable<Peer>;
-				sessions: Iterable<Session>;
-			};
-		};
-		const engine = (globalThis as unknown as {
-			__ocv?: { engine?: Engine };
-		}).__ocv?.engine;
-		if (engine === undefined) {
+		const engine = globalThis.__ocv?.engine;
+		if (!engine) {
 			throw new Error("ocapnviz did not expose its live engine");
 		}
 		return {
@@ -236,16 +227,8 @@ async function waitForWorld(
 ): Promise<void> {
 	await page.waitForFunction(
 		([peerCount, sessionCount]) => {
-			type Engine = {
-				queries: {
-					peers: Iterable<unknown>;
-					sessions: Iterable<unknown>;
-				};
-			};
-			const engine = (globalThis as unknown as {
-				__ocv?: { engine?: Engine };
-			}).__ocv?.engine;
-			return engine !== undefined &&
+			const engine = globalThis.__ocv?.engine;
+			return engine != null &&
 				[...engine.queries.peers].length === peerCount &&
 				[...engine.queries.sessions].length === sessionCount;
 		},

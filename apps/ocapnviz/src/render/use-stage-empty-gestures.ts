@@ -8,6 +8,7 @@
  * own Pixi listeners (`createStageNodeDrag` + onSelect).
  */
 
+import { inspection } from "../inspection.ts";
 import { type MutableRefObject, type RefObject, useRef } from "react";
 import { type Container, type Graphics, Point } from "pixi.js";
 import type { Viewport } from "pixi-viewport";
@@ -384,18 +385,15 @@ export function useStageEmptyGestures(args: {
 		// Dev introspection, last few FSM effects for `__ocv.lastEffects`.
 		// Cheap (ring buffer of stringified summaries); helpful when a
 		// gesture goes somewhere unexpected.
-		const g = globalThis as unknown as {
-			__ocv?: { lastEffects?: string[] };
-		};
-		if (!g.__ocv) g.__ocv = {};
-		const log = g.__ocv.lastEffects ?? [];
+		const inspect = inspection();
+		const log = inspect.lastEffects ?? [];
 		const verbStr = "verb" in effect
 			? effect.verb.tier === "tool-refuses" ? effect.verb.tier : `${effect.verb.tier}/${effect.verb.verb.kind}`
 			: "";
 		const mods = "at" in effect ? ` shift=${effect.at.modifiers.shift ? "1" : "0"}` : "";
 		log.push(`${effect.kind} ${verbStr}${mods}`.trim());
 		while (log.length > 40) log.shift();
-		g.__ocv.lastEffects = log;
+		inspect.lastEffects = log;
 		switch (effect.kind) {
 			case "drag-start": {
 				if (isPanVerb(effect.verb)) {

@@ -344,18 +344,7 @@ export type GestureEndReason = "finished" | "cancelled";
 
 /** What `watchGestureEnd` needs of a window. Narrow so a test can
  *  hand it a stand-in. */
-type GestureEndSource = {
-	addEventListener(
-		type: string,
-		listener: (ev: Event) => void,
-		options?: { capture?: boolean },
-	): void;
-	removeEventListener(
-		type: string,
-		listener: (ev: Event) => void,
-		options?: { capture?: boolean },
-	): void;
-};
+type GestureEndSource = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
 /**
  * Watch `source` for the ends of a gesture that `lease`'s own
@@ -397,19 +386,19 @@ type GestureEndSource = {
 export function watchGestureEnd(
 	lease: SurfaceLease,
 	onEnd: (reason: GestureEndReason) => void,
-	source: GestureEndSource = globalThis as unknown as GestureEndSource,
+	source: GestureEndSource = globalThis,
 ): () => void {
 	const end = (reason: GestureEndReason) => {
 		onEnd(reason);
 		lease.release();
 	};
-	const pointerOf = (ev: Event) => (ev as unknown as { pointerId?: number }).pointerId;
-	const buttonsOf = (ev: Event) => (ev as unknown as { buttons?: number }).buttons ?? 0;
+	const held = (event: Event) =>
+		"pointerId" in event && typeof event.pointerId === "number" && event.pointerId === lease.pointer();
 
 	// Only the pointer this surface actually holds ends its gesture;
 	// another pointer's stream is not ours to read.
 	const endedBy = (reason: GestureEndReason) => (ev: Event) => {
-		if (lease.pointer() !== pointerOf(ev)) return;
+		if (!held(ev)) return;
 		end(reason);
 	};
 	// A capture loss is filed with the releases: on an ordinary release it
@@ -420,8 +409,8 @@ export function watchGestureEnd(
 	const onLostCapture = endedBy("finished");
 	const onCancel = endedBy("cancelled");
 	const onMove = (ev: Event) => {
-		if (lease.pointer() !== pointerOf(ev)) return;
-		if ((buttonsOf(ev) & 1) !== 0) return;
+		if (!held(ev)) return;
+		if (!("buttons" in ev) || typeof ev.buttons !== "number" || (ev.buttons & 1) !== 0) return;
 		// The button is up, so the release already happened; this move is only how
 		// we found out.
 		end("finished");
