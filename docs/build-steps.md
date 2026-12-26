@@ -305,6 +305,7 @@ consumable and decide no Zig semantics.
 ```sh
 zig build bindings               # Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)
 zig build bindings-package-check # Build and exercise detached Rust, Python and Racket packages and dry-run JSR publication (needs cargo, uv, racket and deno)
+zig build swift-archives         # Install the four static libraries for the Swift client; part of bench-rooms-admission, build, install, rooms-bot-build, rooms-browser-test, rooms-chat-build, rooms-irc-bridge-build, rooms-irc-server-build, rooms-managed-rooms-browser-test, rooms-managed-sharing-browser-test, rooms-rust-browser-host-test, rooms-server-build, rooms-session-build, rooms-session-foreign-test
 zig build rust-test              # Run the Rust binding's tests against the installed C ABI archives (needs cargo); part of bindings, bindings-onion
 zig build rust-binding-lint      # Lint the Rust binding library, tests, and examples with Clippy (needs cargo); part of rust-lint, rust-test
 zig build deno-test              # Run the TypeScript binding's test suite on Deno against the installed C ABI archives (needs deno); part of bindings

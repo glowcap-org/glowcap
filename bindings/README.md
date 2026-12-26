@@ -8,6 +8,7 @@ In a checkout, run `zig build` to provide the tree's libraries.
 
 | Language | Start here | Runtime |
 | --- | --- | --- |
+| Swift (experimental) | [`swift/README.md`](swift/README.md) | Synchronous Noise TCP client with static linking. |
 | Rust | [`rust/README.md`](rust/README.md) | Tokio for the async session API. |
 | TypeScript | [`ts/README.md`](ts/README.md) | Deno, Bun, and browser WebAssembly. |
 | Python | [`python/README.md`](python/README.md) | Python 3.11+ with `asyncio`. |
