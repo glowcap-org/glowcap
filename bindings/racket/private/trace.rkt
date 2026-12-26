@@ -17,6 +17,7 @@
 ;; moment, so a viewer's timeline starts near zero.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          net/base64
          "constants.rkt"
          "ffi-host.rkt"
@@ -58,7 +59,6 @@
 ;; registry.
 (struct trace-host (owner cookie designator install! report!) #:transparent)
 (define hosts (box '()))
-(define registry-gate (make-semaphore 1))
 (define trace-generation (box 0))
 (define next-cookie (box 1))
 ;; The one C-callable callback object, boxed for the process's life so the
@@ -68,8 +68,9 @@
 ;; true length above it).
 (define PAYLOAD-CAP BINDING-TRACE-PAYLOAD-CAP-BYTES)
 
-(define (with-registry thunk)
-  (call-with-semaphore registry-gate thunk))
+;; Read or change the registry in one atomic section, so a thread killed in one
+;; holds nothing. `thunk` only touches these boxes and lists.
+(define (with-registry thunk) (call-as-atomic thunk))
 
 ;; Return strong owner/row pairs and prune wrappers the collector has already
 ;; retired. The strong owner lasts through the caller's FFI installation.

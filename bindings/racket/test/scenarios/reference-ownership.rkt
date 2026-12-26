@@ -1,6 +1,8 @@
 #lang racket/base
 ;; Independent reference occurrences survive release and opaque-object resolution.
-(require "prelude.rkt" racket/async-channel)
+(require "prelude.rkt"
+         "../../private/host/gift-ids.rkt"
+         racket/async-channel)
 (define pending-resolvers (make-async-channel))
 
 (define server (listen "127.0.0.1" 0))
@@ -196,8 +198,9 @@
 
 (define released-host (make-fresh-host))
 (host-close! released-host)
+(host-park-gift-ticket! released-host 1)
 (expect (with-handlers ([exn:fail:glowcap? (lambda (_) #t)])
-          (host-provide-gift-id! released-host 1)
+          (host-answer-gift-tickets! released-host)
           #f)
         "a released Host refuses a gift id")
 (expect (null? (host-take-failures! released-host)) "the refusal went to its caller alone")

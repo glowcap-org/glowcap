@@ -254,6 +254,10 @@ Releases before 0.1.10 are in the
 - A promise that glowcap relays between two sessions settles only the peers it was relayed to. Before, when the session that owns the promise reused its position for a new promise, a relay of the new promise joined the old one's waiters. Its recipient then received the old promise's result and no result of its own. A session on the `1.0` profile now sends the release of a relayed promise after that promise settles.
 - A `wss://` relay connection in the completion backend no longer fails with `TlsNoProgress` when one read holds more than 32 TLS records, which a relay forwarding many small frames produces. Closing a connection that still owed a refused send also no longer corrupts the retry queue the backend's other connections share.
 - Calls a session had already accepted now run when the partner closes its connection while they wait for room to reply. Before, they could be dropped and the connection reported as closed cleanly.
+- Racket: killing or breaking a thread that is using a Host no longer loses sends, promise listeners, dial cancellations or closes. Another thread using the Host finishes them, and each listener starts at most once.
+- Racket: a killed `accept` or `server-close!` leaves its work to the next caller. A session ends if the thread reading its bytes or dialing it is killed.
+- Racket: a thread started by a behavior can use the Host, and breaking a send no longer ends its session.
+- Racket: idle threads waiting on one Host without a driver loop no longer keep a CPU core busy.
 - Racket: an interrupt that reaches a serving thread just after it read from the connection no longer drops what it read. The next thread to serve the session delivers it.
 - Racket: closing an iroh connection while a read or write was parked on it no longer calls into the released connection. The woken reader sees end of stream and the writer a closed-connection error.
 - Python, TypeScript, Racket: the iroh byte connector opens its endpoint with the whole configuration it was given. Before, it kept only the reachability and dropped the connect timeout, idle timeout, and worker thread count without saying so.

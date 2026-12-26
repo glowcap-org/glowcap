@@ -43,6 +43,7 @@
          "gc.rkt"
          "locator.rkt"
          (only-in "transport.rkt" byte-connector?)
+         "claim.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
          "session/write.rkt")
@@ -61,8 +62,6 @@
 ;; unrelated Host action drain, so it contains teardown failures on the same
 ;; Session instead of aborting the drain or recursively starting core close.
 (define (retire-session-wire-failure! c)
-  (set-box! (session-transport-lost? c) #t)
-  (set-box! (session-closing-state c) #t)
   (with-handlers ([raised-failure?
                    (lambda (error)
                      (record-session-wire-failure! c error)
@@ -100,11 +99,9 @@
   ;; The writer starts on its first FLUSH, possibly inside a reader's drain,
   ;; and runs in this construction context instead of that reader's.
   (define writer
-    (without-deferred-drain-effects
-     (lambda ()
-       (make-outbound (lambda () (write-session-outbound! c))
-                      (lambda (result) (finish-session-close! c result))
-                      (lambda () (host-bump-progress! m))))))
+    (make-outbound (lambda () (write-session-outbound! c))
+                   (lambda (result) (finish-session-close! c result))
+                   (lambda () (host-bump-progress! m))))
   (define c (session ac v m ptr
                      (make-pending-writes)
                      writer
@@ -115,7 +112,7 @@
                      (box #f)
                      (box #f)
                      (box #f)
-                     (box #f)
+                     (make-claim)
                      (box #f)
                      (box #f)))
   (set-box! (async-connection-session ac) c)
@@ -129,63 +126,80 @@
 
 ;; Retire the connection from the host and free the C handle: the core settles
 ;; parked far vows during release, stranded sibling withdraws fail closed, and
-;; the queued teardown effects drain.
+;; the queued teardown effects drain. The handle, its registry row, and the
+;; marks that say it is gone change in the drain's atomic section, so a caller
+;; killed on the way leaves the session either untouched or released, and the
+;; next caller can finish. The connection reads as closed from the same moment. A
+;; released Host freed the handle itself, so only the marks are left to change.
 (define (abandon-session! c)
   (define m (session-host c))
   (define ac (session-async c))
-  (set-box! (async-connection-closed? ac) #t)
   (pending-writes-clear! (session-pending-writes c))
-  ;; The handle must see exactly one release: the mid-turn arm parks an
-  ;; unconditional release closure, so a second abandon (two mid-turn closes
-  ;; coalesced into one feed, or a repeated `session-close!`) would park a
-  ;; double free without this guard. The Python/TS/Rust sessions carry the
-  ;; same released? early-out.
-  (unless (or (session-released? c) (unbox (session-release-pending? c)))
-    (define ptr (session-ptr c))
-    (define (commit-release!)
-      (with-handlers ([exn? (lambda (e)
-                              (set-box! (session-release-pending? c) #f)
-                              (raise e))])
+  ;; The handle must see exactly one release, so the commit does nothing once
+  ;; the session is released. `release-pending?` says a turn already parked it.
+  (define (commit-release!)
+    (set-box! (async-connection-closed? ac) #t)
+    (set-box! (session-release-pending? c) #f)
+    (unless (session-released? c)
+      (define ptr (session-ptr c))
+      (unless (unbox (host-released? m))
         (retain-partner-abort! c)
         (ffi-session-release! m ptr)
-        (set-box! (async-connection-released? ac) #t)
-        (set-box! (session-release-pending? c) #f)
-        (host-unregister-session! m ptr)
-        (host-bump-progress! m)))
-    (set-box! (session-release-pending? c) #t)
-    (cond
-      [(inside-turn?)
-       ;; Mid-turn: park the complete release commit. Nested
-       ;; `with-session-drain` would re-enter the feed's drain under the
-       ;; trampoline latch and hang; the enclosing feed drains the park and
-       ;; FAIL completions after the trampoline returns (Python/TS parity).
-       (host-park-release! m commit-release!)]
-      [else
-       ;; The abandoned connection's own parked frames die with it, but the
-       ;; drain may flush a *different, healthy* connection (a sibling withdraw
-       ;; failing closed), whose writer takes those frames on its own thread.
-       ;; The core has already classified any queued FAIL completion.
-       (with-session-drain c
-         (lambda ()
-           (commit-release!)))])))
+        (host-unregister-session! m ptr))
+      (set-box! (async-connection-released? ac) #t)))
+  (cond
+    [(or (session-released? c) (unbox (session-release-pending? c)))
+     (set-box! (async-connection-closed? ac) #t)]
+    [(inside-turn?)
+     ;; Mid-turn: park the complete release commit. Nested
+     ;; `with-session-drain` would re-enter the feed's drain under the
+     ;; trampoline latch and hang; the enclosing feed drains the park and
+     ;; FAIL completions after the trampoline returns (Python/TS parity).
+     (set-box! (async-connection-closed? ac) #t)
+     (set-box! (session-release-pending? c) #t)
+     (host-park-release! m commit-release!)]
+    [else
+     ;; The abandoned connection's own parked frames die with it, but the
+     ;; drain may flush a *different, healthy* connection (a sibling withdraw
+     ;; failing closed), whose writer takes those frames on its own thread.
+     ;; The core has already classified any queued FAIL completion.
+     (with-session-drain c commit-release!)
+     (when (unbox (host-released? m)) (commit-release!))]))
 
-(define (session-flush! c)
+;; Put everything queued on `c` on its byte channel and return `commit`'s value.
+;; `commit` queues more first: it calls a library verb and adopts what the verb
+;; answers, in the locked half that drains it. A verb's refusal is raised as
+;; itself and leaves the session alone. Inside a turn the enclosing drain does the
+;; rest.
+(define (session-flush! c [commit void])
   (define m (session-host c))
-  (unless (inside-turn?)
-    (with-handlers ([(lambda (_) #t)
-                     (lambda (error)
-                       (record-session-outbound-failure! c error)
-                       (retire-session-wire-failure! c)
-                       (raise-session-wire-failure! c))])
-      ;; This session is flushed whether or not an action named it, and the
-      ;; caller returns only once its writer has written what was queued.
-      (define covering
-        (with-host-drain m
-          (lambda ()
-            (define drained (drain-host-actions! m))
-            (values drained (outbound-request! (session-outbound c))))))
-      (await-session-written! c covering 'session-flush!))
-    (raise-session-wire-failure! c)))
+  (cond
+    [(inside-turn?) (host-commit! m commit)]
+    [else
+     (define refusal #f)
+     ;; #f until the commit has run, then a box of its value.
+     (define result #f)
+     ;; A break is not a failure of the session. It lands before the commit, or
+     ;; after the writer has been asked, so the session stays whole.
+     (with-handlers ([raised-failure?
+                      (lambda (error)
+                        (record-session-outbound-failure! c error)
+                        (retire-session-wire-failure! c)
+                        (raise-session-wire-failure! c)
+                        (unless result (raise error)))])
+       ;; This session is flushed whether or not an action named it, and the
+       ;; caller returns only once its writer has written what was queued.
+       (define covering
+         (with-host-drain m
+           (lambda ()
+             (with-handlers ([(lambda (_) #t) (lambda (error) (set! refusal (box error)))])
+               (set! result (box (commit))))
+             (define drained (drain-host-actions! m))
+             (values drained (and (not refusal) (outbound-request! (session-outbound c)))))))
+       (when covering (await-session-written! c covering 'session-flush!)))
+     (when refusal (raise (unbox refusal)))
+     (raise-session-wire-failure! c)
+     (unbox result)]))
 
 (define (session-close-code-error result)
   (and (not (= result OK))
@@ -479,29 +493,40 @@
     (void)))
 
 ;; ── Host-level select-or-dial capability lookup (ADR-0007) ───────────────────
-(define (await-host-capability m v who subject)
+;; Mint a vow that belongs to the Host alone, drain what the mint queued in the
+;; same locked half, and wait for the capability it settles to. `mint!` answers
+;; `(values rc id)`.
+(define (fetch-host-capability m who subject connector mint!)
+  (when (unbox (host-released? m)) (raise-glowcap who ERR-CLOSED "host released"))
+  (when (and connector (not (byte-connector? connector)))
+    (raise-argument-error who "byte-connector?" connector))
+  (define v #f)
   (dynamic-wind
     void
     (lambda ()
-      (with-host-drain m (lambda () (drain-host-actions! m)))
+      (with-host-drain m
+        (lambda ()
+          (define-values (rc id) (mint!))
+          (check/host rc)
+          (when connector (host-register-connector! m connector))
+          (set! v (adopt-minted-vow! m #f id #f #f))
+          (drain-host-actions! m)))
       (let loop ()
+        (run-orphaned-fires! m)
+        (define gen (host-progress-evt m))
         (define s (session-vow-state v))
         (cond
-          [(eq? s 'pending)
-           (define gen (host-progress-evt m))
-           (when (eq? (session-vow-state v) 'pending) (sync gen))
-           (loop)]
+          [(eq? s 'pending) (sync gen) (loop)]
           [(eq? (car s) 'ok) (void)]
-          [else
-           (raise-broken who subject (cdr s))])))
-    (lambda () (release-vow-from-host! m v)))
+          [else (raise-broken who subject (cdr s))])))
+    (lambda () (when v (release-vow-from-host! m v))))
   (classify-vow-capability! v who subject))
 
 ;; The Host selects an open session, joins a matching staged dial, or queues
 ;; a dial. An unmatched handshake or competing route plan reports would-block
 ;; before allocating a vow. The blocking wait is host-scoped: the vow
 ;; belongs to no session (its row's home is #f, and no session's teardown
-;; sweeps it), the initial drain runs a staged dial in this thread, the
+;; sweeps it), the mint's drain runs a staged dial in this thread, the
 ;; dialed exporter serves itself on its own thread (`run-dial!`), and this
 ;; thread parks on host progress until the settle lands. The dial executor's
 ;; failure handler breaks the vow, so the wait always ends. Every binding's
@@ -510,52 +535,29 @@
 (define (host-enliven m sturdyref
                       #:captp-version [captp-version #f]
                       #:connector [connector #f])
-  (when (unbox (host-released? m))
-    (raise-glowcap 'host-enliven ERR-CLOSED "host released"))
   (define version-id (and captp-version (captp-version-id captp-version)))
-  (when (and connector (not (byte-connector? connector)))
-    (raise-argument-error 'host-enliven "byte-connector?" connector))
   (define sturdyref-bytes (string->bytes/utf-8 sturdyref))
-  (define v
-    (call-with-host m
-      (lambda ()
-        ;; No break may fall between the mint and the adoption that owns it.
-        (parameterize-break #f
-          (define-values (rc id)
-            (if captp-version
-                (glowcap_host_enliven_for_version
-                 (host-ptr m) version-id
-                 (pin-immobile sturdyref-bytes) (bytes-length sturdyref-bytes))
-                (glowcap_host_enliven
-                 (host-ptr m) (pin-immobile sturdyref-bytes)
-                 (bytes-length sturdyref-bytes))))
-          (check/host rc)
-          (when connector (host-register-connector! m connector))
-          (adopt-minted-vow! m #f id #f #f)))))
-  (await-host-capability m v 'host-enliven "enliven"))
+  (fetch-host-capability m 'host-enliven "enliven" connector
+    (lambda ()
+      (if captp-version
+          (glowcap_host_enliven_for_version
+           (host-ptr m) version-id
+           (pin-immobile sturdyref-bytes) (bytes-length sturdyref-bytes))
+          (glowcap_host_enliven
+           (host-ptr m) (pin-immobile sturdyref-bytes)
+           (bytes-length sturdyref-bytes))))))
 
 ;; Fetch a named publication at a typed locator. The Host's configured profile
 ;; owns version, codec, route admission, and physical dial selection.
 (define (host-fetch-at m locator name #:connector [connector #f])
-  (when (unbox (host-released? m))
-    (raise-glowcap 'host-fetch-at ERR-CLOSED "host released"))
-  (when (and connector (not (byte-connector? connector)))
-    (raise-argument-error 'host-fetch-at "byte-connector?" connector))
   (define name-bytes (string->bytes/utf-8 name))
-  (define v
-    (call-with-locator-view
-     locator
-     (lambda (view)
-       (call-with-host m
-         (lambda ()
-           (parameterize-break #f
-             (define-values (rc id)
-               (glowcap_host_fetch_at
-                (host-ptr m) view (pin-immobile name-bytes) (bytes-length name-bytes)))
-             (check/host rc)
-             (when connector (host-register-connector! m connector))
-             (adopt-minted-vow! m #f id #f #f)))))))
-  (await-host-capability m v 'host-fetch-at "fetch"))
+  (fetch-host-capability m 'host-fetch-at "fetch" connector
+    (lambda ()
+      (call-with-locator-view
+       locator
+       (lambda (view)
+         (glowcap_host_fetch_at
+          (host-ptr m) view (pin-immobile name-bytes) (bytes-length name-bytes)))))))
 
 ;; ── Off-turn settlement: the resolver pair ────────────────────────────────────
 ;; A behavior atomically defers with `host-defer-turn`, parks the resolver for

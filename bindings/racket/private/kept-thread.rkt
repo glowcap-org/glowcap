@@ -24,12 +24,15 @@
 (define (kept-thread-starts-with! parameter value)
   (set! starting-values (cons (cons parameter value) starting-values)))
 
-(define (kept-thread thunk)
+;; `creates-under` is the custodian of what the thread creates. A thread that
+;; runs application code passes the caller's, so shutting that down still ends
+;; whatever the application opened there.
+(define (kept-thread thunk #:creates-under [creates-under kept])
   (parameterize ([current-custodian kept])
     (thread
      (lambda ()
        (let start ([rest starting-values])
          (if (null? rest)
-             (thunk)
+             (parameterize ([current-custodian creates-under]) (thunk))
              (parameterize ([(caar rest) (cdar rest)])
                (start (cdr rest)))))))))

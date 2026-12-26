@@ -4,6 +4,7 @@
 ;; leaf owns establishment/cleanup choreography and exact error retention.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          "../constants.rkt"
          "../ffi-host.rkt"
          "../errors.rkt"
@@ -59,7 +60,7 @@
     (record-host-runtime-failure! m cleanup))
   retained)
 
-;; Claim the raw handle and install its wrapper before restoring breaks.
+;; Claim the raw handle and install its wrapper in one atomic section.
 ;; Once wrapped, the Session owns release. An earlier refusal keeps its raw
 ;; handle in this procedure's cleanup guard.
 (define (establish-session! m transport mint time-travel? timeout-ms verified-channel-key)
@@ -79,11 +80,12 @@
                              [c (abandon-session! c)]
                              [ptr (call-with-host m (lambda () (ffi-session-release! m ptr)))]))
                          (raise retained))])
-        (parameterize-break #f
-          (call-with-host m
-            (lambda ()
-              (set! ptr (mint))
-              (set! c (build-session m ptr transport time-travel?)))))
+        (call-with-host m
+          (lambda ()
+            (call-as-atomic
+             (lambda ()
+               (set! ptr (mint))
+               (set! c (build-session m ptr transport time-travel?))))))
         (when verified-channel-key
           (session-bind-verified-channel-key! c verified-channel-key))
         (run-handshake! c timeout-ms)

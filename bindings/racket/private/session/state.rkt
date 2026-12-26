@@ -3,13 +3,15 @@
 ;; FFI CapTP Session. Pump, action, and public verbs consume this vocabulary;
 ;; this leaf owns no FFI protocol decisions.
 
-(require "../constants.rkt"
+(require ffi/unsafe/atomic
+         "../constants.rkt"
          "../ffi-host.rkt"
          (only-in "../ffi-shared.rkt" out-immobile bytes<-c)
          (only-in "../value.rkt" partner-abort)
          "../errors.rkt"
          "../atomic.rkt"
          "../async.rkt"
+         "../claim.rkt"
          "../kept-thread.rkt"
          "../pending-writes.rkt"
          "../host/state.rkt"
@@ -24,7 +26,7 @@
 (struct session
   (async vat host ffi pending-writes outbound outbound-frame outbound-prefix
          release-pending? close-result
-         closing-state wire-failure transport-lost? transport-close-started?
+         closing-state wire-failure transport-lost? transport-close-claim
          ;; #f until a close is armed, then its `close-wait`.
          close-deadline
          retained-partner-abort))
@@ -56,7 +58,7 @@
 
 (define (record-session-outbound-failure! c error)
   (unless (or (session-released? c)
-              (unbox (session-transport-close-started? c))
+              (claim-taken? (session-transport-close-claim c))
               (unbox (session-transport-lost? c)))
     (record-session-wire-failure! c error)))
 
@@ -68,19 +70,21 @@
 ;; writer's last pass and the transport's own close both wait on that partner,
 ;; so the wait ends after `timeout-ms`. The first call arms it, and the transport
 ;; closing disarms it. A loop-backed session's driver keeps the same deadline.
-;; Host close waits on this thread, so it outlives the caller that armed it.
+;; Host close waits on this thread, so it outlives the caller that armed it, and
+;; arming starts it in one atomic section.
 (define (arm-session-close-deadline! c timeout-ms)
   (define wait (close-wait (make-semaphore 0) #f))
-  (when (and (not (host-loop-of (session-host c)))
-             (box-cas-strong! (session-close-deadline c) #f wait))
-    (void
-     (kept-thread
-      (lambda ()
-        (unless (sync/timeout (/ timeout-ms 1000.0) (semaphore-peek-evt (close-wait-done wait)))
-          (dynamic-wind
-           void
-           (lambda () (set-close-wait-missed! wait (abort-unread-close! c)))
-           (lambda () (semaphore-post (close-wait-done wait))))))))))
+  (define (run)
+    (unless (sync/timeout (/ timeout-ms 1000.0) (semaphore-peek-evt (close-wait-done wait)))
+      (dynamic-wind
+       void
+       (lambda () (set-close-wait-missed! wait (abort-unread-close! c)))
+       (lambda () (semaphore-post (close-wait-done wait))))))
+  (call-as-atomic
+   (lambda ()
+     (when (and (not (host-loop-of (session-host c)))
+                (box-cas-strong! (session-close-deadline c) #f wait))
+       (void (kept-thread run))))))
 
 ;; Wait until this session's armed close has ended and return its missed
 ;; deadline's failure, or #f. A session with no armed close has nothing to wait
@@ -99,7 +103,7 @@
   (define failure
     (make-glowcap-error
      ERR-TIMEOUT
-     (if (unbox (session-transport-close-started? c))
+     (if (claim-taken? (session-transport-close-claim c))
          "the channel did not finish closing before its deadline"
          "the partner did not read the session's close before its deadline")))
   (record-session-wire-failure! c failure)
@@ -116,19 +120,28 @@
   failure)
 
 ;; Close the physical byte channel exactly once. A close refusal is terminal
-;; evidence, but never skips FFI retirement or replaces an earlier cause.
+;; evidence, but never skips FFI retirement or replaces an earlier cause. The
+;; closing thread holds `transport-close-claim` until the close has returned. A
+;; killed closer gives it up to the next caller, which the armed deadline becomes
+;; if nobody else comes.
 (define (close-session-transport! c)
   (set-box! (session-closing-state c) #t)
   (outbound-stop! (session-outbound c))
-  (when (box-cas-strong! (session-transport-close-started? c) #f #t)
-    (arm-session-close-deadline! c DRIVER-TRANSPORT-CLOSE-MS)
-    (with-handlers ([raised-failure?
-                     (lambda (error)
-                       (record-session-wire-failure! c error)
-                       (void))])
-      ((async-transport-close! (async-connection-transport (session-async c)))))
-    (define wait (unbox (session-close-deadline c)))
-    (when wait (semaphore-post (close-wait-done wait)))))
+  (arm-session-close-deadline! c DRIVER-TRANSPORT-CLOSE-MS)
+  (define claim (session-transport-close-claim c))
+  (parameterize-break #f
+    (when (take-claim! claim)
+      (with-handlers ([raised-failure?
+                       (lambda (error)
+                         (record-session-wire-failure! c error)
+                         (void))])
+        ((async-transport-close! (async-connection-transport (session-async c)))))
+      ;; Only the closer posts, so a kill must not separate the two.
+      (call-as-atomic
+       (lambda ()
+         (finish-claim! claim)
+         (define wait (unbox (session-close-deadline c)))
+         (when wait (semaphore-post (close-wait-done wait))))))))
 
 ;; Retire a loop-backed shell after its loop can no longer project events.
 ;; Driver release owns the C allocation; this only completes Racket waiters.

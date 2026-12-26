@@ -24,6 +24,8 @@
          "scenarios/callbacks-and-redeem.rkt"
          "scenarios/transports.rkt"
          "scenarios/killed-callers.rkt"
+         "scenarios/ended-drains.rkt"
+         "scenarios/ended-sessions.rkt"
          "scenarios/backpressure.rkt"
          "scenarios/unread-close.rkt")
 

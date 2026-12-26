@@ -26,6 +26,7 @@
          (only-in "../../relay.rkt" relay-pump exn:fail:relay?
                   exn:fail:relay-primary exn:fail:relay-secondary)
          "../../private/pump.rkt"
+         "../../private/claim.rkt"
          "../../private/action.rkt"
          (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          "../../private/promise.rkt"
@@ -71,6 +72,7 @@
                        "../../private/finalizer-diagnostics.rkt"
                        "../../relay.rkt"
                        "../../private/pump.rkt"
+                       "../../private/claim.rkt"
                        "../../private/action.rkt"
                        "../../private/dial.rkt"
                        "../../private/promise.rkt"

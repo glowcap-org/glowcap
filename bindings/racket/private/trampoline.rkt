@@ -49,9 +49,14 @@
 ;; outside any turn. `session-spawn`/`session-caretaker` read it to pick the
 ;; turn-time spawn (`glowcap_host_turn_spawn`) over the top-level one, which
 ;; the host refuses inside a callback; the pump reads it to defer action
-;; drains to the enclosing verb's unwind.
-(define current-turn (make-parameter #f))
-(struct turn-context (turn host session) #:transparent)
+;; drains to the enclosing verb's unwind. A thread the behavior starts inherits
+;; `running-turn` and may outlive the turn, so the context counts only on the
+;; thread that runs it.
+(define running-turn (make-parameter #f))
+(struct turn-context (turn host session thread) #:transparent)
+(define (current-turn)
+  (define t (running-turn))
+  (and t (eq? (turn-context-thread t) (current-thread)) t))
 
 ;; The current turn pointer when it belongs to a Port on `c`'s Host, else #f.
 ;; A hosted actor may outlive the Port it was first projected through, and a
@@ -167,7 +172,7 @@
   (define outcome
     (with-handlers ([converts-to-broken? (lambda (error) (cons 'broken error))])
       (cons 'ok
-            (parameterize ([current-turn (turn-context turn owner arriving)])
+            (parameterize ([running-turn (turn-context turn owner arriving (current-thread))])
               (run method args)))))
   (case (car outcome)
     [(broken) (turn-break! turn (exn->message (cdr outcome)))]
@@ -328,18 +333,15 @@
        (hash-remove! (vat-cells v) (actor-ref-id actor)))
      (call-with-hosted-registration m tramp forget!
        (lambda (ctx free)
-         (call-with-host m
-           (lambda ()
-             (parameterize-break #f
-               (define-values (rc p)
-                 (if turn
-                     (glowcap_host_turn_spawn turn tramp ctx free)
-                     (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
-               (check/host rc)
-               (define id (GlowcapReference-id p))
-               (bind-export! v actor id)
-               (set-box! bound id)
-               (adopt-host-reference m id))))))]))
+         (define-values (rc p)
+           (if turn
+               (glowcap_host_turn_spawn turn tramp ctx free)
+               (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
+         (check/host rc)
+         (define id (GlowcapReference-id p))
+         (bind-export! v actor id)
+         (set-box! bound id)
+         (adopt-host-reference m id)))]))
 
 ;; ADR-0016 caretaker factory: spawn a forwarding actor over `target`, host
 ;; it, and record the live box for `revoke-caretaker!`. Session's

@@ -4,8 +4,8 @@
 ;; queue projection, and failure fanout.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
-         racket/async-channel
          racket/lazy-require
          racket/random
          "../constants.rkt"
@@ -21,20 +21,22 @@
          "../trace.rkt"
          "../trampoline.rkt"
          "../host-action-gen.rkt"
+         "../kept-thread.rkt"
          "../async.rkt"
          "../pump.rkt"
          "../action.rkt"
          "../promise.rkt"
          (combine-in "../session.rkt" "../session/state.rkt")
          "../transport.rkt"
-         "../callback.rkt")
+         "../callback.rkt"
+         "accept-queue.rkt"
+         "dial-waiter.rkt")
 
 (lazy-require
  ["../gc.rkt"
   (host-gc-pending?)])
 
 (provide (struct-out driver-loop)
-         (struct-out loop-dial-waiter)
          (struct-out loop-listener)
          accepts-terminal
          driver-loop-start!
@@ -47,8 +49,7 @@
          loop-ffi-live?
          call-with-live-loop
          loop-drain!
-         pop-events!
-         dispatch-events!
+         take-ready-events!
          settle-dial-waiter!
          operation-options->c
          settle-listener!
@@ -100,13 +101,12 @@
    [park-thread #:mutable]
    [fd #:mutable]))
 
-(struct loop-dial-waiter (sema result))
-
 ;; Listener construction is an event, not a ready value. The driver mints the
 ;; stable id synchronously, but this object settles only when the event queue
 ;; reports LISTENER_READY, LISTENER_FAILED, or an explicit cancellation.
+;; `closing` is #f or the last close (`listeners.rkt`).
 (struct loop-listener
-  (lp id settled outcome state accepts)
+  (lp id settled outcome state accepts [closing #:auto #:mutable])
   #:transparent
   #:property prop:evt
   (lambda (listener)
@@ -181,27 +181,25 @@
           m
           (lambda ()
             (settle-listener! listener error 'failed)
-            (async-channel-put (loop-listener-accepts listener) error))))
+            (accept-queue-put! (loop-listener-accepts listener) error))))
        (hash-clear! (driver-loop-listeners lp))
-       (define fires '())
        (run-loop-failure-effect!
         m
         (lambda ()
-          (call-with-host
-           m
-           (lambda ()
-             (for ([c (in-hash-values (host-sessions m))])
-               (retain-partner-abort! c)
-               (run-loop-failure-effect! m (lambda () (loop-owner-failed! c error))))
-             (for ([vow-id (in-list (hash-keys (host-vows m)))])
-               (run-loop-failure-effect!
-                m
-                (lambda ()
-                  (set! fires
-                        (append fires
-                                (settle-vow! m vow-id (cons 'failed error)))))))))))
-       (for ([fire (in-list fires)])
-         (run-loop-failure-effect! m fire)))
+          (with-host-drain m
+            (lambda ()
+              (for ([c (in-hash-values (host-sessions m))])
+                (retain-partner-abort! c)
+                (run-loop-failure-effect! m (lambda () (loop-owner-failed! c error))))
+              (define fires '())
+              (for ([vow-id (in-list (hash-keys (host-vows m)))])
+                (run-loop-failure-effect!
+                 m
+                 (lambda ()
+                   (set! fires
+                         (host-owe-all!
+                          m (settle-vow! m vow-id (cons 'failed error)) fires)))))
+              (drain-effects (reverse fires) #f #t #f))))))
      (lambda ()
        ;; Publication and release cannot be skipped by a secondary failure or
        ;; a break landing during the terminal sweep.
@@ -239,14 +237,21 @@
 ;; ── Parking and stepping ─────────────────────────────────────────────────────
 
 ;; Arm the readiness descriptor and stand up the park thread. From here the
-;; loop steps whenever FFI work is ready, with no verb in flight.
+;; loop steps whenever FFI work is ready, with no verb in flight. The thread is
+;; kept, because every thread that shares the Host waits on its steps and the
+;; Host's release joins it. Behaviors run on it, so what they open still belongs
+;; to the caller's custodian.
 (define (driver-loop-start! lp)
   (unless (driver-loop-fd lp)
     (define-values (rc fd)
       (call-with-live-loop lp 'driver-loop-start glowcap_driver_readiness_fd))
     (check/driver rc)
-    (set-driver-loop-fd! lp fd)
-    (set-driver-loop-park-thread! lp (thread (lambda () (park-run lp))))))
+    (define custodian (current-custodian))
+    (call-as-atomic
+     (lambda ()
+       (set-driver-loop-fd! lp fd)
+       (set-driver-loop-park-thread!
+        lp (kept-thread (lambda () (park-run lp)) #:creates-under custodian))))))
 
 ;; The park thread: sleep on the readiness fd (the place's rktio poller wakes
 ;; the semaphore when it is readable, so every other green thread keeps
@@ -270,7 +275,7 @@
         (unless sema
           (error 'glowcap-loop "the loop readiness fd cannot be registered for polling"))
         (define stop (semaphore-peek-evt (driver-loop-stop-sema lp)))
-        (define progress (host-progress-evt m))
+        (define progress (pump-wake-evt m))
         ;; Snapshot progress before testing the queue. An enqueue before the
         ;; snapshot leaves `host-gc-pending?` true; one after it posts this exact
         ;; generation. Either way the owner cannot sleep past finalizer work.
@@ -294,8 +299,13 @@
 ;; thread runs the next one. Mid-turn there is no step: behaviors fire inside the
 ;; enclosing step, and everything a turn enqueued surfaces when it unwinds
 ;; into this same drain. A released loop drains nothing. The pass counts as
-;; productive when a step observed work or ran a callback, even with no event:
-;; a behavior that fired inside a step may have changed what a waiter watches.
+;; productive when a step observed work, a callback ran, or a parked release did,
+;; even with no event: a behavior that fired inside a step may have changed what a
+;; waiter watches.
+;;
+;; The pass is the locked half of `with-host-drain`, so a kill cannot part a step
+;; from the events it queued. That matters because the readiness descriptor
+;; promises nothing about a queued event nobody took.
 (define (loop-drain! m lp)
   (cond
     [(or (inside-turn?) (not (loop-running? lp))) no-drain-effects]
@@ -304,33 +314,35 @@
        ;; Before a kicked step: parked releases first (a behavior that closed
        ;; its session mid-turn parked the C free), so the step never runs a
        ;; wire the binding has already condemned.
-       (host-drain-parked-releases! m)
+       (define released? (host-drain-parked-releases! m))
        (define callback-failure #f)
        (define stepped? #f)
-       (define-values (called-back? events)
+       (define-values (called-back? fx)
          (call-noting-callbacks
           (lambda ()
             (parameterize ([current-deliver-owner (driver-loop-host lp)])
-              (let step-loop ([acc '()] [steps 0])
+              (let step-loop ([fx no-drain-effects] [steps 0])
                 (cond
                   [(= steps BINDING-LOOP-STEP-BURST)
                    (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
-                   (reverse acc)]
+                   fx]
                   [else
                    ;; The step is the deliver: behaviors fire inside it, and
                    ;; the trampoline latches their turns to this loop's wrapper
                    ;; host through the carrier. A callback failure ends the
                    ;; drain once the step has finished and its events are
-                   ;; dispatched, and it travels with their effects.
+                   ;; taken, and it travels with their effects. The wake has the
+                   ;; park thread step on.
                    (define-values (latched rc)
                      (call-latching-callbacks
                       (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
                    (cond
                      [latched
                       (set! callback-failure latched)
+                      (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
                       (host-drain-parked-releases! m)
-                      (reverse (pop-events-onto! lp acc))]
-                     [(= rc WOULD-BLOCK) (reverse acc)]
+                      (merge-drain-effects fx (take-ready-events! m lp))]
+                     [(= rc WOULD-BLOCK) fx]
                      [else
                       (check/driver rc)
                       (set! stepped? #t)
@@ -338,10 +350,10 @@
                       ;; during this step. Retire it before another wire turn
                       ;; can run.
                       (host-drain-parked-releases! m)
-                      (step-loop (pop-events-onto! lp acc) (add1 steps))])]))))))
-       (define fx (dispatch-events! m lp events))
+                      (step-loop (merge-drain-effects fx (take-ready-events! m lp))
+                                 (add1 steps))])]))))))
        (drain-effects (drain-effects-fires fx) (drain-effects-resume fx)
-                      (or stepped? called-back? (drain-effects-popped? fx))
+                      (or released? stepped? called-back? (drain-effects-popped? fx))
                       callback-failure))]))
 
 ;; These records give every event field a name at the binding boundary. In
@@ -386,98 +398,96 @@
      (raise-glowcap 'glowcap-loop ERR-INTERNAL
                     "ABI returned unknown loop event kind ~a" kind)]))
 
-;; Drain `glowcap_driver_next_event` until WOULD-BLOCK, decoding each borrowed
-;; C record before the next pop invalidates its views.
-(define (pop-events-onto! lp acc)
+;; Take every event the driver has ready and dispatch it, returning the fires
+;; that wait for the Host lock to release. The driver no longer holds an event it
+;; handed over, so the caller's atomic section covers its dispatch. The driver is
+;; not stepped, which keeps a listener close to the events already committed before
+;; it.
+(define (take-ready-events! m lp)
   (define ev (driver-loop-event-buf lp))
-  (let loop ([acc acc])
+  (let loop ([fires '()] [popped? #f])
     (define rc (glowcap_driver_next_event (driver-loop-handle lp) ev))
     (cond
-      [(= rc WOULD-BLOCK) acc]
+      [(= rc WOULD-BLOCK) (drain-effects (reverse fires) #f popped? #f)]
       [else
        (check/driver rc)
-       (loop (cons (decode-driver-event ev) acc))])))
+       (loop (dispatch-event! m lp (decode-driver-event ev) fires) #t)])))
 
-;; Pop without driving, for listener close's preserve-already-committed rule.
-(define (pop-events! lp)
-  (reverse (pop-events-onto! lp '())))
-
-;; Dispatch drained events under the host lock, returning the post-lock
-;; fires: settle listeners and dead-session retirement, the split
-;; the byte-fed drain keeps.
-(define (dispatch-events! m lp events)
-  (define fires
-    (for/fold ([fires '()]) ([e (in-list events)])
-      (cond
-        [(driver-event-opened? e)
-         (define operation-id (driver-event-opened-operation-id e))
-         (define ptr (driver-event-opened-session e))
-         (unless (settle-dial-waiter! lp operation-id (cons 'ok ptr))
-           (loop-session-release! lp ptr))
-         fires]
-        [(driver-event-open-failed? e)
-         (settle-dial-waiter! lp
-                              (driver-event-open-failed-operation-id e)
-                              (list 'fail (driver-event-open-failed-failure e)))
-         fires]
-        [(driver-event-listener-ready? e)
-         (listener-ready! lp (driver-event-listener-ready-listener-id e))
-         fires]
-        [(driver-event-listener-failed? e)
-         (listener-failed! lp
-                           (driver-event-listener-failed-listener-id e)
-                           (driver-event-listener-failed-failure e))
-         fires]
-        [(driver-event-accepted? e)
-         (define listener
-           (hash-ref (driver-loop-listeners lp)
-                     (driver-event-accepted-listener-id e) #f))
-         (define ptr (driver-event-accepted-session e))
-         (cond
-           [listener (async-channel-put (loop-listener-accepts listener) ptr)]
-           [else
-            ;; An ACCEPTED handle always has an owner. The FFI close
-            ;; contract makes this unreachable after an orderly listener
-            ;; drain; release and fail loudly if routing state regresses.
-            (loop-session-release! lp ptr)
-            (raise-glowcap 'glowcap-loop ERR-INTERNAL
-                           "accepted session names unknown listener ~a"
-                           (driver-event-accepted-listener-id e))])
-         fires]
-        [(driver-event-session-closed? e)
-         (define ptr (driver-event-session-closed-session e))
-         (define driver-fault (driver-event-session-closed-failure e))
-         (define result (if driver-fault (driver-failure-primary-result driver-fault) OK))
-         (define c (host-session-for-ptr m ptr))
-         ;; A driver-side ProtocolAbort is the flat failure family. The Host
-         ;; session still owns the exact local refusal member until release;
-         ;; snapshot it before the retirement fire invalidates the handle.
-         (define abort
-           (and c (= result ERR-SESSION)
-                (with-handlers ([raised-failure? (lambda (_error) #f)])
-                  (session-last-abort c))))
-         (define failure
-           (and (not (= result OK))
-                (driver-failure-exn 'session driver-fault abort)))
-         (cond
-           [c
-           ;; The pump's EOF choreography, one tier up: record local teardown,
-            ;; then retire the dead handle post-lock. The FFI close already
-            ;; broke the far vows and classified their FAIL completions.
-            (cons (note-driver-closed-session! c failure) fires)]
-           [else
-            ;; No wrapper claimed this handle yet (queued on the accept
-            ;; channel, or a loop-internal redeem leg). It stays valid until
-            ;; released, so record the closure. The later wrap retires and
-            ;; releases it (`wrap-loop-session`); the loop's release frees
-            ;; handles no one ever wraps.
-            (hash-set! (driver-loop-closed-ptrs lp)
-                       (session-key ptr)
-                       (or failure #t))
-            fires])]
-        [(driver-event-completion? e)
-         (append (reverse (settle-completion! m (driver-event-completion-action e))) fires)])))
-  (drain-effects (reverse fires) #f (pair? events) #f))
+;; Dispatch one event and return the fires, newest first, with its own added:
+;; settle listeners and dead-session retirement, the split the byte-fed drain
+;; keeps. Nothing here may block.
+(define (dispatch-event! m lp e fires)
+  (cond
+    [(driver-event-opened? e)
+     (define operation-id (driver-event-opened-operation-id e))
+     (define ptr (driver-event-opened-session e))
+     (define w (settle-dial-waiter! lp operation-id (cons 'ok ptr)))
+     (if w
+         (hold-opened-session! m w ptr (lambda (ptr) (loop-session-release! lp ptr)))
+         (loop-session-release! lp ptr))
+     fires]
+    [(driver-event-open-failed? e)
+     (settle-dial-waiter! lp
+                          (driver-event-open-failed-operation-id e)
+                          (list 'fail (driver-event-open-failed-failure e)))
+     fires]
+    [(driver-event-listener-ready? e)
+     (listener-ready! lp (driver-event-listener-ready-listener-id e))
+     fires]
+    [(driver-event-listener-failed? e)
+     (listener-failed! lp
+                       (driver-event-listener-failed-listener-id e)
+                       (driver-event-listener-failed-failure e))
+     fires]
+    [(driver-event-accepted? e)
+     (define listener
+       (hash-ref (driver-loop-listeners lp)
+                 (driver-event-accepted-listener-id e) #f))
+     (define ptr (driver-event-accepted-session e))
+     (cond
+       [listener (accept-queue-put! (loop-listener-accepts listener) ptr)]
+       [else
+        ;; An ACCEPTED handle always has an owner. The FFI close
+        ;; contract makes this unreachable after an orderly listener
+        ;; drain; release and fail loudly if routing state regresses.
+        (loop-session-release! lp ptr)
+        (raise-glowcap 'glowcap-loop ERR-INTERNAL
+                       "accepted session names unknown listener ~a"
+                       (driver-event-accepted-listener-id e))])
+     fires]
+    [(driver-event-session-closed? e)
+     (define ptr (driver-event-session-closed-session e))
+     (define driver-fault (driver-event-session-closed-failure e))
+     (define result (if driver-fault (driver-failure-primary-result driver-fault) OK))
+     (define c (host-session-for-ptr m ptr))
+     ;; A driver-side ProtocolAbort is the flat failure family. The Host
+     ;; session still owns the exact local refusal member until release;
+     ;; snapshot it before the retirement fire invalidates the handle.
+     (define abort
+       (and c (= result ERR-SESSION)
+            (with-handlers ([raised-failure? (lambda (_error) #f)])
+              (session-last-abort c))))
+     (define failure
+       (and (not (= result OK))
+            (driver-failure-exn 'session driver-fault abort)))
+     (cond
+       [c
+        ;; The pump's EOF choreography, one tier up: record local teardown,
+        ;; then retire the dead handle post-lock. The FFI close already
+        ;; broke the far vows and classified their FAIL completions.
+        (cons (host-owe! m (note-driver-closed-session! c failure)) fires)]
+       [else
+        ;; No wrapper claimed this handle yet (queued for an
+        ;; accept, or a loop-internal redeem leg). It stays valid until
+        ;; released, so record the closure. The later wrap retires and
+        ;; releases it (`wrap-loop-session`); the loop's release frees
+        ;; handles no one ever wraps.
+        (hash-set! (driver-loop-closed-ptrs lp)
+                   (session-key ptr)
+                   (or failure #t))
+        fires])]
+    [(driver-event-completion? e)
+     (host-owe-all! m (settle-completion! m (driver-event-completion-action e)) fires)]))
 
 ;; Record that the driver closed `c`'s wire and return the post-lock fire that
 ;; retires its handle. Both the projection of SESSION_CLOSED to an existing
@@ -491,8 +501,7 @@
   (set-box! (session-closing-state c) #t)
   (set-box! (session-transport-lost? c) #t)
   (set-box! (async-connection-closed? (session-async c)) #t)
-  (pending-writes-clear! (session-pending-writes c))
-  (lambda ()
+  (lambda (_settle!)
     (close-session-transport! c)
     (with-handlers ([raised-failure?
                      (lambda (error)
@@ -527,16 +536,13 @@
   (raise-glowcap 'glowcap-loop ERR-INVALID-ARGUMENT
                  "a loop COMPLETION event carried a ~a action" kind))
 
+;; Give an admitted dial its outcome. Returns its waiter, or #f when the caller
+;; withdrew it.
 (define (settle-dial-waiter! lp operation-id outcome)
   (define w (hash-ref (driver-loop-dials lp) operation-id #f))
   (hash-remove! (driver-loop-dials lp) operation-id)
-  (cond
-    [w
-     (set-box! (loop-dial-waiter-result w) outcome)
-     (semaphore-post (loop-dial-waiter-sema w))
-     #t]
-    [else #f]))
-
+  (when w (settle-dial! w outcome))
+  w)
 
 (define (operation-options->c who options)
   (cond
@@ -582,9 +588,11 @@
            (box-cas-strong! (loop-listener-state listener) 'closing 'failed)))
     (when (or setup-failed? active-failed? closing-failed?)
       (when (or active-failed? closing-failed?)
-        (set-box! (loop-listener-outcome listener) error))
+        (set-box! (loop-listener-outcome listener) error)
+        ;; A close may have claimed the listener before its setup settled.
+        (semaphore-post (loop-listener-settled listener)))
       (hash-remove! (driver-loop-listeners lp) listener-id)
-      (async-channel-put (loop-listener-accepts listener) error))))
+      (accept-queue-put! (loop-listener-accepts listener) error))))
 
 
 ;; How long a loop close driver may park before stepping again: milliseconds

@@ -8,6 +8,7 @@
 ;; post-mint wait/classify.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          racket/lazy-require
          "constants.rkt"
          "ffi-shared.rkt"
@@ -94,16 +95,13 @@
      (hash-remove! (host-vows m) id)
      (park-vow-release! m id armed))))
 
-;; Mint a vow through `mint!`, which answers `(values rc id)`, and adopt it
-;; under the Host lock. No break falls between the mint and the adoption that
-;; owns it.
+;; Mint a vow through `mint!`, which answers `(values rc id)`, and adopt it. The
+;; caller is the `commit` of a `session-flush!`, so the mint, the adoption that
+;; owns it, and the drain of what it queued are one atomic section.
 (define (mint-vow! m c mint! track-gc? pipeline-target?)
-  (call-with-host m
-    (lambda ()
-      (parameterize-break #f
-        (define-values (rc id) (mint!))
-        (check/host rc)
-        (adopt-minted-vow! m c id track-gc? pipeline-target?)))))
+  (define-values (rc id) (mint!))
+  (check/host rc)
+  (adopt-minted-vow! m c id track-gc? pipeline-target?))
 
 ;; A handle for an operation this session could never issue. The far verbs that
 ;; return a handle hand one of these back instead of raising, because a caller
@@ -156,8 +154,11 @@
 ;; listener is arbitrary application code (the vat's `on`), so it must run
 ;; after the host lock releases, never under it, or a listener that pumps
 ;; could park the whole node. State mutation stays under the lock, so a
-;; blocking `session-await`'s state poll never races the fire. An unregistered
-;; id yields nothing: an outcome nobody awaits.
+;; blocking `session-await`'s state poll never races the fire. An outcome nobody
+;; awaits is queued for release at once. Nothing here blocks, so a drain can
+;; settle in the atomic section that takes the action. Each thunk exposes the
+;; outcome, which is safe to repeat, and then settles its own row, because the
+;; listener may start only once.
 (define (settle-vow! m id outcome)
   (define boxed (hash-ref (host-vows m) id #f))
   (define v (vow-entry-value boxed))
@@ -168,8 +169,9 @@
      (define ls (session-vow-listeners v))
      (set-session-vow-listeners! v '())
      (for/list ([l (in-list (reverse ls))])
-       (lambda ()
+       (lambda (settle!)
          (define exposed (observed-vow-outcome! v))
+         (settle!)
          (l (cdr exposed) (not (eq? (car exposed) 'ok)))))]
     [else
      (hash-remove! (host-vows m) id)
@@ -186,10 +188,11 @@
       (define s (session-vow-state v))
       (when (and (pair? s) (eq? (car s) 'ok)
                  (not (eq? (session-vow-outcome-policy v) 'exposed)))
-        (parameterize-break #f
-          (when (and (session-vow-outcome-policy v) (not (unbox (host-released? m))))
-            (track-host-argument! m (cdr s)))
-          (set-session-vow-outcome-policy! v 'exposed)))
+        (call-as-atomic
+         (lambda ()
+           (when (and (session-vow-outcome-policy v) (not (unbox (host-released? m))))
+             (track-host-argument! m (cdr s)))
+           (set-session-vow-outcome-policy! v 'exposed))))
       s)))
 
 (define (take-unobserved-vow! v)
@@ -206,9 +209,14 @@
 (define (classify-vow-capability! v who label)
   (define val (cdr (session-vow-state v)))
   (unless (ref? val)
-    (parameterize-break #f
-      (define outcome (take-unobserved-vow! v))
-      (when outcome (discard-host-argument! (session-vow-host v) (cdr outcome))))
+    ;; The vow gives its outcome up and the release of it is queued together.
+    (define m (session-vow-host v))
+    (call-with-host/terminal m
+      (lambda ()
+        (call-as-atomic
+         (lambda ()
+           (define outcome (take-unobserved-vow! v))
+           (when outcome (discard-host-argument! m (cdr outcome)))))))
     (raise-glowcap who ERR-UNSUPPORTED-VALUE
                    "~a did not resolve to a capability: ~a" label val))
   (cdr (observed-vow-outcome! v)))
@@ -284,39 +292,31 @@
      (unless (and home (eq? (session-host home) m))
        (raise-glowcap 'session-project ERR-INVALID-ARGUMENT
                       "this vow belongs to another Host"))
-     (define projected
-       (mint-vow! m home (lambda () (mint m (session-vow-id a-vow)))
-                  (session-gc-enabled? home) #t))
-     (session-flush! home)
-     projected]))
-
-;; Publish every registered far operation through the same post-mint progress
-;; transition. Inside a behavior turn the Session parks the flush for unwind;
-;; outside a turn this puts the operation on its byte channel now.
-(define (flush-minted-operation! c result)
-  (session-flush! c)
-  result)
+     (session-flush! home
+       (lambda ()
+         (mint-vow! m home (lambda () (mint m (session-vow-id a-vow)))
+                    (session-gc-enabled? home) #t)))]))
 
 ;; Pump until the far vow settles and classify: the fulfilled value, a typed
 ;; ERR-BROKEN carrying the partner's break, or a typed ERR-CLOSED when the
 ;; settle was the disconnect's own break. Flush before parking so a deliver
 ;; minted on another thread (or ahead of this await) cannot sit unsent while
-;; both peers wait on the socket.
-(define (wait-for-vow c v who label)
+;; both peers wait on the socket. A caller that just minted the vow says it is
+;; `flushed?` already.
+(define (wait-for-vow c v who label #:flushed? [flushed? #f])
   (unless (unissued-vow? v)
-    (session-flush! c)
+    (unless flushed? (session-flush! c))
     (pump-until c
                 (lambda () (and (not (eq? (session-vow-state v) 'pending)) (session-vow-state v)))
                 who
                 #:closed-message (format "connection closed before ~a settled" label)))
   (settled-vow-value (session-vow-state v) who label))
 
-(define (await-vow c v who label #:release? [release? #f])
+(define (await-vow c v who label #:release? [release? #f] #:flushed? [flushed? #f])
+  (define (wait) (wait-for-vow c v who label #:flushed? flushed?))
   (if release?
-      (dynamic-wind void
-                    (lambda () (wait-for-vow c v who label))
-                    (lambda () (release-vow! v)))
-      (wait-for-vow c v who label))
+      (dynamic-wind void wait (lambda () (release-vow! v)))
+      (wait))
   (cdr (observed-vow-outcome! v)))
 
 ;; Classify one settled vow outcome for the caller awaiting it.
@@ -337,10 +337,14 @@
 ;; a swissnum, which is the authority itself and stays out of error text.
 (define (blocking-fetch c who subject mint! #:track-gc? [track-gc? #f])
   (define m (session-host c))
-  (define v (mint-vow! m c mint! (and track-gc? (session-gc-enabled? c)) #f))
+  (define v #f)
   (dynamic-wind void
-                (lambda () (wait-for-vow c v who subject))
-                (lambda () (release-vow! v)))
+                (lambda ()
+                  (session-flush! c
+                    (lambda ()
+                      (set! v (mint-vow! m c mint! (and track-gc? (session-gc-enabled? c)) #f))))
+                  (wait-for-vow c v who subject #:flushed? #t))
+                (lambda () (when v (release-vow! v))))
   (classify-vow-capability! v who subject))
 
 ;; Far-send / far-tell mint: encode args, call `glowcap_host_session_send` /
@@ -350,36 +354,36 @@
 ;; unobserved eventual-send still makes progress; the FFI Host keeps the
 ;; answer target addressable through fast settlement until the public vow is
 ;; released. Inside a turn `session-flush!` defers to the host unwind.
-;; A #f verb invokes directly; every symbol contributes an exact wire symbol. `answer?` #t returns the minted `session-vow`; #f is tell
-;; (Goblins `<-np`). Promise-pipelined targets ride `vow_send`.
+;; A #f verb invokes directly, and every symbol contributes an exact wire symbol.
+;; `answer?` #t returns the minted `session-vow`, and #f is tell (Goblins `<-np`).
+;; Promise-pipelined targets ride `vow_send`.
 ;; `session-listen`'s wire half: mint the listen vow over a held far reference
 ;; (CapTP op:listen) and hand back the vow. The session API owns
 ;; profile-specific target legality. The vow is plain: a listen may settle to
 ;; any value, not only a capability.
 (define (listen-far c target)
   (define m (session-host c))
-  (define result
-    (mint-vow! m c
-               (lambda () (glowcap_host_session_listen (session-ptr c) (ref->c target)))
-               (session-gc-enabled? c) #f))
-  (flush-minted-operation! c result))
+  (session-flush! c
+    (lambda ()
+      (mint-vow! m c
+                 (lambda () (glowcap_host_session_listen (session-ptr c) (ref->c target)))
+                 (session-gc-enabled? c) #f))))
 
 ;; Resolution returns an independently owned live object immediately, or
 ;; waits on the Host's settlement vow. It does not send op:listen to objects.
 (define (resolve-reference c target)
   (define m (session-host c))
   (define result
-    (call-with-host m
+    (session-flush! c
       (lambda ()
-        (parameterize-break #f
-          (define-values (rc reference vow)
-            (glowcap_host_session_resolve (session-ptr c) (ref->c target)))
-          (check/host rc)
-          (if (zero? vow)
-              (adopt-host-reference m (GlowcapReference-id reference))
-              (adopt-minted-vow! m c vow 'owned #f))))))
+        (define-values (rc reference vow)
+          (glowcap_host_session_resolve (session-ptr c) (ref->c target)))
+        (check/host rc)
+        (if (zero? vow)
+            (adopt-host-reference m (GlowcapReference-id reference))
+            (adopt-minted-vow! m c vow 'owned #f)))))
   (if (session-vow? result)
-      (await-vow c result 'session-resolve "resolution" #:release? #t)
+      (await-vow c result 'session-resolve "resolution" #:release? #t #:flushed? #t)
       result))
 
 ;; The far vow a pipelined send or a promise argument addresses in Host `m`.
@@ -412,7 +416,8 @@
 ;; retain back. The Host's queue holds its own retain once the call is
 ;; admitted. Beside a refusal, a release failure rides it as a secondary. After
 ;; an admitted call, whose effect stands, a release failure is the Host's to
-;; report. Breaks wait so a minted retain is never stranded mid-release.
+;; report. The caller is in the atomic section of the mint, so every retain it
+;; takes here is given back before a kill or a break can land.
 (define (call-with-far-args m args keep thunk)
   (define minted (box '()))
   (define (lower a)
@@ -427,19 +432,18 @@
           (check/host (glowcap_host_ref_release (host-ptr m) (ref->c ref) 1))
           failure)))
     (when failure (raise failure)))
-  (parameterize-break #f
-    (define result
-      (with-handlers ([(lambda (raised) #t)
-                       (lambda (primary)
-                         (with-handlers ([exn:fail? (lambda (cleanup)
-                                                      (raise (retain-cleanup-failure primary cleanup)))])
-                           (release!))
-                         (raise primary))])
-        (define-values (aptr acnt) (args->c args keep lower))
-        (thunk aptr acnt)))
-    (with-handlers ([exn:fail? (lambda (cleanup) (record-host-runtime-failure! m cleanup))])
-      (release!))
-    result))
+  (define result
+    (with-handlers ([(lambda (raised) #t)
+                     (lambda (primary)
+                       (with-handlers ([exn:fail? (lambda (cleanup)
+                                                    (raise (retain-cleanup-failure primary cleanup)))])
+                         (release!))
+                       (raise primary))])
+      (define-values (aptr acnt) (args->c args keep lower))
+      (thunk aptr acnt)))
+  (with-handlers ([exn:fail? (lambda (cleanup) (record-host-runtime-failure! m cleanup))])
+    (release!))
+  result)
 
 (define (session-far-send c target verb args answer?)
   (guard-open 'session-send c)
@@ -447,46 +451,44 @@
   (define vb (if verb (string->bytes/utf-8 (symbol->string verb)) #""))
   (define vbuf (and verb (pin-immobile vb)))
   (define vlen (bytes-length vb))
-  (define result
-    (call-with-host m
-      (lambda ()
-        (define keep (box '()))
-        ;; The FFI retains its own arguments for the call, but the string and
-        ;; item buffers inside `aptr` are reachable only through `keep`, whose
-        ;; raw addresses the collector cannot see. The sink below keeps them
-        ;; live past every mint in this dispatch.
-        (define minted
-          (call-with-far-args m args keep
-            (lambda (aptr acnt)
-              (cond
-                [(session-vow? target)
-                 (define home (far-vow-home m target 'session-send))
-                 (if answer?
-                     (let-values ([(rc id)
-                                   (glowcap_host_vow_send
-                                    (host-ptr m) (session-vow-id target) vbuf vlen aptr acnt)])
-                       (check/host rc)
-                       (adopt-minted-vow! m home id (session-gc-enabled? home) #t))
-                     (begin
-                       (check/host
-                        (glowcap_host_vow_tell
-                         (host-ptr m) (session-vow-id target) vbuf vlen aptr acnt))
-                       (void)))]
-                [(ref? target)
-                 (cond
-                   [answer?
-                    (define-values (rc id)
-                      (glowcap_host_session_send (session-ptr c) (ref->c target) vbuf vlen aptr acnt))
-                    (check/host rc)
-                    (adopt-minted-vow! m c id (session-gc-enabled? c) #t)]
-                   [else
-                    (check/host (glowcap_host_session_tell (session-ptr c) (ref->c target) vbuf vlen aptr acnt))
-                    (void)])]
-                [else
-                 (raise-glowcap 'session-send ERR-INVALID-ARGUMENT "not a sendable reference: ~a" target)]))))
-        (void/reference-sink keep)
-        minted)))
-  (flush-minted-operation! c result))
+  (session-flush! c
+    (lambda ()
+      (define keep (box '()))
+      ;; The FFI retains its own arguments for the call, but the string and
+      ;; item buffers inside `aptr` are reachable only through `keep`, whose
+      ;; raw addresses the collector cannot see. The sink below keeps them
+      ;; live past every mint in this dispatch.
+      (define minted
+        (call-with-far-args m args keep
+          (lambda (aptr acnt)
+            (cond
+              [(session-vow? target)
+               (define home (far-vow-home m target 'session-send))
+               (if answer?
+                   (let-values ([(rc id)
+                                 (glowcap_host_vow_send
+                                  (host-ptr m) (session-vow-id target) vbuf vlen aptr acnt)])
+                     (check/host rc)
+                     (adopt-minted-vow! m home id (session-gc-enabled? home) #t))
+                   (begin
+                     (check/host
+                      (glowcap_host_vow_tell
+                       (host-ptr m) (session-vow-id target) vbuf vlen aptr acnt))
+                     (void)))]
+              [(ref? target)
+               (cond
+                 [answer?
+                  (define-values (rc id)
+                    (glowcap_host_session_send (session-ptr c) (ref->c target) vbuf vlen aptr acnt))
+                  (check/host rc)
+                  (adopt-minted-vow! m c id (session-gc-enabled? c) #t)]
+                 [else
+                  (check/host (glowcap_host_session_tell (session-ptr c) (ref->c target) vbuf vlen aptr acnt))
+                  (void)])]
+              [else
+               (raise-glowcap 'session-send ERR-INVALID-ARGUMENT "not a sendable reference: ~a" target)]))))
+      (void/reference-sink keep)
+      minted)))
 
 (module+ test
   (require rackunit)

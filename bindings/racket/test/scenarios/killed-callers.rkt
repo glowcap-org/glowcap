@@ -2,7 +2,9 @@
 ;; A thread killed inside a frame call leaves the C call running. The call keeps
 ;; what it borrows, frees what it produced, and gives up its lane when it
 ;; returns, so the connection still reads, writes and releases. A thread killed in
-;; an accept, or in a TCP call on the place's own thread, leaves nothing held.
+;; an accept, or in a TCP call on the place's own thread, leaves nothing held. A
+;; thread killed while it holds the Host lock, runs a drain's listeners, or ends a
+;; session leaves work another thread finishes.
 
 (require ffi/unsafe
          ffi/unsafe/os-thread
@@ -10,9 +12,20 @@
          "../../glowcap-inproc.rkt"
          "../../glowcap-onion.rkt"
          "../../glowcap-tcp.rkt"
+         (only-in "../../private/async.rkt"
+                  async-transport async-transport-write-frame! async-transport-flush!
+                  async-transport-read-some! async-transport-close!)
          (only-in "../../private/constants.rkt" OK)
+         (only-in "../../private/host.rkt" make-fresh-host host-close!)
+         (only-in "../../private/host/actors.rkt" host-spawn host-send-promise)
+         (only-in "../../private/host/state.rkt" call-with-host)
          (only-in "../../private/off-place.rkt" make-lane call-when-idle call/off-place)
-         "support.rkt")
+         (only-in "../../private/promise.rkt" session-vow-listen! session-vow-state)
+         (only-in "../../private/pump.rkt" host-wait-until)
+         "../../private/session.rkt"
+         (only-in "../../private/session/state.rkt" close-session-transport! session-released?
+                  session-transport-lost?)
+         (except-in "support.rkt" within))
 
 ;; Run `thunk` on its own thread and return its value, or fail once it outlasts
 ;; five seconds.
@@ -195,3 +208,141 @@
               (connection-release! server))))
   (netlayer-release! nl))
 (printf "racket test OK: a killed TCP caller leaves its connection releasable\n")
+;; Hold `m`'s lock on a thread until `let-go` is posted. Returns the thread.
+(define (hold-host-lock m let-go)
+  (define held (make-semaphore 0))
+  (define holder
+    (thread
+     (lambda ()
+       (call-with-host m (lambda () (semaphore-post held) (semaphore-wait let-go))))))
+  (expect (sync/timeout 5 held) "the Host lock was never held")
+  holder)
+
+;; Section: a killed holder of the Host lock releases it, both to a thread
+;; already waiting and to every later caller, the Host close included.
+(let ()
+  (define m (make-fresh-host))
+  (define holder (hold-host-lock m (make-semaphore 0)))
+  (define waiting (thread (lambda () (call-with-host m void))))
+  (expect (not (sync/timeout 0.1 waiting)) "a second thread entered a held Host")
+  (kill-thread holder)
+  (expect (sync/timeout 5 waiting) "a thread waiting for a killed holder never entered the Host")
+  (within "the Host close after a killed lock holder" (lambda () (host-close! m))))
+(printf "racket test OK: a killed holder of the Host lock releases it\n")
+
+;; Section: one settle fires two listeners, and the thread firing them is
+;; killed inside the first. A thread waiting on the Host runs the second exactly
+;; once, and the killed listener does not start again.
+(let ()
+  (define m (make-fresh-host))
+  (define parked #f)
+  (define parker
+    (host-spawn m (lambda (_method . _args) (set! parked (host-defer-turn m)) (void))))
+  (define v (host-send-promise m parker 'park))
+  (define heard '())
+  (define firing (make-channel))
+  (session-vow-listen!
+   v (lambda (_value _broken?)
+       (set! heard (cons 'first heard))
+       (channel-put firing (current-thread))
+       (sync never-evt)))
+  (session-vow-listen! v (lambda (_value _broken?) (set! heard (cons 'second heard))))
+  (define (await-second)
+    (host-wait-until m (lambda () (and (memq 'second heard) #t)) 'killed-callers))
+  (define waiting (thread await-second))
+  (expect (not (sync/timeout 0.1 waiting)) "a listener fired before its vow settled")
+  (void (thread (lambda () (resolver-fulfill! parked "late"))))
+  (define firer (sync/timeout 5 firing))
+  (expect firer "the settle fired no listener")
+  ;; The parked waiter must wake by itself, unless it was the one firing.
+  (kill-thread firer)
+  (define survivor (if (eq? firer waiting) (thread await-second) waiting))
+  (expect (sync/timeout 5 survivor) "the listener behind a killed one never ran")
+  (within "the Host close after a killed drain" (lambda () (host-close! m)))
+  (expect (equal? heard '(second first))
+          (format "the listeners fired as ~s" (reverse heard))))
+(printf "racket test OK: a killed drain leaves its unrun listeners to the next one\n")
+
+;; Section: the thread that reads end of stream is ended while it waits for the
+;; Host lock to end the session. The session is still released and its far vow
+;; still breaks. A break waits until the reader has done that itself, and a killed
+;; reader leaves it to the next thread that waits on the session.
+(for ([end! (in-list (list kill-thread break-thread))]
+      [what (in-list '("killed" "broken"))])
+  (define cut? #f)
+  (define at-end (make-semaphore 0))
+  (define deliver-end (make-semaphore 0))
+  (with-socket-pair
+    #:wrap
+    (lambda (inner)
+      (async-transport
+       (async-transport-write-frame! inner)
+       (async-transport-flush! inner)
+       (lambda (wake)
+         (cond
+           [cut? (semaphore-post at-end) (semaphore-wait deliver-end) eof]
+           [else ((async-transport-read-some! inner) wake)]))
+       (async-transport-close! inner)))
+    (lambda (dialed dialer sink partner _out)
+      ;; The partner reads nothing more, so the far vow stays pending.
+      (break-thread partner)
+      (sync/timeout 5 partner)
+      (define v (session-send-promise dialed sink 'keep))
+      (set! cut? #t)
+      (define reader
+        (thread
+         (lambda ()
+           (with-handlers ([void void]) (session-await dialed v)))))
+      (expect (sync/timeout 5 at-end) (format "a ~a reader never read" what))
+      (define let-go (make-semaphore 0))
+      (define holder (hold-host-lock dialer let-go))
+      (semaphore-post deliver-end)
+      (within "the end of the stream"
+              (lambda ()
+                (let loop ()
+                  (unless (unbox (session-transport-lost? dialed)) (sleep 0) (loop)))))
+      ;; Every other thread is at rest, so the reader is waiting for the lock.
+      (expect (sync/timeout 5 (system-idle-evt))
+              (format "a ~a reader never waited for the Host lock" what))
+      (end! reader)
+      (semaphore-post let-go)
+      (expect (sync/timeout 5 reader) (format "a ~a reader never ended" what))
+      (sync/timeout 5 holder)
+      (define outcome
+        (within (format "a wait after a ~a reader" what)
+                (lambda ()
+                  (with-handlers ([exn:fail? exn-message]) (session-await dialed v) 'returned))))
+      (expect (string? outcome) (format "a vow on a ~a reader's session answered" what))
+      (expect (session-released? dialed) (format "a ~a reader left its session unreleased" what))
+      (expect (pair? (session-vow-state v)) (format "a ~a reader left its far vow pending" what))
+      (within "the Host close after an ended reader" (lambda () (host-close! dialer))))))
+(printf "racket test OK: a reader ended at end of stream leaves its session to be released\n")
+
+;; Section: a thread killed inside the transport's close leaves the close to the
+;; next caller, so the channel still closes.
+(let ()
+  (define closes 0)
+  (define closed 0)
+  (define closing (make-semaphore 0))
+  (with-socket-pair
+    #:wrap
+    (lambda (inner)
+      (async-transport
+       (async-transport-write-frame! inner)
+       (async-transport-flush! inner)
+       (async-transport-read-some! inner)
+       (lambda ()
+         (set! closes (add1 closes))
+         (when (= closes 1) (semaphore-post closing) (sync never-evt))
+         ((async-transport-close! inner))
+         (set! closed (add1 closed)))))
+    (lambda (dialed dialer _sink _partner _out)
+      (define closer (thread (lambda () (close-session-transport! dialed))))
+      (expect (sync/timeout 5 closing) "the transport's close never started")
+      (kill-thread closer)
+      (expect (sync/timeout 5 closer) "the closing thread outlived its kill")
+      (within "the close after a killed closer" (lambda () (close-session-transport! dialed)))
+      (expect (equal? (list closes closed) '(2 1))
+              (format "the transport closes started and finished ~s times" (list closes closed)))
+      (within "the Host close after a killed closer" (lambda () (host-close! dialer))))))
+(printf "racket test OK: a killed closer leaves the transport's close to the next caller\n")
