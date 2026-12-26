@@ -82,8 +82,8 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 			SCTP_RECEIVE_BUFFER_BOUND,
 			OUTBOUND_BUFFER_BOUND,
 		) {
-			Ok(pc) => pc,
-			Err(_) => return std::ptr::null_mut(),
+			Some(pc) => pc,
+			None => return std::ptr::null_mut(),
 		};
 		*shared.pc.lock().unwrap() = Some(Arc::downgrade(&pc));
 		if shared.open.lock().unwrap().closed {
@@ -95,12 +95,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				ordered: true,
 				..Default::default()
 			};
-			let dc = match endpoint
-				.runtime()
-				.block_on(pc.create_data_channel(CHANNEL_LABEL, Some(init)))
-			{
-				Ok(dc) => dc,
-				Err(_) => return std::ptr::null_mut(),
+			let created = pc.create_data_channel(CHANNEL_LABEL, Some(init));
+			let Some(dc) = peer_connection::step(endpoint.runtime(), created) else {
+				return std::ptr::null_mut();
 			};
 			*shared.dc.lock().unwrap() = Some(dc.clone());
 			wire_channel(dc, &shared);
@@ -226,20 +223,14 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_offer(
 	// SAFETY: the out-parameter contract this function's own doc states.
 	let out = unsafe { OutText::new(out, cap, out_len) };
 	let offer = |peer: &GlowcapWebrtcPeer| {
-		let offer = match peer.shared.endpoint.runtime().block_on(peer.pc.create_offer(None)) {
-			Ok(offer) => offer,
-			Err(_) => return ERR,
+		let runtime = peer.shared.endpoint.runtime();
+		let Some(offer) = peer_connection::step(runtime, peer.pc.create_offer(None)) else {
+			return ERR;
 		};
 		if out.too_large_to_signal(&offer.sdp) {
 			return SIGNAL_TOO_LARGE;
 		}
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_local_description(offer.clone()))
-			.is_err()
-		{
+		if peer_connection::step(runtime, peer.pc.set_local_description(offer.clone())).is_none() {
 			return ERR;
 		}
 		out.write(&offer.sdp)
@@ -264,20 +255,14 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_answer(
 	// SAFETY: the out-parameter contract this function's own doc states.
 	let out = unsafe { OutText::new(out, cap, out_len) };
 	let answer = |peer: &GlowcapWebrtcPeer| {
-		let answer = match peer.shared.endpoint.runtime().block_on(peer.pc.create_answer(None)) {
-			Ok(answer) => answer,
-			Err(_) => return ERR,
+		let runtime = peer.shared.endpoint.runtime();
+		let Some(answer) = peer_connection::step(runtime, peer.pc.create_answer(None)) else {
+			return ERR;
 		};
 		if out.too_large_to_signal(&answer.sdp) {
 			return SIGNAL_TOO_LARGE;
 		}
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_local_description(answer.clone()))
-			.is_err()
-		{
+		if peer_connection::step(runtime, peer.pc.set_local_description(answer.clone())).is_none() {
 			return ERR;
 		}
 		out.write(&answer.sdp)
@@ -318,13 +303,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_set_remote(
 			Ok(desc) => desc,
 			Err(_) => return ERR,
 		};
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_remote_description(desc))
-			.is_err()
-		{
+		if peer_connection::step(peer.shared.endpoint.runtime(), peer.pc.set_remote_description(desc)).is_none() {
 			return ERR;
 		}
 		let early = {
@@ -347,16 +326,10 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_set_remote(
 }
 
 fn add_remote_candidate_now(peer: &GlowcapWebrtcPeer, init: RTCIceCandidateInit) -> i32 {
-	if peer
-		.shared
-		.endpoint
-		.runtime()
-		.block_on(peer.pc.add_ice_candidate(init))
-		.is_err()
-	{
-		return ERR;
+	match peer_connection::step(peer.shared.endpoint.runtime(), peer.pc.add_ice_candidate(init)) {
+		Some(()) => OK,
+		None => ERR,
 	}
-	OK
 }
 
 /// Add one remote ICE candidate, as the JSON the far peer's
