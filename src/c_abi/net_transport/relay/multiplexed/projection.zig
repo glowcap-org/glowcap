@@ -28,7 +28,6 @@ pub fn Projection(
     comptime Runtime: type,
     comptime Listener: type,
     comptime Connection: type,
-    comptime fail_runtime: *const fn (*Runtime) void,
 ) type {
     return struct {
         pub fn transport(runtime: *Runtime) c.GlowcapMultiplexedTransport {
@@ -88,7 +87,9 @@ pub fn Projection(
             );
             runtime.ready_wake.drain() catch {
                 runtime.noteFailure(error.WakeDrainFailed);
-                fail_runtime(runtime);
+                // The reactor may still be polling borrowed listener pointers.
+                // Only it can hand them back after the last poll.
+                runtime.signalControl();
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, error.WakeDrainFailed);
             };
             runtime.mutex.lock();

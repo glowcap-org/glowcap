@@ -187,11 +187,7 @@ const MultiplexedRuntime = struct {
         switch (self.listener) {
             .empty => {},
             .starting => |setup| {
-                var failure = setup.failure;
-                if (Reactor.destroyListenerSetup(self, setup)) |cleanup| {
-                    if (failure) |*first| first.noteChain(cleanup) else failure = cleanup;
-                }
-                if (failure) |reported| self.noteCleanupFailure(reported);
+                if (Reactor.destroyListenerSetup(self, setup)) |failure| self.noteCleanupFailure(failure);
             },
             .active => |listener| if (Reactor.destroyListener(self, listener)) |failure|
                 self.noteCleanupFailure(failure),
@@ -378,18 +374,16 @@ const MultiplexedRuntime = struct {
             self.mutex.unlock();
             return .{ .failed = .init(error.BindFailed) };
         }
-        if (setup.state == .running) {
+        if (setup.state == .running or setup.state == .cancelled) {
             setup.state = .cancelled;
             self.mutex.unlock();
             self.signalControl();
             return .{ .failed = .init(error.BindFailed) };
         }
         if (setup.state != .succeeded) {
-            var failure = setup.failure orelse net.netlayer.ListenFailure.init(error.BindFailed);
             self.listener = .empty;
             self.mutex.unlock();
-            if (Reactor.destroyListenerSetup(self, setup)) |cleanup| failure.noteChain(cleanup);
-            return .{ .failed = failure };
+            return .{ .failed = Reactor.destroyListenerSetup(self, setup) orelse .init(error.BindFailed) };
         }
         const listener = setup.listener orelse {
             self.listener = .empty;
@@ -414,26 +408,21 @@ const MultiplexedRuntime = struct {
                     self.mutex.unlock();
                     return null;
                 }
-                if (setup.state == .retired) {
-                    const failure = setup.failure;
+                if (setup.state == .retired or setup.state == .failed) {
                     self.listener = .empty;
                     self.mutex.unlock();
-                    self.allocator.destroy(setup);
-                    return failure;
+                    return Reactor.destroyListenerSetup(self, setup);
                 }
                 setup.state = .cancelled;
             },
             .active => |listener| {
-                if (listener.route_id != route_id or !listener.retired.load(.acquire)) {
+                if (listener.route_id != route_id or !listener.retired or !listener.stopped.load(.acquire)) {
                     self.mutex.unlock();
                     return null;
                 }
-                const failure = listener.claimFailure();
                 self.listener = .empty;
                 self.mutex.unlock();
-                model.freePeerLocator(self.allocator, listener.locator);
-                self.allocator.destroy(listener);
-                return failure;
+                return Reactor.destroyListener(self, listener);
             },
             .empty => {},
         }
@@ -446,12 +435,10 @@ const MultiplexedRuntime = struct {
         self.mutex.lock();
         switch (self.listener) {
             .active => |active| if (active == listener) {
-                if (listener.retired.load(.acquire)) {
-                    const failure = listener.claimFailure();
+                if (listener.retired) {
                     self.listener = .empty;
                     self.mutex.unlock();
-                    model.freePeerLocator(self.allocator, listener.locator);
-                    self.allocator.destroy(listener);
+                    const failure = Reactor.destroyListener(self, listener);
                     return if (failure) |reported| .{ .failed = .{ .chain = reported } } else .complete;
                 }
                 _ = listener.stopped.swap(true, .acq_rel);
@@ -471,7 +458,6 @@ const MultiplexedProjection = multiplexed_projection.Projection(
     MultiplexedRuntime,
     ListenerState,
     ConnState,
-    Reactor.failRuntime,
 );
 
 fn providerSameConfiguration(ctx: ?*anyopaque, other_ctx: ?*anyopaque) callconv(.c) u8 {
