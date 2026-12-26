@@ -11,14 +11,17 @@ import ctypes
 import threading
 import weakref
 from collections.abc import Callable
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from . import _constants as _abi
 from ._abi_value import _ref_to_c
 from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
-from ._ffi_ocapn import _byte_buf
+from ._ffi_ocapn import _Reference, _byte_buf
 from ._value import Argument, Ref, Struct, Tagged, _ref_from_id
+
+
+_Item = TypeVar("_Item")
 
 
 class GcHandle(Protocol):
@@ -126,6 +129,7 @@ class HostGc:
         self.pending_answers: list[tuple[int, bytes]] = []
         self._h: GcHandle | None = None
         self._lock = threading.RLock()
+        self._draining = False
 
     def bind(self, h: GcHandle) -> None:
         """Bind the live Host once so track/drain can schedule progress."""
@@ -180,7 +184,7 @@ class HostGc:
 
         Containers stay intact. Only ``Ref`` leaves receive finalizers. FFI
         projection minted one Host retain per occurrence, so equal ids in two
-        leaves receive two independent death rites.
+        leaves receive two independent finalizers.
         """
         self._visit_refs(value, self.track_ref)
         return value
@@ -273,40 +277,76 @@ class HostGc:
         pass to the releases present at entry, because a finalizer may append
         while it runs."""
         with self._lock:
-            if not (self.pending or self.pending_vows or self.pending_answers):
+            if self._draining or not (self.pending or self.pending_vows or self.pending_answers):
                 return False
             h = self._h
             if h is None or h.released:
                 return False
-            refs, vows, answers = tuple(self.pending), tuple(self.pending_vows), tuple(self.pending_answers)
+            refs, vows, answers = len(self.pending), len(self.pending_vows), len(self.pending_answers)
+
         kept = released = False
 
-        def settle(rc: int, parked: list, item) -> None:
+        def drain(
+            queue: list[_Item], count: int, release: Callable[[GcHandle, _Item], int], ids: set[_Item] | None = None
+        ) -> None:
+            # Only the loop consumes the prefix. A finalizer may append to the
+            # tail, even during a release. Compact refusals in order and leave
+            # an interrupted pass's unattempted suffix intact.
             nonlocal kept, released
-            if rc in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
-                kept = True
-                return
-            if rc != _abi.OK:
-                h.release_dropped(_host_error(_abi.release_result_code(rc)))
-            with self._lock:
-                parked.remove(item)
-                if parked is self.pending_vows:
-                    self._pending_vow_ids.discard(item)
-            released = True
+            read = write = 0
+            try:
+                while read < count:
+                    item = queue[read]
+                    rc = release(h, item)
+                    read += 1
+                    if rc in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
+                        queue[write] = item
+                        write += 1
+                        kept = True
+                        continue
+                    released = True
+                    if ids is not None:
+                        with self._lock:
+                            ids.discard(item)
+                    if rc != _abi.OK:
+                        h.release_dropped(_host_error(_abi.release_result_code(rc)))
+            finally:
+                with self._lock:
+                    del queue[write:read]
 
-        for token in refs:
-            ref = _ref_to_c(_ref_from_id(token))
-            settle(_host.glowcap_host_ref_release(h.host_raw, ctypes.byref(ref), 1), self.pending, token)
-        for vow in vows:
-            h.abandon_vow(vow)
-            settle(_host.glowcap_host_vow_release(h.host_raw, vow), self.pending_vows, vow)
-        for answer in answers:
-            _buf, reason = _byte_buf(answer[1])
-            rc = _host.glowcap_host_resolver_abandon(h.host_raw, answer[0], reason, len(answer[1]))
-            settle(rc, self.pending_answers, answer)
-        if released:
-            h.kick()
+        self._draining = True
+        try:
+            if refs:
+                # A parked token already owns a retain. The C call borrows
+                # its address only until return, so one slot serves the pass.
+                slot = _Reference()
+                ptr = ctypes.byref(slot)
+
+                def release_token(owner: GcHandle, token: int) -> int:
+                    slot.id = token
+                    return _host.glowcap_host_ref_release(owner.host_raw, ptr, 1)
+
+                drain(self.pending, refs, release_token)
+            if vows:
+                drain(self.pending_vows, vows, _release_vow, self._pending_vow_ids)
+            if answers:
+                drain(self.pending_answers, answers, _break_answer)
+        finally:
+            self._draining = False
+            if released:
+                h.kick()
         return kept
+
+
+def _release_vow(h: GcHandle, vow: int) -> int:
+    h.abandon_vow(vow)
+    return _host.glowcap_host_vow_release(h.host_raw, vow)
+
+
+def _break_answer(h: GcHandle, answer: tuple[int, bytes]) -> int:
+    resolver, data = answer
+    _buf, reason = _byte_buf(data)
+    return _host.glowcap_host_resolver_abandon(h.host_raw, resolver, reason, len(data))
 
 
 def release_ref(host_raw, ref: Ref) -> GlowcapError | None:

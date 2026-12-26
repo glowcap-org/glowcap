@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import threading
 from collections import deque
+from unittest.mock import patch
 
 import glowcap._driver.finalizer as _driver_finalizer
 import glowcap._host.finalizer as _host_finalizer
-from glowcap import FailureLayer
+from glowcap import FailureLayer, _gc
+from glowcap import _constants as abi
 from glowcap._deferred_releases import _DeferredReleases
 from glowcap._failure import _RuntimeFailureQueue
 from glowcap._gc import HostGc
@@ -32,6 +34,7 @@ class _QuietGcHandle:
 def run() -> None:
     """The collector runs a finalizer on whichever thread allocates, including
     one that holds the lock the finalizer takes."""
+    _release_batch()
     host_gc = HostGc()
     host_gc.bind(_QuietGcHandle())
     journal = _RuntimeFailureQueue(4)
@@ -117,3 +120,27 @@ def run() -> None:
 
     held.drain(refused_again)
     assert (retried, len(held)) == (["third"], 1), retried
+
+
+def _release_batch() -> None:
+    """A nested drain cannot claim an occurrence already in the outer pass."""
+    gc = HostGc()
+    gc.bind(_QuietGcHandle())
+    gc.pending.extend([7, 7, 11])
+    tried = []
+
+    def release(_raw, ref, delta):
+        tried.append((ref._obj.id, delta))
+        if len(tried) == 1:
+            gc._on_capability_dropped(13)
+            gc.drain_gc()
+            return abi.WOULD_BLOCK
+        return abi.OK
+
+    with patch.object(_gc._host, "glowcap_host_ref_release", release):
+        assert gc.drain_gc()
+        assert tried == [(7, 1), (7, 1), (11, 1)], tried
+        assert gc.pending == [7, 13], gc.pending
+        assert not gc.drain_gc()
+        assert tried[3:] == [(7, 1), (13, 1)], tried
+        assert not gc.pending
