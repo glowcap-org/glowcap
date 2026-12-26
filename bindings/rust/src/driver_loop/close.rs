@@ -44,6 +44,8 @@ impl LoopShared {
 			host.ffi_close_committed();
 		}
 		if !self.close_task_started.get() {
+			// The close task sleeps until each pending-work deadline.
+			runtime_driver("time", || drop(tokio::time::sleep(std::time::Duration::ZERO)))?;
 			let loop_ = Rc::clone(self);
 			if try_spawn_local_handle(async move { loop_.drive_close().await }).is_none() {
 				return Err(Error::with_detail(
