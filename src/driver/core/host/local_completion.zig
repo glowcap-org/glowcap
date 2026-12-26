@@ -5,7 +5,6 @@ const actors = @import("actors");
 const model = @import("model");
 const host_mod = @import("../host.zig");
 const value_mod = @import("../value.zig");
-const copy = @import("../value_copy.zig");
 const local = @import("local_delivery.zig");
 const lower = @import("capabilities/lower.zig");
 const lift = @import("capabilities/lift.zig");
@@ -26,13 +25,12 @@ pub const Reply = struct {
     storage: std.heap.ArenaAllocator.State = .init,
     result: union(enum) { pending, prepared: value_mod.Value, published, canceled } = .pending,
 
-    pub fn prepare(self: *Reply, value: value_mod.Value) !void {
+    pub fn prepare(self: *Reply, value: anytype) !void {
         if (self.result == .canceled) return;
         std.debug.assert(self.result == .pending);
         var arena = self.storage.promote(self.producer.host.allocator);
         errdefer arena.deinit();
-        const owned = try copy.copy(value_mod.Value, arena.allocator(), value);
-        try @import("capabilities/completion.zig").retainValue(self.producer.host, owned);
+        const owned = try @import("capabilities/completion.zig").ownLocalReply(self.producer.host, arena.allocator(), value);
         self.storage = arena.state;
         self.result = .{ .prepared = owned };
     }

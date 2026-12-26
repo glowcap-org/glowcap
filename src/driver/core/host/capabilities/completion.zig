@@ -65,19 +65,21 @@ pub fn projectOwnedValue(self: *Host, value: value_mod.Value, context: anytype, 
     return try project(context, value);
 }
 
-/// Acquire independent occurrences without retaining a parallel receipt array.
-/// The stable Value tree holds the exact rollback inventory until return.
-pub fn retainValue(self: *Host, value: value_mod.Value) !void {
-    _ = projectOwnedValue(self, value, {}, keepValue) catch |err| return switch (err) {
-        // Reply preparation uses the same stale-identity refusal as lowering.
-        // Consumer projection separately classifies a retired home as closed.
-        error.CapabilityClosed => error.UnknownCapability,
-        else => err,
-    };
+/// Copy straight into the caller's fixed buffer or the public reply arena.
+/// Only a Host Value can carry capabilities. The resolver checks plain
+/// Arguments before preparation, even when the observer has gone away.
+pub fn ownLocalReply(self: *Host, allocator: std.mem.Allocator, value: anytype) !value_mod.Value {
+    const owned = try @import("../../value_copy.zig").copy(value_mod.Value, allocator, value);
+    switch (@TypeOf(value)) {
+        value_mod.Value => try retainValues(self, &.{owned}),
+        @import("model").Argument => {},
+        else => @compileError("expected a Host Value or plain Argument"),
+    }
+    return owned;
 }
 
-/// `retainValue` for a delivery's arguments: each value counts from depth 0, as
-/// the session counted it, and a refusal releases what the call acquired.
+/// Acquire each occurrence independently. The stable tree is the rollback
+/// receipt if a later capability has already retired.
 pub fn retainValues(self: *Host, values: []const value_mod.Value) !void {
     self.assertOwner();
     var retained = Retains{ .host = self };
@@ -86,10 +88,6 @@ pub fn retainValues(self: *Host, values: []const value_mod.Value) !void {
         error.CapabilityClosed => error.UnknownCapability,
         else => err,
     };
-}
-
-fn keepValue(_: void, value: value_mod.Value) !value_mod.Value {
-    return value;
 }
 
 /// The callback projects representation only. Its successful result owns one

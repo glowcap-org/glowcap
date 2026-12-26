@@ -272,6 +272,27 @@ test "core host owning local deferred reply refuses preparation and retries the 
     try std.testing.expectEqual(@as(usize, 0), host.resolver_index.count());
 }
 
+test "core host plain deferred reply uses only the caller buffer across refusal and retry" {
+    var count: metrics.CountingAllocator = .{ .backing = a };
+    var host = support.init(count.allocator(), @splat(0x64), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var resolver: u64 = 0;
+    const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
+    defer host.releaseCapabilityTerminal(ref);
+    const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
+    defer call.deinit();
+    try host.vat.drive();
+
+    var bytes: [1024]u8 = @splat('x');
+    count.allocs = 0;
+    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfill(resolver, .{ .string = &bytes }));
+    try std.testing.expect(call.result() == .pending);
+    try host.resolverFulfill(resolver, .{ .list = &.{.{ .string = bytes[0..4] }} });
+    bytes[0] = 'y';
+    try std.testing.expectEqualStrings("xxxx", call.result().ready.list[0].string);
+    try std.testing.expectEqual(@as(usize, 0), count.allocs);
+}
+
 test "core host owning local canceled deferred observer leaves physical work until settlement" {
     var host = support.init(a, @splat(0x65), driver.Host.Options.init(.unchecked, 4096));
     defer host.deinit();
@@ -282,6 +303,9 @@ test "core host owning local canceled deferred observer leaves physical work unt
     try host.vat.drive();
     call.deinit();
     try std.testing.expectEqual(@as(usize, 1), host.pending_operations);
+    // With no destination, skipping the copy must still reject wire authority.
+    const foreign: glowcap.ocapn.model.Argument = .{ .reference = .{ .far = glowcap.ocapn.model.FarRef.object(7) } };
+    try std.testing.expectError(error.ForeignArgument, host.resolverFulfill(resolver, .{ .list = &.{foreign} }));
     try host.resolverFulfill(resolver, .{ .integer = 91 });
     try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());

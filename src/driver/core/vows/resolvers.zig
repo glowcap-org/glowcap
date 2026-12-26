@@ -117,16 +117,14 @@ pub fn fulfill(self: *Host, resolver_id: u64, value: model.Argument) !void {
     try self.refuseReentry();
     if (!try model.argumentIsPlainData(&value)) return error.ForeignArgument;
     const entry = try lookup(self, resolver_id);
-    if (entry.row.role == .owning_resolver) {
-        var arena = std.heap.ArenaAllocator.init(self.allocator);
-        defer arena.deinit();
-        const converted = try @import("../value_copy.zig").copy(Value, arena.allocator(), value);
-        try fulfillOwned(self, entry, converted);
-    } else try self.vat.fulfillVow(entry.vat_resolver, value);
+    if (entry.row.role == .owning_resolver)
+        try fulfillOwned(self, entry, value)
+    else
+        try self.vat.fulfillVow(entry.vat_resolver, value);
     finish(self, entry.row, resolver_id);
 }
 
-fn fulfillOwned(self: *Host, entry: vows.ResolverIndexEntry, value: Value) !void {
+fn fulfillOwned(self: *Host, entry: vows.ResolverIndexEntry, value: anytype) !void {
     const producer = entry.row.role.owning_resolver.producer;
     try producer.prepare(value);
     errdefer producer.cancelPreparation();

@@ -54,7 +54,7 @@ pub const Producer = struct {
         }
     }
 
-    pub fn prepare(self: *Producer, value: value_mod.Value) !void {
+    pub fn prepare(self: *Producer, value: anytype) !void {
         std.debug.assert(self.outcome == .pending);
         switch (self.destination) {
             .owning => |observer| if (observer) |call| try owned.prepareLocal(call, value),
