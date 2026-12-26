@@ -143,6 +143,13 @@ pub fn embedderOwnsDrive(inst: *Instance, operation: []const u8) bool {
     return false;
 }
 
+/// Refuse a reader that arrives on a thread other than the one driving the
+/// Host. A reader claims no thread, so a Host no verb has claimed answers any.
+pub fn readerRefusal(core: *const driver_core.Host) ?i32 {
+    core.checkOwnerIfClaimed() catch |err| return host_error.errToCode(err);
+    return null;
+}
+
 pub fn sessionFrom(handle: ?*c.GlowcapHostSession) ?*driver_core.HostSession {
     return @ptrCast(@alignCast(handle orelse return null));
 }

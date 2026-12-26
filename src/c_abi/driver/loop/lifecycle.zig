@@ -156,10 +156,8 @@ pub export fn glowcap_driver_close(
 ) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const callback_close = inst.stepping and inst.runtime.withinCallback();
-    if (!callback_close) {
-        if (reentrancyCode(inst, "close")) |code| return code;
-    }
+    if (events.stepCallbackCode(inst, "close")) |code| return code;
+    const callback_close = events.inStepCallback(inst);
     const pending = ch.parseCloseOptions(options) catch |err| return ch.closeOptionsErrorCode("driver", err);
 
     inst.runtime.beginClose(pending);
@@ -175,10 +173,8 @@ pub export fn glowcap_driver_close(
 pub export fn glowcap_driver_retire(raw: ?*c.GlowcapDriverLoop) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const callback_retire = inst.stepping and inst.runtime.withinCallback();
-    if (!callback_retire) {
-        if (reentrancyCode(inst, "retire")) |code| return code;
-    }
+    if (events.stepCallbackCode(inst, "retire")) |code| return code;
+    const callback_retire = events.inStepCallback(inst);
     inst.runtime.beginRetirement();
     if (!callback_retire and inst.runtime.listenerOwnershipRetired() and
         !releaseRetiredListenerMetadata(inst))
