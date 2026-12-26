@@ -2,10 +2,20 @@
 
 use super::*;
 
-/// The drains that are scheduled and have not started.
+/// The drains that are scheduled and have not started, and what the last
+/// one that failed left behind.
 #[derive(Default)]
 pub(crate) struct Kicks {
 	actions: Cell<bool>,
+	/// The one retry of a failed drain waits for its time. No other drain
+	/// runs until then.
+	retry: Cell<bool>,
+	/// Drains have failed since the last one that finished, and the Host's
+	/// failure record names the first.
+	failing: Cell<bool>,
+	/// Actions the Host handed out whose arm failed. The next drain runs them
+	/// first, because the Host keeps no copy.
+	pub(crate) unrun: RefCell<Vec<crate::host_action_gen::HostAction>>,
 	#[cfg(all(feature = "loam", not(target_arch = "wasm32")))]
 	loam: Cell<bool>,
 }
@@ -21,13 +31,16 @@ pub(crate) enum Kick {
 
 /// One scheduled drain, from its spawn until it starts. Dropping it lets
 /// the next kick schedule its own, so a task that never ran holds none back.
+/// It does not keep its Host alive.
 struct Waiting {
-	host: Rc<HostShared>,
+	host: Weak<HostShared>,
 	waiting: fn(&Kicks) -> &Cell<bool>,
 }
 impl Drop for Waiting {
 	fn drop(&mut self) {
-		(self.waiting)(&self.host.kicks).set(false);
+		if let Some(host) = self.host.upgrade() {
+			(self.waiting)(&host.kicks).set(false);
+		}
 	}
 }
 
@@ -106,17 +119,20 @@ impl HostShared {
 		}
 		self.spawn_drain(
 			|kicks| &kicks.actions,
-			|host, error| {
-				let detail = format!("action drain failed: {error}");
-				host.fail_pending_vows(error.code(), &detail);
-				host.record_background_failure(error);
-			},
+			HostShared::fail_progress,
 			"action progress requires a running LocalSet; queued work was not discarded",
 		)
 	}
 
+	/// Settle the waiters of progress that failed with no caller to tell.
+	fn fail_progress(&self, error: Error) {
+		let detail = format!("action drain failed: {error}");
+		self.fail_pending_vows(error.code(), &detail);
+		self.record_background_failure(error);
+	}
+
 	/// Run the drain as its own task, unless one already waits to start.
-	/// `failed` takes what the drain could not do.
+	/// `failed` takes the storage failure the drain met.
 	fn spawn_drain(
 		self: &Rc<Self>,
 		waiting: fn(&Kicks) -> &Cell<bool>,
@@ -128,13 +144,13 @@ impl HostShared {
 		}
 		let registration = self.start_owned_task()?;
 		waiting(&self.kicks).set(true);
+		let host = Rc::clone(self);
 		let waits = Waiting {
-			host: Rc::clone(self),
+			host: Rc::downgrade(self),
 			waiting,
 		};
 		if !try_spawn_local(async move {
 			let _registration = registration;
-			let host = Rc::clone(&waits.host);
 			drop(waits);
 			if let Err(error) = host.kick_actions().await {
 				failed(&host, error);
@@ -189,29 +205,74 @@ impl HostShared {
 		}
 	}
 
-	/// Run the shared C action drain, then honor each parked arm. Reentrant on
-	/// purpose, the async spelling of the Racket binding's reentrant host lock:
-	/// the DIAL arm's dial executor establishes a whole new session *inside*
-	/// an action, and that establish must itself drain (its start-session
-	/// FLUSH): a single-flighted drain would await its own completion there.
-	/// Arms are parked under `glowcap_host_pump_drain` (sync hooks only) and
-	/// awaited after the C loop returns, so overlapping kickers never await
-	/// inside the C callback. Re-parks until empty: a NEED_GIFT_ID's
-	/// `provide_gift_id` can queue FLUSH legs after the C drain returns (same
-	/// as Racket's `drain-host-actions!`). A no-op inside a hosted turn: the
-	/// host refuses the driving verbs there, and everything the turn enqueued
-	/// pumps when the enclosing feed unwinds into this same drain.
+	/// Advance storage alone while the drain cannot run. A failed drain holds
+	/// no storage work back.
+	fn settle_persistence(&self) -> Result<()> {
+		while self.progress_persistence()? {
+			self.note_close_activity();
+		}
+		Ok(())
+	}
+
+	/// Drain the actions for a caller that waits on the Host's own progress. A
+	/// failure that a detached task retained is its answer. A failed drain is
+	/// not, because the Host repeats it.
 	pub(crate) async fn kick_actions(self: &Rc<HostShared>) -> Result<()> {
 		if inside_turn() || self.raw.get().is_null() {
 			return Ok(());
 		}
 		crate::finalizer::drain();
-		crate::gc::drain(self)?;
+		if let Some(failure) = self.take_background_failure() {
+			return Err(failure);
+		}
+		self.drain().await.map(|_| ())
+	}
+
+	/// Drain the actions for a session. Returns whether the drain finished. A
+	/// failure of the Host's storage is no session's, so it goes to the Host's
+	/// own observers.
+	pub(crate) async fn drain_for_session(self: &Rc<HostShared>) -> bool {
+		self.drain().await.unwrap_or_else(|error| {
+			self.record_background_failure(error);
+			!self.kicks.failing.get()
+		})
+	}
+
+	/// Wait until a drain finishes. The Host repeats a failed one, and each
+	/// retry wakes this waiter.
+	pub(crate) async fn drained(self: &Rc<HostShared>) {
+		loop {
+			let activity = self.close_activity();
+			tokio::pin!(activity);
+			activity.as_mut().enable();
+			if self.drain_for_session().await {
+				return;
+			}
+			activity.await;
+		}
+	}
+
+	/// Every action drain of this Host. Returns whether it finished.
+	///
+	/// A drain that fails loses no action and is the Host's failure, never the
+	/// caller's. The Host records the first, then makes one try each
+	/// `DRIVER_MEMORY_RETRY_MS` until one finishes, and a drain asked for in
+	/// between returns `false` at once. A session that ended while its CLOSE
+	/// cannot be delivered is bounded here too.
+	///
+	/// Fails only with an error of the Host's storage, or with the driver
+	/// loop's own on a Host it owns. The driver retries its own drains.
+	pub(crate) async fn drain(self: &Rc<HostShared>) -> Result<bool> {
+		if inside_turn() || self.raw.get().is_null() {
+			return Ok(true);
+		}
+		crate::finalizer::drain();
 		// The driver loop is the drain on a loop-adopted Host: one step flushes
 		// what a verb queued and routes completions as loop events. No
 		// `glowcap_host_pump_drain` may run beside it: the loop owns the queue.
 		#[cfg(not(target_arch = "wasm32"))]
 		if let Some(lp) = self.driver_loop() {
+			crate::gc::release_parked(self)?;
 			loop {
 				if let Err(error) = lp.step_now() {
 					let surfaced = error.clone();
@@ -222,13 +283,97 @@ impl HostShared {
 					self.note_close_activity();
 					continue;
 				}
-				return Ok(());
+				return Ok(true);
 			}
+		}
+		if self.kicks.retry.get() {
+			return self.settle_persistence().map(|()| false);
+		}
+		let (drained, stored) = self.drain_actions().await;
+		match drained {
+			Ok(()) => {
+				self.kicks.failing.set(false);
+			}
+			Err(error) => {
+				self.retry_drain(&error);
+				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
+				for session in sessions {
+					session.bound_undelivered_close();
+				}
+			}
+		}
+		stored.map(|()| !self.kicks.failing.get())
+	}
+
+	/// Take a failed drain as the Host's own failure and schedule its retry.
+	fn retry_drain(self: &Rc<Self>, error: &Error) {
+		if !self.kicks.failing.replace(true) {
+			self.context.report_failure(
+				crate::FailureLayer::Binding,
+				crate::FailureScope::Host,
+				self.diagnostic_id,
+				0,
+				"host.drain",
+				error,
+			);
+		}
+		if self.kicks.retry.replace(true) {
+			return;
+		}
+		let waits = Waiting {
+			host: Rc::downgrade(self),
+			waiting: |kicks| &kicks.retry,
+		};
+		// Without a LocalSet the task is dropped, and the next kick drains.
+		try_spawn_local(async move {
+			crate::execution::sleep(Duration::from_millis(sys::DRIVER_MEMORY_RETRY_MS as u64)).await;
+			let Some(host) = waits.host.upgrade() else { return };
+			drop(waits);
+			let retried = match host.start_owned_task() {
+				// Host teardown waits for the try, and never for the wait before it.
+				Ok(_registration) => host.drain().await.map(|_| ()),
+				Err(error) => Err(error),
+			};
+			if let Err(error) = retried {
+				host.fail_progress(error);
+			}
+			// Whoever a drain turned away since the failure asks again.
+			host.note_close_activity();
+		});
+	}
+
+	/// Make the releases that drops parked, ahead of a verb. One that fails
+	/// waits for the drain's retry and is not the verb's failure.
+	pub(crate) fn release_dropped(self: &Rc<Self>) -> Result<()> {
+		#[cfg(not(target_arch = "wasm32"))]
+		if self.driver_loop().is_some() {
+			return crate::gc::release_parked(self);
+		}
+		if !self.kicks.retry.get()
+			&& let Err(error) = crate::gc::release_parked(self)
+		{
+			self.retry_drain(&error);
+		}
+		Ok(())
+	}
+
+	/// Run the shared C action drain, then honor each parked arm. Overlapping
+	/// drains are allowed: a dial's connector drains during its own handshake.
+	/// Arms are parked under `glowcap_host_pump_drain` (sync hooks only) and
+	/// awaited after the C loop returns, so overlapping kickers never await
+	/// inside the C callback. Re-parks until empty: a NEED_GIFT_ID's
+	/// `provide_gift_id` can queue FLUSH legs after the C drain returns.
+	///
+	/// Returns the drain's own result, and beside it the storage's.
+	async fn drain_actions(self: &Rc<HostShared>) -> (Result<()>, Result<()>) {
+		if let Err(error) = crate::gc::release_parked(self) {
+			return (Err(error), self.settle_persistence());
 		}
 		loop {
 			if self.raw.get().is_null() {
-				return Ok(());
+				return (Ok(()), Ok(()));
 			}
+			let mut actions = self.kicks.unrun.take();
 			// The FFI drain resumes queued Host work, and before a FLUSH the
 			// input its session held. Both may synchronously invoke a behavior.
 			let (parked, drained) = {
@@ -238,18 +383,16 @@ impl HostShared {
 			let mut released = crate::finalizer::drain();
 			// The Host handed these actions out and keeps no copy, so they
 			// run even when the drain that parked them failed.
-			let mut first_failure = None;
+			actions.extend(parked);
+			let mut failure = None;
 			let yielded = drained.unwrap_or_else(|error| {
-				first_failure = Some(error);
+				failure = Some(error);
 				false
 			});
-			let persistence_progress = self.progress_persistence().unwrap_or_else(|error| {
-				first_failure = Some(match first_failure.take() {
-					Some(primary) => primary.with_secondary(error),
-					None => error,
-				});
-				false
-			});
+			let (persistence_progress, stored) = match self.progress_persistence() {
+				Ok(progressed) => (progressed, Ok(())),
+				Err(error) => (false, Err(error)),
+			};
 			released |= crate::finalizer::drain();
 			// A behavior the park ran may have dropped a session, a reference
 			// or a resolver. Releasing one can queue output, so the drain takes
@@ -257,25 +400,24 @@ impl HostShared {
 			if crate::gc::parked(self) {
 				released = true;
 				if let Err(error) = crate::gc::release_parked(self) {
-					first_failure = Some(match first_failure.take() {
-						Some(primary) => primary.with_secondary(error),
-						None => error,
-					});
+					failure.get_or_insert(error);
 				}
 			}
-			if parked.is_empty() && !yielded && !persistence_progress && !released && first_failure.is_none() {
-				return Ok(());
+			if actions.is_empty()
+				&& !yielded
+				&& !persistence_progress
+				&& !released
+				&& failure.is_none()
+				&& stored.is_ok()
+			{
+				return (Ok(()), Ok(()));
 			}
-			for action in parked {
-				// One failing action must not strand the rest of the drain: a
-				// FLUSH to a session whose socket just died fails here while
-				// the actions behind it belong to other, live sessions. The
-				// failed session tears itself down through its own serve loop
-				// (a DIAL failure is reported to the core inside the arm).
-				if let Err(error) = crate::action::run(self, action).await
-					&& first_failure.is_none()
-				{
-					first_failure = Some(error);
+			for action in actions {
+				// One failing action must not strand the rest of the drain,
+				// which belong to other, live sessions. It runs again with the
+				// retry. A session's own I/O failure never reaches here.
+				if let Err(error) = crate::action::run(self, action).await {
+					failure.get_or_insert(error);
 				}
 			}
 			// This pass did work that can advance close-relevant state; wake
@@ -283,8 +425,8 @@ impl HostShared {
 			// returns above without signaling, which keeps two parked close
 			// drivers from waking each other in an endless idle exchange.
 			self.note_close_activity();
-			if let Some(error) = first_failure {
-				return Err(error);
+			if failure.is_some() || stored.is_err() {
+				return (failure.map_or(Ok(()), Err), stored);
 			}
 			if yielded {
 				tokio::task::coop::consume_budget().await;

@@ -7,7 +7,7 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from glowcap import Host, Locator, PendingWork, tcp
+from glowcap import Host, Locator, PendingWork, _action, tcp
 from glowcap import _constants as _abi
 from glowcap._errors import GlowcapError
 from glowcap._session import Session
@@ -204,7 +204,7 @@ class LastWriteTest(unittest.TestCase):
                 server_end.unread = asyncio.Event()
                 await accepted.tell(target, "last", [])
                 await turns()
-                self.assertTrue(accepted._outbound.write_waits)
+                self.assertTrue(accepted.frame_unwritten)
                 if finish:
                     close = accepted.close(pending=PendingWork.FINISH, grace_ms=None)
                 else:
@@ -256,6 +256,260 @@ class LastWriteTest(unittest.TestCase):
 
     def test_a_cancelled_serve_under_a_finishing_close_leaves_its_last_write_to_decide(self) -> None:
         self._run(finish=True, end_read=lambda served, _channel: served.cancel())
+
+    def test_a_failed_read_that_costs_no_owed_output_is_a_clean_close(self) -> None:
+        async def run(ending: str, written: bool) -> None:
+            server, client = Host(), Host()
+            never = asyncio.Event()
+            client.publish("notes", lambda _verb, _args: never.wait())
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            served = accepted.serve()
+            pending: list[asyncio.Future] = [served, dialed.serve()]
+            lost = OSError("write failed")
+            read_failure = OSError("read failed")
+            finish = PendingWork.FINISH
+            try:
+                target = await asyncio.wait_for(accepted.fetch("notes"), 3)
+                if ending != "final abort":
+                    pending.append(asyncio.ensure_future(accepted.send(target, "wait", [])))
+                await turns()
+                server_end.unread = asyncio.Event()
+                if ending != "final abort":
+                    await accepted.tell(target, "last", [])
+                    await turns()
+                    self.assertTrue(accepted.frame_unwritten)
+                if ending == "final abort":
+                    closing = asyncio.ensure_future(accepted.close(pending=finish, grace_ms=None))
+                elif ending == "session grace":
+                    closing = asyncio.ensure_future(accepted.close(pending=finish, grace_ms=1))
+                elif ending == "host grace":
+                    closing = asyncio.ensure_future(server.close(pending=finish, grace_ms=1))
+                else:
+                    # The read fails before the Host's close reaches the session.
+                    server_end.inbound.put_nowait(read_failure)
+                    started = server._start_release()
+                    assert started is not None
+                    self.assertFalse(accepted.close_delivered)
+                    closing = asyncio.ensure_future(started)
+                pending.append(closing)
+                if ending != "host cancel":
+                    async with asyncio.timeout(3):
+                        while not accepted.close_delivered:
+                            await asyncio.sleep(0.001)
+                    self.assertTrue(accepted.frame_unwritten)
+                    server_end.inbound.put_nowait(read_failure)
+                await turns()
+                self.assertFalse(closing.done(), "the close did not wait for its last write")
+                if not written:
+                    server_end.broken = lost
+                server_end.unread.set()
+                await asyncio.wait((closing,), timeout=3)
+                error = closing.exception()
+                if not written:
+                    self.assertEqual(accepted.terminal_failures[:1], (lost,))
+                    self.assertNotIn(read_failure, accepted.terminal_failures)
+                elif ending.endswith("grace"):
+                    self.assertIsInstance(error, GlowcapError)
+                    self.assertEqual(getattr(error, "code", None), _abi.ERR_TIMEOUT)
+                    self.assertNotIn(read_failure, accepted.terminal_failures)
+                else:
+                    self.assertIsNone(error)
+                    self.assertEqual(accepted.terminal_failures, ())
+            finally:
+                never.set()
+                await retire((server, client), (server_end, client_end), pending)
+
+        for ending in ("final abort", "session grace", "host grace", "host cancel"):
+            for written in (True, False):
+                with self.subTest(ending=ending, written=written):
+                    asyncio.run(run(ending, written))
+
+
+class _FailingDrains:
+    """Fails one Host's action drains: the first ``refusals`` of them, or all
+    of them until ``recover`` when it is ``None``. It patches the retry
+    interval and the close deadline down, so no test sleeps for the real ones."""
+
+    RETRY_MS = 5
+    CLOSE_MS = 60
+
+    def __init__(self, host: Host, refusals: int | None = None, close_ms: int = CLOSE_MS) -> None:
+        drain = _action._host.glowcap_host_pump_drain
+        self.refused: list[float] = []
+
+        def refuse(raw, *rest) -> int:
+            if raw is host.raw and (refusals is None or len(self.refused) < refusals):
+                self.refused.append(asyncio.get_running_loop().time())
+                return _abi.ERR_INTERNAL
+            return drain(raw, *rest)
+
+        self._patches = (
+            patch.object(_action._host, "glowcap_host_pump_drain", refuse),
+            patch.object(_abi, "DRIVER_MEMORY_RETRY_MS", self.RETRY_MS),
+            patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", close_ms),
+        )
+
+    def __enter__(self) -> _FailingDrains:
+        for each in self._patches:
+            each.start()
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        for each in self._patches:
+            each.stop()
+
+
+class FailedDrainTest(unittest.TestCase):
+    """A Host drain that fails is the Host's failure and no session's. The Host
+    tries again at one interval, and only an ending session stops waiting."""
+
+    def _with_pair(self, body) -> None:
+        async def run() -> None:
+            server, client = Host(), Host()
+            listeners: list = []
+            heard: list[str] = []
+            server.publish("worker", lambda _verb, args: listeners.append(server.retain(args[0])))
+            server.publish("echo", lambda _verb, args: args[0])
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            pending: list[asyncio.Future] = [accepted.serve(), dialed.serve()]
+            try:
+                worker = await asyncio.wait_for(dialed.fetch("worker"), 3)
+                await dialed.send(worker, "run", [dialed.spawn(lambda verb, _args: heard.append(verb))])
+                await turns()
+                self.assertEqual(server.take_failures(), ())
+                await body(server, accepted, dialed, server_end, listeners[0], heard)
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+        asyncio.run(run())
+
+    def _assert_one_record(self, host: Host) -> None:
+        self.assertEqual([failure.operation for failure in host.take_failures()], ["host.drain"])
+        self.assertEqual(host.terminal_failures, ())
+
+    def test_an_open_session_keeps_its_output_and_hears_nothing(self) -> None:
+        async def body(server, accepted, dialed, _end, listener, heard) -> None:
+            echo = await asyncio.wait_for(dialed.fetch("echo"), 3)
+            await turns()
+            # The outage outlasts the close deadline, which bounds no open session.
+            with _FailingDrains(server, 6, close_ms=10) as drains:
+                server.tell(listener, "last", [])
+                # Other verbs and input during the outage make no extra try.
+                for _ in range(20):
+                    server.schedule_kick()
+                    await server.kick_actions()
+                echoed = dialed.send(echo, "echo", ["back"])
+                self.assertEqual(await asyncio.wait_for(echoed, 3), "back")
+            self.assertEqual(len(drains.refused), 6)
+            gaps = [later - earlier for earlier, later in zip(drains.refused, drains.refused[1:], strict=False)]
+            self.assertGreaterEqual(min(gaps), drains.RETRY_MS / 1000 * 0.8)
+            self.assertEqual(heard, ["last"])
+            self.assertFalse(accepted.released)
+            self.assertEqual(accepted.terminal_failures, ())
+            self._assert_one_record(server)
+
+        self._with_pair(body)
+
+    def test_an_ended_stream_waits_for_a_drain_that_recovers(self) -> None:
+        async def body(server, accepted, _dialed, end, listener, heard) -> None:
+            with _FailingDrains(server, 3, close_ms=3000):
+                server.tell(listener, "last", [])
+                end.inbound.put_nowait(None)
+                await asyncio.wait_for(accepted.serve(), 3)
+                await turns()
+            self.assertEqual(heard, ["last"])
+            self.assertEqual(accepted.terminal_failures, ())
+            self._assert_one_record(server)
+
+        self._with_pair(body)
+
+    def test_a_drain_that_never_recovers_times_out_each_ending_session(self) -> None:
+        for ending in ("end of stream", "session close", "host close"):
+
+            async def body(server, accepted, _dialed, end, listener, _heard, ending=ending) -> None:
+                with _FailingDrains(server):
+                    server.tell(listener, "last", [])
+                    if ending == "end of stream":
+                        end.inbound.put_nowait(None)
+                    joined = {
+                        "end of stream": accepted.serve,
+                        "session close": accepted.close,
+                        "host close": server.close,
+                    }[ending]()
+                    with self.assertRaises(GlowcapError) as caught:
+                        await asyncio.wait_for(joined, 3)
+                    self.assertEqual(caught.exception.code, _abi.ERR_TIMEOUT)
+                    self.assertIn("no memory", str(caught.exception))
+                    self.assertTrue(end.closed.is_set())
+                    self.assertTrue(accepted.released)
+                verdicts = [str(verdict) for verdict in caught.exception.secondary]
+                # Only the end of the stream still owed the partner its output.
+                self.assertEqual(len(verdicts), int(ending == "end of stream"), verdicts)
+                self.assertTrue(all("QueuedOutputDiscarded" in verdict for verdict in verdicts), verdicts)
+
+            with self.subTest(ending=ending):
+                self._with_pair(body)
+
+    def test_a_handshake_keeps_its_own_deadline(self) -> None:
+        async def run(refusals: int | None) -> None:
+            server, client = Host(), Host()
+            server_end, client_end = held_pair()
+            pending: list[asyncio.Future] = []
+            locator = Locator(_abi.TRANSPORT_TCP, tcp.address_designator("127.0.0.1", 1), {}, "boolean-false")
+            try:
+                with _FailingDrains(server, refusals, close_ms=10):
+                    opening = Session.establish_dialed_locator(
+                        server,
+                        locator,
+                        server_end,
+                        verified_channel_key=None,
+                        handshake_timeout_ms=3000 if refusals else 40,
+                    )
+                    if refusals:
+                        pending.append(asyncio.ensure_future(accept(client, client_end)))
+                        session = await opening
+                        self.assertEqual(session.terminal_failures, ())
+                    else:
+                        with self.assertRaises(GlowcapError) as caught:
+                            await opening
+                        self.assertEqual(caught.exception.code, _abi.ERR_TIMEOUT)
+                        self.assertIn("handshake", str(caught.exception))
+                self._assert_one_record(server)
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+        for refusals in (4, None):
+            with self.subTest(refusals=refusals):
+                asyncio.run(run(refusals))
+
+    def test_a_failed_drain_is_charged_to_no_later_call(self) -> None:
+        async def body(server, accepted, _dialed, end, listener, _heard) -> None:
+            with _FailingDrains(server):
+                server.tell(listener, "last", [])
+                end.inbound.put_nowait(None)
+                with self.assertRaises(GlowcapError):
+                    await asyncio.wait_for(accepted.serve(), 3)
+            # The Host is still in its retry when a new partner arrives.
+            partner = Host()
+            partner.publish("echo", lambda _verb, args: args[0])
+            ends = held_pair()
+            pending: list[asyncio.Future] = []
+            try:
+                later, other = await asyncio.wait_for(
+                    asyncio.gather(accept(server, ends[0]), dial(partner, ends[1])), 3
+                )
+                pending = [later.serve(), other.serve()]
+                echo = await asyncio.wait_for(later.fetch("echo"), 3)
+                self.assertEqual(await asyncio.wait_for(later.send(echo, "echo", ["back"]), 3), "back")
+                await asyncio.wait_for(later.close(), 3)
+                self.assertEqual(later.terminal_failures, ())
+                self._assert_one_record(server)
+            finally:
+                await retire((partner,), ends, pending)
+
+        self._with_pair(body)
 
 
 if __name__ == "__main__":

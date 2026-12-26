@@ -208,6 +208,11 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._action_drains: set[asyncio.Task] = set()
         # The scheduled drain that has not started, which later kicks share.
         self._waiting_drain: asyncio.Task[None] | None = None
+        # Whether the last action drain failed, the timer for the next try, and
+        # the event that wakes the sessions waiting for one to succeed.
+        self._drain_failing = False
+        self._drain_retry: asyncio.TimerHandle | None = None
+        self._drain_progress = asyncio.Event()
         # Each session's writer task. A CLOSE leaves the transport close to its
         # writer, so Host release waits for every writer to exit. Live inbound
         # delivery does not join writes; terminal retirement joins both.
@@ -226,8 +231,6 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # FFI Host while the first owner is still joining its DIAL tasks.
         self._release_task: asyncio.Task | None = None
         self._release_started = False
-        # Set once a close cancels pending work. Binding-internal.
-        self.cancel_requested = False
         # Trampoline ctx of each Host publication, by published name, so
         # `Session.published_ref` can find the one it must bind. The registry is
         # process-global, not host-scoped, so nothing drops these when the host
@@ -408,6 +411,11 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
     @property
     def released(self) -> bool:
         return self._raw is None
+
+    @property
+    def release_started(self) -> bool:
+        """Whether a close of this Host was requested. Binding-internal."""
+        return self._release_started
 
     @property
     def driver_loop(self):

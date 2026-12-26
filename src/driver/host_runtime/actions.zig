@@ -6,11 +6,13 @@ const engine = @import("engine");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const carrier = @import("carrier.zig");
 const lifecycle = @import("lifecycle.zig");
 const open_verdicts = @import("open_verdicts.zig");
 const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
+const memory_retry_ms = runtime.memory_retry_ms;
 const Internal = runtime.Internal;
 const ExternalEffectMode = lifecycle.ExternalEffectMode;
 const OpenAdmissionAuthority = lifecycle.OpenAdmissionAuthority;
@@ -108,12 +110,6 @@ pub fn drainActions(self: *HostRuntime) !void {
         if (!yieldedWorkRemains(self)) return;
     }
 }
-
-/// How long the step's wait lets work that failed for lack of memory sit
-/// before the next drain tries it. Memory comes back when other work
-/// finishes, which takes milliseconds, so this is far shorter than a dial's
-/// network interval. The deadline bounds idle wake-ups while the work waits.
-pub const memory_retry_ms: i64 = 250;
 
 /// Record that core work waits on memory: arm the retry deadline unless one
 /// is armed or the runtime failed terminally. An armed deadline is never
@@ -246,6 +242,7 @@ pub fn attemptWith(
         if (!gated) return err;
         if (err == error.OutOfMemory) {
             noteMemoryDebt(self);
+            carrier.boundRetainedCloses(self);
             return .retained;
         }
         if (remembered) noteMemoryDebt(self);
@@ -330,7 +327,7 @@ const Exec = struct {
         if (!wire.closed and self.effect_mode == .operational)
             writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
         // A window that refuses the last frames loses what a finish queued.
-        const discarded = wire.session.discardsOutput(wire.link.pending != null);
+        const discarded = wire.session.discardsOutput(@intFromBool(wire.link.pending != null));
         if (!wire.closed) Internal.closeWire(self.runtime, wire, if (discarded) error.QueuedOutputDiscarded else null);
     }
 

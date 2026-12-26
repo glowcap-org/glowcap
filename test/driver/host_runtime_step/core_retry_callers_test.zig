@@ -106,6 +106,69 @@ test "a close that drains while memory is short retains the drain and finishes o
 
 const Pressure = @import("pressure_rig.zig");
 
+/// How the application ends the session whose CLOSE the shortage holds back.
+const Ending = enum { session_cancel, session_grace_expired, host_cancel };
+
+test "a session that ends while memory never returns closes its wire at the transport close deadline" {
+    for (std.enums.values(Ending)) |ending| {
+        const rig = try Pressure.Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = 0 });
+        defer rig.destroy();
+        const runtime = &rig.runtime;
+        // The answer the ending breaks waits for an event the embedder has no
+        // memory for, and the session's CLOSE waits behind it.
+        for (0..4) |_| _ = try rig.stepQuiet();
+        var sink = Sink{ .runtime = runtime, .mode = .oom };
+        sink.install();
+        _ = try runtime.core.fetch(rig.session, "treasure");
+        switch (ending) {
+            .session_cancel => try runtime.core.beginSessionClose(rig.session, .cancel, runtime.nowMs()),
+            .session_grace_expired => {
+                try runtime.core.beginSessionClose(rig.session, .{ .finish = .{ .ms = 1 } }, runtime.nowMs());
+                rig.clock.advanceMs(1);
+            },
+            .host_cancel => runtime.beginClose(.cancel),
+        }
+        _ = try rig.stepQuiet();
+        _ = try expectArmed(runtime);
+        try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+
+        // Each retry that fails renews its own deadline and not the close's.
+        const turns = @divExact(driver.transport_close_ms, retry_ms);
+        for (1..turns) |_| {
+            rig.clock.advanceMs(retry_ms);
+            for (0..4) |_| _ = try rig.stepQuiet();
+        }
+        try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+        rig.clock.advanceMs(retry_ms);
+        for (0..4) |_| _ = try rig.stepQuiet();
+        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+        try std.testing.expectEqual(error.CloseTimedOut, (rig.wire().close_failure orelse return error.ClosedClean).chain.cause);
+        try std.testing.expect(runtime.terminal_failure == null);
+
+        // The completion was never lost: it is handed over once memory is back.
+        try std.testing.expectEqual(@as(usize, 0), sink.takes);
+        sink.mode = .ok;
+        rig.clock.advanceMs(retry_ms);
+        for (0..4) |_| _ = try rig.stepQuiet();
+        try std.testing.expectEqual(@as(usize, 1), sink.takes);
+        if (ending == .host_cancel) try std.testing.expect(runtime.closeOutcome() != .pending);
+    }
+}
+
+test "input a cancelled session cannot take closes its wire clean while its CLOSE waits for memory" {
+    const rig = try Pressure.Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const runtime = &rig.runtime;
+    // The partner frames the open left unread arrive after the cancel.
+    var sink = Sink{ .runtime = runtime, .mode = .oom };
+    sink.install();
+    _ = try runtime.core.fetch(rig.session, "treasure");
+    try runtime.core.beginSessionClose(rig.session, .cancel, runtime.nowMs());
+    for (0..4) |_| _ = try rig.stepQuiet();
+    try std.testing.expect(rig.wire().closed);
+    try std.testing.expectEqual(null, rig.wire().close_failure);
+}
+
 fn queueOnOpen(ctx: ?*anyopaque, session: *glowcap.driver.core.HostSession) void {
     const runtime: *HostRuntime = @ptrCast(@alignCast(ctx.?));
     _ = runtime.core.fetch(session, "treasure") catch |err| std.debug.panic("fetch: {s}", .{@errorName(err)});

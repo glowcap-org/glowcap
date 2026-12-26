@@ -14,6 +14,8 @@ const fetch = @import("../fetch.zig");
 const outbound = @import("../outbound.zig");
 const outbound_copying = @import("../outbound/copying.zig");
 const outbound_budget = @import("outbound/budget.zig");
+const peer_outbound = @import("outbound.zig");
+const partnerIsOwed = peer_outbound.partnerIsOwed;
 
 const Peer = engine.Peer;
 
@@ -110,7 +112,7 @@ pub fn pushEncodedFromPending(self: *Peer, message: model.Message) !void {
     var frame = try encodeOutbound(self, message);
     errdefer frame.deinit();
     try self.outbound.ensureUnusedCapacity(self.allocator, 1);
-    self.outbound.pushAssumeCapacity(frame);
+    self.outbound.pushAssumeCapacity(.{ .frame = frame, .owed = partnerIsOwed(message) });
 }
 
 pub const SecondMessageAccounting = enum {
@@ -150,25 +152,32 @@ pub fn pushEncodedPairFromPending(
     if (second_accounting == .session_release_at_commit)
         self.session_state.recordSessionImportRelease(second.gc_export);
 
-    self.outbound.pushAssumeCapacity(first_frame);
-    self.outbound.pushAssumeCapacity(second_frame);
+    self.outbound.pushAssumeCapacity(.{ .frame = first_frame, .owed = partnerIsOwed(first) });
+    self.outbound.pushAssumeCapacity(.{ .frame = second_frame, .owed = partnerIsOwed(second) });
 }
 
 /// Encode `op:abort`, then close CapTP. A terminal frame bypasses ordinary
 /// waterline refusal so the partner is not left waiting on a condemned
 /// session. It remains charged in the queue until the adapter drains it.
 pub fn commitAbortOutbound(self: *Peer, abort: model.AbortReason) !void {
-    var frame = try encodeOutbound(self, .{ .abort = abort });
+    const message: model.Message = .{ .abort = abort };
+    var frame = try encodeOutbound(self, message);
     errdefer frame.deinit();
-    try self.outbound.push(self.allocator, frame);
+    try self.outbound.push(self.allocator, .{ .frame = frame, .owed = partnerIsOwed(message) });
     self.closeSession();
 }
 
-/// Transfer the next encoded frame to the caller, or null when drained. The
-/// drain lowers the queued bytes, so it can end a relief latch
-/// (`budget.releaseDrained`).
+/// Transfer the next encoded frame to the caller, or null when drained.
 pub fn takeOutbound(self: *Peer) ?foundation.Frame {
-    const frame = self.outbound.pop(self.allocator) orelse return null;
+    const taken = takeEncoded(self) orelse return null;
+    return taken.frame;
+}
+
+/// `takeOutbound` for a caller that also needs to know whether the partner is
+/// owed the frame. The drain lowers the queued bytes, so it can end a relief
+/// latch (`budget.releaseDrained`).
+pub fn takeEncoded(self: *Peer) ?peer_outbound.EncodedFrame {
+    const taken = self.outbound.pop(self.allocator) orelse return null;
     outbound_budget.releaseDrained(self);
-    return frame;
+    return taken;
 }

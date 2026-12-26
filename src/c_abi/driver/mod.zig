@@ -189,6 +189,10 @@ pub const GLOWCAP_DRIVER_DEFAULT_SETTLE_MS: u32 = @intCast(driver.default_settle
 /// partner's reading of the final frames share it, and then the loop ends the
 /// transport.
 pub const GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS: u32 = @intCast(driver.transport_close_ms);
+/// Milliseconds between two tries of a drain that ran out of memory. The
+/// interval is fixed. `glowcap_host_next_action` states the whole retry rule,
+/// which the loop follows and a caller of the byte-fed Host repeats.
+pub const GLOWCAP_DRIVER_MEMORY_RETRY_MS: u32 = @intCast(driver.memory_retry_ms);
 /// Default busy-poll window in nanoseconds: zero parks at once.
 pub const GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS: u64 = 0;
 /// The longest busy-poll window the loop adopts. A cross-thread settle or

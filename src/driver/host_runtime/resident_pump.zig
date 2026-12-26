@@ -6,6 +6,7 @@ const foundation = @import("foundation");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const carrier = @import("carrier.zig");
 const lifecycle = @import("lifecycle.zig");
 const open_verdicts = @import("open_verdicts.zig");
 const pending_state = @import("pending.zig");
@@ -205,7 +206,7 @@ fn handleResidentEvent(
     // observes the end itself once the sweep finishes it, so the close waits
     // with it. CLOSED alone is the resident's fault signal.
     const read_left = event.events & er.ev_readable != 0 and wire.link.read_deferred;
-    if (event.events & er.ev_closed != 0 and !read_left) Internal.closeWire(self, wire, error.ConnectionLost);
+    if (event.events & er.ev_closed != 0 and !read_left) carrier.closeWireForFailedRead(self, wire, error.ConnectionLost);
     return own_fed;
 }
 

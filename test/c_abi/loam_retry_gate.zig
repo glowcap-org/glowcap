@@ -66,7 +66,7 @@ test "glowcap_loam_advance reports no progress while the runtime's retry deadlin
     try std.testing.expect(core.memory_retry_due_ms != null);
     try std.testing.expectEqual(@as(u32, 0), try advance(attachment));
     // Past due the work still waits for the runtime's attempt to run.
-    clock.advanceMs(HostRuntime.testing.memory_retry_ms);
+    clock.advanceMs(glowcap.driver.memory_retry_ms);
     try std.testing.expectEqual(@as(u32, 0), try advance(attachment));
     try std.testing.expect(core.memory_retry_due_ms != null);
 

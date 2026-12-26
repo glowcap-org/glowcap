@@ -42,7 +42,7 @@ impl LoopShared {
 				// and reclaimed-import releases before the step, so a dropped
 				// `Ref`'s op:gc-exports flushes in the very step this kick runs.
 				crate::finalizer::drain();
-				let gc_result = host.as_ref().map_or(Ok(()), |host| crate::gc::drain(host));
+				let gc_result = host.as_ref().map_or(Ok(()), crate::gc::drain);
 				let result = match gc_result {
 					Ok(()) => {
 						// The step is the deliver: behaviors fire inside it, and the

@@ -51,8 +51,13 @@ that capability with no promise row, and data or a break settles a fresh row.
 
 A capability promise therefore has a data settlement. A send or tell to a
 promise already settled to data is refused as `UncallableTarget` before
-anything queues, one queued while the promise was pending breaks when it
-settles to data, and a listen fulfills with the data. Settlement, backpressure parking, and queued
+anything queues, and a listen fulfills with the data. A send queued while the
+promise was pending breaks when it settles to data. A tell queued there has no
+caller to hear that, so the Host's failure journal names it (ADR-0031). A
+capability from another session is a reference like any other: the partner gets
+a handoff give, and this side's promise settles to the capability itself, as it
+does for each capability inside settled data.
+Settlement, backpressure parking, and queued
 operation dispatch stay in the one row state machine.
 
 A call and a forward queue on a pending promise as a send does, and the

@@ -310,6 +310,8 @@ comptime {
         _ = @import("driver/host_runtime_step/attend_pressure_test.zig");
         _ = @import("driver/host_runtime_step/close_owed_output_test.zig");
         _ = @import("driver/host_runtime_step/close_pressure_test.zig");
+        _ = @import("driver/host_runtime_step/failed_read_close_test.zig");
+        _ = @import("driver/host_runtime_step/lost_release_test.zig");
         _ = @import("driver/host_runtime_step/feed_pressure_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_test.zig");
         _ = @import("driver/host_runtime_step/resident_retry_test.zig");

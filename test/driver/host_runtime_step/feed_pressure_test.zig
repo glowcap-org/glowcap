@@ -96,7 +96,7 @@ const Trial = struct {
 
     fn step(self: *Trial) !void {
         // Each step is the retry the wait allows: the deadline, if armed, is due.
-        if (self.rig.runtime.core.memory_retry_due_ms != null) self.rig.clock.advanceMs(HostRuntime.testing.memory_retry_ms);
+        if (self.rig.runtime.core.memory_retry_due_ms != null) self.rig.clock.advanceMs(driver.memory_retry_ms);
         _ = try self.sibling.resident.wake.nudge();
         _ = try self.rig.resident.wake.nudge();
         _ = try self.rig.runtime.stepAny(0);
@@ -106,7 +106,7 @@ const Trial = struct {
             try self.expectHoldsCounted();
             // The step's wait wakes for the retry and never past it.
             const wait = self.rig.runtime.stepWaitMs();
-            try std.testing.expect(wait >= 0 and wait <= HostRuntime.testing.memory_retry_ms);
+            try std.testing.expect(wait >= 0 and wait <= driver.memory_retry_ms);
         }
     }
 
@@ -346,7 +346,7 @@ test "a close tail that runs out of memory arms the retry, and backpressure arms
     closeTailFailed(runtime, error.OutOfMemory);
     try std.testing.expect(runtime.core.memory_retry_due_ms != null);
     const wait = runtime.stepWaitMs();
-    try std.testing.expect(wait >= 0 and wait <= HostRuntime.testing.memory_retry_ms);
+    try std.testing.expect(wait >= 0 and wait <= driver.memory_retry_ms);
     try std.testing.expect(runtime.terminal_failure == null);
 
     // Before the deadline the drain is retained, so it answers memory without
@@ -354,7 +354,7 @@ test "a close tail that runs out of memory arms the retry, and backpressure arms
     try std.testing.expectError(error.OutOfMemory, runtime.drainActions());
     try std.testing.expect(runtime.core.memory_retry_due_ms != null);
     // The retry is a drain that returns once due, which clears the deadline.
-    rig.clock.advanceMs(HostRuntime.testing.memory_retry_ms);
+    rig.clock.advanceMs(driver.memory_retry_ms);
     try runtime.drainActions();
     try std.testing.expect(runtime.core.memory_retry_due_ms == null);
 
@@ -507,7 +507,7 @@ fn heldTailTrial(k: usize, closed_holding: *usize) !bool {
         closed_holding.* += 1;
     }
     // Work retained for memory runs once its retry is due.
-    rig.clock.advanceMs(HostRuntime.testing.memory_retry_ms);
+    rig.clock.advanceMs(driver.memory_retry_ms);
     try sibling.ask();
     try std.testing.expect(try sibling.answered());
     return reached;

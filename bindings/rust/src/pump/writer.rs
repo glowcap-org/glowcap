@@ -59,11 +59,7 @@ impl Outbound {
 	/// Whether a pass is running or has been requested. While neither is true,
 	/// no frame the core announced waits to be written.
 	fn writing(&self) -> bool {
-		self.in_pass() || self.finished.get() < self.requested.get()
-	}
-
-	fn in_pass(&self) -> bool {
-		self.finished.get() < self.started.get()
+		self.finished.get() < self.started.get().max(self.requested.get())
 	}
 
 	/// The time left before the close deadline, `DRIVER_TRANSPORT_CLOSE_MS`
@@ -129,19 +125,7 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 	}
 }
 
-/// Whether a pass is waiting for the transport to take its frames. A requested
-/// pass first gets the turn it needs to start, because one with nothing to
-/// write, or with room to write it, ends in that turn.
-pub(crate) async fn write_waits(shared: &SessionShared) -> Result<bool> {
-	let channel = shared.pump()?;
-	let outbound = &channel.outbound;
-	if outbound.writing() && !outbound.in_pass() {
-		tokio::task::yield_now().await;
-	}
-	Ok(outbound.in_pass() && !channel.retiring.get())
-}
-
-/// Write everything the Host still queues once nothing more can be read. Each
+/// Write everything the Host queued before the partner ended its stream. Each
 /// round drains the Host's actions and waits for the pass that takes their
 /// frames. A take can release input or work that queues more, so the rounds
 /// end only when a drain leaves the writer nothing to do. The drain returns
@@ -157,7 +141,7 @@ pub(crate) async fn write_remaining(shared: &Rc<SessionShared>) -> Result<()> {
 	let closed = || shared.released.get() || channel.retiring.get() || shared.close_delivered();
 	let rounds = async {
 		loop {
-			shared.host.kick_actions().await?;
+			super::drained(shared).await;
 			if closed() || !outbound.writing() {
 				return Ok(());
 			}
@@ -232,15 +216,7 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 			biased;
 			drained = super::flush_outbound(&shared) => drained,
 			() = &mut deadline => {
-				let unread = Error::with_detail(
-					sys::ERR_TIMEOUT,
-					"the partner did not read the session's close before its deadline".to_string(),
-				);
-				// A Host close has no session close to raise this for it.
-				if shared.host.closing() {
-					shared.host.record_retirement_failure(unread.clone());
-				}
-				Err(unread)
+				Err(shared.missed_close_deadline("the partner did not read the session's close before its deadline"))
 			}
 		};
 		outbound.finished.set(outbound.started.get());

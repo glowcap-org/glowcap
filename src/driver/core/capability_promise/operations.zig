@@ -45,9 +45,9 @@ pub fn queueSendValues(
 }
 
 /// Admit one fire-and-forget delivery against an unresolved handoff promise.
-/// There is no synthetic result: if the target later breaks,
-/// the send-only message has no protocol recipient, like an ordinary
-/// tell to a broken promise.
+/// There is no synthetic result. A target that later breaks or settles to
+/// something that takes no message is reported where failed tells are
+/// (`refuseOperationTerminal`).
 pub fn queueTellValues(
     self: *Host,
     id: capability.PromiseId,
@@ -253,9 +253,9 @@ fn cancelQueuedVowTerminal(self: *Host, vow_id: u64, owner: u64) void {
 }
 
 /// Tell whoever waits on an operation that it will never be delivered. A
-/// tell has nobody, and neither does an operation with no session once it is
-/// delivered (`Parked.dispatch`).
-pub fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: engine.Broken) void {
+/// tell has nobody here (`refuseOperationTerminal`), and neither does an
+/// operation with no session once it is delivered (`Parked.dispatch`).
+fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: engine.Broken) void {
     switch (pending.source) {
         .session => {},
         .local => |parked| parked.failForward(reason),
@@ -265,10 +265,20 @@ pub fn failAnswer(self: *Host, pending: *const Row.PendingOperation, reason: eng
 }
 
 /// A session's tell has no result vow to end the operation it began there.
-pub fn finishTell(self: *Host, pending: *const Row.PendingOperation) void {
+fn finishTell(self: *Host, pending: *const Row.PendingOperation) void {
     if (pending.action != .tell) return;
     const source = self.sessions.get(pending.source.peer() orelse return) orelse return;
     self.finishSessionOperation(source);
+}
+
+/// Retire an operation its promise can never deliver. `err` is what a direct
+/// tell to that promise is refused with. A tell queued here was admitted, so
+/// its caller is gone and the Vat's observer hears of it instead. An operation
+/// withdrawn by its own turn, its session's end, or the Host's release goes
+/// through `retireOperationTerminal` alone, because that end is its report.
+pub fn refuseOperationTerminal(self: *Host, pending: *Row.PendingOperation, err: anyerror, reason: engine.Broken) void {
+    if (pending.action == .tell) self.vat.reportUndeliveredTell(err, reason.detail);
+    retireOperationTerminal(self, pending, reason);
 }
 
 /// Terminal callers detach the operation before entering this boundary:
@@ -331,7 +341,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
             var owned = current.removeOperation(self, id, 0);
-            retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(refusal)));
+            refuseOperationTerminal(self, &owned, refusal, engine.Broken.unnamed(@errorName(refusal)));
             continue;
         }) {
             .dispatched => {},

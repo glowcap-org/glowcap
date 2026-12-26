@@ -109,7 +109,7 @@ pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
         if (!wire.session.outboundPressured()) return false;
     }
     if (wire.link.resident_closed) {
-        Internal.closeWire(self, wire, error.ConnectionLost);
+        carrier.closeWireForFailedRead(self, wire, error.ConnectionLost);
         return false;
     }
     return true;
@@ -126,13 +126,16 @@ pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
 ///
 /// A refusal for memory may already have ended the session, and the drain then
 /// runs the session's own close. The cause is recorded before the drain, so
-/// that close reports `OutOfMemory` and never reads as clean. Any other
-/// refusal of an ended session reports the end it already had.
+/// that close reports `OutOfMemory` and never reads as clean. Input refused
+/// only because the application cancelled the session adds no cause: the
+/// session condemned itself with no failure recorded, and its CLOSE may still
+/// wait for memory.
 pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void {
     const failure = net.classifyApplyError(err);
     const ended = failure == error.OutOfMemory and wire.session.isTerminating();
     if (ended) carrier.noteWireCloseFailure(wire, .fromError(failure));
-    const cause: ?anyerror = if (ended) null else failure;
+    const cancelled = err == error.SessionCondemned and wire.session.lastAbort() == null;
+    const cause: ?anyerror = if (ended or cancelled) null else failure;
     _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
         Internal.closeWire(self, wire, cause);
         return drain_err;

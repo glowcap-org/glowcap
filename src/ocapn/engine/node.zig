@@ -128,7 +128,8 @@ pub const Node = struct {
     /// the exact local actor it names. This is node-wide because all Ports of
     /// one Host project the same Vat. Keeping it here spends no bytes per Peer.
     local_object_projection: ?engine.bootstrap.gifts.LocalObjectProjection = null,
-    /// Embeddings install this to keep cross-session root answers callable.
+    /// Embeddings install this to keep cross-session root answers callable and
+    /// to keep the capabilities behind the handoffs in an answer's data.
     /// Host supplies the private export and its FIFO retirement consumer.
     /// Without it, handoff publication alone cannot forward local pipelines.
     pipeline_projection: ?PipelineProjection = null,

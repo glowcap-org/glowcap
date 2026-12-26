@@ -81,13 +81,7 @@ fn settlementWritesTo(self: *Host, id: capability.PromiseId, redeemed: ?model.Ca
 /// promise.
 fn operationsTarget(self: *Host, row: *const Row, redeemed: ?model.CapabilityRouteId) ?capability_promise.RemoteTarget {
     switch (row.state) {
-        .settling => |lifted| {
-            const end = capability_promise.chainEnd(self, lifted.ref) orelse return null;
-            return switch (self.capabilities.resolve(end.ref) orelse return null) {
-                .remote => |remote| .{ .peer_handle = remote.peer_handle, .kind = remote.far.kind },
-                .local, .deferred => null,
-            };
-        },
+        .settling => |lifted| return .fromCapability(self, lifted.ref),
         .pending => switch (row.origin) {
             .inline_give => return .fromRoute(self.node.routeCapability(redeemed orelse return null)),
             .answer => |answer| return capability_promise.settledAnswerTarget(self, answer),

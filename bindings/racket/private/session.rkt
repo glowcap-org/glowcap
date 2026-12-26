@@ -33,7 +33,6 @@
          "value.rkt"
          "vat.rkt"
          "async.rkt"
-         "pending-writes.rkt"
          (combine-in "host.rkt" "host/state.rkt")
          "trace.rkt"
          "trampoline.rkt"
@@ -51,7 +50,6 @@
          "session/write.rkt")
 
 (provide (all-defined-out)
-         (all-from-out "pending-writes.rkt")
          ;; Tests that require this module for CapTP verbs read `session-last-abort`
          ;; here. The handshake bound lives in `pump.rkt`, beside the deadline
          ;; machinery dial and accept share, and the public barrel takes it from here.
@@ -104,7 +102,6 @@
                    (lambda (result) (finish-session-close! c result))
                    (lambda () (host-bump-progress! m))))
   (define c (session ac v m ptr
-                     (make-pending-writes)
                      writer
                      (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0))
                      (make-bytes HOST-OUTBOUND-PREFIX-CAP)
@@ -115,8 +112,6 @@
                      (box #f)
                      (box #f)
                      (make-claim)
-                     (box #f)
-                     (box #f)
                      (box #f)
                      (box #f)
                      (box #f)))
@@ -141,7 +136,6 @@
 (define (abandon-session! c)
   (define m (session-host c))
   (define ac (session-async c))
-  (pending-writes-clear! (session-pending-writes c))
   ;; The handle must see exactly one release, so the commit does nothing once
   ;; the session is released. `release-pending?` says a turn already parked it.
   (define (commit-release!)

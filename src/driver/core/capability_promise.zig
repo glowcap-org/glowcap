@@ -50,7 +50,7 @@ pub const stageLocalSettlement = promise_vow.stageLocal;
 pub const vowPromiseAwaitsStaging = promise_vow.awaitsStaging;
 pub const listenSettled = promise_answer.listenSettled;
 pub const settledAnswerTarget = promise_answer.settledTarget;
-pub const RemoteTarget = promise_answer.RemoteTarget;
+pub const RemoteTarget = @import("capability_promise/answer_outcome.zig").RemoteTarget;
 pub const vowMoved = origins.moveVow;
 pub const ChainEnd = promise_chain.ChainEnd;
 pub const chainEnd = promise_chain.chainEnd;
@@ -67,6 +67,7 @@ pub const queueLocal = promise_operations.queueLocal;
 pub const queuedCancel = promise_operations.queuedCancel;
 pub const TurnQueue = @import("capability_promise/staging.zig").TurnQueue;
 const dispatchQueuedOperations = promise_operations.dispatchQueuedOperations;
+const refuseOperationTerminal = promise_operations.refuseOperationTerminal;
 const retireOperationTerminal = promise_operations.retireOperationTerminal;
 
 pub fn checkLinks(self: *Host) void {
@@ -550,7 +551,7 @@ fn breakPromiseImpl(
 
     for (operations.unpopped()) |pending| {
         var owned = pending;
-        retireOperationTerminal(self, &owned, failure.broken());
+        refuseOperationTerminal(self, &owned, error.PromiseBroken, failure.broken());
     }
     operations.deinit(self.allocator);
     return .done;

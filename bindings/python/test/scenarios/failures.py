@@ -213,6 +213,7 @@ async def _host_owns_async_behavior_settlement_failure() -> None:
     host._behavior_tasks = set()
     host._failure_ledger = TerminalFailures()
     host._close_activity = asyncio.Event()
+    host._drain_progress = asyncio.Event()
     failed = asyncio.create_task(fail_settlement())
     host._own_behavior_task(failed)
     await asyncio.gather(failed, return_exceptions=True)

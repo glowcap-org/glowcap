@@ -27,6 +27,7 @@ import {
 	readPartnerAbort,
 	runHandshake,
 	serveLoop,
+	sessionEnded,
 } from "../pump.ts";
 import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
@@ -72,11 +73,10 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// The `performance.now()` instant by which this session's close ends. The
 	// wait for the partner and the wait for the channel's own close share it.
 	#closeDeadline: number | null = null;
-	// Armed when the partner's stream ends or the core delivers this session's
-	// CLOSE, and cleared when the writer commits that CLOSE or the channel closes.
+	// Armed by `startCloseDeadline`, and cleared when the close settles.
 	#closeTimer: ReturnType<typeof setTimeout> | null = null;
-	// Rejects when that timer fires, for the work the deadline bounds.
-	#closeExpired: PromiseWithResolvers<never> | null = null;
+	// Rejects when that timer fires, and resolves at the release.
+	readonly #ended = Promise.withResolvers<void>();
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
 	// session through a later failed send.
@@ -89,8 +89,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		prefixLen: new Uint8Array(8),
 	};
 	frameUnwritten = false;
-	// The application's close promised to send what is queued.
-	#finishing = false;
 	// Distributed GC (ADR-0025), opt-in and off by default (see `gc.ts`).
 	gcEnabled = false;
 
@@ -100,6 +98,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#transport = transport;
 		this.#session = session;
 		this.#outbound = new Outbound(this);
+		// tolerant: the timer records this failure whether or not work waits.
+		void settled(this.#ended.promise);
 	}
 
 	get ptr(): Ptr {
@@ -150,8 +150,13 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	drainParkedReleases(): void {
 		this.#host.drainParkedReleases();
 	}
-	kickActions(): Promise<void> {
-		return this.#host.kickActions();
+	async kickActions(): Promise<void> {
+		await this.tryActions();
+		const retry = this.#host.drainRetry;
+		if (retry !== null) await this.withinCloseDeadline(retry);
+	}
+	tryActions(): Promise<void> {
+		return this.#host.tryActions();
 	}
 	signalCloseActivity(): void {
 		this.#host.signalCloseActivity();
@@ -286,35 +291,33 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return Math.max(0, this.#closeDeadline - now);
 	}
 
-	/** Bound the session's last work, which waits for the partner to read. A
-	 * partner that stops reading would hold this session and every close that
-	 * joins it, so the wait ends at the deadline and the channel's `close` stops
-	 * the parked write. Before the core delivers CLOSE, the serve loop still
-	 * reports the transport and closes the channel, so expiry only ends
-	 * `withinCloseDeadline`. A loop-backed session's driver keeps the same
-	 * deadline. */
+	/** Bound the session's last work, which every close that joins it waits for.
+	 * The channel's `close` stops a write the partner does not read. A
+	 * loop-backed session's driver keeps the same deadline. */
 	startCloseDeadline(): void {
 		if (this.#closeTimer !== null || this.#transportClose !== null || isLoopChannel(this.#transport)) return;
-		const expired = Promise.withResolvers<never>();
-		// tolerant: the timer records this failure whether or not work waits.
-		void settled(expired.promise);
-		this.#closeExpired = expired;
 		this.#closeTimer = setTimeout(() => {
-			const closing = this.closeDelivered;
-			const late = closing
+			const late = this.closeDelivered
 				? "the partner did not read the session's close"
 				: "the session did not write what it queued";
 			const failure = new GlowcapError(TIMEOUT, `${late} before its deadline`);
 			this.recordWireConsequence(failure);
 			this.#host.recordRetirementFailure(failure);
-			expired.reject(failure);
-			if (closing) void settled(this.closeTransport());
+			this.#ended.reject(failure);
+			void settled(this.closeTransport());
+			// No writer settles an explicit close whose CLOSE was never delivered.
+			if (!this.closeDelivered) this.finishClose(TIMEOUT);
 		}, this.#closeTimeLeft());
 	}
 
-	/** Wait for `work`, or reject at the close deadline if one is running. */
+	/** A failed drain can hold an ended session's CLOSE in the Host's queue. */
+	boundRetainedClose(): void {
+		if (!this.#released && sessionEnded(this.#ptr)) this.startCloseDeadline();
+	}
+
+	/** Wait for `work` until the release, or reject at the close deadline. */
 	withinCloseDeadline(work: Promise<void>): Promise<void> {
-		return this.#closeExpired === null ? work : Promise.race([work, this.#closeExpired.promise]);
+		return Promise.race([work, this.#ended.promise]);
 	}
 
 	closeAfterFlush(result: number): void {
@@ -350,20 +353,19 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	recordReadFailure(error: unknown): void {
-		if (this.#released || this.#transportClose !== null || (this.closeDelivered && !this.#finishing)) return;
-		if (!this.#closing) return this.recordWireConsequence(error);
-		if (this.#finishing && this.frameUnwritten) this.recordWireConsequence(error);
+		if (this.#released || this.#transportClose !== null) return;
+		// Read before the report, which itself ends the session.
+		if (!this.#closing && !this.#host.closing && !this.closeDelivered) this.recordWireConsequence(error);
 		this.reportTransportClosed(error);
-		// Closing the channel ends a write still parked on the partner.
-		if (this.closeDelivered && this.#wireFailure !== null) void settled(this.closeTransport());
 	}
 
 	reportTransportClosed(cause?: unknown): void {
 		if (this.#closeReported) return;
 		this.#closeReported = true;
-		const message = utf8Encoder.encode("connection closed");
+		const text = utf8Encoder.encode("connection closed");
+		const unwritten = this.frameUnwritten ? 1 : 0;
 		try {
-			checkHost(hostS.glowcap_host_session_transport_closed(this.#ptr, ab(message), BigInt(message.length)));
+			checkHost(hostS.glowcap_host_session_transport_closed(this.#ptr, ab(text), BigInt(text.length), unwritten));
 		} catch (error) {
 			// The core retires the session whatever it returns, so teardown goes on.
 			if (cause !== undefined) this.recordWireConsequence(cause);
@@ -372,9 +374,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	recordOutboundFailure(error: unknown): void {
-		// A pump records before retiring a damaged stream. If the wrapper is
-		// already released here, local teardown caused this late write refusal;
-		// the committed closed state remains authoritative.
+		// Local teardown caused a write refusal that arrives after the release.
 		if (this.#released || this.#transportClose !== null) return;
 		this.recordWireConsequence(error);
 	}
@@ -408,7 +408,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		const encoded = encodeCloseOptions(options);
 		if (this.#closePromise !== null) {
 			if (!this.#released && !this.#outbound.closeDelivered) {
-				this.#beginClose(encoded, options);
+				this.#beginClose(encoded);
 				if (insideTurn()) {
 					void Promise.resolve().then(() => this.#host.scheduleKick());
 				} else {
@@ -449,7 +449,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 			closeResolve = resolve;
 			closeReject = reject;
 		});
-		this.#beginClose(encoded, options);
+		this.#beginClose(encoded);
 		this.#closePromise = closePromise;
 		this.#closeResolve = closeResolve;
 		this.#closeReject = closeReject;
@@ -473,10 +473,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		await this.#joinCloseBarrier(closePromise);
 	}
 
-	#beginClose(encoded: Uint8Array, { pending }: CloseOptions): void {
+	#beginClose(encoded: Uint8Array): void {
 		checkHost(hostS.glowcap_host_session_close(this.#ptr, ab(encoded), monotonicNowMs()));
-		// A cancel is never undone by a later finish.
-		this.#finishing = pending === "finish" && (this.#finishing || !this.#closing);
 		this.#closing = true;
 		// The close call escalates pending-work policy while a close driver may
 		// already be parked; wake it so it re-reads progress.
@@ -503,7 +501,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				// into teardown actions). A drain that ran work signals the
 				// armed waiter, so the wait below returns at once and the loop
 				// re-checks instead of parking over undrained work.
-				await this.#host.kickActions();
+				await this.tryActions();
 				if (!this.#released) await this.#host.waitCloseWake(activity);
 			}
 			// The close's terminal facts (its session-closed trace record among
@@ -578,6 +576,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#closing = true;
 		this.#outbound.stop();
 		this.#released = true;
+		this.#ended.resolve();
 		this.#releasePending = false;
 		const ptr = this.#ptr;
 		this.#ptr = NULL;
@@ -625,6 +624,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				throw error;
 			}
 			this.#released = true;
+			this.#ended.resolve();
 			this.#releasePending = false;
 			this.#host.unregisterSession(ptr, this.#session);
 			this.#ptr = NULL;

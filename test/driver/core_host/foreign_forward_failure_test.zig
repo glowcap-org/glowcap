@@ -213,7 +213,7 @@ fn run(shape: Shape, failure_index: usize) !bool {
         // transport must deliver the actual CLOSE action as physical loss.
         // An active source with an abandoned answer cannot take this path.
         if (result.callbacks == 0 and middle.sessionCloseActionDelivered(source.b)) {
-            try client.transportClosed(source.a, "middle closed the forwarding session");
+            try client.transportClosed(source.a, "middle closed the forwarding session", 0);
             while (try h.drainActions(a, &.{&client}, &dials)) {}
         }
         try std.testing.expectEqual(@as(usize, 1), result.callbacks);

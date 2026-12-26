@@ -27,11 +27,15 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// the reactor before calling the drain again. Resuming work through the
 /// underlying pop may synchronously invoke a `GlowcapHostBehavior` before an
 /// action hook runs. Each registered behavior records its Host, because a
-/// context installed around chosen calls misses the others. A pop that fails ends the drain with that pop's code
-/// and last error, exactly as `glowcap_host_next_action` reports them. Actions
-/// handed to hooks before it stay handled. A hook may call the verbs its action
-/// needs. The drain still reads the Host after a hook returns, so
-/// `glowcap_host_release` and a second drain are refused inside one.
+/// context installed around chosen calls misses the others. A pop that fails
+/// ends the drain with that pop's code and last error, exactly as
+/// `glowcap_host_next_action` reports them. Actions handed to hooks before it
+/// stay handled. A hook that refuses ends the drain with its own code, and the
+/// next drain hands out that action first. Neither failure is a session's, and
+/// the drain is retried by the rule `glowcap_host_next_action` states. A hook
+/// may call the verbs its action needs. The drain still reads the Host after a
+/// hook returns, so `glowcap_host_release` and a second drain are refused
+/// inside one.
 pub fn glowcap_host_pump_drain(
     host: ?*GlowcapHost,
     hooks: ?*const GlowcapHostPumpHooks,

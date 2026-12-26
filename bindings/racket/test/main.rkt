@@ -32,6 +32,7 @@
          "scenarios/failed-loops.rkt"
          "scenarios/ended-sessions.rkt"
          "scenarios/ended-streams.rkt"
+         "scenarios/failed-drains.rkt"
          "scenarios/failed-reads.rkt"
          "scenarios/reported-ends.rkt"
          "scenarios/behavior-turns.rkt"

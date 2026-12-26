@@ -104,9 +104,12 @@ typedef struct GlowcapHostTurn GlowcapHostTurn;
    glowcap_context_next_failure reads. Its result is the code you
    returned, or GLOWCAP_ERR_INTERNAL for OK after
    glowcap_host_turn_break and for a number that is no GLOWCAP_ERR_*
-   code. The partner is told nothing. A NULL verb means no
-   leading selector. A non-NULL verb of length zero is the
-   empty-symbol selector. */
+   code. The partner is told nothing. A tell queued on a promise
+   that then breaks or settles to data reaches no behavior, and
+   leaves the same record with the name and result a tell to that
+   promise is then refused with. A NULL verb means no leading
+   selector. A non-NULL verb of length zero is the empty-symbol
+   selector. */
 typedef int32_t (*GlowcapHostBehavior)(void *ctx, GlowcapHostTurn *turn,
     const uint8_t *verb, size_t verb_len, const GlowcapArgument *args,
     size_t args_len, GlowcapArgument *out_reply);
@@ -724,13 +727,28 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    around chosen calls misses the others. A DIAL carries ticket and route_index
    (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
-   glowcap_host_next_action call, which frees them. The call may return
-   GLOWCAP_ERR_INTERNAL under allocator pressure before an action is handed out; no
-   action or authority is lost, and the embedder retries this same drain call when
-   pressure subsides. Held input that cannot resume for lack of memory fails no
-   call: it ends its session, glowcap_host_session_last_abort names OutOfMemory or
-   EventServeOutOfMemory, and that session's CLOSE follows. See the one loop rule in the header preamble.
-   Refused inside a callback. */
+   glowcap_host_next_action call, which frees them. See the one loop
+   rule in the header preamble. Refused inside a callback.
+
+   A call that runs out of memory returns GLOWCAP_ERR_INTERNAL before it hands
+   out an action. No action or authority is lost. The failure is the Host's and
+   no session's, so keep the session whose task ran the drain, with its output.
+
+   One rule covers every retry of a drain that ran out of memory. Wait
+   GLOWCAP_DRIVER_MEMORY_RETRY_MS (glowcap_driver.h) and make one try, at that
+   fixed interval, for as long as the Host lives. An open session puts no bound on
+   it and hears nothing of it. A session in its handshake keeps its handshake
+   deadline, and a FINISH its grace. A session whose partner ended its stream, or
+   that ended with its CLOSE still queued, has GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS
+   from the first failed drain that found it so. Then close its transport and call
+   glowcap_host_session_transport_closed. That session's error is a timed-out
+   close, with what the call says was discarded as its consequence. No other
+   session is touched, and the retries go on for the work that is left.
+
+   A session the Host ended is named by its own CLOSE. Held input that cannot
+   resume for lack of memory fails no call: it ends its session,
+   glowcap_host_session_last_abort names OutOfMemory or EventServeOutOfMemory, and
+   that session's CLOSE follows. */
 int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_action);
 /* Opt-in convenience drain over glowcap_host_next_action (ADR-0022). Still pops through the pull-queue internally; does not replace
    it. hooks may be NULL (every action is discarded). *out_acted is 1 when any
@@ -740,9 +758,12 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    GlowcapHostBehavior synchronously before an action hook runs. A behavior finds
    its Host as glowcap_host_next_action describes, never from this call. A pop
    that fails ends the drain with the code and last error glowcap_host_next_action
-   reports, and the actions already handed to hooks stay handled. The drain reads
-   the host after a hook returns, so glowcap_host_release and a second drain are
-   refused inside a hook. See GlowcapHostPumpHooks. */
+   reports, and the actions already handed to hooks stay handled. A hook that
+   refuses ends it with the hook's own code, and the next drain hands out that
+   action first. No action is lost either way and neither failure is a session's,
+   so drain again. glowcap_host_next_action states when, and what bounds the
+   retry. The drain reads the host after a hook returns, so glowcap_host_release
+   and a second drain are refused inside a hook. See GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
 /* Report a DIAL attempt's success with a session driven open over its route.
    If glowcap_host_session_open_pending_dial associated a session with this route,
@@ -1102,26 +1123,47 @@ int32_t glowcap_host_session_published_ref(GlowcapHostSession *session, const ui
    one arrived and message otherwise. The session remains open to later work; use
    glowcap_host_session_transport_closed when the byte channel is gone. */
 int32_t glowcap_host_session_break_far_vows(GlowcapHostSession *session, const uint8_t *message, size_t message_len);
-/* Report that this session's transport is gone. The Host seals session
+/* Report that this session's transport is gone: a read or a write failed, or the
+   partner's stream ended and the writer is done. The Host seals session
    admission, retires its routing authority, and queues each pending far vow's
    FAIL completion inside this call, using the partner's retained abort
-   diagnostic when one arrived and message otherwise. Returns GLOWCAP_ERR_SESSION
-   with the cause ReceivedInputDiscarded when the session still owed received
-   input to the application, or QueuedOutputDiscarded when it still held output
-   for its partner. What the cause names is discarded, and
-   glowcap_host_session_last_abort names the same cause. When both are discarded
-   the input is the cause and the output its secondary error. Output counts until
-   glowcap_host_session_take_outbound takes it, so drain actions and finish the
-   session's writer before this call when the partner ended its stream cleanly.
-   A failed write of a taken frame is the embedder's to report. A session still
-   in its handshake reports no output. A session or Host the application asked to
-   finish reports the output it queued and could not send, and never input. One
-   it cancelled reports neither. The session is retired on every
-   outcome the Host reports for the close, including these, so finish teardown.
-   A repeated call returns the same result. Refused arguments, a call
-   from inside a callback, and a call from the wrong thread retire nothing. Memory
-   remains owned until glowcap_host_session_release. */
-int32_t glowcap_host_session_transport_closed(GlowcapHostSession *session, const uint8_t *message, size_t message_len);
+   diagnostic when one arrived and message otherwise.
+
+   frames_unwritten counts the frames the caller took from
+   glowcap_host_session_take_outbound and has not finished writing. A caller
+   that buffers counts every frame it has not flushed to the transport.
+
+   Returns GLOWCAP_ERR_SESSION with the cause ReceivedInputDiscarded when the
+   session still owed received input to the application, or QueuedOutputDiscarded
+   when output for its partner was not written. What the cause names is
+   discarded, and glowcap_host_session_last_abort names the same cause. When both
+   are discarded the input is the cause and the output its secondary error.
+
+   Input counts only when the application asked for no close. Output is what the
+   Host still holds for the partner and the unwritten frames. It counts on an open
+   session, and through a FINISH of the session or the Host. A frame the
+   partner is not owed is no discard, queued or unwritten: the op:abort that ends a
+   FINISH, and an op:gc-exports or op:gc-answers, whose tables end with the
+   session. Count such frames like any other, because the Host knows which of the
+   newest frames it handed out they are. A session still in its
+   handshake reports no output. Neither does one a CANCEL ended, one whose FINISH
+   ran out of its grace (its own or the Host's), or one the Host ended for a
+   failure.
+
+   After a failed read or write, make this call with the unwritten count and keep
+   that error, which the Host never sees. It is the session's error, and a discard
+   is its consequence. One case differs: when the application asked for a FINISH or
+   CANCEL and nothing was discarded, a failed read is a clean close, and a frame
+   still in flight is decided by its own write, whose failure is the session's
+   error. After a clean end of the partner's stream, drain actions and finish the
+   writer before this call. A discard is then itself the session's error.
+
+   The session is retired on every outcome the Host reports for the close,
+   including a discard, so finish teardown. A repeated call returns the same
+   result. Refused arguments, a call from inside a callback, and a call from the
+   wrong thread retire nothing. Memory remains owned until
+   glowcap_host_session_release. */
+int32_t glowcap_host_session_transport_closed(GlowcapHostSession *session, const uint8_t *message, size_t message_len, uint32_t frames_unwritten);
 /* Record the exporter locator to embed in gives whose exporter is session, overriding the session record. Null clears the override; otherwise the Host validates and clones the borrowed locator view. */
 int32_t glowcap_host_session_set_exporter_location(GlowcapHostSession *session, const GlowcapLocatorView *locator);
 /* Read the typed cause of this session's most recent LOCAL dispatch failure

@@ -72,13 +72,13 @@ impl Drop for CapabilityGuard {
 /// Drain the parked GC releases: one release delta per reclaimed token. The
 /// op:gc-exports flush rides the kick `CapabilityGuard::drop` scheduled when it
 /// parked the id, so the drain itself never kicks. A token leaves the queue
-/// only after its FFI release commits. Called at the head of Host progress
-/// and whenever a finalizer schedules it.
-pub(crate) fn drain(host: &HostShared) -> crate::Result<()> {
+/// only after its FFI release commits. For verbs and the driver loop, which
+/// also answer for a failure a detached task retained.
+pub(crate) fn drain(host: &Rc<HostShared>) -> crate::Result<()> {
 	if let Some(failure) = host.take_background_failure() {
 		return Err(failure);
 	}
-	release_parked(host)
+	host.release_dropped()
 }
 
 /// Whether a drop left a release that no drain has made yet.
@@ -88,7 +88,8 @@ pub(crate) fn parked(host: &HostShared) -> bool {
 		&& host.resolver_abandon_pending.borrow().is_empty())
 }
 
-/// The releases of [`drain`], for a drain that has already begun.
+/// The releases of [`drain`] alone, for the action drain, which never takes the
+/// retained failure.
 pub(crate) fn release_parked(host: &HostShared) -> crate::Result<()> {
 	if host.raw().is_null() {
 		retire(host);
@@ -259,15 +260,17 @@ mod tests {
 		let host = owner.shared();
 		host.gc_pending.borrow_mut().push_back(u64::MAX);
 
-		let refusal = drain(&host).expect_err("an unknown Host capability must be refused");
+		let refusal = release_parked(&host).expect_err("an unknown Host capability must be refused");
 		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
 
 		host.record_background_failure(refusal.clone());
 		assert_eq!(drain(&host).unwrap_err(), refusal);
 		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
 
-		let retry = drain(&host).expect_err("the retained token must be retried");
-		assert_eq!(retry, refusal);
+		drain(&host).expect("a release that fails is no verb's failure");
+		let failures = owner.take_failures().unwrap();
+		assert_eq!(failures.len(), 1, "{failures:?}");
+		assert_eq!(failures[0].operation, "host.drain");
 		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
 	}
 

@@ -37,11 +37,14 @@
   (when (exn? (car outcome)) (fail (format "~a raised ~a" what (exn-message (car outcome)))))
   (car outcome))
 
-;; Park `thunk` on a thread and end that thread the way `end!` does.
+;; Park `thunk` on a thread and end that thread the way `end!` does. An idle place says
+;; that the thread has made its call, and the short wait lets a call that returns at
+;; once say so.
 (define (park-and-end what end! thunk)
   (define owner (make-custodian))
   (define parked (parameterize ([current-custodian owner]) (thread thunk)))
-  (expect (not (sync/timeout 0.2 parked)) (format "~a: the call did not park" what))
+  (expect (sync/timeout 5 (system-idle-evt)) (format "~a: the place never turned idle" what))
+  (expect (not (sync/timeout 0.05 parked)) (format "~a: the call did not park" what))
   (end! parked owner)
   (expect (sync/timeout 5 parked) (format "~a: the thread outlived its end" what)))
 

@@ -76,8 +76,8 @@
   (sync-idle!))
 
 ;; Section: a read fails while frames wait to be written. The read's error is what the
-;; close raises, whatever a later read would answer. Frames the library still held are
-;; its one consequence, and a frame the writer already took has none.
+;; close raises, whatever a later read would answer. The discarded output is its one
+;; consequence, whether the library still held a frame or the writer had taken it.
 (for* ([after-first (in-list '(raise end))]
        [notes (in-list '(1 2))])
   (define-values (r silent _call) (open-waiting-rig))
@@ -86,13 +86,10 @@
     (close-with-failed-read r (lambda () (close-to-finish! (rig-accepted r)))
                             #:after-first after-first))
   (define (read-error? outcome)
-    (if (= notes 1)
-        (eq? outcome read-error)
-        (and (discard-kept? outcome ERR-IO "QueuedOutputDiscarded")
-             (regexp-match? #rx"the read failed" (exn-message outcome)))))
+    (and (discard-kept? outcome ERR-IO "QueuedOutputDiscarded")
+         (regexp-match? #rx"the read failed" (exn-message outcome))))
   (expect (read-error? closed)
-          (format "a close that loses ~a frames raises: ~s, then ~s" notes closed
-                  (and (exn:fail:glowcap? closed) (exn:fail:glowcap-secondary-name closed))))
+          (format "a close that loses ~a frames raises: ~s" notes closed))
   (expect (read-error? served) (format "its serve raises the same: ~s" served))
   (close-rig! r))
 (printf "racket test OK: a read that fails over unwritten output fails its close\n")
@@ -128,6 +125,28 @@
   (expect (eq? (car (session-vow-state call)) 'failed) "the unanswered call breaks")
   (close-rig! r))
 (printf "racket test OK: a read that fails with nothing unwritten leaves its close clean\n")
+
+;; Section: the last frame of a finish is its abort, whose loss costs the partner
+;; nothing. A read that fails while the writer holds only that frame leaves the close
+;; clean once the frame is written.
+(let ()
+  (define r (open-rig void))
+  (define read-failed (make-semaphore 0))
+  (define aborting? #f)
+  (set-box! (rig-on-write r)
+            (lambda ()
+              (set! aborting? #t)
+              (host-bump-progress! (rig-exporter r))
+              (sync (semaphore-peek-evt read-failed))
+              (sync-idle!)))
+  (define-values (closed served)
+    (close-with-failed-read r (lambda () (close-to-finish! (rig-accepted r)))
+                            #:when (lambda () aborting?)
+                            #:on-failure (lambda () (semaphore-post read-failed))))
+  (expect (void? closed) (format "a finish that loses only its abort is clean: ~s" closed))
+  (expect (void? served) (format "the serve of that finish is clean: ~s" served))
+  (close-rig! r))
+(printf "racket test OK: a finish that loses only its abort is clean\n")
 
 ;; Section: a close that cancels owes no output, so its failed read decides nothing. The
 ;; frame in flight does: a write that completes leaves the close clean, a write that
@@ -167,21 +186,29 @@
 (printf "racket test OK: a cancelled close is decided by the frame in flight\n")
 
 ;; Section: a finish that ran out of its grace period is cancelled by the library. A read
-;; that fails after that leaves the missed grace as the close's error.
-(let ()
+;; that fails after that leaves the missed grace as the close's error, and the serve of
+;; a session that its Host closed returns.
+(for ([scope (in-list '(session host))])
   (define-values (r silent _call) (open-waiting-rig))
   (define read-failed (make-semaphore 0))
   (park-notes! r silent 1
                #:parked (lambda (_r) (sync (semaphore-peek-evt read-failed)) (sync-idle!)))
   (define c (rig-accepted r))
-  (define-values (closed _served)
-    (close-with-failed-read r (lambda () (session-close! c #:pending 'finish #:grace-ms 50))
+  (define (close!)
+    (case scope
+      [(session) (session-close! c #:pending 'finish #:grace-ms 50)]
+      [else (host-close! (rig-exporter r) #:pending 'finish #:grace-ms 50)]))
+  (define-values (closed served)
+    (close-with-failed-read r close!
                             #:when (lambda () (outbound-close-delivered? (session-outbound c)))
                             #:on-failure (lambda () (semaphore-post read-failed))))
   (expect (and (exn:fail:glowcap? closed)
                (= (exn:fail:glowcap-code closed) ERR-TIMEOUT)
-               (regexp-match? #rx"exhausted its grace period" (exn-message closed)))
-          (format "a finish out of grace keeps that error: ~s" closed))
+               (not (regexp-match? #rx"the read failed" (exn-message closed)))
+               (zero? (exn:fail:glowcap-secondary-count closed)))
+          (format "a ~a finish out of grace keeps that error: ~s" scope closed))
+  (expect (not (and (exn? served) (regexp-match? #rx"the read failed" (exn-message served))))
+          (format "the serve of a ~a finish out of grace: ~s" scope served))
   (close-rig! r))
 (printf "racket test OK: a finish out of grace is a cancelled close\n")
 

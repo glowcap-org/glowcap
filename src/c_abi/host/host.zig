@@ -475,6 +475,21 @@ pub fn glowcap_host_fetch_at(
 /// its session held for outbound room. Both may synchronously invoke a
 /// `GlowcapHostBehavior`. Binding runtimes must install their Host delivery
 /// context around every drain call.
+///
+/// A call that runs out of memory returns `GLOWCAP_ERR_INTERNAL` before it hands
+/// out an action. No action or authority is lost. The failure is the Host's and
+/// no session's, so keep the session whose task ran the drain, with its output.
+///
+/// One rule covers every retry of a drain that ran out of memory. Wait
+/// `GLOWCAP_DRIVER_MEMORY_RETRY_MS` and make one try, at that
+/// fixed interval, for as long as the Host lives. An open session puts no bound on
+/// it and hears nothing of it. A session in its handshake keeps its handshake
+/// deadline, and a FINISH its grace. A session whose partner ended its stream, or
+/// that ended with its CLOSE still queued, has `GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS`
+/// from the first failed drain that found it so. Then close its transport and call
+/// `glowcap_host_session_transport_closed`. That session's error is a timed-out
+/// close, with what the call says was discarded as its consequence. No other
+/// session is touched, and the retries go on for the work that is left.
 pub fn glowcap_host_next_action(host: ?*GlowcapHost, out_action: ?*GlowcapHostAction) callconv(.c) i32 {
     shared.lastErrorClear();
     return host_actions.next(host, out_action);

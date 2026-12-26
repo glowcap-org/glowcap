@@ -195,14 +195,25 @@ pub const TurnParticipant = struct {
 
 pub const TurnBreak = struct { port: *Port, answer: engine.OutboundAnswerTarget };
 
-/// Hears why a told turn broke, since a tell has no answer to carry it. The
-/// Vat calls it once for each told turn that fails or breaks its call, and for
-/// a tell whose turn could not open. `broken` borrows the turn arena for the
-/// call. `code` is the behavior's own `Turn.refusal_code`. `func` runs no
-/// behavior and does not enter the Vat. Its owner embeds this value and
-/// outlives the Vat that points at it.
+/// Why a tell did nothing it was sent for. Its text is borrowed for the call
+/// that reports it.
+pub const ToldFailure = union(enum) {
+    /// The told turn failed or broke its call. `code` is the behavior's own
+    /// `Turn.refusal_code`.
+    broke: struct { broken: engine.Broken, code: i32 },
+    /// No behavior ran: the turn could not open, or what the tell waited on
+    /// takes no message. `err` is what a direct tell is refused with, which
+    /// is any error a send reports, and `detail` is the reason behind it.
+    undelivered: struct { err: anyerror, detail: []const u8 },
+};
+
+/// Hears why a tell failed, since it has no answer to carry the reason. It is
+/// called once for each told turn that broke and for each tell that was
+/// admitted and could not be delivered. `func` runs no behavior and does not
+/// enter the Vat. Its owner embeds this value and outlives the Vat that points
+/// at it.
 pub const ToldFailureObserver = struct {
-    func: *const fn (self: *const ToldFailureObserver, broken: engine.Broken, code: i32) void,
+    func: *const fn (self: *const ToldFailureObserver, failure: ToldFailure) void,
 };
 
 /// One single-threaded container of local objects, the Goblins-shaped layer
@@ -486,6 +497,7 @@ pub const Vat = struct {
     }
 
     pub const hasRetiredState = frame.hasRetiredState;
+    pub const reportUndeliveredTell = frame.reportUndeliveredTell;
 
     /// Add one explicit root to a live actor row (ADR-0014). Tolerant of an
     /// absent row: a rooting relationship can outlive a row `restore` removed,
@@ -542,6 +554,7 @@ pub const Vat = struct {
 
     pub const openIngress = ingress_mod.openIngress;
     pub const hasIngress = ingress_mod.hasIngress;
+    pub const hasQueuedTurn = ingress_mod.hasQueuedTurn;
     pub const closeIngress = ingress_mod.closeIngress;
     pub const discardFreshIngress = ingress_mod.discardFreshIngress;
     pub const cancelIngress = ingress_mod.cancelIngress;

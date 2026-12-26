@@ -225,7 +225,7 @@ test "core host: opening dial: an address transport's dial is joined the same wa
 
     // The closed shell remains retained until release. It cannot serve
     // new enlivens, including during an application's new handshake.
-    try client.transportClosed(first.session, "transport gone");
+    try client.transportClosed(first.session, "transport gone", 0);
     const replacement = try client.openDialedLocator(.hintless("tcp", address));
     try std.testing.expect(!replacement.sessionOpen());
     try std.testing.expectError(error.HandshakeIncomplete, client.enlivenSelectOrDial(tcpSturdyref(address, "gadget")));

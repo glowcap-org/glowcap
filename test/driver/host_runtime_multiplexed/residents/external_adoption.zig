@@ -33,7 +33,9 @@ const opts = residents.opts;
 /// `departs_on_close`, the closed bit also ends the partner for good: every
 /// later write answers would-block and no writable record follows, as a
 /// transport that lost its peer reports. `write_attempts` counts every write
-/// and `write_fails` answers each with a fault. A runtime that serves two of
+/// and `write_fails` answers each with a fault. `held_failure` is the failure
+/// the runtime can claim, and `close_failure` is what a close that completes
+/// reports. A runtime that serves two of
 /// these tells them apart by `conn` and `key_seed`, and by the transport name
 /// each is registered under.
 pub const ExternalAdoptionResident = struct {
@@ -60,6 +62,8 @@ pub const ExternalAdoptionResident = struct {
     departed: bool = false,
     write_attempts: usize = 0,
     write_fails: bool = false,
+    held_failure: ?net.carrier_failure.Report = null,
+    close_failure: ?net.carrier_failure.Report = null,
     conn: usize = conn_id,
     key_seed: u8 = 0x5d,
     /// A resident that declares `conn_abort`. An abort records its mode.
@@ -106,6 +110,7 @@ pub const ExternalAdoptionResident = struct {
         .external_claim = .{ .claim_external = claimExternal },
         .try_read = tryRead,
         .try_write = tryWrite,
+        .take_failure = takeFailure,
         .conn_close = connClose,
         .conn_remote_key = connRemoteKey,
     };
@@ -207,11 +212,17 @@ pub const ExternalAdoptionResident = struct {
         return @intCast(bytes.len);
     }
 
+    fn takeFailure(ctx: *anyopaque, _: usize) ?net.carrier_failure.Report {
+        const self = of(ctx);
+        defer self.held_failure = null;
+        return self.held_failure;
+    }
+
     fn connClose(ctx: *anyopaque, conn: usize, _: net.multiplexed_resident.CloseMode) net.multiplexed_resident.TeardownOutcome {
         const self = of(ctx);
         std.debug.assert(conn == self.conn);
         self.close_calls += 1;
-        if (self.close_completes) return .complete;
+        if (self.close_completes) return if (self.close_failure) |report| .{ .failed = report } else .complete;
         if (!self.close_ready) return .pending;
         var failure = glowcap.foundation.FailureChain.init(error.ResidentCloseFailed);
         failure.note(error.ResidentCloseCleanupFailed);

@@ -121,9 +121,22 @@ it with a transport connection, and repeats three operations:
 
 A take runs no behavior. When it makes room for calls the session held, their
 work runs in the next drain, so drain again after a take that returned a frame.
+
 When the partner ends its stream, write every queued frame before you call
-`glowcap_host_session_transport_closed`. That call returns
-`GLOWCAP_ERR_SESSION` when it discards received input or queued output.
+`glowcap_host_session_transport_closed`. Its last argument counts
+the frames you took and have not finished writing, including any you have
+buffered and not flushed to the transport. The call returns
+`GLOWCAP_ERR_SESSION` when received input or output for the partner is
+discarded. A frame that only releases, and the `op:abort` that ends a finish,
+cost the partner nothing when they are lost, so neither is discarded output.
+After a failed read or write, that error stays yours to report, with
+the discard as its consequence.
+
+A failed `glowcap_host_pump_drain` belongs to the Host, not to the session
+whose task ran it. Nothing is lost, so keep the session and drain again after
+`GLOWCAP_DRIVER_MEMORY_RETRY_MS`. The declaration of `glowcap_host_next_action`
+states the whole retry rule: what bounds it for each session, and what to report
+when a bound passes.
 
 `feed_bytes` accepts canonical Syrup byte strings (`length:body`) and owns split
 or coalesced input plus the bounded tail. Whole-frame `feed` and

@@ -7,8 +7,9 @@ import functools
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
+from .. import _constants as _abi
 from .._action import _Handlers, _park_actions, _run_action
-from .._errors import _check_host
+from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host
 from .._trampoline import _inside_callback, _inside_turn
 from .finalizer import _drain_deferred_finalizer_states, _parked_releases
@@ -32,6 +33,8 @@ async def _next_loop_turn() -> None:
 
 class _ProgressMixin(HostMixinBase):
     _waiting_drain: asyncio.Task[None] | None
+    _drain_failing: bool
+    _drain_retry: asyncio.TimerHandle | None
 
     @functools.cached_property
     def action_handlers(self) -> _Handlers:
@@ -252,6 +255,51 @@ class _ProgressMixin(HostMixinBase):
         finally:
             self._cancelling_dials.discard(key)
 
+    @property
+    def drain_failing(self) -> bool:
+        """Whether the last action drain failed. Binding-internal."""
+        return self._drain_failing
+
+    def _drain_ended(self, failure: GlowcapError | None) -> None:
+        """Apply the retry rule ``glowcap_host_next_action`` states. A failed
+        drain is the Host's failure and loses no action, so the Host records a
+        run of failures once and makes one try every ``DRIVER_MEMORY_RETRY_MS``
+        while it lives. Every other kick waits for that try."""
+        if failure is None:
+            if self._drain_failing:
+                self._drain_failing = False
+                self.signal_close_activity()
+            return
+        if not self._drain_failing:
+            self._drain_failing = True
+            self._record_callerless_failure("host.drain", failure)
+        self._drain_retry = asyncio.get_running_loop().call_later(_abi.DRIVER_MEMORY_RETRY_MS / 1000, self._retry_drain)
+        for session in tuple(self._sessions.values()):
+            session.bound_failed_drain()
+
+    def _retry_drain(self) -> None:
+        self._drain_retry = None
+        self.schedule_kick()
+
+    def _retire_drain_retry(self) -> None:
+        """End the retries with the Host. Binding-internal."""
+        if self._drain_retry is not None:
+            self._drain_retry.cancel()
+            self._drain_retry = None
+        self._drain_failing = False
+
+    async def drain_for(self, session: Session) -> None:
+        """Drain until no action waits, for a session that cannot go on before
+        that. A failing drain holds it until a retry succeeds or the session is
+        released, which its close deadline bounds once it is ending.
+        Binding-internal."""
+        while True:
+            await self.kick_actions()
+            if not self._drain_failing or session.released:
+                return
+            self._drain_progress.clear()
+            await self._drain_progress.wait()
+
     async def kick_actions(self) -> None:
         """Run the shared C action drain, then honor each parked arm. Reentrant
         by necessity: the DIAL arm's dial executor establishes a whole new
@@ -264,7 +312,8 @@ class _ProgressMixin(HostMixinBase):
         drain returns (same as Racket's ``drain-host-actions!``). A no-op
         inside a hosted turn: the host refuses the driving verbs there, and
         everything the turn enqueued pumps when the enclosing feed unwinds
-        into this same drain. Binding-internal."""
+        into this same drain. A failed drain raises nothing here: see
+        :meth:`_drain_ended`. Binding-internal."""
         task = asyncio.current_task()
         admitted_task = task if task is not None and task not in self._action_drains else None
         if admitted_task is not None:
@@ -284,22 +333,21 @@ class _ProgressMixin(HostMixinBase):
             if not self._raw:
                 return
             while True:
-                if not self._raw:
+                if not self._raw or self._drain_retry is not None:
                     return
                 # The FFI drain resumes queued Host work before its first
                 # external action and may synchronously invoke a behavior.
                 parked, yielded, drain_failure = _park_actions(self)
-                if not parked and not yielded and drain_failure is None:
+                self._drain_ended(drain_failure)
+                if not parked and not yielded:
                     return
-                first_failure: Exception | None = drain_failure
                 for action in parked:
                     # One failing action must not strand the rest of the drain:
                     # work behind it can belong to another live session.
                     try:
                         await _run_action(self, action)
                     except Exception as error:
-                        if first_failure is None:
-                            first_failure = error
+                        self._record_terminal_failure(error)
                 # A drained batch may have advanced close-relevant state
                 # (FLUSH, CLOSE, SETTLE, dial retirement); wake any parked
                 # close driver. Signaling only when work ran keeps a close
@@ -307,8 +355,6 @@ class _ProgressMixin(HostMixinBase):
                 # armed.
                 if parked:
                     self.signal_close_activity()
-                if first_failure is not None:
-                    raise first_failure
                 if yielded:
                     await _next_loop_turn()
         finally:

@@ -9,7 +9,7 @@ const driver_core = driver.core;
 const HostRuntime = driver.HostRuntime;
 const Rig = @import("pressure_rig.zig").Rig;
 
-pub const retry_ms = HostRuntime.testing.memory_retry_ms;
+pub const retry_ms = driver.memory_retry_ms;
 
 /// The completion sink: what it does on `reserve`, and what it saw.
 pub const Sink = struct {

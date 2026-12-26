@@ -80,9 +80,10 @@ it closes. `session-serve` returns once that is written. It raises if a write
 fails, or if the partner does not read the rest within five seconds.
 
 On the same kind of session, a read that fails while a finishing close still has
-frames to write is the result of that close. With nothing left to write, the close
-is clean. A cancelling close ignores the failed read. It raises if a write it had
-begun fails or misses the close deadline.
+frames to write is the result of that close. The close is clean when nothing is left
+to write, or only the abort that ends the session. A cancelling close ignores the
+failed read, and so does one whose grace period ran out. Either raises if a write it
+had begun fails or misses the close deadline.
 
 `session-serve` raises when its session ends in failure. Catching that inside
 the loop keeps the server accepting the next session.

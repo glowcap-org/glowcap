@@ -149,6 +149,13 @@ pub fn hasIngress(self: *const Vat, ingress: IngressId) bool {
     return ingress == .local or self.ingresses.contains(ingress);
 }
 
+/// Whether a turn waits on `ingress` for a drive to run it.
+pub fn hasQueuedTurn(self: *const Vat, ingress: IngressId) bool {
+    if (ingress == .local) return self.local_ingress.pending_turns != 0;
+    const state = self.ingresses.get(ingress) orelse return false;
+    return state.pending_turns != 0;
+}
+
 fn acquireQueueChunk(self: *Vat) std.mem.Allocator.Error!*QueueChunk {
     if (self.spare_chunk) |chunk| {
         self.spare_chunk = null;

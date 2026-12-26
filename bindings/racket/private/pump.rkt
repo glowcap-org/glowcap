@@ -23,7 +23,6 @@
          "errors.rkt"
          "atomic.rkt"
          "async.rkt"
-         "pending-writes.rkt"
          "host/state.rkt"
          (only-in "host/owed-fires.rkt" call-with-drain-claim)
          "claim.rkt"
@@ -51,8 +50,9 @@
 (provide (all-from-out "drain-effects.rkt")
          with-session-drain
          drain-host!
+         bound-session-end!
+         session-terminated?
          HANDSHAKE-TIMEOUT-MS
-         pending-writes-clear!
          await-session-written!
          feed-bytes!
          handle-transport-loss!
@@ -90,23 +90,21 @@
 ;; drain what it queued, all inside one `with-host-drain`. A library call can commit
 ;; its work and still report a failure, so a `thunk` that raises has its actions
 ;; drained and their effects run or deferred before its failure is raised. A
-;; failure of the drain itself becomes that failure's secondary. A break is not
-;; a failure and escapes at once.
+;; failure of the drain itself is the Host's, which keeps it. A break is not a
+;; failure and escapes at once.
 (define (with-session-drain c thunk)
   (define m (session-host c))
   (define failure #f)
-  (define drain-failure
-    (with-handlers ([raised-failure? values])
-      (with-host-drain m #:allow-released? #t
-        (lambda ()
-          (cond
-            [(or (session-released? c) (unbox (host-released? m))) no-drain-effects]
-            [else
-             (with-handlers ([raised-failure? (lambda (error) (set! failure error))])
-               (thunk))
-             (drain-host-actions! m)])))
-      #f))
-  (raise-retained-failures failure drain-failure))
+  (with-handlers ([raised-failure? (lambda (error) (record-host-runtime-failure! m error))])
+    (with-host-drain m #:allow-released? #t
+      (lambda ()
+        (cond
+          [(or (session-released? c) (unbox (host-released? m))) no-drain-effects]
+          [else
+           (with-handlers ([raised-failure? (lambda (error) (set! failure error))])
+             (thunk))
+           (drain-host-actions! m)]))))
+  (when failure (raise failure)))
 
 ;; Drain actions under the lock, run their effects after it releases, and wake
 ;; every parked pump. A no-op inside a hosted turn: the
@@ -234,16 +232,9 @@
                (not (= rc WOULD-BLOCK))
                (not (and (= rc ERR-CLOSED) input-was-closed?))
                (capture-feed-refusal c rc)))
-        (define release-failure
-          (with-handlers ([raised-failure? values])
-            (host-drain-parked-releases! m)
-            #f))
-        (define failure
-          (if (and callback-failure release-failure)
-              (retain-cleanup-failure callback-failure release-failure)
-              (or callback-failure release-failure)))
+        (host-drain-parked-releases! m)
         (define fx
-          (merge-drain-effects (drain-effects '() #f #t failure) (drain-host-actions! m)))
+          (merge-drain-effects (drain-effects '() #f #t callback-failure) (drain-host-actions! m)))
         (define (covering) (outbound-request! (session-outbound c)))
         (values fx
                 (cond
@@ -256,10 +247,14 @@
 ;; still admits input and its new failures must not become clean cancellation.
 ;; The call-scoped u32 projection is named in the memory ledger.
 (define (input-already-closed? c)
-  (and (session-close-begun? c)
-       (let-values ([(rc state) (glowcap_host_session_lifecycle_state (session-ptr c))])
-         (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
-         (or (lifecycle-closed? state) (= state LIFECYCLE-TERMINATING)))))
+  (and (session-close-begun? c) (session-terminated? c)))
+
+;; Whether the library has ended `c`, delivered its CLOSE or not. The caller holds the
+;; Host lock.
+(define (session-terminated? c)
+  (define-values (rc state) (glowcap_host_session_lifecycle_state (session-ptr c)))
+  (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
+  (or (lifecycle-closed? state) (= state LIFECYCLE-TERMINATING)))
 
 ;; Act on one feed's outcome outside the host lock. A refused input waits
 ;; until the core drains its outbound queue below the high-water mark, so the
@@ -315,24 +310,22 @@
   (end-lost-session! c))
 
 ;; Drain the Host and wait for the writer until neither leaves the other anything,
-;; then report the transport closed. A failure is recorded and ends the flush.
+;; then report the transport closed. The close deadline ends the session, and that ends
+;; the flush.
 (define (flush-ended-read! c)
   (define m (session-host c))
-  (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (unless (session-released? c)
-                       (record-session-wire-failure! c error)))])
-    (let loop ()
-      (define wake (host-progress-evt m))
-      (unless (session-released? c)
-        (drain-host! m)
-        (unless (report-written-session-closed! c)
-          (park 'session-end wake)
-          (loop))))))
+  (let loop ()
+    (unless (session-released? c)
+      (define wake (host-progress-evt m #:allow-released? #t))
+      (drain-host! m #:unless (lambda () (session-released? c)))
+      (unless (report-written-session-closed! c)
+        (park 'session-end wake)
+        (loop)))))
 
 ;; Report the transport closed if the Host and the writer are both done with what
 ;; `c` queued, and return whether the session has ended. One locked section drains
-;; the Host, checks, and reports, so nothing is queued in between.
+;; the Host, checks, and reports, so nothing is queued in between. While the Host's
+;; drain is failing, the library may still hold actions for `c`.
 (define (report-written-session-closed! c)
   (define m (session-host c))
   (with-host-drain m #:allow-released? #t #:idle-silent? #t
@@ -342,13 +335,25 @@
         [else
          (define fx (drain-host-actions! m))
          (cond
-           [(or (drain-effects-failure fx)
-                (drain-effects-resume fx)
+           [(or (drain-effects-resume fx)
+                (unbox (host-drain-failing? m))
                 (not (outbound-settled? (session-outbound c))))
             (values fx #f)]
            [else
             (report-transport-closed! c)
             (values (merge-drain-effects fx (drain-host-actions! m)) #t)])]))))
+
+;; Bound the end of a session that is over and waits only for a drain that fails, and
+;; end it when that bound passes. A session whose end is already bounded has its own
+;; thread for that. The caller is in an atomic section.
+(define (bound-session-end! c)
+  (when (arm-session-close-deadline! c)
+    (define wait (unbox (session-close-deadline c)))
+    (void
+     (kept-thread
+      (lambda ()
+        (park 'session-end (semaphore-peek-evt (close-wait-done wait)))
+        (end-lost-session! c))))))
 
 ;; Mark the transport lost and owe the session's end on the Host, for this
 ;; thread's drain claim. Returns the fire that ends it. If this thread ends first,
@@ -412,31 +417,30 @@
    c (make-glowcap-error ERR-CLOSED "session: the thread reading this session was ended during a read"))
   (call-with-drain-claim (lambda () ((lose-session-transport! c)))))
 
-;; Keep what a read of `c` raised, and return whether it ends the session here. A
-;; wake is a value and never raises, so a raised read means a failed transport or one
-;; this side closed. Whoever closes the transport ends the session, and nothing reads
-;; on. A close that cancels owes no output, so it goes on without the read, and a frame
-;; in flight is decided by its own write. A failure outside a close is the session's
-;; own. Under a finishing close, `report-transport-closed!` decides whether it cost
-;; anything. Once the library has delivered its CLOSE, the writer holds the last
-;; frames, so this waits until it takes them or has none. Neither waits on the partner.
-;; A writer with none ends the session.
-(define (read-failure-ends-session? c error)
-  (define (writer-holds-frames?)
-    (define wake (host-progress-evt (session-host c)))
-    (cond
-      [(unbox (session-frames-in-hand? c)) #t]
-      [(outbound-settled? (session-outbound c)) #f]
-      [else (park 'session-end wake) (writer-holds-frames?)]))
-  (cond
-    [(or (unbox (session-read-ended? c))
-         (claim-taken? (session-transport-close-claim c))
-         (session-close-cancelled? c))
-     #f]
-    [(session-close-begun? c)
-     (set-box! (session-read-failure c) error)
-     (or (not (outbound-close-delivered? (session-outbound c))) (writer-holds-frames?))]
-    [else (record-session-wire-failure! c error) #t]))
+;; End the reading of `c` after a read raised `error`, and return what the reader does
+;; next. A wake is a value and never raises, so either this side closed the transport,
+;; and whoever closed it ends the session, or the transport failed. The library then
+;; decides from one report. A failure that is the session's error closes the transport
+;; at once. Otherwise the close is clean, and the CLOSE that the report queued ends the
+;; session once the writer has written the frame it holds, or its deadline passes.
+(define (end-failed-read! c error)
+  (define m (session-host c))
+  (with-host-drain m #:allow-released? #t
+    (lambda ()
+      (cond
+        [(or (unbox (session-read-ended? c))
+             (claim-taken? (session-transport-close-claim c))
+             (session-released? c)
+             (unbox (host-released? m)))
+         (set-box! (session-read-ended? c) #t)
+         (values no-drain-effects 'woke)]
+        [else
+         (report-transport-closed! c #:read-failure error)
+         (define next
+           (cond
+             [(unbox (session-wire-failure c)) (cons 'lost (lose-session-transport! c))]
+             [else (set-box! (session-read-ended? c) #t) 'woke]))
+         (values (drain-host-actions! m) next)]))))
 
 ;; One reader step. The first step on an open session resumes the frames the
 ;; Host held behind the handshake hello and returns without
@@ -463,7 +467,6 @@
      ;; as the session's end, so a break after it changes nothing. A partner that
      ;; ends its stream after the handshake may still read, so that session ends
      ;; once its output is written.
-     (define (lose!) (cons 'lost (lose-session-transport! c)))
      (define got
        (or (unbox unfed)
            (parameterize-break #f
@@ -471,10 +474,7 @@
                (with-handlers ([(lambda (raised) (not (exn:break? raised)))
                                 ;; A break lands only at the read's wait, which
                                 ;; took nothing, so the session stays live.
-                                (lambda (error)
-                                  (cond
-                                    [(read-failure-ends-session? c error) (lose!)]
-                                    [else (set-box! (session-read-ended? c) #t) 'woke]))])
+                                (lambda (error) (end-failed-read! c error))])
                  (parameterize ([current-read-breakable? breakable?])
                    ((async-transport-read-some! (async-connection-transport ac)) wake))))
              (cond
@@ -482,7 +482,7 @@
                [(eof-object? taken)
                 (cond
                   [(unbox (async-connection-tail-resumed? ac)) (end-read-session! c) 'woke]
-                  [else (lose!)])]
+                  [else (cons 'lost (lose-session-transport! c))])]
                [else taken]))))
      (cond
        [(eq? got 'woke) (void)]

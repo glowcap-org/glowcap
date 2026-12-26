@@ -54,7 +54,7 @@
 ;; takes otherwise is the library's.
 (expect (= (current-transport-close-ms) DRIVER-TRANSPORT-CLOSE-MS)
         "a close takes the library's bound")
-(define close-ms 500)
+(define close-ms 200)
 (parameterize ([current-transport-close-ms close-ms])
   (with-socket-pair
     (lambda (dialed dialer sink reader out)

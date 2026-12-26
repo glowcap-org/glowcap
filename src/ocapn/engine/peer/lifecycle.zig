@@ -101,7 +101,7 @@ pub fn deinit(self: *Peer) void {
     for (self.pending_send.pending()) |*pending| pending.item.deinit(self);
     self.pending_send.deinit(self.allocator);
 
-    for (self.outbound.pending()) |*frame| frame.deinit();
+    for (self.outbound.pending()) |*row| row.frame.deinit();
     self.outbound.deinit(self.allocator);
 
     self.session_state.retireAnswerPipelineTargets();

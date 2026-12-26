@@ -1,12 +1,12 @@
 // An open session pair over an in-memory channel, with the partner's reads,
 // writes, and end of stream under the test's control.
-import { DESIGNATOR_SCHEME_ADDRESS } from "@glowcap/abi";
+import { DESIGNATOR_SCHEME_ADDRESS, INTERNAL } from "@glowcap/abi";
 import { Host } from "../runtime/host.ts";
 import { bareLocator } from "../runtime/locator.ts";
 import { type Channel, Session } from "../runtime/session.ts";
 import { Ref } from "../runtime/value.ts";
 import { assert } from "./assert.ts";
-import { channelPair, type PairedChannel } from "./channel_pair.ts";
+import { channelPair, type PairedChannel, within } from "./channel_pair.ts";
 
 const TELLS = 5;
 
@@ -63,6 +63,8 @@ export async function withRig(
 		assert(service instanceof Ref, "the fetch settled without a capability");
 		await check({ accepted, dialed, acceptSide, dialSide, service, heard: [], acceptedServing, dialedServing });
 	} finally {
+		// A Host whose drains still fail would never finish its close.
+		if (exporter instanceof BusyHost) exporter.failingPops = 0;
 		// best-effort: the test already asserted each session's own outcome.
 		await exporter.close().catch(() => {});
 		await dialer.close().catch(() => {});
@@ -132,4 +134,94 @@ export function callThenEnd(rig: Rig, ended?: () => void): Promise<PromiseSettle
 	});
 	const reply = dialed.send(service, "call", [inbox, "last-argument"]);
 	return Promise.allSettled([reply]).then(([result]) => result);
+}
+
+/** Close the accepted session behind three replies, and fail its read `turns`
+ * microtasks later, or once the close needs nothing more when that is null. A
+ * `waiting` close also has a call the partner never answers. */
+export async function failReadUnderClose(
+	pending: "finish" | "cancel",
+	waiting: boolean,
+	turns: number | null,
+): Promise<{
+	readonly written: number;
+	/** The writes through the last frame the partner was owed. */
+	readonly owed: number;
+	readonly closed: PromiseSettledResult<void>;
+	readonly lost: Error;
+}> {
+	const lost = new Error("the read failed");
+	let writes = 0;
+	let written = 0;
+	let offered = 0;
+	let owed = 0;
+	let closed: PromiseSettledResult<void> = { status: "fulfilled", value: undefined };
+	await withRig(async (rig) => {
+		const { accepted, acceptSide, dialed } = rig;
+		const names = ["first", "second", "last"];
+		for (const name of names) accepted.host.publish(name, () => null);
+		dialed.host.publish("ask", () => new Promise<null>(() => {}));
+		const asked = waiting ? outcome(accepted.send(await accepted.fetch("ask"), "ask", []).then(() => {})) : null;
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		const parked = Promise.withResolvers<void>();
+		const resumed = Promise.withResolvers<void>();
+		const write = acceptSide.write;
+		acceptSide.write = (data) => {
+			parked.resolve();
+			offered++;
+			// A frame's prefix comes first, so its body moves the mark past both.
+			if (/op:(deliver|listen)/.test(new TextDecoder().decode(data))) owed = offered;
+			// Each write takes a few turns, so the read can fail during it.
+			const writing = resumed.promise.then(() => null).then(() => write(data));
+			// tolerant: the writer reads this rejection from the same promise.
+			void writing.then(() => writes++, () => {});
+			return writing;
+		};
+		const read = Promise.withResolvers<never>();
+		// Counted in the same turn that the serve loop sees the failure.
+		void read.promise.catch(() => written = writes);
+		deliverTogether(rig, "last", () => acceptSide.read = () => read.promise);
+		const fetched = Promise.allSettled(names.map((name) => dialed.fetch(name)));
+		await within(parked.promise, 2_000, "the first reply's write");
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		const closing = outcome(accepted.close(pending === "finish" ? { pending, graceMs: null } : { pending }));
+		resumed.resolve();
+		if (turns === null) await new Promise((resolve) => setTimeout(resolve, 5));
+		else for (let turn = 0; turn < turns; turn++) await null;
+		read.reject(lost);
+		closed = await within(closing, 2_000, `the close whose read failed at turn ${turns}`);
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(served.status === closed.status, `turn ${turns}: serve was ${served.status}`);
+		// best-effort: the partner may still be writing to the channel that closed.
+		await outcome(dialed.close());
+		await fetched;
+		if (asked !== null) await within(asked, 2_000, "the unanswered call");
+	});
+	return { written, owed, closed, lost };
+}
+
+/** A Host whose action drains each last until `hold` settles, and whose next
+ * `failingPops` pops run out of memory. */
+export class BusyHost extends Host {
+	hold: (() => Promise<void>) | null = null;
+	failingPops = 0;
+	/** When each failed pop ran, on `performance.now`. */
+	readonly failedAt: number[] = [];
+
+	override nextAction(out: Uint8Array): number {
+		if (this.failingPops === 0) return super.nextAction(out);
+		this.failingPops--;
+		this.failedAt.push(performance.now());
+		return INTERNAL;
+	}
+
+	/** How many drain failures the Host's record gained. */
+	drainFailures(): number {
+		return this.takeFailures().filter((failure) => failure.operation === "host.drain").length;
+	}
+
+	protected override async _drainActions(): Promise<void> {
+		await super._drainActions();
+		await this.hold?.();
+	}
 }

@@ -107,13 +107,11 @@ pub(crate) struct ChannelWire {
 	close: RefCell<Option<Box<dyn crate::ChannelClose>>>,
 	close_started: Cell<bool>,
 	// The Host has taken the report that this channel is gone.
-	close_reported: Cell<bool>,
+	pub(crate) close_reported: Cell<bool>,
 	pub(crate) retiring: Cell<bool>,
-	// Cancelling a partial frame poisons subsequent writes, even after unlocking.
-	pub(crate) torn: Cell<bool>,
-	// A read that failed under a close, when no write was waiting. It is a
-	// clean end unless something else then shows that the close lost output.
-	pub(crate) failed_read: RefCell<Option<Error>>,
+	// The frames taken from the Host since the last completed flush. A write that
+	// fails or is cancelled leaves them counted, which poisons subsequent writes.
+	pub(crate) unwritten: Cell<u32>,
 	pub(crate) outbound: crate::pump::writer::Outbound,
 }
 
@@ -128,9 +126,6 @@ pub(crate) struct SessionShared {
 	// reporting EOF), so the serve loop can tell a read cancelled by our own
 	// close from a real fault.
 	pub(crate) closing: Cell<bool>,
-	// The Host took a cancel before it delivered this session's close, so the
-	// session owes its partner no more output.
-	pub(crate) cancelled: Cell<bool>,
 	pub(crate) released: Cell<bool>,
 	// Whether the loop has been told to serve this session. Serving is
 	// idempotent in the driver, so the first success settles it here and later
@@ -191,8 +186,7 @@ impl SessionShared {
 				close_started: Cell::new(false),
 				close_reported: Cell::new(false),
 				retiring: Cell::new(false),
-				torn: Cell::new(false),
-				failed_read: RefCell::new(None),
+				unwritten: Cell::new(0),
 				outbound: crate::pump::writer::Outbound::new(),
 			})),
 		)
@@ -219,7 +213,6 @@ impl SessionShared {
 			host,
 			wire,
 			closing: Cell::new(false),
-			cancelled: Cell::new(false),
 			released: Cell::new(false),
 			served: Cell::new(false),
 			release_pending: Cell::new(false),
@@ -383,7 +376,7 @@ impl SessionShared {
 			self.release_pending.set(false);
 			return Ok(());
 		}
-		self.report_transport_closed()?;
+		self.report_transport_closed(None)?;
 		if !self.retire_channel()? {
 			return Ok(()); // the owned retirement task resumes this release
 		}
@@ -423,25 +416,54 @@ impl SessionShared {
 	}
 
 	pub(crate) fn record_close_result(&self, result: i32) {
-		// The Host cancels a finish whose grace ran out, and names it here.
-		if result == sys::ERR_TIMEOUT {
-			self.note_cancelled();
-		}
 		self.close_result.set(Some(result));
-	}
-
-	/// Note a cancel the Host took, for this session or for all of them. A
-	/// close it had already delivered keeps the terms it was delivered under.
-	pub(crate) fn note_cancelled(&self) {
-		if !self.close_delivered() {
-			self.cancelled.set(true);
-		}
 	}
 
 	/// The core already ended this session. Reading is over, and the writer
 	/// closes the transport after its final drain.
 	pub(crate) fn close_delivered(&self) -> bool {
 		self.close_result.get().is_some()
+	}
+
+	/// Whether the core has ended this session, delivered or not.
+	pub(crate) fn ended(&self) -> Result<bool> {
+		let mut lifecycle = 0;
+		// SAFETY: the callers checked that `released` is false with no await since, so `self.ptr` is this session's
+		// live handle, and `lifecycle` is a local out-parameter the callee writes.
+		let rc = unsafe { ffi::glowcap_host_session_lifecycle_state(self.ptr.get(), &mut lifecycle) };
+		if rc != sys::OK && rc != sys::ERR_TIMEOUT {
+			check_host(rc)?;
+		}
+		Ok(crate::failure::lifecycle_is_closed(lifecycle)? || lifecycle == sys::LIFECYCLE_TERMINATING)
+	}
+
+	/// Called after a failed drain. A session that ended waits for the drain
+	/// that delivers its CLOSE no longer than a transport may take to close.
+	pub(crate) fn bound_undelivered_close(self: &Rc<Self>) {
+		let Some(channel) = self.channel() else { return };
+		if self.released.get() || channel.retiring.get() || self.close_delivered() {
+			return;
+		}
+		// The read fails only for a handle this thread does not own, and such a
+		// session has no close to bound here.
+		if !self.ended().unwrap_or(false) || !channel.outbound.close_time_left().is_zero() {
+			return;
+		}
+		let late = self.missed_close_deadline("the Host could not deliver the session's close before its deadline");
+		self.record_wire_consequence(late);
+		self.close_transport();
+		self.host.note_close_activity();
+	}
+
+	/// The failure of a close that missed its deadline. The caller records it
+	/// on the session.
+	pub(crate) fn missed_close_deadline(&self, detail: &str) -> crate::Error {
+		let late = crate::Error::with_detail(sys::ERR_TIMEOUT, detail.to_string());
+		// A Host close has no session close to raise this for it.
+		if self.host.closing() {
+			self.host.record_retirement_failure(late.clone());
+		}
+		late
 	}
 
 	pub(crate) fn record_wire_failure(&self, failure: crate::Error) {
@@ -451,12 +473,10 @@ impl SessionShared {
 	}
 
 	/// Record one new I/O consequence at its effect owner. Re-observation of
-	/// the terminal result uses `record_wire_failure` instead. A failed read
-	/// that was held came first, so the first consequence makes it the failure.
+	/// the terminal result uses `record_wire_failure` instead.
 	pub(crate) fn record_wire_consequence(&self, failure: crate::Error) {
 		let mut retained = self.wire_failure.borrow_mut();
-		let held = || self.channel().and_then(|channel| channel.failed_read.take());
-		*retained = Some(match retained.take().or_else(held) {
+		*retained = Some(match retained.take() {
 			Some(primary) => primary.with_secondary(failure),
 			None => failure,
 		});

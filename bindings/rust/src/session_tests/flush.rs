@@ -330,9 +330,10 @@ async fn cancelling_during_transport_flush_tears_the_stream() {
 			.await;
 			assert!(cancelled.is_err(), "the pending transport flush was cancelled");
 			assert!(flush_polled.get(), "the frame reached the transport flush");
-			assert!(
-				shared.pump().unwrap().torn.get(),
-				"cancellation marks the byte stream torn"
+			assert_ne!(
+				shared.pump().unwrap().unwritten.get(),
+				0,
+				"cancellation leaves the frame unwritten"
 			);
 			let refused = crate::pump::flush_outbound(&shared).await.unwrap_err();
 			assert_eq!(refused.kind(), ErrorKind::Closed);
@@ -412,7 +413,7 @@ async fn an_empty_drain_does_not_flush_a_retired_transport() {
 				"an empty drain must not manufacture a wire failure: {result:?}"
 			);
 			assert!(!flush_polled.get(), "no transferred frame owns this flush");
-			assert!(!shared.pump().unwrap().torn.get());
+			assert_eq!(shared.pump().unwrap().unwritten.get(), 0);
 			shared.close_transport();
 			host.close(crate::PendingWork::Cancel).await.unwrap();
 		})

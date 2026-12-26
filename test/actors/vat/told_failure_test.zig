@@ -17,10 +17,13 @@ const Heard = struct {
     text: [64]u8 = undefined,
     len: usize = 0,
 
-    fn hear(observer: *const actors.ToldFailureObserver, broken: Broken, code: i32) void {
+    fn hear(observer: *const actors.ToldFailureObserver, failure: actors.ToldFailure) void {
         const self: *Heard = @constCast(@as(*const Heard, @fieldParentPtr("observer", observer)));
+        const broken: Broken, self.code = switch (failure) {
+            .broke => |broke| .{ broke.broken, broke.code },
+            .undelivered => |lost| .{ .unnamed(lost.detail), 0 },
+        };
         self.count += 1;
-        self.code = code;
         self.application = broken.cause.isApplication();
         self.len = broken.detail.len;
         @memcpy(self.text[0..self.len], broken.detail);

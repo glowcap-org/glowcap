@@ -12,12 +12,14 @@ const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
 const actors = @import("actors");
+const engine = @import("engine");
 
 const host_mod = @import("../../host.zig");
 const value_mod = @import("../../value.zig");
 const host_pump = @import("../pump.zig");
 const identity = @import("identity.zig");
 const receipt_list = @import("receipt_list.zig");
+const pipeline_target = @import("../pipeline_target.zig");
 const capability_promise = @import("../../capability_promise.zig");
 
 const Host = host_mod.Host;
@@ -73,10 +75,13 @@ inline fn itemsDepth(input: Input, depth: usize) DepthError!usize {
 pub const Nest = struct {
     depth: usize = 0,
     room: *capability_promise.SettledRoom,
+    /// The settled answer whose data is being read. A give this side published
+    /// in it names a capability this side already holds.
+    answer: ?*const engine.AnswerPayload = null,
 
     /// Where the items of a container here sit, or the input's depth refusal.
     inline fn items(self: Nest, input: Input) DepthError!Nest {
-        return .{ .depth = try itemsDepth(input, self.depth), .room = self.room };
+        return .{ .depth = try itemsDepth(input, self.depth), .room = self.room, .answer = self.answer };
     }
 };
 
@@ -419,6 +424,12 @@ fn liftValueInner(
         },
         .handoff => |handoff| switch (try handoff.project()) {
             .give => |give| blk: {
+                if (at.answer) |stored| if (pipeline_target.nested(self, session, stored, give.gift_id)) |ref| {
+                    try lifts.ensureOne();
+                    const retained = try self.capabilities.retainResolved(ref);
+                    lifts.appendAssumeCapacity(.{ .ref = retained, .claimed_wire_retain = false }, .inline_give);
+                    break :blk .{ .capability = retained };
+                };
                 // Accepting a give starts a redemption on the Node (a queued
                 // failure, a dial, or a withdraw on the wire) that nothing can
                 // call back, so a caller who keeps its input cannot lend one.

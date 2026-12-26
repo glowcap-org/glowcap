@@ -99,6 +99,7 @@ export abstract class HostState {
 	abstract designator(): string;
 	abstract scheduleKick(): void;
 	abstract kickActions(): Promise<void>;
+	abstract tryActions(): Promise<void>;
 	abstract drainParkedReleases(): void;
 	abstract recordBackgroundFailure(failure: unknown): void;
 	abstract vowMinted(vow: bigint, trackGc?: boolean): void;
@@ -164,6 +165,9 @@ export abstract class HostState {
 	// A drain is admitted but has not looked at the action queue yet, or it
 	// yielded with work left and will look again.
 	protected _drainWaiting = false;
+	// A failed drain left work, and its retry is waiting to try again.
+	protected _drainOwed = false;
+	protected _drainRetry: Promise<void> | null = null;
 	// Batches of popped actions that have not all run.
 	protected _runningBatches = 0;
 	// Async behaviors a tell started that have not settled. No answer bounds
@@ -391,6 +395,11 @@ export abstract class HostState {
 	/** Whether terminal Host teardown has invalidated the FFI handle. */
 	get released(): boolean {
 		return this._raw === NULL;
+	}
+
+	/** Whether the application asked this Host to close. Binding-internal. */
+	get closing(): boolean {
+		return this._releaseStarted;
 	}
 
 	/** Claim callerless failures retained by this Host's Context. */

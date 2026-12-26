@@ -181,6 +181,7 @@ class _LifecycleMixin(HostMixinBase):
         # A loop-adopted host has no finalizer: the FFI handle belongs to
         # the DriverLoop, and `_begin_release` already refused this path.
         assert self._finalizer is not None and self._finalizer_state is not None
+        self._retire_drain_retry()
         finalizer = self._finalizer
         state = self._finalizer_state
 
@@ -217,8 +218,10 @@ class _LifecycleMixin(HostMixinBase):
         advance close-relevant state returns: a byte feed, a drained action
         batch, a resolver settle, a close call (escalation), or a session
         release. Over-signaling is harmless because the drivers re-check
-        progress. A missed source is a hang. Binding-internal."""
+        progress. A missed source is a hang. A session waiting out a failing
+        drain wakes too, because a release ends its wait. Binding-internal."""
         self._close_activity.set()
+        self._drain_progress.set()
 
     def _close_wait_ms(self) -> int:
         """The longest a close driver may wait before re-polling progress:
@@ -301,7 +304,6 @@ class _LifecycleMixin(HostMixinBase):
             # (ADR-0030: repeated close observes the existing barrier).
             return self._release_task
         _check_host(_host.glowcap_host_close(raw, ctypes.byref(options), _monotonic_ms()))
-        self.cancel_requested |= options.pending == _abi.PENDING_CANCEL
         # A repeated close escalates the pending-work policy while the close
         # driver may already be parked; wake it so it re-reads progress.
         self.signal_close_activity()

@@ -431,7 +431,7 @@ static int scene_transport_closed(void) {
         goto done;
     }
     const char msg[] = "connection closed";
-    if (glowcap_host_session_transport_closed(accepted, (const uint8_t *)msg, sizeof msg - 1) != GLOWCAP_OK) {
+    if (glowcap_host_session_transport_closed(accepted, (const uint8_t *)msg, sizeof msg - 1, 0) != GLOWCAP_OK) {
         (void)fail("transport_closed");
         goto done;
     }

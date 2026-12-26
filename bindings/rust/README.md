@@ -401,10 +401,15 @@ After a channel is transferred to the Host, the Host owns closing it:
   output. After a finishing close only discarded output counts, and after a
   cancelling close neither does. When something else failed first, `serve()`
   reports that error and keeps the discard in its `secondary_errors()`.
-- A read that fails while a finishing close still has frames to write is the
-  result of that close. With nothing left to write, the close is clean. A
-  cancelling close ignores the failed read: it fails if a write it had begun
-  fails or misses the close deadline.
+- A read that fails after you asked for a close matters only if the Host
+  discards output for it, and is then the result of that close. The close's
+  own last frame and reference releases do not count. Otherwise the close is
+  clean, unless a write it had begun fails or misses the close deadline.
+- A Host action drain that fails, as one short of memory does, is the Host's
+  failure. `take_failures()` lists it once, no session reports it, and the Host
+  tries again every 250 ms. An open session keeps its output and waits. One
+  that has ended closes with a timeout if the Host still cannot deliver its
+  close after 5 seconds. `Host::close` waits until a drain works.
 - When the partner ends its stream, the session writes what the Host already
   queued before it closes the channel. `serve()` fails if a write fails, or
   with a timeout if frames are still unread at the close deadline.

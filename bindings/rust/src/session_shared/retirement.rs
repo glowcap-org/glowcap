@@ -5,33 +5,44 @@ use super::*;
 
 impl SessionShared {
 	/// Tell the Host this session's channel is gone, once, however the channel
-	/// ended. The Host retires the session and breaks its pending calls. The
-	/// input or output it reports discarding follows an earlier failure, or is
-	/// the session's failure when there was none. The driver reports its own
-	/// transports.
+	/// ended. The Host retires the session, breaks its pending calls, and
+	/// judges whether that discarded input or output. The discard follows an
+	/// earlier failure, or is the session's failure when there was none. The
+	/// driver reports its own transports.
+	///
+	/// `failed_read` is the read that ended the channel. It is the session's
+	/// failure, unless the application asked for the close and the Host
+	/// discarded nothing.
 	///
 	/// Fails only when the Host refuses the report, as it does inside a
 	/// callback. A refusal retires nothing, so the release waits and reports
 	/// again.
-	pub(super) fn report_transport_closed(&self) -> Result<()> {
+	pub(crate) fn report_transport_closed(&self, failed_read: Option<Error>) -> Result<()> {
 		let Some(channel) = self.channel() else { return Ok(()) };
-		if channel.close_reported.get() {
+		if channel.close_reported.get() || self.released.get() {
 			return Ok(());
 		}
 		let message = b"connection closed";
-		// SAFETY: `self.ptr` is this session's `GlowcapHostSession` handle, live because `finish_ffi_release` checked
-		// `released` with no await since and frees the handle only after this returns; `message` is a `'static` byte
-		// string whose pointer and length stay live for the call.
+		// SAFETY: `self.ptr` is this session's `GlowcapHostSession` handle, live because `released` is false just above,
+		// with no await since. `message` is a `'static` byte string whose pointer and length stay live for the call.
 		let reported = check_host(unsafe {
-			ffi::glowcap_host_session_transport_closed(self.ptr.get(), message.as_ptr(), message.len())
+			ffi::glowcap_host_session_transport_closed(
+				self.ptr.get(),
+				message.as_ptr(),
+				message.len(),
+				channel.unwritten.get(),
+			)
 		});
-		if let Err(error) = reported {
-			if error.code() == sys::ERR_INVALID_ARGUMENT {
-				return Err(error);
-			}
-			self.record_wire_consequence(error);
+		if let Err(error) = &reported
+			&& error.code() == sys::ERR_INVALID_ARGUMENT
+		{
+			return reported;
 		}
 		channel.close_reported.set(true);
+		let failed_read = failed_read.filter(|_| reported.is_err() || !self.closing());
+		for error in failed_read.into_iter().chain(reported.err()) {
+			self.record_wire_consequence(error);
+		}
 		Ok(())
 	}
 

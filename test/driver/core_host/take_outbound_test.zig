@@ -92,7 +92,7 @@ test "a resume refused for memory ends its session with that cause and queues it
                     try client.feedBytes(pair.a, packet.payload.bytes());
                 }
                 try std.testing.expect(pair.a.sessionOpen() and pair.a.served.partnerAbort() == null);
-                try client.transportClosed(pair.a, "stream ended");
+                try client.transportClosed(pair.a, "stream ended", 0);
             } else try std.testing.expectEqualStrings("EventServeOutOfMemory", cause);
             var closes: usize = 0;
             while (try server.nextAction()) |action| closes += @intFromBool(action == .close);

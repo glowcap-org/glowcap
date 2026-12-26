@@ -6,10 +6,10 @@ const std = @import("std");
 
 const actors = @import("actors");
 const driver_core = @import("driver_core");
-const foundation = @import("foundation");
 const shared = @import("c_abi_shared");
 
 const c = @import("mod.zig");
+const host_error = @import("error.zig");
 const trace_queue = @import("trace_queue.zig");
 
 /// The retained-capacity ceiling for the per-call scratch arenas: capacity a
@@ -81,20 +81,28 @@ pub const Instance = struct {
 /// journal (ADR-0031). The behavior's own break is the application's failure,
 /// and any other is this library's failure to run it. The result is the number
 /// the behavior returned, or `GLOWCAP_ERR_INTERNAL` when it returned none the
-/// ABI defines.
-fn recordToldFailure(observer: *const actors.ToldFailureObserver, broken: foundation.break_cause.Broken, code: i32) void {
+/// ABI defines. A tell that reached no behavior keeps the name and result the
+/// same tell gets when it is refused at once.
+fn recordToldFailure(observer: *const actors.ToldFailureObserver, failure: actors.ToldFailure) void {
     const inst: *const Instance = @alignCast(@fieldParentPtr("told_failures", observer));
     const scope = inst.diagnostics.?;
-    const refused = broken.cause.isApplication();
-    const named = code != shared.GLOWCAP_OK and shared.isStableFailureResult(code);
+    const refused = failure == .broke and failure.broke.broken.cause.isApplication();
+    const result, const name, const message = switch (failure) {
+        .broke => |broke| .{
+            if (broke.code != shared.GLOWCAP_OK and shared.isStableFailureResult(broke.code)) broke.code else shared.GLOWCAP_ERR_INTERNAL,
+            if (refused) @errorName(error.ForeignBehaviorBroke) else broke.broken.detail,
+            broke.broken.detail,
+        },
+        .undelivered => |lost| .{ host_error.fromError(lost.err), @errorName(lost.err), lost.detail },
+    };
     scope.context.failures.record(.{
         .layer = if (refused) .application_observer else .core,
         .operation = "tell.behavior",
         .scope_kind = .host,
         .scope_id = scope.host_id,
-        .primary_result = if (named) code else shared.GLOWCAP_ERR_INTERNAL,
-        .primary_name = if (refused) @errorName(error.ForeignBehaviorBroke) else broken.detail,
-        .primary_message = broken.detail,
+        .primary_result = result,
+        .primary_name = name,
+        .primary_message = message,
     });
 }
 

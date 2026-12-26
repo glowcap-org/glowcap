@@ -17,6 +17,7 @@ const pipeline = @import("../pipeline.zig");
 const resolution_chain = @import("../resolution_chain.zig");
 const engine = @import("../mod.zig");
 const v1_0 = @import("../v1_0.zig");
+const partnerIsOwed = @import("../peer/outbound.zig").partnerIsOwed;
 
 const Peer = engine.Peer;
 
@@ -177,7 +178,7 @@ fn emitSettledAnswer(self: *Peer, sa: outbound.SettledAnswer) !void {
 /// bytes were admitted when it was queued (`outbound/budget.zig`).
 fn emitEncoded(self: *Peer, sent: encoded.Encoded) !void {
     try self.ensureOutboundCapacity(1);
-    self.outbound.pushAssumeCapacity(sent.frame);
+    self.outbound.pushAssumeCapacity(.{ .frame = sent.frame, .owed = true });
 }
 
 fn emitPendingListenerFire(self: *Peer, fire: listener_fire.Carrier) !void {
@@ -228,7 +229,7 @@ fn emitRecordedPendingMessage(self: *Peer, message: model.Message, accounting: P
         .prepared_send => self.session_state.recordPreparedSend(message),
         .session_release => self.session_state.recordSessionImportRelease(message.gc_export),
     }
-    self.outbound.pushAssumeCapacity(frame);
+    self.outbound.pushAssumeCapacity(.{ .frame = frame, .owed = partnerIsOwed(message) });
 }
 
 /// Encode one pending message onto `outbound`, applying the V1.0
