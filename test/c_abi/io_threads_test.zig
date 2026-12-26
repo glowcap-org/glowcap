@@ -7,8 +7,6 @@ const posix = std.posix;
 
 const c = @import("c_abi_shared");
 
-fn embedderHandler(_: posix.SIG) callconv(.c) void {}
-
 /// The address of the handler the process runs for `signal`.
 fn installed(signal: posix.SIG) usize {
     var current: posix.Sigaction = undefined;
@@ -19,8 +17,10 @@ fn installed(signal: posix.SIG) usize {
 test "both signal handlers survive either backend release order" {
     if (posix.Sigaction == void) return error.SkipZigTest;
 
+    // A second empty function can be folded into Threaded's own handler
+    // in optimized builds. SIG_IGN has a distinct, fixed disposition.
     const embedder: posix.Sigaction = .{
-        .handler = .{ .handler = embedderHandler },
+        .handler = .{ .handler = posix.SIG.IGN },
         .mask = posix.sigemptyset(),
         .flags = 0,
     };
@@ -38,8 +38,10 @@ test "both signal handlers survive either backend release order" {
         };
         const cancel = installed(.IO);
         const broken_pipe = installed(.PIPE);
-        try std.testing.expect(cancel != @intFromPtr(&embedderHandler));
-        try std.testing.expect(broken_pipe != @intFromPtr(&embedderHandler));
+        for ([_]usize{ cancel, broken_pipe }) |handler| {
+            try std.testing.expect(handler != @intFromPtr(posix.SIG.IGN));
+            try std.testing.expect(handler != @intFromPtr(posix.SIG.DFL));
+        }
         for ([_]usize{ first, 1 - first }) |index| {
             backends[index].deinit();
             try std.testing.expectEqual(cancel, installed(.IO));
