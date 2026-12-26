@@ -21,11 +21,7 @@ pub const ForwardedReply = struct {
         return .{ .resolver_export = resolver, .target = target };
     }
 
-    pub fn targetIsLive(owner: *Session, target: session.AnswerTarget) bool {
-        if (owner.answerPayloadForTarget(target) != null) return true;
-        const live = owner.answerTargetNamed(target.name) orelse return false;
-        return live.row_id == target.row_id;
-    }
+    pub const targetIsLive = @import("answers/notifications.zig").targetIsLive;
 
     pub fn find(owner: *const Session, resolver: model.ExportPosition) ?ForwardedReply {
         const purpose = owner.exports.purpose(resolver) orelse return null;
