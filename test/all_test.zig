@@ -545,6 +545,7 @@ comptime {
         _ = @import("c_abi/host/gift_failure_test.zig");
         _ = @import("c_abi/host/told_failure_test.zig");
         _ = @import("c_abi/host/handoff_test.zig");
+        _ = @import("c_abi/host/handoff_retire_test.zig");
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");
         _ = @import("c_abi/host/transport_close_test.zig");

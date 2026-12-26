@@ -251,11 +251,12 @@ pub fn glowcap_host_session_release(raw: ?*GlowcapHostSession) callconv(.c) i32 
     });
 }
 
-/// Nonzero once the keyed handshake has completed and the session is open.
+/// Nonzero while the session is open: its keyed handshake has completed and
+/// nothing, its own Host included, has ended it.
 pub fn glowcap_host_session_is_open(raw: ?*GlowcapHostSession) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return 0;
-    return if (session.sessionOpen()) 1 else 0;
+    return if (session.wireLive()) 1 else 0;
 }
 
 /// Read the complete profile this session settled with its partner. All three

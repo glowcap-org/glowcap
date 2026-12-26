@@ -85,7 +85,9 @@ pub const Parked = struct {
     fn deliverFar(self: Parked, host: *Host, home: *host_mod.HostSession, target: capability.Ref, message: *Message, finishes_seen: u64) !void {
         const lease = if (self.producer.lease) |*lease| lease else return error.NoPendingWork;
         const admission: WorkAdmission = .{ .queued = .{ .lease = lease, .finishes_seen = finishes_seen } };
-        const arena = message.arena.allocator();
+        var storage = message.storage.promote(host.allocator);
+        defer message.storage = storage.state;
+        const arena = storage.allocator();
         switch (self.answer) {
             .row => |vow_id| {
                 const row = answerRow(host, vow_id);

@@ -33,7 +33,7 @@
          (only-in "session/state.rkt"
                   await-armed-close! record-host-dialed-failure! retain-partner-abort!))
 
-(provide (except-out (all-defined-out) library-dial-failed))
+(provide (except-out (all-defined-out) library-dial-failed current-context-new))
 
 ;; Every session's maximum admissible frame; mirrors GLOWCAP_DEFAULT_FRAME_CAP.
 (define HOST-FRAME-CAP DEFAULT-FRAME-CAP)
@@ -126,6 +126,9 @@
      (host-record-callerless-failure! m operation error)))
   m)
 
+;; What makes a Host's Context. A test supplies one whose memory it can withhold.
+(define current-context-new (make-parameter glowcap_context_new))
+
 ;; Make the Context and its Host, leaving neither behind on a refusal.
 (define (construct-host root durable-seed codec-code version-code features-mask
                         local-turn-budget codec captp-version features)
@@ -137,7 +140,7 @@
     (memset sbuf 0 64)
     (bytes-fill! seed+root 0)
     (bytes-fill! root 0))
-  (define-values (context-rc context) (glowcap_context_new))
+  (define-values (context-rc context) ((current-context-new)))
   (unless (= context-rc OK) (clear-root!))
   (check context-rc)
   (define-values (rc ptr)

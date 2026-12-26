@@ -8,7 +8,9 @@
 // it the offer with the offerer's key, and serves the session it accepts. The
 // library drives both sides: offer, answer, trickled candidates, and the keyed
 // handshake over the DataChannel. The signaling relay moves opaque strings
-// between the tabs and stays out of the byte path.
+// between the tabs and stays out of the byte path. After the greeting the
+// offerer keeps serving, and reports how its session ends once the answerer's
+// browser is gone.
 //
 // The relay stands in for the room a deployment signals through (the room
 // carries the same exchange over CapTP in `webrtc-signaling-captp`), so this
@@ -30,6 +32,7 @@ interface Signal {
 // `globalThis`, and only a global `var` is visible on that type.
 declare global {
 	var __verdict: Promise<{ ok: boolean; reason?: string }>;
+	var __ending: Promise<{ failed: boolean; reason: string }>;
 }
 
 const params = new URLSearchParams(location.search);
@@ -42,6 +45,8 @@ const status = (s: string): void => {
 
 let resolveVerdict!: (v: { ok: boolean; reason?: string }) => void;
 globalThis.__verdict = new Promise((res) => (resolveVerdict = res));
+let resolveEnding!: (v: { failed: boolean; reason: string }) => void;
+globalThis.__ending = new Promise((res) => (resolveEnding = res));
 
 let resolveRemoteId!: (designator: string) => void;
 const remoteId = new Promise<string>((res) => (resolveRemoteId = res));
@@ -107,14 +112,18 @@ async function main(): Promise<void> {
 		const designator = await remoteId;
 		const session = await runtime.connect(locator(designator));
 		status("channel open");
-		// tolerant: serve rejects when the partner hangs up, which ends the probe's session normally, and the probe's own calls report real failures.
-		session.serve().catch(() => {});
+		const served = session.serve().then(
+			() => ({ failed: false, reason: "the session ended clean" }),
+			(error) => ({ failed: true, reason: String(error) }),
+		);
 		try {
 			const greeter = await session.fetch("greeter");
 			const reply = await session.send(greeter, "greet", []);
 			resolveVerdict({ ok: reply === GREETING, reason: String(reply) });
+			resolveEnding(await served);
 		} finally {
-			session.close();
+			// tolerant: the session already ended, and its ending is what this probe reports.
+			await session.close().catch(() => {});
 			await runtime.close();
 		}
 	} else {

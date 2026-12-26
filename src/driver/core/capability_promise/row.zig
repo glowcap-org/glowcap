@@ -114,7 +114,7 @@ pub const Row = struct {
                 pending = op.*;
                 break;
             }
-            op.deinit();
+            op.deinit(host.allocator);
             tells += 1;
         }
         self.gap = .{ .read = read, .write = write };
@@ -191,18 +191,34 @@ pub const Row = struct {
 
     pub const PendingOperation = struct {
         source: Source,
-        stage: union(enum) {
-            provisional: *@import("staging.zig").TurnQueue,
-            queued,
-            /// The session the delivery rides, or null for a local actor.
-            dispatched: ?engine.PeerHandle,
-        } = .queued,
+        stage: Stage = .queued,
         /// How many session finishes had begun on this Host when the
         /// operation queued. Only the settlement names the session it goes
         /// to, and that session refuses it when its own finish is one of them
         /// (`SessionFinishes.carries`).
         finishes_seen: u64,
         action: Action,
+
+        // A queue moves its rows when one ahead of them leaves. At 128 bytes
+        // the baseline x86-64 build copies a row in place, and a larger one
+        // costs a library call for each row moved.
+        comptime {
+            std.debug.assert(@sizeOf(PendingOperation) <= 128);
+        }
+
+        pub const Stage = union(enum) {
+            provisional: *@import("staging.zig").TurnQueue,
+            queued,
+            /// The session the delivery rides.
+            dispatched: engine.PeerHandle,
+            /// A local actor took the delivery.
+            dispatched_local,
+
+            /// Whether the operation is still in its queue, undelivered.
+            pub fn waits(self: Stage) bool {
+                return self == .provisional or self == .queued;
+            }
+        };
 
         /// Who queued the operation. A session is charged for it and hears
         /// its answer. A send with no session keeps the reply owner a direct
@@ -241,6 +257,7 @@ pub const Row = struct {
             return switch (self.stage) {
                 .provisional, .queued => source,
                 .dispatched => |carrier| carrier,
+                .dispatched_local => null,
             };
         }
 
@@ -251,7 +268,9 @@ pub const Row = struct {
         };
 
         pub const OwnedMessage = struct {
-            arena: std.heap.ArenaAllocator,
+            /// An arena over the Host's allocator, which every queued
+            /// message shares and so none stores.
+            storage: std.heap.ArenaAllocator.State,
             verb: ?[]const u8,
             values: []const value_mod.Value,
             /// The arena owns the backing storage. Keep only the suffix
@@ -266,11 +285,11 @@ pub const Row = struct {
             };
         }
 
-        pub fn deinit(self: *PendingOperation) void {
+        pub fn deinit(self: *PendingOperation, allocator: std.mem.Allocator) void {
             switch (self.action) {
                 .send, .tell => |*message| {
                     std.debug.assert(message.retained_capabilities.len == 0);
-                    message.arena.deinit();
+                    message.storage.promote(allocator).deinit();
                 },
                 .listen => {},
             }

@@ -616,7 +616,7 @@ pub fn deinit(self: *Host) void {
             // outer teardown has already destroyed; free only this row's
             // private storage and let those aggregate owners deinit once.
             switch (pending.action) {
-                .send, .tell => |*message| message.arena.deinit(),
+                .send, .tell => |*message| message.storage.promote(self.allocator).deinit(),
                 .listen => {},
             }
         }

@@ -357,7 +357,7 @@ pub fn register(ctx: Context) Registered {
         },
         .{
             .step_name = "webrtc-browser-to-browser",
-            .description = "Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path (ADR-0035, needs deno + a Playwright Chromium)",
+            .description = "Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path, and that killing one browser ends the other's session with a lost connection (ADR-0035, needs deno + a Playwright Chromium)",
             .script = "test/driver/transports/webrtc_browser_to_browser/browser_to_browser_test.ts",
         },
     };

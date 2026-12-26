@@ -445,3 +445,26 @@ Deno.test("RtcPeer turns the ICE agent's terminal failure into a rejected open",
 		fake.restore();
 	}
 });
+
+Deno.test("RtcPeer gives a lost connection to the channel's reader behind its unread packets", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	try {
+		const peer = new RtcPeer({ offerer: false });
+		const dc = fakeChannel({ readyState: "open" });
+		fake.instance().emitDataChannel(dc);
+		await peer.waitOpen();
+		const channel = peer.channel();
+		dc.onmessage?.(new MessageEvent("message", { data: Uint8Array.of(1).buffer }));
+		dc.onmessage?.(new MessageEvent("message", { data: Uint8Array.of(2).buffer }));
+		// The partner stopped answering. What it sent first is still read, and
+		// then the reader learns the connection was lost, not that the stream ended.
+		fake.instance().failConnection();
+		assertDeepEquals([await channel.read(), await channel.read()], [Uint8Array.of(1), Uint8Array.of(2)]);
+		const error = await rejectionOf(channel.read());
+		if (!String(error).includes("connection to the peer was lost")) throw error;
+		const refused = await rejectionOf(channel.write(Uint8Array.of(3)));
+		if (!String(refused).includes("connection to the peer was lost")) throw refused;
+	} finally {
+		fake.restore();
+	}
+});
