@@ -8,7 +8,6 @@ import gc
 import threading
 
 import glowcap._host as _host_module
-import glowcap._host.finalizer as _host_finalizer
 from glowcap import GlowcapError, Host, Locator, enable_trace
 from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_IO, HOST_DURABLE_ENTROPY_LEN
 from glowcap._ffi_host import _host, _host_key_material
@@ -165,10 +164,10 @@ def run() -> None:
     _host_module._host.glowcap_host_release = refuse_once
     try:
         _host_module._release_finalizer_state(retry_state, checked=False)
-        assert _host_finalizer._pending_finalizer_retry_count() == 1
+        assert attempts == 1 and retry_state.raw is not None
         _host_module._drain_deferred_finalizer_states()
         assert retry_state.raw is None
-        assert _host_finalizer._pending_finalizer_retry_count() == 0
+        _host_module._drain_deferred_finalizer_states()
         assert attempts == 2
     finally:
         _host_module._host.glowcap_host_release = original_host_release
@@ -188,7 +187,6 @@ def run() -> None:
         cleanup = _host_module._release_unpublished_host(ctypes.c_void_p(3), construction_context)
         assert isinstance(cleanup, GlowcapError) and cleanup.code == ERR_INVALID_ARGUMENT
         assert construction_context.released == 0, "pre-commit construction cleanup freed the borrowed Context"
-        assert _host_finalizer._pending_finalizer_retry_count() == 1
         _host_module._host.glowcap_host_release = lambda raw: construction_releases.append(raw) or 0
         _host_module._drain_deferred_finalizer_states()
         assert construction_context.released == 1
@@ -210,7 +208,7 @@ def run() -> None:
     try:
         _host_module._release_finalizer_state(consumed_state, checked=False)
         assert consumed_state.raw is None, "a consumed Host release retained a dangling pointer"
-        assert _host_finalizer._pending_finalizer_retry_count() == 0
+        _host_module._drain_deferred_finalizer_states()
         assert len(reports) == 1 and reports[0]["scope_id"] == 73, reports
         assert reports[0]["operation"] == "host.finalizer.release", reports
     finally:

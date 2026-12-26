@@ -70,18 +70,6 @@ impl Drop for CapabilityGuard {
 	}
 }
 
-/// Drain the parked GC releases: one release delta per reclaimed token. The
-/// op:gc-exports flush rides the kick `CapabilityGuard::drop` scheduled when it
-/// parked the id, so the drain itself never kicks. For verbs and the driver
-/// loop, which also answer for a failure a detached task retained.
-pub(crate) fn drain(host: &Rc<HostShared>) -> crate::Result<()> {
-	if let Some(failure) = host.take_background_failure() {
-		return Err(failure);
-	}
-	release_parked(host);
-	Ok(())
-}
-
 /// Whether a drop left a release that no drain has made yet.
 pub(crate) fn parked(host: &HostShared) -> bool {
 	!(host.gc_pending.borrow().is_empty()
@@ -304,13 +292,8 @@ mod tests {
 		let host = owner.shared();
 		host.gc_pending.borrow_mut().push_back(u64::MAX);
 
-		let retained = crate::Error::from_code(sys::ERR_CLOSED);
-		host.record_background_failure(retained.clone());
-		assert_eq!(drain(&host).unwrap_err(), retained);
-		assert_eq!(host.gc_pending.borrow().front(), Some(&u64::MAX));
-
-		drain(&host).expect("a refused release is no verb's failure");
-		drain(&host).expect("a refused release is no verb's failure");
+		assert!(release_parked(&host));
+		assert!(!release_parked(&host));
 		assert!(!parked(&host));
 		let failures = owner.take_failures().unwrap();
 		assert_eq!(failures.len(), 1, "{failures:?}");

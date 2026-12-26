@@ -5,14 +5,19 @@
 const std = @import("std");
 const c = @import("c_abi_shared");
 const cdrv = @import("c_abi_driver");
+const glowcap = @import("glowcap");
 
 const provider_failure = cdrv.white_box.provider_failure;
 
 fn report(code: i32) c.GlowcapProviderFailure {
+    return reportNamed(code, "ConnectionRefused");
+}
+
+fn reportNamed(code: i32, name: []const u8) c.GlowcapProviderFailure {
     var failure = c.transport_provider.emptyProviderFailure();
     failure.result = code;
-    failure.primary_name = "ConnectionRefused";
-    failure.primary_name_len = "ConnectionRefused".len;
+    failure.primary_name = name.ptr;
+    failure.primary_name_len = name.len;
     return failure;
 }
 
@@ -65,4 +70,35 @@ test "a provider report keeps the carrier phase it names and invents none" {
     try std.testing.expectEqual(.shutdown, kept.phase.?);
     try std.testing.expectEqual(@as(?i32, -5), kept.detail.engine_code);
     try std.testing.expectEqualStrings("ConnectionRefused", kept.chain.cause_name.?);
+}
+
+test "a dial is retried for a fault time can clear, and its cause keeps the provider's name" {
+    const Row = struct { i32, []const u8, bool };
+    for ([_]Row{
+        // The application gave up on its exchange, or refused to signal it.
+        .{ c.GLOWCAP_ERR_IO, "SignalingFailed", false },
+        .{ c.GLOWCAP_ERR_IO, "SignalingRefused", false },
+        .{ c.GLOWCAP_ERR_IO, "SignalTooLarge", false },
+        // A `DialError` name decides whatever code carries it.
+        .{ c.GLOWCAP_ERR_IO, "ConnectionRefused", false },
+        .{ c.GLOWCAP_ERR_MALFORMED, "NetworkUnreachable", true },
+        // Any other name leaves the decision to the code.
+        .{ c.GLOWCAP_ERR_NULL_POINTER, "Foreign", false },
+        .{ c.GLOWCAP_ERR_INVALID_ARGUMENT, "Foreign", false },
+        .{ c.GLOWCAP_ERR_NOT_FOUND, "Foreign", false },
+        .{ c.GLOWCAP_ERR_INTERNAL, "Foreign", false },
+        .{ c.GLOWCAP_ERR_SESSION, "Foreign", false },
+        .{ c.GLOWCAP_ERR_MALFORMED, "Foreign", false },
+        .{ c.GLOWCAP_ERR_FRAME_TOO_LARGE, "Foreign", false },
+        .{ c.GLOWCAP_ERR_WOULD_BLOCK, "Foreign", true },
+        .{ c.GLOWCAP_ERR_CLOSED, "Closed", true },
+        .{ c.GLOWCAP_ERR_TIMEOUT, "Foreign", true },
+        .{ c.GLOWCAP_ERR_IO, "Failed", true },
+    }) |row| {
+        const code, const name, const transient = row;
+        errdefer std.debug.print("{d} {s}\n", .{ code, name });
+        const failure = try provider_failure.dial(code, reportNamed(code, name));
+        try std.testing.expectEqual(transient, glowcap.driver.isTransientDialError(failure.classification));
+        try std.testing.expectEqualStrings(name, failure.chain.cause_name.?);
+    }
 }

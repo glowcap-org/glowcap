@@ -8,6 +8,7 @@ const driver_core = @import("driver_core");
 
 const descriptor_wait = @import("descriptor_wait.zig");
 const pump = @import("pump.zig");
+const resident_pump = @import("resident_pump.zig");
 const step = @import("step.zig");
 const resident_state = @import("resident.zig");
 const runtime = @import("../host_runtime.zig");
@@ -138,10 +139,11 @@ pub fn adoptResidentConn(
             @max(session.served.port.peer.limits().max_frame_bytes, profile.max_packet_bytes),
         ),
     };
-    if (self.resident_read_scratch.len < read_buf_len) {
-        const grown = try self.allocator.alloc(u8, read_buf_len);
+    if (self.resident_read_bytes < read_buf_len) {
+        const grown = try self.allocator.alloc(u8, resident_pump.scratchBytes(read_buf_len));
         self.allocator.free(self.resident_read_scratch);
         self.resident_read_scratch = grown;
+        self.resident_read_bytes = read_buf_len;
     }
     try Internal.reserveCloseEvent(self);
     errdefer Internal.releaseCloseEvent(self);

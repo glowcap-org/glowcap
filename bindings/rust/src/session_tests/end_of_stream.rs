@@ -61,8 +61,7 @@ async fn burst(end: End) -> Burst {
 
 impl Burst {
 	async fn close(self) {
-		// The server Host may retain the failure the test already asserted.
-		let _ = self.server.close(crate::PendingWork::Cancel).await;
+		self.server.close(crate::PendingWork::Cancel).await.unwrap();
 		self.client.close(crate::PendingWork::Cancel).await.unwrap();
 	}
 }
@@ -295,28 +294,6 @@ async fn a_drain_that_keeps_going_after_the_end_stops_at_the_close_deadline() {
 			let failure = shared.terminal_result().unwrap_err();
 			assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{failure}");
 			burst.close().await;
-		})
-		.await;
-}
-
-/// A failure a detached task left with the Host waits for the Host's own
-/// observers, whichever session drains next.
-#[tokio::test]
-async fn a_failure_the_host_holds_is_not_charged_to_an_ending_session() {
-	LocalSet::new()
-		.run_until(async {
-			let mut burst = burst(End::Reading).await;
-			let held = crate::Error::with_detail(sys::ERR_IO, "another session's dial failed".into());
-			burst.server.shared().record_background_failure(held.clone());
-			burst.ending.accepted.serve().await.unwrap();
-			assert_eq!((&mut burst.reply).await.unwrap().unwrap(), "done".into());
-			assert_eq!(burst.notes.get(), TELLS, "the partner lost a tell");
-			let closed = burst.server.close(crate::PendingWork::Cancel).await.unwrap_err();
-			assert!(
-				closed.to_string().contains("another session's dial failed"),
-				"{closed:?}"
-			);
-			burst.client.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;
 }

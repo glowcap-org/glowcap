@@ -14,13 +14,8 @@ pub(super) struct Reader(pub(super) Rc<Shared>);
 impl PacketRead for Reader {
 	fn poll_packet(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Option<Vec<u8>>>> {
 		let mut state = self.0.state.borrow_mut();
-		state.result()?;
-		if let Some(packet) = state.queue.pop_front() {
-			state.queued_bytes -= packet.len();
-			return Poll::Ready(Ok(Some(packet)));
-		}
-		if state.ending() {
-			return Poll::Ready(Ok(None));
+		if let Some(answer) = state.read() {
+			return Poll::Ready(answer);
 		}
 		state.reader = Some(cx.waker().clone());
 		Poll::Pending
@@ -143,7 +138,6 @@ impl ChannelClose for Closer {
 			.deadline
 			.get_or_insert_with(|| TimeoutFuture::new(BINDING_BROWSER_CHANNEL_CLOSE_TIMEOUT_MS as u32));
 		std::task::ready!(Pin::new(deadline).poll(cx));
-		// The close requested above already discarded the queue.
 		self.shared
 			.retirement_failed(io::ErrorKind::TimedOut, "browser channel physical close timed out");
 		self.detach();

@@ -126,10 +126,8 @@ impl HostShared {
 
 	fn owned_task_finished(self: &Rc<Self>) {
 		let Some(remaining) = self.owned_tasks.get().checked_sub(1) else {
-			self.record_background_failure(Error::with_detail(
-				sys::ERR_INTERNAL,
-				"Host-owned task registration underflow".to_string(),
-			));
+			let underflow = "Host-owned task registration underflow".to_string();
+			self.report_host_failure("host.action", &Error::with_detail(sys::ERR_INTERNAL, underflow));
 			return;
 		};
 		self.owned_tasks.set(remaining);
@@ -169,15 +167,9 @@ impl HostShared {
 		}
 	}
 
-	/// Release Session shells that unregistered while their callbacks were
-	/// still on the stack. They are absent from `sessions`, but the FFI Host
-	/// still owns them and must not be freed first.
-	fn drain_parked_sessions(self: &Rc<HostShared>) -> Result<()> {
-		crate::finalizer::drain_host_sessions(self)
-	}
-
 	fn request_ffi_release(self: &Rc<HostShared>, pending: PendingWork) -> Result<()> {
-		self.drain_parked_sessions()?;
+		// A session closed inside a callback goes before the Host's own close.
+		crate::finalizer::drain();
 		let options = pending.to_ffi()?;
 		// SAFETY: as `close_wait` above for the handle; `options` is the local `GlowcapCloseOptions` from
 		// `pending.to_ffi()`, borrowed for the call, and the callee reads it only during the call.
@@ -234,10 +226,7 @@ impl HostShared {
 			// signals the waiter registered above, forcing one more progress
 			// check rather than parking over undrained work. A drain that fails
 			// is repeated by the Host, and each retry wakes this driver.
-			if let Err(error) = self.kick_actions().await {
-				self.fail_close(error);
-				return;
-			}
+			self.drive().await;
 			// Wake on host activity or on the nearest FINISH grace deadline;
 			// with no finite deadline pending, only activity can advance
 			// terminal progress, so the driver parks on activity alone.
@@ -257,14 +246,17 @@ impl HostShared {
 		};
 		loop {
 			let notified = self.release_notify.notified();
+			// A parked session starts its channel's close as an owned task, so
+			// it goes before the count is read.
+			crate::finalizer::retire_host_sessions(&self);
 			if self.owned_tasks.get() == 0 {
 				// A storage work that retired after the last drain owes an
 				// advance nobody else will run. Settling may start owned work,
 				// so the count is read again.
 				#[cfg(feature = "loam")]
-				if let Err(error) = self.loam.settle().await {
-					self.fail_close(error);
-					return;
+				{
+					self.settle_storage().await;
+					crate::finalizer::retire_host_sessions(&self);
 				}
 				if self.owned_tasks.get() == 0 {
 					break;
@@ -280,19 +272,12 @@ impl HostShared {
 		if self.close_barrier.get() != CloseBarrierState::Running {
 			return;
 		}
-		// A task may fail after the close driver's final action drain but before
-		// its owned-task count reaches zero. Claim that exact cause here, at the
-		// last surviving barrier, while still releasing FFI state below.
-		let background_failure = match (
-			self.take_background_failure(),
-			self.retirement_failure.borrow_mut().take(),
-		) {
-			(Some(primary), Some(retirement)) => Some(primary.with_secondary(retirement)),
-			(primary, retirement) => primary.or(retirement),
-		};
+		// A channel this close ended may have failed to close. That is the
+		// close's result, and the FFI state below is still released.
+		let retirement = self.retirement_failure.borrow_mut().take();
 		let raw = self.raw.get();
 		if raw.is_null() {
-			if let Some(error) = background_failure {
+			if let Some(error) = retirement {
 				*self.close_failure.borrow_mut() = Some(error);
 				self.close_barrier.set(CloseBarrierState::Failed);
 			} else {
@@ -302,15 +287,11 @@ impl HostShared {
 			return;
 		}
 		debug_assert_eq!(self.owned_tasks.get(), 0);
-		if let Err(error) = self.drain_parked_sessions() {
-			self.fail_close(background_failure.map_or(error.clone(), |primary| primary.with_secondary(error)));
-			return;
-		}
 		debug_assert!(self.sessions.borrow().is_empty());
 		debug_assert!(self.vows.only_settled());
 		#[cfg(feature = "loam")]
 		if let Err(error) = self.loam.close() {
-			self.fail_close(background_failure.map_or(error.clone(), |primary| primary.with_secondary(error)));
+			self.fail_close(retirement.map_or(error.clone(), |primary| primary.with_secondary(error)));
 			return;
 		}
 		// SAFETY: `raw` is the non-null handle this `HostShared` read from `self.raw` above, from
@@ -322,11 +303,11 @@ impl HostShared {
 			if crate::sys::release_result_consumed(rc) {
 				self.retire_ffi_host(raw);
 			}
-			self.fail_close(background_failure.map_or(release.clone(), |primary| primary.with_secondary(release)));
+			self.fail_close(retirement.map_or(release.clone(), |primary| primary.with_secondary(release)));
 			return;
 		}
 		self.retire_ffi_host(raw);
-		if let Some(error) = background_failure {
+		if let Some(error) = retirement {
 			*self.close_failure.borrow_mut() = Some(error);
 			self.close_barrier.set(CloseBarrierState::Failed);
 		} else {

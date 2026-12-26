@@ -91,11 +91,7 @@ class _SessionsMixin(DriverLoopMixinBase):
         handle already released is refused with ``ERR_CLOSED``."""
         wrapped = self._wrapper.get_session(session) if self._wrapper is not None else None
         if wrapped is not None:
-            prior = wrapped._wire_failure
             wrapped.close_transport()
-            failure = wrapped._wire_failure
-            if failure is not None and failure is not prior and not wrapped.released and not wrapped._release_pending:
-                raise failure
             return
         if session not in self._unclaimed_sessions:
             raise GlowcapError(_c.ERR_CLOSED, "the session handle was already released")

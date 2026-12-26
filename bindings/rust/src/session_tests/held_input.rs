@@ -155,8 +155,7 @@ async fn a_failed_write_reports_the_held_call_it_discards() {
 			for call in calls {
 				call.await.unwrap_err();
 			}
-			// The Host retains the session's failure as its own close result.
-			let _ = server.close(crate::PendingWork::Cancel).await;
+			server.close(crate::PendingWork::Cancel).await.unwrap();
 			client.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;
@@ -199,8 +198,7 @@ async fn a_write_that_ends_a_waiting_reader_gives_serve_and_close_one_failure() 
 				for call in calls {
 					call.await.unwrap_err();
 				}
-				// The Host may retain the failure this test already asserted.
-				let _ = server.close(crate::PendingWork::Cancel).await;
+				server.close(crate::PendingWork::Cancel).await.unwrap();
 				client.close(crate::PendingWork::Cancel).await.unwrap();
 			}
 		})
@@ -247,8 +245,7 @@ async fn a_finishing_close_returns_the_failure_that_ends_its_session() {
 				for fetch in fetches {
 					fetch.await.unwrap().unwrap_err();
 				}
-				// The Host may retain the failure this test already asserted.
-				let _ = server.close(crate::PendingWork::Cancel).await;
+				server.close(crate::PendingWork::Cancel).await.unwrap();
 				client.close(crate::PendingWork::Cancel).await.unwrap();
 			}
 		})
@@ -288,8 +285,7 @@ async fn a_read_that_fails_before_the_last_frames_are_written_fails_the_close() 
 			for call in calls {
 				call.await.unwrap_err();
 			}
-			// The Host may retain the failure this test already asserted.
-			let _ = server.close(crate::PendingWork::Cancel).await;
+			server.close(crate::PendingWork::Cancel).await.unwrap();
 			client.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;
@@ -376,8 +372,9 @@ async fn a_held_answer_settles_while_the_partner_reads_nothing() {
 					assert_eq!(answered.unwrap(), LAST.into());
 				}
 			}
-			// The unread reply misses the close deadline, which other tests cover.
-			let _ = server.close(crate::PendingWork::Cancel).await;
+			// The Host's close ends the session, whose reply is still unread.
+			let late = server.close(crate::PendingWork::Cancel).await.unwrap_err();
+			assert_eq!(late.code(), sys::ERR_TIMEOUT, "{late:?}");
 			client.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;

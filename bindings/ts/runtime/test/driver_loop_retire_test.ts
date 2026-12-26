@@ -1,12 +1,23 @@
-import { INTERNAL, LIFECYCLE_CLOSED, TIMEOUT } from "@glowcap/abi";
+import {
+	DRIVER_EVENT_COMPLETION,
+	DRIVER_EVENT_SESSION_CLOSED,
+	INTERNAL,
+	IO,
+	LIFECYCLE_CLOSED,
+	OK,
+	TIMEOUT,
+} from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
 import { Parker } from "../driver_loop/parker.ts";
 import type { DriverListener } from "../driver_loop.ts";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
+import { L } from "../internal/layout.ts";
 import { DriverServer } from "../internal/server.ts";
 import { Runtime } from "../runtime.ts";
+import { Ref } from "../value.ts";
+import type { Session } from "../session.ts";
 import * as tcp from "../../tcp/mod.ts";
 import { assert } from "../../test/assert.ts";
 import { within } from "../../test/channel_pair.ts";
@@ -95,8 +106,12 @@ Deno.test("a loop that joins as soon as the last one leaves is parked", async ()
 	await parker.join(leaving, -1, () => {});
 });
 
-Deno.test("serve and close share a spent grace the close meets first", async () => {
+/** Connect a Runtime to a Host over loopback, and close both afterwards. */
+async function withLoopSession(
+	check: (session: Session, partner: Session, runtime: Runtime) => Promise<void>,
+): Promise<void> {
 	const host = new Host();
+	host.publish("name", () => null);
 	const server = await tcp.listen("127.0.0.1", 0, { host });
 	const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
 	try {
@@ -104,7 +119,88 @@ Deno.test("serve and close share a spent grace the close meets first", async () 
 		const session = await runtime.connect(tcp.locator("127.0.0.1", server.port));
 		const incoming = await accepting;
 		assert(!incoming.done, "the server accepted no partner");
-		const partner = outcome(incoming.value.serve());
+		await check(session, incoming.value, runtime);
+	} finally {
+		// best-effort: each test asserted the end of its own session and loop.
+		await runtime.close().catch(() => {});
+		await server.close();
+		await host.close();
+	}
+}
+
+/** Change each event the driver hands out, with the record under `event`. */
+function changingEvents(change: (event: DataView, kind: number) => void) {
+	return {
+		glowcap_driver_next_event(loop: Ptr, out: Uint8Array) {
+			const rc = real.glowcap_driver_next_event(loop, out);
+			const event = new DataView(out.buffer, out.byteOffset);
+			if (rc === OK) change(event, event.getUint32(L.DRIVER_EVENT_KIND_OFF, true));
+			return rc;
+		},
+	};
+}
+
+Deno.test("serve and every close share the failure a loop session ended with", async () => {
+	for (const ending of ["partner", "close"] as const) {
+		await withLoopSession(async (session, partner) => {
+			const partnerServing = outcome(partner.serve());
+			const serving = outcome(session.serve());
+			const calls = changingEvents((event, kind) => {
+				if (kind === DRIVER_EVENT_SESSION_CLOSED) event.setInt32(L.DRIVER_EVENT_PRIMARY_RESULT_OFF, IO, true);
+			});
+			await replacing(calls, async () => {
+				const ended = ending === "close" ? outcome(session.close()) : outcome(partner.close());
+				const served = await within(serving, 2_000, "serve");
+				assert(served.status === "rejected" && served.reason.code === IO, "serve hid the failure");
+				const first = await within(ended, 2_000, `the ${ending} that ended the session`);
+				const later = await within(outcome(session.close()), 2_000, "a later close");
+				for (const closed of ending === "close" ? [first, later] : [later]) {
+					assert(
+						closed.status === "rejected" && closed.reason === served.reason,
+						`${ending}: a close was clean`,
+					);
+				}
+			});
+			await within(partnerServing, 2_000, "the partner's serve");
+		});
+	}
+});
+
+Deno.test("an event the binding cannot read ends the loop behind the events before it", async () => {
+	await withLoopSession(async (session, partner, runtime) => {
+		const partnerServing = outcome(partner.serve());
+		const serving = outcome(session.serve());
+		let completed = false;
+		const calls = {
+			glowcap_driver_next_event(loop: Ptr, out: Uint8Array) {
+				const event = new DataView(out.buffer, out.byteOffset);
+				if (completed) {
+					event.setUint32(L.DRIVER_EVENT_KIND_OFF, 0xffff, true);
+					return OK;
+				}
+				const rc = real.glowcap_driver_next_event(loop, out);
+				completed = rc === OK && event.getUint32(L.DRIVER_EVENT_KIND_OFF, true) === DRIVER_EVENT_COMPLETION;
+				return rc;
+			},
+		};
+		await replacing(calls, async () => {
+			const fetched = await within(session.fetch("name"), 2_000, "the fetch whose completion was read");
+			assert(fetched instanceof Ref, "the fetch settled without a capability");
+		});
+		const closed = await within(outcome(runtime.close()), 2_000, "the ended loop's close");
+		assert(
+			closed.status === "rejected" && String(closed.reason).includes("unknown loop event kind"),
+			"the unreadable event did not end the loop",
+		);
+		await within(serving, 2_000, "serve");
+		await partner.close();
+		await within(partnerServing, 2_000, "the partner's serve");
+	});
+});
+
+Deno.test("serve and close share a spent grace the close meets first", async () => {
+	await withLoopSession(async (session, incoming) => {
+		const partner = outcome(incoming.serve());
 		const serving = outcome(session.serve());
 		const spent = session.raw;
 		const calls = {
@@ -121,9 +217,5 @@ Deno.test("serve and close share a spent grace the close meets first", async () 
 			assert(served.status === "rejected" && served.reason === closed.reason, "serve reported another failure");
 		});
 		await within(partner, 2_000, "the partner's serve");
-	} finally {
-		await runtime.close();
-		await server.close();
-		await host.close();
-	}
+	});
 });

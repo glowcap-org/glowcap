@@ -53,8 +53,8 @@
 ;; supplied the give this dial redeems, captured before `realize` runs, or #f
 ;; for an application dial and for a pending dial whose introducing session
 ;; has closed. `realize` borrows it for signaling context and does not own its
-;; lifetime. `pending-dial` is the (ticket . route-index) pair for an action,
-;; or #f for an explicit connect.
+;; lifetime. `pending-dial` is an opaque value for the Host's own dial, or #f for an
+;; explicit connect. `realize` passes it on to the procedure that opens the session.
 (define (make-byte-connector transports realize)
   (unless (and (procedure? realize) (procedure-arity-includes? realize 5))
     (raise-argument-error 'make-byte-connector "(procedure-arity-includes/c 5)" realize))

@@ -16,6 +16,7 @@ const enliven = @import("../enliven.zig");
 const capability_promise = @import("../capability_promise.zig");
 const action = @import("action.zig");
 const admission = @import("admission.zig");
+const host_close = @import("close.zig");
 const host_pump = @import("pump.zig");
 
 const Host = host_mod.Host;
@@ -94,25 +95,31 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     break_hold.release();
     @import("admission.zig").runDeferredReleases(self);
     _ = self.callback_latch.hold();
-    var free_it = self.sessions.valueIterator();
-    while (free_it.next()) |session| {
+    // Actor destructors may consume remote retains, and may still name a
+    // session, because the caller of this release learns its handles are dead
+    // only when it returns. They find an empty session index and release-only
+    // capability rows, and every shell stays readable until the Vat is gone.
+    var shells = self.sessions;
+    self.sessions = .empty;
+    var retire_it = shells.valueIterator();
+    while (retire_it.next()) |session| {
         self.traceClose(session.*);
         // Drop indexes before freeing their borrowed dialed-designator keys.
         sessions.unindexSession(self, session.*);
         sessions.cancelSessionIngress(self, session.*, session.*.served.closeReason("host released")) catch |err| {
             if (first_failure == null) first_failure = err;
         };
-        sessions.freeSessionShell(self, session.*);
+        host_close.markSessionTerminating(self, session.*, session.*.served.closeReason("host released"));
+        sessions.retireSessionShell(self, session.*);
     }
-    // Actor destructors may consume remote retains. They must see an empty,
-    // valid session index and release-only capability rows, never freed shells.
-    self.sessions.clearRetainingCapacity();
     // Provisional exporter peers can retain local actor roots, so the Node
     // retires while the Vat those projections name is still alive.
     host_pump.deinitParkedNodeActions(self);
     self.node.deinit();
     self.vat.deinit();
-    self.sessions.deinit(self.allocator);
+    var free_it = shells.valueIterator();
+    while (free_it.next()) |session| sessions.freeSessionShell(self, session.*);
+    shells.deinit(self.allocator);
     var publications = self.publications.valueIterator();
     while (publications.next()) |row| self.allocator.free(row.name);
     self.publications.deinit(self.allocator);
@@ -148,7 +155,6 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     self.vows.deinit(self.allocator);
     self.resolver_index.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
-    self.pending_flush.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

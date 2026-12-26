@@ -101,7 +101,7 @@ async fn an_answer_broken_by_the_last_drains_own_releases_is_written() {
 				assert!(kept.borrow().is_empty());
 				assert_eq!(answer.kind(), ErrorKind::Broken, "{owed:?}: {answer:?}");
 				for host in [server, client, home] {
-					let _ = host.close(PendingWork::Cancel).await;
+					host.close(PendingWork::Cancel).await.unwrap();
 				}
 			}
 		})
@@ -204,7 +204,7 @@ async fn a_read_that_fails_at_any_turn_of_a_close_is_never_replaced() {
 							held += usize::from(discarded);
 						}
 					}
-					let _ = server.close(PendingWork::Cancel).await;
+					server.close(PendingWork::Cancel).await.unwrap();
 					client.close(PendingWork::Cancel).await.unwrap();
 				}
 				let counts = format!("unread={unread} {output:?}: clean={clean} taken={taken} held={held}");

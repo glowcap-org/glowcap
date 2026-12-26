@@ -81,7 +81,7 @@ class _ProgressMixin(DriverLoopMixinBase):
             steps = 0
             while self._step_ffi(wait_ms):
                 progressed = True
-                self._dispatch_many(self._pop_events())
+                self._dispatch_events()
                 self._advance_closing_listeners()
                 if self._wrapper is not None:
                     self._wrapper.drain_parked_releases()
@@ -108,91 +108,93 @@ class _ProgressMixin(DriverLoopMixinBase):
         _check(rc)
         return True
 
-    def _pop_events(self) -> list[LoopEvent]:
-        out: list[LoopEvent] = []
-        event = _DriverEvent()
-        while True:
-            rc = _driver.glowcap_driver_next_event(self._h, ctypes.byref(event))
-            if rc == _c.WOULD_BLOCK:
-                return out
-            _check(rc)
-            if event.kind not in (
-                _c.DRIVER_EVENT_OPENED,
-                _c.DRIVER_EVENT_OPEN_FAILED,
-                _c.DRIVER_EVENT_ACCEPTED,
-                _c.DRIVER_EVENT_SESSION_CLOSED,
-                _c.DRIVER_EVENT_COMPLETION,
-                _c.DRIVER_EVENT_LISTENER_READY,
-                _c.DRIVER_EVENT_LISTENER_FAILED,
-            ):
-                raise GlowcapError(_c.ERR_INTERNAL, f"glowcap ABI returned unknown loop event kind {event.kind}")
-            primary_name = ""
-            secondary_name = ""
-            settled_ok = False
-            operation_id = event.operation_id
-            listener_id = event.listener_id
-            if (
-                event.kind
-                in (_c.DRIVER_EVENT_OPEN_FAILED, _c.DRIVER_EVENT_LISTENER_FAILED, _c.DRIVER_EVENT_SESSION_CLOSED)
-                and event.primary_name
-            ):
-                primary_name = ctypes.string_at(event.primary_name, event.primary_name_len).decode("utf-8", "replace")
-                if event.secondary_name:
-                    secondary_name = ctypes.string_at(event.secondary_name, event.secondary_name_len).decode(
-                        "utf-8", "replace"
-                    )
-            decoded: object = None
-            if event.kind == _c.DRIVER_EVENT_COMPLETION:
-                settled_ok = event.action.kind == HOST_ACTION_SETTLE
-                # Decode into owned Python values while the C views are live
-                # (they die at the next pop): the same generated decoder the
-                # byte-fed drain uses, so a wrapper-routed settle carries the
-                # same value shapes.
-                try:
-                    decoded = decode(event.action)
-                except BaseException as error:
-                    raise GlowcapError(
-                        _c.ERR_INTERNAL, f"glowcap ABI returned an invalid completion action: {error}"
-                    ) from error
-                if not settled_ok and event.action.message:
-                    primary_name = ctypes.string_at(event.action.message, event.action.message_len).decode(
-                        "utf-8", "replace"
-                    )
-            out.append(
-                LoopEvent(
-                    event.kind,
-                    event.primary_result,
-                    event.secondary_result,
-                    event.secondary_count,
-                    operation_id,
-                    listener_id,
-                    event.session,
-                    primary_name,
-                    secondary_name,
-                    settled_ok,
-                    decoded,
-                    carrier_failure=_decode_carrier(
-                        event.carrier_phase,
-                        event.carrier_detail_flags,
-                        event.carrier_verification_flags,
-                        event.carrier_peer_alert,
-                        event.carrier_engine_code,
-                    ),
-                )
-            )
-
-    def _dispatch_many(self, events: list[LoopEvent]) -> None:
-        for event in events:
-            self._dispatch(event)
-        if self._wrapper is not None and events:
+    def _dispatch_events(self) -> None:
+        """Dispatch every event the driver has ready, each before the next is
+        taken. A session that one event releases is then named by no later one,
+        and an event that cannot be read loses none ahead of it."""
+        dispatched = False
+        try:
+            while (event := self._next_event()) is not None:
+                dispatched = True
+                self._dispatch(event)
+        finally:
+            if dispatched:
+                # A drain outside `step` still advances close-relevant state
+                # (session closes, releases); wake any parked close driver.
+                self._signal_loop_activity()
+        if self._wrapper is not None and dispatched:
             # A behavior that closed its session inside a step parked the
             # release (the C tier refuses mid-callback); the loop is the
             # feed here, so it drains the park the way the pump does.
             self._wrapper.drain_parked_releases()
-        if events:
-            # A drain outside `step` still advances close-relevant state
-            # (session closes, releases); wake any parked close driver.
-            self._signal_loop_activity()
+
+    def _next_event(self) -> LoopEvent | None:
+        event = _DriverEvent()
+        rc = _driver.glowcap_driver_next_event(self._h, ctypes.byref(event))
+        if rc == _c.WOULD_BLOCK:
+            return None
+        _check(rc)
+        if event.kind not in (
+            _c.DRIVER_EVENT_OPENED,
+            _c.DRIVER_EVENT_OPEN_FAILED,
+            _c.DRIVER_EVENT_ACCEPTED,
+            _c.DRIVER_EVENT_SESSION_CLOSED,
+            _c.DRIVER_EVENT_COMPLETION,
+            _c.DRIVER_EVENT_LISTENER_READY,
+            _c.DRIVER_EVENT_LISTENER_FAILED,
+        ):
+            raise GlowcapError(_c.ERR_INTERNAL, f"glowcap ABI returned unknown loop event kind {event.kind}")
+        primary_name = ""
+        secondary_name = ""
+        settled_ok = False
+        operation_id = event.operation_id
+        listener_id = event.listener_id
+        if (
+            event.kind in (_c.DRIVER_EVENT_OPEN_FAILED, _c.DRIVER_EVENT_LISTENER_FAILED, _c.DRIVER_EVENT_SESSION_CLOSED)
+            and event.primary_name
+        ):
+            primary_name = ctypes.string_at(event.primary_name, event.primary_name_len).decode("utf-8", "replace")
+            if event.secondary_name:
+                secondary_name = ctypes.string_at(event.secondary_name, event.secondary_name_len).decode(
+                    "utf-8", "replace"
+                )
+        decoded: object = None
+        if event.kind == _c.DRIVER_EVENT_COMPLETION:
+            settled_ok = event.action.kind == HOST_ACTION_SETTLE
+            # Decode into owned Python values while the C views are live
+            # (they die at the next pop): the same generated decoder the
+            # byte-fed drain uses, so a wrapper-routed settle carries the
+            # same value shapes.
+            try:
+                decoded = decode(event.action)
+            except BaseException as error:
+                raise GlowcapError(
+                    _c.ERR_INTERNAL, f"glowcap ABI returned an invalid completion action: {error}"
+                ) from error
+            if not settled_ok and event.action.message:
+                primary_name = ctypes.string_at(event.action.message, event.action.message_len).decode(
+                    "utf-8", "replace"
+                )
+        return LoopEvent(
+            event.kind,
+            event.primary_result,
+            event.secondary_result,
+            event.secondary_count,
+            operation_id,
+            listener_id,
+            event.session,
+            primary_name,
+            secondary_name,
+            settled_ok,
+            decoded,
+            carrier_failure=_decode_carrier(
+                event.carrier_phase,
+                event.carrier_detail_flags,
+                event.carrier_verification_flags,
+                event.carrier_peer_alert,
+                event.carrier_engine_code,
+            ),
+        )
 
     def _dispatch(self, event: LoopEvent) -> None:
         if event.kind == _c.DRIVER_EVENT_OPENED:

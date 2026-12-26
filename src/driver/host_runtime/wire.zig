@@ -51,6 +51,9 @@ pub const Wire = struct {
     /// Whether inbound application frames may dispatch. While unattended, the
     /// link parks the resident's pushed records in its bounded buffer.
     attended: bool = true,
+    /// When the sweep next moves input memory held back
+    /// (`held_input.holdForMemory`). Null while the wire waits for none.
+    memory_retry_due_ms: ?i64 = null,
     /// Links into the runtime's `HeldWires`, set only while the wire is listed.
     held_prev: ?*Wire = null,
     held_next: ?*Wire = null,
@@ -66,7 +69,8 @@ pub const Wire = struct {
         index: usize,
         conn: usize,
         pending: ?PendingOut = null,
-        /// Inbound held while the session is unattended. A byte-stream wire
+        /// Inbound held while the session is unattended, and on an attended
+        /// wire the one chunk its session refused for memory. A byte-stream wire
         /// holds the bytes as they arrived. A message-framed wire holds each
         /// packet behind its length, so `parkedPackets` hands back the same
         /// packets in order.
@@ -95,6 +99,9 @@ pub const Wire = struct {
 
         const ParkedLength = u32;
         const parked_length_bytes = @sizeOf(ParkedLength);
+        /// What a read buffer holds besides the largest read, so the buffer
+        /// itself can become `parked` (`adoptChunk`).
+        pub const read_overhead_bytes = parked_length_bytes;
 
         comptime {
             std.debug.assert(unattended_parked_cap_bytes <= std.math.maxInt(ParkedLength));
@@ -111,10 +118,7 @@ pub const Wire = struct {
             framing: model.transport.WireFraming,
             chunk: []const u8,
         ) (std.mem.Allocator.Error || error{ConnectionLost})!void {
-            const prefix: usize = switch (framing) {
-                .byte_stream => 0,
-                .message => parked_length_bytes,
-            };
+            const prefix = chunkOffset(framing);
             if (link.parked.items.len + prefix + chunk.len > unattended_parked_cap_bytes) return error.ConnectionLost;
             try link.parked.ensureUnusedCapacity(allocator, prefix + chunk.len);
             if (prefix != 0) {
@@ -123,6 +127,37 @@ pub const Wire = struct {
                 link.parked.appendSliceAssumeCapacity(&length);
             }
             link.parked.appendSliceAssumeCapacity(chunk);
+        }
+
+        /// Where a read lands in its buffer, behind room for the length a
+        /// parked packet keeps.
+        pub fn chunkOffset(framing: model.transport.WireFraming) usize {
+            return switch (framing) {
+                .byte_stream => 0,
+                .message => parked_length_bytes,
+            };
+        }
+
+        /// Park the `len` bytes read into `buffer` (`chunkOffset`) behind what
+        /// is parked, by keeping `buffer` itself. This is how a wire holds a
+        /// chunk memory refused, so it allocates nothing. `buffer` came from
+        /// `allocator` and holds every parked byte with room to spare.
+        pub fn adoptChunk(
+            link: *Link,
+            allocator: std.mem.Allocator,
+            framing: model.transport.WireFraming,
+            buffer: []u8,
+            len: usize,
+        ) void {
+            const offset = chunkOffset(framing);
+            const held = link.parked.items.len;
+            const total = held + offset + len;
+            @memmove(buffer[held + offset ..][0..len], buffer[offset..][0..len]);
+            if (offset != 0) std.mem.writeInt(ParkedLength, buffer[held..][0..parked_length_bytes], @intCast(len), .little);
+            @memcpy(buffer[0..held], link.parked.items);
+            link.parked.deinit(allocator);
+            link.parked = .fromOwnedSlice(buffer);
+            link.parked.shrinkRetainingCapacity(total);
         }
 
         /// The packets a message-framed wire parked, oldest first. Each
@@ -157,7 +192,7 @@ pub const Wire = struct {
 
 /// The wires the sweep visits: those holding a deferred read, parked bytes, or
 /// input the core can resume that can move (`held_input.listable`), and a wire
-/// whose relief latch was refused for memory, which the sweep closes.
+/// that waits for memory (`held_input.holdForMemory`).
 /// Wires link through each wire's own `held_prev` and `held_next`, so listing
 /// allocates nothing. The list holds the newest
 /// listing first, and the walk's order is no contract any caller relies on.

@@ -70,7 +70,11 @@ pub const Port = struct {
         self.far_listeners.deinit(self.allocator);
         self.exports.deinit(self.allocator);
         self.reverse_exports.deinit(self.allocator);
+        const peer = self.peer;
         self.* = undefined;
+        // The Peer is borrowed and outlives this Port, and a released session
+        // still answers from it until its release returns.
+        self.peer = peer;
     }
 
     /// Install (or clear) the fulfilled-reply interceptor for this session.

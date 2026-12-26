@@ -11,23 +11,15 @@
          "../host/state.rkt"
          "state.rkt")
 
-(provide session-last-abort
-         read-last-abort
+(provide read-last-abort
+         misused-call?
          read-feed-answer!
          report-transport-closed!)
 
 ;; The typed cause of this CapTP session's most recent local dispatch failure, or
 ;; #f. It is the host counterpart of the Zig `Peer.lastAbort`, read through the
-;; shared `GlowcapLastAbort` layout. Session re-exports the name for tests and
-;; plumbing.
-(define (session-last-abort c)
-  (call-with-host
-   (session-host c)
-   (lambda ()
-     (guard-open 'session-last-abort c)
-     (read-last-abort c))))
-
-;; The caller holds the Host lock over a live handle.
+;; shared `GlowcapLastAbort` layout. A session that is closing still has its cause. The
+;; caller holds the Host lock over a live handle.
 (define (read-last-abort c)
   (define out (make-GlowcapLastAbort 0 0 #f 0 #f 0 #f 0 #f 0 #f 0 0))
   (define rc (glowcap_host_session_last_abort (session-ptr c) out))
@@ -86,6 +78,12 @@
                                  (abort-info-error-name abort) (abort-info-message abort))
                          #:abort abort)]))
 
+;; Whether `rc` says that the library could not accept the call itself. The library knows
+;; of no failure then, so only this binding can report it. Any other refusal of a session's
+;; input or output is named by the report that ends the session.
+(define (misused-call? rc)
+  (and (memv rc (list ERR-INVALID-ARGUMENT ERR-NULL-POINTER)) #t))
+
 ;; What a feed or a resume that answered `rc` means for `c`. The Host took the input, or it
 ;; wants the same input again for lack of room or of memory, or it takes no more from this
 ;; session. The report of the transport says what a refusal costs the session, and its own
@@ -96,7 +94,7 @@
   (cond
     [(= rc OK) 'taken]
     [(= rc WOULD-BLOCK) 'no-room]
-    [(memv rc (list ERR-INTERNAL ERR-INVALID-ARGUMENT ERR-NULL-POINTER))
+    [(or (= rc ERR-INTERNAL) (misused-call? rc))
      (define refusal (host-failure rc))
      (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
      (cond

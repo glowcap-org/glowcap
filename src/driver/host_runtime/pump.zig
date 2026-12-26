@@ -120,10 +120,9 @@ const FeedOutcome = union(enum) { fed: usize, closed };
 /// propagates only when the misbehaving session is `own`, because a sibling's protocol violation is that session's
 /// closure, not a reason to abort an innocent caller's wait. A null `own`
 /// (a pre-wire resident dial wait) treats every wire as a sibling. A chunk
-/// the wire could not retain for lack of memory is such a failure: the wire
-/// closes with `OutOfMemory`, which `own` hears and a sibling does not, so
-/// a blocking connect keeps its cause and the any-session step, which passes
-/// no owner, never fails for it. Every failure leaves the wire closed,
+/// refused for memory is no failure: the wire keeps it for the retry
+/// (`held_input.holdForMemory`), and a caller's own deadline bounds how long it
+/// waits for memory. Every failure leaves the wire closed,
 /// because a read that failed after consuming its bytes must not feed the
 /// next.
 pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSession) !FeedOutcome {

@@ -9,6 +9,7 @@ const driver_core = @import("driver_core");
 const actions = @import("actions.zig");
 const carrier = @import("carrier.zig");
 const descriptor_wait = @import("descriptor_wait.zig");
+const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
 const listener_setup = @import("listener_setup.zig");
 const opens = @import("opens.zig");
@@ -351,7 +352,9 @@ pub fn waitForTerminalSignal(self: *HostRuntime, timeout_ms: i32) error{ LoopTer
 pub fn terminalCleanupPending(self: *HostRuntime) bool {
     switch (self.core.lifecyclePhase()) {
         .finishing, .terminating => return true,
-        .closed => return false,
+        // The core closes first. Each carrier still owes its session the close
+        // that names the loop's failure.
+        .closed => return self.open_wire_count != 0,
         .active => {},
     }
     var wires = self.wires.valueIterator();
@@ -519,7 +522,7 @@ fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
         }
         if (Internal.pendingOpenRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
     }
-    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.resident_retry_due_ms };
+    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.resident_retry_due_ms, held_input.nearestMemoryRetry(self) };
     for (clocks) |clock| if (clock) |deadline| {
         nearest = @min(nearest orelse deadline, deadline);
     };

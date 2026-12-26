@@ -175,7 +175,7 @@ async fn drive_session_close(shared: Rc<SessionShared>) {
 		// Drain what progress queued (this session's release rides an action)
 		// before parking; a productive drain re-signals the registered waiter,
 		// and so does each retry of a failed one.
-		shared.host.drain_for_session().await;
+		shared.host.drive().await;
 		if shared.released.get() {
 			break;
 		}

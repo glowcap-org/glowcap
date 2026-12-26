@@ -39,6 +39,10 @@ test "a hello, its requests, and the partner's departure in one record end a ses
     rig.resident.offer(&rig.burst);
     try stepThroughClose(rig);
     try expectClosedOnceAfterOpen(rig, null);
+    // The close is clean, and the session names what it never served.
+    const session = rig.observed.session.?;
+    try std.testing.expectEqualStrings("ReceivedInputDiscarded", session.lastAbort().?.error_name);
+    try std.testing.expect(!session.failed());
 }
 
 test "a hello with nothing behind it and the partner's departure in one record end a session surfaced unattended cleanly" {

@@ -163,7 +163,7 @@ impl Inner {
 						if let Err(error) = result {
 							inner
 								.host
-								.record_background_failure(crate::session_shared::io_err(io::Error::new(
+								.record_retirement_failure(crate::session_shared::io_err(io::Error::new(
 									error.kind(),
 									error.to_string(),
 								)));
@@ -206,10 +206,11 @@ impl Inner {
 		let inner = self.clone();
 		if let Err(error) = self.run_job(async move {
 			let outcome = work(inner.clone()).await;
-			if let Err(error) = &outcome {
-				if !inner.state.borrow().closing && !inner.host.closing() {
-					inner.fail(error.kind(), error.to_string());
-				}
+			if let Err(error) = &outcome
+				&& !inner.state.borrow().closing
+				&& !inner.host.closing()
+			{
+				inner.fail(error.kind(), error.to_string());
 			}
 			let _ = reply.send(outcome);
 		}) {
@@ -265,27 +266,24 @@ impl Inner {
 	}
 
 	pub(super) fn fail(self: &Rc<Self>, kind: io::ErrorKind, message: impl Into<String>) {
-		let message = message.into();
-		let open = {
-			let mut state = self.state.borrow_mut();
-			state.failure.get_or_insert_with(|| Failure(kind, message.clone()));
-			if state.closing {
-				None
-			} else {
-				state.channel_status.clone()
-			}
-		};
-		self.close();
-		// The close discards what the channel received and nobody read, so its
-		// reader must see this failure and never a clean end.
-		if let Some(channel) = open {
-			channel.fail(kind, message);
-		}
+		let failure = Failure(kind, message.into());
+		self.state.borrow_mut().failure.get_or_insert_with(|| failure.clone());
+		self.end(Some(failure));
 	}
 	pub(super) fn close(self: &Rc<Self>) {
+		self.end(None);
+	}
+	/// Retire the peer once. The channel's reader sees `failure` after the
+	/// messages that came before it, and never a clean end.
+	fn end(self: &Rc<Self>, failure: Option<Failure>) {
 		let (status, cancellations, graceful) = {
 			let mut state = self.state.borrow_mut();
 			if state.closing {
+				let status = state.channel_status.clone();
+				drop(state);
+				if let (Some(status), Some(Failure(kind, message))) = (status, failure) {
+					status.fail(kind, message);
+				}
 				return;
 			}
 			state.closing = true;
@@ -311,7 +309,10 @@ impl Inner {
 			events.detach(&self.pc);
 		}
 		if let Some(status) = status {
-			status.request_close();
+			match failure {
+				Some(Failure(kind, message)) => status.fail(kind, message),
+				None => status.request_close(),
+			}
 		}
 		// RTCPeerConnection.close aborts SCTP rather than completing the data
 		// channel's closing procedure. An established channel must finish its
@@ -400,10 +401,11 @@ impl Inner {
 				state.remote_count -= 1;
 				state.remote_bytes -= candidate.bytes;
 			}
-			if let Err(error) = &result {
-				if !self.state.borrow().closing && !self.host.closing() {
-					self.fail(error.kind(), error.to_string());
-				}
+			if let Err(error) = &result
+				&& !self.state.borrow().closing
+				&& !self.host.closing()
+			{
+				self.fail(error.kind(), error.to_string());
 			}
 			let _ = candidate
 				.reply

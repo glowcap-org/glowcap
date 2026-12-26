@@ -208,7 +208,8 @@ impl Host {
 
 	/// Claim every callerless failure retained by this Host's allocation
 	/// context. This is the same queue a caller-supplied [`Context`] exposes.
-	/// Returned and close-barrier failures are not duplicated here.
+	/// Returned and close-barrier failures are not duplicated here, except that
+	/// storage which cannot advance fails its own waiters and is listed too.
 	pub fn take_failures(&self) -> Result<Vec<crate::FailureEvent>> {
 		let context = self.shared.retained_context();
 		let mut failures = Vec::new();

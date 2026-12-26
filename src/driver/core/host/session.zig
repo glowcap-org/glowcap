@@ -102,6 +102,9 @@ pub const HostSession = struct {
         /// How the session ended, when that decides a later verdict. It lives
         /// until shell release, here because ControlWord is full.
         ended: Ended = .other,
+        /// The released session's Peer left the Node with it, and is freed
+        /// with the shell.
+        owns_peer: bool = false,
         /// How many of the newest frames taken, in an unbroken run, the
         /// partner was not owed. Frames leave in order, so the ones a writer
         /// has not finished are the newest, and more of them than this include
@@ -357,7 +360,6 @@ pub const HostSession = struct {
     /// session to the waterline succeeds and keeps the rest of its input held
     /// for that call.
     pub fn resumeFeed(self: *HostSession) !void {
-        try self.host.refuseReentry();
         try @import("session/ingress.zig").checkServesInput(self.host, self);
         if (self.holdsAcceptedEvents() and !self.outboundAtWaterline())
             try stream_feed.resumeEvents(self.host, self);

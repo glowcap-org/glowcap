@@ -595,8 +595,7 @@ test "a transport drain does not resume retained input after a direct feed abort
     }
     try std.testing.expect(session.flow.feed_resume_pending);
     try std.testing.expectError(error.MalformedFrame, held.server.feedBytes(session, "y"));
-    try std.testing.expect(session.sessionClosed());
-    try std.testing.expectEqual(.active, session.lifecyclePhase());
+    try std.testing.expect(session.sessionClosed() and session.isTerminating());
 
     const peer = session.served.port.peer;
     const expected = glowcap.ocapn.engine.abort_projection.abortForError(error.MalformedFrame).?;

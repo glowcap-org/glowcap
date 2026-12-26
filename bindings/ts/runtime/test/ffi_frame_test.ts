@@ -1,8 +1,10 @@
-import { INVALID_ARGUMENT } from "@glowcap/abi";
+import { HOST_MEMORY_RETRY_MS, INTERNAL, INVALID_ARGUMENT, OK } from "@glowcap/abi";
 import { FRAME_BYTES_OFF, FRAME_LEN_OFF } from "../internal/constants.ts";
 import { ffi, NULL } from "../internal/ffi/runtime.ts";
 import { HostGc } from "../gc.ts";
 import { Host } from "../host.ts";
+import { bareLocator } from "../locator.ts";
+import { Connector, type ConnectorRequest } from "../transport.ts";
 import {
 	AsyncFfiFrame,
 	AsyncFfiWriteQueue,
@@ -10,6 +12,7 @@ import {
 	FrameDescriptorScratch,
 } from "../transport/ffi_frame.ts";
 import { assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
+import { within } from "../../test/channel_pair.ts";
 import { replacing } from "../../test/host_calls.ts";
 
 Deno.test("AsyncFfiFrame snapshots caller bytes before a queued FFI write", () => {
@@ -184,6 +187,32 @@ Deno.test("failed work of one action is on the Host's list, and fails no other c
 	for (const message of ["the dial task failed", "the writer task failed"]) {
 		assertEquals(messages.filter((kept) => kept === message).length, 1);
 	}
+});
+
+Deno.test("a cancelled dial is acknowledged while the Host has no memory to drain", async () => {
+	const host = new Host();
+	const dialing = Promise.withResolvers<NonNullable<ConnectorRequest["pendingDial"]>>();
+	host.installConnectors([
+		new Connector(["tcp"], (_host, _locator, { pendingDial, signal }) => {
+			if (pendingDial != null) dialing.resolve(pendingDial);
+			return new Promise((_resolve, reject) => {
+				signal?.addEventListener("abort", () => reject(new Error("the dial stopped")), { once: true });
+			});
+		}),
+	]);
+	const fetched = Promise.allSettled([host.fetchAt(bareLocator("tcp", "127.0.0.1:9"), "name")]);
+	const { ticket, routeIndex } = await within(dialing.promise, 2_000, "the dial");
+	const acknowledged = Promise.withResolvers<void>();
+	const calls = {
+		glowcap_host_next_action: () => INTERNAL,
+		glowcap_host_dial_cancelled: () => (acknowledged.resolve(), OK),
+	};
+	await replacing(calls, async () => {
+		host.startDialCancellation(ticket, routeIndex);
+		await within(acknowledged.promise, HOST_MEMORY_RETRY_MS / 2, "the acknowledgement");
+	});
+	await within(host.close(), 2_000, "the Host's close");
+	await fetched;
 });
 
 Deno.test("Host enliven refuses after FFI handle retirement", async () => {

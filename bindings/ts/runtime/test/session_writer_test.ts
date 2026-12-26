@@ -387,6 +387,28 @@ Deno.test("a throwing close listener cannot strand a bounded channel or skip ano
 	}
 });
 
+Deno.test("a misused feed keeps the Host's message past the releases that follow it", async () => {
+	await withRig(async ({ accepted, acceptedServing, dialed }) => {
+		const session = accepted.raw;
+		const calls = {
+			glowcap_host_session_feed_packet(fed: Ptr, ...packet: unknown[]) {
+				if (fed !== session) return real.glowcap_host_session_feed_packet(fed, ...packet);
+				// Any call that succeeds clears the Host's last error.
+				accepted.host.parkRelease(() => void accepted.host.spawn(() => null));
+				real.glowcap_host_resolver_abandon(accepted.host.raw, 0xffffn, null, 0n);
+				return INVALID_ARGUMENT;
+			},
+		};
+		await replacing(calls, async () => {
+			const fetched = outcome(dialed.fetch("name").then(() => {}));
+			const served = await within(acceptedServing, 2_000, "serve past the misuse");
+			assert(served.status === "rejected", "the misuse was lost");
+			assert(String(served.reason).includes("NoSuchResolver"), `the message was lost: ${served.reason}`);
+			await within(fetched, 2_000, "the call the refused feed carried");
+		});
+	});
+});
+
 Deno.test("a refused feed waits only until the deadline for a partner that never reads", async () => {
 	await withRig(async ({ accepted, acceptSide, acceptedServing, dialed }) => {
 		const unread = holdWrites(acceptSide);

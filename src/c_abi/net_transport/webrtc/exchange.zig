@@ -282,7 +282,8 @@ pub export fn glowcap_webrtc_netlayer_provide_answer(
 /// far peer is unreachable, refused, or the channel carrying the offer or
 /// answer broke. A dial fails with `GLOWCAP_ERR_IO` and the cause
 /// `SignalingFailed` at the driver's next step instead of waiting for its
-/// handshake deadline. An accept ends quietly with `done`. The real error
+/// handshake deadline, and the driver does not dial again
+/// (`provider_failure.zig`). An accept ends quietly with `done`. The real error
 /// stays with the application, which saw it first. Same thread as
 /// `provide_answer`, and never from inside a signaling callback: a callback
 /// that cannot carry its text returns nonzero instead.

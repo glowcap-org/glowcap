@@ -108,6 +108,8 @@
   (end-atomic)
   (outcome))
 
+;; `record!` takes the name of a failed operation and what it raised, because no caller
+;; waits for signaling.
 ;; `open?` says whether the netlayer is still usable for the application's two
 ;; verbs, which need no live exchange to prove it.
 (define (make-exchange-callbacks sig record! [verbs netlayer-verbs] [open? (lambda () #t)])
@@ -117,7 +119,7 @@
   ;; Call `proc` with the netlayer for a live exchange in one atomic section.
   ;; A late arrival does nothing. A failure of the call itself is recorded,
   ;; because the caller is a detached thread. Returns whether the call failed.
-  (define (call-live! id proc)
+  (define (call-live! operation id proc)
     (define failure
       (with-handlers ([raised-failure? values])
         (atomically
@@ -125,31 +127,34 @@
            (when (hash-ref live id #f)
              (proc (unbox netlayer-box)))))
         #f))
-    (when failure (record! failure))
+    (when failure (record! operation failure))
     (and failure #t))
   (define (fail-live! id)
-    (call-live! id (lambda (netlayer)
-                     (with-handlers ([no-such-exchange? void])
-                       ((exchange-verbs-fail-exchange! verbs) netlayer id)))))
+    (call-live! "webrtc.fail_exchange" id
+                (lambda (netlayer)
+                  (with-handlers ([no-such-exchange? void])
+                    ((exchange-verbs-fail-exchange! verbs) netlayer id)))))
   ;; A refused answer means the dial cannot proceed, so it gives the dial up. A
   ;; refused candidate costs one candidate and leaves the dial running.
   (define (provide-answer! id text)
-    (when (call-live! id (lambda (netlayer)
-                           ((exchange-verbs-provide-answer! verbs) netlayer id text)))
+    (when (call-live! "webrtc.offer" id
+                      (lambda (netlayer)
+                        ((exchange-verbs-provide-answer! verbs) netlayer id text)))
       (fail-live! id)))
   (define (provide-candidate! id text)
-    (call-live! id (lambda (netlayer)
-                     ((exchange-verbs-provide-candidate! verbs) netlayer id text)))
+    (call-live! "webrtc.provide_candidate" id
+                (lambda (netlayer)
+                  ((exchange-verbs-provide-candidate! verbs) netlayer id text)))
     (void))
 
   ;; Run signaling for exchange `id` on its own thread. Its failure is
   ;; recorded and gives the exchange up. `#f` names no exchange.
-  (define (detached id thunk)
+  (define (detached operation id thunk)
     (thread
      (lambda ()
        (with-handlers ([(lambda (error) (not (exn:break? error)))
                         (lambda (error)
-                          (record! error)
+                          (record! operation error)
                           (when id (fail-live! id)))])
          (thunk)))))
 
@@ -174,16 +179,17 @@
     (when (and ex (or (not only) (eq? ex only)))
       (hash-remove! live id)
       (define dispose (exchange-dispose ex))
-      (when dispose (detached #f dispose))))
+      (when dispose (detached "webrtc.dispose_candidates" #f dispose))))
   (define (end-recording! id only)
-    (with-handlers ([(lambda (_) #t) record!])
+    (with-handlers ([(lambda (_) #t) (lambda (error) (record! "webrtc.end_exchange" error))])
       (end! id only)))
 
   ;; Open exchange `id` for `target`. A thread of its own subscribes to the far
   ;; peer's candidates and then runs `subscribed`. `step` runs now, and
   ;; whatever it raises refuses the exchange. A reused id is refused and leaves
-  ;; the existing exchange alone. Returns `OK` or `ERR-IO`.
-  (define (open-exchange! id target subscribed step)
+  ;; the existing exchange alone. `operation` names the thread's work and `opening` the
+  ;; callback itself. Returns `OK` or `ERR-IO`.
+  (define (open-exchange! opening operation id target subscribed step)
     (cond
       [(hash-ref live id #f) ERR-IO]
       [else
@@ -192,26 +198,27 @@
        (with-handlers ([(lambda (_) #t)
                         (lambda (error)
                           (end-recording! id ex)
-                          (record! error)
+                          (record! opening error)
                           ERR-IO)])
-         (detached id (lambda () (when (subscribe! id ex target) (subscribed))))
+         (detached operation id (lambda () (when (subscribe! id ex target) (subscribed))))
          (step)
          OK)]))
 
   (define (send-offer id target sdp)
-    (open-exchange! id target
+    (open-exchange! "webrtc.send_offer" "webrtc.offer" id target
                     (lambda () (provide-answer! id ((signaling-offer sig) id target sdp)))
                     void))
 
   (define (send-answer id target sdp)
-    (open-exchange! id target void
+    (open-exchange! "webrtc.send_answer" "webrtc.answer" id target void
                     (lambda () ((signaling-answer sig) id target sdp))))
 
   (define (send-candidate id text)
-    (with-handlers ([(lambda (_) #t) (lambda (error) (record! error) ERR-IO)])
+    (with-handlers ([(lambda (_) #t)
+                     (lambda (error) (record! "webrtc.send_candidate" error) ERR-IO)])
       (cond
         [(hash-ref live id #f)
-         (detached id (lambda () ((signaling-candidate sig) id text)))
+         (detached "webrtc.candidate" id (lambda () ((signaling-candidate sig) id text)))
          OK]
         [else ERR-IO])))
 
@@ -244,22 +251,23 @@
 ;; verbs. A provider that only dials and a listener share this one install.
 (define (webrtc-adopt-loop! lp ice-servers loopback? sig)
   (define host (driver-loop-host lp))
-  (define (record! error)
-    (when host (record-host-runtime-failure! host error)))
+  (define (record! operation error)
+    (host-record-callerless-failure! host operation error))
   (define callbacks
     (make-exchange-callbacks sig record! netlayer-verbs (lambda () (loop-ffi-live? lp))))
 
   ;; Decode one borrowed C view into text, once.
   (define (text ptr len) (bytes->string/utf-8 (bytes<-c ptr len)))
   ;; A callback with no result channel records its failure and refuses.
-  (define (guarded thunk)
-    (with-handlers ([(lambda (_) #t) (lambda (error) (record! error) ERR-IO)])
+  (define (guarded operation thunk)
+    (with-handlers ([(lambda (_) #t) (lambda (error) (record! operation error) ERR-IO)])
       (thunk)))
 
   (define send-offer
     (function-ptr
      (lambda (_ctx id designator designator-len introducer introducer-len sdp sdp-len)
        (guarded
+        "webrtc.send_offer"
         (lambda ()
           ((exchange-callbacks-send-offer callbacks)
            id
@@ -273,6 +281,7 @@
     (function-ptr
      (lambda (_ctx id designator designator-len sdp sdp-len)
        (guarded
+        "webrtc.send_answer"
         (lambda ()
           ((exchange-callbacks-send-answer callbacks)
            id
@@ -284,6 +293,7 @@
     (function-ptr
      (lambda (_ctx id ice ice-len)
        (guarded
+        "webrtc.send_candidate"
         (lambda ()
           ((exchange-callbacks-send-candidate callbacks) id (text ice ice-len)))))
      _GlowcapWebrtcSendCandidateFn))

@@ -122,7 +122,7 @@ const Fixture = struct {
     /// embedder. The other session stays open and answers a call, and the
     /// dirty queue drained.
     fn expectOnlyRefusingSessionEnded(f: *Fixture, cause_name: []const u8, kind: ?model.AbortKind) !void {
-        try std.testing.expect(f.server.pending_flush.peek() == null);
+        try std.testing.expect(!f.server.node.hasVisit());
         try std.testing.expect(f.pair_a.b.sessionOpen());
         try std.testing.expect(f.pair_a.b.lastAbort() == null);
         try std.testing.expect(f.pair_b.b.isTerminating());

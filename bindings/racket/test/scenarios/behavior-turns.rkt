@@ -26,7 +26,7 @@
 (define (in-turn m body)
   (define answer #f)
   (define actor (host-spawn m (lambda _ (set! answer (body)) #t)))
-  (void (within 5 "the turn" (lambda () (host-send m actor 'go))))
+  (completes 5 "the turn" (lambda () (host-send m actor 'go)))
   answer)
 
 ;; Section: a behavior tells and asks an actor of a free Host. The work runs once,
@@ -50,7 +50,7 @@
   (expect (equal? (list told heard) '(2 1))
           (format "a call to another Host ran ~s times" (list told heard)))
   (for ([m (in-list (list here there))])
-    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+    (completes 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a behavior starts work on a free Host\n")
 
 ;; Section: another thread is using that Host. The behavior's calls are refused with
@@ -74,7 +74,7 @@
   (expect (equal? later "answer") (format "the busy Host answered ~s afterward" later))
   (expect (= told 1) "a refused call ran")
   (for ([m (in-list (list here there))])
-    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+    (completes 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a behavior is refused a Host another thread is using\n")
 
 ;; Section: every call that waits is refused inside a turn, on this Host or another,
@@ -121,13 +121,13 @@
       (expect (equal? later #t) (format "the session answered ~s afterward" later))
       ;; The refusal comes before any look at the session, so a closed one is
       ;; refused the same way.
-      (void (within 5 "the session close" (lambda () (session-close! dialed))))
+      (completes 5 "the session close" (lambda () (session-close! dialed)))
       (for ([call (in-list (list (lambda () (session-fetch dialed "sink"))
                                  (lambda () (session-enliven dialed "not a locator"))))])
         (define code (in-turn here (lambda () (code-of call))))
         (expect (equal? code ERR-INVALID-ARGUMENT)
                 (format "a fetch on a closed session answered ~s inside a turn" code)))
-      (void (within 5 "the Host close" (lambda () (host-close! dialer))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer)))))
   (expect (zero? asked) "a refused send ran")
   ;; The refusals left the server and the runtime working.
   (define dialing (thread (lambda () (runtime-connect runtime here-locator))))
@@ -139,7 +139,7 @@
   ;; A close is not a wait there. It is accepted, and the next close joins it.
   (in-turn here (lambda () (host-close! there)))
   (for ([m (in-list (list there here))])
-    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+    (completes 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a behavior is refused every wait\n")
 
 ;; Section: a wait that could start work first is refused before that work. The
@@ -160,7 +160,7 @@
       (expect (equal? #t (within 5 "a later send" (lambda () (session-send dialed proxy 'ask))))
               "a send through the proxy did not answer")
       (expect (= asked 1) (format "the partner was asked ~s times" asked))
-      (void (within 5 "the Host close" (lambda () (host-close! dialer))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer)))))
   (define server (listen "127.0.0.1" 0))
   (define session (open-test-session (tcp-locator "127.0.0.1" (server-port server))))
   (define hook (async-connection-serve-hook (session-async session)))
@@ -173,7 +173,7 @@
   (expect-refused! "the await of a pending vow" (lambda () (session-await session fetching)))
   (expect (zero? announced) "a refused await announced that the session is served")
   (server-close! server)
-  (void (within 5 "the Host close" (lambda () (host-close! here)))))
+  (completes 5 "the Host close" (lambda () (host-close! here))))
 (printf "racket test OK: a refused wait has started nothing\n")
 
 ;; Section: the raw netlayer calls that park their thread are refused too, and the
@@ -208,14 +208,14 @@
     (expect (equal? code ERR-INVALID-ARGUMENT)
             (format "~a inside a turn answered ~s" (car call) code)))
   (connection-release! cn)
-  (void (within 5 "the netlayer release" (lambda () (netlayer-release! nl))))
+  (completes 5 "the netlayer release" (lambda () (netlayer-release! nl)))
   ;; The refused release has not shut the connection down.
   (define other-end (within 5 "the in-process accept" (lambda () (inproc-listener-accept meeting))))
   (inproc-connection-write-frame! other-end #"still open")
   (define frame (within 5 "the in-process read" (lambda () (inproc-connection-read-frame peer))))
   (expect (equal? frame #"still open") (format "the in-process read answered ~s" frame))
-  (void (within 5 "the in-process release" (lambda () (inproc-netlayer-release! near))))
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the in-process release" (lambda () (inproc-netlayer-release! near)))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a behavior is refused the waits of a raw netlayer\n")
 
 ;; Section: a behavior reached through a caretaker runs in the same turn as one
@@ -258,7 +258,7 @@
     (break-thread started)
     (await "the break of a thread started behind a caretaker" broken)
     (for ([m (in-list (list elsewhere dialer))])
-      (void (within 5 "the Host close" (lambda () (host-close! m)))))))
+      (completes 5 "the Host close" (lambda () (host-close! m))))))
 (printf "racket test OK: a behavior behind a caretaker runs like one called directly\n")
 
 ;; Section: an actor whose registration is refused leaves its session's vat as it
@@ -284,12 +284,12 @@
     (let-go!)
     (expect (equal? codes (list WOULD-BLOCK WOULD-BLOCK WOULD-BLOCK WOULD-BLOCK))
             (format "spawns on a busy Host answered ~s" codes))
-    (with-handlers ([exn:fail? void])
+    (failing #rx"never built"
       (session-spawn dialed (lambda (_bcom) (error "never built"))))
     (expect (= hosted (hash-count cells))
             (format "refused spawns left ~s actors" (- (hash-count cells) hosted)))
     (for ([m (in-list (list here dialer))])
-      (void (within 5 "the Host close" (lambda () (host-close! m)))))))
+      (completes 5 "the Host close" (lambda () (host-close! m))))))
 (printf "racket test OK: a refused spawn leaves no actor behind\n")
 
 ;; Section: a thread that a behavior starts can be broken, like the thread that
@@ -305,7 +305,7 @@
   (sync-idle!)
   (break-thread started)
   (await "the break of a thread a behavior started" broken)
-  (void (within 5 "the Host close" (lambda () (host-close! m)))))
+  (completes 5 "the Host close" (lambda () (host-close! m))))
 (printf "racket test OK: a thread a behavior starts can be broken\n")
 
 ;; Section: `connect-onion` is refused before it opens a loop or installs its
@@ -325,7 +325,7 @@
             (format "connect-onion inside a turn answered ~s" code)))
   (expect (not (host-loop-of shared)) "a refused connect-onion opened a loop on its Host")
   (for ([m (in-list (list here shared))])
-    (void (within 5 "the Host close" (lambda () (host-close! m))))))
+    (completes 5 "the Host close" (lambda () (host-close! m)))))
 (printf "racket test OK: a behavior is refused connect-onion with nothing installed\n")
 
 ;; Section: a wait reached in atomic mode is refused even where no turn runs.

@@ -47,7 +47,7 @@
   (void
    (thread
     (lambda ()
-      (with-handlers ([exn:fail? void])
+      (failing ERR-CLOSED
         (define accepted
           (establish-accepted-session exporter "tcp" "127.0.0.1:9013"
                                       (port-transport calls-in replies-out)
@@ -142,7 +142,7 @@
   (define accepting
     (thread
      (lambda ()
-       (with-handlers ([exn:fail? void])
+       (unfailing
          (session-serve
           (establish-accepted-session exporter "tcp" "127.0.0.1:9018"
                                       (port-transport calls-in replies-out)
@@ -178,7 +178,7 @@
   (expect (equal? (host-send dialer echo 'echo 3) 3) "another call of that Host answers")
   (define closed (within 5 "closing a Host whose dial failed" (lambda () (host-close! dialer))))
   (expect (void? closed) (format "a failed dial does not fail its Host: ~s" closed))
-  (void (within 5 "closing the exporter" (lambda () (host-close! exporter))))
+  (completes 5 "closing the exporter" (lambda () (host-close! exporter)))
   (expect (sync/timeout 5 accepting) "the exporter's serve returns"))
 (printf "racket test OK: the failure of a session the Host dialed is on its list once\n")
 

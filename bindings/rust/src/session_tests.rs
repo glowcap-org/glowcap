@@ -88,3 +88,6 @@ mod refused_feeds;
 
 #[path = "session_tests/session_end.rs"]
 mod session_end;
+
+#[path = "session_tests/stray_failures.rs"]
+mod stray_failures;

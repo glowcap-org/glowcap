@@ -31,7 +31,7 @@ pub(crate) mod writer;
 /// `Session::establish`.
 #[cfg(any(test, feature = "async"))]
 pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: bool) -> Result<()> {
-	shared.host.drain_for_session().await;
+	shared.host.drive().await;
 	handshake_live(shared, retained_dial)?;
 	let channel = shared.pump()?;
 	let Some(mut reader) = channel.reader.borrow_mut().take() else {
@@ -130,7 +130,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 							}
 							shared.close_transport();
 							// Route the broken calls' FAIL completions before `serve` returns.
-							shared.host.drain_for_session().await;
+							shared.host.drive().await;
 							return shared.terminal_result();
 						}
 					}
@@ -153,7 +153,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 			_ => shared.close_transport(),
 		}
 		// Route the broken calls' FAIL completions before `serve` returns.
-		shared.host.drain_for_session().await;
+		shared.host.drive().await;
 	}
 	// Once the session has ended, what stopped the reader only follows from
 	// that end, so this returns the one failure that every close does.
@@ -235,7 +235,7 @@ async fn give_input(shared: &Rc<SessionShared>, call: impl Fn(*mut ffi::GlowcapH
 			Err(refused) => feed_refused(shared, refused).await?,
 		}
 	}
-	shared.host.drain_for_session().await;
+	shared.host.drive().await;
 	Ok(())
 }
 
@@ -255,19 +255,28 @@ async fn await_outbound_room(shared: &Rc<SessionShared>) -> Result<()> {
 /// session ended, and the input is dropped. The shared action drain runs first,
 /// so the projected op:abort (and any CLOSE/FAIL queued with it) leave through
 /// the same spine as a steady FLUSH: not a private output-drain path.
-async fn feed_refused(shared: &Rc<SessionShared>, refused: Error) -> Result<()> {
+pub(crate) async fn feed_refused(shared: &Rc<SessionShared>, refused: Error) -> Result<()> {
 	if refusal(shared, refused).await?.is_none() {
 		return Ok(());
 	}
-	drained(shared).await;
-	match writer::request_flush(shared) {
-		// A writer that fails here has recorded why.
-		Ok(covering) => drop(writer::written(shared, covering).await),
-		Err(error) => shared.fail_write(error),
+	let time_left = shared.pump()?.outbound.close_time_left();
+	let written = async {
+		drained(shared).await;
+		match writer::request_flush(shared) {
+			// A writer that fails here has recorded why.
+			Ok(covering) => drop(writer::written(shared, covering).await),
+			Err(error) => shared.fail_write(error),
+		}
+	};
+	// The Host has not ended a session whose input it refused as misuse, so
+	// only this bounds the wait for a partner that reads nothing.
+	if crate::execution::timeout(time_left, written).await.is_err() {
+		let late = "the session's last frames were not written before the close deadline";
+		shared.fail_write(shared.missed_close_deadline(late));
 	}
 	shared.close_transport();
 	// Route the broken calls' FAIL completions before `serve` returns.
-	shared.host.drain_for_session().await;
+	shared.host.drive().await;
 	shared.terminal_result()
 }
 

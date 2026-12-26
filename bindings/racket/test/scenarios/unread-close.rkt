@@ -46,7 +46,7 @@
   (define teller
     (thread
      (lambda ()
-       (with-handlers ([exn? void])
+       (failing ERR-TIMEOUT
          (for ([_ (in-range 32)]) (session-tell dialed sink 'keep payload))))))
   (await-full-socket out)
   (expect (thread-running? teller) "the writer waits on a partner that reads nothing")
@@ -100,7 +100,7 @@
         (thread
          (lambda ()
            (arm-session-close-deadline! dialed 300)
-           (with-handlers ([exn? void]) (session-close! dialed))))))
+           (unfailing (session-close! dialed))))))
     (sync-idle!)
     (custodian-shutdown-all caller)
     (expect (sync/timeout 1 closing) "the custodian ends the closing caller")
@@ -137,7 +137,7 @@
   (define sink (fetch-while-serving dialed accepted "sink"))
   (sync-idle!)
   (set! stalled? #t)
-  (void (thread (lambda () (with-handlers ([exn? void]) (session-tell dialed sink 'keep)))))
+  (void (thread (lambda () (failing ERR-TIMEOUT (session-tell dialed sink 'keep)))))
   (sync-idle!)
   (define closed
     (parameterize ([current-transport-close-ms 50])
@@ -147,7 +147,7 @@
           (format "the aborted write is a second failure: ~s"
                   (exn:fail:glowcap-secondary-name closed)))
   (for ([m (in-list (list dialer exporter))])
-    (void (within 3 "a Host close after an aborted write" (lambda () (host-close! m))))))
+    (completes 3 "a Host close after an aborted write" (lambda () (host-close! m)))))
 
 ;; A partner that reads sees an ordinary close, which disarms the deadline.
 (with-socket-pair
@@ -172,12 +172,12 @@
   (define writing
     (thread
      (lambda ()
-       (with-handlers ([exn:fail? void])
+       (failing #rx"output port is closed"
          ((async-transport-write-frame! transport) (make-bytes (* 64 1024 1024)))))))
   (await-full-socket dialed-out)
   (expect (thread-running? writing) "a write parks on the unread socket")
   ((abortable-transport-abort! transport))
   (expect (sync/timeout 3 writing) "the abort ends the parked write")
-  (void (within 3 "the aborted transport's close" (async-transport-close! transport)))
+  (completes 3 "the aborted transport's close" (async-transport-close! transport))
   (for-each tcp-abandon-port (list in out))
   (tcp-close listener))

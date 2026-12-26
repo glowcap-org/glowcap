@@ -35,7 +35,7 @@ const Fixture = struct {
         // The partner on that session sends a frame that is no message.
         try std.testing.expectError(error.MalformedFrame, f.t.a.feedBytes(f.t.ac.a, "3:xyz"));
         try std.testing.expect(f.t.ac.a.sessionClosed());
-        try std.testing.expect(!f.t.ac.a.isTerminating());
+        try std.testing.expect(f.t.ac.a.isTerminating());
     }
 
     fn deinit(f: *Fixture) void {

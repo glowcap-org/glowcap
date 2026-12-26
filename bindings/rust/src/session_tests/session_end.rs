@@ -42,8 +42,7 @@ async fn ended(ending: &Ending) -> crate::Result<()> {
 }
 
 async fn close(server: Host, client: Host) {
-	// The Host may retain the failure the test already asserted.
-	let _ = server.close(PendingWork::Cancel).await;
+	server.close(PendingWork::Cancel).await.unwrap();
 	client.close(PendingWork::Cancel).await.unwrap();
 }
 

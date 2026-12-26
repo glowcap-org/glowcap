@@ -148,6 +148,13 @@ custody costs.
     resident's own receive, or reads into the one
     `HostRuntime.resident_read_scratch` when the resident only copies, so an idle
     resident wire holds no read buffer.
+  - Name: a chunk its session refused for memory is retained, one per wire, in
+    the link's `parked` buffer until the memory retry replays it or the wire is
+    freed. The scratch that read it becomes that buffer (`adoptChunk`), so
+    keeping it allocates nothing. Only bytes already parked are copied, once,
+    ahead of it. The next read allocates a new scratch before it reads, and a
+    refusal there leaves the bytes in the resident. A lending resident keeps its
+    loan instead, and nothing is copied.
   - Protocol admission stays independently bounded by `frame_cap`: a larger
     frame assembles in the core's bounded spill instead of making every live wire
     retain the maximum.

@@ -28,7 +28,6 @@
                   exn:fail:relay-primary exn:fail:relay-secondary)
          "../../private/pump.rkt"
          "../../private/action.rkt"
-         (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          "../../private/promise.rkt"
          "../../private/gc.rkt"
          "../../private/vat.rkt"
@@ -67,7 +66,7 @@
        (define hsession (accept rp-server))
        (session-publish hsession "svc" (lambda (bcom) (methods [(ping) (sym "alive")])))
        (semaphore-post rp-ready)
-       (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+       (unfailing
          (session-serve hsession))))))
 ;; The probe: open a socket and immediately hang up.
 (define-values (rp-in rp-out) (tcp-connect "127.0.0.1" (server-port rp-server)))
@@ -130,7 +129,7 @@
      (session-publish c "svc"
                       (lambda (bcom) (methods [(ping) (sym "alive")])) )
      (semaphore-post owned-loop-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve c)))))
+     (unfailing (session-serve c)))))
 (define owned-loop-client
   (open-test-session (tcp-locator "127.0.0.1" (server-port owned-loop-server))))
 (semaphore-wait owned-loop-ready)
@@ -165,7 +164,7 @@
      (define c (accept idle-server))
      (session-publish c "svc" (lambda (bcom) (methods [(ping) (sym "alive")])))
      (semaphore-post idle-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve c)))))
+     (unfailing (session-serve c)))))
 (define idle-client
   (open-test-session (tcp-locator "127.0.0.1" (server-port idle-server))))
 (semaphore-wait idle-ready)
@@ -202,7 +201,7 @@
      (session-publish c "svc"
                       (lambda (bcom) (methods [(ping) (sym "alive")])) )
      (semaphore-post supplied-tcp-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve c)))))
+     (unfailing (session-serve c)))))
 (define supplied-tcp-client
   (open-test-session (tcp-locator "127.0.0.1" (server-port supplied-tcp-server))))
 (semaphore-wait supplied-tcp-ready)
@@ -317,7 +316,7 @@
      (session-publish c "svc"
                       (lambda (bcom) (methods [(ping) (sym "alive")])) )
      (semaphore-post supplied-iroh-ready)
-     (with-handlers ([(lambda (_) #t) void]) (session-serve c)))))
+     (unfailing (session-serve c)))))
 (define supplied-iroh-client
   (open-test-session (iroh-server-locator supplied-iroh-server)
            #:provider (iroh-provider
@@ -350,7 +349,7 @@
 (define ca-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (unfailing
        (define hsession (accept ca-server))
        (session-publish hsession "svc" (lambda (bcom) (methods [(ping) (sym "alive")])))
        (semaphore-post ca-ready)

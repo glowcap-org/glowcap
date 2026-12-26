@@ -24,7 +24,7 @@
                   (port-transport bp-backward-in bp-forward-out)))
 (define bp-serving
   (for/list ([c (list bp-accepted bp-dialed)])
-    (thread (lambda () (with-handlers ([exn:fail? void]) (session-serve c))))))
+    (thread (lambda () (unfailing (session-serve c))))))
 (define bp-echo (session-fetch bp-dialed "echo"))
 (define bp-replies (make-channel))
 (for ([index (in-range 4)])

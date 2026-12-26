@@ -7,6 +7,7 @@ const net = @import("net");
 const driver_core = @import("driver_core");
 
 const carrier = @import("carrier.zig");
+const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
 const open_verdicts = @import("open_verdicts.zig");
 const pending_state = @import("pending.zig");
@@ -267,7 +268,10 @@ fn startAcceptedConn(
 /// chunk. A drained ready record is consumed, so bytes left unread here would
 /// wait for a future readiness transition instead of the next wait. A resident
 /// that lends its received bytes feeds the core from the loan. Any other
-/// copies into the runtime's one read scratch. The loop stops at the chunk
+/// copies into the runtime's one read scratch, which is in place before the
+/// read takes anything (`reserveScratch`). A chunk refused for memory stays
+/// with the wire until the retry (`held_input.holdForMemory`): a loan is not
+/// released, and a scratch becomes the wire's parked input. The loop stops at the chunk
 /// that opens the session (`stopAtOpen`) and before a read the session cannot
 /// take (`holdRead`). The unread input stays in the resident, which is the
 /// flow control the partner sees, and `read_deferred` brings the sweep back
@@ -291,10 +295,15 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
                 .end_of_stream => return endOfRead(wire, total),
                 .dead => return error.ConnectionLost,
                 .bytes => |chunk| {
-                    defer borrowed.release(resident.ctx, rl.conn);
+                    var held = false;
+                    defer if (!held) borrowed.release(resident.ctx, rl.conn);
                     if (chunk.len == 0) return error.ConnectionLost;
                     const was_open = wire.session.served.port.peer.sessionIsOpen();
-                    try feedChunk(self, wire, chunk);
+                    if (try feedChunk(self, wire, chunk) == .held) {
+                        held = true;
+                        rl.read_deferred = true;
+                        return total;
+                    }
                     total += chunk.len;
                     if (stopAtOpen(wire, was_open)) return total;
                 },
@@ -303,7 +312,9 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     }
     while (true) {
         if (holdRead(self, wire)) return total;
-        const scratch = self.resident_read_scratch;
+        if (!try reserveScratch(self, wire)) return total;
+        const framing = wire.session.wire_framing;
+        const scratch = self.resident_read_scratch[Wire.Link.chunkOffset(framing)..][0..self.resident_read_bytes];
         const got = resident.tryRead(rl.conn, scratch);
         if (got == net.multiplexed_resident.would_block) return wouldBlock(wire, total);
         if (got == 0) return endOfRead(wire, total);
@@ -311,10 +322,31 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
         if (@as(usize, @intCast(got)) > scratch.len) return error.ConnectionLost;
         const chunk = scratch[0..@intCast(got)];
         const was_open = wire.session.served.port.peer.sessionIsOpen();
-        try feedChunk(self, wire, chunk);
+        if (try feedChunk(self, wire, chunk) == .held) {
+            rl.adoptChunk(self.allocator, framing, self.resident_read_scratch, chunk.len);
+            self.resident_read_scratch = &.{};
+        }
         total += chunk.len;
         if (stopAtOpen(wire, was_open)) return total;
     }
+}
+
+/// Put the read scratch back in place when a wire kept the last one. Memory
+/// too short for it leaves the read in the resident for the retry.
+fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
+    if (self.resident_read_scratch.len != 0) return true;
+    self.resident_read_scratch = self.allocator.alloc(u8, scratchBytes(self.resident_read_bytes)) catch |err| {
+        if (!held_input.holdForMemory(self, wire, err)) return err;
+        wire.link.read_deferred = true;
+        return false;
+    };
+    return true;
+}
+
+/// The scratch a largest read of `read_bytes` needs, so that it can hold all a
+/// wire may keep: one refused read, or everything an unattended wire parks.
+pub fn scratchBytes(read_bytes: usize) usize {
+    return @max(read_bytes + Wire.Link.read_overhead_bytes, HostRuntime.unattended_parked_cap_bytes);
 }
 
 /// The core pauses a chunk at the frame that opens its session so the
@@ -379,15 +411,29 @@ fn endOfStream(wire: *Wire) error{ TruncatedFrame, EndOfStream } {
     return if (wire.session.endCutsFrame(wire.link.parked.items)) error.TruncatedFrame else error.EndOfStream;
 }
 
+const Fed = enum {
+    taken,
+    /// Memory refused the chunk, and the wire's retry is set. The caller keeps
+    /// the bytes for it.
+    held,
+};
+
 /// Park `chunk` for an unattended wire, or feed it to the core, which keeps
-/// no borrow of it past the call. A chunk the core refuses closes the wire
-/// here (`closeWireForRefusedFeed`). A chunk that cannot be parked returns its failure and `feedReadable`
-/// closes the wire, because the bytes after it would land on a stream with a
-/// hole.
-fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !void {
-    if (!wire.attended) return wire.link.park(self.allocator, wire.session.wire_framing, chunk);
+/// no borrow of it past the call. A chunk the core refuses for anything but
+/// memory closes the wire here (`closeWireForRefusedFeed`). A chunk past what
+/// an unattended wire may park returns its failure and `feedReadable` closes
+/// the wire, because the bytes after it would land on a stream with a hole.
+fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
+    if (!wire.attended) {
+        wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err|
+            return if (held_input.holdForMemory(self, wire, err)) .held else err;
+        return .taken;
+    }
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {
+        if (held_input.holdForMemory(self, wire, err)) return .held;
         try Internal.closeWireForRefusedFeed(self, wire, err);
         return net.classifyApplyError(err);
     };
+    wire.memory_retry_due_ms = null;
+    return .taken;
 }

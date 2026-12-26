@@ -500,7 +500,7 @@ impl SessionShared {
 		let turn = current_turn_for(&self.host);
 		if turn.is_none() {
 			self.guard_open()?;
-			self.drain_gc()?;
+			crate::gc::release_parked(&self.host);
 		}
 		let cell = self.host.actor_cell(behavior);
 		let id = match turn {
@@ -537,7 +537,7 @@ impl SessionShared {
 
 	pub(crate) fn publish_actor(self: &Rc<SessionShared>, name: &str, behavior: InternalBehavior) -> Result<Ref> {
 		self.guard_open()?;
-		self.drain_gc()?;
+		crate::gc::release_parked(&self.host);
 		let cell = self.host.actor_cell(behavior);
 		let mut reference = sys::GlowcapReference { id: 0 };
 		// SAFETY: as `spawn_actor` above, with `glowcap_host_session_publish`; `name` is a `&str` borrowed for the
@@ -567,7 +567,7 @@ impl SessionShared {
 	/// The Host routes every target, including locally hosted actors.
 	pub(crate) fn tell(self: &Rc<SessionShared>, target: &Ref, verb: Option<&str>, args: &[Argument]) -> Result<()> {
 		self.guard_open()?;
-		self.drain_gc()?;
+		crate::gc::release_parked(&self.host);
 		self.host.schedule_kick()?;
 		self.attend_inbound()?;
 		let wire = target.to_sys()?;
@@ -588,12 +588,5 @@ impl SessionShared {
 			)
 		})?;
 		Ok(())
-	}
-
-	// ── Distributed GC (ADR-0025), on by default and set per Host ──────────────
-
-	// Drain the parked GC releases: see [`crate::gc::drain`].
-	pub(crate) fn drain_gc(&self) -> Result<()> {
-		crate::gc::drain(&self.host)
 	}
 }

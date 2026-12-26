@@ -6,11 +6,14 @@
 
    Links libglowcap_host (and libglowcap_ocapn for managed frames). */
 
+#define _POSIX_C_SOURCE 199309L
+
 #include "glowcap_host.h"
 #include "glowcap_ocapn.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct {
     uint8_t buf[8192];
@@ -23,6 +26,7 @@ typedef struct {
     uint64_t dial_ticket;
     size_t dial_route;
     int dial_seen;
+    int closed;
 } FlushCtx;
 
 static int fail(const char *what) {
@@ -32,8 +36,18 @@ static int fail(const char *what) {
     return 1;
 }
 
-/* Honor FLUSH by draining take_outbound into `pipe`. CLOSE, COMPLETE, DIAL,
-   and NEED_GIFT_ID fail the scene: a NULL arm would skip-consume them. */
+/* A call that met a lack of memory changed nothing. Wait the Host's interval,
+   and the caller makes the same call again. */
+static void wait_for_memory(void) {
+    const struct timespec interval = {
+        .tv_sec = GLOWCAP_HOST_MEMORY_RETRY_MS / 1000,
+        .tv_nsec = (GLOWCAP_HOST_MEMORY_RETRY_MS % 1000) * 1000000L,
+    };
+    (void)nanosleep(&interval, NULL);
+}
+
+/* COMPLETE and NEED_GIFT_ID fail the scene: a NULL arm would skip-consume
+   them. */
 static int32_t refuse_unexpected(void *ctx, GlowcapHost *host,
     const GlowcapHostAction *action, uint32_t *out_progressed) {
     (void)ctx;
@@ -46,6 +60,7 @@ static int32_t refuse_unexpected(void *ctx, GlowcapHost *host,
     return GLOWCAP_ERR_INVALID_ARGUMENT;
 }
 
+/* Honor FLUSH by draining take_outbound into `pipe`. */
 static int32_t on_flush(void *ctx, GlowcapHost *host,
     const GlowcapHostAction *action, uint32_t *out_progressed) {
     FlushCtx *f = (FlushCtx *)ctx;
@@ -86,13 +101,38 @@ static int32_t on_flush(void *ctx, GlowcapHost *host,
     return GLOWCAP_OK;
 }
 
+/* The session has ended, and its caller reports the transport once the output
+   it still had queued is written. */
+static int32_t on_close(void *ctx, GlowcapHost *host,
+    const GlowcapHostAction *action, uint32_t *out_progressed) {
+    FlushCtx *f = (FlushCtx *)ctx;
+    if (action->session != f->session) {
+        return refuse_unexpected(ctx, host, action, out_progressed);
+    }
+    f->closed = 1;
+    if (out_progressed) {
+        *out_progressed = 1;
+    }
+    return GLOWCAP_OK;
+}
+
 /* Answer a DIAL action by minting its session from the pending dial. Only a
-   drain that has no session yet accepts one: the other scenes refuse it. */
+   drain that has no session yet accepts one: the other scenes refuse it. A
+   refused open leaves no trace here, because the next drain hands out the same
+   DIAL again. */
 static int32_t on_dial(void *ctx, GlowcapHost *host,
     const GlowcapHostAction *action, uint32_t *out_progressed) {
     FlushCtx *f = (FlushCtx *)ctx;
     if (f->session != NULL || f->dial_seen) {
         return refuse_unexpected(ctx, host, action, out_progressed);
+    }
+    if (out_progressed) {
+        *out_progressed = 0;
+    }
+    const int32_t rc = glowcap_host_session_open_pending_dial(
+        host, action->ticket, action->route_index, &f->session);
+    if (rc != GLOWCAP_OK) {
+        return rc;
     }
     f->dial_ticket = action->ticket;
     f->dial_route = action->route_index;
@@ -100,25 +140,36 @@ static int32_t on_dial(void *ctx, GlowcapHost *host,
     if (out_progressed) {
         *out_progressed = 1;
     }
-    return glowcap_host_session_open_pending_dial(
-        host, action->ticket, action->route_index, &f->session);
+    return GLOWCAP_OK;
 }
 
 static int drain_with(GlowcapHost *host, FlushCtx *ctx) {
     GlowcapHostPumpHooks hooks = {
         .ctx = ctx,
         .flush = on_flush,
-        .close = refuse_unexpected,
+        .close = on_close,
         .need_gift_id = refuse_unexpected,
         .complete = refuse_unexpected,
         .dial = on_dial,
     };
-    return glowcap_host_pump_drain(host, &hooks, NULL, NULL);
+    const int32_t rc = glowcap_host_pump_drain(host, &hooks, NULL, NULL);
+    if (rc == GLOWCAP_ERR_INTERNAL) {
+        /* The Host's lack of memory, and no session's failure: what this drain
+           did not run stays queued for the next round. */
+        wait_for_memory();
+        return GLOWCAP_OK;
+    }
+    return rc;
 }
 
 static int drain_actions(GlowcapHost *host, BytePipe *pipe, GlowcapHostSession *session) {
     FlushCtx ctx = { .pipe = pipe, .session = session };
-    return drain_with(host, &ctx);
+    const int32_t rc = drain_with(host, &ctx);
+    if (rc == GLOWCAP_OK && ctx.closed) {
+        fprintf(stderr, "host_embedder_pump: the session ended early\n");
+        return GLOWCAP_ERR_CLOSED;
+    }
+    return rc;
 }
 
 static int feed_pipe(GlowcapHostSession *to, BytePipe *pipe) {
@@ -127,18 +178,23 @@ static int feed_pipe(GlowcapHostSession *to, BytePipe *pipe) {
        behind its handshake open. WOULD_BLOCK means the session is at its
        outbound high-water mark and took nothing: the pipe stays as it is,
        the next shuttle drains outbound first, and the caller's bounded round
-       loop retries. */
+       loop retries. INTERNAL with no last-abort took nothing either, for lack
+       of memory. Any other refusal ended the session, or met one that had
+       ended, so its input is dropped. */
     int32_t rc = pipe->len == 0
         ? glowcap_host_session_resume_feed(to)
         : glowcap_host_session_feed_bytes(to, pipe->buf, pipe->len);
     if (rc == GLOWCAP_ERR_WOULD_BLOCK) {
         return GLOWCAP_OK;
     }
-    if (rc != GLOWCAP_OK) {
-        return rc;
+    GlowcapLastAbort abort;
+    if (rc == GLOWCAP_ERR_INTERNAL
+        && glowcap_host_session_last_abort(to, &abort) == GLOWCAP_ERR_WOULD_BLOCK) {
+        wait_for_memory();
+        return GLOWCAP_OK;
     }
     pipe->len = 0;
-    return GLOWCAP_OK;
+    return rc;
 }
 
 static int shuttle(GlowcapHost *ha, GlowcapHostSession *a, BytePipe *ab,
@@ -347,10 +403,21 @@ static int scene_refusal(void) {
         (void)fail("last_abort");
         goto done;
     }
-    /* The partner hears why: the refusal queues an abort the drain flushes. */
+    /* The refused frame ended the session. The partner hears why: the drain
+       flushes the abort the refusal queued, then hands out the CLOSE. With the
+       output written, report the transport, which this side lets go. */
     BytePipe abort_out = {0};
-    if (drain_actions(tiny, &abort_out, tiny_acc) != GLOWCAP_OK) {
+    FlushCtx ending = { .pipe = &abort_out, .session = tiny_acc };
+    if (drain_with(tiny, &ending) != GLOWCAP_OK || !ending.closed) {
         (void)fail("abort drain");
+        goto done;
+    }
+    const char msg[] = "frame refused";
+    uint32_t outcome = 0;
+    if (glowcap_host_session_transport_closed(tiny_acc, (const uint8_t *)msg, sizeof msg - 1,
+            GLOWCAP_TRANSPORT_ABANDONED, 0, &outcome) != GLOWCAP_OK
+        || outcome != GLOWCAP_SESSION_END_SESSION) {
+        (void)fail("transport_closed after a refusal");
         goto done;
     }
     printf("host_embedder_pump: feed refusal surfaced last_abort (domain=%u), "

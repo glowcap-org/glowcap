@@ -251,8 +251,11 @@ fn closeWireAs(self: *HostRuntime, wire: *Wire, how: driver_core.TransportEnd, t
     if (transport) |reported| foundation.latchFailure(&failure, reported);
     if (verdict.truncated) foundation.latchFailure(&failure, .fromError(error.TruncatedFrame));
     // An embedder that never attended the session asked for none of its input,
-    // however much of it the core or this wire holds.
-    if (verdict.input and wire.attended) foundation.latchFailure(&failure, .fromError(error.ReceivedInputDiscarded));
+    // so losing it fails no close. The session still names it (`lastAbort`).
+    if (verdict.input) if (wire.attended)
+        foundation.latchFailure(&failure, .fromError(error.ReceivedInputDiscarded))
+    else
+        session.served.port.peer.recordSecondaryFailure(error.ReceivedInputDiscarded);
     if (verdict.output) foundation.latchFailure(&failure, .fromError(error.QueuedOutputDiscarded));
     closeWireFailure(self, wire, failure);
 }

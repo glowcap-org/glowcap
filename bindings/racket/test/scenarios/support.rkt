@@ -7,10 +7,12 @@
 (require "../../glowcap.rkt"
          "../../glowcap-tcp.rkt"
          (only-in "../../private/session.rkt" build-session)
+         (only-in "../../private/session/state.rkt" session-released? session-wire-failure)
          (only-in "../../private/session/establish.rkt"
                   establish-accepted-session establish-dialed-locator-session)
          (only-in "../../private/host.rkt" make-host host-set-session-limits!)
-         (only-in "../../private/host/state.rkt" call-with-host host-lock-waiter? host-ptr)
+         (only-in "../../private/host/state.rkt"
+                  call-with-host host-lock-waiter? host-ptr host-released?)
          (only-in "../../private/async.rkt"
                   async-transport async-transport-write-frame! async-transport-flush!
                   async-transport-read-some! async-transport-close! port-transport)
@@ -30,11 +32,16 @@
 
 (provide expect
          fail
+         unfailing
+         failing
+         perhaps-failing
+         saying
          test-hook
          open-test-session
          open-dialed-over
          open-accepted-over
          within
+         completes
          dial-socket
          with-socket-pair
          establish-pair
@@ -138,6 +145,22 @@
   (unless outcome (fail (format "~a did not finish within ~a seconds" what seconds)))
   (car outcome))
 
+;; Run `thunk` as `within` does, and fail when it raises.
+(define (completes seconds what thunk)
+  (define outcome (within seconds what thunk))
+  (when (exn? outcome) (fail (format "~a raised: ~s" what outcome))))
+
+;; Close `m`, whose one session is `c`. The close raises the failure `c` ended with while
+;; the Host still holds `c`, and nothing else. A Host that the scenario closed would only
+;; repeat an outcome the scenario has judged.
+(define (close-session-host! m c)
+  (unless (unbox (host-released? m))
+    (define held? (not (session-released? c)))
+    (define outcome (within 5 "a Host close" (lambda () (host-close! m))))
+    (define failure (unbox (session-wire-failure c)))
+    (expect (or (void? outcome) (and held? (eq? outcome failure)))
+            (format "a Host close raised ~s, and its session ended with ~s" outcome failure))))
+
 ;; Dial `port` as `open-tcp-byte-transport` does, and keep the output port, whose
 ;; readiness says whether the socket still takes bytes.
 (define (dial-socket port)
@@ -205,12 +228,14 @@
   (define accepted (channel-get accepted-ch))
   (when (exn? accepted) (raise accepted))
   (define reader
-    (thread (lambda () (with-handlers ([exn? void]) (session-serve accepted)))))
+    ;; A scenario breaks this reader or cuts its socket, and judges the other side.
+    (thread (lambda () (with-handlers ([exn:break? void] [exn:fail? void])
+                         (session-serve accepted)))))
   (define sink (within 5 "the fetch" (lambda () (session-fetch dialed "sink"))))
   (when (exn? sink) (raise sink))
   (use dialed dialer sink reader out)
   (tcp-close listener)
-  (within 5 "the partner's Host close" (lambda () (host-close! exporter))))
+  (close-session-host! exporter accepted))
 
 (define (close-test-runtimes!)
   (for ([runtime (in-list (unbox extra-runtimes))])
@@ -224,9 +249,40 @@
 (define (expect cond msg)
   (unless cond (fail msg)))
 
+;; Whether an exception's message matches `pattern`.
+(define ((saying pattern) raised)
+  (and (exn:fail? raised) (regexp-match? pattern (exn-message raised))))
+
+;; Run a body that must not fail. One that a scenario starts on its own thread has nobody
+;; else to hear of its failure.
+(define-syntax-rule (unfailing body ...)
+  (run-to-end #f #t (lambda () body ...)))
+
+;; Run a body that must raise `expected`, which is a glowcap code, a pattern its message
+;; matches, or the exact exception.
+(define-syntax-rule (failing expected body ...)
+  (run-to-end expected #f (lambda () body ...)))
+
+;; Run a body that races the end of what it uses, so it may also return.
+(define-syntax-rule (perhaps-failing expected body ...)
+  (run-to-end expected #t (lambda () body ...)))
+
+(define (run-to-end expected may-return? thunk)
+  (define (expected? error)
+    (cond
+      [(regexp? expected) ((saying expected) error)]
+      [(exn? expected) (eq? error expected)]
+      [else (and (exn:fail:glowcap? error) (eqv? (exn:fail:glowcap-code error) expected))]))
+  (define failure (with-handlers ([exn:fail? values]) (thunk) #f))
+  (cond
+    [failure
+     (expect (expected? failure) (format "a body failed unexpectedly: ~s" failure))]
+    [else (expect may-return? (format "a body returned without raising ~s" expected))]))
+
 ;; A relay between a dialing client and `target-port` that lets a scenario
 ;; observe or sever either wire direction without replacing either high-level
-;; endpoint.
+;; endpoint. It ends by closing the four ports under its own reads and writes, so an
+;; error on any of them is how its threads stop.
 (define (start-sniffing-relay target-port on-chunk
                               #:before-connect [before-connect void]
                               #:on-return-chunk [on-return-chunk #f])
@@ -234,18 +290,18 @@
   (define-values (_h port _rh _rp) (tcp-addresses lst #t))
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) void])
+     (with-handlers ([exn:fail? void])
        (define-values (cin cout) (tcp-accept lst))
        (before-connect)
        (define-values (sin sout) (tcp-connect "127.0.0.1" target-port))
        (define (close-all!)
-         (for-each (lambda (p) (with-handlers ([(lambda (_) #t) void])
+         (for-each (lambda (p) (with-handlers ([exn:fail? void])
                                  (if (input-port? p) (close-input-port p) (close-output-port p))))
                    (list cout sout cin sin)))
        (define (pump-side in out watch)
          (thread
           (lambda ()
-            (with-handlers ([(lambda (_) #t) void])
+            (with-handlers ([exn:fail? void])
               (let loop ()
                 (define buf (make-bytes 65536))
                 (define n (read-bytes-avail! buf in))
@@ -360,8 +416,8 @@
        on-write on-read at-end closed closes on-close unanswered))
 
 (define (close-rig! r)
-  (for ([m (in-list (list (rig-dialer r) (rig-exporter r)))])
-    (within 5 "a Host close after an ended stream" (lambda () (host-close! m)))))
+  (close-session-host! (rig-dialer r) (rig-dialed r))
+  (close-session-host! (rig-exporter r) (rig-accepted r)))
 
 ;; Fetch from a partner that serves only until the fetch settles.
 (define (fetch-while-serving c partner name)

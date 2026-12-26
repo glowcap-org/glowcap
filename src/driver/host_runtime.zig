@@ -188,9 +188,9 @@ pub const HostRuntime = struct {
     /// before the next begins (byte streams copy only a partial tail, and a
     /// message packet dispatches during the call), and the pump never reads
     /// two wires at once, so an idle resident wire holds no read buffer. It
-    /// grows at adoption to the largest packet a live wire may deliver and is
-    /// retained, so the read path never allocates.
+    /// serves `resident_read_bytes` until a wire keeps it (`reserveScratch`).
     resident_read_scratch: []u8 = &.{},
+    resident_read_bytes: usize = 0,
     /// Resident dials awaiting `ev_connect`, keyed by runtime and its
     /// host-minted request id.
     pending_resident_dials: std.AutoHashMapUnmanaged(ResidentRequestKey, *ResidentDialWait) = .empty,

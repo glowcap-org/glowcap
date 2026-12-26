@@ -87,6 +87,12 @@ const Rig = struct {
         switch (state) {
             .handshake, .cut_handshake => try rig.handshake(),
             .input_held => try rig.holdInput(),
+            .input_and_output_held => {
+                try rig.holdInput();
+                var vow: u64 = 0;
+                try harness.expectOk(host.glowcap_host_session_fetch(rig.session, "widget", 6, &vow));
+            },
+            .dropped => rig.session = try harness.dropDuplicate(server, client, "127.0.0.1:7034"),
             else => try rig.openAnd(state, whole_host),
         }
         switch (state) {
@@ -173,7 +179,7 @@ const Rig = struct {
             .output_queued, .output_unwritten, .finished_unwritten, .cancelled, .cut_unwritten => try harness.expectOk(host.glowcap_host_session_tell(pair.a, &widget, "note", 4, null, 0)),
             .finishing, .finishing_unwritten, .expired, .failed_finishing, .failed_expired, .cut_finishing, .cut_finishing_unwritten => try harness.expectOk(host.glowcap_host_session_fetch(pair.a, "widget", 6, &vow)),
             .finished => {},
-            .handshake, .input_held, .take_failed, .finished_take_failed, .cut_handshake => unreachable,
+            .handshake, .input_held, .input_and_output_held, .dropped, .take_failed, .finished_take_failed, .cut_handshake => unreachable,
         }
         if (state == .finishing or state == .cut_finishing) _ = try takeAll(pair.a);
         switch (state) {
@@ -273,7 +279,7 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         try std.testing.expectEqualStrings(if (state.discard(how)) |discard| @errorName(discard) else "", try rig.lastConsequence());
     } else if (state.discard(how)) |discard| {
         try std.testing.expectEqualStrings(@errorName(discard), recorded orelse return error.DiscardNotRecorded);
-        try std.testing.expectEqualStrings("", try rig.lastConsequence());
+        try std.testing.expectEqualStrings(if (state.alsoDiscarded(how)) |also| @errorName(also) else "", try rig.lastConsequence());
     } else {
         try std.testing.expectEqualDeep(before, recorded);
         try std.testing.expectEqualStrings(consequence, try rig.lastConsequence());

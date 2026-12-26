@@ -350,9 +350,10 @@ test "message resident adoption sizes reads from the transport packet cap" {
         },
     );
 
-    // A message-framed wire can deliver a whole packet, so the shared resident
-    // read scratch grows to the packet cap when it adopts one.
-    try std.testing.expectEqual(packet_cap, runtime.resident_read_scratch.len);
+    // A message-framed wire can deliver a whole packet, so one read grows to
+    // the packet cap when it adopts one, and the shared scratch holds it.
+    try std.testing.expectEqual(packet_cap, runtime.resident_read_bytes);
+    try std.testing.expect(runtime.resident_read_scratch.len >= packet_cap);
 }
 
 test "bindListener cancels pending provider setup when readiness fails" {

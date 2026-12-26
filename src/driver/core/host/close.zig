@@ -20,6 +20,7 @@ const host_pump = @import("pump.zig");
 const host_action = @import("action.zig");
 const host_sessions = @import("../sessions.zig");
 const session_ended = @import("session/ended.zig");
+const publication_lookup = @import("../publication_lookup.zig");
 const enliven_mod = @import("../enliven.zig");
 
 const Host = host_mod.Host;
@@ -224,11 +225,12 @@ fn driveClose(self: *Host) void {
 /// can close the Host and then fail. A closed Host holds no session and keeps
 /// how it closed.
 fn failClose(self: *Host, err: anyerror) void {
+    if (self.lifecycle == .closed) return;
     host_sessions.condemnRemainingSessions(self, err, "host closing");
     switch (self.lifecycle) {
         .terminating => |*terminal| terminal.abort_kind = .other,
         .active, .finishing => startTermination(self, .other, false),
-        .closed => return,
+        .closed => unreachable,
     }
     _ = advanceCloseLifecycle(self);
 }
@@ -348,7 +350,7 @@ pub fn sessionCloseOutcome(
     completion_reached: bool,
 ) close_mod.CloseOutcome {
     if (!completion_reached or session.lifecyclePhase() != .terminating) return .pending;
-    return if (session.flow.ended == .timed_out) .timed_out else .closed;
+    return if (session_ended.is(session, .timed_out)) .timed_out else .closed;
 }
 
 /// Whether the byte-fed terminal CLOSE action has crossed its retryable
@@ -366,7 +368,7 @@ pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSessio
 /// Enter terminal session lifecycle through one mutation authority. A normal
 /// terminal path discards a live deadline without changing the outcome.
 pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []const u8) void {
-    if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .origin = .{ .peer = session.peer_handle } });
+    publication_lookup.cancel(self, .{ .origin = .{ .peer = session.peer_handle } });
     self.session_finishes.release(self.allocator, session.peer_handle);
     session.control.phase = .terminating;
     session.flow.feed_resume_pending = false;
@@ -388,7 +390,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
     const phase = lifecyclePhase(self);
     if (phase == .active or phase == .closed) return false;
     if (phase == .finishing) {
-        const pending_flush = self.pending_flush.peek() != null;
+        const pending_flush = host_pump.hasSessionWork(self);
         if (self.pending_operations != 0 or
             self.pendingVowCount() != 0 or
             self.pending_enliven_count != 0 or
@@ -410,13 +412,13 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
     if (!terminal.sessions_started) {
         terminal.sessions_started = true;
         started_terminal = true;
-        if (self.publication_lookup) |lookup| lookup.cancel(lookup.context, .{ .local_shutdown = "host closing" });
+        publication_lookup.cancel(self, .{ .local_shutdown = "host closing" });
         enliven_mod.cancelParkedEnlivens(self, "host closing");
         var sessions = self.sessions.valueIterator();
         while (sessions.next()) |session|
             host_pump.condemnAndClose(self, session.*, terminal.abort_kind, "host closing");
     }
-    const pending_flush = self.pending_flush.peek() != null;
+    const pending_flush = host_pump.hasSessionWork(self);
     if (host_action.liveHead(self) == null and
         !self.retry_last_action and
         !pending_flush and

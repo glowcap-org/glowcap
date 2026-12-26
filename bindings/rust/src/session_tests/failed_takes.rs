@@ -117,9 +117,8 @@ async fn a_frame_that_could_not_be_sealed_is_the_hosts_failure() {
 					assert!(consequences(&failure).is_empty(), "{asked:?}: {failure:?}");
 				}
 				drop(accepted);
-				// The Host may retain the failure asserted above.
-				let _ = client.close(PendingWork::Cancel).await;
-				let _ = server.close(PendingWork::Cancel).await;
+				client.close(PendingWork::Cancel).await.unwrap();
+				server.close(PendingWork::Cancel).await.unwrap();
 			}
 		})
 		.await;
@@ -162,8 +161,7 @@ async fn a_finish_ends_when_its_abort_cannot_be_sealed() {
 			assert!(started.elapsed() <= interval * 2, "{:?}", started.elapsed());
 			client.close(PendingWork::Cancel).await.unwrap();
 			drop(accepted);
-			// The partner saw its stream end with no abort.
-			let _ = server.close(PendingWork::Cancel).await;
+			server.close(PendingWork::Cancel).await.unwrap();
 		})
 		.await;
 }

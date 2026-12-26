@@ -88,17 +88,17 @@
         "Context preserves the cross-language FFI failure vector exactly once")
 (printf "racket test OK: Context preserves the cross-language FFI failure vector exactly once\n")
 
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"contract violation") (lambda (_) #t)])
           (make-byte-connector '() void)
           #f)
         "byte connectors reject an empty transport advertisement")
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"must be unique") (lambda (_) #t)])
           (make-byte-connector '("tcp" "tcp") void)
           #f)
         "byte connectors reject duplicate transport symbols")
 
 (define explicit-grace-host (make-fresh-host))
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"requires finite or unbounded grace") (lambda (_) #t)])
           (host-close! explicit-grace-host #:pending 'finish)
           #f)
         "finish close requires an explicit finite or unbounded grace budget")
@@ -135,31 +135,6 @@
     #f))
 (expect (eq? repeated-background-failure background-failure)
         "repeated Host close returns the same background worker failure")
-
-;; Failed-dial cleanup has its own failure channel. An earlier cleanup failure
-;; cannot stop the remaining rollback/report work or be replaced by a later
-;; failure, and explicit Host close remains its deterministic observer.
-(define dial-cleanup-failure-host (make-fresh-host))
-(define first-dial-cleanup-failure
-  (exn:fail "dial session rollback failed" (current-continuation-marks)))
-(define later-dial-cleanup-failure
-  (exn:fail "dial refusal report failed" (current-continuation-marks)))
-(define dial-cleanup-continued? (box #f))
-(retain-host-cleanup-failure!
- dial-cleanup-failure-host
- (lambda () (raise first-dial-cleanup-failure)))
-(set-box! dial-cleanup-continued? #t)
-(retain-host-cleanup-failure!
- dial-cleanup-failure-host
- (lambda () (raise later-dial-cleanup-failure)))
-(expect (unbox dial-cleanup-continued?)
-        "a failed dial cleanup does not stop later rollback work")
-(define observed-dial-cleanup-failure
-  (with-handlers ([exn:fail? values])
-    (host-close! dial-cleanup-failure-host)
-    #f))
-(expect (eq? observed-dial-cleanup-failure first-dial-cleanup-failure)
-        "Host close returns the first exact failed-dial cleanup failure")
 
 ;; The FFI driver loop owns both its resident park thread and its retirement
 ;; worker. A failure on either background stack settles onto the adopted Host
@@ -255,8 +230,7 @@
         "a drain's callback failure is raised after its effects ran")
 
 ;; Establishment keeps its operation failure primary and attaches a failed
-;; transport rollback to it; Host teardown must not observe a duplicate.
-(define establish-cleanup-host (make-fresh-host))
+;; transport rollback to it.
 (define establish-primary-failure
   (make-glowcap-error ERR-IO "session establishment failed"))
 (define establish-close-failure
@@ -265,7 +239,7 @@
   (async-transport void void (lambda (_wake) eof) (lambda () (raise establish-close-failure))))
 (define observed-establish-primary
   (with-handlers ([exn:fail? values])
-    (establish-closing-transport establish-cleanup-host failed-establish-transport
+    (establish-closing-transport failed-establish-transport
                                  (lambda () (raise establish-primary-failure)))
     #f))
 (expect (and (exn:fail:glowcap? observed-establish-primary)
@@ -273,10 +247,17 @@
              (= (exn:fail:glowcap-secondary-code observed-establish-primary) ERR-INTERNAL)
              (= (exn:fail:glowcap-secondary-count observed-establish-primary) 1))
         "establishment preserves its primary and attaches rollback failure")
-(define observed-establish-close-failure
-  (with-handlers ([exn:fail? values]) (host-close! establish-cleanup-host) #f))
-(expect (not observed-establish-close-failure)
-        "Host close does not duplicate failed-establishment cleanup failure")
+;; A failure of another library has no room for the rollback's, so the process journal keeps
+;; that once.
+(void (take-runtime-failures!))
+(define foreign-primary-failure (exn:fail "socket refused" (current-continuation-marks)))
+(expect (eq? (with-handlers ([exn:fail? values])
+               (establish-closing-transport failed-establish-transport
+                                            (lambda () (raise foreign-primary-failure))))
+             foreign-primary-failure)
+        "establishment raises a foreign primary unchanged")
+(expect (= 1 (length (take-runtime-failures!)))
+        "a rollback failure behind a foreign primary is recorded once")
 
 ;; A collected wrapper cannot own its own release failure, and the collector
 ;; is not an application exception boundary. The process journal normalizes

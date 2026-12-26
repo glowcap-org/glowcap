@@ -163,8 +163,12 @@ pub const Served = struct {
     /// replies is kept here, before the work runs: a queued event costs what
     /// its frame cost, and its reply is produced once there is room for it.
     /// Input stops at the same line, which bounds the queue this leaves.
+    ///
+    /// A session a failure ended serves nothing more. The partner has its
+    /// abort, so an event still queued would run a behavior whose answer
+    /// nobody hears. Its owner retires it and frees the queue.
     fn nextEvent(self: *Served) ?engine.Event {
-        if (self.port.peer.outboundSaturated()) return null;
+        if (self.port.peer.failedSession() or self.port.peer.outboundSaturated()) return null;
         return self.port.peer.pollEvent();
     }
 

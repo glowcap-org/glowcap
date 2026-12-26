@@ -127,8 +127,12 @@ export function webSocketChannel(
 		closeFailure = closeFailure == null ? { error } : { error: retainSecondaryFailure(closeFailure.error, error) };
 	};
 	let inbound: ReadableStreamDefaultController<Uint8Array> | null = null;
+	let readFailure: { readonly error: unknown } | null = null;
+	/** End the reads with `error`, behind the chunks that arrived before it. */
 	const failRead = (error: unknown): void => {
-		inbound?.error(error);
+		if (inbound === null) return;
+		readFailure = { error };
+		inbound.close();
 		inbound = null;
 	};
 	// Writes run in sequence, so only one can be waiting for open or drain.
@@ -174,7 +178,7 @@ export function webSocketChannel(
 			inbound?.close();
 			resolveClose();
 		} else {
-			inbound?.error(closeFailure.error);
+			failRead(closeFailure.error);
 			rejectClose(closeFailure.error);
 		}
 		inbound = null;
@@ -274,7 +278,10 @@ export function webSocketChannel(
 			// Only a clean close or cancellation is EOF. Session.serve needs the
 			// original rejection to distinguish a transport failure.
 			const { value, done } = await reader.read();
-			if (done || value == null) return null;
+			if (done || value == null) {
+				if (readFailure !== null) throw readFailure.error;
+				return null;
+			}
 			queuedBytes -= value.byteLength;
 			return value;
 		},

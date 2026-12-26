@@ -24,7 +24,6 @@ fn assert_recorded_once(host: &Host) {
 	assert_eq!(failures.len(), 1, "{failures:?}");
 	assert_eq!(failures[0].operation, "host.drain");
 	assert_eq!(failures[0].scope, crate::FailureScope::Host);
-	assert_eq!(host.shared().take_background_failure(), None);
 }
 
 async fn connected() -> (Host, Host, Ending) {
@@ -36,8 +35,7 @@ async fn connected() -> (Host, Host, Ending) {
 }
 
 async fn close(server: Host, client: Host) {
-	// The server Host may retain the failure the test already asserted.
-	let _ = server.close(PendingWork::Cancel).await;
+	server.close(PendingWork::Cancel).await.unwrap();
 	client.close(PendingWork::Cancel).await.unwrap();
 }
 
@@ -79,7 +77,7 @@ async fn a_waiting_caller_is_woken_by_an_idle_retry() {
 		.run_until(async {
 			let host = Host::new_host();
 			fail_drains(&host);
-			assert!(!host.shared().drain_for_session().await);
+			assert!(!host.shared().drive().await);
 			mend_drains(&host);
 			tokio::time::timeout(RETRY * 2, host.shared().drained()).await.unwrap();
 			assert_recorded_once(&host);
@@ -247,7 +245,6 @@ async fn an_undelivered_close_is_bounded_by_the_close_deadline() {
 						}
 					});
 					super::end_of_stream::next_turn().await;
-					std::thread::sleep(Duration::from_millis(25));
 					let failure = tokio::time::timeout(DEADLINE * 2, ending.accepted.closed())
 						.await
 						.expect(&at)
@@ -258,7 +255,9 @@ async fn an_undelivered_close_is_bounded_by_the_close_deadline() {
 					fetch.await.unwrap().unwrap_err();
 					let failure = closing.await.unwrap().unwrap_err();
 					assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{at}: {failure:?}");
-					close(server, client).await;
+					let host_closed = server.close(PendingWork::Cancel).await;
+					assert_eq!(host_closed.err(), whole_host.then_some(failure), "{at}");
+					client.close(PendingWork::Cancel).await.unwrap();
 				}
 			}
 		})
@@ -359,7 +358,6 @@ async fn a_release_refused_for_good_stops_no_other_work() {
 			let failures = server.take_failures().unwrap();
 			assert_eq!(failures.len(), 1, "{failures:?}");
 			assert_eq!(failures[0].operation, "host.release");
-			assert_eq!(server.shared().take_background_failure(), None);
 			server.close(PendingWork::Cancel).await.unwrap();
 			client.close(PendingWork::Cancel).await.unwrap();
 		})
@@ -482,7 +480,6 @@ async fn a_release_without_memory_waits_on_a_driver_loop() {
 			assert!(!crate::gc::parked(&host), "never tried again");
 			let failure = host.retained_context().next_failure().unwrap();
 			assert!(failure.is_none(), "{failure:?}");
-			assert_eq!(host.take_background_failure(), None);
 			session.close(PendingWork::Cancel).await.unwrap();
 			peer.close(PendingWork::Cancel).await.unwrap();
 		})
@@ -551,7 +548,7 @@ async fn a_verb_called_while_an_actor_is_freed_fails_no_release() {
 		fn drop(&mut self) {
 			drop(self.0.take());
 			assert!(crate::gc::parked(&self.1.host));
-			let _ = self.1.drain_gc();
+			crate::gc::release_parked(&self.1.host);
 			self.2.set(true);
 		}
 	}
@@ -603,7 +600,7 @@ async fn a_verb_called_by_a_trace_sink_fails_no_release() {
 					for (promise, host) in held.take().into_iter().flatten() {
 						drop(promise);
 						assert!(crate::gc::parked(&host));
-						crate::gc::drain(&host).unwrap();
+						crate::gc::release_parked(&host);
 						hearing.set(true);
 					}
 				}),

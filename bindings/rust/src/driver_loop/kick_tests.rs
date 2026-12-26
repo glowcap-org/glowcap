@@ -27,7 +27,7 @@ fn a_tell_refused_for_want_of_a_local_set_is_delivered_once_on_retry() {
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
 	assert!(
-		shared.take_background_failure().is_none(),
+		host.take_failures().unwrap().is_empty(),
 		"a refusal is the caller's alone"
 	);
 	lp.guard_handle().expect("the refusal leaves the loop open");

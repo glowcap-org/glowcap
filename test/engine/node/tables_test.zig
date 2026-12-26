@@ -31,10 +31,11 @@ test "Node action extraction preserves the inline Node footprint" {
     // One pointer names the session `removePeer` is removing, so its rows
     // still find their chain heads after its slot leaves `peers`.
     // One more word counts the seats promised to the relief `.flush` of
-    // each pressure-latched Peer. The last counts the actions that have left
+    // each pressure-latched Peer. Another counts the actions that have left
     // the queue, so a finishing session's row can name the one it waits for.
+    // `visits`, the driver's session worklist, is one FIFO of 40 bytes.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 1032), @sizeOf(Node));
+    try std.testing.expectEqual(@as(usize, 1072), @sizeOf(Node));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Node));
 }
 

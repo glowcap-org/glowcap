@@ -373,6 +373,8 @@ async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
 	while (!h.released) {
 		// Behaviors run synchronously inside this call.
 		const rc = give();
+		// The Host keeps the message of its last refusal only until the next call.
+		const misuse = rc === INVALID_ARGUMENT || rc === NULL_POINTER ? hostError(rc) : null;
 		// Parked releases drain before the refusal check, matching the Python
 		// and Rust pumps, so a mid-feed close's C release never waits behind a
 		// refused feed's raise.
@@ -388,7 +390,7 @@ async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
 		if (rc === WOULD_BLOCK) await writeQueued(h);
 		else if (rc === INTERNAL && lastAbort(h) === null) await h.waitForMemory();
 		else {
-			await inputRefused(h, rc);
+			await inputRefused(h, misuse);
 			return false;
 		}
 	}
@@ -399,8 +401,7 @@ async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
  * the failure, and a clean answer means the input came after the end and is
  * dropped. The Host knows nothing of a call it refused as misuse, so that
  * refusal is itself the failure. */
-async function inputRefused(h: PumpHandle, rc: number): Promise<void> {
-	const misuse = rc === INVALID_ARGUMENT || rc === NULL_POINTER ? hostError(rc) : null;
+async function inputRefused(h: PumpHandle, misuse: GlowcapError | null): Promise<void> {
 	// The report ends the session, so what the Host queued is written first.
 	h.startCloseDeadline();
 	const [written] = await Promise.allSettled([h.withinCloseDeadline(writeQueued(h))]);

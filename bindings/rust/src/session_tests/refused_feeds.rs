@@ -89,9 +89,9 @@ async fn a_close_ends_the_wait_for_memory() {
 				let serving = accepted.serve();
 				let closing = async {
 					if whole_host {
-						let _ = starving.server.close(PendingWork::Cancel).await;
+						starving.server.close(PendingWork::Cancel).await.unwrap();
 					} else {
-						let _ = accepted.close(PendingWork::Cancel).await;
+						accepted.close(PendingWork::Cancel).await.unwrap();
 					}
 					// A Host without memory may retain what its drains met.
 					let _ = serving.await;
@@ -103,7 +103,7 @@ async fn a_close_ends_the_wait_for_memory() {
 				assert_eq!(starving.runs.get(), 0);
 				starving.left.store(usize::MAX, Ordering::Relaxed);
 				starving.call.await.unwrap().unwrap_err();
-				let _ = starving.server.close(PendingWork::Cancel).await;
+				starving.server.close(PendingWork::Cancel).await.unwrap();
 				starving.client.close(PendingWork::Cancel).await.unwrap();
 			}
 		})

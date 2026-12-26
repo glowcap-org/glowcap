@@ -27,7 +27,6 @@
          "../../private/pump.rkt"
          (only-in "../../private/claim.rkt" claim-taken?)
          "../../private/action.rkt"
-         (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          "../../private/promise.rkt"
          "../../private/gc.rkt"
          "../../private/vat.rkt"
@@ -132,7 +131,7 @@
 (define dc-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept dc-server))
        (session-publish hsession "svc" (lambda (bcom) (methods [(greet who) "hi"])))
        (semaphore-post dc-ready)
@@ -170,7 +169,7 @@
 (define xf-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept xf-server))
        (set-box! xf-session-box hsession)
        (session-publish hsession "registry"
@@ -201,8 +200,7 @@
 ;; our inbox actor).
 (let loop ([i 0])
   (when (and (null? (unbox xf-notes)) (< i 200))
-    (with-handlers ([exn:fail:glowcap? void])
-      (session-send xf-session xf-registry 'register xf-inbox))
+    (session-send xf-session xf-registry 'register xf-inbox)
     (loop (add1 i))))
 (expect (member "broadcast" (unbox xf-notes))
         "cross-thread: session-flush! put the other thread's tell on the wire")
@@ -224,7 +222,7 @@
 (define sp-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (accept sp-server))
        (session-publish hsession "svc"
                      (lambda (bcom)
@@ -238,7 +236,7 @@
 (define sp-svc (session-fetch sp-session "svc"))
 (define sp-serve
   (thread (lambda ()
-            (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+            (unfailing
               (session-serve sp-session)))))
 ;; THE PIN: send only once the serve thread holds the reader gate, so the send
 ;; cannot claim the gate itself and read its own answer.
@@ -533,7 +531,7 @@
        (define second
          (thread
           (lambda ()
-            (with-handlers ([(lambda (_) #t) void])
+            (unfailing
               (session-serve (accept en-server))))))
        (session-serve hsession)
        (thread-wait second)
@@ -542,7 +540,7 @@
 (define en-locator (tcp-locator "127.0.0.1" (server-port en-server)))
 (define en-session (open-test-session en-locator))
 (semaphore-wait en-ready)
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"PeerIdentityMismatch") (lambda (_) #t)])
           (session-enliven en-session "ocapn://127.0.0.1%3A1.tcp/s/Z3JlZXRlcg")
           #f)
         "enliven: a sturdyref for another peer is refused")
@@ -583,7 +581,7 @@
 ;; the executor opens the exporter session on its own serve thread, and the
 ;; host-scoped wait settles over it.
 (define dial-host (make-fresh-host))
-(expect (with-handlers ([exn:fail? (lambda (_) #t)])
+(expect (with-handlers ([(saying #rx"unknown CapTP version") (lambda (_) #t)])
           (host-enliven dial-host en-sturdyref
                         #:captp-version 'unknown
                         #:connector (tcp-connector))

@@ -553,7 +553,8 @@ def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:
         assert consumed_state.handle is None, "consumed release failure retained a dangling lease"
         assert len(reports) == 2, reports
         assert reports[1]["primary_result"] == ERR_IO, reports
-        assert _driver_finalizer._pending_driver_finalizer_retry_count() == 0
+        _driver_finalizer._drain_driver_finalizers()
+        assert len(reports) == 2, "a consumed release was tried again"
     finally:
         _driver_finalizer._driver.glowcap_driver_release = original_release
 

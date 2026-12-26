@@ -124,6 +124,10 @@ pub const Node = struct {
     handoff_waiters: handoff_waiters.Gifters = .empty,
     handoff_group_count: usize = 0,
     handoff_changes: handoff_waiters.Changes = .empty,
+    /// The driver's session worklist (`Node.requestVisit`), at most one row per
+    /// live Peer, in the seat its registration reserved. With no driver to take
+    /// them, rows wait within that bound until their Peer is removed.
+    visits: fifo.ActionFifo(PeerHandle) = .{},
     /// Optional Host-owned mapping between a Port-local export position and
     /// the exact local actor it names. This is node-wide because all Ports of
     /// one Host project the same Vat. Keeping it here spends no bytes per Peer.
@@ -299,6 +303,7 @@ pub const Node = struct {
             }
         }
         self.peers.deinit(self.allocator);
+        self.visits.deinit(self.allocator);
         handoff_waiters.deinit(self);
         self.freed_export_bases.deinit(self.allocator);
 
@@ -371,6 +376,11 @@ pub const Node = struct {
     pub const registerPeerOver = peer_membership.registerPeerOver;
 
     pub const removePeer = peer_membership.removePeer;
+    pub const detachPeer = peer_membership.detachPeer;
+    pub const freeDetached = peer_membership.freeDetached;
+    pub const requestVisit = peer_membership.requestVisit;
+    pub const takeVisit = peer_membership.takeVisit;
+    pub const hasVisit = peer_membership.hasVisit;
 
     pub const routeIdOf = peer_routes.routeIdOf;
 

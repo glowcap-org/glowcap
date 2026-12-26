@@ -94,10 +94,7 @@ pub const Enliven = struct {
     fn runRelease(node: *host_mod.Host.DeferredRelease) void {
         const self: *Enliven = @alignCast(@fieldParentPtr("release_node", node));
         switch (self.state) {
-            .lookup => |id| {
-                const lookup = self.host.publication_lookup orelse unreachable;
-                lookup.cancel(lookup.context, .{ .origin = .{ .local = id } });
-            },
+            .lookup => |id| @import("../publication_lookup.zig").cancel(self.host, .{ .origin = .{ .local = id } }),
             .dialing => |parked| @import("../enliven.zig").cancelParkedObservation(self.host, self, parked),
             .fetching => |fetching| release.cancelObserved(self.host, fetching.id, self),
             .ready => |ready| self.host.releaseCapabilityTerminalNested(ready.capability),

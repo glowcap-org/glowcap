@@ -1,4 +1,6 @@
-//! A feed that cannot be retained closes the wire it fed. Each sweep refuses
+//! A feed refused for memory costs no session: the wire keeps the input and
+//! feeds it again. Only an event the core accepted and lost to the shortage
+//! ends its session. Each sweep refuses
 //! runtime allocations at every index its workload reaches, in turn: one
 //! refusal, the way a process under a brief shortage does, or every
 //! allocation from that index on until memory comes back. After the refusal
@@ -85,7 +87,8 @@ const Trial = struct {
 
     fn step(self: *Trial) !void {
         // Each step is the retry the wait allows: the deadline, if armed, is due.
-        if (self.rig.runtime.core.memory_retry_due_ms != null) self.rig.clock.advanceMs(driver.memory_retry_ms);
+        const inputs_wait = HostRuntime.testing.held_input.nearestMemoryRetry(&self.rig.runtime) != null;
+        if (inputs_wait or self.rig.runtime.core.memory_retry_due_ms != null) self.rig.clock.advanceMs(driver.memory_retry_ms);
         _ = try self.sibling.resident.wake.nudge();
         _ = try self.rig.resident.wake.nudge();
         _ = try self.rig.runtime.stepAny(0);
@@ -227,10 +230,7 @@ fn settle(run: *Trial) !void {
     if (closed) {
         try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
         switch (run.workload) {
-            .half_request, .parked_request => {
-                try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
-                tally.closed_for_memory += 1;
-            },
+            .half_request, .parked_request => return error.FeedClosedItsWire,
             .requests => try tally.noteClose(rig.observed.close_failure),
             .held_pair, .request_pair => unreachable,
         }
@@ -286,14 +286,18 @@ fn sweep(workload: Workload, shortage: Shortage) !Tally {
     return tally;
 }
 
-test "a feed the core cannot retain closes that wire with the memory cause and no step fails" {
-    const tally = try sweep(.half_request, .brief);
-    try std.testing.expect(tally.closed_for_memory != 0);
+test "a feed the core cannot retain waits for memory, and the wire answers in order" {
+    for ([_]Shortage{ .brief, .lasting }) |shortage| {
+        const tally = try sweep(.half_request, shortage);
+        try std.testing.expect(tally.stayed_open != 0 and tally.stayed_open == tally.indexes);
+    }
 }
 
-test "a chunk an unattended wire cannot park closes that wire and no step fails" {
-    const tally = try sweep(.parked_request, .brief);
-    try std.testing.expect(tally.closed_for_memory != 0);
+test "a chunk an unattended wire cannot park waits for memory, and the wire answers in order" {
+    for ([_]Shortage{ .brief, .lasting }) |shortage| {
+        const tally = try sweep(.parked_request, shortage);
+        try std.testing.expect(tally.stayed_open != 0 and tally.stayed_open == tally.indexes);
+    }
 }
 
 test "a refusal under serve, answer and drain leaves every wire in sync or closed" {
@@ -364,10 +368,10 @@ test "a deadline that has passed binds the wait until a terminal failure retires
 }
 
 /// One read-and-feed of a half request, or of a whole one on an unattended
-/// wire, with the `k`th runtime allocation refused. The caller that owns the
-/// wire (`owned`) hears the failure, and a caller that does not sees the wire
-/// closed. Count the runs where the cause reached the owner.
-fn feedTrial(attended: bool, owned: bool, k: usize, heard: *usize) !bool {
+/// wire, with the `k`th runtime allocation refused. Neither the caller that
+/// owns the wire (`owned`) nor another hears of it, and the wire holds the
+/// chunk. Count the runs that held one.
+fn feedTrial(attended: bool, owned: bool, k: usize, holds: *usize) !bool {
     const allocator = std.testing.allocator;
     var failing = FailingOnce.init(allocator, disabled);
     const rig = try Rig.build(allocator, .{ .fetches = 1, .attended = attended, .runtime_allocator = failing.allocator() });
@@ -380,30 +384,27 @@ fn feedTrial(attended: bool, owned: bool, k: usize, heard: *usize) !bool {
     const reached = failing.induced;
     failing.fail_index = disabled;
     rig.resident.inbound = &.{};
-    if (outcome) |_| {
-        if (reached) try std.testing.expect(wire.closed or !owned);
-    } else |err| {
-        try std.testing.expect(owned);
-        try std.testing.expectEqual(error.OutOfMemory, err);
-        try std.testing.expect(wire.closed);
-        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
-        heard.* += 1;
+    _ = try outcome;
+    try std.testing.expect(!wire.closed);
+    try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+    if (reached and wire.memory_retry_due_ms != null) {
+        try std.testing.expect(wire.link.parked.items.len != 0 or wire.link.read_deferred);
+        holds.* += 1;
     }
-    if (reached and !owned) try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
     rig.destroy();
     try std.testing.expect(failing.balanced());
     return reached;
 }
 
-test "a wait that owns the wire hears the exact cause of its refused feed and no other wait does" {
+test "no wait hears of a feed refused for memory, and the wire keeps the chunk" {
     for ([_]bool{ true, false }) |attended| {
         for ([_]bool{ true, false }) |owned| {
-            var heard: usize = 0;
+            var holds: usize = 0;
             var k: usize = 0;
-            while (try feedTrial(attended, owned, k, &heard)) : (k += 1) {
+            while (try feedTrial(attended, owned, k, &holds)) : (k += 1) {
                 if (k == 10_000) return error.SweepNeverEnded;
             }
-            try std.testing.expectEqual(owned, heard != 0);
+            try std.testing.expect(holds != 0);
         }
     }
 }
@@ -502,7 +503,7 @@ fn heldTailTrial(k: usize, closed_holding: *usize) !bool {
     return reached;
 }
 
-test "a held tail the sweep cannot resume for memory closes that wire with OutOfMemory" {
+test "a held tail whose events cannot be served for memory closes that wire with OutOfMemory" {
     var closed_holding: usize = 0;
     var k: usize = 0;
     while (try heldTailTrial(k, &closed_holding)) : (k += 1) {

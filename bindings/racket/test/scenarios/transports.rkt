@@ -547,7 +547,7 @@
   (close-output-port cout)
   ;; Releasing the owner retires children before its std.Io backend.
   (onion-netlayer-release! nl)
-  (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+  (expect (with-handlers ([(saying #rx"listener is closed") (lambda (_) #t)])
             (onion-listener-readiness-fd lst) #f)
           "onion: netlayer release closed its live listener first")
   (onion-listener-release! lst) ; idempotent after owner-driven release
@@ -605,12 +605,12 @@
 ;; A dial-only netlayer can reach out and cannot host.
 (let ()
   (define nl (make-onion-netlayer #:socks absent-socks))
-  (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+  (expect (with-handlers ([(saying #rx"can dial but not host") (lambda (_) #t)])
             (onion-netlayer-listen nl) #f)
           "onion: a dial-only netlayer refuses to host")
   ;; A designator that is not a well-formed version 3 address is refused before any
   ;; socket opens, so this is an argument fault rather than a dial failure.
-  (expect (with-handlers ([exn:fail? (lambda (_) #t)])
+  (expect (with-handlers ([(saying #rx"version 3 onion service id") (lambda (_) #t)])
             (onion-netlayer-connect nl "not-an-onion-address") #f)
           "onion: a malformed designator is refused before dialing")
   (onion-netlayer-release! nl))

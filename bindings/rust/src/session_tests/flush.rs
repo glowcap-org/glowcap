@@ -508,13 +508,11 @@ async fn failed_handshake_does_not_poison_a_later_connection() {
 			let target = next.fetch("alive").await.unwrap();
 			assert!(next.send(&target, "check", &[]).await.is_ok());
 			next.close(crate::PendingWork::Cancel).await.unwrap();
-			assert!(
-				host.close(crate::PendingWork::Cancel)
-					.await
-					.unwrap_err()
-					.to_string()
-					.contains("physical close failed")
-			);
+			host.close(crate::PendingWork::Cancel).await.unwrap();
+			let failures = host.take_failures().unwrap();
+			assert_eq!(failures.len(), 1, "{failures:?}");
+			assert_eq!(failures[0].operation, "channel.close");
+			assert!(failures[0].primary_message.contains("physical close failed"));
 			serving.await.unwrap();
 		})
 		.await;

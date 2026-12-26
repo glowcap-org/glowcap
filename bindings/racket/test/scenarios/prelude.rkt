@@ -28,7 +28,6 @@
          "../../private/pump.rkt"
          "../../private/claim.rkt"
          "../../private/action.rkt"
-         (only-in "../../private/dial.rkt" retain-host-cleanup-failure!)
          "../../private/promise.rkt"
          "../../private/gc.rkt"
          "../../private/vat.rkt"
@@ -74,7 +73,6 @@
                        "../../private/pump.rkt"
                        "../../private/claim.rkt"
                        "../../private/action.rkt"
-                       "../../private/dial.rkt"
                        "../../private/promise.rkt"
                        "../../private/gc.rkt"
                        "../../private/vat.rkt"

@@ -45,7 +45,7 @@ pub(crate) async fn fetch_like(
 	mint: unsafe extern "C" fn(*mut ffi::GlowcapHostSession, *const u8, usize, *mut u64) -> i32,
 ) -> Result<Ref> {
 	shared.guard_open()?;
-	shared.drain_gc()?;
+	crate::gc::release_parked(&shared.host);
 	let mut vow: u64 = 0;
 	// SAFETY: `shared.ptr.get()` is this `SessionShared`'s session handle, still live because `guard_open` above found
 	// it unreleased; `mint` is one of the session's `glowcap_host_session_*` mint verbs, `swiss` borrows the caller's
@@ -74,9 +74,7 @@ pub(crate) fn listen_far(shared: &Rc<SessionShared>, target: &crate::Ref) -> Rem
 	if let Err(error) = shared.attend_inbound() {
 		return failed(error, shared);
 	}
-	if let Err(error) = shared.drain_gc() {
-		return failed(error, shared);
-	}
+	crate::gc::release_parked(&shared.host);
 	if let Err(error) = shared.host.schedule_kick() {
 		return failed(error, shared);
 	}
@@ -101,7 +99,7 @@ pub(crate) fn listen_far(shared: &Rc<SessionShared>, target: &crate::Ref) -> Rem
 pub(crate) async fn resolve(shared: &Rc<SessionShared>, target: &Ref) -> Result<Argument> {
 	shared.guard_open()?;
 	shared.attend_inbound()?;
-	shared.drain_gc()?;
+	crate::gc::release_parked(&shared.host);
 	let wire = target.to_sys()?;
 	let mut reference = sys::GlowcapReference { id: 0 };
 	let mut vow = 0;
@@ -133,9 +131,7 @@ pub(crate) fn send_promise(
 	if let Err(error) = shared.attend_inbound() {
 		return failed(error, shared);
 	}
-	if let Err(error) = shared.drain_gc() {
-		return failed(error, shared);
-	}
+	crate::gc::release_parked(&shared.host);
 	if let Err(error) = shared.host.schedule_kick() {
 		return failed(error, shared);
 	}
@@ -224,7 +220,7 @@ pub(crate) fn tell_target(
 			let source = promise.far_vow(&shared.host)?;
 			shared.guard_open()?;
 			shared.attend_inbound()?;
-			shared.drain_gc()?;
+			crate::gc::release_parked(&shared.host);
 			shared.host.schedule_kick()?;
 			let mut arena = SendArena::for_host(&shared.host);
 			let (args_ptr, args_len) = arena.build(args)?;

@@ -92,7 +92,9 @@
 
 (let* ([obs (make-observer)] [ticket (observer-begin! obs 7)])
   (for ([n (list -1 (expt 2 64))])
-    (expect (with-handlers ([exn:fail:contract? (lambda (_) #t)]) (observer-begin! obs n) #f)
+    (expect (with-handlers ([(saying #rx"contract violation") (lambda (_) #t)])
+              (observer-begin! obs n)
+              #f)
             "invalid observation time must leave the ticket intact"))
   (expect (eq? (observer-finish! obs ticket #:available #t #:changed #f #:resync #f) 'current)
           "confirmed observer ticket")

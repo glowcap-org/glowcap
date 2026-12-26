@@ -18,7 +18,7 @@ impl Drop for Custody {
 			if !self.started {
 				// No transaction was submitted, so non-commit is established.
 				if let Err(error) = check(unsafe { ffi::glowcap_loam_work_finish(self.raw, 1) }) {
-					self.owner.host.record_background_failure(error);
+					self.owner.host.report_host_failure("host.storage", &error);
 				}
 			}
 			crate::finalizer::park_loam_work(Rc::clone(&self.owner), self.raw);
@@ -104,10 +104,10 @@ pub(crate) fn finish_retired(owner: &Rc<AttachmentInner>, raw: *mut ffi::Glowcap
 		&& code != ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED
 		&& let Err(error) = check(code)
 	{
-		owner.host.record_background_failure(error);
+		owner.host.report_host_failure("host.storage", &error);
 	}
 	if let Err(error) = check(unsafe { ffi::glowcap_loam_work_release(raw) }) {
-		owner.host.record_background_failure(error);
+		owner.report_work_refusal(&error);
 		return false;
 	}
 	true

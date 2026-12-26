@@ -19,7 +19,7 @@ const HostAction = host_action.HostAction;
 /// verb's unwind drives it. Deduplicated, and legal under the latch. This is
 /// how a nested verb's outbound reaches the wire.
 ///
-/// `pending_flush` is the encode worklist (sessions that need
+/// `Node.visits` is the encode worklist (sessions that need
 /// `Served.driveFed`). `HostAction.flush` is a different queue: the embedder
 /// signal that outbound frames are ready to write.
 pub fn markDirty(self: *Host, peer_handle: engine.PeerHandle) void {
@@ -46,10 +46,9 @@ pub fn scheduleFeedResume(self: *Host, session: *HostSession) void {
 fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedder: bool) void {
     const session = self.sessions.get(peer_handle) orelse return;
     if (session.control.flush_pending or session.isTerminating()) return;
-    // `Host.mint` reserves one FIFO slot per live session. Intrusive
-    // membership keeps the queue at or below that count, so scheduling after
-    // protocol authority moves is infallible.
-    self.pending_flush.pushReserved(peer_handle);
+    // Registration reserved the seat, so scheduling after protocol authority
+    // moves is infallible.
+    self.node.requestVisit(peer_handle);
     session.control.flush_pending = true;
     // Dirty work is also a wake for a byte-fed embedder. This matters when a
     // finite host quantum expires immediately after a node action or handoff
@@ -87,30 +86,29 @@ pub const WorkLane = enum(u2) {
 };
 
 pub fn hasInternalWork(self: *const Host) bool {
-    return self.vat.local_ingress.pending_turns != 0 or self.pending_flush.peek() != null or
+    return self.vat.local_ingress.pending_turns != 0 or hasSessionWork(self) or
         self.node.hasAction() or
         self.node.nextHandoffChange() != null;
 }
 
-pub fn takeDirty(self: *Host) ?engine.PeerHandle {
-    const peer_handle = self.pending_flush.pop(self.allocator) orelse return null;
-    if (self.sessions.get(peer_handle)) |session| session.control.flush_pending = false;
-    return peer_handle;
+/// Whether the session lane has a session to visit.
+pub fn hasSessionWork(self: *const Host) bool {
+    return self.node.hasVisit();
 }
 
-/// Remove a dying shell's queued encode row before its intrusive membership bit
-/// disappears. Release is uncommon. The linear removal keeps steady-state
-/// insertion O(1) without a second index and preserves `queue.len <= sessions`.
-pub fn removeDirtySession(self: *Host, session: *HostSession) void {
-    if (!session.control.flush_pending) return;
-    var offset: usize = 0;
-    while (offset < self.pending_flush.unpopped().len) : (offset += 1) {
-        if (self.pending_flush.unpopped()[offset] != session.peer_handle) continue;
-        _ = self.pending_flush.removeUnpopped(offset);
+/// The next session to visit. One the Host marked is always visited. One only
+/// its Peer asked for (`NodeServices.requestVisit`) is passed over when its
+/// frames are already encoded, which need only the embedder's FLUSH, or when
+/// its own drive has sent them since.
+pub fn takeDirty(self: *Host) ?engine.PeerHandle {
+    while (self.node.takeVisit()) |peer_handle| {
+        const session = self.sessions.get(peer_handle) orelse continue;
+        const marked = session.control.flush_pending;
         session.control.flush_pending = false;
-        return;
+        if (marked or session.sessionClosed() or session.served.port.peer.holdsUnencoded()) return peer_handle;
+        if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
     }
-    unreachable;
+    return null;
 }
 
 /// Note that `session`'s peer holds answer releases at its queue tail
@@ -137,6 +135,8 @@ pub fn flushHeldReleases(self: *Host) !bool {
         const session = self.sessions.get(peer_handle) orelse continue;
         session.flow.releases_held = false;
         if (session.isTerminating()) continue;
+        // tolerant: a refusal for pressure keeps the row, and any other one is
+        // the Peer's own failure, which its next visit retires.
         _ = session.served.port.peer.flushAnswerReleases() catch |err| {
             switch (err) {
                 error.OutOfMemory => {
@@ -156,7 +156,7 @@ pub fn flushHeldReleases(self: *Host) !bool {
 }
 
 /// Remove a dying shell's held-release row before its membership bit
-/// disappears, as `removeDirtySession` does for the encode worklist.
+/// disappears. Release is uncommon, so the linear removal needs no index.
 pub fn removeHeldReleases(self: *Host, session: *HostSession) void {
     if (!session.flow.releases_held) return;
     var offset: usize = 0;

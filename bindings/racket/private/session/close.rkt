@@ -63,7 +63,7 @@
       (unless (session-released? c)
         (park 'session-close! #:ms wait-ms gen)
         (loop))))
-  (raise-session-terminal-failure! c))
+  (raise-session-wire-failure! c))
 
 (define (await-session-close! c)
   (define lp (host-loop-of (session-host c)))
@@ -164,14 +164,14 @@
   (case (car disposition)
     [(released deferred)
      (unless (eq? (car disposition) 'deferred)
-       (raise-session-terminal-failure! c))]
+       (raise-session-wire-failure! c))]
     [(wait)
      (define barrier (cadr disposition))
      (park 'session-close! (semaphore-peek-evt (session-close-barrier-done barrier)))
      (define result (unbox (session-close-barrier-result barrier)))
      (when (session-close-result-value-error result)
        (raise (session-close-result-value-error result)))
-     (raise-session-terminal-failure! c)]))
+     (raise-session-wire-failure! c)]))
 
 ;; Close this session and nothing else. Explicit close drives the shared
 ;; pending-work policy to its completion barrier. Inside a behavior turn FFI
@@ -193,7 +193,7 @@
   (define m (session-host c))
   (let loop ()
     (cond
-      [(session-released? c) (raise-session-terminal-failure! c)]
+      [(session-released? c) (raise-session-wire-failure! c)]
       [(session-reader-died? c) (end-unread-session! c) (loop)]
       [else
        (run-orphaned-fires! m)

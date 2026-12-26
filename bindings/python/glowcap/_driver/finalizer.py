@@ -89,9 +89,4 @@ def _drain_driver_finalizers() -> None:
     _deferred_driver_finalizers.drain(_release_driver_finalizer_state)
 
 
-def _pending_driver_finalizer_retry_count() -> int:
-    """Internal test observability for the process driver retry owner."""
-    return len(_deferred_driver_finalizers)
-
-
 atexit.register(_drain_driver_finalizers)

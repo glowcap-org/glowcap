@@ -48,6 +48,11 @@ pub export fn glowcap_driver_readiness_fd(raw: ?*c.GlowcapDriverLoop, out_fd: ?*
 /// `glowcap_driver_next_event` after every call that returns OK. After
 /// admission any other code names a latched failure. Subsequent steps and
 /// consuming release report it, even when events remain queued.
+///
+/// A loop that failed ends no session by itself. Once `glowcap_driver_close` or
+/// `glowcap_driver_session_close` is called, later steps repeat the failure while
+/// they advance the close, and each session's SESSION_CLOSED carries the loop's
+/// failure, or the session's own with the loop's behind it.
 pub export fn glowcap_driver_step(raw: ?*c.GlowcapDriverLoop, timeout_ms: i32) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

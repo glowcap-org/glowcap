@@ -185,7 +185,7 @@
     (expect (void? served) (format "an ended stream waits for its Host's drain: ~s" served))
     (expect (= (length tries) 3) (format "three drains failed first: ~a" (length tries)))
     (within 5 "the partner reading its answer"
-            (lambda () (with-handlers ([exn:fail? void]) (session-serve (rig-dialed r)))))
+            (lambda () (unfailing (session-serve (rig-dialed r)))))
     (expect (equal? (session-vow-state reply) '(ok . "kept"))
             (format "the answer is delivered: ~s" (session-vow-state reply)))
     (expect-one-record! (rig-exporter r) "an ended stream")

@@ -52,10 +52,8 @@
          "session/write.rkt")
 
 (provide (all-defined-out)
-         ;; Tests that require this module for CapTP verbs read `session-last-abort`
-         ;; here. The handshake bound lives in `pump.rkt`, beside the deadline
+         ;; The handshake bound lives in `pump.rkt`, beside the deadline
          ;; machinery dial and accept share, and the public barrel takes it from here.
-         session-last-abort
          session-partner-abort
          HANDSHAKE-TIMEOUT-MS)
 
@@ -70,7 +68,7 @@
     (handle-transport-loss! c)))
 
 ;; Distributed GC (`session-with-gc!` / `track-argument!` / `drain-gc!`) lives in
-;; `private/gc.rkt`. `session-last-abort` lives in `private/session/verdict.rkt`.
+;; `private/gc.rkt`.
 
 ;; ── The action drain ──────────────────────────────────────────────────────────
 ;; Decode + execute (`drain-host-actions!`) live in `private/action.rkt`.
@@ -108,12 +106,12 @@
                      (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0))
                      (make-bytes HOST-OUTBOUND-PREFIX-CAP)
                      (box #f)
-                     (box OK)
                      (box #f)
                      (box #f)
                      (box #f)
                      (box #f)
                      (make-claim)
+                     (box #f)
                      (box #f)
                      (box #f)
                      (box #f)))
@@ -209,29 +207,19 @@
      (raise-session-wire-failure! c)
      (unbox result)]))
 
+;; The failure of a session whose close the library or the driver ended with `result`, or
+;; #f when it ended as asked.
 (define (session-close-code-error result)
   (and (not (= result OK))
        (make-glowcap-error result (if (= result ERR-TIMEOUT)
             "session-close!: finish close exhausted its grace period"
             (format "session-close!: session close failed with glowcap error ~a" result)))))
 
-(define (raise-session-terminal-failure! c)
-  (raise-session-wire-failure! c)
-  (define result (unbox (session-close-result c)))
-  (cond
-    [(exn? result) (raise result)]
-    [(not (= result OK))
-     (define error (session-close-code-error result))
-     (when error
-       (set-box! (session-close-result c) error)
-       (raise error))]))
-
 ;; Execute the terminal effect selected by the core. This is deliberately
 ;; separate from `session-close!`: action dispatch closes the transport and
 ;; releases projection state, but never chooses close policy.
 (define (finish-session-close! c result)
   (define close-error (session-close-code-error result))
-  (set-box! (session-close-result c) (or close-error result))
   (when close-error (record-session-wire-failure! c close-error))
   (report-before-close! c)
   (close-session-transport! c)
@@ -501,7 +489,7 @@
     (pump-until c
                 (lambda () (and (session-closed? c) 'closed))
                 'session-serve)
-    (raise-session-terminal-failure! c)
+    (raise-session-wire-failure! c)
     (void)))
 
 ;; ── Host-level select-or-dial capability lookup (ADR-0007) ───────────────────

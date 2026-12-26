@@ -14,6 +14,7 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const stream_feed = @import("stream_feed.zig");
 const host_pump = @import("../pump.zig");
+const HostFailure = @import("../failure.zig").HostFailure;
 
 const Host = host_mod.Host;
 const HostError = host_mod.HostError;
@@ -40,8 +41,10 @@ pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !vo
 /// Refuse input for a session that has ended, with `SessionCondemned` however
 /// it did. One that refused a frame has ended too, before its embedder reports
 /// the transport. The refusal takes no input and records nothing, so the caller
-/// drops what it read and the end the session reports stands.
+/// drops what it read and the end the session reports stands. A call from the
+/// wrong thread or inside a callback is refused before the session is read.
 pub fn checkServesInput(self: *Host, session: *HostSession) !void {
+    try self.refuseReentry();
     try self.checkSession(session);
     if (session.sessionClosed()) return error.SessionCondemned;
 }
@@ -67,10 +70,11 @@ fn dispatchFed(self: *Host, session: *HostSession, body: anytype) !void {
 /// removed the event, so retrying the frame would replay protocol authority.
 /// So does a stream suffix the tail could not retain after a frame of the same
 /// call dispatched: the stream position is gone, so a retry would repeat bytes.
-/// Backpressure reported after dispatch starts is a consumed frame. If it
-/// closed the Peer, retire the Host session with its recorded cause. Otherwise
-/// its remaining work is retained. Only preflight asks the caller to retry
-/// for outbound pressure.
+/// A capacity refusal reported after dispatch starts is a consumed frame, so it
+/// is never the caller's to retry: only preflight answers in the category that
+/// says the frame was not taken. Outbound pressure that left the Peer open
+/// retained the remaining work. Any other such refusal ends the session with
+/// itself as the recorded cause, and its close action follows.
 fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @TypeOf(err)!void {
     if (err == error.EventServeOutOfMemory) {
         host_pump.condemnExhausted(self, session, err, "event serve failed under memory pressure");
@@ -80,11 +84,8 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
         host_pump.condemnExhausted(self, session, err, "stream input could not be retained under memory pressure");
         return;
     }
-    if (err == error.OutboundBackpressure) {
-        if (session.sessionClosed()) host_pump.endSession(self, session, err);
-        return;
-    }
-    return err;
+    if (HostFailure.classify(err) != .would_block) return err;
+    if (err != error.OutboundBackpressure or session.sessionClosed()) host_pump.endSession(self, session, err);
 }
 
 /// Feed raw bytes from a byte-stream transport. Each bare codec frame must be

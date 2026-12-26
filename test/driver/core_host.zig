@@ -16,6 +16,8 @@ test {
     _ = @import("core_host/stream_tail_test.zig");
     _ = @import("core_host/transport_close_test.zig");
     _ = @import("core_host/first_failure_test.zig");
+    _ = @import("core_host/release_tail_test.zig");
+    _ = @import("core_host/feed_refusal_test.zig");
     _ = @import("core_host/closed_input_test.zig");
     _ = @import("core_host/lost_answer_test.zig");
     _ = @import("core_host/take_outbound_test.zig");

@@ -16,7 +16,7 @@
 (define ends (list (cons "killed" kill-thread) (cons "broken" break-thread)))
 
 (define ((quietly thunk))
-  (with-handlers ([exn:break? void] [exn:fail? void]) (thunk)))
+  (with-handlers ([exn:break? void]) (unfailing (thunk))))
 
 ;; `inner` with `write-frame!` and `read-some!` replaced.
 (define (rewrap inner #:write [write! (async-transport-write-frame! inner)]
@@ -47,7 +47,7 @@
       (expect (not (session-closed? dialed)) (format "a ~a sender ended its session" (car end)))
       (expect (equal? #t (within 5 "a later send" (lambda () (session-send dialed sink 'ask))))
               "a later send did not answer")
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 (printf "racket test OK: an ended sender leaves its frame to be written\n")
 
 ;; Section: the only thread left watches the session's end, and it was parked
@@ -69,7 +69,7 @@
       (use dialed dialer reader)
       (expect (session-released? dialed) "a killed reader left its session unreleased")
       (expect (not (semaphore-try-wait? reads)) "a thread read on after a killed reader")
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 
 (define (outcome-of thunk)
   (with-handlers ([exn:fail? exn-message]) (thunk) 'returned))
@@ -134,7 +134,7 @@
       (expect (equal? #t (within 5 "a later send" (lambda () (session-send dialed sink 'ask))))
               "a later send did not answer")
       (expect (unbox resumed?) "the next reader did not resume the held input")
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 (printf "racket test OK: an ended reader leaves held input to the next one\n")
 
 ;; Section: a behavior starts a thread, and the reader that ran the behavior is
@@ -169,7 +169,7 @@
       (semaphore-post finish)
       (expect (equal? #t (within 5 "the answer" (lambda () (session-await dialed v))))
               "the behavior did not answer")
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 (printf "racket test OK: a thread a behavior starts runs its own drains\n")
 ;; Section: a reader runs a listener that blocks, and is broken there. The break ends
 ;; the listener, the session stays live, and the next thread runs the listener behind
@@ -204,7 +204,7 @@
       (resolver-fulfill! late "late")
       (await "the answer for the thread that waited" waiting)
       (expect (not (session-closed? dialed)) "a broken listener ended its session")
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 (printf "racket test OK: a break ends a listener that blocks its reader\n")
 
 ;; Section: a reader is broken inside its read, catches the break, and lives on, while
@@ -229,5 +229,5 @@
       (await "the break of a reader" broken)
       (resolver-fulfill! late "late")
       (await "the answer for the thread that waited" waiting)
-      (void (within 5 "the Host close" (lambda () (host-close! dialer)))))))
+      (completes 5 "the Host close" (lambda () (host-close! dialer))))))
 (printf "racket test OK: a broken reader leaves the reading to a thread that waits\n")

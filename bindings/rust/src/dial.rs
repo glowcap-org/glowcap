@@ -188,11 +188,9 @@ pub(crate) async fn run_dial_ticket(host: &Rc<HostShared>, ticket: u64, route_in
 			if let Some(session) = opened.take()
 				&& let Err(cleanup) = session.close(crate::PendingWork::Cancel).await
 			{
-				host.record_background_failure(error.clone().with_secondary(cleanup));
+				host.report_host_failure("host.action", &error.clone().with_secondary(cleanup));
 			}
-			if let Err(cleanup) = host.close_failed_dial_session((ticket, route_index)).await {
-				host.record_background_failure(error.clone().with_secondary(cleanup));
-			}
+			host.close_failed_dial_session((ticket, route_index)).await;
 			// FINISH still owns admitted dials and needs their terminal report.
 			// A released Host has no handle left to report to.
 			if host.raw().is_null() {
@@ -590,7 +588,7 @@ mod tests {
 							let _probe = probe;
 							let shared = host.shared();
 							shared.close_host(crate::PendingWork::Cancel)?;
-							shared.kick_actions().await?;
+							shared.drive().await;
 							std::future::pending().await
 						})
 					})

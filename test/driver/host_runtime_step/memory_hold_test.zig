@@ -1,0 +1,112 @@
+//! Input refused for memory waits on its own wire. The runtime keeps the one
+//! chunk and feeds it again after the retry interval, whether the resident
+//! lends its bytes or copies them, whatever the framing, and before the
+//! session opens as well as after. Nothing is lost, fed twice or reordered.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+
+const driver = glowcap.driver;
+const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
+const Rig = @import("pressure_rig.zig").Rig;
+
+const disabled = std.math.maxInt(usize);
+
+const Shape = struct {
+    lending: bool,
+    message: bool,
+    attended: bool,
+};
+
+const shapes: [8]Shape = shapes: {
+    var all: [8]Shape = undefined;
+    for (&all, 0..) |*shape, bits| shape.* = .{ .lending = bits & 1 != 0, .message = bits & 2 != 0, .attended = bits & 4 != 0 };
+    break :shapes all;
+};
+
+test "a chunk memory refused is fed again once, in order, after the retry interval" {
+    const allocator = std.testing.allocator;
+    var holds: [shapes.len]usize = @splat(0);
+    for (shapes, 0..) |shape, index| for (0..64) |k| {
+        errdefer std.debug.print("shape={} k={}\n", .{ shape, k });
+        var failing = FailingOnce.init(allocator, disabled);
+        failing.lasting = true;
+        const rig = try Rig.build(allocator, .{
+            .fetches = 2,
+            .lending = shape.lending,
+            .message = shape.message,
+            .attended = shape.attended,
+            .runtime_allocator = failing.allocator(),
+            .clock_step_ns = std.time.ns_per_us,
+        });
+        defer rig.destroy();
+        const wire = rig.wire();
+        rig.resident.offer(rig.packets.items);
+        failing.fail_index = failing.alloc_index + k;
+        for (0..3) |_| _ = try rig.step();
+        const reached = failing.induced;
+        const due = wire.memory_retry_due_ms;
+        if (due != null) {
+            holds[index] += 1;
+            try std.testing.expect(!wire.closed);
+            // The wait ends at the retry, and a sweep before it moves nothing.
+            const wait = rig.runtime.stepWaitMs();
+            try std.testing.expect(wait > 0 and wait <= driver.memory_retry_ms);
+            _ = try rig.stepQuiet();
+            try std.testing.expectEqual(due, wire.memory_retry_due_ms);
+            // A shortage that lasts asks once per interval and keeps the wire.
+            rig.clock.advanceMs(driver.memory_retry_ms);
+            _ = try rig.stepQuiet();
+            try std.testing.expect(!wire.closed);
+        }
+        failing.fail_index = disabled;
+        for (0..8) |_| {
+            rig.clock.advanceMs(driver.memory_retry_ms);
+            _ = try rig.step();
+        }
+        if (!shape.attended) try rig.runtime.attendSession(rig.session);
+        for (0..8) |_| _ = try rig.step();
+        if (due != null) {
+            try rig.expectAnswersInOrder();
+            try std.testing.expectEqual(@as(usize, 0), wire.link.parked.capacity);
+        }
+        if (!reached) break;
+    };
+    for (holds) |count| try std.testing.expect(count != 0);
+}
+
+test "part of a handshake frame memory refused opens the session once memory is back" {
+    const allocator = std.testing.allocator;
+    var held: usize = 0;
+    for ([_]bool{ false, true }) |lending| for (0..256) |k| {
+        errdefer std.debug.print("lending={} k={}\n", .{ lending, k });
+        var failing = FailingOnce.init(allocator, disabled);
+        const rig = try Rig.build(allocator, .{
+            .fetches = 0,
+            .opens_on_read = true,
+            .lending = lending,
+            .runtime_allocator = failing.allocator(),
+            .clock_step_ns = std.time.ns_per_us,
+        });
+        defer rig.destroy();
+        // The core allocates to keep the front of a cut frame.
+        const hello = rig.burst[0];
+        rig.resident.offer(&.{ hello[0 .. hello.len / 2], hello[hello.len / 2 ..] });
+        failing.fail_index = failing.alloc_index + k;
+        for (0..3) |_| _ = try rig.step();
+        const reached = failing.induced;
+        const waits = driver.HostRuntime.testing.held_input.nearestMemoryRetry(&rig.runtime) != null;
+        failing.fail_index = disabled;
+        for (0..4) |_| {
+            rig.clock.advanceMs(driver.memory_retry_ms);
+            _ = try rig.stepQuiet();
+        }
+        if (waits) {
+            held += 1;
+            try std.testing.expect(rig.observed.did_open);
+            try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+        }
+        if (!reached) break;
+    };
+    try std.testing.expect(held != 0);
+}

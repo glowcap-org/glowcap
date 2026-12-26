@@ -19,7 +19,7 @@ impl Drop for StuckClose {
 }
 
 /// A Host and one dialed Session of it over `channel`, with no partner.
-fn dialed_over(channel: crate::Channel) -> (Host, Session) {
+pub(super) fn dialed_over(channel: crate::Channel) -> (Host, Session) {
 	let host = Host::new_host();
 	let shared_host = host.shared();
 	let locator = crate::Locator::bare(crate::abi_constants::TRANSPORT_TCP, "127.0.0.1:1");

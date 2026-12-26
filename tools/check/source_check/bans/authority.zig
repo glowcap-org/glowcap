@@ -33,7 +33,19 @@ pub const session_end_owner: []const Ban = &.{
         .kind = .forbid,
         .needles = &.{"flow.ended = "},
         .check = "session-end-owner",
-        .why = "record how a session ended through ended.mark or ended.fail so a session the Host failed keeps that end",
+        .why = "record how a session ended through ended.mark so every reader asks ended.is, which a failure overrides",
+    },
+    .{
+        .where = .{ .tree = .{ .dir = "src", .suffixes = &.{".zig"}, .exclude = &.{
+            "src/driver/core/host/session/ended.zig",
+            "src/ocapn/engine/abort_info.zig",
+            "src/ocapn/engine/inbound.zig",
+            "src/ocapn/engine/peer/failures.zig",
+        } } },
+        .kind = .forbid,
+        .needles = &.{ "recordSessionEnd(", "ended_session = " },
+        .check = "session-end-owner",
+        .why = "end a session for a failure through Peer.failClosed or ended.fail, the two owners of the recorded end",
     },
 };
 

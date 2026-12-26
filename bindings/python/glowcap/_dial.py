@@ -344,20 +344,36 @@ async def _submit_dial_report(host: Host, ticket: int, route_index: int, submit:
             _check_host(rc)
             return True
         # An allocation refusal leaves the exact report uncommitted.
-        try:
-            await host.wait_for_retry(lambda: host.released)
-        except asyncio.CancelledError:
-            # Only the Host's CANCEL_DIAL ends a dial without its report. Any other
-            # cancellation is lost here, because the Host still waits for the report.
-            if host.dial_cancel_requested(ticket, route_index):
-                raise
+        await host.wait_for_retry(lambda: host.released)
     return False
+
+
+async def _report_dial_failed(host: Host, ticket: int, route_index: int, cause: int, reason: bytes) -> None:
+    from ._ffi_ocapn import _byte_buf
+
+    _buf, ptr = _byte_buf(reason)
+    try:
+        await _submit_dial_report(
+            host,
+            ticket,
+            route_index,
+            lambda: _host.glowcap_host_dial_failed(host.raw, ticket, route_index, cause, ptr, len(reason)),
+        )
+    except asyncio.CancelledError:
+        if not host.released and not host.dial_cancel_requested(ticket, route_index):
+            _hand_over_dial_failed(host, ticket, route_index, cause, reason)
+        raise
+    host.signal_close_activity()
+
+
+def _hand_over_dial_failed(host: Host, ticket: int, route_index: int, cause: int, reason: bytes) -> None:
+    """Report from a new task. Only the Host's CANCEL_DIAL ends a dial without its
+    report, and a task cancelled by anyone else must still end."""
+    host.start_dial_task(ticket, route_index, lambda: _report_dial_failed(host, ticket, route_index, cause, reason))
 
 
 async def run_dial_ticket(host: Host, ticket: int, route_index: int) -> None:
     """Execute one concrete DIAL attempt and report its outcome."""
-    from ._ffi_ocapn import _byte_buf
-
     session = None
     try:
         if host.released:
@@ -429,13 +445,7 @@ async def run_dial_ticket(host: Host, ticket: int, route_index: int) -> None:
         except BaseException:
             # Rendering the rejection cannot retire the worker before it reports the route.
             pass
-        _buf, ptr = _byte_buf(reason)
-        await _submit_dial_report(
-            host,
-            ticket,
-            route_index,
-            lambda: _host.glowcap_host_dial_failed(host.raw, ticket, route_index, cause, ptr, len(reason)),
-        )
-        host.signal_close_activity()
         if not isinstance(error, Exception):
+            _hand_over_dial_failed(host, ticket, route_index, cause, reason)
             raise
+        await _report_dial_failed(host, ticket, route_index, cause, reason)

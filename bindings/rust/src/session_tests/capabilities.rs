@@ -99,7 +99,7 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 				session.release(retained).unwrap();
 				let stale = Ref::bare_id(last.id());
 				drop(last);
-				session.shared.drain_gc().unwrap();
+				crate::gc::release_parked(&session.shared.host);
 				assert_eq!(session.send(&control, "get", &[]).await.unwrap().as_i64(), Some(19));
 				assert!(
 					retired.get(),

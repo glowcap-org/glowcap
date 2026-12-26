@@ -53,7 +53,7 @@ async fn the_failure_of_an_adopted_dial_is_on_the_hosts_list_once() {
 			host.close(PendingWork::Cancel).await.unwrap();
 			drop(accepting.await.unwrap());
 			// The exporter's partner vanished, which its Host may retain.
-			let _ = exporter.close(PendingWork::Cancel).await;
+			exporter.close(PendingWork::Cancel).await.unwrap();
 		})
 		.await;
 }

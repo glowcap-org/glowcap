@@ -57,7 +57,7 @@ async fn abandoned_owned_observations_retire_late_capability_replies() {
 					.await;
 					client.send(&target, "barrier", &[]).await.unwrap();
 					drop(observation);
-					client.shared.drain_gc().unwrap();
+					crate::gc::release_parked(&client.shared.host);
 					deferred
 						.borrow_mut()
 						.take()
@@ -65,7 +65,7 @@ async fn abandoned_owned_observations_retire_late_capability_replies() {
 						.fulfill_value(&(&child).into())
 						.unwrap();
 					client.send(&target, "barrier", &[]).await.unwrap();
-					client.shared.drain_gc().unwrap();
+					crate::gc::release_parked(&client.shared.host);
 					client.release(anchor).unwrap();
 					assert_eq!(
 						client.release(Ref::bare_id(id)).unwrap_err().kind(),
@@ -148,7 +148,7 @@ async fn check_reply_custody(owned: bool) {
 							// Equal identities are independent occurrences. The
 							// opaque nested occurrence must retire with the value.
 							drop(reply);
-							client.shared.drain_gc().unwrap();
+							crate::gc::release_parked(&client.shared.host);
 							let released = client.release(Ref::bare_id(id));
 							if automatic || owned {
 								match released {
@@ -177,7 +177,7 @@ async fn check_reply_custody(owned: bool) {
 						assert!(result.guard().is_some());
 						assert_eq!(client.send(&result, "read", &[]).await.unwrap(), Argument::Void);
 						drop(result);
-						client.shared.drain_gc().unwrap();
+						crate::gc::release_parked(&client.shared.host);
 						assert_eq!(
 							client.release(Ref::bare_id(id)).unwrap_err().kind(),
 							ErrorKind::NotFound

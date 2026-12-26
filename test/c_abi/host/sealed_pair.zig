@@ -68,6 +68,21 @@ pub const SealedPair = struct {
         try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, harness.takeOutbound(self.pair.a, &frame));
     }
 
+    /// Feed the dialing session a record of its partner's that no key opens.
+    pub fn refuseRecord(self: *SealedPair) !void {
+        var vow: u64 = 0;
+        try harness.expectOk(cd.glowcap_host_session_fetch(self.pair.b, "widget", 6, &vow));
+        var frame: c.GlowcapManagedFrame = undefined;
+        try harness.expectOk(harness.takeOutbound(self.pair.b, &frame));
+        defer c.glowcap_managed_frame_release(&frame);
+        const record = try std.testing.allocator.dupe(u8, frame.bytes.?[0..frame.len]);
+        defer std.testing.allocator.free(record);
+        record[record.len - 1] ^= 0xff;
+        try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, cd.glowcap_host_session_feed_bytes(self.pair.a, record.ptr, record.len));
+        var abort: c.GlowcapLastAbort = undefined;
+        try harness.expectOk(cd.glowcap_host_session_last_abort(self.pair.a, &abort));
+    }
+
     fn move(from: ?*cd.GlowcapHostSession, to: ?*cd.GlowcapHostSession) !bool {
         var moved = false;
         while (true) : (moved = true) {

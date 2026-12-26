@@ -42,8 +42,10 @@ impl LoopShared {
 				// and reclaimed-import releases before the step, so a dropped
 				// `Ref`'s op:gc-exports flushes in the very step this kick runs.
 				crate::finalizer::drain();
-				let gc_result = host.as_ref().map_or(Ok(()), crate::gc::drain);
-				let result = gc_result.and_then(|()| self.driver.advance(0));
+				if let Some(host) = &host {
+					crate::gc::release_parked(host);
+				}
+				let result = self.driver.advance(0);
 				self.stepping.set(false);
 				result
 			};
@@ -65,7 +67,7 @@ impl LoopShared {
 		if steps != 0 {
 			#[cfg(feature = "loam")]
 			if let Some(host) = self.wrapper.borrow().as_ref().and_then(Weak::upgrade)
-				&& host.loam.pending()?
+				&& host.storage_pending()
 			{
 				host.kick_committed();
 			}

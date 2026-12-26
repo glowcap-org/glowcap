@@ -207,18 +207,11 @@ pub const Host = struct {
     /// Total parked rows. The map's own count is ticket groups. Keeping this
     /// scalar makes action reservation and close admission O(1).
     pending_enliven_count: usize = 0,
-    /// Encode worklist: sessions with enqueued-but-unencoded outbound (a
-    /// nested verb's send, a settle listener's reply). The top-level verb's
-    /// unwind drives each one (`Served.driveFed`) and may then queue a
-    /// `HostAction.flush` for the embedder. Distinct from the action FIFO by
-    /// design: `pending_flush` is encode work and `actions.flush` is the
-    /// embedder write signal.
-    pending_flush: engine.ActionFifo(engine.PeerHandle) = .{},
     /// Sessions whose peer holds answer releases at its queue tail
     /// (`engine.Peer.holdsAnswerReleases`). They are not encode work: the
     /// session's next message carries them, and `flushHeldReleases` sends
-    /// them alone when the embedder is about to park. Reserved like
-    /// `pending_flush`, one slot per live session.
+    /// them alone when the embedder is about to park. One slot is reserved
+    /// for each live session.
     held_releases: engine.ActionFifo(engine.PeerHandle) = .{},
     /// At most one host-global continuation notice may be parked in `actions`.
     /// This is distinct from per-session flush deduplication because Node work

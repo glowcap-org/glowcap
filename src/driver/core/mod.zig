@@ -51,6 +51,10 @@ pub const testing = if (builtin.is_test) struct {
         host_pump.retireSealedSession(core_host, session, err);
     }
 
+    pub fn retireRedeemOnlyExporter(core_host: *host.Host, session: *host.HostSession) !void {
+        try host_pump.retireRedeemOnlyExporter(core_host, session);
+    }
+
     pub fn condemnRemainingSessions(core_host: *host.Host, err: anyerror, message: []const u8) void {
         @import("sessions.zig").condemnRemainingSessions(core_host, err, message);
     }

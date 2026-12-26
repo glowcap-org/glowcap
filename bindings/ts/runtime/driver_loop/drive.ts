@@ -212,9 +212,8 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 				checkDriver(rc);
 				steps += 1;
 				progressed = true;
-				const events = this._popEvents();
+				this._dispatchEvents();
 				host?.drainParkedReleases();
-				if (events.length > 0) this._dispatch(events);
 				this._advanceClosingListeners();
 			}
 		} finally {
@@ -231,115 +230,118 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		this._wrapper?.drainParkedReleases();
 	}
 
-	protected _popEvents(): LoopEvent[] {
-		const out: LoopEvent[] = [];
+	/** Take and carry out every event the driver has queued. Each is carried out
+	 * before the next is taken, because one can release the session a later one
+	 * names, and one the binding cannot read ends the loop. Returns whether there
+	 * was any. */
+	protected _dispatchEvents(): boolean {
+		let dispatched = false;
 		const buf = new Uint8Array(L.DRIVER_EVENT_SIZE);
-		while (true) {
+		while (!this._released) {
 			const rc = loopS.glowcap_driver_next_event(this._h, ab(buf));
-			if (rc === WOULD_BLOCK) return out;
+			if (rc === WOULD_BLOCK) break;
 			checkDriver(rc);
-			out.push(decodeDriverEvent(buf));
+			this._dispatch(decodeDriverEvent(buf));
+			dispatched = true;
 		}
+		return dispatched;
 	}
 
-	protected _dispatch(events: LoopEvent[]): void {
+	private _dispatch(event: LoopEvent): void {
 		const host = this._wrapper;
-		for (const event of events) {
-			switch (event.kind) {
-				case "opened": {
-					const waiter = this._pendingDials.get(event.operationId);
-					this._pendingDials.delete(event.operationId);
-					if (waiter == null) {
-						this._unclaimedSessions.set(event.session, { kind: "open" });
-						this.ffiSessionRelease(event.session);
-					} else {
-						this._unclaimedSessions.set(event.session, { kind: "open" });
-						waiter.resolve(event.session);
-					}
-					break;
+		switch (event.kind) {
+			case "opened": {
+				const waiter = this._pendingDials.get(event.operationId);
+				this._pendingDials.delete(event.operationId);
+				if (waiter == null) {
+					this._unclaimedSessions.set(event.session, { kind: "open" });
+					this.ffiSessionRelease(event.session);
+				} else {
+					this._unclaimedSessions.set(event.session, { kind: "open" });
+					waiter.resolve(event.session);
 				}
-				case "openFailed": {
-					const waiter = this._pendingDials.get(event.operationId);
-					this._pendingDials.delete(event.operationId);
-					waiter?.reject(driverFailureError(event, "dial"));
-					break;
-				}
-				case "listenerReady": {
-					if (this._closingListeners.has(event.listener)) break;
-					const waiter = this._pendingListeners.get(event.listener);
-					if (waiter == null) break;
-					this._settleListener(event.listener, waiter, { ready: true });
-					break;
-				}
-				case "listenerFailed": {
-					const failure = driverFailureError(event, "listener");
-					if (this._closingListeners.has(event.listener)) {
-						this._finishListenerClose(event.listener, failure, true);
-						break;
-					}
-					const waiter = this._pendingListeners.get(event.listener);
-					if (waiter != null) {
-						this._settleListener(event.listener, waiter, {
-							error: failure,
-						});
-					}
+				break;
+			}
+			case "openFailed": {
+				const waiter = this._pendingDials.get(event.operationId);
+				this._pendingDials.delete(event.operationId);
+				waiter?.reject(driverFailureError(event, "dial"));
+				break;
+			}
+			case "listenerReady": {
+				if (this._closingListeners.has(event.listener)) break;
+				const waiter = this._pendingListeners.get(event.listener);
+				if (waiter == null) break;
+				this._settleListener(event.listener, waiter, { ready: true });
+				break;
+			}
+			case "listenerFailed": {
+				const failure = driverFailureError(event, "listener");
+				if (this._closingListeners.has(event.listener)) {
 					this._finishListenerClose(event.listener, failure, true);
 					break;
 				}
-				case "accepted": {
-					const waiters = this._acceptWaiters.get(event.listener);
-					const queue = this._accepts.get(event.listener);
-					if (waiters == null || queue == null) {
-						this._unclaimedSessions.set(event.session, { kind: "open" });
-						this.ffiSessionRelease(event.session);
-						throw new GlowcapError(
-							INTERNAL,
-							`accepted session names unknown listener ${event.listener}`,
-						);
-					}
+				const waiter = this._pendingListeners.get(event.listener);
+				if (waiter != null) {
+					this._settleListener(event.listener, waiter, {
+						error: failure,
+					});
+				}
+				this._finishListenerClose(event.listener, failure, true);
+				break;
+			}
+			case "accepted": {
+				const waiters = this._acceptWaiters.get(event.listener);
+				const queue = this._accepts.get(event.listener);
+				if (waiters == null || queue == null) {
 					this._unclaimedSessions.set(event.session, { kind: "open" });
-					const waiter = waiters?.shift();
-					if (waiter != null) waiter.resolve(event.session);
-					else queue.push(event.session);
-					break;
+					this.ffiSessionRelease(event.session);
+					throw new GlowcapError(
+						INTERNAL,
+						`accepted session names unknown listener ${event.listener}`,
+					);
 				}
-				case "sessionClosed": {
-					const spent = this._finishSessionCloseIfClosed(event.session);
-					const closed = event.primaryResult === OK || (event.primaryResult === TIMEOUT && spent !== null);
-					const failure = closed ? spent : driverFailureError(event, "session");
-					// The pump's EOF choreography, one tier up: `closeTransport`
-					// records local teardown and retires the shell so a later verb
-					// refuses CLOSED. The FFI side already broke the far vows and
-					// classified their FAIL completions. A session this
-					// binding never wrapped (a loop-internal redeem dial) has no
-					// shell to retire, so its handle is released here directly.
-					const shell = host?.getSession(event.session);
-					if (shell != null) void shell.ffiTransportDidClose(failure);
-					else if (this._unclaimedSessions.has(event.session)) {
-						this._unclaimedSessions.set(event.session, { kind: "closed", error: failure });
-					} else {
-						this._unclaimedSessions.set(event.session, { kind: "closed", error: failure });
-						this.ffiSessionRelease(event.session);
-					}
-					break;
+				this._unclaimedSessions.set(event.session, { kind: "open" });
+				const waiter = waiters?.shift();
+				if (waiter != null) waiter.resolve(event.session);
+				else queue.push(event.session);
+				break;
+			}
+			case "sessionClosed": {
+				const spent = this._finishSessionCloseIfClosed(event.session);
+				const closed = event.primaryResult === OK || (event.primaryResult === TIMEOUT && spent !== null);
+				const failure = closed ? spent : driverFailureError(event, "session");
+				// The pump's EOF choreography, one tier up: `closeTransport`
+				// records local teardown and retires the shell so a later verb
+				// refuses CLOSED. The FFI side already broke the far vows and
+				// classified their FAIL completions. A session this
+				// binding never wrapped (a loop-internal redeem dial) has no
+				// shell to retire, so its handle is released here directly.
+				const shell = host?.getSession(event.session);
+				if (shell != null) void shell.ffiTransportDidClose(failure);
+				else if (this._unclaimedSessions.has(event.session)) {
+					this._unclaimedSessions.set(event.session, { kind: "closed", error: failure });
+				} else {
+					this._unclaimedSessions.set(event.session, { kind: "closed", error: failure });
+					this.ffiSessionRelease(event.session);
 				}
-				case "completion": {
-					if (host == null) break;
-					const action = event.action;
-					if (action.kind === HOST_ACTION_SETTLE) {
-						host.settleVow(action.ticket, { ok: action.value });
-					} else if (action.kind === HOST_ACTION_FAIL) {
-						host.settleVow(action.ticket, {
-							err: vowFailure(action.result, action.message, action.cause),
-						});
-					}
-					// FLUSH/CLOSE/DIAL/NEED_GIFT_ID never surface: the loop
-					// executes transport-shaped actions internally.
-					break;
+				break;
+			}
+			case "completion": {
+				if (host == null) break;
+				const action = event.action;
+				if (action.kind === HOST_ACTION_SETTLE) {
+					host.settleVow(action.ticket, { ok: action.value });
+				} else if (action.kind === HOST_ACTION_FAIL) {
+					host.settleVow(action.ticket, {
+						err: vowFailure(action.result, action.message, action.cause),
+					});
 				}
+				// FLUSH/CLOSE/DIAL/NEED_GIFT_ID never surface: the loop
+				// executes transport-shaped actions internally.
+				break;
 			}
 		}
-		host?.drainParkedReleases();
 	}
 
 	protected _settleListener(

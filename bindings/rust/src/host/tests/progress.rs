@@ -52,7 +52,7 @@ fn a_tell_refused_for_want_of_a_local_set_queues_nothing() {
 	assert_eq!(refused.kind(), crate::ErrorKind::Internal);
 	assert!(refused.to_string().contains("running LocalSet"), "{refused}");
 	assert!(
-		host.shared.take_background_failure().is_none(),
+		host.take_failures().unwrap().is_empty(),
 		"a refusal is the caller's alone"
 	);
 	tokio::task::LocalSet::new().block_on(&runtime, async {
@@ -100,4 +100,48 @@ async fn a_failed_action_is_recorded_once_and_stops_no_other_work() {
 			host.close(crate::PendingWork::Cancel).await.unwrap();
 		})
 		.await;
+}
+
+/// The executor that runs the Host's clock can go away while others wait for
+/// its next tick. They start the clock again on their own.
+#[test]
+fn a_tick_whose_local_set_is_dropped_wakes_every_waiter() {
+	let runtime = tokio::runtime::Builder::new_current_thread()
+		.enable_all()
+		.start_paused(true)
+		.build()
+		.expect("current-thread runtime");
+	let interval = std::time::Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64);
+	for starved in [false, true] {
+		let shared = Host::new_host().shared();
+		let waiter = tokio::task::LocalSet::new();
+		let finished = Rc::new(Cell::new(false));
+		let (clock, on_clock) = (tokio::task::LocalSet::new(), Rc::clone(&shared));
+		clock.block_on(&runtime, async move {
+			on_clock.kicks.starved.set(starved);
+			if starved {
+				assert!(!on_clock.drain().await.unwrap(), "the drain finished");
+			} else {
+				on_clock.start_tick();
+			}
+			assert!(on_clock.kicks.tick.get());
+		});
+		shared.kicks.starved.set(false);
+		waiter.spawn_local({
+			let (shared, finished) = (Rc::clone(&shared), Rc::clone(&finished));
+			async move {
+				if starved {
+					shared.drained().await;
+				} else {
+					shared.next_tick().await;
+				}
+				finished.set(true);
+			}
+		});
+		waiter.block_on(&runtime, async { tokio::time::sleep(interval / 2).await });
+		assert!(!finished.get(), "nothing has ticked yet");
+		drop(clock);
+		waiter.block_on(&runtime, async { tokio::time::sleep(interval * 2).await });
+		assert!(finished.get(), "starved={starved}: the waiter never woke");
+	}
 }

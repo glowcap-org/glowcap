@@ -46,9 +46,10 @@ async fn a_failed_read_never_fails_a_cancelling_close() {
 						let (server, client, ending) = writing().await;
 						let mut closing = std::pin::pin!(async {
 							if whole_host {
-								// The Host's own result repeats the session's.
-								let _ = server.close(PendingWork::Cancel).await;
-								ending.accepted.closed().await
+								let host_closed = server.close(PendingWork::Cancel).await;
+								let closed = ending.accepted.closed().await;
+								assert!(host_closed.is_ok() || host_closed == closed, "{host_closed:?}");
+								closed
 							} else {
 								ending.accepted.close(PendingWork::Cancel).await
 							}
@@ -63,6 +64,7 @@ async fn a_failed_read_never_fails_a_cancelling_close() {
 						}
 						ending.turn(end);
 						let at = format!("whole_host={whole_host} expected={expected:?} turns={turns}");
+						let missed = whole_host && expected == Some("before its deadline");
 						let closed = tokio::time::timeout(Duration::from_secs(6), closing)
 							.await
 							.unwrap_or_else(|_| panic!("{at}: the close passed its deadline"));
@@ -79,7 +81,8 @@ async fn a_failed_read_never_fails_a_cancelling_close() {
 							}
 							Some(cause) => assert!(closed.unwrap_err().to_string().contains(cause), "{at}: {seen}"),
 						}
-						let _ = server.close(PendingWork::Cancel).await;
+						// The Host's own close returns the deadline its session missed.
+						assert_eq!(server.close(PendingWork::Cancel).await.is_err(), missed, "{at}");
 						client.close(PendingWork::Cancel).await.unwrap();
 					}
 				}
@@ -115,8 +118,7 @@ async fn a_last_write_that_fails_after_the_end_of_the_stream_fails_the_close() {
 					assert!(failure.to_string().contains("the partner is gone"), "{at}: {failure:?}");
 					assert_eq!(ending.accepted.closed().await.unwrap_err(), failure, "{at}");
 					assert_eq!(serving.await.unwrap_err(), failure, "{at}");
-					// The Host may retain the failure this test already asserted.
-					let _ = server.close(PendingWork::Cancel).await;
+					server.close(PendingWork::Cancel).await.unwrap();
 					client.close(PendingWork::Cancel).await.unwrap();
 				}
 			}
@@ -149,8 +151,6 @@ async fn a_failed_read_adds_nothing_to_a_finish_that_ran_out_of_grace() {
 				tokio::time::timeout(Duration::from_millis(1), &mut closing)
 					.await
 					.expect_err("the close has a fetch to wait for");
-				// The Host reads the real clock, which a paused test does not move.
-				std::thread::sleep(Duration::from_millis(20));
 				tokio::time::timeout(Duration::from_secs(1), &mut closing)
 					.await
 					.expect_err("the last frames are unwritten");
@@ -161,10 +161,10 @@ async fn a_failed_read_adds_nothing_to_a_finish_that_ran_out_of_grace() {
 				assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{failure:?}");
 				assert_eq!(failure.secondary_errors(), [], "{failure:?}");
 				let closed = ending.accepted.closed().await;
-				assert_eq!(closed.err(), (!whole_host).then_some(failure));
+				assert_eq!(closed.err(), (!whole_host).then(|| failure.clone()));
 				fetch.await.unwrap().unwrap_err();
-				// The Host may retain the failure this test already asserted.
-				let _ = server.close(PendingWork::Cancel).await;
+				let host_closed = server.close(PendingWork::Cancel).await;
+				assert_eq!(host_closed.err(), whole_host.then_some(failure));
 				client.close(PendingWork::Cancel).await.unwrap();
 			}
 		})
@@ -218,8 +218,7 @@ async fn a_failed_read_counts_every_unflushed_frame_of_a_finishing_close() {
 					ending.turn(End::Severed);
 					closing.await.unwrap();
 				}
-				// The Host may retain the failure this test already asserted.
-				let _ = server.close(PendingWork::Cancel).await;
+				server.close(PendingWork::Cancel).await.unwrap();
 				client.close(PendingWork::Cancel).await.unwrap();
 			}
 		})

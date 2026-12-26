@@ -514,17 +514,19 @@ class _LifecycleMixin:
         loop_ref = getattr(self._transport, "_driver_loop", None)
 
         def commit_release(p=ptr):
-            refusal = None
+            # A session's release fails only for good, so the wrapper retires
+            # either way, and the failure is the Host's record.
             try:
                 if loop_ref is None and not self.transport_reported:
                     _pump.report_transport_closed(self, _abi.TRANSPORT_ABANDONED)
                 self._retain_partner_abort()
                 if loop_ref is not None:
-                    refusal = loop_ref._ffi_session_release(p)
+                    loop_ref._discard_session(p.value)
                 else:
                     rc = _host.glowcap_host_session_release(p)
                     if rc != _abi.OK:
                         refusal = _host_error(_abi.release_result_code(rc))
+                        self._host._record_callerless_failure("host.release", refusal)
             except BaseException as error:
                 self._release_pending = False
                 self.record_wire_failure(error)
@@ -537,10 +539,6 @@ class _LifecycleMixin:
             self._release_pending = False
             self._host.unregister_session(self._key)
             self._ptr = None
-            if refusal is not None:
-                # A session's release is refused only for good, so the wrapper
-                # retires either way and the session itself lost nothing.
-                self._host._record_callerless_failure("host.release", refusal)
             self._publish_retirement()
             if not self._outbound.close_delivered:
                 # No CLOSE can reach a released session, so a close still

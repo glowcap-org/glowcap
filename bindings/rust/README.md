@@ -393,14 +393,17 @@ After a channel is transferred to the Host, the Host owns closing it:
 
 - Session release, `closed()`, and the first `serve()` observation wait for
   the channel to finish closing, even if an earlier close observer is cancelled.
-- If closing the channel fails, Session and Host shutdown observers both
-  receive the error. Unrelated sessions keep running.
+- If closing the channel fails, the session's observers receive the error. A
+  `Host::close` that was waiting for the channel returns it after releasing
+  everything. Otherwise `take_failures()` lists it, and the Host closes clean.
+  Unrelated sessions keep running.
 - `serve()` reports a previously retained outbound failure instead of clean
   EOF.
 - When the partner ends the channel or it fails, `serve()` fails if the Host
   then discards input or output. After a finishing close only discarded output counts, and after a
   cancelling close neither does. When something else failed first, `serve()`
   reports that error and keeps the discard in its `secondary_errors()`.
+- A browser channel that fails still delivers the messages it received first.
 - When the Host itself ends the session, as one without memory for its input
   does, `serve()` reports that failure first, and what the channel did after it
   in `secondary_errors()`.
@@ -413,9 +416,13 @@ After a channel is transferred to the Host, the Host owns closing it:
   tries again every 250 ms. An open session keeps its output and waits. One
   that has ended closes with a timeout if the Host still cannot deliver its
   close after 5 seconds. `Host::close` waits until a drain works.
+- Attached storage that fails to advance is listed and tried again the same way,
+  while the Host's other work goes on. A caller waiting on that storage gets
+  the error.
 - `take_failures()` also lists an action that fails, a reference the Host
-  refuses to release for good, and the failure of a session the Host dialed for
-  itself. None of them is retried.
+  refuses to release for good, a connector or dial task that panics, a finished
+  storage job the Host refuses, and the failure of a session the Host dialed
+  for itself. None of them fails another call or `Host::close`.
 - A reference the Host has no memory to release yet is not listed. The Host
   tries it again every 250 ms, and its other work goes on.
 - Input the Host has no memory to take does not end its session. The session

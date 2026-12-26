@@ -68,3 +68,36 @@ async fn host_close_settles_a_storage_work_in_flight() {
 		})
 		.await;
 }
+
+/// One attachment whose storage cannot advance fails its own waiters. The Host
+/// lists that once, its other work goes on, and its close releases everything.
+#[tokio::test(start_paused = true)]
+async fn an_attachment_that_cannot_advance_fails_no_other_work() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut store = Store::open(
+				volatile_engine(std::path::Path::new(""), OpenMode::Create, 1 << 20),
+				&[SCHEMA],
+				Limits::default(),
+			)
+			.unwrap();
+			let host = Host::from_seed([9; 32]).unwrap();
+			let mut attachment = store.attach(&host, vec![registration()]).unwrap();
+			let echo = host.spawn(|_, _| Ok("heard".into())).unwrap();
+			attachment.inner().unwrap().stuck.set(true);
+			for _ in 0..3 {
+				assert_eq!(host.send(&echo, "ask", &[]).await.unwrap(), "heard".into());
+				host.tell(&echo, "note", &[]).unwrap();
+				tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+			}
+			let failures = host.take_failures().unwrap();
+			assert_eq!(failures.len(), 1, "{failures:?}");
+			assert_eq!(failures[0].operation, "host.drain");
+			attachment.close().await.unwrap_err();
+			host.close(PendingWork::Cancel).await.unwrap();
+			assert!(host.take_failures().unwrap().is_empty());
+			attachment.close().await.unwrap();
+			store.close().unwrap();
+		})
+		.await;
+}

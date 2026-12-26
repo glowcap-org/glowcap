@@ -376,7 +376,11 @@ fn acceptedHelloAndEnroll(self: *Host, session: *HostSession, advertised: model.
 /// resolutions can never arrive), retire it from the node (whose
 /// fail-closed sweep queues the fail actions that break *sibling*
 /// sessions' answers), and free the shell. The sibling fails fire
-/// inside this call, through the same pump every verb ends with.
+/// inside this call, through the same pump every verb ends with. That pump
+/// also runs other queued behavior, and a behavior can still name `session`,
+/// because its caller learns the handle is dead only when this returns. So the
+/// shell and its Peer are freed last, and until then every verb finds the
+/// session ended.
 pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!void {
     try self.refuseReentry();
     try self.checkOwnedSession(session);
@@ -404,10 +408,10 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         capability_promise.sessionReleased(self, peer_handle, session.served.closeReason("connection released"));
         vow_release.dropSessionRows(self, session, session.served.closeReason("connection released"));
         std.debug.assert(self.sessions.remove(peer_handle));
-        freeSessionShell(self, session);
-        self.node.removePeer(peer_handle);
+        retireSessionShell(self, session);
     }
     host_pump.finishCommittedVerb(self, "session release cleanup failed");
+    freeSessionShell(self, session);
 }
 
 pub fn cancelSessionIngress(self: *Host, session: *HostSession, reason: []const u8) actors.IngressCancellationError!void {
@@ -441,7 +445,6 @@ const RoleSpec = union(enum) {
 /// under one host.
 fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) !*HostSession {
     if (self.opts.max_sessions) |cap| if (self.sessions.count() >= cap) return error.SessionLimitReached;
-    try self.pending_flush.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     // The session being minted owes a flush and a close of its own.
     try self.reserveActions(2);
@@ -577,10 +580,11 @@ pub const publishHosted = publication.publishHosted;
 pub const spawn = publication.spawn;
 pub const spawnHosted = publication.spawnHosted;
 
-/// Release the served port, feed tail and identity bytes before freeing
-/// the shell. Call after unindexSession because the directory borrows
+/// Take the shell off every queue, tear down its Port, and end its Node
+/// membership. What stays readable until `freeSessionShell` is the shell and
+/// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
-pub fn freeSessionShell(self: *Host, session: *HostSession) void {
+pub fn retireSessionShell(self: *Host, session: *HostSession) void {
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();
@@ -588,10 +592,16 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return
     // sit on the same side of the boundary.
-    host_pump.removeDirtySession(self, session);
     host_pump.removeHeldReleases(self, session);
     _ = host_pump.requeueParkedNodeActions(self, session.peer_handle);
     session.served.deinit(&self.vat);
+    session.flow.owns_peer = self.node.detachPeer(session.peer_handle) != null;
+}
+
+/// Free a retired shell and its Peer. No behavior runs here, and none may name
+/// the session afterwards.
+pub fn freeSessionShell(self: *Host, session: *HostSession) void {
+    if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {
         channel.deinit(self.allocator);
@@ -609,10 +619,9 @@ fn failOpen(self: *Host, session: *HostSession) void {
     // tolerant: enrolled only when the failure came after `enroll`.
     _ = self.sessions.remove(session.peer_handle);
     finishSessionOpen(self, session);
-    const peer_handle = session.peer_handle;
     host_pump.removeFreshSessionActions(self, session);
     self.vat.discardFreshIngress(session.served.port.ingress);
     session.control.ingress_cancelled = true;
+    retireSessionShell(self, session);
     freeSessionShell(self, session);
-    self.node.removePeer(peer_handle);
 }

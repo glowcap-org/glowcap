@@ -20,10 +20,6 @@
    #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP))))
    #:handshake-timeout-ms handshake-ms))
 
-(define (close-failed! runtime)
-  (void (within 5 "the runtime close"
-                (lambda () (with-handlers ([exn:fail? void]) (runtime-close! runtime))))))
-
 ;; Section: a loop with more sessions than one atomic section fails. Every session
 ;; ends with the cause.
 (let ()
@@ -46,8 +42,8 @@
   (for ([c (in-list sessions)])
     (expect (and (session-released? c) (eq? cut (unbox (session-wire-failure c))))
             "a loop failure left a session without its cause"))
-  (void (within 5 "the server close"
-                (lambda () (with-handlers ([exn:fail? void]) (server-close! server)))))
+  (completes 5 "the server close"
+                (lambda () (unfailing (server-close! server))))
   (for ([partner (in-list partners)]) (host-close! (session-host partner))))
 (printf "racket test OK: a loop failure ends more sessions than one section holds\n")
 
@@ -73,7 +69,7 @@
   (expect (eq? cut (dialed)) (format "a dial on a failed loop answered ~s" (dialed)))
   (expect (eq? cut (listened)) (format "a listener on a failed loop answered ~s" (listened)))
   (expect (zero? (hash-count (driver-loop-dials lp))) "a failed loop holds a dial")
-  (close-failed! runtime))
+  (completes 5 "the runtime close" (lambda () (failing cut (runtime-close! runtime)))))
 (printf "racket test OK: a failed loop admits no dial and no listener\n")
 
 ;; Section: a loop stops while a dial still waits. The dial stays idle and does
@@ -102,7 +98,7 @@
   (host-bump-progress! m)
   (await "the end of the dial" dialing)
   (expect (equal? outcome ERR-TIMEOUT) (format "the dial answered ~s" outcome))
-  (close-failed! runtime)
+  (completes 5 "the runtime close" (lambda () (unfailing (runtime-close! runtime))))
   (tcp-close silent))
 (printf "racket test OK: a dial on a stopped loop stays idle\n")
 
@@ -123,7 +119,7 @@
   ;; The library never heard of this one, so no event settles it.
   (define unsettled (make-dial-waiter))
   (hash-set! (driver-loop-dials (host-loop-of (runtime-host runtime))) 'unsettled unsettled)
-  (void (within 5 "the runtime close" (lambda () (runtime-close! runtime))))
+  (completes 5 "the runtime close" (lambda () (runtime-close! runtime)))
   (await "the end of a dial whose runtime closed" dialing)
   (expect (equal? outcome ERR-CLOSED) (format "the dial answered ~s" outcome))
   (expect (equal? (dial-waiter-outcome unsettled) '(closed)) "a release left a dial waiting")

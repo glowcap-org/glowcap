@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import ctypes
 
-from .._errors import _retain_cleanup_failure
 from .._ffi_driver import _driver
 from .._locator import Locator, _OwnedLocator, parse_locator
 from .errors import _check
@@ -34,12 +33,9 @@ class _DialingMixin(DriverLoopMixinBase):
         self._rearm_progress_timer()
         try:
             return await future
-        except asyncio.CancelledError as cancelled:
+        except asyncio.CancelledError:
             if future.done() and not future.cancelled() and future.exception() is None:
-                try:
-                    self._discard_session(future.result())
-                except BaseException as cleanup:
-                    _retain_cleanup_failure(cancelled, cleanup)
+                self._discard_session(future.result())
             raise
 
     def _begin_dial(self, locator: Locator, future: asyncio.Future[int]) -> None:

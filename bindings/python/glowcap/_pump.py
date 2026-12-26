@@ -284,7 +284,10 @@ async def _answer_feed_refusal(session, rc: int) -> None:
         # A writer that exited first recorded why, and CLOSED only repeats it.
         if getattr(error, "code", None) != _ERR_CLOSED:
             lost = error
-    # A delivered CLOSE leaves the last frames and the report to the writer.
+    # A delivered CLOSE leaves the last frames and the report to the writer. The
+    # failure the report names comes first, so what follows waits for it.
+    if session.close_delivered and not session.released:
+        await session.writer_exited()
     if not (session.released or session.close_delivered or session.transport_reported):
         report_transport_closed(session, _abi.TRANSPORT_ABANDONED)
     for own in (unread, lost):

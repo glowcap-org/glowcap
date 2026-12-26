@@ -1,7 +1,8 @@
 #lang racket/base
 ;; One family of the Racket binding's test suite, loadable on its own.
 
-(require "prelude.rkt")
+(require "prelude.rkt"
+         (only-in "../../private/session/verdict.rkt" read-last-abort))
 
 ;; ── Distributed GC (ADR-0025): every projected application occurrence ────────
 ;; Fetch results, nested send replies, and nested delivered arguments are each
@@ -14,7 +15,7 @@
 (define gc-host
   (thread
    (lambda ()
-     (with-handlers ([(lambda (_) #t) (lambda (_e) (void))])
+     (unfailing
        (define hsession (session-with-gc! (accept gc-server)))
        (define delegated
          (session-spawn hsession (lambda (bcom) (methods [(ping) (sym "alive")]))))
@@ -206,7 +207,8 @@
                                                      (lambda (_wake) eof) void)
                                     #:designator-scheme DESIGNATOR-SCHEME-ADDRESS))
 (drain-host! la-host) ; the signed op:start-session leaves into the discard transport
-(expect (not (session-last-abort la-session)) "last-abort: nothing recorded before a failure")
+(expect (not (call-with-host la-host (lambda () (read-last-abort la-session))))
+        "last-abort: nothing recorded before a failure")
 (define la-exn
   (with-handlers ([exn:fail:glowcap? values])
     (feed-bytes! la-session #"this is not a frame")

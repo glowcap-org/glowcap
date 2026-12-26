@@ -205,7 +205,7 @@
 (define lc-closed-host (make-fresh-host))
 (host-close! lc-closed-host)
 (expect
- (with-handlers ([exn:fail:glowcap? (lambda (_e) #t)])
+ (with-handlers ([(saying #rx"host released") (lambda (_) #t)])
    (release-vow-from-host! lc-closed-host lc-vow)
    #f)
  "vow release: a closed Host refuses admission")

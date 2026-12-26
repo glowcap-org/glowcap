@@ -55,14 +55,11 @@ def run() -> None:
     assert not worker.is_alive(), "a finalizer waited on a lock its own thread holds"
     assert host_gc.pending == [7] and host_gc.pending_vows == [3], (host_gc.pending, host_gc.pending_vows)
     assert [event.operation for event in journal.claim()] == ["held"]
-    assert _host_finalizer._pending_finalizer_retry_count() == 1
-    assert _driver_finalizer._pending_driver_finalizer_retry_count() == 1
-    # Neither state holds a real handle, so clearing them makes the drain a queue removal.
-    host_state.raw = None
-    driver_state.handle = None
-    _host_finalizer._drain_deferred_finalizer_states()
-    assert _host_finalizer._pending_finalizer_retry_count() == 0
-    assert _driver_finalizer._pending_driver_finalizer_retry_count() == 0
+    # Neither state holds a real handle, so the test takes both in place of their release.
+    held: list[object] = []
+    _host_finalizer._deferred_finalizer_states.drain(held.append)
+    _driver_finalizer._deferred_driver_finalizers.drain(held.append)
+    assert held == [host_state, driver_state], held
 
     # A failure recorded while the journal is being claimed belongs to the next claim.
     claimed = _RuntimeFailureQueue(1)
