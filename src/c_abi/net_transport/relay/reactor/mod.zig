@@ -120,7 +120,7 @@ pub fn Machine(
             runtime.subjects.clearRetainingCapacity();
             // The driver can rearm accept interest without this mutex.
             // Reserve the control and listener slots, then sample interest once.
-            const wanted = 2 + runtime.connections.items.len;
+            const wanted = 2 + runtime.connections.count();
             try runtime.pollfds.ensureTotalCapacity(runtime.allocator, wanted);
             try runtime.subjects.ensureTotalCapacity(runtime.allocator, wanted);
             runtime.pollfds.appendAssumeCapacity(.{
@@ -154,7 +154,8 @@ pub fn Machine(
                 },
                 .empty => {},
             }
-            for (runtime.connections.items) |conn| {
+            for (runtime.connections.values()) |conn| {
+                if (conn.release_complete) continue;
                 conn.io_mutex.lock();
                 const interest = conn.pollInterestLocked();
                 const fd = if (interest != null) conn.raw.readinessFd() else -1;
@@ -263,24 +264,11 @@ pub fn Machine(
             runtime.signalReady();
         }
 
-        /// The connection may have left the table since the poll set was
-        /// built. Taking its I/O lock before the runtime lock is dropped keeps
-        /// it alive for this call: whoever frees a connection removes it under
-        /// the runtime lock and then waits for its I/O lock.
         fn connectionReady(runtime: *Runtime, id: u64, revents: c_short) void {
-            runtime.mutex.lock();
-            const conn = runtime.findConnectionLocked(id) orelse {
-                runtime.mutex.unlock();
-                return;
-            };
-            if (conn.closed.load(.acquire) or conn.release_requested.load(.acquire)) {
-                runtime.mutex.unlock();
-                return;
-            }
-            conn.io_mutex.lock();
-            runtime.mutex.unlock();
-            defer conn.io_mutex.unlock();
-            if (conn.reactLocked(revents)) runtime.signalReady();
+            const conn = runtime.lockConnectionIo(id, .reactor) orelse return;
+            const ready = conn.reactLocked(revents);
+            conn.io_mutex.unlock();
+            if (ready) runtime.signalReady();
         }
 
         /// The first conn_close only requests retirement. Keep the tombstone
@@ -289,11 +277,10 @@ pub fn Machine(
             runtime.mutex.lock();
             defer runtime.mutex.unlock();
             var published = false;
-            for (runtime.connections.items) |conn| {
-                if (!conn.release_requested.load(.acquire) or
-                    conn.release_complete.load(.acquire)) continue;
+            for (runtime.connections.values()) |conn| {
+                if (conn.release_complete or !conn.release_requested.load(.acquire)) continue;
                 if (conn.advanceRelease(runtime.io)) {
-                    conn.release_complete.store(true, .release);
+                    conn.release_complete = true;
                     _ = conn.events.fetchOr(ev_closed, .acq_rel);
                     published = true;
                 }
@@ -363,7 +350,7 @@ pub fn Machine(
                     job.failure = .fromChain(error.ConnectionLost, terminal);
                 }
             }
-            for (runtime.connections.items) |conn| {
+            for (runtime.connections.values()) |conn| {
                 conn.noteFailure(terminal);
                 conn.closed.store(true, .release);
                 _ = conn.events.fetchOr(ev_closed, .acq_rel);
