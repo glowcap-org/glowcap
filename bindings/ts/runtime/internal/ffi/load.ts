@@ -141,6 +141,7 @@ type Contract = {
 	user_agent: string;
 	max_tarball_bytes: number;
 	max_sums_bytes: number;
+	stall_seconds: number;
 	extract_prefix: string;
 	require_https: boolean;
 	require_checksum: boolean;
@@ -287,11 +288,19 @@ export function curlDownload(
 	dest: string,
 	userAgent: string,
 	maxBytes: number,
+	stallSeconds: number,
 ): boolean {
 	const args = [
 		"-q", // Ignore .curlrc: this loader owns transport and output policy.
 		"-fsSL",
 		...curlTransportArgs(url, envTruthy("GLOWCAP_ALLOW_INSECURE")),
+		// A server that goes silent ends the transfer instead of holding the loader.
+		"--connect-timeout",
+		String(stallSeconds),
+		"--speed-limit",
+		"1",
+		"--speed-time",
+		String(stallSeconds),
 		"--max-filesize",
 		String(maxBytes),
 		"-A",
@@ -374,6 +383,7 @@ function fetchIntoCache(
 	const userAgent = contract.user_agent;
 	const maxBytes = contract.max_tarball_bytes;
 	const maxSums = contract.max_sums_bytes;
+	const stallSeconds = contract.stall_seconds;
 	const extractPrefix = contract.extract_prefix;
 	const tag = applyContractTemplate(contract.release_tag_template, version, target);
 	const tarball = applyContractTemplate(contract.tarball_template, version, target);
@@ -399,14 +409,14 @@ function fetchIntoCache(
 		const stage = (host?.fs ?? hostOnly()).mkdtempSync(join(incoming, "ts-"));
 		const tarballPath = join(stage, tarball);
 		console.error(`glowcap: downloading ${url}`);
-		if (!curlDownload(url, tarballPath, userAgent, maxBytes)) {
+		if (!curlDownload(url, tarballPath, userAgent, maxBytes, stallSeconds)) {
 			softFail(`download failed: ${url}`);
 			return;
 		}
 
 		const sumsUrl = `${base}/${tag}/SHA256SUMS`;
 		const sumsPath = join(stage, "SHA256SUMS");
-		if (!curlDownload(sumsUrl, sumsPath, userAgent, maxSums)) {
+		if (!curlDownload(sumsUrl, sumsPath, userAgent, maxSums, stallSeconds)) {
 			failArchiveSecurity("checksum required before extract: SHA256SUMS download failed");
 		}
 		try {

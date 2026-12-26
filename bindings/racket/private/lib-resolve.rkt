@@ -294,11 +294,13 @@
       '()
       '("--proto" "=https" "--tlsv1.2")))
 
-(define (curl-download curl url dest ua max-bytes)
+(define (curl-download curl url dest ua max-bytes stall-seconds)
   ;; -q must be first: user curl configuration cannot change loader policy.
+  (define stall (number->string stall-seconds)) ; how long the server may stay silent
   (apply system* curl "-q" "-fsSL"
          (append (curl-tls-args url)
-                 (list "--max-filesize" (number->string max-bytes)
+                 (list "--connect-timeout" stall "--speed-limit" "1" "--speed-time" stall
+                       "--max-filesize" (number->string max-bytes)
                        "-A" ua
                        "-o" (path->string dest) url))))
 
@@ -484,6 +486,7 @@
   (define ua (hash-ref contract 'user_agent))
   (define max-bytes (hash-ref contract 'max_tarball_bytes))
   (define max-sums (hash-ref contract 'max_sums_bytes))
+  (define stall-seconds (hash-ref contract 'stall_seconds))
   (define (swallow-or-raise e)
     (cond
       [(exn:fail:glowcap-hard? e) (raise e)]
@@ -494,13 +497,13 @@
     (unless (file-exists? marker)
       (define tarball-path (build-path stage tarball))
       (eprintf "glowcap: downloading ~a\n" url)
-      (unless (curl-download curl url tarball-path ua max-bytes)
+      (unless (curl-download curl url tarball-path ua max-bytes stall-seconds)
         (when (file-exists? tarball-path) (delete-file tarball-path))
         (soft-fail! (format "download failed: ~a" url)))
       (when (file-exists? tarball-path)
         (define sums-path (build-path stage "SHA256SUMS"))
         (define sums-url (format "~a/~a/SHA256SUMS" base tag))
-        (unless (curl-download curl sums-url sums-path ua max-sums)
+        (unless (curl-download curl sums-url sums-path ua max-sums stall-seconds)
           (when (file-exists? tarball-path) (delete-file tarball-path))
           (when (file-exists? sums-path) (delete-file sums-path))
           (hard-fail! "checksum required before extract: SHA256SUMS download failed"))
