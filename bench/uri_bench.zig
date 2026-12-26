@@ -42,7 +42,8 @@ pub fn main(init: std.process.Init) !void {
     const hints = [_]model.HintEntry{.{ .name = "direct-addresses", .value = .{ .string = "127.0.0.1:7443" } }};
     const key: [64]u8 = @splat('a');
     const ordinary: model.PeerLocator = .{ .transport = "noise-tcp", .designator = &key, .hints = .{ .entries = &hints } };
-    var escaped: [1024]u8 = @splat(0xff);
+    // Every byte is valid locator text that the writer must percent-escape.
+    const escaped: [1024]u8 = @splat('/');
     const large: model.PeerLocator = .{ .transport = "onion", .designator = &escaped };
     for ([_]Operation{ .peer, .baseline_sturdyref, .next_sturdyref }) |operation| {
         try measure(init.io, operation, ordinary);
