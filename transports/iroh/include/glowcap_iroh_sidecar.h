@@ -362,12 +362,15 @@ intptr_t glowcap_iroh_sidecar_conn_try_write(glowcap_iroh_sidecar_conn *conn, co
  * glowcap_iroh_sidecar_endpoint_free. */
 void glowcap_iroh_sidecar_endpoint_close(glowcap_iroh_sidecar_endpoint *ep);
 
-/* Release an endpoint handle. Blocks while iroh delivers queued connection
- * closes, for at most the close-drain bound, then shuts the runtime down. A
- * close no peer acknowledges in that time is not a failure. Free every
- * connection minted from this endpoint first. NULL is a no-op. */
-/* Consumes ep and returns 0 after shutdown, or -1 when teardown or one of its
- * writer tasks panicked.
+/* Release an endpoint handle. Starts the endpoint's close, or joins the one
+ * glowcap_iroh_sidecar_endpoint_close started, blocks until iroh has delivered
+ * the queued connection closes, then shuts the runtime down. The wait is at
+ * most 15 seconds, or 100 milliseconds when the endpoint has never received a
+ * datagram and so has no peer to tell. A close no peer acknowledges in that
+ * time is not a failure. Free every connection minted from this endpoint first.
+ * NULL is a no-op. */
+/* Consumes ep and returns 0 after shutdown, or -1 when teardown, its close, or
+ * one of its writer tasks panicked.
  * No panic crosses the archive boundary. */
 int32_t glowcap_iroh_sidecar_endpoint_free(glowcap_iroh_sidecar_endpoint *ep);
 

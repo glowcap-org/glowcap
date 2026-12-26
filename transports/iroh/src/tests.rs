@@ -134,7 +134,7 @@ pub(super) fn free_endpoint(endpoint: Box<GlowcapIrohEndpoint>) -> i32 {
 	unsafe { glowcap_iroh_sidecar_endpoint_free(Box::into_raw(endpoint)) }
 }
 
-fn close_endpoint(endpoint: &GlowcapIrohEndpoint) {
+pub(super) fn close_endpoint(endpoint: &GlowcapIrohEndpoint) {
 	// SAFETY: `endpoint` is borrowed for the call, and closing leaves it valid.
 	unsafe { glowcap_iroh_sidecar_endpoint_close(handle(endpoint)) }
 }

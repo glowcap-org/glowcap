@@ -28,6 +28,9 @@
 #[cfg(test)]
 mod accept_test;
 mod admission;
+mod close;
+#[cfg(test)]
+mod close_test;
 mod conn;
 mod connect;
 #[cfg(test)]
@@ -50,7 +53,7 @@ use std::os::fd::AsRawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use iroh::address_lookup::memory::MemoryLookup;
 use iroh::endpoint::{ConnectError, Connection, ConnectionError, RecvStream, SendStream, presets};
@@ -99,7 +102,7 @@ const IROH_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(5);
 /// loop-facing free remains immediate, while a peer that never restores QUIC
 /// flow-control credit cannot strand a detached task and its bounded batch for
 /// the endpoint's remaining lifetime. Endpoint release waits the same bound for
-/// its connection closes to drain.
+/// its connection closes to drain when a peer may be there to receive them.
 const CLOSE_DRAIN_TIMEOUT: std::time::Duration = IDLE_TIMEOUT;
 
 /// Worker threads for one endpoint's runtime when the caller names none. It is a
@@ -266,6 +269,8 @@ pub struct GlowcapIrohEndpoint {
 	/// endpoint row. Release waits only on the active count and claims failure.
 	writers: Arc<TaskBarrier>,
 	next_conn_id: AtomicUsize,
+	/// The one close both `endpoint_close` and `endpoint_free` start or join.
+	close: close::EndpointClose,
 	// Rust drops fields in declaration order. The endpoint, discovery services,
 	// dial registry, and task barriers must all retire before their runtime.
 	ep: Endpoint,
@@ -389,6 +394,7 @@ impl GlowcapIrohEndpoint {
 			dials: OnceLock::new(),
 			writers: Arc::new(TaskBarrier::new()),
 			next_conn_id: AtomicUsize::new(1),
+			close: close::EndpointClose::default(),
 			ep,
 			rt,
 		}))
@@ -502,17 +508,19 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_close(ep: *mut GlowcapIro
 		if let Some(dials) = ep.dials.get() {
 			dials.cancel_all();
 		}
-		let endpoint = ep.ep.clone();
-		drop(ep.rt.spawn(async move { endpoint.close().await }));
+		ep.close.start(&ep.ep, &ep.rt);
 	};
 	// SAFETY: the handle contract `borrowed` states. Closing leaves the handle valid.
 	unsafe { borrowed(ep, (), close) }
 }
 
-/// Release an endpoint handle. Blocks while iroh delivers queued connection
-/// closes, for at most the close-drain bound, then shuts the runtime down. A
-/// close no peer acknowledges in that time is not a failure. Free every
-/// connection minted from this endpoint first.
+/// Release an endpoint handle. Starts the endpoint's close, or joins the one
+/// `glowcap_iroh_sidecar_endpoint_close` started, blocks until iroh has
+/// delivered the queued connection closes, then shuts the runtime down. The wait
+/// is at most the close-drain bound, or `SILENT_CLOSE_TIMEOUT` when the endpoint
+/// has never received a datagram and so has no peer to tell. A close no peer
+/// acknowledges in that time is not a failure. Free every connection minted from
+/// this endpoint first.
 ///
 /// # Safety
 /// `ep` must be null or an owned endpoint handle not already freed, and
@@ -526,22 +534,11 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_free(ep: *mut GlowcapIroh
 				dials.cancel_all();
 			}
 			let writer_result = handle.writers.wait();
-			let endpoint = handle.ep.clone();
-			let (closed_tx, closed_rx) = mpsc::sync_channel(1);
-			drop(handle.rt.spawn(async move {
-				endpoint.close().await;
-				let _ = closed_tx.send(());
-			}));
-			// tolerant: a close that no peer acknowledges within the bound is the
-			// peer's silence, not this teardown's failure. A peer that closed at the
-			// same moment and then released its endpoint keeps our connection
-			// draining until noq's backed-off probe timeout, and that peer learns
-			// nothing more from waiting longer.
-			let _ = closed_rx.recv_timeout(CLOSE_DRAIN_TIMEOUT);
+			let close_result = handle.close.wait(&handle.ep, &handle.rt);
 			// RuntimeOwner is safe to drop even when this C call originated inside an
 			// unrelated Tokio runtime.
 			drop(handle);
-			writer_result
+			writer_result.and(close_result)
 		})
 	}
 }
