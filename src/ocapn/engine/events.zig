@@ -298,18 +298,20 @@ pub const Event = struct {
             }
 
             fn arguments(walk: *@This(), args: model.view.Args) void {
+                // Packed integers cannot name exports, even inside a mixed tree.
+                if (args.wordRun() != null) return;
                 var iter = args.iterator();
-                while (iter.next() catch unreachable) |arg| walk.argument(arg);
+                while (iter.nextRef() catch unreachable) |arg| walk.argument(arg);
             }
 
-            fn argument(walk: *@This(), arg: model.view.Argument) void {
-                switch (arg) {
+            fn argument(walk: *@This(), arg: *const model.view.Argument) void {
+                switch (arg.*) {
                     .reference => |ref| walk.reference(ref),
                     .list, .set => |args| walk.arguments(args),
                     .tagged => |tag| walk.arguments(tag.value),
                     .@"struct" => |entries| {
                         var iter = entries.iterator();
-                        while (iter.next() catch unreachable) |entry| walk.argument(entry.value);
+                        while (iter.nextRef() catch unreachable) |entry| walk.argument(&entry.value);
                     },
                     else => {},
                 }
@@ -323,7 +325,7 @@ pub const Event = struct {
                 if (call.resolve_me_desc) |resolver| walk.reference(resolver);
                 if (walk_args) walk.arguments(call.args);
             },
-            .resolve => |reply| if (reply.resolution == .fulfill and walk_args) walk.argument(reply.resolution.fulfill),
+            .resolve => |*reply| if (reply.resolution == .fulfill and walk_args) walk.argument(&reply.resolution.fulfill),
             .listen => |listen| {
                 walk.reference(listen.target);
                 walk.reference(listen.listener);

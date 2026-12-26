@@ -181,10 +181,11 @@ test "waiting events hold each nested promise occurrence until that event leaves
         const position = projection.export_position;
         try state.registerExport(.from(50));
         const ref: model.Argument = .{ .reference = .{ .far = model.FarRef.promise(position.int()) } };
-        const pair = [_]model.Argument{ ref, ref };
-        for (1..3) |count| try receive(&peer, .{ .deliver = .{
+        // Cap'n Proto packs the integers. The second occurrence still counts.
+        const mixed = [_]model.Argument{ ref, .{ .list = &.{ .{ .integer = 1 }, .{ .integer = 2 } } }, ref };
+        for ([_][]const model.Argument{ mixed[0..2], &mixed }) |items| try receive(&peer, .{ .deliver = .{
             .target = .{ .far = model.FarRef.object(50) },
-            .args = &.{.{ .list = pair[0..count] }},
+            .args = &.{.{ .list = items }},
         } });
         try settleAndReturn(&peer, projection);
         try std.testing.expectEqual(3, state.exports.purpose(position).?.local_promise_answer.outside_owners);

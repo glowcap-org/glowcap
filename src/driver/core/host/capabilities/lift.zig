@@ -211,6 +211,7 @@ fn discardUnprojectedSequence(
     skip: *usize,
     depth: usize,
 ) (DepthError || error{MalformedView})!void {
+    if (items.wordRun() != null) return;
     var it = items.iterator();
     while (try it.next()) |item|
         try discardUnprojectedArgumentReferences(self, session, item, skip, depth);
@@ -457,6 +458,12 @@ fn liftValuesInner(
     input: Input,
 ) LiftError![]value_mod.Value {
     const out = try arena.alloc(value_mod.Value, try args.len());
+    // Preserve the list shape without lifting each packed integer through
+    // the recursive capability path.
+    if (args.typedRun()) |words| {
+        for (out, words) |*value, word| value.* = .{ .integer = word };
+        return out;
+    }
     var filled: usize = 0;
     var it = args.iterator();
     while (try it.next()) |arg| : (filled += 1) {

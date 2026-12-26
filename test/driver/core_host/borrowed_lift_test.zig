@@ -29,6 +29,23 @@ const chain = fixture.chain;
 const importOf = fixture.importOf;
 const partnerImport = fixture.partnerImport;
 
+test "aligned and unaligned packed integers lift to the same list of values" {
+    var f: Fixture = undefined;
+    try f.init(0xA0, "127.0.0.1:9890");
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const values = [_]i64{ std.math.minInt(i64), 0, 257 };
+    var buffer: [values.len * 8 + 1]u8 align(8) = undefined;
+    for (0..2) |offset| {
+        const words = buffer[offset..][0 .. values.len * 8];
+        for (values, 0..) |v, i| std.mem.writeInt(i64, words[i * 8 ..][0..8], v, .little);
+        const lifted = try f.host.liftView(f.session, arena.allocator(), .{ .list = .fromRun(words) }, .partner);
+        try std.testing.expectEqual(values.len, lifted.list.len);
+        for (values, lifted.list) |v, item| try std.testing.expectEqual(v, item.integer);
+    }
+}
+
 test "a borrowed lift past the ceiling leaves references before, after, and inside the refused subtree with the caller" {
     var f: Fixture = undefined;
     try f.init(0xA0, "127.0.0.1:9890");
