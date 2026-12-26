@@ -171,16 +171,14 @@ const Input = struct {
         const self: *Input = @ptrCast(@alignCast(ctx));
         const result = try arena.create(Input);
         const verb = if (self.verb) |method| try arena.dupe(u8, method) else null;
-        const args = try arena.alloc(value_mod.Value, self.args.len);
-        for (args, self.args) |*out, value| out.* = value_copy.copy(value_mod.Value, arena, value) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return error.MalformedView,
-        };
         const host = self.producer.host;
         const target_ref = host.capabilities.retainRef(self.target) catch |err| return retainError(err);
         errdefer lower.releaseCapabilityRetains(host, &.{target_ref});
         // The queue owns this immutable tree until retire, including on cancel.
-        completion.retainValues(host, args) catch |err| return retainError(err);
+        const args = completion.ownArguments(host, arena, self.args) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => |failure| retainError(failure),
+        };
         self.producer.retain();
         result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .owned_bytes = self.owned_bytes };
         return result.message();

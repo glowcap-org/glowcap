@@ -20,6 +20,8 @@ pub fn ProjectedCompletion(comptime T: type) type {
     };
 }
 
+const Copier = value_copy.Copier(value_mod.Value, value_mod.Value, Retains);
+
 const Retains = struct {
     host: *Host,
     count: usize = 0,
@@ -27,6 +29,12 @@ const Retains = struct {
     fn acquire(self: *Retains, ref: value_mod.Capability) !void {
         _ = try self.host.capabilities.retainRef(ref);
         self.count += 1;
+    }
+
+    pub fn retain(self: *Retains, value: *const value_mod.Value, _: usize) !value_mod.Capability {
+        const ref = try self.host.capabilities.retainResolved(value.capability);
+        self.count += 1;
+        return ref;
     }
 
     fn rollback(self: *Retains, ref: value_mod.Capability) !void {
@@ -85,9 +93,21 @@ pub const LocalReply = union(enum) {
 /// Copy one reply directly into its destination. The root travels by value
 /// and the copy itself records every retain, including repeated references.
 pub fn ownValue(self: *Host, allocator: std.mem.Allocator, value: value_mod.Value) !value_mod.Value {
-    const owned = try value_copy.copy(value_mod.Value, allocator, value);
-    try retainValues(self, &.{owned});
-    return owned;
+    self.assertOwner();
+    var retained = Retains{ .host = self };
+    errdefer rollbackValues(self, &.{value}, retained.count);
+    const copier = Copier{ .allocator = allocator, .owner = &retained };
+    return copier.item(value, 0);
+}
+
+/// Queue admission already checked every handle. Keep the source alive
+/// until the copy has acquired every occurrence or rolled back its prefix.
+pub fn ownArguments(self: *Host, allocator: std.mem.Allocator, values: []const value_mod.Value) ![]const value_mod.Value {
+    self.assertOwner();
+    var retained = Retains{ .host = self };
+    errdefer rollbackValues(self, values, retained.count);
+    const copier = Copier{ .allocator = allocator, .owner = &retained };
+    return copier.values(values);
 }
 
 /// Acquire each occurrence independently. The stable tree is the rollback

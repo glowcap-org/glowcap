@@ -295,7 +295,11 @@ test "core host owning local deferred reply refuses preparation and retries the 
     const large: [1024]u8 = @splat('x');
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
-    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfillValue(resolver, .{ .string = &large }, arena.allocator()));
+    // A later leaf can exhaust the buffer after two retains have succeeded.
+    const before = host.capabilities.retainCount(ref);
+    const oversized: driver.Value = .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref }, .{ .string = &large } } };
+    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfillValue(resolver, oversized, arena.allocator()));
+    try std.testing.expectEqual(before, host.capabilities.retainCount(ref));
     try std.testing.expect(call.result() == .pending);
     try std.testing.expectEqual(@as(usize, 1), host.resolver_index.count());
     try host.resolverFulfillValue(resolver, .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref } } }, arena.allocator());
