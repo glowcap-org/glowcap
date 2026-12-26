@@ -126,7 +126,7 @@ export class Runtime {
 			);
 		}
 		if (this.#mode.tag === "driver") {
-			return await this.#mode.loop.connectSession(partner, options.transport?.data);
+			return await this.#mode.loop.connectSession(partner, options.transport?.data, options.signal);
 		}
 
 		const connector = this.#host.connectorFor(partner.transport);
