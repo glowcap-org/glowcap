@@ -8,7 +8,8 @@
          racket/random
          "../constants.rkt"
          "../ffi-iroh.rkt"
-         "../seam.rkt")
+         "../seam.rkt"
+         (only-in "../turn.rkt" call-waiting))
 
 (provide (struct-out iroh-config)
          (struct-out iroh-netlayer)
@@ -52,15 +53,17 @@
 
 (define (iroh-netlayer-new config [seed #f])
   (define seed* (or seed (crypto-random-bytes 32)))
+  (define c-config
+    (make-GlowcapIrohConfig
+     (iroh-config-reachability config)
+     (or (iroh-config-connect-timeout-ms config) 0)
+     (or (iroh-config-idle-timeout-ms config) 0)
+     (or (iroh-config-worker-threads config) 0)))
   (define-values (rc handle)
-    ((iroh-fn 'netlayer-new)
-     (pin-immobile seed*)
-     (bytes-length seed*)
-     (make-GlowcapIrohConfig
-      (iroh-config-reachability config)
-      (or (iroh-config-connect-timeout-ms config) 0)
-      (or (iroh-config-idle-timeout-ms config) 0)
-      (or (iroh-config-worker-threads config) 0))))
+    (call-waiting
+     'iroh
+     (lambda ()
+       ((iroh-fn 'netlayer-new) (pin-immobile seed*) (bytes-length seed*) c-config))))
   (check/iroh rc)
   (values (iroh-netlayer handle) seed*))
 

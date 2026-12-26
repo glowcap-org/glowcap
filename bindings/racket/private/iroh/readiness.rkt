@@ -11,6 +11,7 @@
          "../atomic.rkt"
          "../ffi-iroh.rkt"
          (only-in "../pump.rkt" current-pump-deadline)
+         (only-in "../turn.rkt" park)
          "netlayer.rkt")
 
 (provide make-iroh-loop
@@ -166,7 +167,8 @@
 ;; at the deadline raises ERR-TIMEOUT.
 (define (await-dial! w request-id)
   (define deadline (current-pump-deadline))
-  (unless (sync (dial-waiter-sema w)
+  (unless (park 'iroh
+                (dial-waiter-sema w)
                 (if deadline
                     (wrap-evt (alarm-evt deadline) (lambda (_) #f))
                     never-evt))
@@ -243,7 +245,7 @@
     (set-iroh-loop-stop?! lp #t)
     (semaphore-post (iroh-loop-stop-sema lp))
     (sweep!)
-    (thread-wait (iroh-loop-thread lp))
+    (park 'iroh (iroh-loop-thread lp))
     ;; The thread may finish a connect after the first sweep passed it.
     (sweep!))
   (raise-iroh-loop-failure lp))
@@ -290,7 +292,7 @@
        (loop-drain! lp)
        (define sema (unsafe-file-descriptor->semaphore fd 'read))
        (unless sema (park-fail "cannot be registered for polling"))
-       (sync sema (semaphore-peek-evt (iroh-loop-stop-sema lp)))
+       (park 'iroh sema (semaphore-peek-evt (iroh-loop-stop-sema lp)))
        (loop)]))
   (unsafe-file-descriptor->semaphore fd 'remove))
 

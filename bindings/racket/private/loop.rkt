@@ -9,6 +9,7 @@
          "ffi-driver.rkt"
          "errors.rkt"
          "async.rkt"
+         (only-in "late.rkt" resolve-late-bindings!)
          "abi-value.rkt"
          (combine-in "host.rkt" "host/state.rkt")
          (combine-in "session.rkt" "session/state.rkt")
@@ -52,6 +53,7 @@
   (when (and supplied-host seed (not (bytes=? seed (host-seed supplied-host))))
     (raise-glowcap 'open-driver-loop ERR-INVALID-ARGUMENT
                    "the supplied Host seed conflicts with the loop seed"))
+  (resolve-late-bindings!)
   (define m
     (or supplied-host
         (make-host durable #:codec codec #:captp-version captp-version

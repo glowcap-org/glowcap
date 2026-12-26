@@ -43,7 +43,7 @@
   (parameterize-break #f
     (let loop ()
       (parameterize-break breaks?
-        (for ([lane (in-list lanes)]) (sync (semaphore-peek-evt lane))))
+        (for ([lane (in-list lanes)]) (park 'connection (semaphore-peek-evt lane))))
       (define answer
         (call-as-atomic (lambda () (and (andmap idle? lanes) (box (proc))))))
       (if answer (unbox answer) (loop)))))
@@ -72,7 +72,7 @@
      (define keeper
        (kept-thread
         (lambda ()
-          (set-box! outcome (sync returned))
+          (set-box! outcome (park 'connection returned))
           (semaphore-post lane))))
      (cons keeper (lambda () (unbox outcome)))]
     [else
@@ -126,7 +126,7 @@
 ;; Wait for a started call and answer what it took. The caller's breaks wait
 ;; for the call to return.
 (define (await-call done take)
-  (parameterize-break #f (sync done))
+  (parameterize-break #f (park 'connection done))
   (take))
 
 ;; `begin-call/off-place`, waited for. The caller's breaks reach the wait for

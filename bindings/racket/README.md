@@ -74,6 +74,11 @@ Save this as `server.rkt` and run `racket server.rkt` in another terminal.
   (loop))
 ```
 
+A partner can end its stream and keep reading. A session whose bytes Racket reads
+itself, over a registered connector, then writes everything it still owes before
+it closes. `session-serve` returns once that is written. It raises if a write
+fails, or if the partner does not read the rest within five seconds.
+
 `session-serve` raises when its session ends in failure. Catching that inside
 the loop keeps the server accepting the next session.
 
@@ -207,14 +212,22 @@ notification. `host-send-promise` returns the vow without waiting, and
 
 Inside a behavior, `host-spawn`, `host-tell`, and
 `host-send-promise` join its turn. A call that can wait for another thread or a
-partner, such as `host-send`, `session-send`, `session-await`, `session-resolve`,
-`accept`, or `runtime-connect`, raises `ERR-INVALID-ARGUMENT` before it starts
-anything, even when its answer is ready. The same holds in a behavior reached
-through a caretaker. A behavior that needs an answer defers its turn instead.
+partner raises `ERR-INVALID-ARGUMENT` before it starts anything, even when its
+answer is ready. That covers `host-send`, `session-send`, `session-await`,
+`session-resolve`, `accept`, `runtime-connect`, `connect-onion`, and every raw
+netlayer call that waits. It also covers opening a server, an iroh endpoint, or a
+runtime with `#:providers`. The same holds in a behavior reached through a caretaker.
+A behavior that needs an answer defers its turn instead.
 
-Some raw netlayer calls are not refused: opening a TCP or onion connection or an
-onion listener, `onion-listener-wait`, and reading or writing a TCP frame. They
-hold up every Racket thread wherever you call them, so keep them out of behaviors.
+`session-close!` and `host-close!` do not wait there. Inside a behavior they record
+the close and return, and the close runs after the turn.
+
+`webrtc-server-provide-offer!` and `webrtc-server-fail-exchange!` are not refused.
+They wait only for the WebRTC library, so a behavior that carries signaling may call
+them, and every Racket thread is held up until they return.
+
+An actor of your own that you call with `session-send` from outside any behavior
+runs on your thread as an ordinary call. It may wait, and other threads keep running.
 
 A behavior may also call `host-spawn`, `host-tell`, and `host-send-promise` on
 another Host. That work runs for the next thread that waits on or calls that Host.

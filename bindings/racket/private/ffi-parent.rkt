@@ -86,7 +86,8 @@
          (or (unsafe-file-descriptor->semaphore fd 'read)
              (error who "listener fd ~a is not pollable" fd)))))
     (define outcome
-      (sync (handle-evt (semaphore-peek-evt ready) (lambda (_) 'ready))
+      (park who
+            (handle-evt (semaphore-peek-evt ready) (lambda (_) 'ready))
             (handle-evt (semaphore-peek-evt closing) (lambda (_) 'closing))))
     (when (eq? outcome 'closing)
       (error who "listener is closed"))
@@ -148,12 +149,12 @@
                 #t)))))
     (cond
       [claimed?
-       (sync (semaphore-peek-evt (ffi-parent-closed parent)))
+       (park 'netlayer-release! (semaphore-peek-evt (ffi-parent-closed parent)))
        (define failure (ffi-parent-failure parent))
        (when failure (raise (unbox failure)))]
       [else
        (parameterize-break breakable?
-         (sync (semaphore-peek-evt (ffi-parent-closed parent))))])))
+         (park 'netlayer-release! (semaphore-peek-evt (ffi-parent-closed parent))))])))
 
 ;; Cancellation comes first, so a child's release finds its foreign calls ended.
 ;; Teardown remembers the first failure while still completing every phase, so a

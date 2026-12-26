@@ -4,11 +4,11 @@
 ;; here once and each transport module re-provides them; a program requiring
 ;; two transports sees one binding instead of a conflict.
 
-(require racket/lazy-require
+(require "late.rkt"
          "locator.rkt")
 
-(lazy-require
- ["loop.rkt"
+(late-require
+ [#:when-loaded "loop.rkt"
   (loop-server?
    loop-server-locator
    loop-server-host

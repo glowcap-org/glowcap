@@ -67,7 +67,7 @@
                    (lambda (error)
                      (record-session-wire-failure! c error)
                      (void))])
-    (handle-session-eof! c)))
+    (handle-transport-loss! c)))
 
 ;; Distributed GC (`session-with-gc!` / `track-argument!` / `drain-gc!`) lives in
 ;; `private/gc.rkt`. Feed-refusal / `session-last-abort` lives in `private/pump.rkt`.
@@ -417,6 +417,7 @@
 ;; uses for the same shape. The shared mint→await→classify body is
 ;; `blocking-fetch` in `promise.rkt`.
 (define (session-fetch c name)
+  (refuse-wait-in-turn 'session-fetch)
   (guard-open 'session-fetch c)
   (drain-gc! c) ; flush any imports reclaimed since the last session op
   (define nb (string->bytes/utf-8 name))
@@ -436,6 +437,7 @@
 ;; GLOWCAP_ERR_BROKEN; a fulfill that is not a capability raises the typed
 ;; unsupported-value failure, matching `session-fetch` and the other bindings.
 (define (session-enliven c sturdyref)
+  (refuse-wait-in-turn 'session-enliven)
   (guard-open 'session-enliven c)
   (define sturdyref-bytes (string->bytes/utf-8 sturdyref))
   (blocking-fetch c 'session-enliven "enliven"
@@ -521,7 +523,7 @@
         (define gen (host-progress-evt m))
         (define s (session-vow-state v))
         (cond
-          [(eq? s 'pending) (sync gen) (loop)]
+          [(eq? s 'pending) (park who gen) (loop)]
           [(eq? (car s) 'ok) (void)]
           [else (raise-broken who subject (cdr s))])))
     (lambda () (when v (release-vow-from-host! m v))))

@@ -1,7 +1,8 @@
 #lang racket/base
 ;; Dial admission and loop-backed Session construction.
 
-(require ffi/unsafe/port
+(require ffi/unsafe/atomic
+         ffi/unsafe/port
          "../constants.rkt"
          "../ffi-driver.rkt"
          "../driver-failure.rkt"
@@ -14,6 +15,7 @@
          (only-in "../host/owed-fires.rkt" call-with-drain-claim)
          (combine-in "../session.rkt" "../session/state.rkt")
          "../transport.rkt"
+         "../turn.rkt"
          "stepper.rkt"
          "dial-waiter.rkt"
          "../callback.rkt")
@@ -35,6 +37,7 @@
 ;; session to the next drain. Breaks reach the admitting drain
 ;; and the parked wait, and nothing between the settled result and the wrapper.
 (define (loop-connect-session lp locator-uri [options #f])
+  (refuse-wait-in-turn 'connect)
   (define m (driver-loop-host lp))
   (define c-options (operation-options->c 'runtime-connect options))
   (define caller-breaks? (break-enabled))
@@ -55,6 +58,7 @@
          (parameterize-break caller-breaks?
            (with-host-drain m
              (lambda ()
+               (refuse-failed-loop lp)
                (define-values (rc operation-id)
                  (call-with-locator-view
                   locator-uri
@@ -97,31 +101,36 @@
   ;; takes this dial's event.
   ;;
   ;; A descriptor's semaphore stays ready once it has been posted, so each round
-  ;; registers again. The registration and the deadline read take the Host lock,
-  ;; where loop release commits: a release that settled this waiter wins, and an
-  ;; unsettled waiter on a released loop ends as closed below.
+  ;; registers again, and only while the loop runs. The loop leaves that state
+  ;; before its park thread removes the registration, so none follows the removal.
+  ;; A loop that stopped takes no more steps, and its release settles this waiter.
+  ;; The Host lock holds that release off while a round reads the loop.
   (define result-sema (dial-waiter-settled w))
   (let wait ()
     (define progress (host-progress-evt m #:allow-released? #t))
     (unless (sync/timeout 0 result-sema)
-      (define-values (fd-sema wait-ms)
+      ;; What wakes this round besides the result, or #f once the loop is released.
+      (define-values (ready wait-ms)
         (call-with-host/terminal
          m
          (lambda ()
-           (if (loop-ffi-live? lp)
-               (values (unsafe-file-descriptor->semaphore (driver-loop-fd lp) 'read)
-                       (loop-step-wait-ms lp))
-               (values #f #f)))))
-      (when wait-ms
-        (unless fd-sema
-          (error 'connect "the loop readiness fd cannot be registered for polling"))
-        (define woke
-          (if (negative? wait-ms)
-              (sync result-sema fd-sema progress)
-              (sync/timeout (/ wait-ms 1000.0) result-sema fd-sema progress)))
-        (unless (eq? woke result-sema)
+           (cond
+             [(not (loop-ffi-live? lp)) (values #f #f)]
+             [(watch-running-loop lp) => (lambda (fd-sema) (values fd-sema (loop-step-wait-ms lp)))]
+             [else (values never-evt #f)]))))
+      (when ready
+        (unless (eq? (park 'connect #:ms wait-ms result-sema ready progress) result-sema)
           (drain-host! m)
           (wait))))))
+
+;; The semaphore of the loop's readiness descriptor, registered in the atomic
+;; section that finds the loop running, or #f when it is not running.
+(define (watch-running-loop lp)
+  (call-as-atomic
+   (lambda ()
+     (and (loop-running? lp)
+          (or (unsafe-file-descriptor->semaphore (driver-loop-fd lp) 'read)
+              (error 'connect "the loop readiness fd cannot be registered for polling"))))))
 
 ;; The loop-backed session transport: the driver loop owns the wire, so
 ;; there is nothing to write, flush, read, or close here. A read parks on

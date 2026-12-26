@@ -14,7 +14,8 @@
          "ffi-webrtc-gen.rkt"
          "ffi-shared.rkt"
          "layouts-gen.rkt"
-         "lib-resolve.rkt")
+         "lib-resolve.rkt"
+         (only-in "turn.rkt" call-waiting))
 (provide webrtc-fn make-GlowcapTransportProvider
          _GlowcapWebrtcReadyEvent
          GlowcapWebrtcReadyEvent-subject GlowcapWebrtcReadyEvent-events
@@ -95,13 +96,17 @@
 
 (define (load-webrtc-ffi)
   (define L
-    (open-glowcap-archive "glowcap_net_transport_webrtc"
-     #:fail (lambda ()
-              (error 'webrtc
-                     (string-append
-                      "webrtc transport unavailable: could not load libglowcap_net_transport_webrtc from "
-                      "GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. "
-                      "Build it with `zig build webrtc-abi` (needs cargo).")))))
+    ;; Finding the library may download it.
+    (call-waiting
+     'webrtc
+     (lambda ()
+       (open-glowcap-archive "glowcap_net_transport_webrtc"
+        #:fail (lambda ()
+                 (error 'webrtc
+                        (string-append
+                         "webrtc transport unavailable: could not load libglowcap_net_transport_webrtc from "
+                         "GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. "
+                         "Build it with `zig build webrtc-abi` (needs cargo).")))))))
   (define table (webrtc-ffi-table L _GlowcapWebrtcConfig-pointer))
   (require-archive-fingerprint! 'webrtc (hash-ref table 'archive-fingerprint) WEBRTC-ARCHIVE-FINGERPRINT)
   table)

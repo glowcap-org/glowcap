@@ -6,6 +6,7 @@
          "../ffi-driver.rkt"
          "../driver-failure.rkt"
          "../errors.rkt"
+         (only-in "../turn.rkt" park)
          "../atomic.rkt"
          (combine-in "../host.rkt" "../host/state.rkt")
          "../pump.rkt"
@@ -49,8 +50,7 @@
         effects))
     (cond
       [(lifecycle-closed? state) close-code]
-      [(>= wait-ms 0) (sync/timeout (/ wait-ms 1000.0) gen) (loop)]
-      [else (sync gen) (loop)])))
+      [else (park 'host-close! #:ms wait-ms gen) (loop)])))
 
 ;; Drive one loop-owned session through the same core policy while the loop
 ;; remains live. SESSION_CLOSED projection retires the Racket shell; this
@@ -87,9 +87,7 @@
               (set! wait-ms (loop-step-wait-ms lp))))
           effects))
       (unless (session-released? c)
-        (if (>= wait-ms 0)
-            (sync/timeout (/ wait-ms 1000.0) gen)
-            (sync gen))
+        (park 'session-close! #:ms wait-ms gen)
         (loop))))
   (define result (unbox (session-close-result c)))
   (cond
@@ -117,7 +115,7 @@
       [(and t (eq? t (current-thread)))
        (when (driver-loop-fd lp)
          (unsafe-file-descriptor->semaphore (driver-loop-fd lp) 'remove))]
-      [t (thread-wait t)]
+      [t (void (park 'host-close! t))]
       [else (void)])))
 
 ;; The FFI teardown the Host release worker runs in place of
@@ -137,6 +135,9 @@
         #:result-code release-result-code))
      (when (release-result-consumed? code)
        (set-box! (driver-loop-state lp) 'released)
+       ;; No step is left to settle a dial still waiting for its outcome.
+       (for ([operation-id (in-list (hash-keys (driver-loop-dials lp)))])
+         (settle-dial-waiter! lp operation-id '(closed)))
        ;; A listener close removes its entry outside the Host lock, so walk a
        ;; snapshot. A pending listener settles as closed, because the thread
        ;; waiting for its setup has no other event to end on.

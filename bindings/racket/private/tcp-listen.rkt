@@ -6,7 +6,7 @@
 ;; `listen-loop.rkt`'s; this module owns the provider install and the bound
 ;; address a listener advertises.
 
-(require racket/lazy-require
+(require "late.rkt"
          racket/string
          "constants.rkt"
          "errors.rkt"
@@ -16,11 +16,11 @@
          "socket-address.rkt"
          "tcp-config.rkt")
 
-(lazy-require
- ["loop.rkt"
+(late-require
+ [#:when-loaded "loop.rkt"
   (loop-listener-locator
    loop-listener-advertise!)]
- ["tcp-provider.rkt" (driver-loop-add-tcp!)])
+ [#:when-loaded "tcp-provider.rkt" (driver-loop-add-tcp!)])
 
 (provide (all-from-out "server-verbs.rkt")
          server-port

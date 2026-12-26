@@ -6,7 +6,7 @@
 (require ffi/unsafe
          ffi/unsafe/atomic
          ffi/unsafe/port
-         racket/lazy-require
+         "../late.rkt"
          racket/random
          "../constants.rkt"
          "../ffi-driver.rkt"
@@ -18,7 +18,7 @@
          "../vat.rkt"
          (combine-in "../host.rkt" "../host/state.rkt")
          "../trace.rkt"
-         (only-in "../turn.rkt" inside-turn?)
+         (only-in "../turn.rkt" inside-turn? park)
          "../host-action-gen.rkt"
          "../kept-thread.rkt"
          "../async.rkt"
@@ -32,7 +32,7 @@
          "dial-waiter.rkt"
          "events.rkt")
 
-(lazy-require
+(late-require
  ["../gc.rkt"
   (host-gc-pending?)])
 
@@ -46,6 +46,7 @@
          driver-loop-has-transport?
          check/driver
          loop-running?
+         refuse-failed-loop
          note-driver-closed-session!
          loop-ffi-live?
          call-with-live-loop
@@ -237,6 +238,14 @@
         (semaphore-post (driver-loop-stop-sema lp))
         (host-release-after-ffi-close/async! m))))))
 
+;; Refuse new work on a failed loop with the failure that ended it. The library
+;; refuses a Host it failed itself, but it cannot know of a failure in this
+;; binding's own drain. The caller holds the atomic section that records the work,
+;; so the failure's sweep finds whatever this lets through.
+(define (refuse-failed-loop lp)
+  (define failure (driver-loop-failure lp))
+  (when failure (raise failure)))
+
 ;; ── Transport providers ─────────────────────────────────────────────────────
 
 ;; Provider packages are generic to the loop; private implementation tables
@@ -308,10 +317,7 @@
         ;; snapshot leaves `host-gc-pending?` true; one after it posts this exact
         ;; generation. Either way the owner cannot sleep past finalizer work.
         (unless (host-gc-pending? m)
-          (define wait-ms (loop-step-wait-ms lp))
-          (if (negative? wait-ms)
-              (sync sema stop progress)
-              (sync/timeout (/ wait-ms 1000.0) sema stop progress)))
+          (park 'glowcap-loop #:ms (loop-step-wait-ms lp) sema stop progress))
         (loop))))
   ;; After an FFI release the fd is gone (release-from-a-fire deregisters
   ;; it first, in `loop-prestop!`'s self arm); deregister only a live one.
@@ -517,7 +523,7 @@
     (set-box! (session-close-result c) failure)
     (record-session-wire-failure! c failure))
   (set-box! (session-closing-state c) #t)
-  (set-box! (session-transport-lost? c) #t)
+  (set-box! (session-read-ended? c) #t)
   (set-box! (async-connection-closed? (session-async c)) #t)
   (lambda (_spend!)
     (close-session-transport! c)

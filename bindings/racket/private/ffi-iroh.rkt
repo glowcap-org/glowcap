@@ -16,7 +16,8 @@
          "ffi-iroh-gen.rkt"
          "ffi-shared.rkt"
          "layouts-gen.rkt"
-         "lib-resolve.rkt")
+         "lib-resolve.rkt"
+         (only-in "turn.rkt" call-waiting))
 (provide iroh-fn
          _GlowcapIrohReadyEvent
          GlowcapIrohReadyEvent-subject GlowcapIrohReadyEvent-events
@@ -76,13 +77,17 @@
 
 (define (load-iroh-ffi)
   (define L
-    (open-glowcap-archive "glowcap_net_transport_iroh"
-     #:fail (lambda ()
-              (error 'iroh
-                     (string-append
-                      "iroh transport unavailable: could not load libglowcap_net_transport_iroh from "
-                      "GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. "
-                      "Build it with `zig build iroh-abi` (needs cargo).")))))
+    ;; Finding the library may download it.
+    (call-waiting
+     'iroh
+     (lambda ()
+       (open-glowcap-archive "glowcap_net_transport_iroh"
+        #:fail (lambda ()
+                 (error 'iroh
+                        (string-append
+                         "iroh transport unavailable: could not load libglowcap_net_transport_iroh from "
+                         "GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. "
+                         "Build it with `zig build iroh-abi` (needs cargo).")))))))
   (define table (iroh-ffi-table L _GlowcapIrohConfig-pointer))
   (require-archive-fingerprint! 'iroh (hash-ref table 'archive-fingerprint) IROH-ARCHIVE-FINGERPRINT)
   table)

@@ -27,14 +27,14 @@
          "../host/state.rkt"
          "../seam.rkt"
          "../transport.rkt"
-         (only-in "../turn.rkt" refuse-wait-in-turn)
+         (only-in "../turn.rkt" park refuse-wait-in-turn)
          "netlayer.rkt"
          "readiness.rkt"
          (only-in "../locator.rkt"
                   parse-locator locator-transport locator-designator locator-hints))
 
-(require racket/lazy-require)
-(lazy-require ["../loop.rkt" (driver-loop-add-provider! driver-loop-host)])
+(require "../late.rkt")
+(late-require [#:when-loaded "../loop.rkt" (driver-loop-add-provider! driver-loop-host)])
 
 (provide iroh-loop-provider-parts iroh-adopt-loop!
          make-iroh-config (struct-out iroh-config)
@@ -102,7 +102,7 @@
               (raise-glowcap 'iroh ERR-CLOSED "connection closed while writing"))
             ;; Backpressure: the partner's reads pace this write with no
             ;; deadline, and `wake-closed!` posts this semaphore on close.
-            (semaphore-wait (conn-waiters-writable w))
+            (park 'iroh (conn-waiters-writable w))
             (loop offset)]
            [else (check/iroh rc)])))
      (void))
@@ -277,6 +277,7 @@
 ;; signs something under that key gets one identity for the endpoint and the
 ;; signature; omit it for a fresh random key.
 (define (open-iroh-endpoint config [seed #f])
+  (refuse-wait-in-turn 'open-iroh-endpoint)
   (define-values (nl _seed) (iroh-netlayer-new config seed))
   (define e (iroh-endpoint nl (make-iroh-loop nl) (iroh-config-reachability config)))
   ;; Release fallback: a caller that drops the endpoint without closing it still
@@ -346,7 +347,7 @@
            (raise-iroh-loop-failure lp)
            (raise-glowcap who ERR-CLOSED "server closed"))
          ;; An accept waits for a peer by design; `wake-all!` posts `closed` on stop.
-         (if caller-breaks? (sync/enable-break gate closed) (sync gate closed))
+         (park who #:breakable? caller-breaks? gate closed)
          (loop)]
         [else (check/iroh rc)]))))
 

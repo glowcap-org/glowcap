@@ -3,7 +3,8 @@
 ;; construction and this connector are separate pieces of the TCP package.
 
 (require racket/tcp
-         "async.rkt")
+         "async.rkt"
+         (only-in "turn.rkt" call-waiting))
 
 (provide open-tcp-byte-transport)
 
@@ -14,5 +15,6 @@
                      (custodian-shutdown-all connection)
                      (raise error))])
     (define-values (in out)
-      (parameterize ([current-custodian connection]) (tcp-connect host port)))
+      (parameterize ([current-custodian connection])
+        (call-waiting 'connect (lambda () (tcp-connect host port)))))
     (port-transport in out #:custodian connection)))

@@ -36,7 +36,8 @@
                   server? server-host server-locator server-uri server-port
                   server-close! accept listen listen-keyed-tcp listen-noise-tcp)
          "private/ffi-parent.rkt"
-         "private/seam.rkt")
+         "private/seam.rkt"
+         (only-in "private/turn.rkt" call-waiting))
 
 (provide TCP-PROFILE-TCP TCP-PROFILE-KEYED-TCP TCP-PROFILE-NOISE-TCP
          tcp-address-designator tcp-locator keyed-tcp-locator noise-tcp-locator
@@ -121,16 +122,19 @@
                           #:options [options #f])
   (define bs (string->bytes/utf-8 host))
   (define cn
-    (ffi-parent-open-child
-     (netlayer-owner nl) 'netlayer-connect
-     (lambda (parent-handle)
-       (define-values (rc h)
-         (glowcap_tcp_connect parent-handle (pin-immobile bs) (bytes-length bs)
-                              port (optional-tcp-stream-options->c options)
-                              (codec-id codec) max-frame))
-       (check/tcp rc)
-       (connection h nl))
-     connection-release!))
+    (call-waiting
+     'netlayer-connect
+     (lambda ()
+       (ffi-parent-open-child
+        (netlayer-owner nl) 'netlayer-connect
+        (lambda (parent-handle)
+          (define-values (rc h)
+            (glowcap_tcp_connect parent-handle (pin-immobile bs) (bytes-length bs)
+                                 port (optional-tcp-stream-options->c options)
+                                 (codec-id codec) max-frame))
+          (check/tcp rc)
+          (connection h nl))
+        connection-release!))))
   (register-transport-finalizer! cn "tcp-connection.finalize" connection-release!)
   cn)
 
@@ -182,22 +186,28 @@
     (netlayer-forget! (listener-netlayer lst) lst)))
 
 (define (connection-read-frame cn)
-  (call-as-atomic
+  (call-waiting
+   'connection-read-frame
    (lambda ()
-     (define h (live-handle 'connection-read-frame cn))
-     (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-     (check/tcp (glowcap_tcp_conn_read_frame h mf))
-     (begin0 (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf))
-             (glowcap_managed_frame_release mf)))))
+     (call-as-atomic
+      (lambda ()
+        (define h (live-handle 'connection-read-frame cn))
+        (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
+        (check/tcp (glowcap_tcp_conn_read_frame h mf))
+        (begin0 (bytes<-c (GlowcapManagedFrame-bytes mf) (GlowcapManagedFrame-len mf))
+                (glowcap_managed_frame_release mf)))))))
 
 (define (connection-write-frame! cn frame)
   (define buf (pin-immobile frame))
-  (call-as-atomic
+  (call-waiting
+   'connection-write-frame!
    (lambda ()
-     (define h (live-handle 'connection-write-frame! cn))
-     (check/tcp
-      (glowcap_tcp_conn_write_frame
-       h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))))
+     (call-as-atomic
+      (lambda ()
+        (define h (live-handle 'connection-write-frame! cn))
+        (check/tcp
+         (glowcap_tcp_conn_write_frame
+          h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))))))
   ;; The frame cstruct is retained as the call's argument, but it carries only
   ;; `buf`'s raw address. The sink keeps the pinned payload live for the
   ;; blocking write.

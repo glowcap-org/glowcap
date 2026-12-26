@@ -9,6 +9,7 @@
          (only-in "../ffi-shared.rkt" out-immobile bytes<-c)
          (only-in "../value.rkt" partner-abort)
          "../errors.rkt"
+         (only-in "../turn.rkt" park)
          "../atomic.rkt"
          "../async.rkt"
          "../claim.rkt"
@@ -26,7 +27,7 @@
 (struct session
   (async vat host ffi pending-writes outbound outbound-frame outbound-prefix
          release-pending? close-result
-         closing-state wire-failure transport-lost? transport-close-claim
+         closing-state wire-failure read-ended? transport-close-claim
          ;; #f until a close is armed, then its `close-wait`.
          close-deadline
          retained-partner-abort))
@@ -56,15 +57,19 @@
   (box-cas-strong! (session-wire-failure c) #f error)
   (unbox (session-wire-failure c)))
 
+;; A write that fails once this side has begun closing the transport is that
+;; close's doing. The partner ending its own stream excuses no failure.
 (define (record-session-outbound-failure! c error)
-  (unless (or (session-released? c)
-              (claim-taken? (session-transport-close-claim c))
-              (unbox (session-transport-lost? c)))
+  (unless (or (session-released? c) (claim-taken? (session-transport-close-claim c)))
     (record-session-wire-failure! c error)))
 
 (define (raise-session-wire-failure! c)
   (define failure (unbox (session-wire-failure c)))
   (when failure (raise failure)))
+
+;; How long a closing session waits for its partner to read. Every close takes the
+;; library's bound, and a test sets a shorter one.
+(define current-transport-close-ms (make-parameter DRIVER-TRANSPORT-CLOSE-MS))
 
 ;; Bound how long a closing session waits for its partner to read. The
 ;; writer's last pass and the transport's own close both wait on that partner,
@@ -72,10 +77,10 @@
 ;; closing disarms it. A loop-backed session's driver keeps the same deadline.
 ;; Host close waits on this thread, so it outlives the caller that armed it, and
 ;; arming starts it in one atomic section.
-(define (arm-session-close-deadline! c timeout-ms)
+(define (arm-session-close-deadline! c [timeout-ms (current-transport-close-ms)])
   (define wait (close-wait (make-semaphore 0) #f))
   (define (run)
-    (unless (sync/timeout (/ timeout-ms 1000.0) (semaphore-peek-evt (close-wait-done wait)))
+    (unless (park 'session-close! #:ms timeout-ms (semaphore-peek-evt (close-wait-done wait)))
       (dynamic-wind
        void
        (lambda () (set-close-wait-missed! wait (abort-unread-close! c)))
@@ -94,7 +99,7 @@
   (define wait (unbox (session-close-deadline c)))
   (and wait
        (begin
-         (sync (semaphore-peek-evt (close-wait-done wait)))
+         (park 'session-close! (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
 ;; End the transport under a write the partner never read or a close of its own
@@ -127,7 +132,7 @@
 (define (close-session-transport! c)
   (set-box! (session-closing-state c) #t)
   (outbound-stop! (session-outbound c))
-  (arm-session-close-deadline! c DRIVER-TRANSPORT-CLOSE-MS)
+  (arm-session-close-deadline! c)
   (define claim (session-transport-close-claim c))
   (parameterize-break #f
     (when (take-claim! claim)

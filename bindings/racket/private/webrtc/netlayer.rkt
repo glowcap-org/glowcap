@@ -8,7 +8,8 @@
 (require ffi/unsafe
          "../constants.rkt"
          "../ffi-webrtc.rkt"
-         "../seam.rkt")
+         "../seam.rkt"
+         (only-in "../turn.rkt" call-waiting))
 
 (provide (struct-out ice-server)
          (struct-out webrtc-netlayer)
@@ -82,8 +83,11 @@
    ice-servers
    (lambda (array count)
      (define-values (rc handle)
-       ((webrtc-fn 'netlayer-new)
-        (make-GlowcapWebrtcConfig array count (if loopback? 1 0) 0 signaling)))
+       (call-waiting
+        'webrtc
+        (lambda ()
+          ((webrtc-fn 'netlayer-new)
+           (make-GlowcapWebrtcConfig array count (if loopback? 1 0) 0 signaling)))))
      (check/webrtc rc)
      (webrtc-netlayer handle (list send-offer send-answer send-candidate done) handle))))
 

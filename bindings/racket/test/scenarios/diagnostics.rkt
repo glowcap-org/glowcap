@@ -549,8 +549,8 @@
 
 ;; The pump reads with breaks off so the input it takes reaches the session,
 ;; and a transport's wait is the one place an interrupt lands. A wait on the
-;; pump's wake event through plain `sync` would make that read uninterruptible.
-(define bare-read-wait (modules-matching #rx"[(]sync [^()]*wake-evt"))
+;; pump's wake event through `park` or `sync` would make that read uninterruptible.
+(define bare-read-wait (modules-matching #rx"[(](park|sync) [^()]*wake-evt"))
 (expect (null? bare-read-wait)
         (format "transport reads wait on wake-evt without read-waiter: ~a" bare-read-wait))
 (printf "racket test OK: every transport read waits through read-waiter\n")

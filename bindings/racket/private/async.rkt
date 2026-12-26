@@ -9,7 +9,8 @@
 ;; nothing about the host.
 
 (require "claim.rkt"
-         "constants.rkt")
+         "constants.rkt"
+         "turn.rkt")
 
 (provide (all-defined-out))
 
@@ -65,11 +66,12 @@
 ;; pump reads that way so the input it takes always reaches the session.
 (define current-read-breakable? (make-parameter #f))
 
-;; The `sync` for a read's wait, the one place a break may land in a read: a
-;; break there and a chosen event exclude each other, so a broken read took
+;; The procedure that waits for a read, the one place a break may land in a read:
+;; a break there and a chosen event exclude each other, so a broken read took
 ;; nothing. Call it before the read disables breaks itself.
 (define (read-waiter)
-  (if (or (current-read-breakable?) (break-enabled)) sync/enable-break sync))
+  (define breakable? (or (current-read-breakable?) (break-enabled)))
+  (lambda evts (apply park 'read #:breakable? breakable? evts)))
 
 ;; The TCP port transport: frames concatenate into the byte stream and flush
 ;; once; a fill reads whatever is ready, waiting on the port and the wake event
@@ -85,8 +87,8 @@
     (define buf (make-bytes BINDING-STREAM-READ-CHUNK-BYTES))
     (define n (read-bytes-avail! buf in))
     (if (eof-object? n) eof (subbytes buf 0 n)))
-  (define (write-frame! frame) (write-bytes frame out))
-  (define (flush!) (flush-output out))
+  (define (write-frame! frame) (call-waiting 'write (lambda () (write-bytes frame out))))
+  (define (flush!) (call-waiting 'write (lambda () (flush-output out))))
   (define (read-some! wake-evt)
     ;; Bytes always beat wake: `sync` among ready events is nondeterministic,
     ;; so a posted progress evt can starve an input port that already holds
@@ -100,7 +102,9 @@
          [(eq? ready in) (read-avail)]
          [(byte-ready? in) (read-avail)]
          [else 'woke])]))
-  (define (close-ports!) (close-output-port out) (close-input-port in))
+  (define (close-ports!)
+    (call-waiting 'close (lambda () (close-output-port out)))
+    (close-input-port in))
   (cond
     [connection
      (define (abort!) (custodian-shutdown-all connection))

@@ -7,12 +7,12 @@
 ;; seams: a driver-provider for a driver loop or a byte-connector for a
 ;; byte-fed Host. It never classifies a locator into a transport-specific sum.
 ;;
-;; Lazy-require breaks the session ↔ dial cycle: dial lazy-requires session
-;; for serve / drain choreography and session/close for terminal close; the
-;; public barrel (`glowcap.rkt`) requires dial directly.
+;; `late-require` breaks the session ↔ dial cycle: it names session for serve
+;; and drain choreography and session/close for terminal close. The public
+;; barrel (`glowcap.rkt`) requires dial directly.
 
 (require ffi/unsafe
-         racket/lazy-require
+         "late.rkt"
          (only-in racket/string string-join)
          "constants.rkt"
          "ffi-host.rkt"
@@ -28,11 +28,11 @@
          "action.rkt"
          "session/state.rkt"
          (only-in "pump.rkt" HANDSHAKE-TIMEOUT-MS no-drain-effects with-host-drain)
-         (only-in "turn.rkt" refuse-wait-in-turn)
+         (only-in "turn.rkt" park refuse-wait-in-turn)
          (only-in "session/establish.rkt" handshake-budget-ms))
 
-(lazy-require
- ["loop.rkt"
+(late-require
+ [#:when-loaded "loop.rkt"
  (open-driver-loop
    driver-loop?
    driver-loop-start!
@@ -137,6 +137,8 @@
   (when (eq? (and providers #t) (and connectors #t))
     (raise-glowcap 'open-runtime ERR-INVALID-ARGUMENT
                    "supply exactly one of #:providers or #:connectors"))
+  ;; A provider may load its library or wait for the endpoint it opens.
+  (when providers (refuse-wait-in-turn 'open-runtime))
   (check-runtime-host-options adopted-host seed profile codec captp-version features
                               local-turn-budget)
   (define handshake-ms (or (handshake-budget-ms 'open-runtime handshake-timeout-ms) 0))
@@ -304,7 +306,7 @@
                   (set! reported? #t)))
                (if reported? (drain-host-actions! m) no-drain-effects)))
            (unless reported?
-             (sleep 0.01)
+             (park 'connect #:ms 10)
              (retry))))
        (void)))
    (lambda ()
@@ -340,13 +342,13 @@
                               (values (drain-host-actions! m) #t)
                               (values no-drain-effects #f)))))
                     (unless committed?
-                      (sleep 0.01)
+                      (park 'connect #:ms 10)
                       (retry)))))))))))))
 
 
 (module+ test
   (require rackunit)
-  (lazy-require ["session.rkt" (host-enliven)])
+  (require (only-in "session.rkt" host-enliven))
   (define host (make-fresh-host))
   (dynamic-wind
    void
