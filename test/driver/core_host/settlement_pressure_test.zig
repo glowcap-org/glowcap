@@ -262,6 +262,58 @@ test "a promise settled to its home's promise is relayed once the home drains" {
     try scene.heard_b.expect(1, 0);
 }
 
+test "a settlement whose own frames fill an empty session breaks for its partners and blocks no other" {
+    var broken: usize = 0;
+    for ([_]usize{ 128, 256, 512, 1024, 4096 }) |budget| {
+        var scene: Scene = undefined;
+        try scene.init();
+        defer scene.deinit();
+        const server = &scene.server;
+        const arena = scene.arena.allocator();
+        // Telling either partner sends the home one listen for each promise.
+        var named: [8]driver.Value = undefined;
+        for (&named) |*value| {
+            var resolver: u64 = 0;
+            const given = try Scene.owedPromise(&scene.home, scene.to_home.a, &resolver, arena);
+            defer scene.home.releaseCapabilityTerminal(given);
+            try scene.pass(&scene.home, scene.to_home.a, "inbox", given);
+            value.* = .{ .capability = scene.homed.? };
+        }
+        try std.testing.expect(!scene.to_home.b.served.hasOutbound());
+        scene.to_home.b.served.port.peer.outbound_budget = budget;
+
+        try server.resolverFulfillValue(scene.resolver, .{ .list = &named }, arena);
+        try scene.pumpUnderPressure();
+        try std.testing.expect(!server.node.hasAction());
+        try std.testing.expectEqual(@as(usize, 0), server.parked_node_actions.count());
+        try std.testing.expectEqual(@as(usize, 1), scene.heard_a.fulfilled + scene.heard_a.broken);
+        try std.testing.expectEqual(scene.heard_a, scene.heard_b);
+        broken += scene.heard_a.broken;
+    }
+    try std.testing.expect(broken != 0 and broken != 5);
+}
+
+test "a transport close reports a relayed settlement the Host has not run yet" {
+    var scene: Scene = undefined;
+    try scene.init();
+    defer scene.deinit();
+    const server = &scene.server;
+    try server.resolverFulfillValue(scene.resolver, .{ .capability = scene.homed.? }, scene.arena.allocator());
+    try scene.pump();
+
+    // The home settles its promise in a slice with no room for the relay.
+    const quantum = server.opts.host_work_quantum;
+    server.opts.host_work_quantum = 0;
+    try scene.home.resolverFulfill(scene.home_resolver, .{ .string = "from home" });
+    _ = try harness.shuttleAll(&.{scene.to_home});
+    const partner = scene.to_b.b;
+    try std.testing.expect(!partner.served.hasOutbound() and !partner.control.flush_pending);
+    try std.testing.expectError(error.QueuedOutputDiscarded, server.transportClosed(partner, "transport gone"));
+    server.opts.host_work_quantum = quantum;
+    try scene.pump();
+    try scene.heard_a.expect(1, 0);
+}
+
 test "a settlement waiting on the value's home breaks when the home's session ends" {
     var scene: Scene = undefined;
     try scene.init();

@@ -83,9 +83,10 @@ queued so far, then retry the call, with the same byte chunk for `feed_bytes`.
 On output, prefix each bare `take_outbound` frame with its decimal byte length
 and `:`. Write the prefix and frame separately.
 
-A take runs no behavior. Behaviors run inside a feed, a resume, an action
-drain, or a verb that delivers locally, so install the delivery context there
-and not around a take. A taken frame can make room for calls the session held,
+A take runs no behavior. Any call that sends, opens, settles, feeds, drains,
+releases, or closes may run queued behaviors before it returns. Record the
+Host on each registered behavior, so a behavior knows its Host whichever call
+runs it. A context installed around chosen calls misses the others. A taken frame can make room for calls the session held,
 and the Host then queues another `FLUSH`. The drain that pops it runs those
 calls first. After a take returns a frame, start an action drain before waiting
 on that frame's write, or the calls wait on a slow partner.

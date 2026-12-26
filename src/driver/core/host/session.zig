@@ -102,9 +102,10 @@ pub const HostSession = struct {
         /// The timeout verdict lives until shell release. ControlWord is
         /// full, so keep it here beside the other one-bit session facts.
         close_timed_out: bool = false,
-        /// Parked Node actions went back to the queue and may not have run
-        /// yet. A finishing session owes them, so it waits for the queue.
-        parked_returned: bool = false,
+        /// The application's finish closed this session, so its queue ends
+        /// with the `op:abort` and a frame ahead of that is output the finish
+        /// committed (`discardsOutput`).
+        finished: bool = false,
         reserved: u2 = 0,
     } = .{},
 
@@ -262,7 +263,6 @@ pub const HostSession = struct {
     /// refused returns once for each edge and never for each visit.
     pub fn pressureCleared(self: *HostSession) bool {
         const returned = host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
-        self.flow.parked_returned = self.flow.parked_returned or returned;
         const enliven_ready = self.flow.enliven == .pressured;
         if (enliven_ready) self.flow.enliven = .ready;
         return returned or enliven_ready;
@@ -492,26 +492,28 @@ pub const HostSession = struct {
         return promise_projection.owesSettlement(self.host, self);
     }
 
-    /// Whether the Host's next drain has work to run for this session: a slice
-    /// the last drain left unfinished, a Node action that returned from its
-    /// parked row, or a message waiting for the gift id that drain supplies.
-    /// That work can still produce output for the partner.
+    /// Whether the Host's next drain has work to run that can still produce
+    /// output for the partner: a slice the last drain left unfinished, a
+    /// message that is not encoded yet, or a queued Node action bound for it
+    /// (`pump/owed.zig`). The drain encodes nothing more for a condemned
+    /// session.
     pub fn owesDrive(self: *const HostSession) bool {
-        return self.control.flush_pending or self.served.port.peer.blockedOnStaging() or
-            ((self.flow.parked_returned or self.owesSettlement()) and self.host.node.hasAction());
+        return self.control.flush_pending or self.wireLive() and
+            (self.served.port.peer.holdsUnencoded() or host_pump.owed.queued(self.host, self.peer_handle));
     }
 
     /// Whether the session holds output it committed to send and has not
-    /// handed to the transport: encoded frames, a message waiting for its gift
-    /// id, or a settlement that outbound pressure keeps from being encoded.
+    /// handed to the transport: encoded frames, messages that are not encoded
+    /// yet, a settlement it is owed, or a Node action the Host holds for it.
     /// Answer releases waiting for a next message are not such output, and
-    /// neither is an answer or a promise that has not settled yet.
+    /// neither is an answer or a promise that has not settled yet. A condemned
+    /// session owes only the frames already encoded.
     pub fn owesOutput(self: *const HostSession) bool {
         const peer = self.served.port.peer;
-        return peer.hasOutbound() or peer.blockedOnStaging() or
+        if (peer.hasOutbound()) return true;
+        return self.wireLive() and (peer.holdsUnencoded() or
             peer.session_state.deferredLocalPromiseSettlement() != null or
-            host_pump.holdsParkedAction(self.host, self.peer_handle) or
-            self.owesSettlement();
+            self.owesSettlement() or host_pump.owed.held(self.host, self.peer_handle));
     }
 
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;

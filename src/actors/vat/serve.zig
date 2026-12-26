@@ -89,6 +89,7 @@ fn serveDeliver(
     // before the arena resets or the frame is marked running.
     const opened = frame.openTurnFrame(self, local_id) catch |err| switch (err) {
         Error.NearCallTooDeep, Error.NoSuchActor => {
+            if (answer == null) frame.reportTold(self, engine.Broken.unnamed(@errorName(err)));
             try resolveBreak(port, answer, engine.Broken.unnamed(@errorName(err)));
             return true;
         },
@@ -120,6 +121,7 @@ fn serveDeliver(
             // The turn's local sends are queued before its reply (ADR-0058).
             // Promotion may run a discarded state's destructor and stage sends.
             frame.commitFrame(self, &turn);
+            if (answer == null) if (turn.broke) |broken| frame.reportTold(self, broken);
             // A moved reply (`Turn.moveOut`) needs nothing here: the vat
             // already holds its bytes, and `resolveFulfill` copies the
             // reply onto the wire inside this turn, before the deferred
@@ -135,6 +137,7 @@ fn serveDeliver(
         .refused => |failure| {
             const broken = failure.broken();
             frame.failFrame(self, &turn, turn.broke orelse broken);
+            if (answer == null) frame.reportTold(self, turn.broke orelse broken);
             // Forwarding or an explicit break already owns this answer.
             if (turn.forwarded) return true;
             try resolveBreak(port, answer, engine.Broken.unnamed(broken.detail));

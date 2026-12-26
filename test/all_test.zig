@@ -500,6 +500,7 @@ comptime {
         _ = @import("actors/vat/hosted_test.zig");
         _ = @import("actors/vat/ingress_test.zig");
         _ = @import("actors/vat/opaque_test.zig");
+        _ = @import("actors/vat/told_failure_test.zig");
         _ = @import("actors/vat/far_test.zig");
         _ = @import("actors/vat/far_lend_test.zig");
         _ = @import("actors/vat/delivery_enqueue_test.zig");
@@ -537,6 +538,7 @@ comptime {
         _ = @import("c_abi/host/pending_dial_test.zig");
         _ = @import("c_abi/host/open_rollback_test.zig");
         _ = @import("c_abi/host/gift_failure_test.zig");
+        _ = @import("c_abi/host/told_failure_test.zig");
         _ = @import("c_abi/host/handoff_test.zig");
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");

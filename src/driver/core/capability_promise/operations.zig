@@ -279,7 +279,7 @@ pub fn retireOperationTerminal(self: *Host, pending: *Row.PendingOperation, reas
     pending.deinit();
 }
 
-fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation) void {
+pub fn releaseRetainedCapabilitiesTerminal(self: *Host, pending: *Row.PendingOperation) void {
     const message = pending.retainedMessage() orelse return;
     while (message.retained_capabilities.len != 0) {
         self.releaseCapabilityTerminalNested(message.retained_capabilities[0]);
@@ -323,12 +323,14 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.stage != .provisional);
         if (pending.stage == .queued) switch (dispatchQueued(self, id, current, pending, resolved) catch |err| {
-            if (err == error.OutboundBackpressure) return try awaitRoom(self, id, pending, resolved);
-            if (host_pump.retriesLater(err)) return err;
+            const refusal = switch (try refuseOperation(self, id, pending, resolved, err)) {
+                .waits => return .done,
+                .lasting => |cause| cause,
+            };
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
             var owned = current.removeOperation(self, id, 0);
-            retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(err)));
+            retireOperationTerminal(self, &owned, engine.Broken.unnamed(@errorName(refusal)));
             continue;
         }) {
             .dispatched => {},
@@ -336,8 +338,12 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             .local_queue_full => return .local_queue_full,
         };
         releaseRetainedForSettle(self, pending) catch |err| {
-            if (err != error.OutboundBackpressure) return err;
-            return try awaitRoom(self, id, pending, resolved);
+            switch (try refuseOperation(self, id, pending, resolved, err)) {
+                .waits => return .done,
+                // tolerant: no session's room admits the release, so it ends
+                // as any other refused release does (`releaseRetainedForSettle`).
+                .lasting => releaseRetainedCapabilitiesTerminal(self, pending),
+            }
         };
         finishTell(self, pending);
         pending.deinit();
@@ -345,19 +351,19 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
     }
 }
 
-/// Leave the refused operation at the head of its queue until the session that
-/// refused it has room: the one that carries it, which is its target's home or
-/// the session that queued it for a local target, or the home of a promise its
-/// message names.
-fn awaitRoom(self: *Host, id: capability.PromiseId, pending: *const Row.PendingOperation, resolved: capability.Ref) !host_pump.ActionOutcome {
+/// Sort the refusal of the operation at the head of its queue
+/// (`promise_pressure.settleRefusal`). A wait leaves it there until the session
+/// that refused it has room: the one that carries it, which is its target's
+/// home or the session that queued it for a local target, or the home of a
+/// promise its message names.
+fn refuseOperation(self: *Host, id: capability.PromiseId, pending: *const Row.PendingOperation, resolved: capability.Ref, err: anyerror) host_pump.RetryError!promise_pressure.Refusal {
     const end = capability_promise.chainEnd(self, resolved);
     const target = if (end) |held| self.capabilities.resolve(held.ref) else null;
     const home = if (target) |live| live.peerHandle() else null;
-    try promise_pressure.wait(self, id, home orelse pending.source.peer(), switch (pending.action) {
+    return promise_pressure.settleRefusal(self, id, home orelse pending.source.peer(), switch (pending.action) {
         .send, .tell => |*message| message.values,
         .listen => &.{},
-    });
-    return .done;
+    }, err);
 }
 
 /// A queued operation either went out on the capability's home session and

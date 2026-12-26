@@ -134,7 +134,9 @@ frames, then retry the call.
 
 The pump hooks handle flushes, completed promises, handoff dials, and gift-id
 requests. Hosted behavior callbacks run synchronously while the Host is driven,
-so they must not block or re-enter the same Host.
+so they must not block or re-enter the same Host. Any verb that sends, opens,
+settles, feeds, drains, releases, or closes may run queued behaviors before it
+returns. `take_outbound` and the readers never do.
 
 [`examples/c/host_embedder_pump.c`](../examples/c/host_embedder_pump.c) shows
 how to feed and drain a session, surface a typed refusal, and retire the
@@ -260,8 +262,8 @@ worker's diagnostic before returning. A buffer or nonzero capacity without a
 length slot is rejected before the operation begins. `glowcap_iroh_netlayer_new`
 and its `_in` form follow the same contract.
 
-A failure with no call left to return it, such as a finalizer refusing or a
-retirement failing after its request returned, goes to the `GlowcapContext`
+A failure with no call left to return it, such as a told behavior refusing, a
+finalizer refusing, or a retirement failing after its request returned, goes to the `GlowcapContext`
 that owns the Host as one typed record. Drain that queue with
 `glowcap_context_next_failure`. A full queue drops its oldest record and counts
 the loss on the next one.

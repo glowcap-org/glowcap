@@ -131,7 +131,7 @@ pub const Sibling = struct {
         return self.rig.runtime.stepAny(0);
     }
 
-    fn feedPartnerWritten(self: *Sibling) !void {
+    pub fn feedPartnerWritten(self: *Sibling) !void {
         try self.partner.host.feedBytes(self.partner.session, self.resident.written.items);
         self.resident.written.clearRetainingCapacity();
         self.resident.write_ends.clearRetainingCapacity();
@@ -146,6 +146,18 @@ pub const Sibling = struct {
         self.request_chunk = .{self.request.items};
         self.resident.offer(&self.request_chunk);
         self.asked += 1;
+    }
+
+    /// Exchange what each side queued until the partner has heard it.
+    pub fn deliver(self: *Sibling) !void {
+        for (0..4) |_| {
+            self.request.clearRetainingCapacity();
+            try self.partner.takeWire(&self.request);
+            self.request_chunk = .{self.request.items};
+            if (self.request.items.len != 0) self.resident.offer(&self.request_chunk);
+            for (0..4) |_| _ = try self.step();
+            try self.feedPartnerWritten();
+        }
     }
 
     /// Whether the wire holds input the runtime will replay.

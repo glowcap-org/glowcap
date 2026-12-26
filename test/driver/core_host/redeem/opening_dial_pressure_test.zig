@@ -6,6 +6,8 @@ const fixtures = @import("opening_dial_test.zig");
 const harness = @import("../harness.zig");
 const test_host = @import("../../../support/core_host.zig");
 const pressure_support = @import("../../../support/pressure.zig");
+const capture = @import("../../../support/capture.zig");
+const FailingOnce = @import("../../../support/failing_once.zig").FailingOnce;
 
 const tcp = glowcap.ocapn.model.transport.tcp;
 const iroh = glowcap.ocapn.model.transport.iroh;
@@ -244,6 +246,66 @@ test "core host: opening dial: a waiter refused at the waterline resumes when th
     try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
     try std.testing.expect(joined.result() == .ready);
     try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_sessions.count());
+}
+
+test "core host: a session ended for memory settles its calls, waiters, and turns while the shortage lasts, and says nothing" {
+    const allocator = std.testing.allocator;
+    var failing: FailingOnce = .init(allocator, std.math.maxInt(usize));
+    failing.lasting = true;
+    var client = fixtures.newHost(failing.allocator(), 0x7a);
+    defer client.deinit();
+    var server = fixtures.newHost(allocator, 0x7b);
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer harness.deinitParked(allocator, &dials);
+
+    const ref = harness.tcpSturdyref(address, "one");
+    const accepted = try harness.publishAndOpenAccepted(&server, tcp, address, &.{});
+    _ = try accepted.served.publish(&server.vat, "one", harness.Widget, .{});
+    const first = try fixtures.openDial(&client, tcp, ref);
+    const session = first.session;
+    const joined = try client.enlivenCapability(allocator, ref);
+    defer joined.deinit();
+    const pair = harness.Pair{ .ah = &client, .a = session, .bh = &server, .b = accepted };
+    try harness.pumpToQuiescence(allocator, &.{ &client, &server }, &.{pair}, &dials);
+
+    // A call the partner never hears, a turn not yet run, and two parked waiters.
+    var call_broken = false;
+    try client.vowOn(try client.fetch(session, "one"), .{ .ctx = &call_broken, .func = capture.captureBroken });
+    while (try session.takeOutbound()) |taken| {
+        var frame = taken;
+        frame.deinit();
+    }
+    const held = try pressure_support.hold(session.served.port.peer);
+    try std.testing.expect(try client.exporterDialed(first.ticket, 0, session));
+    _ = try harness.drainActions(allocator, &.{&client}, &dials);
+    try std.testing.expect(session.flow.enliven == .pressured);
+    var turn_broken = false;
+    const actor = try client.vat.spawn(harness.Widget, .{});
+    const queued = try session.served.port.send(&client.vat, actor, .{ .verb = "poke" });
+    try client.vat.on(queued, .{ .ctx = &turn_broken, .func = capture.captureBroken });
+
+    failing.fail_index = failing.alloc_index;
+    glowcap.driver.core.testing.endSession(&client, session, error.OutOfMemory);
+    try std.testing.expect(call_broken and turn_broken);
+    try std.testing.expect(joined.result() == .failed);
+    try std.testing.expectEqual(@as(usize, 0), client.pending_enliven_count);
+    try std.testing.expect(session.isTerminating() and session.control.ingress_cancelled);
+    const cause = session.lastAbort().?;
+    try std.testing.expectEqualStrings("OutOfMemory", cause.error_name);
+    try std.testing.expectEqual(@as(?[]const u8, null), cause.secondary_error_name.name());
+    failing.fail_index = std.math.maxInt(usize);
+    held.release();
+
+    // The partner gets no frame and no abort, only the end of the stream.
+    try std.testing.expect(!session.served.hasOutbound());
+    var closes: usize = 0;
+    while (try client.nextAction()) |action| closes += @intFromBool(action == .close);
+    try std.testing.expectEqual(@as(usize, 1), closes);
+    try std.testing.expect(accepted.sessionOpen());
+    try server.transportClosed(accepted, "stream ended");
+    try std.testing.expect(accepted.served.partnerAbort() == null);
+    try std.testing.expect(accepted.lastAbort() == null);
 }
 
 test "core host: opening dial: one session pass serves every parked waiter" {

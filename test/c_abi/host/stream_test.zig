@@ -407,7 +407,7 @@ test "libglowcap_host: transport_closed terminates finish and fires a parked fet
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_session_set_exporter_location(pair.b, &malformed));
     try expectOk(cd.glowcap_host_session_set_exporter_location(pair.b, null));
 
-    // A fetch whose resolve never arrives: the transport dies, the break
+    // A sent fetch whose resolve never arrives: the transport dies, the break
     // queues the vow's FAIL completion inside the call, and the drain routes
     // it with the reason.
     var fetched = CapturedSettle{};
@@ -415,6 +415,13 @@ test "libglowcap_host: transport_closed terminates finish and fires a parked fet
     try expectOk(cd.glowcap_host_session_fetch(pair.a, "widget", 6, &fetched_vow));
     watches.add(client, fetched_vow, &fetched);
     try std.testing.expect(!fetched.fired);
+    while (true) {
+        var frame: c.GlowcapManagedFrame = undefined;
+        const rc = harness.takeOutbound(pair.a, &frame);
+        if (rc == c.GLOWCAP_ERR_WOULD_BLOCK) break;
+        try expectOk(rc);
+        c.glowcap_managed_frame_release(&frame);
+    }
 
     // Local finish intent cannot hide a later physical transport loss. The
     // core remains the lifecycle authority and turns the unbounded wait into

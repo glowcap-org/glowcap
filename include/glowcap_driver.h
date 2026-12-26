@@ -40,7 +40,7 @@ typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 #define GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS 10000
 /* Default GlowcapDriverOptions.settle_ms. */
 #define GLOWCAP_DRIVER_DEFAULT_SETTLE_MS 10000
-/* Milliseconds a closed session's partner has to read its final frames before the loop ends the transport. */
+/* Milliseconds a session has to close once its partner ends its stream or the session itself ends. The work the Host still owes the partner and the partner's reading of the final frames share it, and then the loop ends the transport. */
 #define GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS 5000
 /* Default GlowcapDriverOptions.busy_poll_ns. */
 #define GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS 0

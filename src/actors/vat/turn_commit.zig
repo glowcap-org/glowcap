@@ -35,7 +35,8 @@ pub fn commit(vat: *Vat) void {
 /// participant's failed work. The Vat shares this buffer across Ports and keeps
 /// at most steady_list_bytes after the turn. No per-session buffer is added.
 pub fn reserveBreak(vat: *Vat) vat_mod.Error!void {
-    const count = vat.turn_break_reservations + 1;
+    // A list of that many breaks is past any allocation.
+    const count = std.math.add(u32, vat.turn_break_reservations, 1) catch return error.OutOfMemory;
     try vat.turn_breaks.ensureTotalCapacity(vat.allocator, count);
     vat.turn_break_reservations = count;
 }

@@ -200,9 +200,16 @@ const Sweep = struct {
 };
 
 /// One listed wire's turn in the sweep (`resumeFeedTails`): move its held
-/// input oldest first, and report whether it acted.
+/// input oldest first, and report whether it acted. A visit that finds and
+/// leaves the wire waiting for the memory retry did nothing.
 fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !bool {
     if (wire.session == skip or !sweepHolds(self, wire)) return false;
+    const waited = awaitsMemoryRetry(self, wire);
+    if (!try moveHeld(self, wire)) return false;
+    return !waited or wire.closed or !awaitsMemoryRetry(self, wire);
+}
+
+fn moveHeld(self: *HostRuntime, wire: *Wire) !bool {
     if (!wire.attended) {
         _ = try Internal.feedReadable(self, wire, null);
         return true;
@@ -282,6 +289,19 @@ fn movable(wire: *const Wire) bool {
     return !wire.attended or wire.link.resident_closed or !wire.session.outboundPressured();
 }
 
+/// Whether only the memory retry can move `wire`: a read is all it still
+/// holds, its session has no frame to offer the window and has work the
+/// Host's drain must run first (`HostSession.owesDrive`), and that drain waits
+/// for the retry. This is the wait of a stream's end that met a memory
+/// shortage (`pump.finishAtEndOfStream`). The park ends at the retry's
+/// deadline or the wire's own close deadline, whichever comes first
+/// (`step.pendingDeadline`).
+fn awaitsMemoryRetry(self: *const HostRuntime, wire: *const Wire) bool {
+    return self.core.memory_retry_due_ms != null and wire.link.read_deferred and
+        wire.link.parked.items.len == 0 and !wire.session.owesInput() and
+        !wire.session.served.hasOutbound() and wire.session.owesDrive();
+}
+
 /// Whether an unattended wire still owes the read of its stream's end: a read
 /// was left for the sweep and the resident reported the partner's departure,
 /// both while the wire was attended.
@@ -314,10 +334,14 @@ fn sweepHolds(self: *const HostRuntime, wire: *const Wire) bool {
 /// instead. `awaitResidentConnect` waits on one connect and does not. The
 /// list holds only wires the sweep can move (`listable`), so this reads the
 /// list alone. A wire that became stuck after its listing costs one poll,
-/// and its visit unlists it.
+/// and its visit unlists it. A wire that waits for the memory retry stays
+/// listed and does not count, because a deadline ends that park.
 pub fn sweepWorkRemains(self: *const HostRuntime, skip: ?*const driver_core.HostSession) bool {
-    const first = self.held_wires.first orelse return false;
-    return first.session != skip or first.held_next != null;
+    var next = self.held_wires.first;
+    while (next) |wire| : (next = wire.held_next) {
+        if (wire.session != skip and !awaitsMemoryRetry(self, wire)) return true;
+    }
+    return false;
 }
 
 /// The longest a wait may park: zero while the sweep has work for a wire

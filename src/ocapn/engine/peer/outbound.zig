@@ -279,6 +279,15 @@ pub fn blockedOnStaging(self: *const Peer) bool {
     return head.item == .staged;
 }
 
+/// Whether a committed carrier waits to be encoded, a staged one included. An
+/// answer release does not count, because it waits for a next message and
+/// nobody waits for it. A carrier counts until its step runs, even one whose
+/// step turns out to need no frame.
+pub fn holdsUnencoded(self: *Peer) bool {
+    for (self.pending_send.pending()) |row| if (row.item != .answer_release) return true;
+    return false;
+}
+
 /// Dequeue one semantic carrier and retire its pending accounting charge.
 pub fn takePending(self: *Peer) PendingOutbound {
     const pending = self.pending_send.consumeFront(self.allocator);
@@ -315,4 +324,9 @@ pub fn encodedOutboundBytes(self: *const Peer) usize {
 
 pub fn hasOutbound(self: *const Peer) bool {
     return !self.outbound.isEmpty();
+}
+
+/// How many encoded frames the transport has not taken.
+pub fn queuedFrames(self: *Peer) usize {
+    return self.outbound.pending().len;
 }

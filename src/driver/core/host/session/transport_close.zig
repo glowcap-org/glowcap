@@ -21,9 +21,11 @@ const HostSession = host_mod.HostSession;
 /// close notification here.
 ///
 /// Retirement discards input the session still owes (`HostSession.owesInput`)
-/// and output it still holds (`discardsOutput`). Unless the application asked
-/// for the close, `ReceivedInputDiscarded` or `QueuedOutputDiscarded` is then
-/// the session's recorded failure and is returned once the session is retired.
+/// and output it still holds (`discardsOutput`). `ReceivedInputDiscarded` or
+/// `QueuedOutputDiscarded` is then the session's recorded failure and is
+/// returned once the session is retired. Input counts only when the
+/// application asked for no close. Output counts through a finish, which
+/// promised to send it, and not through a cancel.
 /// When both are discarded the input is the failure and the output its first
 /// consequence, because only the input is unknown to the application. A
 /// repeated report returns the same failure, so a caller that lost the first
@@ -54,12 +56,14 @@ pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) 
 /// Whether the end of `session`'s transport discards output it committed to
 /// send. `taken` says whether the caller holds frames it took and has not
 /// finished writing, which the session no longer counts. A session that has
-/// not opened holds only its hello, one that ended holds only its last frames,
-/// and one the application is closing reports how that close went, so none of
-/// them discards output here.
+/// not opened holds only its hello, and one that a cancel or a failure ended
+/// abandoned its output there, so neither discards any here. A finish keeps
+/// the promise to send what was queued. Once it closed the session, the last
+/// frame left is the `op:abort`, whose loss costs the partner nothing it was
+/// owed, and every frame ahead of that is discarded output.
 pub fn discardsOutput(session: *const HostSession, taken: bool) bool {
-    return closedByTransport(session.host, session) and session.sessionOpen() and
-        (taken or session.owesOutput());
+    if (session.flow.finished) return session.served.port.peer.queuedFrames() + @intFromBool(taken) > 1;
+    return session.wireLive() and (taken or session.owesOutput());
 }
 
 /// Whether the transport's end is what closes `session`, because the

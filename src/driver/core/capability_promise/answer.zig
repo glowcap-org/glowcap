@@ -479,9 +479,13 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
             switch (pending.action) {
                 .send, .tell => {
                     operations.releaseRetainedForSettle(self, pending) catch |err| {
-                        if (err != error.OutboundBackpressure) return err;
-                        try promise_pressure.wait(self, id, null, pending.retainedMessage().?.values);
-                        return .done;
+                        switch (try promise_pressure.settleRefusal(self, id, null, pending.retainedMessage().?.values, err)) {
+                            .waits => return .done,
+                            // tolerant: no session's room admits the release,
+                            // so it ends as any other refused release does
+                            // (`operations.releaseRetainedForSettle`).
+                            .lasting => operations.releaseRetainedCapabilitiesTerminal(self, pending),
+                        }
                     };
                     row = self.capability_promises.getPtr(id) orelse return .done;
                     var owned = row.removeOperation(self, id, 0);
@@ -502,13 +506,12 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                     // fire, so the lowering is a local borrow, as a resolver's
                     // local settlement is.
                     var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
-                        if (err == error.OutboundBackpressure) {
-                            try promise_pressure.wait(self, id, source.peer_handle, &.{value});
-                            return .done;
-                        }
-                        if (host_pump.retriesLater(err)) return err;
+                        const refusal = switch (try promise_pressure.settleRefusal(self, id, source.peer_handle, &.{value}, err)) {
+                            .waits => return .done,
+                            .lasting => |cause| cause,
+                        };
                         row.advanceOperation(self, id);
-                        if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
+                        if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(refusal)) });
                         continue;
                     };
                     defer prepared.deinit();

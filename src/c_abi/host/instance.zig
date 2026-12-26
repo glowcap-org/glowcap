@@ -6,6 +6,7 @@ const std = @import("std");
 
 const actors = @import("actors");
 const driver_core = @import("driver_core");
+const foundation = @import("foundation");
 const shared = @import("c_abi_shared");
 
 const c = @import("mod.zig");
@@ -39,6 +40,9 @@ pub const Instance = struct {
     core: driver_core.Host,
     allocator: std.mem.Allocator,
     diagnostics: ?Diagnostics,
+    /// Journals each told turn that broke. The Vat points here only when the
+    /// Host has `diagnostics` to write to.
+    told_failures: actors.ToldFailureObserver = .{ .func = recordToldFailure },
     drive_owner: DriveOwner = .embedder,
     /// Companion attachments borrow this Host until their successful release.
     attachment_borrows: usize = 0,
@@ -72,6 +76,24 @@ pub const Instance = struct {
     /// lifetime sentence, the one DIAL already carries.
     completion_scratch: std.heap.ArenaAllocator,
 };
+
+/// A tell has no waiter, so its behavior's refusal belongs in the Context's
+/// journal (ADR-0031). The behavior's own break is the application's failure,
+/// and any other is this library's failure to run it.
+fn recordToldFailure(observer: *const actors.ToldFailureObserver, broken: foundation.break_cause.Broken) void {
+    const inst: *const Instance = @alignCast(@fieldParentPtr("told_failures", observer));
+    const scope = inst.diagnostics.?;
+    const refused = broken.cause.isApplication();
+    scope.context.failures.record(.{
+        .layer = if (refused) .application_observer else .core,
+        .operation = "tell.behavior",
+        .scope_kind = .host,
+        .scope_id = scope.host_id,
+        .primary_result = shared.GLOWCAP_ERR_INTERNAL,
+        .primary_name = if (refused) @errorName(error.ForeignBehaviorBroke) else broken.detail,
+        .primary_message = broken.detail,
+    });
+}
 
 /// Destroy one Host instance after its drive owner has ended all access.
 /// Both archive faces call this no-export implementation. Neither calls the

@@ -31,7 +31,7 @@ pub fn hasRetiredState(self: *const Vat) bool {
 /// actor that near-calls back recurses the calling thread's stack, so this bounds that
 /// recursion well below a stack overflow while leaving ample room for the few
 /// levels real code nests.
-const max_near_call_depth: u32 = 128;
+pub const max_near_call_depth = 128;
 
 /// Reserve the retired-box slots already-committed lifetime operations will
 /// consume without allocation: one for every live actor, plus any actor rows
@@ -64,6 +64,7 @@ pub const EventualOutcome = union(enum) {
     /// The handler's return decides.
     pending,
     deferred,
+    /// A told call forwarded, so its target's own turn answers for it.
     discarded,
     /// The call broke, by `breakWith`, a returned error, or a hosted failure.
     broken: Broken,
@@ -72,12 +73,19 @@ pub const EventualOutcome = union(enum) {
 pub fn callQueued(self: *Vat, source: Source, id: u64, msg: Queued, answer: ?u64) ?vat_mod.Outcome {
     var outcome: EventualOutcome = .pending;
     const result = callWithOrigin(self, source, id, Dispatch.fromQueued(msg), .{ .eventual = .{ .answer = answer, .outcome = &outcome } });
-    return switch (outcome) {
+    const settled: vat_mod.Outcome = switch (outcome) {
         .pending => if (result) |value| .{ .fulfilled = value } else |err| .{ .broken = Broken.unnamed(@errorName(err)) },
-        .deferred => null,
+        .deferred => return null,
         .discarded => .{ .fulfilled = .{ .void = {} } },
         .broken => |broken| .{ .broken = broken },
     };
+    if (answer == null and settled == .broken) reportTold(self, settled.broken);
+    return settled;
+}
+
+/// Hand a told turn's break to the observer, the only party left to hear it.
+pub fn reportTold(self: *const Vat, broken: Broken) void {
+    if (self.told_failure_observer) |observer| observer.func(observer, broken);
 }
 
 /// Free every reply a handler moved to the vat and not yet reclaimed. Called

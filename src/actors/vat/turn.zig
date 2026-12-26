@@ -375,10 +375,10 @@ pub const Turn = struct {
     /// hosted behavior's return code carries no message at all, so this verb
     /// is how a caretaker's "Revoked" or an attenuator's "Attenuated" crosses
     /// the boundary intact. A wire answer breaks now. A queued local answer
-    /// breaks after the handler unwinds. A tell has no answer to break. The
-    /// turn is marked forwarded so the handler's
-    /// eventual return value resolves nothing, the handler still returns
-    /// normally after calling this. A second call in the same turn is a no-op:
+    /// breaks after the handler unwinds. A tell has no answer to break, so the
+    /// Vat hands `message` to its `ToldFailureObserver`. The turn is marked
+    /// forwarded so the handler's eventual return value resolves nothing, the
+    /// handler still returns normally after calling this. A second call in the same turn is a no-op:
     /// answer already has its outcome. A synchronous `.local` frame's
     /// caller consumes the return value directly, so a break has
     /// nowhere to land and the handler raises instead (`NotLocal`).
@@ -395,7 +395,7 @@ pub const Turn = struct {
             .eventual => |eventual| {
                 if (self.forwarded) return;
                 const broken = engine.Broken.application(try self.arena.dupe(u8, message));
-                eventual.outcome.* = if (eventual.answer != null) .{ .broken = broken } else .discarded;
+                eventual.outcome.* = .{ .broken = broken };
                 self.broke = broken;
                 self.forwarded = true;
             },

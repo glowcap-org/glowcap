@@ -13,6 +13,7 @@ const engine = @import("engine");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const carrier = @import("carrier.zig");
 const descriptor_wait = @import("descriptor_wait.zig");
 const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
@@ -149,13 +150,15 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
 /// first. While the window takes all of it and the Host still has work to run
 /// for the session (`HostSession.owesDrive`), the end waits as a deferred read:
 /// the step's drain runs that work, and the sweep returns here to offer what it
-/// queued. The offer never waits for a full window to open.
+/// queued. The offer never waits for a full window to open. The wait ends at
+/// `transport_close_ms`, armed once, and the wire then closes with
+/// `error.CloseTimedOut` (`carrier.expireEndOfStream`).
 ///
 /// A failed offer closes the wire with its own failure. Output that is left,
 /// a frame part written or anything the session still owes, can reach no one
-/// after the close. Unless the application is closing the session itself, the
-/// close is then `error.QueuedOutputDiscarded` (`HostSession.discardsOutput`)
-/// instead of clean.
+/// after the close. Unless the application cancelled the session, the close is
+/// then `error.QueuedOutputDiscarded` (`HostSession.discardsOutput`) instead of
+/// clean.
 ///
 /// A session still in its handshake has no such output, and no hello can open
 /// it once the partner's direction ended. Its wire closes clean with nothing
@@ -178,6 +181,7 @@ fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
     // the resident's closed edge.
     const revisited = wire.attended or wire.link.resident_closed;
     if (open and revisited and wire.link.pending == null and session.owesDrive()) {
+        carrier.armEndOfStreamDeadline(self, wire);
         wire.link.read_deferred = true;
         Internal.listHeldInput(self, wire);
         return .{ .fed = 0 };

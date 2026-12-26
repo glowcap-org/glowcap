@@ -386,7 +386,7 @@ test "a departure closes the connection lost when the window never reopens for t
     try std.testing.expect(hits < bulk_calls);
 }
 
-test "a clean end is clean for a session the application is finishing while its output cannot leave" {
+test "a clean end reports the output of a session the application is finishing when it cannot leave" {
     var call: RelayCall = .{};
     defer call.deinit(std.testing.allocator);
     const rig = try Rig.create(std.testing.allocator, 0);
@@ -405,5 +405,21 @@ test "a clean end is clean for a session the application is finishing while its 
     rig.resident.signal_closed = true;
     rig.resident.read_armed = true;
     try stepUntilClosed(rig);
-    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+    try std.testing.expectEqual(@as(?anyerror, error.QueuedOutputDiscarded), rig.observed.close_failure);
+    const status = try rig.runtime.sessionCloseStatus(rig.session);
+    try std.testing.expectEqual(error.QueuedOutputDiscarded, status.cause.?.chain.cause);
+}
+
+test "a finish whose last frames meet a full window reports the output it could not send" {
+    var call: RelayCall = .{};
+    defer call.deinit(std.testing.allocator);
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    try call.offer(rig);
+    rig.resident.write_open = false;
+    _ = try rig.step();
+    try std.testing.expect(rig.session.owesOutput() and rig.session.pendingOperations() == 0);
+    try rig.runtime.beginSessionClose(rig.session, .{ .finish = .unbounded });
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(?anyerror, error.QueuedOutputDiscarded), rig.observed.close_failure);
 }

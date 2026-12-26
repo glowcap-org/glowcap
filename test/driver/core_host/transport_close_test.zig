@@ -1,13 +1,14 @@
 //! What `Host.transportClosed` reports when an adapter says the transport is
 //! gone. A session that still owes received input to the application did not
 //! close cleanly, so the call names `ReceivedInputDiscarded`. One that still
-//! holds output for its partner names `QueuedOutputDiscarded`. Every other
-//! close is clean. The session is retired either way.
+//! holds output for its partner names `QueuedOutputDiscarded`, a finishing one
+//! included. Every other close is clean. The session is retired either way.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
 const harness = @import("harness.zig");
+const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
 
 const driver = glowcap.driver;
 const stream_framing = glowcap.foundation.stream_framing;
@@ -33,11 +34,16 @@ const Rig = struct {
     pair: harness.Pair,
 
     fn open(rig: *Rig) !void {
+        return rig.openWith(std.testing.allocator);
+    }
+
+    /// An open pair whose server draws from `server_allocator`.
+    fn openWith(rig: *Rig, server_allocator: std.mem.Allocator) !void {
         const allocator = std.testing.allocator;
         rig.dials = .empty;
         rig.client = test_host.init(allocator, @as([32]u8, @splat(0x61)), Host.Options.init(.unchecked, frame_cap));
         errdefer rig.client.deinit();
-        rig.server = test_host.init(allocator, @as([32]u8, @splat(0x62)), Host.Options.init(.unchecked, frame_cap));
+        rig.server = test_host.init(server_allocator, @as([32]u8, @splat(0x62)), Host.Options.init(.unchecked, frame_cap));
         errdefer rig.server.deinit();
         errdefer rig.dials.deinit(allocator);
         rig.pair = try harness.openPair(allocator, &rig.client, &rig.server, "127.0.0.1:7181", &rig.dials);
@@ -135,6 +141,49 @@ test "a transport close reports the queued output it discards and retires the se
     try rig.expectDiscarded(error.QueuedOutputDiscarded, null);
 }
 
+/// Whether the `k`th allocation of one tell behind `prior` others was refused.
+/// Count the tells that succeeded with their message still waiting to be
+/// encoded once the writer took every frame.
+fn unencodedTellTrial(prior: usize, k: usize, waiting: *usize) !bool {
+    var failing: FailingOnce = .init(std.testing.allocator, std.math.maxInt(usize));
+    {
+        var rig: Rig = undefined;
+        try rig.openWith(failing.allocator());
+        defer rig.deinit();
+        _ = try rig.pair.a.served.publish(&rig.client.vat, "told", harness.Widget, .{});
+        var told: harness.CapturedRef = .{};
+        try rig.server.vowOn(try rig.server.fetch(rig.pair.b, "told"), .{ .ctx = &told, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(std.testing.allocator, &.{ &rig.client, &rig.server }, &.{rig.pair}, &rig.dials);
+
+        for (0..prior) |_| try rig.server.tell(rig.pair.b, try told.require(), .{ .verb = "note", .args = &.{} });
+        failing.fail_index = failing.alloc_index + k;
+        var accepted = true;
+        rig.server.tell(rig.pair.b, try told.require(), .{ .verb = "note", .args = &.{} }) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            accepted = false;
+        };
+        failing.fail_index = std.math.maxInt(usize);
+        try rig.takeOutput();
+        if (accepted and failing.induced) {
+            waiting.* += 1;
+            try rig.expectDiscarded(error.QueuedOutputDiscarded, null);
+        }
+    }
+    try std.testing.expect(failing.balanced());
+    return failing.induced;
+}
+
+test "a transport close reports a tell that memory pressure kept from being encoded" {
+    var waiting: usize = 0;
+    for (0..16) |prior| {
+        var k: usize = 0;
+        while (try unencodedTellTrial(prior, k, &waiting)) : (k += 1) {
+            if (k == 10_000) return error.SweepNeverEnded;
+        }
+    }
+    try std.testing.expect(waiting != 0);
+}
+
 test "a transport close that discards input and output names the input and keeps the output as its consequence" {
     var rig: Rig = undefined;
     try rig.open();
@@ -153,26 +202,54 @@ test "a transport close after the writer took all the output is clean" {
     try rig.expectClean();
 }
 
-test "a transport close on a session the application is closing is clean while output is queued" {
-    for ([_]driver.core.PendingWork{ .{ .finish = .unbounded }, .cancel }) |pending| {
-        var rig: Rig = undefined;
-        try rig.open();
-        defer rig.deinit();
-        try rig.holdOutput();
-        try rig.server.beginSessionClose(rig.pair.b, pending, 0);
-        try std.testing.expect(rig.pair.b.served.port.peer.hasOutbound());
-        try rig.expectClean();
+test "a transport close reports the output a finish queued, and none after a cancel" {
+    for ([_]bool{ false, true }) |whole_host| {
+        for ([_]driver.core.PendingWork{ .{ .finish = .unbounded }, .cancel }) |pending| {
+            var rig: Rig = undefined;
+            try rig.open();
+            defer rig.deinit();
+            // The fetch waits for an answer, so the finish has not ended yet.
+            try rig.holdOutput();
+            if (whole_host) rig.server.beginClose(pending, 0) else try rig.server.beginSessionClose(rig.pair.b, pending, 0);
+            if (whole_host) try rig.server.progressClose(0) else try rig.server.progressSessionCloses(0);
+            try std.testing.expect(rig.pair.b.served.port.peer.hasOutbound());
+            if (pending == .finish) {
+                try std.testing.expectEqual(.finishing, if (whole_host) rig.server.lifecyclePhase() else @as(Host.LifecyclePhase, .finishing));
+                try rig.expectDiscarded(error.QueuedOutputDiscarded, null);
+            } else try rig.expectClean();
+        }
     }
 }
 
-test "a transport close on a Host the application is closing is clean while output is queued" {
-    var rig: Rig = undefined;
-    try rig.open();
-    defer rig.deinit();
-    try rig.holdOutput();
-    rig.server.beginClose(.{ .finish = .unbounded }, 0);
-    try std.testing.expect(rig.pair.b.owesOutput());
-    try rig.expectClean();
+test "a finish that ended the session reports the frames ahead of its abort until they are taken" {
+    for ([_]enum { nothing, all_but_abort, everything }{ .nothing, .all_but_abort, .everything }) |taken| {
+        var rig: Rig = undefined;
+        try rig.open();
+        defer rig.deinit();
+        const session = rig.pair.b;
+        var widget: harness.CapturedRef = .{};
+        _ = try rig.pair.a.served.publish(&rig.client.vat, "widget", harness.Widget, .{});
+        try rig.server.vowOn(try rig.server.fetch(session, "widget"), .{ .ctx = &widget, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(std.testing.allocator, &.{ &rig.client, &rig.server }, &.{rig.pair}, &rig.dials);
+        try rig.server.tell(session, try widget.require(), .{ .verb = "note", .args = &.{} });
+        try rig.server.beginSessionClose(session, .{ .finish = .unbounded }, 0);
+        try rig.server.progressSessionCloses(0);
+        try std.testing.expect(session.isTerminating());
+        const frames = session.served.port.peer.queuedFrames();
+        try std.testing.expect(frames >= 2);
+        for (0..switch (taken) {
+            .nothing => 0,
+            .all_but_abort => frames - 1,
+            .everything => frames,
+        }) |_| {
+            var frame = (try session.takeOutbound()).?;
+            frame.deinit();
+        }
+        if (taken == .nothing)
+            try rig.expectDiscarded(error.QueuedOutputDiscarded, null)
+        else
+            try rig.expectClean();
+    }
 }
 
 test "a transport close during the handshake is clean while the hello is queued" {
@@ -197,8 +274,9 @@ test "a transport close on a session the application is closing is clean while i
         var rig: Rig = undefined;
         try rig.open();
         defer rig.deinit();
-        // Work in flight keeps a finishing session from closing first.
+        // A sent request with no answer keeps a finishing session from closing first.
         _ = try rig.server.fetch(rig.pair.b, "nothing");
+        try rig.takeOutput();
         try rig.holdBytes();
         try rig.server.beginSessionClose(rig.pair.b, pending, 0);
         try std.testing.expectEqual(pending == .finish, rig.pair.b.owesInput());
@@ -211,6 +289,7 @@ test "a transport close on a Host the application is closing is clean while inpu
     try rig.open();
     defer rig.deinit();
     _ = try rig.server.fetch(rig.pair.b, "nothing");
+    try rig.takeOutput();
     try rig.holdBytes();
     rig.server.beginClose(.{ .finish = .unbounded }, 0);
     try std.testing.expect(rig.pair.b.owesInput());
