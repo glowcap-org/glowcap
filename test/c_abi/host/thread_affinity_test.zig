@@ -39,6 +39,18 @@ const Foreign = struct {
         self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
     }
 
+    fn lifecycleState(self: *Foreign) void {
+        var state: u32 = 0;
+        self.code = host.glowcap_host_lifecycle_state(self.target, &state);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
+    fn closeWait(self: *Foreign) void {
+        var wait_ms: i64 = 0;
+        self.code = host.glowcap_host_close_wait_ms(self.target, 0, &wait_ms);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
     fn expectWrongThread(self: *const Foreign) !void {
         try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, self.code);
         const text = self.last_error[0..@min(self.last_error_len, self.last_error.len)];
@@ -81,6 +93,14 @@ test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
         const giver = try std.Thread.spawn(.{}, verb, .{&gift});
         giver.join();
         try gift.expectWrongThread();
+    }
+
+    // A reader touches Host state too, so it answers only the owning thread.
+    inline for (.{ Foreign.lifecycleState, Foreign.closeWait }) |reader| {
+        var read: Foreign = .{ .target = owned };
+        const asker = try std.Thread.spawn(.{}, reader, .{&read});
+        asker.join();
+        try read.expectWrongThread();
     }
 
     // The owner keeps driving after the refusal.

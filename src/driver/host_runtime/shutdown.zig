@@ -128,6 +128,13 @@ pub fn refuseReentry(self: *HostRuntime) error{ ReenteredHost, WrongThread }!voi
     try self.core.refuseReentry();
 }
 
+/// Refuse a caller on a thread other than the claimed one, claiming nothing.
+/// For a verb `refuseReentry` cannot admit: one a callback may call, or a
+/// reader a setup thread may use before the loop's thread takes the Host.
+pub fn checkOwner(self: *const HostRuntime) error{WrongThread}!void {
+    try self.core.checkOwnerIfClaimed();
+}
+
 pub fn withinCallback(self: *const HostRuntime) bool {
     return self.observer_callback_depth != 0 or self.core.withinCallback();
 }

@@ -153,15 +153,37 @@ pub fn reentrancyCode(inst: *Instance, operation: []const u8) ?i32 {
     return null;
 }
 
+/// Refuse a caller on a thread other than the loop's. `reentrancyCode` makes
+/// the same refusal through the runtime. This serves a verb that skips it: a
+/// reader, or a verb a callback may call.
+pub fn threadRefusal(inst: *const Instance, operation: []const u8) ?i32 {
+    inst.runtime.checkOwner() catch |err| {
+        shared.setLastError("driver: {s} refused: {s}", .{ operation, @errorName(err) });
+        return driver_error.fromError(err);
+    };
+    return null;
+}
+
 /// Admission for an ownership operation that drives no I/O and dispatches no
 /// callback. Any Host callback or Vat turn may call it, whether `step` or a
-/// top-level Host verb's tail pump is running that turn, and the runtime
-/// operation checks the owning thread. Outside a callback it follows
-/// `reentrancyCode`.
+/// top-level Host verb's tail pump is running that turn. Outside a callback
+/// it follows `reentrancyCode`.
 pub fn callbackSafeCode(inst: *Instance, operation: []const u8) ?i32 {
     if (releaseRefusal(inst, operation)) |code| return code;
-    if (inst.runtime.withinCallback()) return null;
+    if (inst.runtime.withinCallback()) return threadRefusal(inst, operation);
     return reentrancyCode(inst, operation);
+}
+
+/// Admission for a close verb, which a callback that `step` is running may
+/// call. Any other caller follows `reentrancyCode`.
+pub fn stepCallbackCode(inst: *Instance, operation: []const u8) ?i32 {
+    if (releaseRefusal(inst, operation)) |code| return code;
+    if (inStepCallback(inst)) return threadRefusal(inst, operation);
+    return reentrancyCode(inst, operation);
+}
+
+pub fn inStepCallback(inst: *const Instance) bool {
+    return inst.stepping and inst.runtime.withinCallback();
 }
 
 pub fn operationErrorCode(inst: *const Instance, err: anyerror) i32 {

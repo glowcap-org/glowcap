@@ -518,6 +518,7 @@ pub const Host = struct {
     pub const assertOwner = host_admission.assertOwner;
     pub const releaseDriverOwnership = host_admission.releaseDriverOwnership;
     pub const claimOwner = host_admission.claimOwner;
+    pub const checkOwnerIfClaimed = host_admission.checkOwnerIfClaimed;
     pub const refuseReentry = host_admission.refuseReentry;
     pub const DeferredRelease = host_admission.DeferredRelease;
     pub const releaseAtTopLevel = host_admission.releaseAtTopLevel;

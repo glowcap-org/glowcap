@@ -423,16 +423,16 @@ pub const HostRuntime = struct {
     pub const hasTransport = runtime_providers.hasTransport;
     pub const transportName = runtime_providers.transportName;
 
-    pub const enterDriver = runtime_shutdown.enterDriver;
-
     pub const nowMs = runtime_clock.nowMs;
     pub const readTurnClock = runtime_clock.readTurnClock;
     pub const budgetDeadline = runtime_clock.budgetDeadline;
+    pub const enterDriver = runtime_shutdown.enterDriver;
     pub const leaveDriver = runtime_shutdown.leaveDriver;
     pub const detachThread = runtime_shutdown.detachThread;
     pub const deferSessionRelease = runtime_shutdown.deferSessionRelease;
     const drainDeferredSessionReleases = runtime_shutdown.drainDeferredSessionReleases;
     pub const refuseReentry = runtime_shutdown.refuseReentry;
+    pub const checkOwner = runtime_shutdown.checkOwner;
     pub const withinCallback = runtime_shutdown.withinCallback;
     pub const beginClose = runtime_shutdown.beginClose;
     pub const beginSessionClose = runtime_shutdown.beginSessionClose;
