@@ -23,7 +23,7 @@ import {
 import { NULL } from "../../runtime/internal/ffi/runtime.ts";
 import { entryFor } from "../../runtime/trampoline.ts";
 
-import { assert, ok, within } from "./support.ts";
+import { assert, CallbackProbe, ok, within } from "./support.ts";
 import { runFinishClosePolicy } from "./finish_close.ts";
 
 export async function run(managed: Runtime): Promise<void> {
@@ -31,17 +31,12 @@ export async function run(managed: Runtime): Promise<void> {
 	// failure, not the listener's. The iterator must skip its failed handshake
 	// and keep accepting, so one port scan cannot take down a long-lived server.
 	{
-		await using probeHost = new Host();
+		await using probeHost = new CallbackProbe();
 		// Host-wide publications hand their JS callback ownership to the FFI
 		// Vat. Unpublish retires the actor; the next outermost turn is the borrowed
 		// reply boundary that drops its box and invokes the shared free callback.
 		probeHost.publish("retired", () => null);
-		const publishedCtx = probeHost.publicationCtx("retired");
-		assert(
-			publishedCtx !== undefined,
-			"Host publication exposes its FFI callback context",
-		);
-		const retiredCtx: bigint = publishedCtx;
+		const retiredCtx = probeHost.onlyCallback();
 		assert(
 			entryFor(retiredCtx) !== undefined,
 			"Host publication owns its JS behavior",

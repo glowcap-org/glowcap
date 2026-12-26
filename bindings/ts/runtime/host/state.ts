@@ -61,18 +61,6 @@ import {
 	unregisterHostFinalizer,
 } from "./finalizer.ts";
 
-// One encoder/decoder pair for the whole module: both are stateless here.
-class HostedBehaviorMap extends Map<bigint, bigint> {
-	constructor(readonly behaviorIds: Set<bigint>) {
-		super();
-	}
-
-	override set(refId: bigint, ctx: bigint): this {
-		this.behaviorIds.add(ctx);
-		return super.set(refId, ctx);
-	}
-}
-
 // A host vow's pending state: exactly three shapes, so the illegal "settled AND
 // a live waiter" combination cannot be represented. Minted the instant the vow
 // is registered (the mint IS the registration); an outcome that lands before
@@ -327,7 +315,7 @@ export abstract class HostState {
 			context,
 			releaseFailureReported: false,
 		};
-		this.hosted = new HostedBehaviorMap(this._finalizerState.behaviorIds);
+		this.hosted = new Map();
 		registerHostFinalizer(this, this._finalizerState);
 		try {
 			// The host's own key designator, the name a partner knows it by:

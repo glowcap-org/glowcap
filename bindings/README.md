@@ -89,8 +89,12 @@ Two `Ref`s are equal when they name the same capability on the Host: Rust
 `===` compares wrapper objects, which stay distinct because each is released
 separately.
 
+If a Session and its Host both publish a service under the same name, a
+local lookup on that Session returns the Session’s actor. Each lookup gives
+you a separate reference. Releasing it leaves the service published.
+
 A release that consumes the wrapper invalidates that occurrence, including
-its Rust clones:
+its Rust clones.
 
 - Calls through a released occurrence are refused. Other occurrences of the
   same target stay usable.

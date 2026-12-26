@@ -200,8 +200,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	scheduleProgress(): void {
 		this.#host.scheduleKick();
 	}
-	registerBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
-		return this.#host.registerHostedBehavior(entry, ffiOwned);
+	registerBehavior(entry: BehaviorEntry): bigint {
+		return this.#host.registerHostedBehavior(entry);
 	}
 	adoptOwnedRef(id: bigint): Ref {
 		return hostGc(this.#host).adoptRef(id);

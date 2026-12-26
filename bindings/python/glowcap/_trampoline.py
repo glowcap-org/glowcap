@@ -3,10 +3,9 @@
 Every hosted object: a :meth:`Session.spawn` / :meth:`Session.publish`
 actor, a caretaker or attenuator proxy, or a Host publication registers here
 and shares a single process-lifetime ``GlowcapHostBehavior`` whose ctx is the
-entry's registry id packed as a pointer-sized integer. A Host-spawned actor
-also passes the shared ``free`` callback, which returns its entry when the
-actor is collected. Every other registration passes NULL and lasts until its
-Host closes.
+entry's registry id packed as a pointer-sized integer. The Vat calls the
+shared ``free`` callback when it retires the actor, so a displaced publication
+keeps its behavior as long as a live capability still holds it.
 Settlements never cross the C boundary as callbacks. They ride the action
 queue (SETTLE/FAIL, :mod:`glowcap._host`).
 
@@ -52,15 +51,15 @@ class _BehaviorEntry:
     library call runs it. Any call that finishes queued work can run one.
 
     The resolver lets a :class:`Forward` chain, such as a caretaker over an
-    attenuator, compose in process. A Host publication has no resolver until a session
-    projects it and records that Host identity in the shared hosted index.
+    attenuator, compose in process. Host publications resolve through the
+    native Host, which also knows when a Session shadows a Host alias.
     """
 
     run: Callable
     # Resolve a local Host capability id to its entry, or None when the entry
     # has not joined the Host's local-composition index.
     resolve_local: Callable[[int], _BehaviorEntry | None] | None
-    # The Host capability a session spawn indexed this entry under, so the
+    # The Host capability a session indexed this entry under, so the
     # library's free callback retires that row with the entry.
     hosted_id: int | None = None
     # The Host this entry is registered with, which retains the entry. Weak, so
@@ -70,9 +69,8 @@ class _BehaviorEntry:
 
 # Process-global callback lookup is weak: the owning Host strongly retains each
 # entry, so a behavior that closes over that Host forms a collectable Host-local
-# cycle rather than a process-global root. Host.close removes the weak rows
-# deterministically after FFI teardown. A registration that passed the library
-# _HOSTED_FREE also leaves at that callback.
+# cycle rather than a process-global root. The Vat retires each row through
+# _HOSTED_FREE when it frees the actor.
 #
 # Every Host on every thread shares the id counter, so taking an id and
 # claiming its rows happen under one lock: a shared id would let one actor's
@@ -396,12 +394,13 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
 _TRAMPOLINE = _HostBehavior(_trampoline_body)
 
 
-def _turn_spawn(turn: int, ctx_id: int, free) -> int:
+def _turn_spawn(turn: int, ctx_id: int) -> int:
     """Spawn a hosted object from INSIDE a turn: the turn-time form the host
-    allows where the top-level spawn is refused. Returns its opaque Host id.
-    ``free`` is the library's destructor for ``ctx_id``."""
+    allows where the top-level spawn is refused. Returns its opaque Host id."""
     out = _Reference()
-    _check_host(_host.glowcap_host_turn_spawn(turn, _TRAMPOLINE, ctypes.c_void_p(ctx_id), free, ctypes.byref(out)))
+    _check_host(
+        _host.glowcap_host_turn_spawn(turn, _TRAMPOLINE, ctypes.c_void_p(ctx_id), _HOSTED_FREE, ctypes.byref(out))
+    )
     return out.id
 
 
@@ -484,7 +483,7 @@ def _spawn_hosted(session, behavior) -> Ref:
     ctx = session.host._register_behavior(entry)
     try:
         if turn is not None:
-            ref_id = _turn_spawn(turn, ctx, _HOSTED_FREE)
+            ref_id = _turn_spawn(turn, ctx)
         else:
             out = _Reference()
             _check_host(

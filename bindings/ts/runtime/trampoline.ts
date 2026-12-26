@@ -2,9 +2,9 @@
 // hosted object (a `Session.spawn`/`publish` actor, a caretaker or
 // attenuator proxy, a Host publication) registers here and shares a single
 // process-lifetime `GlowcapHostBehavior` whose ctx is the entry's registry id
-// packed as a pointer-sized integer. Host-wide publications also pass the one
-// shared context-free callback, so the FFI Vat retires their JS ownership
-// with their last actor root. Settlements never cross
+// packed as a pointer-sized integer. Every registration passes the same
+// free callback, so the FFI Vat retires the JS behavior
+// with its last actor root. Settlements never cross
 // the C boundary as callbacks; they ride the action queue (SETTLE/FAIL).
 //
 // Reply discipline: the vat reads `out_reply`'s payload after the
@@ -22,7 +22,7 @@
 import { checkWireText, encodeWireText } from "./internal/wire_text.ts";
 import { readSelector, selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
-import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
+import { ffi, type Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outPointer, outU64 } from "./internal/seam.ts";
 import { MAX_LOCAL_FORWARD_HOPS, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { FORWARD_CYCLE_MESSAGE } from "./internal/constants.ts";
@@ -477,8 +477,7 @@ export interface HostingHandle {
 	guardOpen(): void;
 	readonly ptr: Ptr;
 	readonly hosted: Map<bigint, bigint>;
-	/** `ffiOwned` hands the entry to the library's free callback. */
-	registerBehavior(entry: BehaviorEntry, ffiOwned?: boolean): bigint;
+	registerBehavior(entry: BehaviorEntry): bigint;
 	unregisterBehavior(id: bigint): void;
 	/** Own the retain a fresh capability carries. */
 	adoptOwnedRef(id: bigint): Ref;
@@ -508,7 +507,7 @@ export function spawnHosted(h: HostingHandle, behavior: Behavior): Ref {
 	const turn = currentTurnFor(h.hostOwner);
 	if (turn === null) h.guardOpen();
 	const entry = actorEntry(h, behavior);
-	const ctx = h.registerBehavior(entry, true);
+	const ctx = h.registerBehavior(entry);
 	const out = new Uint8Array(8);
 	// The library frees an admitted registration on failure and leaves a null
 	// or reentry refusal here. Unregistering is idempotent with that free.
@@ -536,10 +535,9 @@ export function publishHosted(
 ): Ref {
 	h.guardOpen();
 	const swiss = encodeWireText(name);
-	const ctx = h.registerBehavior(actorEntry(h, behavior));
+	const entry = actorEntry(h, behavior);
 	const out = new Uint8Array(8);
-	// free = NULL: the host never owns the row, so a refused publish must
-	// unregister it here or it pins the behavior for the process's life.
+	const ctx = h.registerBehavior(entry);
 	try {
 		checkHost(hostS.glowcap_host_session_publish(
 			h.ptr,
@@ -547,7 +545,7 @@ export function publishHosted(
 			BigInt(swiss.length),
 			trampolinePointer(),
 			ctx,
-			NULL,
+			hostedFreePointer(),
 			ab(out),
 		));
 	} catch (err) {
@@ -555,6 +553,7 @@ export function publishHosted(
 		throw err;
 	}
 	const refId = outU64(out);
+	entry.hostedId = refId;
 	h.hosted.set(refId, ctx);
 	return h.adoptOwnedRef(refId);
 }

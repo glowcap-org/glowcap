@@ -252,7 +252,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		// through the host, and a turn it runs belongs to whichever session
 		// the deliver arrived on.
 		const bytes = encodeWireText(name);
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		try {
 			checkHost(hostS.glowcap_host_publish(
 				this._raw,
@@ -263,8 +263,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				hostedFreePointer(),
 			));
 		} catch (err) {
-			// Nothing else drops a trampoline row, so a refused publish has to
-			// take its own back or it pins the behavior for the process's life.
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
@@ -287,7 +285,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				`durable entropy must be exactly ${HOST_DURABLE_ENTROPY_LEN} bytes`,
 			);
 		}
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		const swiss = new Uint8Array(HOST_DURABLE_SWISS_LEN);
 		let written: number;
 		try {
@@ -320,7 +318,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	spawn(behavior: Behavior): Ref {
 		const turn = currentTurnFor(this);
 		const raw = turn === null ? this.raw : NULL;
-		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null }, true);
+		const ctx = this.registerHostedBehavior({ run: behavior, host: this, resolveLocal: null });
 		const out = new Uint8Array(8);
 		try {
 			checkHost(
@@ -412,8 +410,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	}
 
 	/** Retain one callback entry for this Host's FFI lifetime. */
-	registerHostedBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
-		const ctx = registerBehavior(entry, ffiOwned ? this : undefined);
+	registerHostedBehavior(entry: BehaviorEntry): bigint {
+		const ctx = registerBehavior(entry, this);
 		this._behaviorEntries.set(ctx, entry);
 		this._finalizerState.behaviorIds.add(ctx);
 		return ctx;

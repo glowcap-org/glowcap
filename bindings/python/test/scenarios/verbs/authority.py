@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 
 from glowcap import Host, Ref, VowBroken, tcp
 from glowcap._host.finalizer import _parked_releases
@@ -170,8 +171,9 @@ async def _forwarding_proxy_local_call() -> None:
         session.release(retained)
 
         session.host.publish("local-double", lambda *_: -1)
-        projected = session.published_ref("local-double")
+        projected = copy.copy(session.published_ref("local-double"))
         assert projected is not None
+        assert copy.deepcopy(projected) is projected
         assert await session.send(projected, "double", [21]) == 42, "Host alias redirected the Session actor"
         session.release(projected)
 

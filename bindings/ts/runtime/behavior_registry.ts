@@ -21,7 +21,7 @@ export interface BehaviorEntry {
 	/** Resolve a local Host capability id to its entry, or null before the entry
 	 * joins the Host's local-composition index. */
 	resolveLocal: ((refId: bigint) => BehaviorEntry | undefined) | null;
-	/** The Host capability a session spawn indexed this entry under, so the
+	/** The Host capability a session indexed this entry under, so the
 	 * library's free callback retires that row with the entry. */
 	hostedId?: bigint;
 }
@@ -38,10 +38,10 @@ export interface FfiBehaviorOwner {
 }
 
 /** Register a hosted object's behavior, returning its pointer-sized ctx id. */
-export function registerBehavior(entry: BehaviorEntry, ffiOwner?: FfiBehaviorOwner): bigint {
+export function registerBehavior(entry: BehaviorEntry, ffiOwner: FfiBehaviorOwner): bigint {
 	const id = nextId++;
 	registry.set(id, new WeakRef(entry));
-	if (ffiOwner !== undefined) ffiOwners.set(id, new WeakRef(ffiOwner));
+	ffiOwners.set(id, new WeakRef(ffiOwner));
 	return id;
 }
 

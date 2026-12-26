@@ -39,6 +39,13 @@ class Ref:
             raise TypeError("Ref capabilities are minted by a glowcap Host")
         object.__setattr__(self, "id", id)
 
+    def __copy__(self) -> Ref:
+        """Copies share one release right. Use Host.retain for another."""
+        return self
+
+    def __deepcopy__(self, memo: dict) -> Ref:
+        return self
+
     @property
     def released(self) -> bool:
         """True once :meth:`Session.release` has given this capability back."""
