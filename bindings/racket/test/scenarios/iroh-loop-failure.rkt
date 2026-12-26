@@ -131,3 +131,29 @@
   (failing injected
     (iroh-endpoint-close! endpoint)))
 (printf "racket test OK: a failed iroh readiness loop fails its accepts\n")
+
+;; An endpoint is used long after the call that opened it. Shutting down the
+;; custodian that call ran under must not end the readiness thread, because
+;; every later dial waits on it.
+(let ()
+  (define config (make-iroh-config IROH-REACH-DIRECT))
+  (define server (open-iroh-endpoint config))
+  (define opener (make-custodian))
+  (define client (parameterize ([current-custodian opener]) (open-iroh-endpoint config)))
+  (custodian-shutdown-all opener)
+  (define outcome (box #f))
+  (define dialer
+    (thread
+     (lambda ()
+       (set-box! outcome
+                 (with-handlers ([exn:fail? values])
+                   (iroh-endpoint-dial client (iroh-endpoint-node-id server)
+                                       (iroh-endpoint-direct-addresses server))
+                   'connected)))))
+  (define ended? (sync/timeout 10 dialer))
+  (kill-thread dialer)
+  (expect ended? "a dial waited on a readiness thread that ended with its opener's custodian")
+  (expect (eq? (unbox outcome) 'connected) (format "the dial ended as ~s" (unbox outcome)))
+  (iroh-endpoint-close! client)
+  (iroh-endpoint-close! server))
+(printf "racket test OK: an iroh endpoint outlives the custodian that opened it\n")
