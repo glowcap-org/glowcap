@@ -21,7 +21,6 @@ const claimHost = Internal.claimHost;
 const adoptionErrorCode = Internal.adoptionErrorCode;
 const adoptionOptions = Internal.adoptionOptions;
 const reentrancyCode = events.reentrancyCode;
-const releaseAdmissionCode = events.releaseAdmissionCode;
 const reserveSinkEvent = events.reserveSinkEvent;
 const releaseSinkEvent = events.releaseSinkEvent;
 const sinkTake = events.sinkTake;
@@ -226,10 +225,16 @@ pub export fn glowcap_driver_release(
         .refused => |code| return shared.ReleaseResult.retained(code).raw(),
     };
     const inst = instanceFrom(raw) orelse return shared.ReleaseResult.consumed(GLOWCAP_OK).raw();
-    if (releaseAdmissionCode(inst)) |code|
+    if (events.executionRefusal(inst, "release")) |code|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, code, error.ReenteredHost)).raw();
     ch.embedding.checkAttachmentsReleased(inst.host_handle) catch |err|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, GLOWCAP_ERR_INVALID_ARGUMENT, err)).raw();
+    // Transferring the driving thread is irreversible. A retained handle
+    // must still belong to its original owner after any refusal.
+    inst.runtime.admitRelease() catch |err| {
+        shared.setLastError("driver: release refused during driver execution: {s}", .{@errorName(err)});
+        return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, driver_error.fromError(err), err)).raw();
+    };
     // No projection survives release. The runtime's recipients stay installed
     // for its teardown, but from here `sinkTake` refuses (the drain then frees
     // each completion through the still-live core) and `observeClose` only
