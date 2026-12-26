@@ -338,11 +338,11 @@ fn resolveFulfillView(port: *Port, answer: ?engine.AnswerTarget, reply: model.vi
     // handler's own tree. The engine settles the owned resolution on every
     // outcome.
     const owned = try reply.toTreeDepth(port.peer.allocator, 0, .copied, .local);
-    try port.peer.settleAnswerOwned(ans, .{ .fulfill = owned });
+    try port.peer.settleServedAnswerOwned(ans, .{ .fulfill = owned });
 }
 
 pub fn resolveBreak(port: *Port, answer: ?engine.AnswerTarget, reason: engine.Broken) !void {
     const ans = answer orelse return;
     var buffer: [engine.Broken.diagnostic_capacity]u8 = undefined;
-    try port.peer.sendAnswerTargetResolutionCopying(ans, .{ .@"break" = .{ .message = reason.render(&buffer) } });
+    try port.peer.sendServedAnswerResolutionCopying(ans, .{ .@"break" = .{ .message = reason.render(&buffer) } });
 }

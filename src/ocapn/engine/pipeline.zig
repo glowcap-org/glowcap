@@ -367,7 +367,7 @@ fn settleProjection(peer: *Peer, projection: session.Projection, resolution: mod
     if (peer.session_state.answerPayloadForTarget(target)) |payload| {
         if (peer.session_state.answerPayloadResolution(payload) != null) return;
     }
-    try peer.sendAnswerTargetResolutionCopying(target, resolution);
+    try peer.sendServedAnswerResolutionCopying(target, resolution);
 }
 
 /// Dispatch one owned call against the shared exact-incarnation chain result.
@@ -437,7 +437,7 @@ fn dispatchTerminalCall(peer: *Peer, queued: session.QueuedCall, resolution: mod
 /// break so the partner isn't left hanging on any answer or V1.0 resolver the
 /// queued call expected, then release the call.
 fn propagateBreakToDrainedCall(peer: *Peer, queued: session.QueuedCall, resolution: model.Resolution) !void {
-    if (queued.answer) |target| if (session.ForwardedReply.targetIsLive(&peer.session_state, target)) {
+    if (queued.answer) |target| {
         const break_reason: model.BreakReason = switch (resolution) {
             .@"break" => |err| err,
             .fulfill => .{ .message = "pipelined target resolved to a non-reference value" },
@@ -445,12 +445,13 @@ fn propagateBreakToDrainedCall(peer: *Peer, queued: session.QueuedCall, resoluti
         // A failure here means the partner is left hanging on this target, so
         // it surfaces as a step error like every other drain refusal
         // (the resolution frame is already on `outbound`; see
-        // `drainPipelinedCalls`).
-        peer.sendAnswerTargetResolutionCopying(target, .{ .@"break" = break_reason }) catch |err| {
+        // `drainPipelinedCalls`). An answer the partner released hears
+        // nothing (`outbound.settleServedAnswerOwned`).
+        peer.sendServedAnswerResolutionCopying(target, .{ .@"break" = break_reason }) catch |err| {
             queued.deinit(peer.allocator);
             return err;
         };
-    };
+    }
     defer freeMessage(peer.allocator, queued.message);
     try remote_forward.releaseArguments(peer, queued.introduced_far_imports);
 }

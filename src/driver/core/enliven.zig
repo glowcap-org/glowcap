@@ -338,7 +338,7 @@ pub fn withRecipient(self: *Host, session: *HostSession, sturdyref: model.Sturdy
     self.node.exporterApplicationOwned(session.peer_handle);
     switch (progress) {
         .cached => host_pump.finishCommittedWork(self, session),
-        .following, .sent => host_pump.finishCommittedVow(self, session),
+        .following, .sent => host_pump.finishCommittedSend(self, session),
     }
     return .{ .vow_id = id, .provenance = provenance };
 }

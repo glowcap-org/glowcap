@@ -182,6 +182,7 @@ comptime {
         _ = @import("engine/peer/v1_translation/shared_resolver_test.zig");
         _ = @import("engine/peer/pipeline_test.zig");
         _ = @import("engine/peer/pipeline_undeliverable_test.zig");
+        _ = @import("engine/peer/pipeline_pressure_test.zig");
         _ = @import("engine/peer/pipeline_reply_identity_test.zig");
         _ = @import("engine/peer/pipeline_remote_forward_test.zig");
         _ = @import("engine/peer/pipeline_local_promise_test.zig");
@@ -189,6 +190,7 @@ comptime {
         _ = @import("engine/peer/pipeline/fail_closed_test.zig");
         _ = @import("engine/peer/abort_test.zig");
         _ = @import("engine/peer/shortening_test.zig");
+        _ = @import("engine/peer/shortening_own_promise_test.zig");
         _ = @import("engine/peer/settling_test.zig");
         _ = @import("engine/peer/listener_discard_test.zig");
         _ = @import("engine/peer/listener_hold_test.zig");
@@ -221,6 +223,7 @@ comptime {
         _ = @import("engine/cross_peer/authority_test.zig");
         _ = @import("engine/cross_peer/withdraw_test.zig");
         _ = @import("engine/cross_peer/parked_test.zig");
+        _ = @import("engine/cross_peer/parked_released_answer_test.zig");
         _ = @import("engine/cross_peer/parked_admission_test.zig");
         _ = @import("engine/cross_peer/parked_marks_test.zig");
         _ = @import("engine/cross_peer/capnp_test.zig");

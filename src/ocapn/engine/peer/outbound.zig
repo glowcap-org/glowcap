@@ -53,6 +53,7 @@ pub const PendingBatch = struct {
 pub const pendingOutboundCharge = budget.pendingCharge;
 pub const reservePending = budget.reservePending;
 pub const reservePendingCharged = budget.reservePendingCharged;
+pub const OutboundAdmission = budget.Admission;
 
 /// Reserve the POD carrier that will relinquish one application answer after
 /// its caller releases it or an in-process observer fires. Commit supplies the

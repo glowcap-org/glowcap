@@ -64,11 +64,17 @@ pub fn finishVerb(self: *Host) !void {
 /// failure (`drainWork`). No one session owns those, so every session closes
 /// with `reason`.
 pub fn finishCommittedVerb(self: *Host, reason: []const u8) void {
+    pumpCommitted(self) catch host_sessions.condemnRemainingSessions(self, reason);
+}
+
+/// `finishVerb` for a caller whose own effect already committed. Memory or
+/// outbound pressure the pump met belongs to work that stayed where it waits
+/// (a dirty row, a parked action, a queue head), and the next drain runs it,
+/// so it is no failure of this caller. What returns is outside the retry set.
+pub fn pumpCommitted(self: *Host) !void {
     finishVerb(self) catch |err| {
-        // tolerant: the work that met pressure stayed queued, so the next
-        // drain runs it.
-        if (retriesLater(err)) return;
-        host_sessions.condemnRemainingSessions(self, reason);
+        // tolerant: the work that met pressure stayed queued.
+        if (!retriesLater(err)) return err;
     };
 }
 
@@ -579,14 +585,15 @@ pub fn dirtyThenPump(self: *Host, peer_handle: engine.PeerHandle) !void {
     try finishVerb(self);
 }
 
-/// Finish an asynchronous verb after its vow id and semantic operation are
-/// committed. From this point no failure is retryable as the original verb:
-/// allocator or outbound pressure leaves the dirty row and its wake parked
-/// for the next drain. A session's failed drive ends that session in the
-/// drain. What else returns, a refusal of the shared Vat or a Node action's
-/// failure (`drainWork`), condemns `session`, so the already-returned vow
-/// settles through ordinary teardown.
-pub fn finishCommittedVow(self: *Host, session: *HostSession) void {
+/// Finish a send after it is queued on `session`, with its vow id published
+/// when it has one. From this point no failure is retryable as the original
+/// verb, because a retry would deliver the message twice: allocator or
+/// outbound pressure leaves the dirty row and its wake parked for the next
+/// drain. A session's failed drive ends that session in the drain. What else
+/// returns, a refusal of the shared Vat or a Node action's failure
+/// (`drainWork`), condemns `session`, so a returned vow settles through
+/// ordinary teardown and a tell's caller sees the session close.
+pub fn finishCommittedSend(self: *Host, session: *HostSession) void {
     markDirty(self, session.peer_handle);
     finishCommittedWork(self, session);
 }
@@ -594,12 +601,7 @@ pub fn finishCommittedVow(self: *Host, session: *HostSession) void {
 /// Finish already-committed Host work that did not itself dirty a session
 /// (for example a sturdyref cache hit whose completion is already queued).
 pub fn finishCommittedWork(self: *Host, session: *HostSession) void {
-    finishVerb(self) catch |err| {
-        // tolerant: the drain left the dirty row and its wake parked, so the
-        // next drain sends what the work marked.
-        if (retriesLater(err)) return;
-        endSession(self, session, err);
-    };
+    pumpCommitted(self) catch |err| endSession(self, session, err);
 }
 
 /// The tail of a dispatch on `session`: mark it dirty and pump. A session's

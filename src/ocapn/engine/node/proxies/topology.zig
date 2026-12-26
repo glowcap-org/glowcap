@@ -325,6 +325,17 @@ pub fn commitShortening(
     }
 }
 
+/// Index the proxy at `source` on `home` under `listener` in place of the
+/// listener it sent. The index holds one key per proxy, so the swap needs no
+/// capacity. A source with no proxy row moves nothing.
+pub fn retargetListener(self: *Node, home: PeerHandle, source: u64, listener: u64) void {
+    const key: HomeKey = .{ .home = home, .wire_pos = source };
+    const proxy = self.promise_proxies.getPtr(key) orelse return;
+    unindexProxy(self, home, proxy);
+    self.proxy_by_listener.putAssumeCapacity(.{ .home = home, .listener_export = listener }, key);
+    proxy.listener_export = listener;
+}
+
 pub fn remove(self: *Node, key: HomeKey) void {
     var proxy = take(self, key) orelse return;
     deinitProxy(self, key, &proxy);

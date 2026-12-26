@@ -297,15 +297,18 @@ pub fn cancelObserverRelease(row: *VowRow, session: *HostSession) void {
     row.observer_release = null;
 }
 
-/// Retire the answer position a private or explicitly released row owns.
+/// Retire the answer position a private or explicitly released row owns. A
+/// staged send that failed before the Session installed its question owns no
+/// position, whether or not its vow has heard of the failure yet.
 pub fn retireAnswerInSession(row: *const VowRow, session: *HostSession) void {
     if (row.answer_release == .none or row.answer_release == .shared) return;
     const answer = switch (row.vow) {
         .far => |value| value,
         .local => unreachable,
     };
-    std.debug.assert(session.served.port.peer.session_state.hasLiveOutboundAnswer(answer));
-    session.served.port.peer.session_state.releaseOutboundAnswer(answer.position) catch unreachable;
+    const state = &session.served.port.peer.session_state;
+    if (!state.hasLiveOutboundAnswer(answer)) return;
+    state.releaseOutboundAnswer(answer.position) catch unreachable;
 }
 
 /// The row's single terminal transition. An in-process listener consumes the
@@ -391,7 +394,7 @@ pub fn settleObservedAnswer(self: *Host, row: *VowRow, session: *HostSession) vo
             const peer = session.served.port.peer;
             if (!peer.isWireAnswer(answer)) {
                 cancelObserverRelease(row, session);
-                if (peer.session_state.hasLiveOutboundAnswer(answer)) retireAnswerInSession(row, session);
+                retireAnswerInSession(row, session);
                 return;
             }
             const reservation = row.observer_release orelse unreachable;

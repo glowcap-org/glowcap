@@ -53,7 +53,9 @@ const Rig = struct {
                 .gifter_side = gifter_side,
                 .gift_id = try allocator.dupe(u8, gift_id),
             };
-            self.exporter.parkPendingWithdraw(pending, .fromWire(.from(@intCast(i + 1))), self.receiver_id) catch |err| {
+            try self.exporter.session_state.installInboundAnswer(.from(@intCast(i + 1)));
+            const answer = self.exporter.session_state.answerTargetNamed(.fromWire(.from(@intCast(i + 1)))).?;
+            self.exporter.parkPendingWithdraw(pending, answer, self.receiver_id) catch |err| {
                 pending.deinit(allocator);
                 return err;
             };
@@ -76,7 +78,6 @@ const Rig = struct {
     /// The answer a settlement of gift `index` resolves.
     fn openAnswer(self: *Rig, index: usize) !void {
         const answer: u64 = @intCast(index + 1);
-        try self.exporter.session_state.installInboundAnswer(.from(answer));
         try peer_fixture.receiveListenerForAnswer(&self.exporter, .from(answer));
     }
 

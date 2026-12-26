@@ -19,6 +19,7 @@ pub fn answer(
         self,
         answer_name,
         try cloneResolution(self, resolution),
+        .producer,
     );
 }
 
@@ -28,6 +29,20 @@ pub fn answerTarget(
     resolution: model.Resolution,
 ) !void {
     return outbound.enqueueAnswerTargetResolutionOwned(
+        self,
+        target,
+        try cloneResolution(self, resolution),
+    );
+}
+
+/// `answerTarget` for the answer to a call this Peer served, which outbound
+/// pressure does not refuse (`outbound.settleServedAnswerOwned`).
+pub fn servedAnswerTarget(
+    self: *Peer,
+    target: session.AnswerTarget,
+    resolution: model.Resolution,
+) !void {
+    return outbound.settleServedAnswerOwned(
         self,
         target,
         try cloneResolution(self, resolution),

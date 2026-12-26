@@ -14,13 +14,13 @@ pub fn apply(self: *Peer, action: bootstrap.Request) !void {
     switch (action) {
         .fetch => |req| {
             if (try bootstrap.resolveForSwissnum(&self.session_state, self.localObjectProjection(), scope, req)) |resolution|
-                try outbound.enqueueAnswerResolutionOwned(self, req.answer, resolution);
+                try outbound.enqueueAnswerResolutionOwned(self, req.answer, resolution, .completion);
         },
         .deposit_gift => |req| {
             try bootstrap.resolveForDeposit(&self.session_state, self.giftRegistry(), self.localObjectProjection(), scope, req);
             if (self.node_services.get()) |services| services.giftDeposited(req.gift_id);
             if (req.answer) |answer|
-                try outbound.enqueueAnswerResolutionOwned(self, answer, .{ .fulfill = .{ .void = {} } });
+                try outbound.enqueueAnswerResolutionOwned(self, answer, .{ .fulfill = .{ .void = {} } }, .completion);
         },
         .withdraw_gift => |req| {
             if (self.pendingWithdrawCount() >= @as(usize, self.session_state.limits.max_pending_withdraws)) {
@@ -29,15 +29,16 @@ pub fn apply(self: *Peer, action: bootstrap.Request) !void {
                     return error.PendingWithdrawCapExceeded;
                 }
             }
+            const answer = self.session_state.answerTargetNamed(req.answer) orelse return error.InvalidReference;
             switch (try bootstrap.resolveForWithdraw(self.allocator, &self.session_state, self.giftRegistry(), self.gifterSessionResolver(), self.localObjectProjection(), scope, req)) {
-                .settled => |msg| try self.sendWithdrawSettled(msg),
+                .settled => |msg| try self.sendWithdrawSettled(answer, msg),
                 // The gift's deposit has not arrived yet (it travels on
                 // a different session); park the withdraw, `step`
                 // settles it once the deposit lands.
                 .awaiting_deposit => |admission| {
                     var receive = admission.receive;
                     errdefer receive.deinit(self.allocator);
-                    try self.parkPendingWithdraw(receive, req.answer, admission.gifter_peer_handle);
+                    try self.parkPendingWithdraw(receive, answer, admission.gifter_peer_handle);
                 },
             }
         },

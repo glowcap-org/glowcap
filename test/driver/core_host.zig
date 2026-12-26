@@ -9,6 +9,8 @@ test {
     _ = @import("core_host/settled_data_bounds_test.zig");
     _ = @import("core_host/finish_test.zig");
     _ = @import("core_host/pressure_test.zig");
+    _ = @import("core_host/committed_send_test.zig");
+    _ = @import("core_host/reply_pressure_test.zig");
     _ = @import("core_host/stream_tail_test.zig");
     _ = @import("core_host/resumable_inbound_test.zig");
     _ = @import("core_host/give_test.zig");
@@ -62,6 +64,7 @@ test {
     _ = @import("core_host/actors/scope_test.zig");
     _ = @import("core_host/publication_reservation_test.zig");
     _ = @import("core_host/turn_lowering_test.zig");
+    _ = @import("core_host/own_promise_shortening_test.zig");
     _ = @import("core_host/turn_staging_test.zig");
     _ = @import("core_host/gift_order_test.zig");
     _ = @import("core_host/pairing_test.zig");

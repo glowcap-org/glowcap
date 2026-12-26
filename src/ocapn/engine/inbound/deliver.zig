@@ -52,6 +52,8 @@ const Route = struct {
         shortening_callback: shortening.ShorteningCallbackPlan,
         retired_resolver: model.ExportPosition,
         node_resolver: model.ExportPosition,
+        /// A shortening onto a promise of this side that nobody waits on.
+        own_shortening,
         forwarding: Forwarding,
         /// Answered automatically once authority records the deliver
         /// (ADR-0002 responder half): the request stays on the classified
@@ -99,6 +101,7 @@ const Route = struct {
                 body,
                 introduced,
             ) },
+            .own_shortening_callback => route.callback = .own_shortening,
             .retired_resolver_callback => |resolver| route.callback = .{ .retired_resolver = resolver },
             .node_resolver_callback => |resolver| route.callback = .{ .node_resolver = resolver },
             .forwarding_callback => |resolver| {
@@ -318,6 +321,14 @@ fn commitUnsurfaced(
         else => {},
     }
     switch (route.callback) {
+        .own_shortening => {
+            const own = route.classified.own_shortening.?;
+            try self.session_state.applyValidatedInboundDeliverView(body, introduced);
+            own.commit(self);
+            // The partner discarded the settling listener nobody consumes.
+            self.session_state.discardUnconsumedPromiseSettlingListener(own.source);
+            return true;
+        },
         .retired_resolver => |resolver| {
             try self.session_state.applyValidatedInboundDeliverView(body, introduced);
             self.session_state.completeRetiredResolverCallback(resolver);
@@ -425,6 +436,7 @@ fn surface(
             self.events.pending()[event_index].answer = .{ .deliver = target };
         };
     }
+    if (route.classified.own_shortening) |own| own.commit(self);
     if (!was_closed and self.session_state.state == .closed) self.retireClosedSessionAuthority();
     self.events.pending()[event_index].holdLocalExports(&self.session_state);
     appended = false;

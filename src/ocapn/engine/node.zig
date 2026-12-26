@@ -628,6 +628,7 @@ pub const Internal = struct {
     pub const prepareV1HandoffCount = Node.prepareV1HandoffCount;
     pub const prepareProxyPromiseShortening = proxy_topology.prepareShortening;
     pub const commitProxyPromiseShortening = proxy_topology.commitShortening;
+    pub const retargetProxyListener = proxy_topology.retargetListener;
     pub const transportProfile = node_transports.profile;
     pub const durableName = node_transports.durableName;
     pub const reserveRelief = node_actions.reserveRelief;
