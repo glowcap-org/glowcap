@@ -26,11 +26,22 @@ pub(crate) struct AcceptedRaw {
 /// transfer.
 pub(crate) struct DialState {
 	entries: Mutex<HashMap<usize, DialEntry>>,
+	next_admission: AtomicU64,
 	readiness: Arc<Readiness>,
 }
 
+/// Names one admitted dial for the task that runs it. The caller may reuse a
+/// request id once `finish_connect` has consumed its row, while the earlier
+/// task is still unwinding from its abort. The id alone would let that task
+/// complete the later dial with a connection to the earlier target.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Admission(u64);
+
 enum DialEntry {
-	Pending { abort: Option<tokio::task::AbortHandle> },
+	Pending {
+		admission: Admission,
+		abort: Option<tokio::task::AbortHandle>,
+	},
 	Terminal(Result<AcceptedRaw, DialFailure>),
 }
 
@@ -152,15 +163,43 @@ fn report_text(failure: Option<&DialFailure>, out_text: *mut u8, out_text_cap: u
 }
 
 impl DialState {
-	fn complete(&self, request_id: usize, result: Result<AcceptedRaw, DialFailure>) {
+	/// Reserve `request_id` for one dial, or refuse with a dial code.
+	pub(crate) fn admit(&self, request_id: usize) -> Result<Admission, i32> {
+		let mut entries = self.entries.lock().unwrap();
+		if entries.contains_key(&request_id) {
+			return Err(DIAL_INVALID);
+		}
+		if entries.len() >= DIAL_ADMISSION_BOUND {
+			return Err(DIAL_BUSY);
+		}
+		let admission = Admission(self.next_admission.fetch_add(1, Ordering::Relaxed));
+		entries.insert(request_id, DialEntry::Pending { admission, abort: None });
+		Ok(admission)
+	}
+
+	/// Give the admitted dial its task's abort handle. False means the dial
+	/// already ended, so the caller aborts the task itself.
+	fn arm(&self, request_id: usize, admission: Admission, abort: tokio::task::AbortHandle) -> bool {
+		match self.entries.lock().unwrap().get_mut(&request_id) {
+			Some(DialEntry::Pending { admission: held, abort: slot }) if *held == admission => {
+				*slot = Some(abort);
+				true
+			}
+			_ => false,
+		}
+	}
+
+	/// Record the result of the dial `admission` names. A result for a dial
+	/// that was cancelled, or whose id now names a later dial, is dropped.
+	pub(crate) fn complete(&self, request_id: usize, admission: Admission, result: Result<AcceptedRaw, DialFailure>) {
 		let publish = {
 			let mut entries = self.entries.lock().unwrap();
 			match entries.get_mut(&request_id) {
-				Some(entry @ DialEntry::Pending { .. }) => {
-					*entry = DialEntry::Terminal(result);
+				Some(DialEntry::Pending { admission: held, .. }) if *held == admission => {
+					entries.insert(request_id, DialEntry::Terminal(result));
 					true
 				}
-				Some(DialEntry::Terminal(_)) | None => false,
+				_ => false,
 			}
 		};
 		if publish {
@@ -174,7 +213,7 @@ impl DialState {
 			match entries.get_mut(&request_id) {
 				Some(entry @ DialEntry::Pending { .. }) => {
 					let abort = match entry {
-						DialEntry::Pending { abort } => abort.take(),
+						DialEntry::Pending { abort, .. } => abort.take(),
 						DialEntry::Terminal(_) => unreachable!(),
 					};
 					*entry = DialEntry::Terminal(Err(DialFailure::code_only(DIAL_CANCELED)));
@@ -199,7 +238,7 @@ impl DialState {
 		{
 			let mut entries = self.entries.lock().unwrap();
 			for (request_id, entry) in entries.iter_mut() {
-				if let DialEntry::Pending { abort } = entry {
+				if let DialEntry::Pending { abort, .. } = entry {
 					if let Some(abort) = abort.take() {
 						aborts.push(abort);
 					}
@@ -364,6 +403,7 @@ pub(crate) fn endpoint_dials(ep: &GlowcapIrohEndpoint) -> Option<&Arc<DialState>
 		let readiness = endpoint_readiness(ep)?.clone();
 		let _ = ep.dials.set(Arc::new(DialState {
 			entries: Mutex::new(HashMap::new()),
+			next_admission: AtomicU64::new(0),
 			readiness,
 		}));
 	}
@@ -445,36 +485,17 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_start_connect(
 		// `EndpointAddr` is owned, so the spawned dial task holds none of the caller's bytes.
 		let addr = unsafe { parse_target(node_id, node_id_len, addr_hints, addr_hints_len) }?;
 		let dials = endpoint_dials(ep).ok_or(DIAL_LOST)?.clone();
-		{
-			let mut entries = dials.entries.lock().unwrap();
-			if entries.contains_key(&request_id) {
-				return Err(DIAL_INVALID);
-			}
-			if entries.len() >= DIAL_ADMISSION_BOUND {
-				return Err(DIAL_BUSY);
-			}
-			entries.insert(request_id, DialEntry::Pending { abort: None });
-		}
+		let admission = dials.admit(request_id)?;
 		let task_dials = dials.clone();
 		let endpoint = ep.ep.clone();
 		let timeout = ep.connect_timeout;
 		let task = ep.rt.spawn(async move {
 			let result = dial_raw(endpoint, addr, timeout).await;
-			task_dials.complete(request_id, result);
+			task_dials.complete(request_id, admission, result);
 		});
 		let abort = task.abort_handle();
 		drop(task);
-		let should_abort = {
-			let mut entries = dials.entries.lock().unwrap();
-			match entries.get_mut(&request_id) {
-				Some(DialEntry::Pending { abort: slot }) => {
-					*slot = Some(abort.clone());
-					false
-				}
-				Some(DialEntry::Terminal(_)) | None => true,
-			}
-		};
-		if should_abort {
+		if !dials.arm(request_id, admission, abort.clone()) {
 			abort.abort();
 		}
 		Ok(())

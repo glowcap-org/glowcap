@@ -253,6 +253,37 @@ fn evented_connect_admission_is_bounded_and_reclaimed() {
 	free_endpoint(ep);
 }
 
+/// The task of a cancelled dial may still be unwinding when the caller has
+/// finished that dial and reused its request id. Its late result belongs to
+/// no row.
+#[test]
+fn a_finished_dial_cannot_complete_a_later_dial_that_reuses_its_id() {
+	let ep = direct_endpoint(5_000);
+	let dials = endpoint_dials(&ep).expect("dial state").clone();
+	let earlier = dials.admit(31).expect("admit the earlier dial");
+	assert_eq!(glowcap_iroh_sidecar_endpoint_cancel_connect(&ep, 31), DIAL_OK);
+	let mut conn = std::ptr::null_mut();
+	assert_eq!(
+		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 31, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
+		DIAL_CANCELED
+	);
+	let later = dials.admit(31).expect("the finished id is free again");
+
+	dials.complete(31, earlier, Err(DIAL_UNREACHABLE.into()));
+	assert_eq!(
+		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 31, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
+		DIAL_PENDING,
+		"the earlier task's result must not end the later dial"
+	);
+
+	dials.complete(31, later, Err(DIAL_TIMEOUT.into()));
+	assert_eq!(
+		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 31, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
+		DIAL_TIMEOUT
+	);
+	free_endpoint(ep);
+}
+
 #[test]
 fn canceled_connect_finishes_once() {
 	let (_black_hole, unreachable_id, hint) = black_hole_target();
