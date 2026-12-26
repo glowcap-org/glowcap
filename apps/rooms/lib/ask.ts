@@ -21,8 +21,14 @@ import { REQUEST_TIMEOUT_MS } from "./limits.ts";
  *
  * The message becomes the sentence a member sees when their line, their join,
  * or their edit does not land. */
-export function ask(session: Session, target: Ref, verb: string, args: Argument[], what: string): Promise<Argument> {
-	return answerWithin(session.send(target, verb, args) as Promise<Argument>, what, REQUEST_TIMEOUT_MS);
+export function ask(
+	session: Pick<Session, "send">,
+	target: Ref,
+	verb: string,
+	args: Argument[],
+	what: string,
+): Promise<Argument> {
+	return answerWithin(session.send(target, verb, args), what, REQUEST_TIMEOUT_MS);
 }
 
 /** `ask` for a verb that answers with one capability. `what` is the sentence
@@ -39,7 +45,7 @@ export async function askRef(
 	wrong: string,
 ): Promise<Ref> {
 	const answer = await claimWithin(
-		session.send(target, verb, args) as Promise<Argument>,
+		session.send(target, verb, args),
 		what,
 		REQUEST_TIMEOUT_MS,
 		(late) =>

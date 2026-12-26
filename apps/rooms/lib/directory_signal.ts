@@ -7,7 +7,11 @@
 
 import { type Behavior, currentSession, Ref, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Session } from "@glowcap/runtime";
-import { hasCapabilityArguments, throwAfterReleasingCapabilities } from "./argument_custody.ts";
+import {
+	type CapabilityReleaser,
+	hasCapabilityArguments,
+	throwAfterReleasingCapabilities,
+} from "./argument_custody.ts";
 import { MAX_SIGNAL_CANDIDATE, MAX_SIGNAL_ID, MAX_SIGNAL_SDP, SIGNAL_EXCHANGE_TIMEOUT_MS, utf8Fits } from "./limits.ts";
 import {
 	OFFER_SIGNALING,
@@ -21,18 +25,18 @@ import {
 	SIGNAL_OFFER,
 } from "./protocol.ts";
 import { ask } from "./ask.ts";
+import { answerWithin } from "./deadline.ts";
 
 interface SignalRow {
 	reply: Ref;
-	offerReady: Promise<string>;
-	resolveOfferReady: (id: string) => void;
-	rejectOfferReady: (reason?: unknown) => void;
-	offerStarted: boolean;
-	answer: {
-		resolve: (sdp: string) => void;
-		reject: (reason?: unknown) => void;
-	} | null;
+	readonly offerReady: PromiseWithResolvers<string>;
+	offer: { phase: "idle" } | { phase: "pending"; answer: PromiseWithResolvers<string> } | { phase: "settled" };
 	sink: ((ice: string) => void) | null;
+}
+
+function rejectOffer(row: SignalRow, error: unknown): void {
+	row.offerReady.reject(error);
+	if (row.offer.phase === "pending") row.offer.answer.reject(error);
 }
 
 export class DirectorySignaling {
@@ -40,10 +44,10 @@ export class DirectorySignaling {
 	#retainedFailure: unknown | null = null;
 
 	constructor(
-		private readonly session: Session,
+		private readonly session: Pick<Session, "spawn" | "send" | "tell">,
 		private readonly directory: Ref,
 		private readonly releaseLocal: (ref: Ref) => void,
-		private readonly sessionFor: () => Session | null = currentSession,
+		private readonly sessionFor: () => CapabilityReleaser | null = currentSession,
 	) {}
 
 	/** Failures from a stopped exchange that still had to send `signalDone`. */
@@ -72,50 +76,34 @@ export class DirectorySignaling {
 	 * eventual send). */
 	async signalOffer(designator: string, sdp: string): Promise<string> {
 		const row = this.#signalRow(designator);
-		if (row.offerStarted) {
+		if (row.offer.phase !== "idle") {
 			throw new Error(`rooms: a signaling exchange for ${designator} is already active`);
 		}
-		row.offerStarted = true;
-		const answer = new Promise<string>((resolve, reject) => {
-			const timer = setTimeout(
-				() => {
-					const error = new Error("rooms: signaling exchange timed out");
-					// Acceptance and answer are two milestones of one exchange. Refusing
-					// both makes whichever one the caller awaits terminal.
-					row.rejectOfferReady(error);
-					row.answer?.reject(error);
-				},
-				SIGNAL_EXCHANGE_TIMEOUT_MS,
-			);
-			const settle = <T extends unknown[]>(finish: (...args: T) => void) => (...args: T): void => {
-				if (row.answer == null) return;
-				clearTimeout(timer);
-				row.answer = null;
-				finish(...args);
-			};
-			row.answer = {
-				resolve: settle(resolve),
-				reject: settle(reject),
-			};
-		});
-		// tolerant: the caller awaits `answer` and receives its refusal. This
-		// handler only keeps a refusal that lands before the await from
-		// surfacing as an unhandled rejection.
-		void answer.catch(() => {});
+		const answer = Promise.withResolvers<string>();
+		row.offer = { phase: "pending", answer };
 		try {
-			await ask(
+			const request = ask(
 				this.session,
 				this.directory,
 				SIGNAL_OFFER,
 				[designator, sdp, row.reply],
 				"the directory did not answer a signaling offer",
 			);
+			// The peer can answer before the directory confirms admission. Both
+			// replies must arrive before the exchange deadline can be retired.
+			const [, , sdpAnswer] = await answerWithin(
+				Promise.all([request, row.offerReady.promise, answer.promise]),
+				"rooms: signaling exchange timed out",
+				SIGNAL_EXCHANGE_TIMEOUT_MS,
+			);
+			return sdpAnswer;
 		} catch (error) {
-			row.rejectOfferReady(error);
-			row.answer?.reject(error);
+			// Early ICE candidates are still waiting for an exchange id.
+			row.offerReady.reject(error);
+			throw error;
+		} finally {
+			row.offer = { phase: "settled" };
 		}
-		await row.offerReady;
-		return await answer;
 	}
 
 	/** Answer exchange `id` with this member's SDP answer (the answering half). */
@@ -128,7 +116,7 @@ export class DirectorySignaling {
 	 * side already supplies the id it received with the offer. */
 	async signalCandidate(key: string, ice: string): Promise<void> {
 		const row = this.#signals.get(key);
-		const id = row === undefined ? key : await row.offerReady;
+		const id = row == null ? key : await row.offerReady.promise;
 		await this.session.tell(this.directory, SIGNAL_CANDIDATE, [id, ice]);
 	}
 
@@ -145,13 +133,12 @@ export class DirectorySignaling {
 			row.sink = null;
 			if (this.#signals.get(designator) === row) this.#signals.delete(designator);
 			const stopped = new Error("rooms: signaling exchange stopped");
-			row.rejectOfferReady(stopped);
-			row.answer?.reject(stopped);
-			if (!row.offerStarted) {
+			rejectOffer(row, stopped);
+			if (row.offer.phase === "idle") {
 				this.releaseLocal(row.reply);
 				return;
 			}
-			void row.offerReady.then(
+			void row.offerReady.promise.then(
 				(id) => this.session.tell(this.directory, SIGNAL_DONE, [id]),
 				() => {},
 			).catch((error) => {
@@ -168,8 +155,7 @@ export class DirectorySignaling {
 		const replies: Ref[] = [];
 		const error = new Error(reason);
 		for (const row of this.#signals.values()) {
-			row.rejectOfferReady(error);
-			row.answer?.reject(error);
+			rejectOffer(row, error);
 			replies.push(row.reply);
 		}
 		this.#signals.clear();
@@ -179,17 +165,12 @@ export class DirectorySignaling {
 	#signalRow(designator: string): SignalRow {
 		let row = this.#signals.get(designator);
 		if (row === undefined) {
-			let resolveOfferReady!: (id: string) => void;
-			let rejectOfferReady!: (reason?: unknown) => void;
-			const offerReady = new Promise<string>((resolve, reject) => {
-				resolveOfferReady = resolve;
-				rejectOfferReady = reject;
-			});
+			const offerReady = Promise.withResolvers<string>();
 			// tolerant: an offerer or answerer that needs this exchange's id awaits
 			// `offerReady` and receives its rejection there. A row nobody waits on
 			// has nobody to tell, and its loss is an exchange nobody used. This
 			// handler only covers the window before a waiter arrives.
-			void offerReady.catch(() => {});
+			void offerReady.promise.catch(() => {});
 			const handleVerb: Behavior = (verb, args) => {
 				const caller = this.sessionFor();
 				if (caller == null) throw new Error("a signaling reply is reachable only during a session turn");
@@ -207,7 +188,7 @@ export class DirectorySignaling {
 					) {
 						throw new Error("signalAccepted needs one bounded exchange id");
 					}
-					fresh.resolveOfferReady(args[0]);
+					fresh.offerReady.resolve(args[0]);
 					return null;
 				}
 				if (verb === SIG_ANSWER) {
@@ -217,7 +198,7 @@ export class DirectorySignaling {
 					) {
 						throw new Error("signalAnswer needs one bounded session description");
 					}
-					fresh.answer?.resolve(args[0]);
+					if (fresh.offer.phase === "pending") fresh.offer.answer.resolve(args[0]);
 					return null;
 				}
 				if (verb === SIG_CANDIDATE) {
@@ -239,8 +220,7 @@ export class DirectorySignaling {
 					}
 					const reason = args[0];
 					const error = new Error(`rooms: ${reason}`);
-					fresh.rejectOfferReady(error);
-					fresh.answer?.reject(error);
+					rejectOffer(fresh, error);
 					return null;
 				}
 				throw new Error(`signaling reply has no method ${verb}`);
@@ -248,10 +228,7 @@ export class DirectorySignaling {
 			const fresh: SignalRow = {
 				reply: this.session.spawn(handleVerb),
 				offerReady,
-				resolveOfferReady,
-				rejectOfferReady,
-				offerStarted: false,
-				answer: null,
+				offer: { phase: "idle" },
 				sink: null,
 			};
 			this.#signals.set(designator, fresh);
