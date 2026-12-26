@@ -52,7 +52,7 @@ const PublicationProbe = harness.PublicationProbe;
 
 test "Host aggregate footprint and supported verb shapes stay within their budgets" {
     try std.testing.expect(Host.InitError == error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater });
-    try std.testing.expect(Host.RuntimeAdoptionError == error{ ReenteredHost, HostClosing, HostNotQuiescent });
+    try std.testing.expect(Host.RuntimeAdoptionError == error{ WrongThread, ReenteredHost, HostClosing, HostNotQuiescent });
     try std.testing.expectEqual(@as(usize, 4), @typeInfo(Host.LifecyclePhase).@"enum".field_names.len);
     try std.testing.expectEqual(@as(usize, 12), @typeInfo(Host.Options).@"struct".field_names.len);
 

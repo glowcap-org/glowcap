@@ -96,6 +96,37 @@ test "a contextless Host keeps its queued dial when driver adoption is refused" 
     try expectOk(released);
 }
 
+const ForeignAdoption = struct {
+    host: ?*cd.GlowcapHost,
+    loop: ?*cdrv.GlowcapDriverLoop = null,
+    code: i32 = c.GLOWCAP_OK,
+    named_wrong_thread: bool = false,
+
+    fn take(self: *ForeignAdoption) void {
+        self.code = cdrv.glowcap_driver_take_host(self.host, &driver_options_1s, &self.loop);
+        var text: [128]u8 = undefined;
+        const len = cdrv.glowcap_driver_last_error(&text, text.len);
+        self.named_wrong_thread = std.mem.find(u8, text[0..@min(len, text.len)], "WrongThread") != null;
+    }
+};
+
+test "a Host one thread drives does not transfer to a driver on another" {
+    var owned = try newByteFedHost(0x36, null);
+    defer owned.deinit();
+    var action: cd.GlowcapHostAction = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_next_action(owned.host, &action));
+
+    var foreign: ForeignAdoption = .{ .host = owned.host };
+    const thread = try std.Thread.spawn(.{}, ForeignAdoption.take, .{&foreign});
+    thread.join();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
+    try std.testing.expect(foreign.named_wrong_thread);
+    try std.testing.expect(foreign.loop == null);
+
+    // The refusal moved nothing, so the driving thread still adopts.
+    try expectOk(cdrv.glowcap_driver_take_host(owned.host, &driver_options_1s, &owned.raw));
+}
+
 test "a quiescent byte-fed Host transfers exclusively to the driver" {
     var owned = try newByteFedHost(0x31, null);
     defer owned.deinit();

@@ -190,10 +190,7 @@ pub fn glowcap_host_new_in(
 /// as 0 or 1.
 pub fn glowcap_host_release_on_drop(host: ?*GlowcapHost, out_enabled: ?*u32) callconv(.c) i32 {
     shared.lastErrorClear();
-    const inst = instanceFrom(host) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const slot = out_enabled orelse return GLOWCAP_ERR_NULL_POINTER;
-    slot.* = @intFromBool(inst.core.releaseOnDrop());
-    return GLOWCAP_OK;
+    return host_lifecycle.releaseOnDrop(host, out_enabled);
 }
 
 /// Set the Host-wide release-on-drop setting (ADR-0025) for capabilities the
