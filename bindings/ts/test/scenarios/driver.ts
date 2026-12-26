@@ -256,6 +256,15 @@ export async function run(managed: Runtime): Promise<void> {
 			assert(await session.send(retained, "double", [21n]) === 42n, "the other occurrence stays usable");
 			session.release(retained);
 
+			session.host.publish("local-double", () => -1n);
+			const projected = session.publishedRef("local-double");
+			assert(projected !== null, "the Session publication still exists");
+			assert(
+				await session.send(projected, "double", [21n]) === 42n,
+				"a Host alias cannot redirect the Session actor",
+			);
+			session.release(projected);
+
 			await session.close();
 		}
 

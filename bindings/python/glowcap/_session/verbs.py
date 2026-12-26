@@ -304,12 +304,8 @@ class _VerbsMixin:
         if rc == _abi.ERR_NOT_FOUND:
             return None
         _check_host(rc)
-        ref = self._host.gc.adopt_ref(out.id)
-        if ref.id not in self._hosted:
-            ctx = self._host._publications.get(name)
-            if ctx is not None:
-                self._hosted[ref.id] = ctx
-        return ref
+        # Only the native lookup knows whether a Session actor shadows the Host alias.
+        return self._host.gc.adopt_ref(out.id)
 
     def release(self, ref: Ref) -> None:
         """Deterministically give back one application capability retain.

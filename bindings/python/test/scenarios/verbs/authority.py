@@ -169,6 +169,12 @@ async def _forwarding_proxy_local_call() -> None:
         assert await session.send(retained, "double", [21]) == 42
         session.release(retained)
 
+        session.host.publish("local-double", lambda *_: -1)
+        projected = session.published_ref("local-double")
+        assert projected is not None
+        assert await session.send(projected, "double", [21]) == 42, "Host alias redirected the Session actor"
+        session.release(projected)
+
         await session.close()
         await asyncio.wait_for(serve_task, timeout=5)
     finally:

@@ -29,7 +29,7 @@ import { traceDetachHost, traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
 import { releaseHostState, retireHostFinalizerState, unregisterHostFinalizer } from "./finalizer.ts";
-import { HostState } from "./state.ts";
+import { hostGc, HostState } from "./state.ts";
 
 // One encoder/decoder pair for the whole module: both are stateless here.
 
@@ -120,12 +120,11 @@ export abstract class HostLifecycle extends HostState {
 		this._sessions.clear();
 		unregisterHostFinalizer(this);
 		traceDetachHost(raw);
-		this._gc.retire();
+		hostGc(this).retire();
 		this._raw = NULL;
 		this._endRetryTick();
 		this._connectors.clear();
 		this._behaviorEntries.clear();
-		this._publications.clear();
 		this.hosted.clear();
 		this.clearVowRows();
 		try {
@@ -210,11 +209,10 @@ export abstract class HostLifecycle extends HostState {
 		this._sessions.clear();
 		retireHostFinalizerState(this._finalizerState);
 		this.clearVowRows();
-		this._gc.retire();
+		hostGc(this).retire();
 		this._raw = NULL;
 		this._endRetryTick();
 		this._behaviorEntries.clear();
-		this._publications.clear();
 		this._connectors.clear();
 		this.hosted.clear();
 		await this._joinSessionRetirements(sessions, failure);

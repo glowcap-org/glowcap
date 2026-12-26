@@ -21,10 +21,8 @@
 // reports.
 
 import type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "@glowcap/runtime/adapter";
-import { type AbiLayout, layoutFromWasmDescriptor } from "@glowcap/runtime/adapter";
-import { INTERNAL, INVALID_ARGUMENT } from "@glowcap/abi";
-
-class StagingAllocationError extends Error {}
+import { type AbiLayout, layoutFromWasmDescriptor, StagingAllocationError } from "@glowcap/runtime/adapter";
+import { INVALID_ARGUMENT } from "@glowcap/abi";
 
 /** The wasm exports the adapter itself drives; every `glowcap_*` symbol the
  * runtime asks for is looked up dynamically on the same exports object. */
@@ -229,18 +227,7 @@ export function makeWebAdapter(
 			}
 			depth += 1;
 			try {
-				let lowered;
-				try {
-					lowered = def.parameters.map((t, i) => lowerArg(t, args[i]));
-				} catch (error) {
-					// Only pre-call allocation failure proves the release was
-					// refused. The Host already retries this status when idle.
-					if (
-						error instanceof StagingAllocationError &&
-						(name === "glowcap_host_ref_release" || name === "glowcap_host_resolver_abandon")
-					) return INTERNAL;
-					throw error;
-				}
+				const lowered = def.parameters.map((t, i) => lowerArg(t, args[i]));
 				const ret = fn(...lowered);
 				// Copy out-parameter buffers back so the callee's writes reach the
 				// caller's JS buffer. An annotated table (`SymbolDef.outBuffers`)

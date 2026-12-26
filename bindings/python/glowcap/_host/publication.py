@@ -13,7 +13,7 @@ from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host, _SessionLimitOptions
 from .._ffi_ocapn import _byte_buf, _Reference
 from .._promise import RemotePromise, _retain_promise_id
-from .._trampoline import _TRAMPOLINE, _BehaviorEntry
+from .._trampoline import _HOSTED_FREE, _TRAMPOLINE, _BehaviorEntry
 from .._trampoline import _register_behavior as _register_global_behavior
 from .._trampoline import _unregister_behavior as _unregister_global_behavior
 from .._value import Behavior, Ref
@@ -208,22 +208,16 @@ class _PublicationMixin(HostMixinBase):
         # A Host publication is bound to no single session: its forwards always go
         # through the host, and a turn it runs belongs to whichever session
         # the deliver arrived on.
-        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         data = name.encode()
         buf, ptr = _byte_buf(data)
+        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         try:
-            _check_host(_host.glowcap_host_publish(self.raw, ptr, len(data), _TRAMPOLINE, ctypes.c_void_p(ctx), None))
+            _check_host(
+                _host.glowcap_host_publish(self.raw, ptr, len(data), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE)
+            )
         except BaseException:
-            # free = NULL: the C tier never owns the row, so a refused publish
-            # must drop it here or the registry pins the behavior forever.
             self._unregister_behavior(ctx)
             raise
-        prior = self._publications.get(name)
-        if prior is not None:
-            # Replacement moves discovery only. Existing capabilities and
-            # deposited gifts can still call the old actor.
-            self._displaced_publications.append(prior)
-        self._publications[name] = ctx
 
     def publish_reference(self, reference: Ref, entropy: bytes | None = None) -> str:
         """Publish the exact held reference, preserving its original authority.
@@ -259,11 +253,6 @@ class _PublicationMixin(HostMixinBase):
         if rc == _abi.ERR_NOT_FOUND:
             return False
         _check_host(rc)
-        # The alias is gone but the actor is not: its trampoline row moves to
-        # the displaced list, as a replacement displaces one.
-        prior = self._publications.pop(name, None)
-        if prior is not None:
-            self._displaced_publications.append(prior)
         self.schedule_kick()
         return True
 
@@ -286,23 +275,20 @@ class _PublicationMixin(HostMixinBase):
             entropy_bytes = bytes(entropy)
             if len(entropy_bytes) != width:
                 raise GlowcapError(_ERR_INVALID_ARGUMENT, f"durable entropy must be exactly {width} bytes")
-        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         ebuf, eptr = _byte_buf(entropy_bytes)
         swiss_len = _abi.HOST_DURABLE_SWISS_LEN
         out = (ctypes.c_ubyte * swiss_len)()
+        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         try:
             written = _host.glowcap_host_publish_durable(
-                raw, eptr, len(entropy_bytes), _TRAMPOLINE, ctypes.c_void_p(ctx), None, out, swiss_len
+                raw, eptr, len(entropy_bytes), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE, out, swiss_len
             )
             if written <= 0:
                 _check_host(written)
         except BaseException:
-            # free = NULL: the C tier never owns the row, so a refused publish
-            # must drop it here or the registry pins the behavior forever.
             self._unregister_behavior(ctx)
             raise
         name = bytes(out[:written]).decode("ascii")
-        self._publications[name] = ctx
         self.schedule_kick()
         return name
 
@@ -337,9 +323,6 @@ class _PublicationMixin(HostMixinBase):
         if rc == _abi.ERR_NOT_FOUND:
             return False
         _check_host(rc)
-        prior = self._publications.pop(swiss, None)
-        if prior is not None:
-            self._displaced_publications.append(prior)
         self.schedule_kick()
         return True
 

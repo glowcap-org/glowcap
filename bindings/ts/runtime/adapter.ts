@@ -10,3 +10,6 @@
 export * from "./internal/ffi/surface.ts";
 export type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef } from "./internal/ffi/runtime.ts";
 export { type AbiLayout, layoutFromWasmDescriptor } from "./internal/layout.ts";
+
+/** The adapter could not stage the arguments. The native function never ran. */
+export class StagingAllocationError extends Error {}

@@ -41,7 +41,8 @@ import {
 } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
 import { settled } from "../settled.ts";
-import { adoptOwnedRef, type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
+import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
+import { hostGc } from "./state.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
 const utf8Decoder = new TextDecoder();
@@ -137,7 +138,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			await this.kickActions();
 			return finishFetch(await this.awaitVow(vow), operation, this);
 		} finally {
-			this._gc.parkVow(vow);
+			hostGc(this).parkVow(vow);
 		}
 	}
 
@@ -267,9 +268,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
-		// Replacement moves discovery only. Existing capabilities and deposited
-		// gifts can still call the old actor.
-		this._publications.set(name, ctx);
 		this.scheduleKick();
 	}
 
@@ -309,7 +307,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			throw err;
 		}
 		const name = utf8Decoder.decode(swiss.subarray(0, written));
-		this._publications.set(name, ctx);
 		this.scheduleKick();
 		return name;
 	}
@@ -335,7 +332,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
-		return this[adoptOwnedRef](outU64(out));
+		return hostGc(this).adoptRef(outU64(out));
 	}
 
 	/** Eventual-send `verb(args)` to `target` at its actual home, local or
@@ -378,7 +375,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			await this.kickActions();
 			return await this.awaitVow(vow);
 		} finally {
-			this._gc.parkVow(vow);
+			hostGc(this).parkVow(vow);
 		}
 	}
 
@@ -429,9 +426,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		if (hostedId !== undefined && this.hosted.get(hostedId) === ctx) this.hosted.delete(hostedId);
 		this._behaviorEntries.delete(ctx);
 		this._finalizerState.behaviorIds.delete(ctx);
-		for (const [name, held] of this._publications) {
-			if (held === ctx) this._publications.delete(name);
-		}
 	}
 
 	/** Undo a refused callback mint before it joins Host authority. */
@@ -471,7 +465,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const rc = hostS.glowcap_host_remove_durable(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
-		this._publications.delete(swiss);
 		this.scheduleKick();
 		return true;
 	}
@@ -485,17 +478,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const rc = hostS.glowcap_host_unpublish(this._raw, ab(bytes), BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
-		this._publications.delete(name);
 		this.scheduleKick();
 		return true;
-	}
-
-	/** The trampoline ctx of the Host publication published under `name`, or undefined
-	 * when this host published none. Binding-internal: `Session.publishedRef`
-	 * uses it to record the Host identity a session surfaced for the Host publication,
-	 * so a local send to that identity composes in process. */
-	publicationCtx(name: string): bigint | undefined {
-		return this._publications.get(name);
 	}
 
 	/** Track a live session by its session address. Binding-internal: the

@@ -30,7 +30,7 @@ import {
 	publishHosted,
 	spawnHosted,
 } from "./trampoline.ts";
-import { adoptOwnedRef, type Argument, type Behavior, Ref, type SessionProfile } from "./value.ts";
+import { type Argument, type Behavior, Ref, type SessionProfile } from "./value.ts";
 import { awaitMinted, fetchLike, listenFar, RemotePromise } from "./promise.ts";
 import { type PartnerIdentity } from "./session/identity.ts";
 
@@ -288,7 +288,7 @@ export class Session {
 		const pending = outU64(vow);
 		return pending !== 0n
 			? await awaitMinted(this.#state, pending, "owned")
-			: this.#state.hostOwner[adoptOwnedRef](outU64(reference));
+			: this.#state.adoptOwnedRef(outU64(reference));
 	}
 
 	/** Spawn a local actor and return an owned capability to it. The `Ref`
@@ -334,17 +334,9 @@ export class Session {
 		);
 		if (code === NOT_FOUND) return null;
 		checkHost(code);
-		const ref = this.#state.hostOwner[adoptOwnedRef](outU64(out));
-		// Join the Host publication to the identity this session surfaced, so a
-		// later local send to the returned Ref composes in process. Skipped when the
-		// identity is already known: `publish` on this session recorded its own.
-		if (!this.#state.hosted.has(ref.id)) {
-			const ctx = this.#state.hostOwner.publicationCtx(name);
-			if (ctx !== undefined) {
-				this.#state.hosted.set(ref.id, ctx);
-			}
-		}
-		return ref;
+		// A Session publication can shadow a Host alias. Only the native
+		// lookup knows which actor owns this newly projected identity.
+		return this.#state.adoptOwnedRef(outU64(out));
 	}
 
 	/** Wrap `target` (local or far) in a revocable caretaker (ADR-0016).

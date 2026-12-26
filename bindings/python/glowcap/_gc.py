@@ -235,11 +235,13 @@ class HostGc:
         ptr = ctypes.byref(c_ref)
         ref._set_released(True)
         rc = _host.glowcap_host_ref_release(host_raw, ptr, 1)
-        if _abi.release_result_consumed(rc):
-            self.disarm(ref)
-        else:
+        if not _abi.release_result_consumed(rc):
             ref._set_released(False)
+            raise _host_error(_abi.release_result_code(rc))
+        self.disarm(ref)
         failure = _release_failure(rc)
+        if self._h is not None:
+            self._h.kick()
         if failure is not None:
             raise failure
 

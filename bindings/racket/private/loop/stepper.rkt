@@ -6,7 +6,6 @@
 (require ffi/unsafe
          ffi/unsafe/atomic
          ffi/unsafe/port
-         "../late.rkt"
          racket/random
          "../constants.rkt"
          "../ffi-driver.rkt"
@@ -32,10 +31,6 @@
          "accept-queue.rkt"
          "dial-waiter.rkt"
          "events.rkt")
-
-(late-require
- ["../gc.rkt"
-  (host-gc-pending?)])
 
 (provide (struct-out driver-loop)
          (struct-out loop-listener)
@@ -299,11 +294,7 @@
           (error 'glowcap-loop "the loop readiness fd cannot be registered for polling"))
         (define stop (semaphore-peek-evt (driver-loop-stop-sema lp)))
         (define progress (pump-wake-evt m))
-        ;; Snapshot progress before testing the queue. An enqueue before the
-        ;; snapshot leaves `host-gc-pending?` true; one after it posts this exact
-        ;; generation. Either way the owner cannot sleep past finalizer work.
-        (unless (host-gc-pending? m)
-          (park 'glowcap-loop #:ms (loop-step-wait-ms lp) sema stop progress))
+        (park 'glowcap-loop #:ms (loop-step-wait-ms lp) sema stop progress)
         (loop))))
   ;; After an FFI release the fd is gone (release-from-a-fire deregisters
   ;; it first, in `loop-prestop!`'s self arm); deregister only a live one.

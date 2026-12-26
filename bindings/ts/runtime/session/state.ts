@@ -50,7 +50,7 @@ import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import { adoptOwnedRef } from "../value.ts";
+import { hostGc } from "../host/state.ts";
 import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
@@ -203,8 +203,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	registerBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
 		return this.#host.registerHostedBehavior(entry, ffiOwned);
 	}
-	[adoptOwnedRef](id: bigint): Ref {
-		return this.#host[adoptOwnedRef](id);
+	adoptOwnedRef(id: bigint): Ref {
+		return hostGc(this.#host).adoptRef(id);
 	}
 	unregisterBehavior(id: bigint): void {
 		this.#host.unregisterHostedBehavior(id);

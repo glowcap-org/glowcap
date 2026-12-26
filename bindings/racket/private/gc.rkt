@@ -257,7 +257,7 @@
          (adopt-host-reference m id))))))
 
 ;; Adopt one C retain or transfer it to the Host release queue on failure.
-(define (adopt-host-reference m id)
+(define (adopt-host-reference m id [install! void])
   (define gs (host-gc-state m))
   (define weak-host (make-weak-box m))
   (define projected #f)
@@ -268,6 +268,7 @@
                        (when token (set-box! token #f)))
                      (queue-release! weak-host gs (cons 'ref id))
                      (raise failure))])
+    (install!)
     (set! projected (make-ref/internal id))
     (track-host-ref! m projected)))
 

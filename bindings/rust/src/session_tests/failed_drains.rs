@@ -396,6 +396,15 @@ async fn a_release_without_memory_waits_and_stops_no_other_work() {
 /// once an interval. The partner hears of the release that works.
 #[tokio::test(start_paused = true)]
 async fn an_idle_host_tries_a_kept_release_again() {
+	idle_release(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_explicit_release_reaches_an_idle_partner() {
+	idle_release(true).await;
+}
+
+async fn idle_release(explicit: bool) {
 	struct Freed(Rc<Cell<bool>>);
 	impl Drop for Freed {
 		fn drop(&mut self) {
@@ -431,17 +440,22 @@ async fn an_idle_host_tries_a_kept_release_again() {
 			tokio::time::sleep(RETRY).await;
 			let held = held.take().unwrap();
 			let shared = server.shared();
-			shared.kicks.release_starved.set(true);
-			drop(held);
-			tokio::time::sleep(RETRY * 3 + RETRY / 2).await;
-			assert!(crate::gc::parked(&shared));
-			assert!(shared.drain().await.unwrap(), "a kept release pauses the drains");
-			assert!(crate::gc::parked(&shared));
-			shared.kicks.release_starved.set(false);
-			tokio::time::sleep(RETRY / 4).await;
-			assert!(crate::gc::parked(&shared), "tried before its interval");
-			tokio::time::sleep(RETRY).await;
-			assert!(!crate::gc::parked(&shared), "never tried again");
+			if explicit {
+				server.release(&held).unwrap();
+				tokio::time::sleep(RETRY).await;
+			} else {
+				shared.kicks.release_starved.set(true);
+				drop(held);
+				tokio::time::sleep(RETRY * 3 + RETRY / 2).await;
+				assert!(crate::gc::parked(&shared));
+				assert!(shared.drain().await.unwrap(), "a kept release pauses the drains");
+				assert!(crate::gc::parked(&shared));
+				shared.kicks.release_starved.set(false);
+				tokio::time::sleep(RETRY / 4).await;
+				assert!(crate::gc::parked(&shared), "tried before its interval");
+				tokio::time::sleep(RETRY).await;
+				assert!(!crate::gc::parked(&shared), "never tried again");
+			}
 			// The partner frees an actor nothing holds at the end of a later turn.
 			let local = ending.dialed.spawn(|_, _| Ok(Argument::Void)).unwrap();
 			ending.dialed.send(&local, "run", &[]).await.unwrap();

@@ -268,7 +268,6 @@ export enum Reachability {
 
 export let isReference: (v: unknown) => v is Ref;
 export let setRefReleased: (ref: Ref, released: boolean) => void;
-export const adoptOwnedRef = Symbol("adoptOwnedRef");
 
 // ── Capability layer: `Ref`, `Behavior`, and `Forward` over the one value
 // vocabulary above. There is no second application tree to lower or lift.

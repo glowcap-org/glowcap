@@ -324,10 +324,9 @@
            (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
                                          tramp #f #f))
          (check/host rc)
-         (install!)
-         (define id (GlowcapReference-id p))
-         (bind-export! v actor id)
-         (adopt-host-reference m id)))]
+         (GlowcapReference-id p))
+       (lambda (id)
+         (adopt-host-reference m id (lambda () (install!) (bind-export! v actor id)))))]
     [else
      (define turn (current-turn-for c))
      (define bound (box #f))
@@ -343,11 +342,13 @@
                (glowcap_host_turn_spawn turn tramp ctx free)
                (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
          (check/host rc)
-         (install!)
-         (define id (GlowcapReference-id p))
-         (bind-export! v actor id)
-         (set-box! bound id)
-         (adopt-host-reference m id)))]))
+         (GlowcapReference-id p))
+       (lambda (id)
+         (adopt-host-reference m id
+           (lambda ()
+             (set-box! bound id)
+             (install!)
+             (bind-export! v actor id)))))]))
 
 ;; ADR-0016 caretaker factory: spawn a forwarding actor over `target`, host
 ;; it, and record the live box for `revoke-caretaker!`. Session's

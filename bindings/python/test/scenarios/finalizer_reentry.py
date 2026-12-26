@@ -38,7 +38,7 @@ def run() -> None:
     host_gc = HostGc()
     host_gc.bind(_QuietGcHandle())
     journal = _RuntimeFailureQueue(4)
-    host_state = _host_finalizer._HostFinalizerState(1, {}, [], {}, None, 0)
+    host_state = _host_finalizer._HostFinalizerState(1, None, 0)
     driver_state = _driver_finalizer._DriverFinalizerState(1)
 
     def finalize_under_each_lock() -> None:

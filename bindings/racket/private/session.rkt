@@ -26,6 +26,7 @@
 ;; never stops this side reading.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          "constants.rkt"
          "abi-value.rkt"
          "ffi-ocapn.rkt"
@@ -262,12 +263,14 @@
   (define nb (string->bytes/utf-8 name))
   (call-with-host m
     (lambda ()
-      (define-values (rc capability)
-        (glowcap_host_session_published_ref
-         (session-ptr c) (pin-immobile nb) (bytes-length nb)))
-      (cond
-        [(= rc ERR-NOT-FOUND) #f]
-        [else (check/host rc) (adopt-host-reference m (GlowcapReference-id capability))]))))
+      (call-as-atomic
+       (lambda ()
+         (define-values (rc capability)
+           (glowcap_host_session_published_ref
+            (session-ptr c) (pin-immobile nb) (bytes-length nb)))
+         (cond
+           [(= rc ERR-NOT-FOUND) #f]
+           [else (check/host rc) (adopt-host-reference m (GlowcapReference-id capability))]))))))
 
 ;; Wrap `target` in a revocable caretaker (ADR-0016). Returns the proxy capability
 ;; to hand a partner; every call through it forwards to `target` until

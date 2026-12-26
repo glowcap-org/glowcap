@@ -13,7 +13,6 @@ from .._errors import _host_error
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
 from .._trampoline import _inside_turn
-from .._trampoline import _unregister_behavior as _unregister_global_behavior
 
 # A finalizer cannot report an FFI release refusal. Same-thread callback
 # finalization uses the post-turn queue below; any other refusal transfers into
@@ -26,19 +25,14 @@ _deferred_finalizer_states: _DeferredReleases[_HostFinalizerState] = _DeferredRe
 class _HostFinalizerState:
     """Raw Host authority that may outlive the Python wrapper.
 
-    The finalizer owns no Host, Session, loop, or behavior closure. The integer
-    trampoline ids are enough to retire the process-global registry after the
-    FFI Host has stopped calling it. Retaining ``context`` keeps a custom
-    allocator alive until that release completes.
+    Native actor retirement unregisters callbacks. Only the allocator
+    context must survive until the raw Host release completes.
     """
 
-    __slots__ = ("raw", "publications", "displaced", "hosted", "context", "diagnostic_id")
+    __slots__ = ("raw", "context", "diagnostic_id")
 
-    def __init__(self, raw, publications, displaced, hosted, context, diagnostic_id) -> None:
+    def __init__(self, raw, context, diagnostic_id) -> None:
         self.raw = raw
-        self.publications = publications
-        self.displaced = displaced
-        self.hosted = hosted
         self.context = context
         self.diagnostic_id = diagnostic_id
 
@@ -92,12 +86,6 @@ def _report_finalizer_release_failure(state: _HostFinalizerState, failure: BaseE
 def _retire_finalizer_state(state: _HostFinalizerState) -> None:
     """Retire wrapper state after its driver already released the FFI Host."""
     state.raw = None
-    behavior_ids = set(state.publications.values()) | set(state.displaced) | set(state.hosted.values())
-    for ctx in behavior_ids:
-        _unregister_global_behavior(ctx)
-    state.publications.clear()
-    state.displaced.clear()
-    state.hosted.clear()
     context = state.context
     state.context = None
     if context is not None:
@@ -112,7 +100,7 @@ def _defer_finalizer_state(state: _HostFinalizerState) -> None:
 
 def _release_unpublished_host(raw, context) -> BaseException | None:
     """Release construction-owned Host authority without orphaning its Context."""
-    state = _HostFinalizerState(raw, {}, [], {}, context, 0)
+    state = _HostFinalizerState(raw, context, 0)
     rc = _host.glowcap_host_release(raw)
     if _abi.release_result_consumed(rc):
         _retire_finalizer_state(state)

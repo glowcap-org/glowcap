@@ -5,6 +5,7 @@
 // the release queue directly. Public
 // vow lifetime is mandatory and uses the same Host-owned scheduler.
 
+import { StagingAllocationError } from "./adapter.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
@@ -156,7 +157,13 @@ export class HostGc {
 		const bytes = ab(refStruct(ref));
 		// A committed release can run a callback before returning.
 		setRefReleased(ref, true);
-		const rc = hostS.glowcap_host_ref_release(hostRaw, bytes, 1n);
+		let rc;
+		try {
+			rc = hostS.glowcap_host_ref_release(hostRaw, bytes, 1n);
+		} catch (error) {
+			if (error instanceof StagingAllocationError) setRefReleased(ref, false);
+			throw error;
+		}
 		if (releaseResultConsumed(rc)) this.disarm(ref);
 		else setRefReleased(ref, false);
 		return rc;
@@ -209,6 +216,11 @@ export class HostGc {
 					ids?.delete(entry);
 					if (rc !== OK) h.recordRelease(hostError(releaseResultCode(rc)));
 				}
+			} catch (error) {
+				// Staging failed before the native call. Keep this occurrence
+				// and the untouched suffix for the Host's memory retry.
+				if (!(error instanceof StagingAllocationError)) throw error;
+				kept = true;
 			} finally {
 				if (this.#h === h) {
 					if (read < queue.length) queue.copyWithin(write, read);

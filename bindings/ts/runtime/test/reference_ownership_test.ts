@@ -3,6 +3,7 @@
 // states.
 import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { real, replacing } from "../../test/host_calls.ts";
+import { StagingAllocationError } from "../adapter.ts";
 import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
 import { L } from "../internal/layout.ts";
@@ -269,4 +270,26 @@ Deno.test("a release pass keeps retries, interrupted work and new arrivals in or
 		assertDeepEquals(attempts.slice(3).map(Number), [7, 11, 17, 19]);
 		assertEquals(gc.pending.length, 0);
 	});
+});
+
+Deno.test("a staging refusal preserves both explicit and parked release rights", async () => {
+	await using host = new Host();
+	const ref = host.spawn(() => null);
+	const failure = new StagingAllocationError("no staging memory");
+	let attempts = 0;
+	await replacing({
+		glowcap_host_ref_release() {
+			attempts++;
+			if (attempts === 1) assert(ref.released, "the handle must be reserved across callbacks");
+			throw failure;
+		},
+	}, async () => {
+		assertEquals(await assertRejects(async () => host.release(ref)), failure);
+		assert(!ref.released);
+		host.discardGcArgument(ref);
+		host.drainGc();
+	});
+	assert(attempts >= 2);
+	host.drainGc();
+	assertEquals(host.takeFailures().length, 0);
 });

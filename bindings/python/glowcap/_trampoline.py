@@ -507,22 +507,22 @@ def _spawn_hosted(session, behavior) -> Ref:
 def _publish_hosted(session, name: str, behavior) -> Ref:
     # Register + publish by swiss name; records the Host id in hosted.
     session.guard_open()
-    ctx = session.host._register_behavior(_actor_entry(session, behavior))
     swiss = name.encode()
     buf, ptr = _byte_buf(swiss)
     out = _Reference()
+    entry = _actor_entry(session, behavior)
+    ctx = session.host._register_behavior(entry)
     try:
         _check_host(
             _host.glowcap_host_session_publish(
-                session.raw, ptr, len(swiss), _TRAMPOLINE, ctypes.c_void_p(ctx), None, ctypes.byref(out)
+                session.raw, ptr, len(swiss), _TRAMPOLINE, ctypes.c_void_p(ctx), _HOSTED_FREE, ctypes.byref(out)
             )
         )
     except BaseException:
-        # free = NULL: the C tier never owns the row, so a refused publish
-        # must drop it here or the registry pins the behavior forever.
         session.host._unregister_behavior(ctx)
         raise
     ref_id = out.id
+    entry.hosted_id = ref_id
     session.hosted[ref_id] = ctx
     return session.host.gc.adopt_ref(ref_id)
 

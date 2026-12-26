@@ -6,6 +6,7 @@
 (require ffi/unsafe
          "../../glowcap.rkt"
          "../../private/session.rkt"
+         (only-in "../../private/pump.rkt" pump-wake-evt)
          "../../private/host.rkt"
          "../../private/constants.rkt"
          (only-in "../../private/action.rkt" host-commit!)
@@ -40,6 +41,9 @@
   (define waiting (host-send-promise m actor 'wait))
   (call-with-host m (lambda () (release-retain! m unknown-id)))
   (discard-host-argument! m (make-ref/internal unknown-id))
+  (expect (sync/timeout 0 (pump-wake-evt m)) "a new reader sees already queued finalizers")
+  (expect (not (sync/timeout 0 (pump-wake-evt m #:drains-gc? #f)))
+          "a writer waiting only for output cannot spin on finalizers")
   (park-vow-release! m (session-vow-id waiting) (box #t))
   (drain-host-gc! m)
   (expect (not (hash-ref (host-vows m) (session-vow-id waiting) #f))

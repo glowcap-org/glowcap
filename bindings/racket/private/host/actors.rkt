@@ -54,7 +54,8 @@
             (glowcap_host_turn_spawn turn tramp ctx free)
             (glowcap_host_spawn (host-ptr m) tramp ctx free)))
       (check/host rc)
-      (adopt-host-reference m (GlowcapReference-id capability)))))
+      (GlowcapReference-id capability))
+    (lambda (id) (adopt-host-reference m id))))
 
 ;; Commit `mint` with the far arguments lowered.
 (define (call-with-host-mint m args mint)
