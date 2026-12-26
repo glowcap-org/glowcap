@@ -24,35 +24,7 @@ import type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbo
 import { type AbiLayout, layoutFromWasmDescriptor, StagingAllocationError } from "@glowcap/runtime/adapter";
 import { INVALID_ARGUMENT, WASM_LAYOUT_STRUCTS } from "@glowcap/abi";
 
-/** The wasm exports the adapter itself drives; every `glowcap_*` symbol the
- * runtime asks for is looked up dynamically on the same exports object. */
-type HostFunctions = {
-	glowcap_wasm_alloc: (len: number) => number;
-	glowcap_wasm_free: (ptr: number, len: number) => void;
-	glowcap_wasm_abi_layout: (out: number, cap: number) => number;
-	glowcap_wasm_behavior_trampoline_addr: () => number;
-	glowcap_wasm_hosted_free_trampoline_addr: () => number;
-};
-
-const arities: { [K in keyof HostFunctions]: Parameters<HostFunctions[K]>["length"] } = {
-	glowcap_wasm_alloc: 1,
-	glowcap_wasm_free: 2,
-	glowcap_wasm_abi_layout: 2,
-	glowcap_wasm_behavior_trampoline_addr: 0,
-	glowcap_wasm_hosted_free_trampoline_addr: 0,
-};
-
-function requireHost(
-	exports: WebAssembly.Exports,
-): asserts exports is WebAssembly.Exports & HostFunctions & { memory: WebAssembly.Memory } {
-	if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("glowcap web: missing Wasm memory");
-	for (const [name, arity] of Object.entries(arities)) {
-		const fn = exports[name];
-		if (typeof fn !== "function" || fn.length !== arity) {
-			throw new Error("glowcap web: incompatible Wasm export " + name);
-		}
-	}
-}
+import { hostExports } from "./host_exports.ts";
 
 /** What `makeWebAdapter` hands back: the runtime adapter plus the behavior and
  * hosted-free functions the module's imports forward to (`mod.ts` wires their
@@ -75,8 +47,7 @@ export interface WebAdapter {
  * instantiation and supplies the two hosted-object imports that forward to the
  * callbacks registered through `makeCallback`. */
 export function makeWebAdapter(raw: WebAssembly.Exports): WebAdapter {
-	requireHost(raw);
-	const exports = raw;
+	const exports = hostExports(raw);
 	// Read the module's self-described wasm32 struct layout (probe the word
 	// count, then fill).
 	const count = exports.glowcap_wasm_abi_layout(0, 0) >>> 0;

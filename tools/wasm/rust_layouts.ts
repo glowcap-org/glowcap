@@ -1,27 +1,32 @@
 // Generate Rust layout expectations from the actual wasm32 C ABI descriptor.
 // The native generator supplies names and field order from archive contracts;
 // the linked target supplies sizes, offsets and callable fingerprints.
+import { hostExports, requireFunctions } from "../../bindings/ts/web/host_exports.ts";
+import { z } from "zod";
 import { fnv1a32 } from "../../bindings/ts/runtime/internal/layout.ts";
 
-type Row = { prefix: string; stem: string; fields: string[] };
-type Exports = {
-	memory: WebAssembly.Memory;
-	glowcap_wasm_alloc(length: number): number;
-	glowcap_wasm_free(pointer: number, length: number): void;
+const identifier = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
+const manifest = z.array(z.strictObject({ prefix: identifier, stem: identifier, fields: z.array(identifier) })).min(1);
+type LayoutFunctions = {
 	glowcap_wasm_loam_abi_layout(pointer: number, capacity: number): number;
 	glowcap_wasm_loam_archive_fingerprint(): bigint;
-	glowcap_wasm_abi_layout(pointer: number, capacity: number): number;
 	glowcap_ocapn_archive_fingerprint(): bigint;
 	glowcap_host_archive_fingerprint(): bigint;
 };
-const rows: Row[] = JSON.parse(
+const rows = manifest.parse(JSON.parse(
 	await Deno.readTextFile(new URL("../../bindings/rust/wasm-layouts.json", import.meta.url)),
-);
+));
 const source = new URL("../../zig-out/wasm/glowcap_host.wasm", import.meta.url);
 const { instance } = await WebAssembly.instantiate(await Deno.readFile(source), {
 	env: { glowcap_behavior_trampoline: () => 0, glowcap_hosted_free_trampoline: () => {} },
 });
-const ex = instance.exports as unknown as Exports;
+const ex = hostExports(instance.exports);
+requireFunctions<LayoutFunctions>(ex, {
+	glowcap_wasm_loam_abi_layout: 2,
+	glowcap_wasm_loam_archive_fingerprint: 0,
+	glowcap_ocapn_archive_fingerprint: 0,
+	glowcap_host_archive_fingerprint: 0,
+});
 const layouts = new Map<number, { size: number; offsets: number[] }>();
 for (const descriptor of [ex.glowcap_wasm_abi_layout, ex.glowcap_wasm_loam_abi_layout]) {
 	const count = descriptor(0, 0);

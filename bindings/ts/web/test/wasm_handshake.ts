@@ -33,6 +33,7 @@ import {
 	OK,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
+import { hostExports, requireFunctions } from "../host_exports.ts";
 import { layoutFromWasmDescriptor } from "../../runtime/internal/layout.ts";
 
 // The `GlowcapManagedFrame` byte offsets ARE target-specific (wasm32 pointers
@@ -43,10 +44,7 @@ import { layoutFromWasmDescriptor } from "../../runtime/internal/layout.ts";
 
 const wasmPath = new URL("../../../../zig-out/wasm/glowcap_host.wasm", import.meta.url);
 
-type Exports = {
-	memory: WebAssembly.Memory;
-	glowcap_wasm_alloc: (len: number) => number;
-	glowcap_wasm_free: (ptr: number, len: number) => void;
+type HandshakeFunctions = {
 	glowcap_host_new: (
 		seed: number,
 		seedLen: number,
@@ -59,21 +57,12 @@ type Exports = {
 		releaseOnDrop: number,
 		outHost: number,
 	) => number;
-	glowcap_host_release: (host: number) => void;
+	glowcap_host_release: (host: number) => number;
 	glowcap_host_sealed_designator_from_seed: (
 		seed: number,
 		seedLen: number,
 		out: number,
 		outLen: number,
-	) => number;
-	glowcap_host_set_advertised_locator: (
-		host: number,
-		locator: number,
-	) => number;
-	glowcap_host_remove_advertised_locator: (
-		host: number,
-		transport: number,
-		transportLen: number,
 	) => number;
 	glowcap_host_session_open_dialed_locator: (
 		host: number,
@@ -91,7 +80,7 @@ type Exports = {
 		acceptedLocalAddrLen: number,
 		outSession: number,
 	) => number;
-	glowcap_host_session_release: (session: number) => void;
+	glowcap_host_session_release: (session: number) => number;
 	glowcap_host_session_is_open: (session: number) => number;
 	glowcap_host_session_feed_bytes: (
 		session: number,
@@ -113,7 +102,6 @@ type Exports = {
 	) => number;
 	glowcap_managed_frame_release: (frame: number) => void;
 	glowcap_host_last_error: (out: number, cap: number) => number;
-	glowcap_wasm_abi_layout: (out: number, cap: number) => number;
 };
 
 const wasmBytes = await Deno.readFile(wasmPath);
@@ -134,7 +122,22 @@ const { instance } = await WebAssembly.instantiate(wasmBytes, {
 		glowcap_hosted_free_trampoline: (_ctx: number) => {},
 	},
 });
-const ex = instance.exports as unknown as Exports;
+const raw = hostExports(instance.exports);
+requireFunctions<HandshakeFunctions>(raw, {
+	glowcap_host_new: 10,
+	glowcap_host_release: 1,
+	glowcap_host_sealed_designator_from_seed: 4,
+	glowcap_host_session_open_dialed_locator: 3,
+	glowcap_host_session_open_accepted: 9,
+	glowcap_host_session_release: 1,
+	glowcap_host_session_is_open: 1,
+	glowcap_host_session_feed_bytes: 3,
+	glowcap_host_session_enliven: 4,
+	glowcap_host_session_take_outbound: 5,
+	glowcap_managed_frame_release: 1,
+	glowcap_host_last_error: 2,
+});
+const ex = raw;
 const mem = ex.memory;
 
 // The wasm heap can grow (invalidating old ArrayBuffers), so every view is
