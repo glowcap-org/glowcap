@@ -66,7 +66,7 @@
          (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
-         (only-in "private/turn.rkt" call-waiting refuse-wait-in-turn)
+         (only-in "private/turn.rkt" call-waiting park refuse-wait-in-turn)
          "private/finalizer-diagnostics.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
@@ -467,18 +467,23 @@
 
 ;; Wait up to `timeout-ms` for `onion-listener-accept` to be able to make
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of
-;; parking, without closing the listener from another thread.
+;; parking, without closing the listener from another thread. It parks on the
+;; listener's descriptor, so the other threads in the place keep running.
 (define (onion-listener-wait lst timeout-ms)
-  (call-waiting
-   'onion-listener-wait
-   (lambda ()
-     (call-as-atomic
-      (lambda ()
-        (define h (onion-listener-handle lst))
-        (unless h (error 'onion-listener-wait "listener is closed"))
-        (define-values (rc ready) (glowcap_onion_listener_wait h timeout-ms))
-        (check/onion rc)
-        (not (zero? ready)))))))
+  (define ready
+    (call-as-atomic
+     (lambda ()
+       (define fd (onion-listener-fd lst))
+       (unless fd (error 'onion-listener-wait "listener is closed"))
+       (or (unsafe-file-descriptor->semaphore fd 'read)
+           (error 'onion-listener-wait "listener fd ~a is not pollable" fd)))))
+  (define outcome
+    (park 'onion-listener-wait #:ms timeout-ms
+          (handle-evt (semaphore-peek-evt ready) (lambda (_) 'ready))
+          (handle-evt (semaphore-peek-evt (onion-listener-closing lst)) (lambda (_) 'closing))))
+  (when (eq? outcome 'closing)
+    (error 'onion-listener-wait "listener is closed"))
+  (and outcome #t))
 
 ;; The descriptor this listener's circuits arrive on. This is what keeps a caller
 ;; with its own loop off the blocking path: watch it, and accept only once it is

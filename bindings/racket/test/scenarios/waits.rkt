@@ -47,6 +47,8 @@
     ("glowcap-inproc.rkt" (glowcap_inproc_accept glowcap_inproc_conn_write_frame)
      "The accept runs once a connection is queued, and the write queues its frame.")
     ("glowcap-onion.rkt" (glowcap_onion_conn_write_frame)
+     "The declaration runs the call on an OS thread and parks until it returns.")
+    ("glowcap-tcp.rkt" (glowcap_tcp_conn_write_frame)
      "The declaration runs the call on an OS thread and parks until it returns.")))
 
 (define (last-name path) (path->string (file-name-from-path path)))

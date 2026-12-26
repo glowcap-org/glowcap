@@ -84,6 +84,29 @@
     (inproc-listener-release! lst)))
 (printf "racket test OK: a killed reader leaves its connection usable and releasable\n")
 
+;; A TCP read parks only its own thread. Ending that thread leaves the read in C,
+;; which consumes the first frame, and both releases wait for it.
+(when (os-thread-enabled?)
+  (for ([end (in-list ends)])
+    (define what (format "tcp after ~a" (car end)))
+    (define nl (make-netlayer))
+    (define lst (netlayer-listen nl "127.0.0.1" 0))
+    (define client (netlayer-connect nl "127.0.0.1" (listener-port lst)))
+    (define server (listener-accept lst))
+    (park-and-end what (cdr end) (lambda () (connection-read-frame server)))
+    (connection-write-frame! client #"first")
+    (connection-write-frame! client #"second")
+    (expect (equal? #"second" (within what (lambda () (connection-read-frame server))))
+            (format "~a: the next read did not answer the next frame" what))
+    (park-and-end what (cdr end) (lambda () (connection-read-frame server)))
+    (within (format "~a: the connection release" what) (lambda () (connection-release! server)))
+    (expect (eof-object? (within what (lambda () (connection-read-frame client))))
+            (format "~a: the partner's read did not answer the end of stream" what))
+    (define other (netlayer-connect nl "127.0.0.1" (listener-port lst)))
+    (park-and-end what (cdr end) (lambda () (connection-read-frame other)))
+    (within (format "~a: the netlayer release" what) (lambda () (netlayer-release! nl)))))
+(printf "racket test OK: a parked TCP read stops only its own thread and ends with a release\n")
+
 ;; The daemon answers the dial and then reads one short prefix, so a large write
 ;; parks. It runs as a child because the dial stops every thread in this place.
 (define-runtime-path fake-tor-path "../fake-tor.rkt")
