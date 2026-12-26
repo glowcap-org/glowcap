@@ -4,6 +4,8 @@
 import { HOST_MEMORY_RETRY_MS, INTERNAL, NOT_FOUND, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { real, replacing } from "../../test/host_calls.ts";
 import { StagingAllocationError } from "../adapter.ts";
+import { encodeArgs } from "../abi_value.ts";
+import { ffi } from "../internal/ffi/runtime.ts";
 import { Context } from "../context.ts";
 import { HostGc } from "../gc.ts";
 import { L } from "../internal/layout.ts";
@@ -21,7 +23,8 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 		class RefusingGc extends HostGc {
 			override trackRef(ref: Ref): Ref {
 				super.trackRef(ref);
-				throw failure;
+				if (ref.id === 19n) throw failure;
+				return ref;
 			}
 		}
 		const gc = new RefusingGc();
@@ -48,7 +51,17 @@ Deno.test("reference adoption parks its retain when finalizer registration fails
 		assert(observed === failure, "adoption replaced its original failure");
 		assertEquals(gc.pending.length, 1);
 		assertEquals(gc.pending[0], 19n);
-		if (refusesSchedule) assert(secondaryFailures(failure).includes(cleanup), "cleanup failure was lost");
+		if (refusesSchedule) {
+			assert(secondaryFailures(failure).includes(cleanup), "cleanup failure was lost");
+			continue;
+		}
+		gc.pending.length = 0;
+		const args = [refFromId(17n), [refFromId(19n), refFromId(17n)]];
+		const keep: Uint8Array[] = [];
+		const encoded = encodeArgs(args, keep);
+		const error = rejects(() => gc.readTurnArguments(ffi.pointerOf(encoded), 2n), failure.message);
+		assert(error === failure, "batch adoption replaced its original failure");
+		assertDeepEquals(gc.pending.map(Number), [17, 19, 17]);
 	}
 });
 

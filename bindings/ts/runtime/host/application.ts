@@ -29,7 +29,7 @@ import { selectorBuffer, selectorLength } from "../internal/selector.ts";
 import { ab, outPointer, outU64 } from "../internal/seam.ts";
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import { finishFetch, withFarArgs } from "../promise.ts";
-import { Session } from "../session.ts";
+import type { Session } from "../session.ts";
 import {
 	type BehaviorEntry,
 	currentTurnFor,
@@ -542,13 +542,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const existing = this._sessions.get(ptr);
 		if (existing !== undefined) return existing;
 		return this._driverLoop?.adoptSession(ptr) ?? null;
-	}
-
-	/** Apply the ingress Session's distributed-GC opt-in before application
-	 * behavior receives newly projected arguments. Binding-internal. */
-	trackTurnArguments(session: object | null, args: Argument[]): void {
-		if (!(session instanceof Session)) return;
-		for (const value of args) session.trackGcArgument(value);
 	}
 
 	/** The live `Session` homing remote `ref`, or null for a local, stale,

@@ -8,6 +8,8 @@ import { encodeWireText } from "./internal/wire_text.ts";
 import { NOT_FOUND } from "@glowcap/abi";
 import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
+import { hostGc } from "./host/state.ts";
+import type { HostGc } from "./gc.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { type Ptr } from "./internal/ffi/runtime.ts";
 import { refStruct } from "./abi_value.ts";
@@ -50,6 +52,9 @@ export interface SendRedeemingResult {
 	via: Session | null;
 }
 
+// Keep the reference constructor off the public Session.
+export let turnGc: (session: Session) => HostGc | undefined;
+
 /** A live CapTP session with one OCapN partner, the one object an application
  * holds, over one byte-fed `GlowcapHostSession` the shared `Host` minted.
  *
@@ -62,6 +67,9 @@ export interface SendRedeemingResult {
  */
 export class Session {
 	readonly #state: SessionState;
+	static {
+		turnGc = (session) => session.#state.gcEnabled ? hostGc(session.#state.hostOwner) : undefined;
+	}
 	private constructor(ptr: Ptr, host: Host, transport: Channel) {
 		this.#state = new SessionState(ptr, host, transport, this);
 		host.registerSession(ptr, this);
@@ -403,12 +411,6 @@ export class Session {
 		);
 	}
 
-	/** Apply this Session's opt-in to an FFI-projected application value.
-	 * Binding-internal: the trampoline uses it for delivered arguments. */
-	trackGcArgument(value: Argument): Argument {
-		return this.#state.gcEnabled ? this.#state.hostOwner.trackGcArgument(value) : value;
-	}
-
 	/** Eventual-send `verb(args)` to `target` and return a `RemotePromise` for
 	 * the reply. `await` it for the value (a `Ref` if the partner returned a
 	 * capability; rejects with `VowBroken` on a partner break).
@@ -633,6 +635,5 @@ export class Session {
  * sent in that same session. Capture the session synchronously inside the
  * turn (it is null once the turn returns) to reply on a later turn. */
 export function currentSession(): Session | null {
-	const s = currentTurnSession();
-	return s instanceof Session ? s : null;
+	return currentTurnSession();
 }

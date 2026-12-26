@@ -33,7 +33,7 @@ import type { HostOptions } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab, outPointer, outU32, outU64 } from "../internal/seam.ts";
-import { type DriverLoopHandle, Session } from "../session.ts";
+import type { DriverLoopHandle, Session } from "../session.ts";
 import { traceAttachHost, traceDetachHost } from "../trace.ts";
 import { type BehaviorEntry, insideTurn } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
@@ -61,6 +61,8 @@ import {
 	unregisterHostFinalizer,
 } from "./finalizer.ts";
 
+export type VowOutcome = { ok: Argument } | { err: GlowcapError };
+
 // A host vow's pending state: exactly three shapes, so the illegal "settled AND
 // a live waiter" combination cannot be represented. Minted the instant the vow
 // is registered (the mint IS the registration); an outcome that lands before
@@ -71,9 +73,9 @@ type VowState =
 	| { tag: "minted" }
 	| {
 		tag: "awaited";
-		waiter: { resolve: (v: Argument) => void; reject: (e: GlowcapError) => void };
+		waiter: { resolve: (v: Argument) => void; reject: (e: unknown) => void };
 	}
-	| { tag: "settled"; outcome: { ok: Argument } | { err: GlowcapError } };
+	| { tag: "settled"; outcome: VowOutcome };
 
 interface VowRow {
 	state: VowState;
@@ -533,16 +535,14 @@ export abstract class HostState {
 	 * the Host records, and the references the tell carried are released. Null admits the turn: the Host is below the cap,
 	 * or a caller holds the answer. The library refuses the question for a
 	 * near call, whose caller waits for the return. Binding-internal. */
-	refuseTellAtCap(turn: Ptr, args: Argument[]): GlowcapError | null {
+	refuseTellAtCap(turn: Ptr): GlowcapError | null {
 		if (this._toldRunning < BINDING_BEHAVIOR_TASK_CAP) return null;
 		const out = new Uint8Array(4);
 		if (hostS.glowcap_host_turn_has_answer(turn, ab(out)) !== OK || outU32(out) !== 0) return null;
-		const refusal = new GlowcapError(
+		return new GlowcapError(
 			WOULD_BLOCK,
 			`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
 		);
-		for (const value of args) this.discardGcArgument(value);
-		return refusal;
 	}
 
 	protected _settleResolver(resolver: bigint, value: Argument): void {

@@ -26,7 +26,7 @@ import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
-import { hostGc, MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
+import { hostGc, MAX_UNOBSERVED_OUTCOMES, type VowOutcome } from "./state.ts";
 
 async function yieldToRuntime(): Promise<void> {
 	const scheduler: unknown = Reflect.get(globalThis, "scheduler");
@@ -70,15 +70,24 @@ export abstract class HostDrive extends HostApplication {
 		this._vows.set(vow, { state: { tag: "minted" }, trackGc });
 	}
 
-	/** Select finalizer tracking for this outcome before delivery. Existing
-	 * automatic tracking needs no second walk or registration. Binding-internal. */
 	trackVowOutcome(vow: bigint): void {
 		const row = this._vows.get(vow);
-		if (row == null || row.trackGc) return;
-		row.trackGc = true;
-		if (row.state.tag === "settled" && "ok" in row.state.outcome) {
-			hostGc(this).trackArgument(row.state.outcome.ok);
+		if (row) row.trackGc = true;
+	}
+
+	/** Only the observer needs finalizers. Until delivery the table owns
+	 * the entire outcome, including replies that will never be observed. */
+	#observe(trackGc: boolean, outcome: VowOutcome): { ok: Argument } | { err: unknown } {
+		if (trackGc && "ok" in outcome) {
+			const gc = hostGc(this);
+			try {
+				gc.trackArgument(outcome.ok);
+			} catch (err) {
+				gc.discardArgument(outcome.ok);
+				return { err };
+			}
 		}
+		return outcome;
 	}
 
 	/** The vow's eventual outcome: the fulfilled wire value, or a rejection:
@@ -105,26 +114,25 @@ export abstract class HostDrive extends HostApplication {
 		}
 		this._vows.delete(vow);
 		this.forgetUnobserved(vow);
-		const outcome = row.state.outcome;
+		const outcome = this.#observe(row.trackGc, row.state.outcome);
 		return "ok" in outcome ? Promise.resolve(outcome.ok) : Promise.reject(outcome.err);
 	}
 
 	/** The drain's settle arms: fire the waiter, or record the outcome for a
 	 * late observation (bounded FIFO: an outcome nobody ever awaits is evicted
 	 * at the cap). Binding-internal: `action.ts` calls it. */
-	settleVow(vow: bigint, outcome: { ok: Argument } | { err: GlowcapError }): void {
+	settleVow(vow: bigint, outcome: VowOutcome): void {
 		const row = this._vows.get(vow);
 		if (row === undefined) {
 			if ("ok" in outcome) hostGc(this).discardArgument(outcome.ok);
 			return;
 		}
 		const previous = row.state;
-		if (row.trackGc && "ok" in outcome) hostGc(this).trackArgument(outcome.ok);
-		if (row.state.tag === "awaited") {
-			const waiter = row.state.waiter;
+		if (previous.tag === "awaited") {
 			this._vows.delete(vow);
-			if ("ok" in outcome) waiter.resolve(outcome.ok);
-			else waiter.reject(outcome.err);
+			const result = this.#observe(row.trackGc, outcome);
+			if ("ok" in result) previous.waiter.resolve(result.ok);
+			else previous.waiter.reject(result.err);
 			return;
 		}
 		// Minted, or an already-settled row re-settled: hold for a late observation.
@@ -175,12 +183,6 @@ export abstract class HostDrive extends HostApplication {
 	 * it is legal. Binding-internal. */
 	parkRelease(release: () => void): void {
 		this._parkedReleases.push(release);
-	}
-
-	/** Track every newly projected capability occurrence in an application
-	 * value. The exposing operation selects this cleanup. Binding-internal. */
-	trackGcArgument(value: Argument): Argument {
-		return hostGc(this).trackArgument(value);
 	}
 
 	/** Retire an application projection hidden by a failed observation. */

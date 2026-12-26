@@ -10,6 +10,7 @@ import {
 import { runAction } from "../action.ts";
 import { FetchFailed, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
+import { hostGc } from "../host/state.ts";
 import { bareLocator, formatSturdyRef, parseSturdyRef } from "../locator.ts";
 import { awaitMinted, finishFetch, type PromiseFactoryHandle, promiseFor, RemotePromise } from "../promise.ts";
 import { type Channel, type LoopChannel, Session } from "../session.ts";
@@ -67,6 +68,28 @@ Deno.test("reply GC preserves refused and expired outcomes", async () => {
 		assert(await assertRejects(() => host.awaitVow(11n)) === failure, "tracking changed a settled failure");
 	} finally {
 		await host.close();
+	}
+});
+
+Deno.test("failed reply tracking rejects early and late waiters and returns the entire batch", async () => {
+	await using host = new Host();
+	const gc = hostGc(host);
+	const failure = new Error("registration refused");
+	const track = gc.trackRef.bind(gc);
+	gc.trackRef = (ref) => {
+		track(ref);
+		if (ref.id === 19n) throw failure;
+		return ref;
+	};
+	for (const late of [false, true]) {
+		const args = [refFromId(17n), [refFromId(19n), refFromId(17n)]];
+		host.vowMinted(11n, true);
+		if (late) host.settleVow(11n, { ok: args });
+		assertEquals(gc.pending.length, 0);
+		const waiter = host.awaitVow(11n);
+		if (!late) host.settleVow(11n, { ok: args });
+		assertDeepEquals(gc.pending.splice(0).map(Number), [17, 19, 17]);
+		assert(await assertRejects(() => waiter) === failure, "tracking failure was lost");
 	}
 });
 
@@ -368,6 +391,11 @@ class CountedHost extends Host {
 	set toldRunning(count: number) {
 		this._toldRunning = count;
 	}
+	turnLookups = 0;
+	override turnSession(...args: Parameters<Host["turnSession"]>): Session | null {
+		this.turnLookups++;
+		return super.turnSession(...args);
+	}
 	readonly sentVerbs: (string | null)[] = [];
 	override send(...call: Parameters<Host["send"]>): ReturnType<Host["send"]> {
 		this.sentVerbs.push(call[1]);
@@ -438,8 +466,10 @@ Deno.test("a partner's tell past the running-behavior cap is recorded as would-b
 	await withRig(
 		async ({ dialed, service }) => {
 			host.toldRunning = BINDING_BEHAVIOR_TASK_CAP;
+			const lookups = host.turnLookups;
 			await dialed.tell(service, "note", []);
 			await new Promise((resolve) => setTimeout(resolve, 20));
+			assertEquals(host.turnLookups, lookups);
 			host.toldRunning = 0;
 			const records = host.takeFailures().map((f) => [f.operation, f.primaryResult, f.primaryMessage]);
 			const refusal = new GlowcapError(

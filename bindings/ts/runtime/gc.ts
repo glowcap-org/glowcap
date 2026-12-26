@@ -10,7 +10,7 @@ import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
 import { hostError, retainSecondaryFailure } from "./errors.ts";
-import { parkedReferenceSlot, refStruct } from "./abi_value.ts";
+import { parkedReferenceSlot, readArgArray, refStruct } from "./abi_value.ts";
 import { ab } from "./internal/seam.ts";
 import { type Argument, isReference, PSet, PStruct, Ref, refFromId, setRefReleased, Tagged } from "./value.ts";
 
@@ -105,6 +105,25 @@ export class HostGc {
 		}
 	}
 
+	/** C hands over the entire argument tree at once. If registration fails,
+	 * finish the copy so discard can return even the unvisited suffix. */
+	readTurnArguments(ptr: Ptr, count: bigint): Argument[] {
+		let failure: { error: unknown } | undefined;
+		const args = readArgArray(ptr, count, (ref) => {
+			if (failure) return;
+			try {
+				this.trackRef(ref);
+			} catch (error) {
+				failure = { error };
+			}
+		});
+		if (failure) {
+			this.discardArgument(args);
+			throw failure.error;
+		}
+		return args;
+	}
+
 	/** Attach one finalizer unit to every capability occurrence in a value the
 	 * FFI Host has just projected. Containers stay intact; equal ids in two
 	 * leaves remain two guards because FFI projection minted two retains. */
@@ -146,11 +165,6 @@ export class HostGc {
 		} else if (value instanceof PStruct) {
 			for (const [, item] of value.entries) this.#visitArgument(item, discard);
 		}
-	}
-
-	trackArguments(values: Argument[]): Argument[] {
-		for (const value of values) this.trackArgument(value);
-		return values;
 	}
 
 	releaseRef(hostRaw: Ptr, ref: Ref): number {

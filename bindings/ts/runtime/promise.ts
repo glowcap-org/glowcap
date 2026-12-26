@@ -455,9 +455,8 @@ export class RemotePromise extends Promise<Argument> {
 	 * Local results remain borrowed. A local proxy carries this selection to
 	 * an operation it forwards. Other Session calls keep their own GC policy.
 	 *
-	 * Selection adds one vow lookup. When tracking was off, the existing reply
-	 * walk registers each capability occurrence with FinalizationRegistry. It
-	 * adds no payload copy or FFI retain. Already tracked outcomes skip that work. */
+	 * Selection adds one vow lookup. Delivery registers each capability
+	 * occurrence once, without copying the reply or acquiring another retain. */
 	withGc(): this {
 		if (this.#state.tag === "failed") return this;
 		if (this.#started) {

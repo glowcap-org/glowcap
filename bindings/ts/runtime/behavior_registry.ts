@@ -1,3 +1,4 @@
+import type { Session } from "./session.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import type { Argument, Behavior } from "./value.ts";
 
@@ -5,10 +6,10 @@ import type { Argument, Behavior } from "./value.ts";
  * ingress session, and the Host maps that borrowed handle onto the binding's
  * public wrapper. */
 export interface TurnHostOwner {
-	turnSession(ptr: Ptr): object | null;
-	trackTurnArguments(session: object | null, args: Argument[]): void;
+	turnSession(ptr: Ptr): Session | null;
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean;
-	refuseTellAtCap(turn: Ptr, args: Argument[]): Error | null;
+	refuseTellAtCap(turn: Ptr): Error | null;
+	discardGcArgument(value: Argument): void;
 }
 
 /** One hosted object's behavior and Host-local reference resolver. */

@@ -19,6 +19,7 @@
 // composes in process, a far target defers the answer onto the forwarded
 // send's vow.
 
+import { type Session, turnGc } from "./session.ts";
 import { checkWireText, encodeWireText } from "./internal/wire_text.ts";
 import { readSelector, selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
@@ -101,14 +102,13 @@ function runHosted(
 /** Run `entry` as the FFI turn `turn` of the Host that registered it, so a
  * turn-time `spawn` works and the action drain defers. The trampoline settles a
  * surviving `Forward` through the host's turn-forward. */
-function runTurn(entry: BehaviorEntry, verb: string | null, args: Argument[], turn: Ptr): BehaviorResult {
-	// Every actor belongs to the Host Vat, so its turn belongs to whichever Port
-	// delivered this call. The turn itself is the authority for that Port; the
-	// binding only maps its borrowed session handle to the public wrapper.
-	const outSession = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_turn_session(turn, ab(outSession)));
-	const session = entry.host.turnSession(outPointer(outSession));
-	entry.host.trackTurnArguments(session, args);
+function runTurn(
+	entry: BehaviorEntry,
+	session: Session | null,
+	verb: string | null,
+	args: Argument[],
+	turn: Ptr,
+): BehaviorResult {
 	const prev = currentTurn;
 	currentTurn = {
 		turn,
@@ -279,12 +279,12 @@ export async function dispatchTell(
 // any turn. `Session.spawn` reads it to pick the turn-time spawn over the
 // top-level one (which the host refuses inside a callback); `Host.kickActions`
 // reads it to defer action drains to the enclosing verb's unwind.
-let currentTurn: { turn: Ptr; session: object | null; hostOwner: object } | null = null;
+let currentTurn: { turn: Ptr; session: Session | null; hostOwner: object } | null = null;
 
 /** The connection the running hosted turn arrived on, or null outside
- * any turn. `Session.currentSession()` casts it to the public `Session` type.
+ * any turn.
  * Binding-internal. */
-export function currentTurnSession(): object | null {
+export function currentTurnSession(): Session | null {
 	return currentTurn !== null ? currentTurn.session : null;
 }
 
@@ -383,17 +383,25 @@ function trampoline(
 ): number {
 	try {
 		const verb = readSelector(verbPtr, verbLen);
-		const args = readArgArray(argsPtr, BigInt(argsLen));
 		const entry = entryFor(BigInt(ctx));
 		if (entry === undefined) return turnBreak(turn, "no such hosted object");
-		const refusal = entry.host.refuseTellAtCap(turn, args);
+		const count = BigInt(argsLen);
+		const refusal = entry.host.refuseTellAtCap(turn);
 		if (refusal !== null) {
+			// No lazy Session adoption or finalizer registration on refusal.
+			if (count) entry.host.discardGcArgument(readArgArray(argsPtr, count));
 			// The Host records this code beside the break's text. A failed turn drops
 			// its sends, and this one made none, because its behavior never ran.
 			const rc = turnBreak(turn, refusal.message);
 			return rc === OK ? WOULD_BLOCK : rc;
 		}
-		return settleReply(entry.host, turn, runTurn(entry, verb, args, turn), outReply);
+		// The turn names the ingress Session, even for a Host-wide publication.
+		const outSession = new Uint8Array(8);
+		checkHost(hostS.glowcap_host_turn_session(turn, ab(outSession)));
+		const session = entry.host.turnSession(outPointer(outSession));
+		const gc = session && count ? turnGc(session) : undefined;
+		const args = gc ? gc.readTurnArguments(argsPtr, count) : readArgArray(argsPtr, count);
+		return settleReply(entry.host, turn, runTurn(entry, session, verb, args, turn), outReply);
 	} catch (err) {
 		return turnBreak(turn, err instanceof Error ? err.message : String(err));
 	}
