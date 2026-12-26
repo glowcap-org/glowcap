@@ -318,7 +318,14 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         error.OutOfMemory => parking = false,
     };
     Internal.flushResidents(self, .park);
-    if (Internal.readyResident(self, start)) |index| return index;
+    const ready = Internal.readyResident(self, start);
+    if (ready == start) return start;
+    // Give the resident at the head of the rotation its timer turn before
+    // a sibling's held record or readable descriptor can win every wait.
+    if (ready != null or requested == .poll) {
+        if (residents != 0 and self.residents.items[start].resident.waitBoundMs(-1) == 0) return start;
+        if (ready) |index| return index;
+    }
     var limit = requested;
     var timed_resident: ?usize = null;
     // The one reading the bounds, the park, and the descriptor wait measure
@@ -331,7 +338,8 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
     if (limit == .poll and self.opts.busy_poll_ns != 0 and self.turn_ms != null) sampled_ms = sampleWaitTime(self);
     if (limit != .poll) {
         sampled_ms = sampleWaitTime(self);
-        var bounded = step.boundWait(self, requested, sampled_ms.?);
+        var bounded = step.boundWait(self, requested, sampled_ms.?, start);
+        if (bounded.limit == .poll) return bounded.timed_resident;
         if (self.opts.busy_poll_ns != 0 and residents > 0) {
             if (Internal.spinForRecords(self, start, bounded.limit.remaining(sampled_ms))) |index| return index;
             _ = sampleWaitTime(self);
@@ -340,7 +348,8 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
             // The reaped completions and the submission can each arm or
             // clear a resident's timer or its retry.
             sampled_ms = sampleWaitTime(self);
-            bounded = step.boundWait(self, requested, sampled_ms.?);
+            bounded = step.boundWait(self, requested, sampled_ms.?, start);
+            if (bounded.limit == .poll) return bounded.timed_resident;
         }
         limit = bounded.limit;
         timed_resident = bounded.timed_resident;
@@ -363,7 +372,7 @@ fn waitPreparedSource(self: *HostRuntime, requested: descriptor_wait.Wait, empty
         return if (ended == .woke) null else timed_resident;
     }
     // A park at zero runs every resident's timers. Descriptors report none.
-    if (limit == .poll) timed_resident = step.dueResident(self);
+    if (limit == .poll) timed_resident = step.otherDueResident(self, start);
     self.extra_fd_scratch.clearRetainingCapacity();
     for (0..residents) |k| {
         self.extra_fd_scratch.appendAssumeCapacity(self.residents.items[(start + k) % residents].readiness_fd);

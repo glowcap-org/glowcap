@@ -477,10 +477,12 @@ pub fn publishResidentRecords(self: *HostRuntime) void {
 /// bound inside its own park (`boundWait`).
 pub fn stepWaitMs(self: *const HostRuntime) i32 {
     const now_ms = self.nowMs();
-    return boundWait(self, .forever, now_ms).limit.remaining(now_ms);
+    return boundWait(self, .forever, now_ms, null).limit.remaining(now_ms);
 }
 
 pub const BoundedWait = struct {
+    /// For a blocking request, .poll means the rotation head is already
+    /// due. Service timed_resident before waiting on descriptors.
     limit: descriptor_wait.Wait,
     /// The resident whose timed work ends the wait, which the runtime
     /// services when it does. Null when another deadline comes first.
@@ -490,22 +492,26 @@ pub const BoundedWait = struct {
 /// The wait `requested` allows, ended early by the nearest deadline of the
 /// runtime or of a resident's timed work, which no descriptor reports. A
 /// terminal runtime services no resident, so theirs no longer count.
-pub fn boundWait(self: *const HostRuntime, requested: descriptor_wait.Wait, now_ms: i64) BoundedWait {
+pub fn boundWait(self: *const HostRuntime, requested: descriptor_wait.Wait, now_ms: i64, priority: ?usize) BoundedWait {
     var bounded: BoundedWait = .{ .limit = requested.sooner(pendingDeadline(self, now_ms)) };
     if (self.terminal_failure != null) return bounded;
     for (self.residents.items, 0..) |registered, index| {
         const remaining_ms = bounded.limit.remaining(now_ms);
-        const bound = registered.resident.waitBoundMs(remaining_ms);
+        // A zero budget would make even an idle resident report zero. Ask
+        // the rotation head for its own deadline so ties cannot hide it.
+        const bound = registered.resident.waitBoundMs(if (index == priority) -1 else remaining_ms);
+        if (index == priority and bound == 0) return .{ .limit = .poll, .timed_resident = index };
         if (bound < 0 or (remaining_ms >= 0 and bound >= remaining_ms)) continue;
         bounded = .{ .limit = .{ .deadline = now_ms +| bound }, .timed_resident = index };
     }
     return bounded;
 }
 
-/// A resident whose timed work is due, which a poll of descriptors would miss.
-pub fn dueResident(self: *const HostRuntime) ?usize {
+/// A timer a descriptor poll would miss. The head of the rotation already
+/// had its turn before the poll.
+pub fn otherDueResident(self: *const HostRuntime, start: usize) ?usize {
     for (self.residents.items, 0..) |registered, index| {
-        if (registered.resident.waitBoundMs(-1) == 0) return index;
+        if (index != start and registered.resident.waitBoundMs(-1) == 0) return index;
     }
     return null;
 }
