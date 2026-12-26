@@ -100,17 +100,11 @@ impl LoopShared {
 		let host = self.wrapper.borrow().as_ref().and_then(Weak::upgrade);
 		match event {
 			LoopEvent::Opened { operation_id, session } => {
-				if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
-					self.unclaimed_sessions
-						.borrow_mut()
-						.insert(session, UnclaimedSession::Open);
-					if waiter.send(Ok(session)).is_err() {
-						self.release_unclaimed_session(session);
-					}
-				} else {
-					self.unclaimed_sessions
-						.borrow_mut()
-						.insert(session, UnclaimedSession::Open);
+				self.unclaimed_sessions
+					.borrow_mut()
+					.insert(session, UnclaimedSession::Open);
+				let waiter = self.pending_dials.borrow_mut().remove(&operation_id);
+				if waiter.is_none_or(|waiter| waiter.send(Ok(session)).is_err()) {
 					self.release_unclaimed_session(session);
 				}
 			}
@@ -122,15 +116,9 @@ impl LoopShared {
 				}
 			}
 			LoopEvent::ListenerReady { listener } => {
-				let Some(waiter) = self.pending_listeners.borrow_mut().remove(&listener) else {
-					self.listeners.borrow_mut().insert(listener);
-					if let Err(error) = self.begin_listener_close(listener) {
-						self.fail_background(error);
-					}
-					return;
-				};
 				self.listeners.borrow_mut().insert(listener);
-				if waiter.send(Ok(())).is_err()
+				let waiter = self.pending_listeners.borrow_mut().remove(&listener);
+				if waiter.is_none_or(|waiter| waiter.send(Ok(())).is_err())
 					&& let Err(error) = self.begin_listener_close(listener)
 				{
 					self.fail_background(error);
@@ -149,10 +137,10 @@ impl LoopShared {
 				}
 			}
 			LoopEvent::Accepted { listener, session } => {
+				self.unclaimed_sessions
+					.borrow_mut()
+					.insert(session, UnclaimedSession::Open);
 				if !self.listeners.borrow().contains(&listener) {
-					self.unclaimed_sessions
-						.borrow_mut()
-						.insert(session, UnclaimedSession::Open);
 					self.release_unclaimed_session(session);
 					self.fail_background(Error::with_detail(
 						sys::ERR_INTERNAL,
@@ -160,9 +148,6 @@ impl LoopShared {
 					));
 					return;
 				}
-				self.unclaimed_sessions
-					.borrow_mut()
-					.insert(session, UnclaimedSession::Open);
 				self.accepts.borrow_mut().push_back((listener, session));
 				self.accept_wake.notify_waiters();
 			}
@@ -178,7 +163,7 @@ impl LoopShared {
 						.session_lifecycle_state(session)
 						.map(|(_, code)| code)
 						.unwrap_or_else(|error| error.code());
-					if let Some(failure) = failure.clone() {
+					if let Some(failure) = failure {
 						shell.record_wire_failure(driver_event_failure(failure, "session"));
 					}
 					shell.closing.set(true);
