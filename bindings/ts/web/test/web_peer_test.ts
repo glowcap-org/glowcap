@@ -113,6 +113,19 @@ try {
 		if (JSON.stringify(got) !== '["direct","empty","call"]') {
 			fail(`wasm callback lost selector presence: ${JSON.stringify(got)}`);
 		}
+		// A promise after a string: minting the promise's capability is an FFI
+		// call of its own, and the string staged before it must still reach the
+		// send intact. Each length lands in the allocator class some buffer of
+		// the send itself would reuse.
+		const earlier = s.send(shape, "call", []);
+		for (let length = 1; length <= 96; length++) {
+			const before = "s".repeat(length);
+			const mixed = await s.send(shape, "call", [before, earlier]) as [string, unknown[]];
+			if (mixed[1][0] !== before) {
+				fail(`wasm lost a ${length}-byte string staged before a promise: ${JSON.stringify(mixed[1][0])}`);
+			}
+		}
+		await earlier;
 	};
 	await proveShapes(session);
 	await Promise.all([session.close(), sessionServing]);

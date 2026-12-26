@@ -1,5 +1,6 @@
 import { INTERNAL } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
+import { joinParker, replaceParkerLibc } from "../driver_loop/parker.ts";
 import type { DriverListener } from "../driver_loop.ts";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
@@ -26,4 +27,37 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 		`the refusal was not latched: ${JSON.stringify(retained.map((f) => f.operation))}`,
 	);
 	assert(retained[0].primaryMessage === failure.message, "the latched failure is not the loop's");
+});
+
+/** Park one fake loop over a libc whose `poll` answers from `results`, then
+ * `-1` for good. The loop asks to leave after `steps` steps. */
+async function parkOver(results: number[], steps: number) {
+	const seen = { polls: 0, steps: 0, failures: [] as unknown[] };
+	replaceParkerLibc({
+		poll: () => Promise.resolve(seen.polls++ < results.length ? results[seen.polls - 1] : -1),
+		close: () => 0,
+	});
+	try {
+		await joinParker(
+			{ parkWake: () => {}, parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
+			-1,
+			(error) => seen.failures.push(error),
+		);
+	} finally {
+		replaceParkerLibc(null);
+	}
+	return seen;
+}
+
+Deno.test("a poll a signal interrupted steps the parked loops and fails none", async () => {
+	const seen = await parkOver([-1, -1, 0, -1, 1], 5);
+	assert(seen.failures.length === 0, `an interrupted poll failed its loops: ${seen.failures}`);
+	assert(seen.steps === 5, `the loop stepped ${seen.steps} times`);
+});
+
+Deno.test("a poll that keeps failing gives its loops the failure", async () => {
+	const seen = await parkOver([], 1_000);
+	assert(seen.failures.length === 1, `the loop saw ${seen.failures.length} failures`);
+	assert(seen.failures[0] instanceof GlowcapError, "the failure is not the binding's");
+	assert(seen.polls === 9, `the parker polled ${seen.polls} times before giving up`);
 });

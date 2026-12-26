@@ -14,7 +14,7 @@ import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab } from "./internal/seam.ts";
 import { L } from "./internal/layout.ts";
-import { HOST_ACTION_RESUME, WOULD_BLOCK } from "@glowcap/abi";
+import { HOST_ACTION_FAIL, HOST_ACTION_RESUME, HOST_ACTION_SETTLE, INTERNAL, WOULD_BLOCK } from "@glowcap/abi";
 import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
 import { checkHost, GlowcapError, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
@@ -50,18 +50,54 @@ export function answerGiftId(
 	provide(id);
 }
 
+/** One drain's popped actions. `failure` is the refusal that stopped the
+ * pops. The actions before it are already out of the Host's queue, so the
+ * caller still runs them and then reports the failure. */
+export interface Parked {
+	actions: HostAction[];
+	yielded: boolean;
+	failure?: { error: unknown };
+}
+
 /** Pop every pending embedder action (`glowcap_host_next_action` until
  * WOULD_BLOCK); return them decoded, in queue order. A popped action's byte
  * views are host-owned and valid only until the next pop frees them, so
  * `decodeHostAction` copies each out before the loop continues. */
-export function parkActions(host: ActionHost): { actions: HostAction[]; yielded: boolean } {
+export function parkActions(host: ActionHost): Parked {
+	return parkFrom(host, (out) => hostS.glowcap_host_next_action(host.raw, ab(out)));
+}
+
+/** The pop loop over any source of action records. Package-internal and
+ * exported for the binding-boundary regression. */
+export function parkFrom(
+	host: Pick<ActionHost, "settleVow">,
+	pop: (out: Uint8Array) => number,
+): Parked {
 	const parked: HostAction[] = [];
 	const out = new Uint8Array(L.HOST_ACTION_SIZE);
+	const record = new DataView(out.buffer);
 	while (true) {
-		const rc = hostS.glowcap_host_next_action(host.raw, ab(out));
-		if (rc === WOULD_BLOCK) return { actions: parked, yielded: false };
-		checkHost(rc);
-		const action = decodeHostAction(new DataView(out.buffer));
+		let action: HostAction;
+		try {
+			const rc = pop(out);
+			if (rc === WOULD_BLOCK) return { actions: parked, yielded: false };
+			checkHost(rc);
+			try {
+				action = decodeHostAction(record);
+			} catch (error) {
+				// The pop consumed this record. A settlement that cannot be read
+				// still owes its promise an outcome, and that is this refusal.
+				const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
+				if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
+					host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
+						err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, String(error)),
+					});
+				}
+				throw error;
+			}
+		} catch (error) {
+			return { actions: parked, yielded: false, failure: { error } };
+		}
 		if (action.kind === HOST_ACTION_RESUME) {
 			return { actions: parked, yielded: true };
 		}

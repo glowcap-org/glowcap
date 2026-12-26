@@ -126,6 +126,7 @@ pub fn register(
     commands.setLoaderPath(rust_binding_lint);
     const python_unit_tests = [_][]const u8{
         "bindings/python/test/lib_resolve_test.py",
+        "bindings/python/test/session_rollback_test.py",
         "bindings/python/test/session_writer_test.py",
         "bindings/python/test/bounded_channel_test.py",
         "bindings/python/test/relay_provider_test.py",
@@ -211,6 +212,7 @@ pub fn register(
         "bindings/racket/private/gc.rkt",
         "bindings/racket/private/webrtc/runtime-test.rkt",
         "bindings/racket/private/webrtc/surface.rkt",
+        "bindings/racket/private/iroh/runtime.rkt",
         "bindings/racket/private/iroh/surface.rkt",
         "bindings/racket/private/driver-failure.rkt",
         "bindings/racket/private/errors.rkt",

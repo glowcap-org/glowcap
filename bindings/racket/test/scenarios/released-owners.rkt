@@ -6,6 +6,7 @@
 (require "../../glowcap.rkt"
          "../../glowcap-tcp.rkt"
          (only-in "../../private/host/state.rkt" call-with-host)
+         (only-in "../../private/host.rkt" host-release-after-ffi-close!)
          (only-in "../../private/tcp-provider.rkt" driver-loop-add-tcp!)
          (only-in "../../private/loop.rkt"
                   open-driver-loop driver-loop-start! driver-loop-host
@@ -13,7 +14,11 @@
                   loop-listen! loop-listener-ready! loop-listener-locator
                   loop-listener-restoration-state loop-listener-advertise!
                   loop-listener-select! loop-listener-close!)
-         (only-in "../../private/loop/stepper.rkt" loop-listener)
+         (only-in "../../private/loop/stepper.rkt"
+                  loop-listener loop-listener-id loop-listener-state
+                  listener-failed! driver-loop-state)
+         (only-in "../../private/loop/listeners.rkt" make-loop-server loop-server-close!)
+         (only-in "../../private/driver-failure.rkt" driver-failure)
          racket/async-channel
          "../../private/constants.rkt"
          "../../private/errors.rkt"
@@ -72,6 +77,88 @@
           (format "released session: published-ref answered ~s instead of ERR-CLOSED" code))
   (server-close! server))
 (printf "racket test OK: a released session's verbs refuse with ERR-CLOSED\n")
+
+;; A listener that fails while it serves queues its failure for the next
+;; accept. Closing its server passes over that failure and still retires the
+;; loop the server owns.
+(let-values ([(lp listener) (open-tcp-loop-listener)])
+  (define server (make-loop-server lp listener #f #t))
+  (listener-failed! lp (loop-listener-id listener)
+                    (driver-failure ERR-TIMEOUT "" 0 0 "" #f))
+  (define outcome
+    (with-handlers ([exn:fail? exn-message])
+      (loop-server-close! server)
+      'closed))
+  (expect (eq? outcome 'closed)
+          (format "closing a server whose listener failed raised ~s" outcome))
+  (expect (not (eq? (unbox (driver-loop-state lp)) 'open))
+          "a server whose listener failed did not retire its loop at close")
+  (host-close! (driver-loop-host lp)))
+(printf "racket test OK: a server whose listener failed still closes\n")
+
+;; A break that reaches a server close while the listener is closing leaves no
+;; step undone: the close finishes, retires the loop its server owns, and then
+;; ends with the break.
+(let-values ([(lp listener) (open-tcp-loop-listener)])
+  (define server (make-loop-server lp listener #f #t))
+  (define locked (make-semaphore 0))
+  (define unlock (make-semaphore 0))
+  (define holder
+    (thread
+     (lambda ()
+       (call-with-host (driver-loop-host lp)
+                       (lambda ()
+                         (semaphore-post locked)
+                         (semaphore-wait unlock))))))
+  (expect (sync/timeout 5 locked) "broken server close: the Host lock was never held")
+  (define outcome (box #f))
+  (define closer
+    (thread
+     (lambda ()
+       (set-box! outcome
+                 (with-handlers ([exn:break? (lambda (_) 'broken)]
+                                 [exn:fail? exn-message])
+                   (loop-server-close! server)
+                   ;; A break the close deferred is delivered at the next
+                   ;; breakable point, so wait at one.
+                   (sync never-evt)
+                   'closed)))))
+  (let wait ([rounds 500])
+    (unless (or (eq? (unbox (loop-listener-state listener)) 'closing) (zero? rounds))
+      (sleep 0.01)
+      (wait (sub1 rounds))))
+  (expect (eq? (unbox (loop-listener-state listener)) 'closing)
+          "broken server close: the close never claimed its listener")
+  (break-thread closer)
+  (semaphore-post unlock)
+  (expect (sync/timeout 10 closer) "broken server close: the close never ended")
+  (expect (eq? (unbox outcome) 'broken)
+          (format "broken server close: the close ended as ~s" (unbox outcome)))
+  (expect (eq? (unbox (loop-listener-state listener)) 'closed)
+          "broken server close: the listener stayed open")
+  (expect (not (eq? (unbox (driver-loop-state lp)) 'open))
+          "broken server close: the loop was never retired")
+  (thread-wait holder)
+  (host-close! (driver-loop-host lp)))
+(printf "racket test OK: a break during a server close leaves no step undone\n")
+
+;; A loop released while a listener is still being set up ends the thread
+;; waiting for that setup. This loop never starts, so nothing else settles it.
+(let ()
+  (define lp (open-driver-loop))
+  (driver-loop-add-tcp! lp (make-tcp-config #:profiles (list TCP-PROFILE-TCP)))
+  (define listener (loop-listen! lp TRANSPORT-TCP "127.0.0.1:0"))
+  (define outcome (box #f))
+  (define waiter
+    (thread
+     (lambda ()
+       (set-box! outcome (refusal-code (lambda () (loop-listener-ready! listener)))))))
+  (expect (not (sync/timeout 0.1 waiter)) "released setup: the wait ended before the release")
+  (host-release-after-ffi-close! (driver-loop-host lp))
+  (expect (sync/timeout 5 waiter) "released setup: the wait outlived its loop")
+  (expect (equal? (unbox outcome) ERR-CLOSED)
+          (format "released setup: the wait ended as ~s" (unbox outcome))))
+(printf "racket test OK: releasing a driver loop ends a pending listener setup\n")
 
 ;; A listener close may step the loop, so a thread holding the Host lock is
 ;; refused before anything is claimed, and the same listener closes normally

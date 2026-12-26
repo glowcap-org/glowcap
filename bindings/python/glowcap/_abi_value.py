@@ -22,6 +22,21 @@ from ._ffi_ocapn import _Argument, _borrowed_byte_ptr, _Reference
 from ._value import Argument, ErrorValue, Keyword, Ref, Set, Struct, Symbol, Tagged, _ref_from_id
 
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
+
+
+def _c_uint(name: str, value: int, ctype: type, *, minimum: int = 0) -> int:
+    """Return a caller's integer if the unsigned C type ``ctype`` holds it.
+
+    ``ctypes`` keeps only the low bits of an integer that does not fit, so a
+    negative limit would reach the library as a huge one. Call this where the
+    caller's value enters, before it is stored or passed on.
+    """
+    maximum = ctype(-1).value
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise GlowcapError(_ERR_INVALID_ARGUMENT, f"{name} must be an integer between {minimum} and {maximum}")
+    return value
+
+
 _ERR_INTERNAL = _abi.ERR_INTERNAL
 _ERR_UNSUPPORTED_VALUE = _abi.ERR_UNSUPPORTED_VALUE
 
@@ -137,6 +152,33 @@ def _feature_mask(features) -> int:
     return mask
 
 
+# CPython refuses a decimal conversion longer than ``sys.get_int_max_str_digits()``, a process
+# setting this library does not own, and an OCapN integer has no such limit. Converting in pieces
+# shorter than the smallest value that setting accepts keeps every integer convertible, and halving
+# keeps the work near that of one multiplication.
+_DIGIT_PIECE = 512
+
+
+def _int_from_digits(digits: bytes) -> int:
+    if len(digits) <= _DIGIT_PIECE:
+        return int(digits)
+    low = len(digits) // 2
+    return _int_from_digits(digits[:-low]) * 10**low + _int_from_digits(digits[-low:])
+
+
+def _digits_from_int(magnitude: int) -> bytes:
+    def padded(value: int, width: int) -> bytes:
+        if width <= _DIGIT_PIECE:
+            return b"%0*d" % (width, value)
+        low = width // 2
+        high, rest = divmod(value, 10**low)
+        return padded(high, width - low) + padded(rest, low)
+
+    # log10(2) < 0.30103, so this width is never short of the digit count.
+    width = magnitude.bit_length() * 30103 // 100000 + 1
+    return padded(magnitude, width).lstrip(b"0") or b"0"
+
+
 def _ref_to_c(ref: Ref) -> _Reference:
     return _Reference(ref._live().id)
 
@@ -168,7 +210,7 @@ def _arg_to_c(value: Argument, keepalive: list, lower: _PromiseLowering | None =
         if not (-(2**63) <= value < 2**63):
             # Outside the C ABI int64: ARG_BIG_INTEGER carries the canonical
             # decimal digits in bytes/bytes_len and the sign in boolean (ADR-0005).
-            _set_bytes(a, _ARG_BIG_INTEGER, str(abs(value)).encode(), keepalive)
+            _set_bytes(a, _ARG_BIG_INTEGER, _digits_from_int(abs(value)), keepalive)
             a.boolean = 1 if value < 0 else 0
         else:
             a.kind, a.integer = _ARG_INTEGER, value
@@ -287,7 +329,7 @@ def _arg_from_c(a: _Argument) -> Argument:
         return None
     if a.kind == _ARG_BIG_INTEGER:
         # Canonical decimal digits + sign flag back to a Python int (ADR-0005).
-        magnitude = int(_bytes_from_c(a))
+        magnitude = _int_from_digits(_bytes_from_c(a))
         return -magnitude if a.boolean != 0 else magnitude
     if a.kind == _ARG_INTEGERS:
         # Copied out because the C memory is released after projection.

@@ -157,17 +157,21 @@
                          (lambda (_) 'closing))))
      (when (eq? outcome 'closing)
        (error 'inproc-listener-accept "listener is closed"))
-     (define-values (rc h) (glowcap_inproc_accept (inproc-listener-handle lst) (codec-id codec) max-frame))
-     (check/inproc rc)
-     (define nl (inproc-listener-netlayer lst))
-     (define cn
-       (ffi-parent-adopt-or-release!
-        (inproc-netlayer-owner nl)
-        (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl)
-        inproc-connection-release!
-        'inproc-listener-accept))
-     (register-finalizer cn (lambda (q) (inproc-connection-release! q)))
-     cn)))
+     ;; No break may fall between the accept and the adoption that owns its
+     ;; connection.
+     (parameterize-break #f
+       (define-values (rc h)
+         (glowcap_inproc_accept (inproc-listener-handle lst) (codec-id codec) max-frame))
+       (check/inproc rc)
+       (define nl (inproc-listener-netlayer lst))
+       (define cn
+         (ffi-parent-adopt-or-release!
+          (inproc-netlayer-owner nl)
+          (inproc-connection h (make-semaphore 1) (make-semaphore 1) nl)
+          inproc-connection-release!
+          'inproc-listener-accept))
+       (register-finalizer cn (lambda (q) (inproc-connection-release! q)))
+       cn))))
 
 (define (inproc-listener-readiness-fd lst)
   (or (inproc-listener-fd lst) (error 'inproc-listener-readiness-fd "listener is closed")))

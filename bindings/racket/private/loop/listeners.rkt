@@ -78,23 +78,25 @@
   (call-with-live-loop
    lp 'listen
    (lambda (handle)
-     (define-values (rc listener-id)
-       (glowcap_driver_listen handle
-                              (pin-immobile tb) (bytes-length tb)
-                              (pin-immobile db) (bytes-length db)
-                              c-options))
-     (check/driver rc)
-     (define listener
-       (loop-listener lp listener-id (make-semaphore 0) (box #f) (box 'pending)
-                      (make-async-channel)))
-     (hash-set! (driver-loop-listeners lp) listener-id listener)
-     ;; A listener added after the resident park is armed may begin in a
-     ;; pending transport state. Wake that park so LISTENER_READY/FAILED can be
-     ;; observed; the initial listener is started by `driver-loop-start!` below
-     ;; its caller.
-     (when (driver-loop-fd lp)
-       (check/driver (glowcap_driver_wake handle)))
-     listener)))
+     ;; No break may fall between the bind and the row that routes its events.
+     (parameterize-break #f
+       (define-values (rc listener-id)
+         (glowcap_driver_listen handle
+                                (pin-immobile tb) (bytes-length tb)
+                                (pin-immobile db) (bytes-length db)
+                                c-options))
+       (check/driver rc)
+       (define listener
+         (loop-listener lp listener-id (make-semaphore 0) (box #f) (box 'pending)
+                        (make-async-channel)))
+       (hash-set! (driver-loop-listeners lp) listener-id listener)
+       ;; A listener added after the resident park is armed may begin in a
+       ;; pending transport state. Wake that park so LISTENER_READY/FAILED can be
+       ;; observed; the initial listener is started by `driver-loop-start!` below
+       ;; its caller.
+       (when (driver-loop-fd lp)
+         (check/driver (glowcap_driver_wake handle)))
+       listener))))
 
 ;; Every listener verb below reads the FFI handle through `call-with-live-loop`:
 ;; a listener outlives the loop that minted its id, and a released loop refuses
@@ -179,8 +181,10 @@
 ;; rollback closes a listener after that deadline has passed. A loop that no
 ;; longer steps (failed, stopping, or released) retires its listeners in its
 ;; own release, so the join ends there instead of waiting for steps nobody
-;; will take.
-(define (join-listener-close! lp listener)
+;; will take. The caller defers breaks. Only a pass whose stop is still pending
+;; runs under `breaks?`, the caller's own setting, so a break ends the join
+;; only while another close can still finish it.
+(define (join-listener-close! lp listener breaks?)
   (define m (driver-loop-host lp))
   (define state-box (loop-listener-state listener))
   (let join ()
@@ -202,12 +206,13 @@
            [else
             (begin0 (loop-drain! m lp)
               (set! wait-ms (loop-step-wait-ms lp)))]))))
-    (run-drain-effects! m fx)
-    (when (drain-effects-productive? fx) (host-bump-progress! m))
     (when wait-ms
-      (if (>= wait-ms 0)
-          (sync/timeout (/ wait-ms 1000.0) progress)
-          (sync progress))
+      (parameterize-break breaks?
+        (run-drain-effects! m fx)
+        (when (drain-effects-productive? fx) (host-bump-progress! m))
+        (if (>= wait-ms 0)
+            (sync/timeout (/ wait-ms 1000.0) progress)
+            (sync progress)))
       (join))))
 
 (define (loop-listener-close! lp listener)
@@ -217,36 +222,52 @@
   (define state-box (loop-listener-state listener))
   (when (memq (unbox state-box) '(pending ready))
     (refuse-close-under-host-lock 'listener-close lp))
-  (define prior
-    (let claim ()
-      (define state (unbox state-box))
-      (cond
-        [(memq state '(closed failed closing)) #f]
-        [(box-cas-strong! state-box state 'closing) state]
-        [else (claim)])))
-  (when prior
-    (define close-error #f)
-    (define m (driver-loop-host lp))
-    (with-handlers ([exn? (lambda (e) (set! close-error e))])
-      (join-listener-close! lp listener))
-    (when close-error
-      (unless (eq? (unbox state-box) 'failed)
-        (set-box! state-box prior))
-      (raise close-error))
-    (when (eq? prior 'pending)
-      (set-box! (loop-listener-outcome listener) (listener-closed-exn 'close))
-      (semaphore-post (loop-listener-settled listener)))
-    (set-box! state-box 'closed)
-    ;; Preserve events committed before close, including accepted sessions,
-    ;; before retiring this listener's routing entry. A released loop took its
-    ;; queue with it, and closing its listener is then a quiet no-op.
-    (with-host-drain m #:allow-released? #t
-      (lambda ()
-        (if (loop-ffi-live? lp)
-            (dispatch-events! m lp (pop-events! lp))
-            no-drain-effects)))
-    (hash-remove! (driver-loop-listeners lp) (loop-listener-id listener))
-    (async-channel-put (loop-listener-accepts listener) accepts-terminal))
+  (define caller-breaks? (break-enabled))
+  ;; The claim owes either the prior state back or every step below, so breaks
+  ;; stay deferred from the claim to the terminal. The join lets one in only
+  ;; while the stop is still pending, where the prior state comes back.
+  (parameterize-break #f
+    (define prior
+      (let claim ()
+        (define state (unbox state-box))
+        (cond
+          [(memq state '(closed failed closing)) #f]
+          [(box-cas-strong! state-box state 'closing) state]
+          [else (claim)])))
+    (when prior
+      (define m (driver-loop-host lp))
+      (define (settle-setup!)
+        (when (eq? prior 'pending)
+          (semaphore-post (loop-listener-settled listener))))
+      (with-handlers ([exn?
+                       (lambda (close-error)
+                         ;; A listener that failed under this close already
+                         ;; holds that failure as its setup outcome.
+                         (if (eq? (unbox state-box) 'failed)
+                             (settle-setup!)
+                             (set-box! state-box prior))
+                         (raise close-error))])
+        (join-listener-close! lp listener caller-breaks?))
+      (when (eq? prior 'pending)
+        (set-box! (loop-listener-outcome listener) (listener-closed-exn 'close)))
+      (settle-setup!)
+      (set-box! state-box 'closed)
+      ;; Preserve events committed before close, including accepted sessions,
+      ;; before retiring this listener's routing entry. A released loop took its
+      ;; queue with it, and closing its listener is then a quiet no-op. The
+      ;; listener is closed whether or not this drain succeeds, so its row and
+      ;; its parked accepts retire before a drain failure escapes.
+      (dynamic-wind
+       void
+       (lambda ()
+         (with-host-drain m #:allow-released? #t
+           (lambda ()
+             (if (loop-ffi-live? lp)
+                 (dispatch-events! m lp (pop-events! lp))
+                 no-drain-effects))))
+       (lambda ()
+         (hash-remove! (driver-loop-listeners lp) (loop-listener-id listener))
+         (async-channel-put (loop-listener-accepts listener) accepts-terminal)))))
   ;; The running loop may have stepped to finish an asynchronous provider
   ;; stop. Admission was sealed before that wait, so only already committed
   ;; accepts can still name this listener.
@@ -278,17 +299,22 @@
   (when (unbox (loop-server-closed? s))
     (raise-glowcap 'accept ERR-CLOSED "listener closed"))
   (define accepts (loop-listener-accepts (loop-server-listener s)))
-  ;; An accept waits for a peer by design; close puts `accepts-terminal`.
-  (define item (async-channel-get accepts))
-  (cond
-    [(eq? item accepts-terminal)
-     ;; Re-arm the terminal so every sibling accept ends too.
-     (async-channel-put accepts accepts-terminal)
-     (raise-glowcap 'accept ERR-CLOSED "listener closed")]
-    [(exn? item)
-     (async-channel-put accepts item)
-     (raise item)]
-    [else (wrap-loop-session lp item (loop-server-time-travel? s))]))
+  (define caller-breaks? (break-enabled))
+  ;; No break may fall between taking an accepted session and wrapping it.
+  (parameterize-break #f
+    ;; An accept waits for a peer by design; close puts `accepts-terminal`. The
+    ;; wait either takes an item or raises a break, never both.
+    (define item
+      (if caller-breaks? (sync/enable-break accepts) (sync accepts)))
+    (cond
+      [(eq? item accepts-terminal)
+       ;; Re-arm the terminal so every sibling accept ends too.
+       (async-channel-put accepts accepts-terminal)
+       (raise-glowcap 'accept ERR-CLOSED "listener closed")]
+      [(exn? item)
+       (async-channel-put accepts item)
+       (raise item)]
+      [else (wrap-loop-session lp item (loop-server-time-travel? s))])))
 
 (define (loop-server-host s) (driver-loop-host (loop-server-lp s)))
 
@@ -347,25 +373,53 @@
      (driver-loop-host lp)
      (lambda ()
        (check/driver (glowcap_driver_retire (driver-loop-handle lp)))))
-    (void (thread (lambda () (run-loop-retirement! lp))))))
+    ;; A server close calls this with breaks deferred, and a new thread inherits
+    ;; that. Retirement fires application listeners, which run breakable.
+    (void (thread (lambda () (parameterize-break #t (run-loop-retirement! lp)))))))
 
 (define (loop-server-close! s)
   (unless (unbox (loop-server-closed? s))
     (refuse-close-under-host-lock 'server-close (loop-server-lp s)))
-  (when (box-cas-strong! (loop-server-closed? s) #f #t)
-    (define lp (loop-server-lp s))
-    (when (loop-running? lp)
-      (define accepts (loop-listener-close! lp (loop-server-listener s)))
-      ;; The C ABI preserves committed accepts. This server has no
-      ;; acceptor, so release every unclaimed handle before publishing terminal
-      ;; state; sessions already wrapped live in the Host registry and remain.
-      (when accepts
+  (define caller-breaks? (break-enabled))
+  ;; Once the listener is closed, no later call repeats the steps after it.
+  ;; They run with breaks deferred, one failure does not skip the next step,
+  ;; and the first failure is raised after the last.
+  (parameterize-break #f
+    (when (box-cas-strong! (loop-server-closed? s) #f #t)
+      (define lp (loop-server-lp s))
+      (when (loop-running? lp)
+        (define listener (loop-server-listener s))
+        (define failure #f)
+        (define (attempt step)
+          (with-handlers ([exn? (lambda (e) (unless failure (set! failure e)))])
+            (step)))
+        (attempt
+         (lambda ()
+           (parameterize-break caller-breaks?
+             (loop-listener-close! lp listener))))
+        ;; A close that left the listener open committed nothing, so the server
+        ;; stays open and the caller may close it again.
+        (when (and failure
+                   (not (memq (unbox (loop-listener-state listener)) '(closed failed))))
+          (set-box! (loop-server-closed? s) #f)
+          (raise failure))
+        ;; The C ABI preserves committed accepts. This server has no
+        ;; acceptor, so release every unclaimed handle before publishing terminal
+        ;; state; sessions already wrapped live in the Host registry and remain.
+        ;; A failed listener also queued its failure here, which owns no handle.
+        (define accepts (loop-listener-accepts listener))
         (let drain ()
           (define item (async-channel-try-get accepts))
           (when item
-            (unless (eq? item accepts-terminal)
-              (hash-remove! (driver-loop-closed-ptrs lp) (session-key item))
-              (loop-session-release! lp item))
-            (drain))))
-      (when (loop-server-retire-loop? s)
-        (driver-loop-retire! lp)))))
+            (unless (or (eq? item accepts-terminal) (exn? item))
+              (attempt
+               (lambda ()
+                 (call-with-host/allow-released
+                  (driver-loop-host lp)
+                  (lambda () (loop-session-release! lp item))))))
+            (drain)))
+        ;; The drain may take the terminal a parked accept was waiting for.
+        (async-channel-put accepts accepts-terminal)
+        (when (loop-server-retire-loop? s)
+          (attempt (lambda () (driver-loop-retire! lp))))
+        (when failure (raise failure))))))

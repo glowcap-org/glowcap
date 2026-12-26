@@ -1,5 +1,5 @@
 // Session construction keeps the operation failure when retiring its channel fails.
-import { CLOSED, DESIGNATOR_SCHEME_ADDRESS, WOULD_BLOCK } from "@glowcap/abi";
+import { CLOSED, DESIGNATOR_SCHEME_ADDRESS, TIMEOUT, WOULD_BLOCK } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { bareLocator } from "../locator.ts";
@@ -82,6 +82,45 @@ Deno.test("Host.enliven refuses with would-block while the peer's handshake is i
 	} finally {
 		channel.close();
 		await settled;
+		await host.close();
+	}
+});
+
+Deno.test("a parked accept counts its handshake budget from the partner's first bytes", async () => {
+	const host = new Host();
+	const parkedMs = 120;
+	const budgetMs = 40;
+	let reads = 0;
+	let endRead: (chunk: Uint8Array | null) => void = () => {};
+	const channel: Channel = {
+		read() {
+			reads++;
+			// The partner arrives after the park, sends nothing useful, and stalls.
+			if (reads === 1) {
+				return new Promise((resolve) => setTimeout(() => resolve(new Uint8Array(0)), parkedMs));
+			}
+			return new Promise((resolve) => {
+				endRead = resolve;
+			});
+		},
+		write: () => Promise.resolve(),
+		close: () => endRead(null),
+	};
+	const started = performance.now();
+	try {
+		const observed = await assertRejects(() =>
+			Session.establishAccepted(host, {
+				transport: "tcp",
+				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+				serverDesignator: "127.0.0.1:1",
+				channel,
+				verifiedChannelKey: null,
+			}, { afterFirstInboundMs: budgetMs })
+		);
+		assert(observed instanceof GlowcapError && observed.code === TIMEOUT, `stalled partner: ${observed}`);
+		const elapsed = performance.now() - started;
+		assert(elapsed >= parkedMs, `the budget ran during the park: ${elapsed}ms`);
+	} finally {
 		await host.close();
 	}
 });

@@ -362,8 +362,9 @@ async def _capnp_codec_round_trip() -> None:
     wire grammar complete the keyed handshake and carry a deliver whose
     arguments round-trip through the capnp codec: a big integer past int64 and
     a Keyword included, so the two rare marshal arms are witnessed alongside
-    the codec."""
-    big = 2**80
+    the codec. The integer is also longer than the interpreter converts in one
+    call (``sys.get_int_max_str_digits``), in both directions."""
+    big = -(7**6000)
     server = await tcp.listen("127.0.0.1", 0, codec="capnp")
     published = asyncio.Event()
     try:
@@ -373,10 +374,10 @@ async def _capnp_codec_round_trip() -> None:
 
                 def svc(verb, args):
                     assert verb == "probe", verb
-                    assert args[0] == big, args
+                    assert args[0] == big, "a long integer arrived changed"
                     assert isinstance(args[1], Keyword) and args[1] == "prio", args
                     assert args[2] == b"hi", args
-                    return Keyword("done")
+                    return [Keyword("done"), big + 1]
 
                 session.publish("svc", svc)
                 published.set()
@@ -389,7 +390,8 @@ async def _capnp_codec_round_trip() -> None:
         await asyncio.wait_for(published.wait(), timeout=5)
         svc_ref = await session.fetch("svc")
         reply = await session.send(svc_ref, "probe", [big, Keyword("prio"), b"hi"])
-        assert isinstance(reply, Keyword) and reply == "done", reply
+        assert isinstance(reply[0], Keyword) and reply[0] == "done", reply
+        assert reply[1] == big + 1, "a long integer came back changed"
         await session.close()
         await asyncio.wait_for(hosted, timeout=5)
     finally:

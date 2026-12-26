@@ -21,26 +21,66 @@
 
 ;; ── Dial ─────────────────────────────────────────────────────────────────────
 
-;; Begin a nonblocking dial, kick a step so the handshake starts advancing, and park for
-;; the outcome. The loop's handshake budget bounds the whole dial natively,
-;; and both the park thread and the co-stepping waiter below arm exactly the
-;; deadline returned by `glowcap_driver_step_wait_ms`. The driver's event
-;; result is the authoritative failure category; its message remains
-;; diagnostic detail.
-(define (loop-dial! lp locator-uri [options #f])
+;; Begin a nonblocking dial, kick a step so the handshake starts advancing,
+;; park for the outcome, and wrap the opened session. The loop's handshake
+;; budget bounds the whole dial natively, and both the park thread and the
+;; co-stepping waiter below arm exactly the deadline returned by
+;; `glowcap_driver_step_wait_ms`. The driver's event result is the
+;; authoritative failure category; its message remains diagnostic detail.
+;;
+;; One guard owns the dial from its admission until the wrapper owns the
+;; session. Breaks reach the admitting drain and the parked wait, and nothing
+;; between the settled result and the wrapper.
+(define (loop-connect-session lp locator-uri [options #f])
   (define m (driver-loop-host lp))
   (define w (loop-dial-waiter (make-semaphore 0) (box #f)))
   (define c-options (operation-options->c 'runtime-connect options))
-  (with-host-drain m
-    (lambda ()
-      (define-values (rc operation-id)
-        (call-with-locator-view
-         locator-uri
-         (lambda (view)
-           (glowcap_driver_dial (driver-loop-handle lp) view c-options))))
-      (check/driver rc)
-      (hash-set! (driver-loop-dials lp) operation-id w)
-      (drain-host-actions! m)))
+  (define admitted #f)
+  ;; The driver has no verb that cancels an admitted dial. A caller that
+  ;; leaves on a break or a failure gives up its waiter under the Host lock, so
+  ;; a session the dial opens later is released by the event dispatch, and one
+  ;; it already opened is released here.
+  (define (abandon-dial!)
+    (when admitted
+      (call-with-host/terminal
+       m
+       (lambda ()
+         (hash-remove! (driver-loop-dials lp) admitted)
+         (define r (unbox (loop-dial-waiter-result w)))
+         (when (and r (eq? (car r) 'ok))
+           (set-box! (loop-dial-waiter-result w) #f)
+           (loop-session-release! lp (cdr r)))))))
+  (define caller-breaks? (break-enabled))
+  (parameterize-break #f
+    (with-handlers ([void (lambda (e) (abandon-dial!) (raise e))])
+      (parameterize-break caller-breaks?
+        (with-host-drain m
+          (lambda ()
+            (parameterize-break #f
+              (define-values (rc operation-id)
+                (call-with-locator-view
+                 locator-uri
+                 (lambda (view)
+                   (glowcap_driver_dial (driver-loop-handle lp) view c-options))))
+              (check/driver rc)
+              (hash-set! (driver-loop-dials lp) operation-id w)
+              (set! admitted operation-id))
+            (drain-host-actions! m)))
+        (await-dial! lp m w))
+      (wrap-loop-session lp (opened-session w) #f))))
+
+;; The session a settled dial opened, or its failure raised.
+(define (opened-session w)
+  (define r (or (unbox (loop-dial-waiter-result w)) '(closed)))
+  (case (car r)
+    [(ok) (cdr r)]
+    [(fail)
+     (raise (driver-failure-exn 'connect (cadr r) #f))]
+    [(error) (raise (cdr r))]
+    [else (raise-glowcap 'connect ERR-CLOSED "the loop closed before the dial settled")]))
+
+;; Park for an admitted dial's outcome, stepping the loop while it waits.
+(define (await-dial! lp m w)
   ;; The park thread may be in an unbounded fd park from before this dial
   ;; existed; the loop's one cross-thread verb makes the fd readable so it
   ;; rebuilds its wait from the newly installed FFI deadline. A loop released
@@ -75,14 +115,7 @@
               (sync/timeout (/ wait-ms 1000.0) result-sema fd-sema)))
         (unless (eq? woke result-sema)
           (drain-host! m)
-          (wait)))))
-  (define r (or (unbox (loop-dial-waiter-result w)) '(closed)))
-  (case (car r)
-    [(ok) (cdr r)]
-    [(fail)
-     (raise (driver-failure-exn 'connect (cadr r) #f))]
-    [(error) (raise (cdr r))]
-    [else (raise-glowcap 'connect ERR-CLOSED "the loop closed before the dial settled")]))
+          (wait))))))
 
 ;; The loop-backed session transport: the driver loop owns the wire, so
 ;; there is nothing to write, flush, read, or close here. A read parks on
@@ -137,7 +170,3 @@
         (values c (and terminal (note-driver-closed-session! c (and (exn? terminal) terminal)))))))
   (when retire! (run-drain-effects! m (drain-effects (list retire!) #f #t)))
   c)
-
-;; Dial through the loop and wrap the opened session.
-(define (loop-connect-session lp locator-uri [options #f])
-  (wrap-loop-session lp (loop-dial! lp locator-uri options) #f))
