@@ -123,7 +123,7 @@ async fn classified_fetch_outcomes_preserve_release_policy_and_retire_discards()
 							Case::Valid => {
 								let result = lookup.await.unwrap();
 								assert_eq!(result.id(), id);
-								assert_eq!(result.guard().is_some(), automatic);
+								assert_eq!(result.is_tracked(), automatic);
 								drop(result);
 								crate::gc::release_parked(&client.shared.host);
 								if !automatic {

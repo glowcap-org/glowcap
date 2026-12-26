@@ -44,9 +44,7 @@ impl ContinuationReservation<'_> {
 	}
 }
 pub(super) fn owned_reference(owner: &Rc<AttachmentInner>, raw: crate::sys::GlowcapReference) -> Ref {
-	let mut value = Ref::from_sys(&raw);
-	value.attach_guard(crate::gc::owned_guard(&owner.host, raw.id));
-	value
+	Ref::owned(&owner.host, raw.id)
 }
 
 impl<'call> Call<'call> {

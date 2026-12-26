@@ -143,7 +143,7 @@ async fn check_reply_custody(owned: bool) {
 							};
 							let id = reference.id();
 							if !owned {
-								assert_eq!(reference.guard().is_some(), automatic);
+								assert_eq!(reference.is_tracked(), automatic);
 							}
 							// Equal identities are independent occurrences. The
 							// opaque nested occurrence must retire with the value.
@@ -174,7 +174,7 @@ async fn check_reply_custody(owned: bool) {
 							panic!("expected capability result");
 						};
 						let id = result.id();
-						assert!(result.guard().is_some());
+						assert!(result.is_tracked());
 						assert_eq!(client.send(&result, "read", &[]).await.unwrap(), Argument::Void);
 						drop(result);
 						crate::gc::release_parked(&client.shared.host);

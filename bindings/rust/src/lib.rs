@@ -124,7 +124,7 @@ mod action;
 mod promise;
 #[cfg(feature = "async")]
 pub use promise::{AsSendTarget, PromiseArgument, RemotePromise};
-// Distributed GC (ADR-0025) CapabilityGuard + drain.
+// Distributed GC (ADR-0025) Host release queues.
 #[cfg(feature = "async")]
 mod gc;
 // Transport-neutral dial composition over explicit providers/connectors.

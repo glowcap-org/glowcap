@@ -347,7 +347,7 @@ unsafe fn trampoline_body(
 	// values before any behavior code can run.
 	// SAFETY: the host lends the argument tree for the callback's duration, the
 	// window this lift copies out of.
-	let mut args = match unsafe { args_from_sys(args, args_len) } {
+	let args = match unsafe { args_from_sys(args, args_len) } {
 		Ok(args) => args,
 		Err(error) => return turn_break(turn, &error.to_string()),
 	};
@@ -355,13 +355,10 @@ unsafe fn trampoline_body(
 		Ok(session) => session,
 		Err(error) => return turn_break(turn, &error.to_string()),
 	};
-	if let Some(session) = session.as_ref() {
-		crate::gc::track_arguments(session, &mut args);
-	} else {
-		// Local C delivery transfers independent observation retains too.
-		// Queue keepers retire after reply preparation; these guards let a
-		// behavior hold its occurrences and consume each one on final drop.
-		for argument in &mut args {
+	// Local deliveries always transfer owned occurrences. For a session,
+	// read the Host's automatic release policy once for the entire turn.
+	if session.is_none() || host.release_on_drop() {
+		for argument in &args {
 			crate::gc::track_owned_argument(&host, argument);
 		}
 	}

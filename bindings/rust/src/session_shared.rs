@@ -530,9 +530,7 @@ impl SessionShared {
 				reference.id
 			}
 		};
-		let mut reference = Ref::bare_id(id);
-		reference.attach_guard(crate::gc::owned_guard(&self.host, id));
-		Ok(reference)
+		Ok(Ref::owned(&self.host, id))
 	}
 
 	pub(crate) fn publish_actor(self: &Rc<SessionShared>, name: &str, behavior: InternalBehavior) -> Result<Ref> {

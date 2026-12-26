@@ -205,21 +205,7 @@ impl Session {
 	/// A capability from another Host, or one already released, is an error.
 	pub fn release(&self, cap: Ref) -> Result<()> {
 		self.shared.guard_open()?;
-		if cap.released() {
-			return Err(Error::with_detail(
-				sys::ERR_INVALID_ARGUMENT,
-				"capability already released".to_string(),
-			));
-		}
-		match crate::gc::release_ref(self.shared.host.raw(), cap.id()) {
-			crate::gc::Released::Done(result) => {
-				crate::gc::disarm(&cap);
-				cap.mark_released();
-				result
-			}
-			// Dropping `cap` parks the release for a later drain.
-			crate::gc::Released::Kept(error) => Err(error),
-		}
+		crate::gc::release_ref(&self.shared.host, &cap)
 	}
 
 	/// Spawn a local actor and return a capability to it. Pass the returned `Ref`

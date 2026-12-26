@@ -161,7 +161,7 @@ impl Call<'_> {
 	}
 	/// Exact authority borrows this retained call until settlement. It may be
 	/// used as a candidate field. Returning it requires explicit disclosure.
-	/// The Rust Ref occurrence allocates its existing release-status cell.
+	/// The Rust Ref allocates one occurrence shared by its clones.
 	/// Shared Call custody owns the capability retain, with no Rust Host guard.
 	pub fn page_reference(&mut self, page: Page<'_>, field: usize) -> Result<Ref> {
 		// SAFETY: `GlowcapReference` is a plain C struct of integers and null pointers; all-zero is a valid value, and

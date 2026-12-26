@@ -83,6 +83,8 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 					})
 					.unwrap();
 				assert_eq!(target.retain_for(&foreign).unwrap_err().kind(), ErrorKind::NotFound);
+				assert_eq!(peer.release(target.clone()).unwrap_err().kind(), ErrorKind::NotFound);
+				assert!(!target.released(), "a foreign Host cannot spend this occurrence");
 				let retained = target.retain_for(&session.host()).unwrap();
 				assert_eq!(target, retained);
 				let spent = target.clone();

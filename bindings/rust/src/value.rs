@@ -1,5 +1,8 @@
 //! Host-scoped capability identities and Passable value projection.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 #[cfg(feature = "async")]
 use crate::{Error, Result, sys};
 
@@ -9,17 +12,35 @@ use crate::{Error, Result, sys};
 /// Occurrence-local release state does not change Target equality. The raw id
 /// and C layout stay private to the binding.
 #[derive(Debug, Clone)]
-pub struct Ref {
+pub struct Ref(Rc<Occurrence>);
+
+/// Clones share one release right. Independent projections of the same id
+/// have distinct occurrences, even when their public identities compare equal.
+#[derive(Debug)]
+struct Occurrence {
 	id: u64,
+	released: Cell<bool>,
 	#[cfg(feature = "async")]
-	#[allow(dead_code)]
-	guard: Option<std::rc::Rc<crate::gc::CapabilityGuard>>,
-	released: std::rc::Rc<std::cell::Cell<bool>>,
+	owner: std::cell::OnceCell<std::rc::Weak<crate::host::HostShared>>,
+}
+
+#[cfg(feature = "async")]
+impl Drop for Occurrence {
+	fn drop(&mut self) {
+		if !self.released.get()
+			&& let Some(host) = self.owner.get().and_then(std::rc::Weak::upgrade)
+			&& !host.raw().is_null()
+		{
+			// Drop can run inside a behavior. Only the Host drain calls C.
+			host.gc_pending.borrow_mut().push_back(self.id);
+			host.kick_committed();
+		}
+	}
 }
 
 impl PartialEq for Ref {
 	fn eq(&self, other: &Self) -> bool {
-		self.id == other.id
+		self.0.id == other.0.id
 	}
 }
 
@@ -27,55 +48,54 @@ impl Eq for Ref {}
 
 impl std::hash::Hash for Ref {
 	fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-		self.id.hash(state);
+		self.0.id.hash(state);
 	}
 }
 
 impl Ref {
 	pub fn released(&self) -> bool {
-		self.released.get()
+		self.0.released.get()
 	}
 
 	#[cfg(feature = "async")]
 	pub(crate) fn mark_released(&self) {
-		self.released.set(true);
+		self.0.released.set(true);
 	}
 
 	#[cfg(feature = "async")]
 	pub(crate) fn id(&self) -> u64 {
-		self.id
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn guard(&self) -> Option<&crate::gc::CapabilityGuard> {
-		self.guard.as_deref()
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn attach_guard(&mut self, guard: std::rc::Rc<crate::gc::CapabilityGuard>) {
-		debug_assert!(self.guard.is_none());
-		self.guard = Some(guard);
-	}
-
-	#[cfg(feature = "async")]
-	pub(crate) fn bare_id(id: u64) -> Ref {
-		Ref {
-			id,
-			#[cfg(feature = "async")]
-			guard: None,
-			released: std::rc::Rc::new(std::cell::Cell::new(false)),
-		}
+		self.0.id
 	}
 }
 
-// The C marshaling layer: used only by the async host tier, so it compiles
-// only with it: dead-code linting stays live instead of blanket-allowed.
 #[cfg(feature = "async")]
 impl Ref {
+	pub(crate) fn is_tracked(&self) -> bool {
+		self.0.owner.get().is_some()
+	}
+
+	pub(crate) fn track(&self, host: &Rc<crate::host::HostShared>) {
+		self.0.owner.get_or_init(|| Rc::downgrade(host));
+	}
+
+	pub(crate) fn bare_id(id: u64) -> Self {
+		Self(Rc::new(Occurrence {
+			id,
+			released: Cell::new(false),
+			owner: std::cell::OnceCell::new(),
+		}))
+	}
+
+	pub(crate) fn owned(host: &Rc<crate::host::HostShared>, id: u64) -> Self {
+		let reference = Self::bare_id(id);
+		reference.track(host);
+		reference
+	}
+
 	/// Own this capability independently on the given Host. The returned
 	/// occurrence survives releasing this one, and its final drop releases
 	/// its retain. Ordinary clones still share one occurrence.
-	/// Independent release state and a drop guard allocate for that occurrence.
+	/// Each occurrence allocates once for its identity and release state.
 	///
 	/// Foreign, released and closed-Host references are refused before the
 	/// retain is acquired. This neither calls the target nor certifies it.
@@ -88,9 +108,7 @@ impl Ref {
 		// occurrence and the callee validates its ownership before retaining.
 		// retained is a writable local out-parameter, read only on success.
 		crate::host::check_host(unsafe { sys::host::glowcap_host_ref_retain(shared.raw(), &raw, &mut retained) })?;
-		let mut reference = Ref::from_sys(&retained);
-		reference.attach_guard(crate::gc::owned_guard(&shared, retained.id));
-		Ok(reference)
+		Ok(Ref::owned(&shared, retained.id))
 	}
 
 	pub(crate) fn to_sys(&self) -> Result<sys::GlowcapReference> {
@@ -104,7 +122,7 @@ impl Ref {
 				"this capability was released and is no longer usable".to_string(),
 			));
 		}
-		Ok(self.id)
+		Ok(self.id())
 	}
 
 	pub(crate) fn from_sys(r: &sys::GlowcapReference) -> Ref {
