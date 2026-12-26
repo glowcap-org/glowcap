@@ -515,7 +515,6 @@ async def _session_close_joins_owned_transport_release() -> None:
     session._loop_close_tasks = set()
     session._serve_task = None
     session._wire_failure = None
-    session._transport_lost = False
     session._transport_close_started = True
     session.close_transport = transport.close
     transport.close()
@@ -555,7 +554,6 @@ async def _session_repeated_close_joins_published_failure() -> None:
     session._loop_close_tasks = set()
     session._serve_task = None
     session._wire_failure = None
-    session._transport_lost = False
     session._transport_close_started = True
 
     session._start_terminal_coordinator(session._close_future)

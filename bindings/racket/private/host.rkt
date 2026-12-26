@@ -61,6 +61,10 @@
                             grace-mode
                             grace-value))
 
+;; Whether these options give up the work a close would otherwise finish.
+(define (close-cancels? options)
+  (= (GlowcapCloseOptions-pending options) PENDING-CANCEL))
+
 ;; `#:profile` selects the core-authored `glowcap` or `interop` codec/version
 ;; pair. The individual `#:codec` and `#:captp-version` knobs remain available
 ;; when no profile is named; `#:features` completes this host's signed offer.
@@ -295,7 +299,9 @@
   (define lp (host-loop-of m))
   (if lp
       ((unbox loop-begin-close-hook) lp options)
-      (check/host (glowcap_host_close (host-ptr m) options (monotonic-ms)))))
+      (check/host (glowcap_host_close (host-ptr m) options (monotonic-ms))))
+  (set-box! (host-closing m)
+            (if (or (eq? (unbox (host-closing m)) 'cancel) (close-cancels? options)) 'cancel 'finish)))
 
 (define (drain-pending-host-release! m)
   (call-with-host/terminal

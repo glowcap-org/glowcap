@@ -55,11 +55,12 @@
 ;; release all route through the loop via the hooks below; `owed` records the
 ;; post-lock work drains have taken and not yet run, and `gift-tickets` boxes
 ;; the NEED_GIFT_ID tickets taken and not yet answered, oldest first.
+;; `closing` is #f until the application asks the Host to close, then 'finish or 'cancel.
 ;;
 ;; A thread can be killed inside any table operation, and an `equal?`-based
 ;; table it was using then blocks every later caller. Each table here is keyed
 ;; by `eq?` or `eqv?`.
-(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets))
+(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets closing))
 
 ;; The binding state of a live library Host nothing has used yet.
 (define (make-host-state ptr context diagnostic-id seed codec captp-version features)
@@ -67,7 +68,7 @@
         (box (make-semaphore 0)) (make-hasheq) (make-hasheqv) (make-hasheqv)
         (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f)
         codec captp-version features (box #f) (make-hasheq)
-        (make-owed-fires) (box '())))
+        (make-owed-fires) (box '()) (box #f)))
 
 ;; One exact primary plus the first exact consequence and total consequence
 ;; count. This is the binding attachment behind the shared diagnostic shape;

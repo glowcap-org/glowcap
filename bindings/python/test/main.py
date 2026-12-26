@@ -181,6 +181,7 @@ def main() -> int:
     runtime.run_managed(allocator_failures._drain_failure_keeps_the_actions_already_popped())
     runtime.run_managed(host_lifecycle._a_burst_of_kicks_shares_one_waiting_drain())
     runtime.run_managed(host_lifecycle._a_behavior_tells_from_any_call_that_runs_it())
+    runtime.run_managed(host_lifecycle._a_trace_observer_can_close_the_session_it_observes())
     runtime.run_managed(runtime._driver_completion_preserves_failure_category())
     runtime.run_managed(runtime._runtime_open_is_transactional())
     print("python test OK: Runtime.open preserves caller-owned Hosts across failed provider setup")

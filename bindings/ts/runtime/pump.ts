@@ -60,9 +60,12 @@ export interface PumpHandle {
 	recordWireConsequence(error: unknown): void;
 	/** Retain a failure that ended the inbound loop. A read cancelled by our own
 	 * transport close, or one that fails after the core ended the session, is a
-	 * clean shutdown. Under a close still waiting for work, the failure counts
-	 * only when it costs output the close had promised to send. */
+	 * clean shutdown. Under a finishing close the failure counts only while
+	 * output is unwritten, and it then closes the transport. */
 	recordReadFailure(error: unknown): void;
+	/** Whether the writer took a frame it has not finished writing, which the
+	 * core counts as sent. */
+	frameUnwritten: boolean;
 	/** Tell the core once that this session's transport is gone. The input or
 	 * output it reports discarding is recorded as a consequence of `cause`, or
 	 * of the failure already retained. */
@@ -432,9 +435,11 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 			// The take may have made room for held input, which the next drain
 			// runs. A partner slow to read this frame must not delay it.
 			h.scheduleKick();
+			h.frameUnwritten = true;
 			const prefixBytes = prefix.subarray(0, Number(outUsize(prefixLen)));
 			if (prefixBytes.length > 0) await h.write(prefixBytes);
 			await h.write(frame);
+			h.frameUnwritten = false;
 		}
 	} catch (err) {
 		// The transferred frame cannot be replayed, and cancellation may

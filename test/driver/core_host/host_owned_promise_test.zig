@@ -160,6 +160,12 @@ test "core host owned promise: a send, tell, call, and forward with no session w
 }
 
 test "core host owned promise: what waited with no session reaches a capability another Host carries" {
+    try expectReachesFar(false);
+    // The home begins to finish once the promise has settled to it.
+    try expectReachesFar(true);
+}
+
+fn expectReachesFar(finishing: bool) !void {
     var f: Fixture = undefined;
     try f.init(0x94, "127.0.0.1:7955");
     defer f.deinit();
@@ -180,7 +186,18 @@ test "core host owned promise: what waited with no session reaches a capability 
     try waiting.begin(&f, promise.capability);
     defer waiting.end(&f);
 
-    try f.settle(promise.resolver, far);
+    if (finishing) {
+        const quantum = f.host.opts.host_work_quantum;
+        f.host.opts.host_work_quantum = 0;
+        try f.host.resolverFulfillValue(promise.resolver, .{ .capability = far }, f.arena.allocator());
+        const id = f.host.capabilities.resolve(promise.capability).?.deferred;
+        try std.testing.expect(f.host.capability_promises.get(id).?.state == .settling);
+        try f.host.beginSessionClose(f.pair.a, .{ .finish = .unbounded }, 0);
+        f.host.opts.host_work_quantum = quantum;
+        f.host.next_work_lane = .session;
+        try f.pump();
+        try std.testing.expect(f.pair.a.isTerminating());
+    } else try f.settle(promise.resolver, far);
     try std.testing.expectEqual(Waiting.order.len, far_log.items.len);
     for (Waiting.order, far_log.items) |want, got| try std.testing.expectEqualStrings(want, got);
     try f.expectLog(&.{});

@@ -295,8 +295,8 @@ int32_t glowcap_driver_session_lifecycle_state(GlowcapDriverLoop *loop, GlowcapH
    by an OPENED or ACCEPTED event holds its inbound until this call; handshake
    frames were never held, and early bytes wait unread and replay in order now.
    Replaying resident bytes may invoke GlowcapHostBehavior synchronously before
-   this call returns; binding runtimes must install their Host delivery context
-   first. Idempotent. */
+   this call returns. A behavior finds its Host as glowcap_host_next_action
+   describes, never from this call. Idempotent. */
 int32_t glowcap_driver_session_serve(GlowcapDriverLoop *loop, GlowcapHostSession *session);
 /* Release one loop-owned session and its wire.
    Release result: negative retains ownership, zero consumes successfully, and

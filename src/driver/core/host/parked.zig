@@ -83,7 +83,7 @@ pub const Parked = struct {
 
     fn deliverFar(self: Parked, host: *Host, home: *host_mod.HostSession, target: capability.Ref, message: *Message) !void {
         const lease = if (self.producer.lease) |*lease| lease else return error.NoPendingWork;
-        const admission: WorkAdmission = .{ .retained = lease };
+        const admission: WorkAdmission = .{ .queued = lease };
         const arena = message.arena.allocator();
         switch (self.answer) {
             .row => |vow_id| {
@@ -96,7 +96,7 @@ pub const Parked = struct {
             .forward => |forward| try forward.deliverFar(home, target, message.verb, message.values, arena, admission),
             .none => {
                 try admission.check(host);
-                const routed = try host.routeCapability(home, target, .any_target);
+                const routed = try routing.routeQueued(host, home, target);
                 try host.checkOutboundAdmission(routed.session);
                 try delivery.tellRouted(host, routed, message.verb, message.values, arena);
             },

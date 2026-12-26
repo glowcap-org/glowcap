@@ -60,6 +60,8 @@ async def _run_handshake(session) -> None:
 
 async def _serve_loop(session) -> None:
     failure: BaseException | None = None
+    lost_frame = False
+    write_remaining = False
     try:
         await _resume_feed(session)
         while True:
@@ -73,29 +75,39 @@ async def _serve_loop(session) -> None:
                 # Returning here would resolve serve() while the Host still
                 # indexed a dead session.
                 await _write_queued_output(session)
-                session.mark_transport_lost()
                 break  # clean EOF
             if session.close_delivered:
                 break
             await _feed(session, chunk)
     except BaseException as error:
-        if session.close_delivered or not session.is_closing:
-            session.mark_transport_lost()
         if not session.close_delivered and not session.is_closing:
             session.record_wire_failure(error)
             failure = error
-        elif not isinstance(error, asyncio.CancelledError):
-            # Under a close, the core knows whether the lost read cost
-            # anything. A read our own close cancelled is a clean shutdown.
-            session.hold_read_failure(error)
+        elif isinstance(error, asyncio.CancelledError) or session.close_cancelled:
+            # A cancelled read says nothing about the channel, and a cancelling
+            # close owes no output, so this error is not the close's. A frame
+            # still unwritten is decided by its own write.
+            write_remaining = True
+        else:
+            # Under a finishing close, the output it loses decides whether this
+            # read cost anything.
+            lost_frame = session.record_read_failure(error)
+
+    if write_remaining:
+        try:
+            await _write_queued_output(session)
+        except BaseException as error:
+            # This wait ended first, so the close below can cut the write off.
+            lost_frame = session.record_read_failure(error)
 
     # Preserve a feed/read failure as primary, and keep what teardown reports
     # after it as its consequence. On a clean EOF, what the core reports about
     # the lost wire is itself the serve failure; it must not look like a
     # successful end of stream.
     # A delivered CLOSE already retired the session, and its writer owns the
-    # transport close, so serve() returns once that writer has released it.
-    if session.close_delivered:
+    # transport close, so serve() returns once that writer has released it. A
+    # failed read shows a waiting write cannot finish, so nothing waits for it.
+    if session.close_delivered and not lost_frame:
         await session.writer_exited()
     elif not session.released:
         was_closing = session.is_closing

@@ -186,6 +186,9 @@ impl HostShared {
 			return check_host(rc);
 		}
 		self.ffi_close_committed();
+		if pending == PendingWork::Cancel {
+			self.note_cancelled();
+		}
 		// A close request or escalation is close-relevant activity: a driver
 		// parked on a superseded wait must re-check progress.
 		self.note_close_activity();
@@ -200,6 +203,12 @@ impl HostShared {
 			self.close_task_started.set(true);
 		}
 		Ok(())
+	}
+
+	fn note_cancelled(&self) {
+		for session in self.sessions.borrow().values() {
+			session.note_cancelled();
+		}
 	}
 
 	async fn drive_ffi_close(self: Rc<HostShared>) {

@@ -64,3 +64,9 @@ mod verb_turns;
 
 #[path = "session_tests/told_failures.rs"]
 mod told_failures;
+
+#[path = "session_tests/last_look.rs"]
+mod last_look;
+
+#[path = "session_tests/lost_write.rs"]
+mod lost_write;

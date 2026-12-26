@@ -301,6 +301,7 @@ class _LifecycleMixin(HostMixinBase):
             # (ADR-0030: repeated close observes the existing barrier).
             return self._release_task
         _check_host(_host.glowcap_host_close(raw, ctypes.byref(options), _monotonic_ms()))
+        self.cancel_requested |= options.pending == _abi.PENDING_CANCEL
         # A repeated close escalates the pending-work policy while the close
         # driver may already be parked; wake it so it re-reads progress.
         self.signal_close_activity()

@@ -26,8 +26,8 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// finite Host scheduler requested another embedder turn (optional). Return to
 /// the reactor before calling the drain again. Resuming work through the
 /// underlying pop may synchronously invoke a `GlowcapHostBehavior` before an
-/// action hook runs. Binding runtimes must install their Host delivery context
-/// around this whole call. A pop that fails ends the drain with that pop's code
+/// action hook runs. Each registered behavior records its Host, because a
+/// context installed around chosen calls misses the others. A pop that fails ends the drain with that pop's code
 /// and last error, exactly as `glowcap_host_next_action` reports them. Actions
 /// handed to hooks before it stay handled. A hook may call the verbs its action
 /// needs. The drain still reads the Host after a hook returns, so

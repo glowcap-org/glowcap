@@ -18,7 +18,7 @@ from .. import _pump
 from .._errors import AbortDetail, GlowcapError, PartnerAbort, TerminalFailures, _check_host, _retain_cleanup_failure
 from .._ffi_host import _host
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
-from .._trampoline import _inside_turn
+from .._trampoline import _inside_callback
 
 if TYPE_CHECKING:
     from .._host import Host
@@ -46,9 +46,9 @@ class _LifecycleMixin:
         _terminal_task: asyncio.Task[None] | None
         _loop_close_tasks: set[asyncio.Task[None]]
         _close_request_signature: tuple[int, int, int] | None
-        _transport_lost: bool
         transport_reported: bool
         _transport_close_started: bool
+        _close_cancelled: bool
         _close_deadline: asyncio.TimerHandle | None
         _close_expired: bool
         _close_join: asyncio.Timeout | None
@@ -143,14 +143,23 @@ class _LifecycleMixin:
         else:
             _retain_cleanup_failure(self._wire_failure, error)
 
-    def hold_read_failure(self, error: BaseException) -> None:
-        """Keep a read that failed under a close until something fails after
-        it, which makes it the session's first failure. A close that loses
-        nothing stays clean. Pump-internal seam."""
+    def record_read_failure(self, error: BaseException) -> bool:
+        """Retain a read that failed under a close if the close loses output
+        to it, and return whether a frame already taken was lost. The core
+        counts that frame as sent, so only the writer knows. For frames still
+        queued, the core's report or a later write failure decides, so the
+        error is held until then. A close that loses nothing stays clean, and
+        so does a cancel, which owes no output. Pump-internal seam."""
         # A read that ends once this side closes the transport reports only
-        # that close, and one that follows a recorded failure is not the first.
-        if not self._transport_close_started and self._wire_failure is None:
+        # that close.
+        if self._transport_close_started or self._close_cancelled:
+            return False
+        if self._outbound.write_waits:
+            self.record_wire_failure(error)
+            return True
+        if self._wire_failure is None:
             self._held_read_failure = error
+        return False
 
     def _record_held_read_failure(self) -> None:
         held, self._held_read_failure = self._held_read_failure, None
@@ -171,13 +180,11 @@ class _LifecycleMixin:
         """Observed terminal failures, including unretained overflow."""
         return self._failure_ledger.count
 
-    def mark_transport_lost(self) -> None:
-        """Make inbound/protocol teardown the terminal owner. Pump seam."""
-        self._transport_lost = True
-
     def record_outbound_failure(self, error: BaseException) -> None:
-        """Retain a write failure only when it precedes transport teardown."""
-        if not self._released and not self._transport_close_started and not self._transport_lost:
+        """Retain a write failure, unless this side already closed the
+        transport under the write. The end of the read side excuses nothing,
+        because the partner can still be owed the frame."""
+        if not self._released and not self._transport_close_started:
             self.record_wire_failure(error)
 
     def raise_wire_failure(self) -> None:
@@ -302,6 +309,7 @@ class _LifecycleMixin:
                     self._close_request_signature = signature
                 else:
                     _check_host(_host.glowcap_host_session_close(ptr, ctypes.byref(options), _monotonic_ms()))
+                    self._close_cancelled |= options.pending == _abi.PENDING_CANCEL
                     self._close_request_signature = signature
                     self._closing = True
                     self._host.signal_close_activity()
@@ -334,6 +342,7 @@ class _LifecycleMixin:
         else:
             close_future = asyncio.get_running_loop().create_future()
             _check_host(_host.glowcap_host_session_close(ptr, ctypes.byref(options), _monotonic_ms()))
+            self._close_cancelled = options.pending == _abi.PENDING_CANCEL
             self._closing = True
             self._host.signal_close_activity()
             self._close_future = close_future
@@ -510,8 +519,11 @@ class _LifecycleMixin:
             self._host.schedule_kick()
 
         self._release_pending = True
-        if _inside_turn():
+        if _inside_callback():
             self._host.park_release(commit_release)
+            # A turn's enclosing call drains after it. A trace observer can run
+            # inside a call that does not, so this schedules a drain there.
+            self._host.schedule_kick()
         else:
             commit_release()
 

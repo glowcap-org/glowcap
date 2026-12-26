@@ -5,35 +5,31 @@
 ;; Owns the connection byte path the embedder contract leaves to the binding:
 ;; read raw bytes off the transport, hand them to the
 ;; core's stream delimiter (`glowcap_host_session_feed_bytes`, which owns framing),
-;; the writer pass that writes what `take_outbound` drains, the feed-refusal
-;; path (`last_abort` / abort), and the end of the partner's stream, which
-;; `transport_closed` reports to the core once this side's output is written. Reading and writing are separate threads: the core
-;; bounds each session's outbound queue and refuses input past its high-water
-;; mark, so the reader needs no second bound of its own.
+;; the writer pass that writes what `take_outbound` drains, and the end of
+;; the partner's stream once this side's output is written. What the core says of a
+;; refused feed or a lost transport is read in `session/verdict.rkt`. Reading and
+;; writing are separate threads: the core bounds each session's outbound queue and
+;; refuses input past its high-water mark, so the reader needs no second bound of its
+;; own.
 ;; The CapTP surface stays in the `private/session` module family; the host
 ;; action switch (`drain-host-actions!`) lives in `private/action.rkt`. This
 ;; module is required by that family; the public barrel reaches pump only
 ;; through session verbs / test plumbing.
 
-(require ffi/unsafe
-         ffi/unsafe/atomic
+(require ffi/unsafe/atomic
          "late.rkt"
-         racket/string
          "constants.rkt"
-         "ffi-ocapn.rkt"
          "ffi-host.rkt"
-         "ffi-shared.rkt"
          "errors.rkt"
          "atomic.rkt"
-         "value.rkt"
          "async.rkt"
          "pending-writes.rkt"
          "host/state.rkt"
          (only-in "host/owed-fires.rkt" call-with-drain-claim)
          "claim.rkt"
          "drain-effects.rkt"
-         "vat.rkt"
          "session/state.rkt"
+         "session/verdict.rkt"
          "session/outbound.rkt"
          "callback.rkt"
          "kept-thread.rkt"
@@ -59,8 +55,6 @@
          pending-writes-clear!
          await-session-written!
          feed-bytes!
-         capture-feed-refusal
-         raise-feed-refusal
          handle-transport-loss!
          session-reader-died?
          session-reader-died-evt
@@ -70,9 +64,7 @@
          pump-wake-evt
          host-wait-until
          current-pump-deadline
-         session-last-abort
-         break-far-vows-bytes!
-         report-transport-closed!)
+         break-far-vows-bytes!)
 
 ;; Wait until the writer has finished pass `covering`, within the pump's
 ;; deadline when one is set. A writer that exited first retired the session,
@@ -126,7 +118,9 @@
 ;; wake the other forever while the Host sits idle. A pass that took no action
 ;; and released nothing, whose steps observed no work, and inside which no
 ;; callback ran therefore stays silent: it changed no state a waiter can see.
-(define (drain-host! m)
+;;
+;; A released Host is refused as `refuse-released-early` describes.
+(define (drain-host! m #:unless [ended? (lambda () #f)])
   (unless (inside-turn?)
     (let retire ()
       (when (positive? (host-pending-release-count m))
@@ -136,9 +130,17 @@
             (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m))))
         (retire)))
     (drain-host-gc! m)
-    (with-host-drain m
-                     (lambda () (drain-host-actions! m))
-                     #:idle-silent? #t)))
+    (with-host-drain m #:allow-released? #t #:idle-silent? #t
+      (lambda ()
+        (refuse-released-early m ended?)
+        (if (unbox (host-released? m)) no-drain-effects (drain-host-actions! m))))))
+
+;; Refuse a released Host, unless `ended?` says that what the caller waits on has
+;; ended. A Host close ends every session and then releases the Host, which can happen
+;; before a caller waiting on one of those sessions looks again.
+(define (refuse-released-early m ended?)
+  (when (and (unbox (host-released? m)) (not (ended?)))
+    (refuse-released-host m)))
 
 ;; ── The bounded wait ──────────────────────────────────────────────────────────
 ;; How long a partner has to finish the keyed handshake once its byte channel
@@ -160,8 +162,9 @@
 
 ;; `alarm-evt` stays ready once it fires, so a passed deadline costs at most
 ;; one extra loop before the raise rather than spinning.
-(define (pump-wake-evt m)
-  (define gen (host-progress-evt m))
+(define (pump-wake-evt m #:unless [ended? (lambda () #f)])
+  (define gen (host-progress-evt m #:allow-released? #t))
+  (refuse-released-early m ended?)
   (define deadline (current-pump-deadline))
   (if deadline (choice-evt gen (alarm-evt deadline)) gen))
 
@@ -169,50 +172,11 @@
   (define deadline (current-pump-deadline))
   (and deadline (>= (current-inexact-milliseconds) deadline) #t))
 
-;; The typed cause of this CapTP session's most recent local dispatch failure, or
-;; #f. It is the host counterpart of the Zig `Peer.lastAbort`, read through the
-;; shared `GlowcapLastAbort` layout. Feed-refusal owns the reader; Session
-;; re-exports the name for tests and plumbing.
-(define (session-last-abort c)
-  (call-with-host
-   (session-host c)
-   (lambda ()
-     (guard-open 'session-last-abort c)
-     (read-last-abort c))))
-
-;; The caller holds the Host lock over a live handle.
-(define (read-last-abort c)
-  (define out (make-GlowcapLastAbort 0 0 #f 0 #f 0 #f 0 #f 0 #f 0 0))
-  (define rc (glowcap_host_session_last_abort (session-ptr c) out))
-  (cond
-    [(= rc WOULD-BLOCK) #f]
-    [else (check/host rc) (abort-info<-c out)]))
-
 ;; Host FFI for breaking far vows parked on `c`. Caller owns the
 ;; `with-session-drain` window so queued completions drain in order.
 (define (break-far-vows-bytes! c bs)
   (check/host (glowcap_host_session_break_far_vows
                (session-ptr c) (pin-immobile bs) (bytes-length bs))))
-
-;; Report that `c` lost its transport. The caller is in the locked half of a drain
-;; bracket, so terminal FAIL completions drain in order. What the library discards
-;; is recorded in this same section, and a repeated report would answer it again,
-;; so only the first one asks.
-(define (report-transport-closed! c)
-  (unless (unbox (session-transport-reported? c))
-    (set-box! (session-transport-reported? c) #t)
-    (define message #"connection closed")
-    (define rc
-      (glowcap_host_session_transport_closed
-       (session-ptr c) (pin-immobile message) (bytes-length message)))
-    (unless (= rc OK)
-      (define text (host-last-error))
-      (define cause (host-last-error-cause))
-      ;; tolerant: without its abort record the failure still says what was
-      ;; discarded, and only its short name as a consequence is lost.
-      (define abort (with-handlers ([raised-failure? (lambda (_) #f)]) (read-last-abort c)))
-      (record-session-wire-consequence!
-       c (make-glowcap-error rc (failure-display rc text cause) #:abort abort #:cause cause)))))
 
 ;; Feed freshly read bytes into the host through the core's stream delimiter
 ;; (`glowcap_host_session_feed_bytes`): the session's codec splits each
@@ -292,7 +256,7 @@
 ;; still admits input and its new failures must not become clean cancellation.
 ;; The call-scoped u32 projection is named in the memory ledger.
 (define (input-already-closed? c)
-  (and (session-closing? c)
+  (and (session-close-begun? c)
        (let-values ([(rc state) (glowcap_host_session_lifecycle_state (session-ptr c))])
          (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/host rc))
          (or (lifecycle-closed? state) (= state LIFECYCLE-TERMINATING)))))
@@ -317,49 +281,6 @@
        (await-session-written! c (cdr result) 'session-serve))
      (raise-feed-refusal (car result))]))
 
-;; The feed refusal choreography, split around the host lock. Under the lock
-;; (`capture-feed-refusal`): read the typed cause before another verb can
-;; clobber the last-error slot. The feed then wakes the writer, which takes the
-;; projected op:abort with every frame queued before it, and `feed-outcome!`
-;; raises once that pass is written. `raise-feed-refusal` only raises and
-;; never writes.
-(define (capture-feed-refusal c rc)
-  (define msg (host-last-error))
-  (define cause (host-last-error-cause))
-  (define abort #f)
-  (define diagnostics '())
-  (with-handlers ([raised-failure?
-                   (lambda (error)
-                     (set! diagnostics (cons error diagnostics)))])
-    (set! abort (session-last-abort c)))
-  (define base
-    (if msg (format "glowcap error ~a: ~a" rc msg) (format "glowcap error ~a" rc)))
-  (define detail
-    (if (null? diagnostics)
-        base
-        (format "~a [while projecting refusal: ~a]"
-                base
-                (string-join
-                 (map (lambda (diagnostic)
-                        (if (exn? diagnostic)
-                            (exn-message diagnostic)
-                            (format "~a" diagnostic)))
-                      (reverse diagnostics))
-                 "; "))))
-  (define failure
-    (make-glowcap-error rc (if abort
-         (format "~a [~a~a: ~a]" detail (abort-info-domain abort)
-                 (if (abort-info-kind abort) (format " ~a" (abort-info-kind abort)) "")
-                 (abort-info-message abort))
-         detail)
-      #:abort abort
-      #:cause cause))
-  (record-session-wire-failure! c failure)
-  failure)
-
-(define (raise-feed-refusal refusal)
-  (raise refusal))
-
 ;; The transport is lost, and nothing more is written: break every far vow still parked here (their resolutions
 ;; can never arrive, with the partner's retained abort diagnostic when one was
 ;; received), classify those settles as closure, release the session, and wake
@@ -383,6 +304,9 @@
 ;; End the session once its output is written or its transport has closed, which
 ;; the close deadline guarantees. The flush runs listeners, and one that blocks on
 ;; this session returns only when the session ends, so the flush has its own thread.
+;; A listener can also end the thread it runs on. If that is the flush, this thread
+;; ends the session without the rest of it. If it is this one, the report has already
+;; queued the session's CLOSE, and the writer ends the session.
 (define (finish-ended-read! c)
   (define flushing (kept-thread (lambda () (flush-ended-read! c))))
   (park 'session-end
@@ -488,6 +412,32 @@
    c (make-glowcap-error ERR-CLOSED "session: the thread reading this session was ended during a read"))
   (call-with-drain-claim (lambda () ((lose-session-transport! c)))))
 
+;; Keep what a read of `c` raised, and return whether it ends the session here. A
+;; wake is a value and never raises, so a raised read means a failed transport or one
+;; this side closed. Whoever closes the transport ends the session, and nothing reads
+;; on. A close that cancels owes no output, so it goes on without the read, and a frame
+;; in flight is decided by its own write. A failure outside a close is the session's
+;; own. Under a finishing close, `report-transport-closed!` decides whether it cost
+;; anything. Once the library has delivered its CLOSE, the writer holds the last
+;; frames, so this waits until it takes them or has none. Neither waits on the partner.
+;; A writer with none ends the session.
+(define (read-failure-ends-session? c error)
+  (define (writer-holds-frames?)
+    (define wake (host-progress-evt (session-host c)))
+    (cond
+      [(unbox (session-frames-in-hand? c)) #t]
+      [(outbound-settled? (session-outbound c)) #f]
+      [else (park 'session-end wake) (writer-holds-frames?)]))
+  (cond
+    [(or (unbox (session-read-ended? c))
+         (claim-taken? (session-transport-close-claim c))
+         (session-close-cancelled? c))
+     #f]
+    [(session-close-begun? c)
+     (set-box! (session-read-failure c) error)
+     (or (not (outbound-close-delivered? (session-outbound c))) (writer-holds-frames?))]
+    [else (record-session-wire-failure! c error) #t]))
+
 ;; One reader step. The first step on an open session resumes the frames the
 ;; Host held behind the handshake hello and returns without
 ;; waiting, so the resume's deferred effects run before any park. Every later
@@ -519,17 +469,12 @@
            (parameterize-break #f
              (define taken
                (with-handlers ([(lambda (raised) (not (exn:break? raised)))
+                                ;; A break lands only at the read's wait, which
+                                ;; took nothing, so the session stays live.
                                 (lambda (error)
-                                  ;; A read interrupted by this Session's own close
-                                  ;; is merely its wakeup. Every other transport
-                                  ;; exception is the exact terminal cause. A break
-                                  ;; is neither: it lands only at the read's wait,
-                                  ;; which took nothing, and the session stays live.
                                   (cond
-                                    [(session-closing? c) 'woke]
-                                    [else
-                                     (record-session-wire-failure! c error)
-                                     (lose!)]))])
+                                    [(read-failure-ends-session? c error) (lose!)]
+                                    [else (set-box! (session-read-ended? c) #t) 'woke]))])
                  (parameterize ([current-read-breakable? breakable?])
                    ((async-transport-read-some! (async-connection-transport ac)) wake))))
              (cond
@@ -602,9 +547,10 @@
          #f])))
   ;; Each round snapshots its wake events before any check, so a settle, a
   ;; released reader gate, or a killed reader after the checks still ends the park.
+  (define (ended?) (session-closed? c))
   (let loop ()
-    (drain-host! m)
-    (define wake (pump-wake-evt m))
+    (drain-host! m #:unless ended?)
+    (define wake (pump-wake-evt m #:unless ended?))
     (cond
       [(done) => values]
       [(unbox (async-connection-closed? ac)) (raise-closed)]

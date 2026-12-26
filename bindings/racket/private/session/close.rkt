@@ -25,6 +25,7 @@
       ((unbox loop-begin-session-close-hook) lp c options)
       (check/host
        (glowcap_host_session_close (session-ptr c) options (monotonic-ms))))
+  (when (close-cancels? options) (set-box! (session-cancelled? c) #t))
   (set-box! (session-closing-state c) #t))
 
 ;; Drive one byte-fed session's close to its release, event-driven like

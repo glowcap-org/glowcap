@@ -120,8 +120,9 @@ pub export fn glowcap_driver_session_release(
 /// wait unread (a stream socket's kernel buffer. A resident link's bounded
 /// parking) and replay in order. Idempotent. A session already delivering
 /// is a no-op. Replaying resident bytes may invoke a `GlowcapHostBehavior`
-/// synchronously before this call returns. A binding must install its Host
-/// delivery context first. Every binding runtime calls this from its serve path.
+/// synchronously before this call returns. Each registered behavior records
+/// its Host, because a context installed around chosen calls misses the
+/// others. Every binding runtime calls this from its serve path.
 pub export fn glowcap_driver_session_serve(
     raw: ?*c.GlowcapDriverLoop,
     session: ?*ch.GlowcapHostSession,

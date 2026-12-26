@@ -118,6 +118,10 @@ pub const PendingWorkLease = struct {
 pub const WorkAdmission = union(enum) {
     application,
     retained: *const PendingWorkLease,
+    /// An operation that waited on a promise under this lease. It was admitted
+    /// when it queued, so its home may have begun to finish since
+    /// (`routing.routeQueued`).
+    queued: *const PendingWorkLease,
     /// A child effect of the actual wire turn being served. Finish preserves
     /// this admission. Cancellation does not. The proof lasts only for the turn.
     served: struct { session: *HostSession, turn: *@import("actors").Turn },
@@ -128,7 +132,7 @@ pub const WorkAdmission = union(enum) {
                 try claimOwner(host);
                 try admitApplicationOperation(host);
             },
-            .retained => |lease| try lease.checkHost(host),
+            .retained, .queued => |lease| try lease.checkHost(host),
             .served => |source| {
                 try claimOwner(host);
                 if (source.turn.vat != &host.vat or source.turn.port() != &source.session.served.port)

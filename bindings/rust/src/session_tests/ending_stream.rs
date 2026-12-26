@@ -23,6 +23,8 @@ pub(super) enum End {
 	Broken,
 	/// As `Together`, and the read after the last bytes fails.
 	Severed,
+	/// Every read and every write fails after the last bytes.
+	Cut,
 	/// The transport takes every write and finishes no flush after the end.
 	Unflushed,
 	/// The partner is gone. Every write after the end fails.
@@ -38,6 +40,7 @@ struct EndingStream {
 	last: &'static str,
 	end: Rc<Cell<End>>,
 	dropped: Rc<Cell<bool>>,
+	stalled: Rc<Cell<bool>>,
 	waiting: Rc<RefCell<Vec<std::task::Waker>>>,
 	collected: Vec<u8>,
 	given: bool,
@@ -59,6 +62,9 @@ pub(super) struct Ending {
 	pub(super) accepted: Session,
 	pub(super) end: Rc<Cell<End>>,
 	pub(super) dropped: Rc<Cell<bool>>,
+	/// Whether a write waits, which means the session took a frame that it has
+	/// not written.
+	pub(super) stalled: Rc<Cell<bool>>,
 	waiting: Rc<RefCell<Vec<std::task::Waker>>>,
 }
 
@@ -79,12 +85,14 @@ pub(super) async fn connect_ending(client: &Host, server: &Host, last: &'static 
 	let (left, inner) = tokio::io::duplex(1 << 16);
 	let end = Rc::new(Cell::new(End::Open));
 	let dropped = Rc::new(Cell::new(false));
+	let stalled = Rc::new(Cell::new(false));
 	let waiting = Rc::new(RefCell::new(Vec::new()));
 	let stream = EndingStream {
 		inner,
 		last,
 		end: Rc::clone(&end),
 		dropped: Rc::clone(&dropped),
+		stalled: Rc::clone(&stalled),
 		waiting: Rc::clone(&waiting),
 		collected: Vec::new(),
 		given: false,
@@ -107,6 +115,7 @@ pub(super) async fn connect_ending(client: &Host, server: &Host, last: &'static 
 		accepted: accepted.unwrap(),
 		end,
 		dropped,
+		stalled,
 		waiting,
 	}
 }
@@ -129,7 +138,9 @@ impl AsyncRead for EndingStream {
 					self.waiting.borrow_mut().push(cx.waker().clone());
 					std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
 				}
-				End::Broken | End::Severed => std::task::Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into())),
+				End::Broken | End::Severed | End::Cut => {
+					std::task::Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into()))
+				}
 				_ => std::task::Poll::Ready(Ok(())),
 			};
 		}
@@ -159,18 +170,27 @@ impl AsyncWrite for EndingStream {
 		cx: &mut std::task::Context<'_>,
 		src: &[u8],
 	) -> std::task::Poll<std::io::Result<usize>> {
+		self.stalled.set(false);
 		match self.end.get() {
 			End::Unread | End::Stalled | End::Broken => {
+				self.stalled.set(true);
 				self.waiting.borrow_mut().push(cx.waker().clone());
 				return std::task::Poll::Pending;
 			}
-			End::Gone | End::Unwritable if self.given => {
+			End::Gone | End::Unwritable | End::Cut if self.given => {
 				return std::task::Poll::Ready(Err(std::io::Error::new(
 					std::io::ErrorKind::BrokenPipe,
 					"the partner is gone",
 				)));
 			}
-			End::Open | End::Together | End::Severed | End::Reading | End::Unflushed | End::Gone | End::Unwritable => {}
+			End::Open
+			| End::Together
+			| End::Severed
+			| End::Cut
+			| End::Reading
+			| End::Unflushed
+			| End::Gone
+			| End::Unwritable => {}
 		}
 		std::pin::Pin::new(&mut self.inner).poll_write(cx, src)
 	}

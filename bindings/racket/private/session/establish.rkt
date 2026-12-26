@@ -60,6 +60,18 @@
     (record-host-runtime-failure! m cleanup))
   retained)
 
+;; Release the session whose establishment `error` ended, and return the failure to
+;; raise. Nobody else holds the session, so what its end discarded travels with
+;; `error`. A break has no room for that, so the runtime failure journal keeps it.
+(define (abandon-establishment! c error)
+  (define before (unbox (session-wire-failure c)))
+  (abandon-session! c)
+  (define after (unbox (session-wire-failure c)))
+  (cond
+    [(eq? after before) error]
+    [(eq? before error) after]
+    [else (retain-cleanup-failure error after)]))
+
 ;; Claim the raw handle and install its wrapper in one atomic section.
 ;; Once wrapped, the Session owns release. An earlier refusal keeps its raw
 ;; handle in this procedure's cleanup guard.
@@ -77,7 +89,7 @@
                                                   (retain-establishment-cleanup!
                                                    m retained cleanup-error)))])
                            (cond
-                             [c (abandon-session! c)]
+                             [c (set! retained (abandon-establishment! c error))]
                              [ptr (call-with-host m (lambda () (ffi-session-release! m ptr)))]))
                          (raise retained))])
         (call-with-host m

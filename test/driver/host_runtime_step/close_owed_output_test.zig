@@ -317,6 +317,68 @@ test "a settlement relayed from another partner in the Host's last slice is deli
     try std.testing.expect(heard.fired and !heard.broken);
 }
 
+test "a tell queued on the partner's own answer reaches the object it settled to before the clean end" {
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    const core = rig.runtime.core;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const partner = rig.partner;
+
+    // The partner asks a call the runtime answers later, and passes the
+    // pending answer itself as an argument.
+    var resolver: u64 = 0;
+    var kept: ?driver.Capability = null;
+    try rig.runtime.publish("later", Later, .{ .resolver = &resolver });
+    try rig.runtime.publish("inbox", Inbox, .{ .kept = &kept });
+    const later = try rig.fetchPublished("later");
+    const inbox = try rig.fetchPublished("inbox");
+    const answer: glowcap.ocapn.model.AnswerPosition = .from(64);
+    const asker = partner.session.served.port.peer;
+    try asker.sendBorrowed(.{ .deliver = .{ .target = later, .args = &.{.{ .symbol = "ask" }}, .answer = answer } });
+    try asker.sendBorrowed(.{ .deliver = .{ .target = inbox, .args = &.{
+        .{ .symbol = "take" },
+        .{ .reference = .{ .promise = .{ .answer_position = answer } } },
+    } } });
+    try asker.stepToIdle();
+    try deliver(rig);
+    const promise = kept orelse return error.NothingKept;
+    defer core.releaseCapabilityTerminal(promise);
+
+    var count: usize = 0;
+    _ = try partner.session.served.publish(&partner.host.vat, "notes", Notes, .{ .count = &count });
+    var fetched: CapturedRef = .{};
+    try core.vowOn(try core.fetch(rig.session, "notes"), .{ .ctx = &fetched, .func = CapturedRef.record });
+    try deliver(rig);
+    const notes = try core.liftCapability(rig.session, try fetched.require());
+    defer core.releaseCapabilityTerminal(notes);
+    try core.tellValues(rig.session, promise, "note", &.{}, arena.allocator());
+
+    // The answer leaves one unit of Host work at a time, until it is written
+    // and the promise's own settlement is queued and has not run.
+    const quantum = core.opts.host_work_quantum;
+    core.opts.host_work_quantum = 0;
+    try core.resolverFulfillValue(resolver, .{ .capability = notes }, arena.allocator());
+    core.opts.host_work_quantum = 1;
+    try core.flushSession(rig.session);
+    core.opts.host_work_quantum = 0;
+    for (0..4) |_| _ = try rig.step();
+    const id = core.capabilities.resolve(promise).?.deferred;
+    try std.testing.expect(core.capability_promises.get(id).?.state == .pending);
+    try std.testing.expectEqual(@as(usize, 1), core.node.queuedActions().len);
+    try std.testing.expect(core.node.queuedActions()[0] == .promise_settled);
+    try std.testing.expect(!rig.session.served.hasOutbound());
+
+    endStream(rig);
+    _ = try rig.step();
+    core.opts.host_work_quantum = quantum;
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+    try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+    try std.testing.expectEqual(@as(usize, 1), count);
+}
+
 test "a stream end after a pressure episode does not wait for another session's work" {
     const rig = try Rig.create(std.testing.allocator, 0);
     const sibling = try Sibling.attach(rig, true);

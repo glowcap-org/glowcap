@@ -141,7 +141,7 @@ pub(crate) async fn write_waits(shared: &SessionShared) -> Result<bool> {
 	Ok(outbound.in_pass() && !channel.retiring.get())
 }
 
-/// Write everything the Host queued before the partner ended its stream. Each
+/// Write everything the Host still queues once nothing more can be read. Each
 /// round drains the Host's actions and waits for the pass that takes their
 /// frames. A take can release input or work that queues more, so the rounds
 /// end only when a drain leaves the writer nothing to do. The drain returns

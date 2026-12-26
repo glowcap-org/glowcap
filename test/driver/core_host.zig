@@ -26,6 +26,7 @@ test {
     _ = @import("core_host/give/id_exhaustion_test.zig");
     _ = @import("core_host/give/pending_cap_test.zig");
     _ = @import("core_host/give/settle_route_gone_test.zig");
+    _ = @import("core_host/give/settle_owed_test.zig");
     _ = @import("core_host/give/served_answer_partner_gone_test.zig");
     _ = @import("core_host/give/served_answer_store_full_test.zig");
     _ = @import("core_host/give/projection_ending_test.zig");

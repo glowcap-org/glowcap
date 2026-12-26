@@ -47,14 +47,14 @@
          "claim.rkt"
          "session/state.rkt"
          "session/outbound.rkt"
+         "session/verdict.rkt"
          "session/write.rkt")
 
 (provide (all-defined-out)
          (all-from-out "pending-writes.rkt")
-         ;; Feed-refusal `last_abort` lives in pump; re-export for tests that
-         ;; requires this module for CapTP verbs. The handshake bound lives
-         ;; there too, beside the deadline machinery dial and accept share;
-         ;; re-export it for the public barrel.
+         ;; Tests that require this module for CapTP verbs read `session-last-abort`
+         ;; here. The handshake bound lives in `pump.rkt`, beside the deadline
+         ;; machinery dial and accept share, and the public barrel takes it from here.
          session-last-abort
          session-partner-abort
          HANDSHAKE-TIMEOUT-MS)
@@ -70,7 +70,7 @@
     (handle-transport-loss! c)))
 
 ;; Distributed GC (`session-with-gc!` / `track-argument!` / `drain-gc!`) lives in
-;; `private/gc.rkt`. Feed-refusal / `session-last-abort` lives in `private/pump.rkt`.
+;; `private/gc.rkt`. `session-last-abort` lives in `private/session/verdict.rkt`.
 
 ;; ── The action drain ──────────────────────────────────────────────────────────
 ;; Decode + execute (`drain-host-actions!`) live in `private/action.rkt`.
@@ -116,6 +116,9 @@
                      (box #f)
                      (make-claim)
                      (box #f)
+                     (box #f)
+                     (box #f)
+                     (box #f)
                      (box #f)))
   (set-box! (async-connection-session ac) c)
   (vat-install-far!
@@ -131,7 +134,9 @@
 ;; the queued teardown effects drain. The handle, its registry row, and the
 ;; marks that say it is gone change in the drain's atomic section, so a caller
 ;; killed on the way leaves the session either untouched or released, and the
-;; next caller can finish. The connection reads as closed from the same moment. A
+;; next caller can finish. The connection reads as closed from the same moment.
+;; Every release of a byte-fed session comes through here, so this is where the Host
+;; hears that the transport is gone, unless an earlier step of the end told it. A
 ;; released Host freed the handle itself, so only the marks are left to change.
 (define (abandon-session! c)
   (define m (session-host c))
@@ -145,6 +150,7 @@
     (unless (session-released? c)
       (define ptr (session-ptr c))
       (unless (unbox (host-released? m))
+        (report-transport-closed! c)
         (retain-partner-abort! c)
         (ffi-session-release! m ptr)
         (host-unregister-session! m ptr))

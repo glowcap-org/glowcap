@@ -95,7 +95,7 @@ on that frame's write, or the calls wait on a slow partner.
 
 Held input that cannot resume for lack of memory ends its session. The drain
 succeeds, the session's `CLOSE` follows, and `glowcap_host_session_last_abort`
-names `OutOfMemory`. Other sessions on the Host keep running.
+names `OutOfMemory` or `EventServeOutOfMemory`. Other sessions on the Host keep running.
 
 Reading and writing are separate tasks. `FLUSH` and `CLOSE` wake the session's
 one writer, which takes and writes the frames, and the action drain never waits

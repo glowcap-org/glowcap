@@ -15,6 +15,7 @@ const capability_lower = @import("../host/capabilities/lower.zig");
 const capability_promise = @import("../capability_promise.zig");
 const host_delivery = @import("../host/delivery.zig");
 const host_pump = @import("../host/pump.zig");
+const routing = @import("../host/capabilities/routing.zig");
 const promise_pressure = @import("pressure.zig");
 const promise_row = @import("row.zig");
 const promise_values = @import("values.zig");
@@ -355,7 +356,8 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
 /// (`promise_pressure.settleRefusal`). A wait leaves it there until the session
 /// that refused it has room: the one that carries it, which is its target's
 /// home or the session that queued it for a local target, or the home of a
-/// promise its message names.
+/// promise its message names. `promise_pressure.Refusal` says why the cause is
+/// `anyerror`.
 fn refuseOperation(self: *Host, id: capability.PromiseId, pending: *const Row.PendingOperation, resolved: capability.Ref, err: anyerror) host_pump.RetryError!promise_pressure.Refusal {
     const end = capability_promise.chainEnd(self, resolved);
     const target = if (end) |held| self.capabilities.resolve(held.ref) else null;
@@ -386,7 +388,7 @@ fn dispatchQueued(self: *Host, id: capability.PromiseId, current: *Row, pending:
         },
     };
     const source = self.sessions.get(source_peer) orelse return error.UnknownCapability;
-    const routed = try self.routeCapability(source, resolved, .any_target);
+    const routed = try routing.routeQueued(self, source, resolved);
     try self.checkOutboundAdmission(routed.session);
     if (pending.action == .listen and (routed.target == .local or routed.target.far.kind == .object)) {
         const vow_id = pending.resultVow().?;

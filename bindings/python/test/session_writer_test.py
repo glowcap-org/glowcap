@@ -228,28 +228,32 @@ class EndOfStreamTest(unittest.TestCase):
         asyncio.run(run())
 
     def test_a_read_that_fails_under_a_finishing_close_ends_it(self) -> None:
-        async def run(unwritten: bool, waiting: bool) -> None:
+        async def run(frames: int, waiting: bool) -> None:
             server, client = Host(), Host()
+            client.publish("notes", lambda _verb, _args: None)
             server_end, client_end = held_pair()
             accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             served = accepted.serve()
-            pending: list[asyncio.Future] = [served]
+            pending: list[asyncio.Future] = [served, dialed.serve()]
             lost = OSError("read failed")
             try:
-                if unwritten:
-                    server_end.stuck = True
-                    pending += [asyncio.ensure_future(dialed.fetch("late")) for _ in range(3)]
-                    await turns()
+                notes = await asyncio.wait_for(accepted.fetch("notes"), 3)
+                client_end.held = bytearray()
                 if waiting:
                     # The close waits for this call, which the lost channel ends.
                     pending.append(asyncio.ensure_future(accepted.fetch("unanswered")))
-                    await turns()
+                await turns()
+                # Each tell is one frame. The first is taken and never written.
+                server_end.stuck = True
+                for _ in range(frames):
+                    await accepted.tell(notes, "note", [])
+                await turns()
                 closing = asyncio.ensure_future(accepted.close(pending=PendingWork.FINISH, grace_ms=None))
                 pending.append(closing)
                 await turns()
                 self.assertEqual(accepted.close_delivered, not waiting)
                 server_end.inbound.put_nowait(lost)
-                if not unwritten:
+                if not frames:
                     await asyncio.wait_for(asyncio.gather(closing, served), 3)
                     self.assertEqual(accepted.terminal_failures, ())
                     return
@@ -257,18 +261,46 @@ class EndOfStreamTest(unittest.TestCase):
                     with self.assertRaises((OSError, GlowcapError)) as caught:
                         await asyncio.wait_for(ended, 3)
                     self.assertIs(caught.exception, lost)
-                (verdict,) = getattr(lost, "secondary", ())
-                self.assertEqual(verdict.code, _abi.ERR_SESSION)
-                self.assertIn("QueuedOutputDiscarded", str(verdict))
+                # The core counts the taken frame as sent, so it reports only
+                # the frames behind that one.
+                verdicts = [str(verdict) for verdict in getattr(lost, "secondary", ())]
+                self.assertEqual(len(verdicts), int(frames > 1), verdicts)
+                self.assertTrue(all("QueuedOutputDiscarded" in verdict for verdict in verdicts), verdicts)
             finally:
                 await retire((server, client), (server_end, client_end), pending)
 
-        for unwritten, waiting in ((False, True), (True, True), (True, False)):
-            with (
-                self.subTest(unwritten=unwritten, waiting=waiting),
-                patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20),
-            ):
-                asyncio.run(run(unwritten, waiting))
+        for frames, waiting in ((0, True), (1, True), (3, True), (1, False), (3, False)):
+            with self.subTest(frames=frames, waiting=waiting):
+                asyncio.run(run(frames, waiting))
+
+    def test_a_last_write_that_fails_after_the_stream_ends_settles_the_close(self) -> None:
+        async def run() -> None:
+            server, client = Host(), Host()
+            server_end, client_end = held_pair()
+            accepted, _dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            served = accepted.serve()
+            pending: list[asyncio.Future] = [served]
+            lost = OSError("write failed")
+            try:
+                await turns()
+                server_end.unread = asyncio.Event()
+                closing = asyncio.ensure_future(accepted.close(pending=PendingWork.FINISH, grace_ms=None))
+                pending.append(closing)
+                await turns()
+                self.assertTrue(accepted.close_delivered)
+                server_end.inbound.put_nowait(None)
+                await turns()
+                self.assertFalse(closing.done(), "the close did not wait for its last write")
+                server_end.broken = lost
+                server_end.unread.set()
+                for ended in (closing, served):
+                    with self.assertRaises(OSError) as caught:
+                        await asyncio.wait_for(ended, 3)
+                    self.assertIs(caught.exception, lost)
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+        asyncio.run(run())
 
     def test_a_write_the_partner_reads_late_still_carries_every_reply(self) -> None:
         async def run(reply: str, calls: int) -> None:

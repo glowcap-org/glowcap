@@ -2,98 +2,20 @@
 ;; A partner that ends its stream may still read. The session it ended writes what
 ;; it owes before it closes, and says so when it cannot.
 
-(require racket/random
-         "../../glowcap.rkt"
+(require "../../glowcap.rkt"
          "../../private/session.rkt"
          (only-in "../../private/session/state.rkt"
                   arm-session-close-deadline! session-close-deadline session-released?
                   session-wire-failure current-transport-close-ms session-outbound)
          (only-in "../../private/session/outbound.rkt" outbound-settled?)
          "../../private/host.rkt"
-         "../../private/async.rkt"
          "../../private/constants.rkt"
          "../../private/errors.rkt"
-         (only-in "../../private/host/actors.rkt" host-spawn)
          (only-in "../../private/pump.rkt"
-                  handle-transport-loss! report-transport-closed! with-session-drain)
+                  handle-transport-loss! with-session-drain)
+         (only-in "../../private/session/verdict.rkt" report-transport-closed!)
          (only-in "../../private/promise.rkt" session-vow-listen! session-vow-state)
          "support.rkt")
-
-;; One session over pipes, seen from its accepting side. `end-stream!` ends the
-;; dialing side's stream and leaves that side reading. `on-write` runs before
-;; each frame the accepting side writes, and `on-read` before each read.
-;; `unanswered` holds the resolver of the last call to the dialing side's "silent".
-(struct rig (exporter dialer accepted dialed end-stream!
-             on-write on-read at-end closed closes on-close unanswered))
-
-(define (open-rig publish! #:high-water [high-water #f]
-                  #:turn-budget [turn-budget LOCAL-TURN-BUDGET-DEFAULT])
-  (define-values (calls-in calls-out) (make-pipe))
-  (define-values (replies-in replies-out) (make-pipe))
-  (define exporter (make-host (crypto-random-bytes 32) #:local-turn-budget turn-budget))
-  (define dialer (make-host (crypto-random-bytes 32)))
-  (when high-water (host-set-session-limits! exporter #:outbound-high-water-bytes high-water))
-  (publish! exporter)
-  ;; Its answer waits, so the dialing side writes nothing after its stream ended.
-  (define unanswered (box #f))
-  (host-publish dialer "silent"
-                (lambda (_method . _args) (set-box! unanswered (host-defer-turn dialer)) (void)))
-  (define ports (port-transport calls-in replies-out))
-  (define on-write (box void))
-  (define on-read (box void))
-  (define at-end (make-semaphore 0))
-  (define closed (make-semaphore 0))
-  (define closes (box 0))
-  (define on-close (box void))
-  (define-values (accepted dialed)
-    (establish-pair
-     exporter dialer 9012
-     (async-transport
-      (lambda (frame)
-        ((unbox on-write))
-        ((async-transport-write-frame! ports) frame))
-      (async-transport-flush! ports)
-      (lambda (wake)
-        ((unbox on-read))
-        (define taken ((async-transport-read-some! ports) wake))
-        (when (eof-object? taken) (semaphore-post at-end))
-        taken)
-      (lambda ()
-        (set-box! closes (add1 (unbox closes)))
-        ((unbox on-close))
-        (semaphore-post closed)
-        ((async-transport-close! ports))))
-     (port-transport replies-in calls-out)))
-  (rig exporter dialer accepted dialed (lambda () (close-output-port calls-out))
-       on-write on-read at-end closed closes on-close unanswered))
-
-(define (close-rig! r)
-  (for ([m (in-list (list (rig-dialer r) (rig-exporter r)))])
-    (within 5 "a Host close after an ended stream" (lambda () (host-close! m)))))
-
-;; Fetch from a partner that serves only until the fetch settles.
-(define (fetch-while-serving c partner name)
-  (define serving
-    (thread (lambda () (with-handlers ([exn:break? void]) (session-serve partner)))))
-  (define fetched (within 5 (format "the fetch of ~a" name) (lambda () (session-fetch c name))))
-  (when (exn? fetched) (raise fetched))
-  (break-thread serving)
-  (expect (sync/timeout 5 serving) "a broken serve returns")
-  fetched)
-
-;; Serve the accepting side on a thread, and return it with the box its outcome
-;; lands in.
-(define (serve-accepted r)
-  (define outcome (box 'unfinished))
-  (values
-   (thread
-    (lambda ()
-      (set-box! outcome (with-handlers ([exn:fail? values]) (session-serve (rig-accepted r))))))
-   outcome))
-
-(define (park-until-closed r)
-  (sync (semaphore-peek-evt (rig-closed r)))
-  (error "the channel closed under a parked write"))
 
 ;; Section: the partner calls, ends its stream at once, and still receives every
 ;; frame. The first write waits until the end of the stream was read and every
@@ -438,12 +360,6 @@
   (expect (< 0 (unbox answered) 6) "the session ended with calls still held")
   (close-rig! r)
   served)
-(define (discard-kept? failure code [name "ReceivedInputDiscarded"])
-  (and (exn:fail:glowcap? failure)
-       (= (exn:fail:glowcap-code failure) code)
-       (equal? (exn:fail:glowcap-secondary-code failure) ERR-SESSION)
-       (equal? (exn:fail:glowcap-secondary-name failure) name)
-       (= (exn:fail:glowcap-secondary-count failure) 1)))
 (let ()
   (define missed (serve-held-calls park-until-closed #:deadline-ms 300))
   (expect (discard-kept? missed ERR-TIMEOUT)

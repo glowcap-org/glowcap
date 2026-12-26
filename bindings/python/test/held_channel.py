@@ -48,6 +48,8 @@ class HeldChannel:
             raise OSError("channel closed")
         if self.unread is not None:
             await self.unread.wait()
+            if self.broken is not None:
+                raise self.broken
         if self.held is not None:
             self.held += data
         else:

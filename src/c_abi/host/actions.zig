@@ -164,8 +164,8 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
             // The core hands out a flush or close only for a registered session.
             .flush => |peer_handle| {
                 const session = inst.core.sessionForPeer(peer_handle).?;
-                // Held input runs here and never in a take, so a behavior
-                // meets the delivery context a binding installs for a drain.
+                // Held input runs here and never in a take, so taking
+                // frames runs no behavior.
                 session.resumeAtDrain();
                 slot.* = marshal.zero_action;
                 slot.kind = c.GLOWCAP_HOST_ACTION_FLUSH;

@@ -70,7 +70,13 @@ class Outbound:
     def writing(self) -> bool:
         """Whether a pass is running or has been requested. While neither is
         true, no frame the core announced waits to be written."""
-        return self._wake.is_set() or self._finished < self._started
+        return self._wake.is_set() or self.write_waits
+
+    @property
+    def write_waits(self) -> bool:
+        """Whether a frame was taken and is not written yet. A pass suspends
+        only in a write, so one seen running from outside is waiting on one."""
+        return self._finished < self._started
 
     async def exited(self) -> None:
         """Return once no writer runs."""
