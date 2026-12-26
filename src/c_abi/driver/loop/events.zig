@@ -141,25 +141,11 @@ pub fn releaseRefusal(inst: *const Instance, operation: []const u8) ?i32 {
 /// Refuse a verb the loop's own execution is still inside. `driver_depth`
 /// covers the provider callbacks the driver runs under `enterDriver`, which
 /// the runtime's own check does not count.
-fn executionRefusal(inst: *const Instance, operation: []const u8) ?i32 {
+pub fn executionRefusal(inst: *const Instance, operation: []const u8) ?i32 {
     if (releaseRefusal(inst, operation)) |code| return code;
     if (!inst.stepping and inst.runtime.driver_depth == 0) return null;
     shared.setLastError("driver: {s} refused during driver execution", .{operation});
     return GLOWCAP_ERR_INVALID_ARGUMENT;
-}
-
-/// Admit `glowcap_driver_release` from any thread. It is terminal: the caller
-/// guarantees no call on the loop is in flight or will begin, and the
-/// releasing thread owns the teardown. A finalizer needs that when the thread
-/// that drove the loop has exited. It is a sequential handover, unlike
-/// `glowcap_driver_wake`, which may run beside the driving thread.
-pub fn releaseAdmissionCode(inst: *Instance) ?i32 {
-    if (executionRefusal(inst, "release")) |code| return code;
-    inst.runtime.admitRelease() catch |err| {
-        shared.setLastError("driver: release refused during driver execution: {s}", .{@errorName(err)});
-        return driver_error.fromError(err);
-    };
-    return null;
 }
 
 pub fn reentrancyCode(inst: *Instance, operation: []const u8) ?i32 {

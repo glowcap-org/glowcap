@@ -1,7 +1,8 @@
-import { INTERNAL } from "@glowcap/abi";
+import { CLOSED, INTERNAL } from "@glowcap/abi";
 import { takeRuntimeFailures } from "../context.ts";
-import { abortable } from "../internal/cancellation.ts";
-import { assertEquals } from "../../test/assert.ts";
+import { GlowcapError } from "../errors.ts";
+import { abortable, cancellationError } from "../internal/cancellation.ts";
+import { assert, assertEquals } from "../../test/assert.ts";
 
 Deno.test("abortable reports an asynchronous late-owner refusal exactly once", async () => {
 	const controller = new AbortController();
@@ -68,4 +69,18 @@ Deno.test("abortable reports an uncancellable operation's late rejection", async
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assertEquals(observed.length, 1);
 	assertEquals(observed[0], lateFailure);
+});
+
+Deno.test("an unreadable abort reason still settles the cancellation", () => {
+	const { proxy, revoke } = Proxy.revocable({}, {});
+	revoke();
+	const unreadable = Object.defineProperty(new Error(), "name", {
+		get() {
+			throw new Error("unreadable");
+		},
+	});
+	for (const reason of [proxy, unreadable]) {
+		const error = cancellationError(AbortSignal.abort(reason));
+		assert(error instanceof GlowcapError && error.code === CLOSED);
+	}
 });

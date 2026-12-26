@@ -31,7 +31,8 @@ pub const State = struct {
     claimed: bool = false,
     closed: std.atomic.Value(bool) = .init(false),
     release_requested: std.atomic.Value(bool) = .init(false),
-    release_complete: std.atomic.Value(bool) = .init(false),
+    /// Published and collected under the runtime lock.
+    release_complete: bool = false,
     raw_closed: bool = false,
     /// False from a published READABLE until the driver's next read. The
     /// I/O lock guards it.

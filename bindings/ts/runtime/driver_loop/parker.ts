@@ -26,7 +26,7 @@ interface ParkedRow {
 }
 
 /** One off-thread `poll(2)` over every loop that joined. The readiness
- * descriptor belongs to its loop, and the parker owns and closes only the dup.
+ * descriptor belongs to its loop. The parker owns the duplicate until exit.
  * `calls` answers the libc calls below. It runs on each use, so libc opens at
  * the first park.
  *
@@ -37,114 +37,104 @@ interface ParkedRow {
 export class Parker {
 	readonly #calls: typeof parkerLibc;
 	readonly #rows: ParkedRow[] = [];
-	#running = false;
-	#pipe: { read: number; write: number } | null = null;
+	#pipe: Int32Array | null = null;
+	readonly #byte = new Uint8Array(1);
 	#woken = false;
 
 	constructor(calls: typeof parkerLibc) {
 		this.#calls = calls;
 	}
 
-	duplicate(fd: number): number {
-		const dup = this.#calls().dup(fd);
-		if (dup < 0) {
-			throw new GlowcapError(IO, "dup of the loop readiness descriptor failed");
-		}
-		return dup;
-	}
-
-	join(loop: ParkedDriverLoop, dup: number, failed: (error: unknown) => void): Promise<void> {
-		this.#pipe ??= this.#openPipe();
-		const { promise: gone, resolve: exited } = Promise.withResolvers<void>();
-		this.#rows.push({ loop, dup, exited, failed });
-		if (!this.#running) {
-			this.#running = true;
-			void this.#run();
+	join(loop: ParkedDriverLoop, fd: number, failed: (error: unknown) => void): Promise<void> {
+		const calls = this.#calls();
+		const { promise, resolve: exited } = Promise.withResolvers<void>();
+		const dup = calls.dup(fd);
+		if (dup < 0) throw new GlowcapError(IO, "dup of the loop readiness descriptor failed");
+		const row = { loop, dup, exited, failed };
+		if (this.#pipe == null) {
+			const pipe = new Int32Array(2);
+			if (calls.pipe(new Uint8Array(pipe.buffer)) !== 0) {
+				calls.close(dup);
+				throw new GlowcapError(IO, "pipe for the loop parker failed");
+			}
+			this.#pipe = pipe;
+			this.#rows.push(row);
+			void this.#run(pipe);
 		} else {
-			// The parker is mid-cycle on the previous set, so it rebuilds with
-			// this row included rather than a quantum later.
+			this.#rows.push(row);
 			this.wake();
 		}
-		return gone;
+		return promise;
 	}
 
-	/** End the poll in flight, so the parker reads each row's exit flag and
-	 * rebuilds its set now. At most one byte is in the pipe, so the write never
-	 * blocks. A refused write costs one park quantum and nothing else. */
+	/** Only one byte may be outstanding, so the write cannot fill the pipe. */
 	wake(): void {
-		const pipe = this.#pipe;
-		if (pipe == null || this.#woken) return;
-		this.#woken = this.#calls().write(pipe.write, new Uint8Array(1), 1n) === 1n;
-	}
-
-	#openPipe(): { read: number; write: number } {
-		const ends = new Int32Array(2);
-		if (this.#calls().pipe(new Uint8Array(ends.buffer)) !== 0) {
-			throw new GlowcapError(IO, "pipe for the loop parker failed");
+		if (this.#pipe != null && !this.#woken) {
+			this.#woken = this.#calls().write(this.#pipe[1], this.#byte, 1n) === 1n;
 		}
-		return { read: ends[0], write: ends[1] };
 	}
 
-	/** Park until no loop is left. Every row leaves through the one exit at
-	 * the end, in the same turn that clears `#running`, so a loop that joins
-	 * during the last poll leaves with the others and the next join starts a
-	 * new run. */
-	async #run(): Promise<void> {
-		let failure: unknown = null;
+	/** The last row and the pipe leave in one turn. A new join can never
+	 * attach to a poll that has already returned for good. */
+	async #run(pipe: Int32Array): Promise<void> {
+		const calls = this.#calls();
+		let pollFailures = 0;
+		let set: Uint8Array | null = null;
+		let failure: unknown;
 		try {
-			await this.#park();
+			while (true) {
+				for (let i = this.#rows.length - 1; i >= 0; i--) {
+					const row = this.#rows[i];
+					if (row.loop.parkWantsExit()) {
+						this.#rows.splice(i, 1);
+						set = null;
+						calls.close(row.dup);
+						row.exited();
+					}
+				}
+				// Only this task removes rows. Joins append during poll.
+				const count = this.#rows.length;
+				if (count === 0) return;
+				// poll only overwrites revents. Rebuild after a removal or join.
+				if (set == null || set.length !== 8 * (count + 1)) {
+					set = new Uint8Array(8 * (count + 1));
+					const view = new DataView(set.buffer);
+					for (let i = 0; i <= count; i++) {
+						view.setInt32(8 * i, i === count ? pipe[0] : this.#rows[i].dup, true);
+						view.setInt16(8 * i + 4, 1, true); // POLLIN
+					}
+				}
+				const n = await calls.poll(set, BigInt(count + 1), PARK_MS);
+				if (this.#woken && calls.read(pipe[0], this.#byte, 1n) !== 1n) {
+					throw new GlowcapError(IO, "read of the loop parker wake pipe failed");
+				}
+				this.#woken = false;
+				if (n >= 0) pollFailures = 0;
+				else if (++pollFailures > POLL_FAILURES_MAX) {
+					throw new GlowcapError(IO, "poll of loop readiness descriptors failed");
+				}
+				for (let i = 0; i < count; i++) {
+					const row = this.#rows[i];
+					if (row.loop.parkWantsExit()) continue;
+					try {
+						row.loop.stepFromPark();
+					} catch (error) {
+						row.failed(error);
+					}
+				}
+			}
 		} catch (error) {
 			failure = error;
+		} finally {
+			this.#pipe = null;
+			this.#woken = false;
+			calls.close(pipe[0]);
+			calls.close(pipe[1]);
 		}
-		this.#running = false;
 		for (const row of this.#rows.splice(0)) {
-			if (failure != null) row.failed(failure);
-			this.#calls().close(row.dup);
+			calls.close(row.dup);
+			row.failed(failure);
 			row.exited();
-		}
-	}
-
-	async #park(): Promise<void> {
-		let pollFailures = 0;
-		while (this.#rows.length > 0) {
-			for (let i = this.#rows.length - 1; i >= 0; i--) {
-				const row = this.#rows[i];
-				if (row.loop.parkWantsExit()) {
-					this.#rows.splice(i, 1);
-					this.#calls().close(row.dup);
-					row.exited();
-				}
-			}
-			const rows = [...this.#rows];
-			if (rows.length === 0) break;
-			// pollfd rows: { fd: i32, events: i16, revents: i16 }. The parker's
-			// own pipe is the last row.
-			const descriptors = [...rows.map((row) => row.dup), this.#pipe?.read ?? -1];
-			const set = new Uint8Array(8 * descriptors.length);
-			const view = new DataView(set.buffer);
-			descriptors.forEach((descriptor, i) => {
-				view.setInt32(8 * i, descriptor, true);
-				view.setInt16(8 * i + 4, 1, true); // POLLIN
-				view.setInt16(8 * i + 6, 0, true);
-			});
-			const n = await this.#calls().poll(set, BigInt(descriptors.length), PARK_MS);
-			if (this.#woken && this.#pipe != null) {
-				// The byte was written before this turn, so the read returns at once.
-				this.#calls().read(this.#pipe.read, new Uint8Array(1), 1n);
-				this.#woken = false;
-			}
-			if (n >= 0) pollFailures = 0;
-			else if (++pollFailures > POLL_FAILURES_MAX) {
-				throw new GlowcapError(IO, "poll of loop readiness descriptors failed");
-			}
-			for (const row of rows) {
-				if (row.loop.parkWantsExit()) continue;
-				try {
-					row.loop.stepFromPark();
-				} catch (error) {
-					row.failed(error);
-				}
-			}
 		}
 	}
 }

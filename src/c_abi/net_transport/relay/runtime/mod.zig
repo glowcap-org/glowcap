@@ -137,8 +137,7 @@ const MultiplexedRuntime = struct {
     listener: ListenerSlot = .empty,
     next_connection: u64 = 1,
     jobs: std.ArrayList(*DialState) = .empty,
-    connections: std.ArrayList(*ConnState) = .empty,
-    by_id: std.AutoHashMap(u64, *ConnState),
+    connections: std.array_hash_map.Auto(u64, *ConnState) = .empty,
     pollfds: std.ArrayList(std.posix.pollfd) = .empty,
     subjects: std.ArrayList(PollSubject) = .empty,
 
@@ -156,9 +155,7 @@ const MultiplexedRuntime = struct {
             .control_wake = control_wake,
             .ready_wake = ready_wake,
             .tasks = undefined,
-            .by_id = std.AutoHashMap(u64, *ConnState).init(payload.allocator),
         };
-        errdefer self.by_id.deinit();
         self.tasks.init(self.io) catch return error.ConcurrencyUnavailable;
         errdefer self.tasks.join();
         self.thread = std.Thread.spawn(.{}, Reactor.main, .{self}) catch
@@ -187,17 +184,13 @@ const MultiplexedRuntime = struct {
         switch (self.listener) {
             .empty => {},
             .starting => |setup| {
-                var failure = setup.failure;
-                if (Reactor.destroyListenerSetup(self, setup)) |cleanup| {
-                    if (failure) |*first| first.noteChain(cleanup) else failure = cleanup;
-                }
-                if (failure) |reported| self.noteCleanupFailure(reported);
+                if (Reactor.destroyListenerSetup(self, setup)) |failure| self.noteCleanupFailure(failure);
             },
             .active => |listener| if (Reactor.destroyListener(self, listener)) |failure|
                 self.noteCleanupFailure(failure),
         }
         self.listener = .empty;
-        for (self.connections.items) |conn| {
+        for (self.connections.values()) |conn| {
             conn.closeAndRetain();
             if (conn.claimFailure()) |failure| self.noteCleanupFailure(failure);
             self.allocator.destroy(conn);
@@ -208,7 +201,6 @@ const MultiplexedRuntime = struct {
 
         self.jobs.deinit(self.allocator);
         self.connections.deinit(self.allocator);
-        self.by_id.deinit();
         self.pollfds.deinit(self.allocator);
         self.subjects.deinit(self.allocator);
         self.ready_wake.deinit();
@@ -228,8 +220,8 @@ const MultiplexedRuntime = struct {
             var transferred = false;
             // Each pass takes the whole table, so a dial that lands its
             // connection during this wait is transferred like the rest.
-            for (self.connections.items) |conn| {
-                if (conn.release_complete.load(.acquire)) continue;
+            for (self.connections.values()) |conn| {
+                if (conn.release_complete) continue;
                 joined = false;
                 if (conn.release_requested.swap(true, .acq_rel)) continue;
                 _ = conn.events.fetchAnd(0, .acq_rel);
@@ -289,14 +281,31 @@ const MultiplexedRuntime = struct {
         const id = self.next_connection;
         self.next_connection += 1;
         conn.id = id;
-        try self.connections.append(self.allocator, conn);
-        errdefer _ = self.connections.pop();
-        try self.by_id.put(id, conn);
+        try self.connections.putNoClobber(self.allocator, id, conn);
         return id;
     }
 
-    pub fn findConnectionLocked(self: *MultiplexedRuntime, id: u64) ?*ConnState {
-        return self.by_id.get(id);
+    /// Only the reactor can name a connection before finish_connect or
+    /// finish_accept gives its id to the driver.
+    pub fn driverConnectionLocked(self: *MultiplexedRuntime, id: u64) ?*ConnState {
+        const conn = self.connections.get(id) orelse return null;
+        return if (conn.claimed) conn else null;
+    }
+
+    /// Take the I/O lock while the table still owns the connection. Both
+    /// cancellation and release join that lock under the runtime lock.
+    /// After release completes only conn_close may collect the result.
+    pub fn lockConnectionIo(self: *MultiplexedRuntime, id: u64, comptime caller: enum { driver, reactor }) ?*ConnState {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const conn = switch (caller) {
+            .driver => self.driverConnectionLocked(id),
+            .reactor => self.connections.get(id),
+        } orelse return null;
+        if (conn.release_complete) return null;
+        if (caller == .reactor and (conn.release_requested.load(.acquire) or conn.closed.load(.acquire))) return null;
+        conn.io_mutex.lock();
+        return conn;
     }
 
     pub fn completeDial(self: *MultiplexedRuntime, job: *DialState, failure: net.netlayer.DialFailure) void {
@@ -378,18 +387,16 @@ const MultiplexedRuntime = struct {
             self.mutex.unlock();
             return .{ .failed = .init(error.BindFailed) };
         }
-        if (setup.state == .running) {
+        if (setup.state == .running or setup.state == .cancelled) {
             setup.state = .cancelled;
             self.mutex.unlock();
             self.signalControl();
             return .{ .failed = .init(error.BindFailed) };
         }
         if (setup.state != .succeeded) {
-            var failure = setup.failure orelse net.netlayer.ListenFailure.init(error.BindFailed);
             self.listener = .empty;
             self.mutex.unlock();
-            if (Reactor.destroyListenerSetup(self, setup)) |cleanup| failure.noteChain(cleanup);
-            return .{ .failed = failure };
+            return .{ .failed = Reactor.destroyListenerSetup(self, setup) orelse .init(error.BindFailed) };
         }
         const listener = setup.listener orelse {
             self.listener = .empty;
@@ -414,26 +421,21 @@ const MultiplexedRuntime = struct {
                     self.mutex.unlock();
                     return null;
                 }
-                if (setup.state == .retired) {
-                    const failure = setup.failure;
+                if (setup.state == .retired or setup.state == .failed) {
                     self.listener = .empty;
                     self.mutex.unlock();
-                    self.allocator.destroy(setup);
-                    return failure;
+                    return Reactor.destroyListenerSetup(self, setup);
                 }
                 setup.state = .cancelled;
             },
             .active => |listener| {
-                if (listener.route_id != route_id or !listener.retired.load(.acquire)) {
+                if (listener.route_id != route_id or !listener.retired or !listener.stopped.load(.acquire)) {
                     self.mutex.unlock();
                     return null;
                 }
-                const failure = listener.claimFailure();
                 self.listener = .empty;
                 self.mutex.unlock();
-                model.freePeerLocator(self.allocator, listener.locator);
-                self.allocator.destroy(listener);
-                return failure;
+                return Reactor.destroyListener(self, listener);
             },
             .empty => {},
         }
@@ -446,12 +448,10 @@ const MultiplexedRuntime = struct {
         self.mutex.lock();
         switch (self.listener) {
             .active => |active| if (active == listener) {
-                if (listener.retired.load(.acquire)) {
-                    const failure = listener.claimFailure();
+                if (listener.retired) {
                     self.listener = .empty;
                     self.mutex.unlock();
-                    model.freePeerLocator(self.allocator, listener.locator);
-                    self.allocator.destroy(listener);
+                    const failure = Reactor.destroyListener(self, listener);
                     return if (failure) |reported| .{ .failed = .{ .chain = reported } } else .complete;
                 }
                 _ = listener.stopped.swap(true, .acq_rel);
@@ -471,7 +471,6 @@ const MultiplexedProjection = multiplexed_projection.Projection(
     MultiplexedRuntime,
     ListenerState,
     ConnState,
-    Reactor.failRuntime,
 );
 
 fn providerSameConfiguration(ctx: ?*anyopaque, other_ctx: ?*anyopaque) callconv(.c) u8 {

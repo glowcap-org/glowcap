@@ -175,10 +175,9 @@ export async function runDialTicket(
 		let cause = RouteFailure.PeerUnreachable;
 		let reason = fallbackReason;
 		try {
-			if (error instanceof GlowcapError) {
-				cause = routeFailureFromCause(error.breakCause) ?? cause;
-			}
-			const diagnostic = error instanceof GlowcapError && cause === RouteFailure.TransportUnavailable
+			const typed = GlowcapError.is(error);
+			if (typed) cause = routeFailureFromCause(error.breakCause) ?? cause;
+			const diagnostic = typed && cause === RouteFailure.TransportUnavailable
 				? `glowcap error ${error.code}: ${error.detail ?? ""}`
 				: thrownMessage(error);
 			reason = utf8Encoder.encode(diagnostic);

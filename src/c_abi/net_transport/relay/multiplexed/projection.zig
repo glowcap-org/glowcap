@@ -28,7 +28,6 @@ pub fn Projection(
     comptime Runtime: type,
     comptime Listener: type,
     comptime Connection: type,
-    comptime fail_runtime: *const fn (*Runtime) void,
 ) type {
     return struct {
         pub fn transport(runtime: *Runtime) c.GlowcapMultiplexedTransport {
@@ -88,7 +87,9 @@ pub fn Projection(
             );
             runtime.ready_wake.drain() catch {
                 runtime.noteFailure(error.WakeDrainFailed);
-                fail_runtime(runtime);
+                // The reactor may still be polling borrowed listener pointers.
+                // Only it can hand them back after the last poll.
+                runtime.signalControl();
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, error.WakeDrainFailed);
             };
             runtime.mutex.lock();
@@ -119,7 +120,7 @@ pub fn Projection(
                 output.?[total] = .{ .subject = job.request_id, .events = EV_CONNECT };
                 total += 1;
             }
-            for (runtime.connections.items) |conn| {
+            for (runtime.connections.values()) |conn| {
                 if (total == cap) break;
                 const events = conn.takeEventsLocked();
                 if (events == 0) continue;
@@ -142,7 +143,7 @@ pub fn Projection(
             for (runtime.jobs.items) |job| {
                 if (job.state != .running and !job.announced) return true;
             }
-            for (runtime.connections.items) |conn| {
+            for (runtime.connections.values()) |conn| {
                 if (conn.hasEventsLocked()) return true;
             }
             return false;
@@ -427,13 +428,7 @@ pub fn Projection(
         fn tryRead(ctx: ?*anyopaque, conn_id: u64, buf: ?[*]u8, cap: usize) callconv(.c) isize {
             const runtime = runtimeFrom(ctx);
             const dest = buf orelse return -1;
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return -1;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .driver) orelse return -1;
             // A HUP publishes READABLE|CLOSED. Reads remain legal until
             // explicit release drains the final bytes and observes clean EOF.
             const outcome = state.tryReadLocked(dest[0..cap]);
@@ -446,13 +441,7 @@ pub fn Projection(
         fn tryWrite(ctx: ?*anyopaque, conn_id: u64, bytes: ?[*]const u8, len: usize) callconv(.c) isize {
             const runtime = runtimeFrom(ctx);
             const source = bytes orelse return -1;
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return -1;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .driver) orelse return -1;
             const outcome = state.tryWriteLocked(source[0..len]);
             state.io_mutex.unlock();
             if (outcome.signal_control) runtime.signalControl();
@@ -468,13 +457,7 @@ pub fn Projection(
             const slot = out_failure orelse return;
             slot.* = std.mem.zeroes(c.GlowcapProviderFailure);
             const runtime = runtimeFrom(ctx);
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .driver) orelse return;
             defer state.io_mutex.unlock();
             if (state.raw.takeFailure()) |failure| state.noteFailure(failure);
             const failure = state.claimFailure() orelse return;
@@ -493,24 +476,20 @@ pub fn Projection(
         ) callconv(.c) i32 {
             const runtime = runtimeFrom(ctx);
             runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
+            const state = runtime.driverConnectionLocked(conn_id) orelse {
                 runtime.mutex.unlock();
                 return GLOWCAP_OK;
             };
-            if (runtime.hasTerminalFailure() and !state.release_complete.load(.acquire)) {
+            if (runtime.hasTerminalFailure() and !state.release_complete) {
                 // The reactor ends at a terminal failure, so no graceful
                 // close would ever finish. Close here: the I/O lock waits out
                 // a reactor call still inside this connection.
                 state.closeAndRetain();
-                state.release_complete.store(true, .release);
+                state.release_complete = true;
             }
-            if (state.release_complete.load(.acquire)) {
+            if (state.release_complete) {
                 const failure = state.claimFailure();
-                std.debug.assert(runtime.by_id.remove(conn_id));
-                for (runtime.connections.items, 0..) |candidate, index| if (candidate == state) {
-                    std.debug.assert(runtime.connections.swapRemove(index) == state);
-                    break;
-                };
+                std.debug.assert(runtime.connections.swapRemove(conn_id));
                 runtime.mutex.unlock();
                 runtime.allocator.destroy(state);
                 if (failure) |reported|

@@ -32,11 +32,7 @@ type Answering = Omit<SignalingAuthority, "offer">;
 
 type Accept = {
 	readonly abort: AbortController;
-	/** Set when the DataChannel opens, after which the accept cannot be given up. */
-	opened: boolean;
-	/** Set when the establishment deadline ended the accept, which is a failure
-	 * the Host keeps, unlike an accept the application gave up. */
-	expired: boolean;
+	phase: "opening" | "opened" | "expired";
 };
 
 /** A browser Host answering WebRTC offers. Iterate it for each accepted
@@ -125,12 +121,12 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			);
 		}
 		const exchange = mintExchange();
-		const accept: Accept = { abort: new AbortController(), opened: false, expired: false };
+		const accept: Accept = { abort: new AbortController(), phase: "opening" };
 		this.#accepts.set(exchange, accept);
 		const deadline = setTimeout(() => {
 			// An accept already given up ends for that reason.
-			if (accept.abort.signal.aborted) return;
-			accept.expired = true;
+			if (accept.phase !== "opening" || accept.abort.signal.aborted) return;
+			accept.phase = "expired";
 			accept.abort.abort(new GlowcapError(TIMEOUT, "webrtc accept: the data channel did not open in time"));
 		}, WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS);
 		const signaling = this.#signaling;
@@ -152,7 +148,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 					await step(() => signaling.answer(exchange, target, answer), "signaling");
 				},
 				opened() {
-					accept.opened = true;
+					accept.phase = "opened";
 					clearTimeout(deadline);
 				},
 				establish: (channel) =>
@@ -171,7 +167,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			(error) => {
 				this.#accepts.delete(exchange);
 				const signal = accept.abort.signal;
-				if (accept.expired || !signal.aborted || !Object.is(error, signal.reason)) {
+				if (accept.phase === "expired" || !signal.aborted || !Object.is(error, signal.reason)) {
 					host.recordCallerlessBindingFailure("webrtc.accept", error);
 				} else {
 					for (const cleanup of secondaryFailures(error)) {
@@ -182,7 +178,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 		);
 		this.#settled.add(settled);
 		void settled.finally(() => {
-			clearTimeout(deadline);
+			if (accept.phase === "opening") clearTimeout(deadline);
 			this.#settled.delete(settled);
 		});
 		return exchange;
@@ -194,7 +190,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 	 * progress or its channel has already opened, and nothing changed. */
 	failExchange(exchange: bigint): void {
 		const accept = this.#accepts.get(exchange);
-		if (accept == null || accept.opened) {
+		if (accept?.phase !== "opening" || accept.abort.signal.aborted) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
 				"webrtc fail_exchange: no such accept is in progress or its channel has already opened",

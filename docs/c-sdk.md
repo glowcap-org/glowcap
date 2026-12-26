@@ -90,6 +90,11 @@ Each new netlayer or loop installs them again, so a handler of your own for
 either signal lasts until the next one is created. If you install one for
 SIGIO, it must return, and you must not set `SA_RESTART` on it.
 
+The handlers live in the library that installed them. If the loader cannot
+keep a shared library mapped, creation fails with `ArchiveNotResident`
+before either handler changes. If you link a static archive into a plugin,
+keep that plugin loaded for the life of the process.
+
 ## Use a language binding
 
 Point `GLOWCAP_LIB_DIR` at this SDK's absolute `lib` directory, then follow

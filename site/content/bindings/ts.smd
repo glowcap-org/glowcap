@@ -218,7 +218,7 @@ restarts. iroh binds a node id instead of a host and port.
 > 	socks: "/run/tor/socks",
 > 	control: "/run/tor/control",
 > });
-> const _serviceKey = server.serviceKey; // persist securely to restore this service
+> // To restore this service later, save server.serviceKey in your secret store.
 > ```
 > **keyed-tcp**
 > ```ts

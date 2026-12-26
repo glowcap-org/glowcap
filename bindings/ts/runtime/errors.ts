@@ -20,6 +20,7 @@ import {
 	RouteFailure,
 	routeFailureCause,
 } from "@glowcap/abi";
+import { thrownText } from "./thrown.ts";
 import { readBreakCause } from "./internal/break_cause.ts";
 import { L } from "./internal/layout.ts";
 import { retainSecondaryFailure } from "./cleanup.ts";
@@ -74,6 +75,13 @@ export function abortDomainLabel(
 
 /** An ABI failure with separate local provenance and diagnostic detail. */
 export class GlowcapError extends Error {
+	// A private brand check cannot invoke a thrown proxy's getPrototypeOf trap.
+	readonly #brand = true;
+
+	static is(value: unknown): value is GlowcapError {
+		return typeof value === "object" && value !== null && #brand in value;
+	}
+
 	/** A connector cannot realize this route in its current configuration, before opening a channel. */
 	static transportUnavailable(detail: string): GlowcapError {
 		return new GlowcapError(INVALID_ARGUMENT, detail, routeFailureCause(RouteFailure.TransportUnavailable));
@@ -115,6 +123,13 @@ export class GlowcapError extends Error {
 	isExporterUnreachable(): boolean {
 		return this.breakCause.isExporterUnreachable();
 	}
+}
+
+/** Keep a typed failure intact. Only foreign failures need a diagnostic. */
+export function asGlowcapError(error: unknown, code: number, operation?: string): GlowcapError {
+	if (GlowcapError.is(error)) return error;
+	const text = thrownText(error);
+	return new GlowcapError(code, operation == null ? text : operation + ": " + text);
 }
 
 export {
