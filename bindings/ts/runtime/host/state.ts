@@ -24,7 +24,7 @@ import {
 	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { encodeArgs } from "../abi_value.ts";
-import { describeThrown } from "../cleanup.ts";
+import { describeThrown, thrownMessage } from "../thrown.ts";
 import { Context, type FailureEvent, recordCallerlessFailure, releaseContext, retainContext } from "../context.ts";
 import { checkHost, GlowcapError, hostLastError, retainSecondaryFailure } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
@@ -512,7 +512,7 @@ export abstract class HostState {
 		if (resolver !== 0n) {
 			void Promise.resolve(pending).then(
 				(value) => this._settleResolver(resolver, value === undefined ? null : value),
-				(err) => this._breakResolver(resolver, err instanceof Error ? err.message : String(err)),
+				(err) => this._breakResolver(resolver, thrownMessage(err)),
 			);
 			return true;
 		}
@@ -552,7 +552,7 @@ export abstract class HostState {
 		try {
 			buf = encodeArgs([value], keep);
 		} catch (error) {
-			this._breakResolver(resolver, error instanceof Error ? error.message : String(error));
+			this._breakResolver(resolver, thrownMessage(error));
 			return;
 		}
 		if (hostS.glowcap_host_resolver_fulfill_value(this._raw, resolver, buf) !== OK) {

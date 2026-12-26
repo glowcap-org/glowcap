@@ -246,7 +246,7 @@ fn optionalLoader(comptime stem: []const u8, comptime lib: []const u8) []const u
         "\t\t\t\tlibFile(\"" ++ lib ++ "\")\n" ++
         "\t\t\t} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +\n" ++
         "\t\t\t\t\"Build it with `zig build " ++ stem ++ "-abi` (needs cargo). \" +\n" ++
-        "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
+        "\t\t\t\tthrownMessage(e),\n" ++
         "\t\t);\n" ++
         "\t}\n" ++
         "}\n";
@@ -455,6 +455,7 @@ const iroh_ffi_preamble =
     \\// the ergonomic surface over it.
     \\
     \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
+    \\import { thrownMessage } from "@glowcap/runtime/cleanup";
     \\
 ;
 
@@ -480,6 +481,7 @@ const webrtc_ffi_preamble =
     \\// runtime (`@glowcap/runtime/ffi`). Nothing here is public.
     \\
     \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
+    \\import { thrownMessage } from "@glowcap/runtime/cleanup";
     \\
 ;
 

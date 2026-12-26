@@ -4,6 +4,7 @@
 // iteration, and `close` behave as on the Deno `Server` in `./driver.ts`, so
 // one application's signaling code serves both.
 
+import { thrownMessage } from "@glowcap/runtime/cleanup";
 import {
 	formatLocatorUri,
 	GlowcapError,
@@ -108,7 +109,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 		} catch (error) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
-				`webrtc provide_offer: ${error instanceof Error ? error.message : String(error)}`,
+				`webrtc provide_offer: ${thrownMessage(error)}`,
 			);
 		}
 		if (this.#accepts.size + this.#ready.length >= WEBRTC_MAX_ACCEPTS_IN_FLIGHT) {

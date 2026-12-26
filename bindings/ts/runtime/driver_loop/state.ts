@@ -17,6 +17,7 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
+import { thrownText } from "../thrown.ts";
 import { CLOSED, INTERNAL } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
@@ -37,7 +38,7 @@ export function loopClosedError(): GlowcapError {
 
 export function asGlowcapError(error: unknown, operation: string): GlowcapError {
 	if (error instanceof GlowcapError) return error;
-	return new GlowcapError(INTERNAL, `${operation}: ${String(error)}`);
+	return new GlowcapError(INTERNAL, `${operation}: ${thrownText(error)}`);
 }
 
 interface DialWaiter {

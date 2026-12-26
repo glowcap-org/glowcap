@@ -143,6 +143,15 @@ class GlowcapError(Exception):
 _FAILURE_CHAIN_CAP = _abi.BINDING_SECONDARY_FAILURE_CAP
 
 
+def _break_reason(error: BaseException) -> str:
+    """The text a broken answer carries for a behavior's exception."""
+    try:
+        return str(error) or type(error).__name__
+    except BaseException:
+        # tolerant: an exception whose text raises still names its type.
+        return type(error).__name__
+
+
 def _retain_cleanup_failure(primary: BaseException, cleanup: BaseException) -> BaseException:
     """Retain a later FFI cleanup failure without replacing its cause."""
     try:

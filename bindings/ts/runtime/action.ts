@@ -10,6 +10,7 @@
 // only the fixed behavior and hosted-retirement callback shapes, so a hooks-
 // buffer drain could never run there.
 
+import { thrownText } from "./thrown.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { L } from "./internal/layout.ts";
 import {
@@ -100,7 +101,7 @@ export function parkActions(host: ActionHost): Parked {
 			const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
 			if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
 				host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
-					err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, String(error)),
+					err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, thrownText(error)),
 				});
 			}
 			host.recordCallerlessBindingFailure("host.action", error);

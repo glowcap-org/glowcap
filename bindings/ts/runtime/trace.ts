@@ -25,6 +25,7 @@
  * clock, since two processes share no time origin.
  */
 
+import { describeThrown } from "./thrown.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { outU64, readBytes } from "./internal/seam.ts";
@@ -201,9 +202,8 @@ function retainSinkFailure(host: TracedHost, error: unknown): void {
 		scope: "host",
 		scopeId: host.diagnosticId,
 		operation: "trace.sink",
-		primaryName: error instanceof Error ? error.name : "ThrownValue",
+		...describeThrown(error),
 		primaryResult: INTERNAL,
-		primaryMessage: error instanceof Error ? error.message : String(error),
 	});
 }
 
@@ -213,9 +213,8 @@ function retainDecodeFailure(host: TracedHost, error: unknown): void {
 		scope: "host",
 		scopeId: host.diagnosticId,
 		operation: "trace.decode",
-		primaryName: error instanceof Error ? error.name : "ThrownValue",
+		...describeThrown(error),
 		primaryResult: INTERNAL,
-		primaryMessage: error instanceof Error ? error.message : String(error),
 	});
 }
 
