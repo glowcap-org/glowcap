@@ -1,5 +1,5 @@
 //! What a take of outbound frames owes a sealed session whose frame cannot be
-//! sealed, and what a drain owes input it resumes under memory pressure. A take
+//! sealed, and what a drain does with input it cannot resume for memory. A take
 //! runs no listener, so the drain that follows it breaks what the session held.
 
 const std = @import("std");
@@ -49,9 +49,9 @@ fn appendFetch(allocator: std.mem.Allocator, client: *Host, pair: harness.Pair, 
     try stream.appendSlice(allocator, taken.payload.bytes());
 }
 
-test "a resume refused for memory keeps the held input for the next drain" {
+test "a resume refused for memory ends its session with that cause and queues its close" {
     const allocator = std.testing.allocator;
-    var kept: usize = 0;
+    var ended: usize = 0;
     for (0..400) |refused| {
         var failing = FailingOnce.init(allocator, std.math.maxInt(usize));
         var client = test_host.init(allocator, @as([32]u8, @splat(0x75)), Host.Options.init(.unchecked, harness.frame_cap));
@@ -77,16 +77,19 @@ test "a resume refused for memory keeps the held input for the next drain" {
         try std.testing.expectEqual(held, pair.b.feed_tail.len);
 
         failing.fail_index = failing.alloc_index + refused;
-        const resumed = pair.b.resumeAtDrain();
+        failing.lasting = true;
+        pair.b.resumeAtDrain();
         failing.fail_index = std.math.maxInt(usize);
-        if (resumed) |_| {
-            try std.testing.expect(pair.b.feed_tail.len == 0 or pair.b.isTerminating());
-        } else |_| if (pair.b.flow.feed_resume_pending) {
-            kept += 1;
-            try pair.b.resumeAtDrain();
+        if (pair.b.isTerminating()) {
+            const cause = pair.b.served.port.peer.lastAbort().?.error_name;
+            if (std.mem.eql(u8, cause, "OutOfMemory")) ended += 1 else try std.testing.expectEqualStrings("EventServeOutOfMemory", cause);
+            var closes: usize = 0;
+            while (try server.nextAction()) |action| closes += @intFromBool(action == .close);
+            try std.testing.expectEqual(@as(usize, 1), closes);
+        } else {
             try std.testing.expectEqual(@as(usize, 0), pair.b.feed_tail.len);
         }
         if (!failing.induced) break;
     } else return error.SweepDidNotEnd;
-    try std.testing.expect(kept != 0);
+    try std.testing.expect(ended != 0);
 }

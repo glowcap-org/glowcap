@@ -343,13 +343,22 @@ test "libglowcap_host hands a settled value again after memory pressure refused 
     try h.expectOk(cd.glowcap_host_send(raw, &target, "echo", 4, @ptrCast(&list), 1, &vow));
 
     // The list's items need scratch memory the allocator refuses. The value
-    // stays queued, and the next call hands it out whole.
+    // stays queued, both drains name the refusal, and the next call hands it
+    // out whole.
     var action: cd.GlowcapHostAction = undefined;
     try std.testing.expect((try host.peekAction()).? == .settled);
     counting.fail_allocations = true;
-    const refused = cd.glowcap_host_next_action(raw, &action);
+    for ([_]bool{ false, true }) |pump| {
+        const refused = if (pump)
+            cd.glowcap_host_pump_drain(raw, null, null, null)
+        else
+            cd.glowcap_host_next_action(raw, &action);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, refused);
+        var message: [64]u8 = undefined;
+        const len = cd.glowcap_host_last_error(&message, message.len);
+        try std.testing.expectEqualStrings("host: OutOfMemory", message[0..len]);
+    }
     counting.fail_allocations = false;
-    try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, refused);
     try h.expectOk(cd.glowcap_host_next_action(raw, &action));
     try std.testing.expectEqual(cd.GLOWCAP_HOST_ACTION_SETTLE, action.kind);
     try std.testing.expectEqual(vow, action.ticket);

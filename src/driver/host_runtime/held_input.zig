@@ -16,6 +16,7 @@ const host_runtime = @import("../host_runtime.zig");
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
 const actions = @import("actions.zig");
+const carrier = @import("carrier.zig");
 const Error = driver_core.Error;
 const Wire = HostRuntime.Wire;
 
@@ -122,17 +123,25 @@ pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
 /// unoffered. A failed offer closes the wire with its own failure, and the
 /// send stays best effort. Every runtime site that meets a relief latch's
 /// `OutOfMemory` closes the wire here.
+///
+/// A refusal for memory may already have ended the session, and the drain then
+/// runs the session's own close. The cause is recorded before the drain, so
+/// that close reports `OutOfMemory` and never reads as clean. Any other
+/// refusal of an ended session reports the end it already had.
 pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !void {
     const failure = net.classifyApplyError(err);
+    const ended = failure == error.OutOfMemory and wire.session.isTerminating();
+    if (ended) carrier.noteWireCloseFailure(wire, .fromError(failure));
+    const cause: ?anyerror = if (ended) null else failure;
     _ = Internal.attempt(self, .operational, .turn) catch |drain_err| {
-        Internal.closeWire(self, wire, failure);
+        Internal.closeWire(self, wire, cause);
         return drain_err;
     };
     if (!wire.closed) Internal.writeOutbound(self, wire) catch |write_err| {
         Internal.closeWire(self, wire, write_err);
         return;
     };
-    Internal.closeWire(self, wire, failure);
+    Internal.closeWire(self, wire, cause);
 }
 
 /// Move the input the runtime and the core hold, wire by wire, and report

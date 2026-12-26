@@ -37,6 +37,9 @@ comptime {
 /// - `needGiftId(host, action) !bool`
 /// - `complete(host, action) !bool`: owns SETTLE / FAIL
 /// - `dial(host, action) !bool`: DIAL and CANCEL_DIAL effects
+/// - `refused(code) void`: the code of a `next_action` that failed, whose
+///   detail is still the last error. The drain then fails with
+///   `HostActionFailed`
 ///
 pub const DrainResult = struct {
     acted: bool = false,
@@ -53,7 +56,10 @@ pub fn drainHost(comptime Driver: type, comptime Codes: type, host: ?*Driver.Glo
         var action: Driver.GlowcapHostAction = undefined;
         const rc = Driver.glowcap_host_next_action(host, &action);
         if (rc == Codes.GLOWCAP_ERR_WOULD_BLOCK) break;
-        if (rc != Codes.GLOWCAP_OK) return error.HostActionFailed;
+        if (rc != Codes.GLOWCAP_OK) {
+            exec.refused(rc);
+            return error.HostActionFailed;
+        }
         const progressed = switch (action.kind) {
             Driver.GLOWCAP_HOST_ACTION_FLUSH => try exec.flush(host, &action),
             Driver.GLOWCAP_HOST_ACTION_CLOSE => try exec.close(host, &action),

@@ -716,8 +716,10 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    glowcap_host_next_action call, which frees them. The call may return
    GLOWCAP_ERR_INTERNAL under allocator pressure before an action is handed out; no
    action or authority is lost, and the embedder retries this same drain call when
-   pressure subsides. See the one loop rule in the header preamble. Refused inside
-   a callback. */
+   pressure subsides. Held input that cannot resume for lack of memory fails no
+   call: it ends its session, glowcap_host_session_last_abort names OutOfMemory,
+   and that session's CLOSE follows. See the one loop rule in the header preamble.
+   Refused inside a callback. */
 int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_action);
 /* Opt-in convenience drain over glowcap_host_next_action (ADR-0022). Still pops through the pull-queue internally; does not replace
    it. hooks may be NULL (every action is discarded). *out_acted is 1 when any
@@ -725,9 +727,11 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    finite Host scheduler requested another embedder turn (optional, may be NULL);
    return to the reactor before draining again. Resuming work may invoke
    GlowcapHostBehavior synchronously before an action hook runs, so binding
-   runtimes must install their Host delivery context around this whole call. The
-   drain reads the host after a hook returns, so glowcap_host_release and a second
-   drain are refused inside a hook. See GlowcapHostPumpHooks. */
+   runtimes must install their Host delivery context around this whole call. A pop
+   that fails ends the drain with the code and last error glowcap_host_next_action
+   reports, and the actions already handed to hooks stay handled. The drain reads
+   the host after a hook returns, so glowcap_host_release and a second drain are
+   refused inside a hook. See GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
 /* Report a DIAL attempt's success with a session driven open over its route.
    If glowcap_host_session_open_pending_dial associated a session with this route,

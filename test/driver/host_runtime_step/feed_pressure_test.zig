@@ -472,3 +472,52 @@ test "a hard failure reserving the completion sink terminates the admitted step"
     try std.testing.expect(runtime.core.memory_retry_due_ms == null);
     try std.testing.expectError(error.LoopTerminal, rig.step());
 }
+
+/// One sweep over a tail the core holds at its waterline, with the `k`th
+/// runtime allocation refused once the write window opens. Count the runs that
+/// closed the wire with the tail still held.
+fn heldTailTrial(k: usize, closed_holding: *usize) !bool {
+    const allocator = std.testing.allocator;
+    var failing = FailingOnce.init(allocator, disabled);
+    const rig = try Rig.build(allocator, .{
+        .fetches = 40,
+        .runtime_allocator = failing.allocator(),
+        .clock_step_ns = std.time.ns_per_us,
+    });
+    const sibling = try Sibling.attach(rig, true);
+    defer {
+        rig.destroy();
+        sibling.destroy();
+    }
+    rig.resident.write_open = false;
+    var chunk = [1][]const u8{rig.frames.items};
+    rig.resident.offer(&chunk);
+    _ = try rig.step();
+    try std.testing.expect(rig.session.feed_tail.len != 0);
+
+    rig.resident.write_open = true;
+    rig.resident.want_write = true;
+    failing.fail_index = failing.alloc_index + k;
+    for (0..4) |_| _ = try rig.step();
+    const reached = failing.induced;
+    failing.fail_index = disabled;
+    try std.testing.expect(rig.runtime.terminalFailure() == null);
+    if (rig.observed.close_events != 0) {
+        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
+        closed_holding.* += 1;
+    }
+    // Work retained for memory runs once its retry is due.
+    rig.clock.advanceMs(HostRuntime.testing.memory_retry_ms);
+    try sibling.ask();
+    try std.testing.expect(try sibling.answered());
+    return reached;
+}
+
+test "a held tail the sweep cannot resume for memory closes that wire with OutOfMemory" {
+    var closed_holding: usize = 0;
+    var k: usize = 0;
+    while (try heldTailTrial(k, &closed_holding)) : (k += 1) {
+        if (k == 10_000) return error.SweepNeverEnded;
+    }
+    try std.testing.expect(closed_holding != 0);
+}

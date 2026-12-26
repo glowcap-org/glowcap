@@ -166,10 +166,7 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
                 const session = inst.core.sessionForPeer(peer_handle).?;
                 // Held input runs here and never in a take, so a behavior
                 // meets the delivery context a binding installs for a drain.
-                session.resumeAtDrain() catch |err| {
-                    std.debug.assert(inst.core.retryBorrowedAction());
-                    return host_error.errToCode(err);
-                };
+                session.resumeAtDrain();
                 slot.* = marshal.zero_action;
                 slot.kind = c.GLOWCAP_HOST_ACTION_FLUSH;
                 slot.session = @ptrCast(session);

@@ -216,7 +216,9 @@ pub fn closeTailFailed(self: *HostRuntime, err: anyerror) void {
     }
 }
 
-fn noteWireCloseFailure(wire: *Wire, later: OperationFailure) void {
+/// Record `later` on `wire`: its first failure is the close's cause, and each
+/// one after it joins that cause as a consequence.
+pub fn noteWireCloseFailure(wire: *Wire, later: OperationFailure) void {
     if (wire.close_failure) |*primary|
         primary.noteFailure(later)
     else
