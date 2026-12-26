@@ -185,22 +185,26 @@
 (printf "racket test OK: a killed accepter leaves its listener usable and releasable\n")
 
 ;; A frame call on the place's own thread cannot be killed while C runs, but the
-;; scheduler can switch away right around it. Each round kills a thread at such a
-;; switch, and both connections still release.
+;; scheduler can switch away right around it. Each round kills a thread that has just
+;; been switched away from while it did nothing but such calls, and both connections
+;; still release.
 (let ()
   (define nl (make-netlayer))
   (define lst (netlayer-listen nl "127.0.0.1" 0))
   (for ([_ (in-range 20)])
     (define client (netlayer-connect nl "127.0.0.1" (listener-port lst)))
     (define server (listener-accept lst))
+    (define rounds 0)
     (define busy
       (thread
        (lambda ()
          (let loop ()
            (connection-write-frame! client #"x")
            (connection-read-frame server)
+           (set! rounds (add1 rounds))
            (loop)))))
-    (for ([_ (in-range 3)]) (sleep 0))
+    (within "the first TCP round" (lambda () (let wait () (when (zero? rounds) (sleep 0) (wait)))))
+    (expect (not (thread-dead? busy)) "the TCP caller ended before its kill")
     (kill-thread busy)
     (within "the TCP releases after a kill"
             (lambda ()

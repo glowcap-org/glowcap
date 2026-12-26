@@ -503,7 +503,7 @@
 ;; Interrupt only once the serving thread holds the reader gate, so the break
 ;; lands in the blocking read rather than before serving began.
 (let wait ([n 0])
-  (unless (or (claim-holder (async-connection-reader (session-async (unbox bk-host-session))))
+  (unless (or (claim-taken? (async-connection-reader (session-async (unbox bk-host-session))))
               (> n 500))
     (sleep 0.01)
     (wait (add1 n))))

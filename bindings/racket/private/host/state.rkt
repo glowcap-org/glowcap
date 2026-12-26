@@ -14,9 +14,16 @@
          "owed-fires.rkt"
          "../finalizer-diagnostics.rkt"
          "../abi-value.rkt"
-         "../transport.rkt")
+         "../transport.rkt"
+         (only-in "../trampoline.rkt" current-turn turn-context-host))
 
 (provide (all-defined-out))
+
+;; How many queued items (parked releases, collector tokens, driver events, or
+;; rows of a failure sweep) one atomic section handles before it lets other
+;; threads run. The library gives itself the same 64 units of queued work before
+;; it yields, so one section holds the scheduler about as long either way.
+(define SECTION-ITEMS 64)
 
 (define (monotonic-ms)
   (inexact->exact (floor (current-inexact-monotonic-milliseconds))))
@@ -299,18 +306,32 @@
 ;; inside releases it. No library call is ever cut short by that, because a
 ;; thread switch waits while C runs, so a kill lands only between calls, and an
 ;; action the library handed over is taken and applied in one atomic section.
+;;
+;; A behavior runs in atomic mode, so one that calls another Host cannot wait for
+;; that Host's lock. It takes a free lock and is refused a held one before anything
+;; is committed.
 (define (call-with-host* m on-released thunk)
   (call-with-owned-lock
    (host-lock m)
    (lambda ()
      ;; The released check belongs inside the lock. A sibling may have
      ;; completed teardown while this thread was waiting for it.
-     (if (unbox (host-released? m)) (on-released) (thunk)))))
+     (if (unbox (host-released? m)) (on-released) (thunk)))
+   #:refuse refuse-busy-host))
+
+(define (refuse-busy-host)
+  (raise-glowcap 'host WOULD-BLOCK
+                 "another thread is using this Host, and a behavior cannot wait for it; call it from another thread"))
 
 ;; True when the current thread owns the Host lock: inside a behavior turn or
 ;; a locked drain. A wait for loop steps from here would wait on itself.
 (define (host-lock-held? m)
   (owned-lock-held? (host-lock m)))
+
+;; Whether `t` is parked for the Host lock. Scenarios that end a thread there ask
+;; this first.
+(define (host-lock-waiter? m t)
+  (owned-lock-waiter? (host-lock m) t))
 
 (define (refuse-released-host m)
   (when (unbox (host-released? m)) (raise-glowcap 'host ERR-CLOSED "host released")))
@@ -373,7 +394,7 @@
 
 ;; ── Work taken from the library ──────────────────────────────────────────────
 ;; Record post-lock work for `claim`, by default the drain this thread runs. The
-;; thunk takes the procedure that settles its row (`host/owed-fires.rkt`).
+;; thunk takes the procedure that spends its row (`host/owed-fires.rkt`).
 (define (host-owe! m thunk #:claim [claim (current-drain-claim)])
   (owe-fire! (host-owed m) thunk #:claim claim))
 
@@ -492,19 +513,26 @@
 ;; (`glowcap_host_session_release` is refused mid-turn); the drain runs them once
 ;; the enclosing feed unwinds, so a mid-turn `session-close!` never leaks its
 ;; C handle. Callers must invoke this only outside a turn, holding the Host lock.
-;; A thunk leaves the list once it has returned or failed. Every drain runs them, in
-;; its atomic section, and the answer says whether there were any.
+;; A thunk leaves the list once it has returned or failed. Every drain runs up to
+;; SECTION-ITEMS of them in its atomic section, and the answer says whether there
+;; were any, so a drain that found some looks again. A behavior of another Host is
+;; inside none of this Host's drains, so its release wakes whoever waits on this
+;; Host to run it.
 ;; Mirrors Python/Rust/TS.
 (define host-parked-releases (make-hasheq))
 
 (define (host-park-release! m thunk)
   (call-as-atomic
    (lambda ()
-     (hash-update! host-parked-releases m (lambda (xs) (append xs (list thunk))) '()))))
+     (hash-update! host-parked-releases m (lambda (xs) (append xs (list thunk))) '())
+     (define turn (current-turn))
+     (unless (and turn (eq? (turn-context-host turn) m))
+       (host-bump-progress! m)))))
 
 (define (host-drain-parked-releases! m)
   (define thunks (hash-ref host-parked-releases m '()))
-  (for ([thunk (in-list thunks)])
+  (for ([thunk (in-list thunks)]
+        [_ (in-range SECTION-ITEMS)])
     (define (drop!)
       (call-as-atomic
        (lambda ()

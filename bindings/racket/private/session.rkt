@@ -473,6 +473,7 @@
 ;; blocking read consumed nothing, so the interrupted serve escapes as the
 ;; break, the session stays live, and a later `session-serve` resumes it.
 (define (session-serve c)
+  (refuse-wait-in-turn 'session-serve)
   ;; A loop-backed session's inbound is held until its embedder serves; the
   ;; hook announces readiness (a no-op for byte-fed connections).
   ((unbox (async-connection-serve-hook (session-async c))))
@@ -497,6 +498,7 @@
 ;; same locked half, and wait for the capability it settles to. `mint!` answers
 ;; `(values rc id)`.
 (define (fetch-host-capability m who subject connector mint!)
+  (refuse-wait-in-turn who)
   (when (unbox (host-released? m)) (raise-glowcap who ERR-CLOSED "host released"))
   (when (and connector (not (byte-connector? connector)))
     (raise-argument-error who "byte-connector?" connector))

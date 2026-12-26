@@ -9,13 +9,16 @@
          "host/state.rkt"
          "host/owed-fires.rkt"
          "vat.rkt"
-         "kept-thread.rkt")
+         "kept-thread.rkt"
+         (only-in "trampoline.rkt" inside-turn?))
 
 (provide (struct-out drain-effects)
          drain-effects-productive?
          no-drain-effects
          merge-drain-effects
          call-deferring-drains
+         owe-section!
+         continue-drain
          call-with-host-pass
          with-host-drain
          run-drain-effects!
@@ -49,22 +52,41 @@
 
 ;; Run `body` with every drain inside it leaving its effects for the end. A reader
 ;; uses this to run nothing while it holds the reader gate. `body` ends for any
-;; reason, `between` runs, and then the effects run and one bump follows. One
-;; claim covers all of it. The deferral ends with `body`, and it counts only on
-;; the thread that opened it, so neither a listener among the effects nor a thread
-;; a behavior started can leave work where nobody will look again.
-(define (call-deferring-drains m body between)
+;; reason, `between` runs, and then the effects run. One claim covers all of it.
+;; The deferral ends with `body`, and it counts only on the thread that opened it,
+;; so neither a listener among the effects nor a thread a behavior started can
+;; leave work where nobody will look again.
+;;
+;; The caller has breaks off, so none can land before `between` has run. `body` and
+;; the effects run with the breaks of `breakable?`. The effects run after `body`
+;; has left, so a break reaches a listener that blocks among them, and the
+;; next drain runs the ones behind it.
+(define (call-deferring-drains m body between breakable?)
   (call-with-drain-claim
    (lambda ()
      (define claim (current-drain-claim))
-     (dynamic-wind
-      (lambda () (set-drain-claim-deferred! claim no-drain-effects))
-      body
-      (lambda ()
-        (define fx (drain-claim-deferred claim))
-        (set-drain-claim-deferred! claim #f)
-        (between)
-        (run-drain-effects+bump! m fx))))))
+     (define fx no-drain-effects)
+     (define failure
+       (dynamic-wind
+        (lambda () (set-drain-claim-deferred! claim no-drain-effects))
+        (lambda ()
+          (with-handlers ([(lambda (_) #t) box])
+            (parameterize-break breakable? (body))
+            #f))
+        (lambda ()
+          (set! fx (drain-claim-deferred claim))
+          (set-drain-claim-deferred! claim #f)
+          (between))))
+     ;; Both failures reach the caller, the one from `body` first.
+     (define effects-failure
+       (with-handlers ([raised-failure? values])
+         (parameterize-break breakable? (run-settled-effects! m fx))
+         #f))
+     (cond
+       [(and failure (exn:break? (unbox failure)))
+        (when effects-failure (record-host-runtime-failure! m effects-failure))
+        (raise (unbox failure))]
+       [else (raise-retained-failures (and failure (unbox failure)) effects-failure)]))))
 
 ;; Run the post-lock half of a drain: fire deferred dials / settles / closes.
 ;; The caller holds the claim that owns the fires, so whatever ends this early
@@ -102,6 +124,13 @@
    (lambda () (run-drain-effects! m fx))
    (lambda () (host-bump-progress! m))))
 
+;; Run what a finished bracket left, or only raise its failure when it left nothing.
+(define (run-settled-effects! m fx)
+  (cond
+    [(or (pair? (drain-effects-fires fx)) (drain-effects-resume fx))
+     (run-drain-effects+bump! m fx)]
+    [(drain-effects-failure fx) => raise]))
+
 ;; Merge two drain-effects records in FIFO order (earlier first). Used when a
 ;; bracket that defers its effects runs further locked drains.
 (define (merge-drain-effects a b)
@@ -125,32 +154,64 @@
 ;; the library's work from being stranded: a kill or a break lands before the
 ;; verb commits, or after the drain has taken everything the verb queued and
 ;; recorded it on the Host. A drain that stops before the library is dry records
-;; the rest too (`owe-drain!`), and a loop's drain posts the loop's own wake.
-;; `thunk` therefore never blocks. It runs with the caller's break setting,
-;; because a thread that a behavior starts inherits it.
+;; the rest too (`continue-drain`). `thunk` therefore never blocks, and no other
+;; thread runs until it returns.
 ;;
 ;; `idle-silent?` skips the bump for a pass that was not
 ;; `drain-effects-productive?`, so parked drivers cannot wake each other in an
 ;; endless idle exchange. Only a caller whose thunk commits nothing outside its
 ;; effects record may set it.
 (define (call-with-host-pass m thunk #:idle-silent? [idle-silent? #f])
-  (define breakable? (break-enabled))
   (call-with-host/terminal
    m
    (lambda ()
      (call-as-atomic
       (lambda ()
-        (parameterize-break breakable?
-          (call-with-values
-           (lambda ()
-             ;; A thunk that raises may have committed something first.
-             (with-handlers ([(lambda (_) #t)
-                              (lambda (error) (host-bump-progress! m) (raise error))])
-               (thunk)))
-           (lambda (fx . rest)
-             (unless (and idle-silent? (not (drain-effects-productive? fx)))
-               (host-bump-progress! m))
-             (apply values fx rest)))))))))
+        (call-with-values
+         (lambda ()
+           ;; A thunk that raises may have committed something first.
+           (with-handlers ([(lambda (_) #t)
+                            (lambda (error) (host-bump-progress! m) (raise error))])
+             (thunk)))
+         (lambda (fx . rest)
+           (unless (and idle-silent? (not (drain-effects-productive? fx)))
+             (host-bump-progress! m))
+           (apply values fx rest))))))))
+
+;; Record on the Host that `section` is still due, and return its fire. `section`
+;; is the locked half of one more drain: it takes what `prepare` returned and
+;; answers with its `drain-effects`. `prepare` runs first, outside the lock. Every
+;; Host wait watches the ledger, so a waiter runs the section once `claim` has
+;; ended. The caller is in the atomic section that leaves the work behind.
+(define (owe-section! m section #:prepare [prepare void] #:claim [claim (current-drain-claim)])
+  (host-owe!
+   m
+   #:claim claim
+   (lambda (spend!)
+     (define prepared (prepare))
+     (with-host-drain m #:allow-released? #t
+       (lambda ()
+         (spend!)
+         (section prepared))))))
+
+;; The effects of a pass that stops before its work is done. The drain it belongs
+;; to runs `section` as its next pass, after the effects so far have run and other
+;; threads have had a turn. The section is owed until then, so a drain that ends
+;; early leaves it to the next one. Every pass whose work has no small bound of its
+;; own stops this way.
+(define (continue-drain m section #:prepare [prepare void])
+  (define owed (owe-section! m section #:prepare prepare))
+  (drain-effects
+   '()
+   (lambda ()
+     (define prepared (prepare))
+     (call-with-host-pass
+      m
+      (lambda ()
+        (settle-owed-fire! owed)
+        (section prepared))))
+   #t
+   #f))
 
 ;; The one drain choreography every host-driving path shares. The locked half
 ;; (`call-with-host-pass`) runs `thunk`, which commits a verb and returns the
@@ -166,10 +227,15 @@
 ;; whatever ends this call gives each unrun fire to the next drain. That drain
 ;; adopts them here, ahead of its own. A call from inside the Host lock adopts
 ;; nothing, because its effects run before that lock releases.
+;;
+;; A call from inside a behavior runs no effects at all, because a listener or a
+;; dial may wait and a behavior cannot. It records what it leaves under no claim, so
+;; that goes to whoever waits on the Host.
 (define (with-host-drain m thunk #:allow-released? [allow-released? #f]
                          #:idle-silent? [idle-silent? #f]
                          #:effects-breakable? [effects-breakable? (lambda () #f)])
-  (define adopt? (not (host-lock-held? m)))
+  (define turn? (inside-turn?))
+  (define adopt? (not (or turn? (host-lock-held? m))))
   ;; The drain's effects with the adopted fires ahead of them, then its values.
   (define (locked-half)
     (call-with-host-pass
@@ -186,8 +252,14 @@
               (apply values
                      (merge-drain-effects (drain-effects orphans #f #t #f) fx)
                      rest)))))))
-  (define outer (own-drain-claim))
+  (define outer (and (not turn?) (own-drain-claim)))
   (cond
+    [turn?
+     (call-with-values
+      (lambda () (parameterize ([current-drain-claim #f]) (locked-half)))
+      (lambda (fx . rest)
+        (when (drain-effects-failure fx) (raise (drain-effects-failure fx)))
+        (apply values rest)))]
     [(and outer (drain-claim-deferred outer))
      (call-with-values
       locked-half
@@ -201,11 +273,7 @@
         (call-with-values
          locked-half
          (lambda (fx . rest)
-           (define (run!)
-             (cond
-               [(or (pair? (drain-effects-fires fx)) (drain-effects-resume fx))
-                (run-drain-effects+bump! m fx)]
-               [(drain-effects-failure fx) => raise]))
+           (define (run!) (run-settled-effects! m fx))
            (if (effects-breakable?) (parameterize-break #t (run!)) (run!))
            (apply values rest)))))]))
 

@@ -191,6 +191,7 @@
 ;; An observer ends a session whose reader was killed, since it may be the only
 ;; thread left that would.
 (define (session-wait-closed c)
+  (refuse-wait-in-turn 'session-wait-closed)
   (define m (session-host c))
   (let loop ()
     (cond

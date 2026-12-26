@@ -10,7 +10,7 @@
          (only-in "../../private/session/establish.rkt"
                   establish-accepted-session establish-dialed-locator-session)
          (only-in "../../private/host.rkt" make-host)
-         (only-in "../../private/host/state.rkt" call-with-host host-ptr)
+         (only-in "../../private/host/state.rkt" call-with-host host-lock-waiter? host-ptr)
          (only-in "../../private/async.rkt" port-transport)
          (only-in "../../private/constants.rkt" DESIGNATOR-SCHEME-ADDRESS)
          (only-in "../../private/locator.rkt" call-with-locator-view)
@@ -242,14 +242,20 @@
 
 ;; Run `thunk` on a thread, let it take and leave `m`'s lock once, and return the
 ;; thread stopped where it next needs that lock, with a procedure that lets the
-;; lock go. The second holder queues for the lock behind the thread.
+;; lock go. The second holder queues for the lock behind the thread. A thread that
+;; never needed the lock again, or stopped anywhere else, fails the scenario.
 (define (pause-after-lock m thunk)
   (define let-go! (hold-host-lock m))
   (define paused (thread thunk))
   (sync-idle!)
+  (define second (make-semaphore 0))
   (define behind (make-semaphore 0))
-  (void (thread (lambda () (call-with-host m (lambda () (semaphore-wait behind))))))
+  (void (thread (lambda ()
+                  (call-with-host
+                   m (lambda () (semaphore-post second) (semaphore-wait behind))))))
   (sync-idle!)
   (let-go!)
+  (await "the second hold of the Host lock" second)
   (sync-idle!)
+  (expect (host-lock-waiter? m paused) "the thread did not stop at the Host lock")
   (values paused (lambda () (semaphore-post behind))))

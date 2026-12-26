@@ -33,7 +33,7 @@
 ;; Record `release!` for the session at `ptr` until the dial's caller takes it.
 ;; The caller is in the atomic section that takes the session from the driver.
 (define (hold-opened-session! m w ptr release!)
-  (define (release-untaken! _settle!)
+  (define (release-untaken! _spend!)
     (call-with-host/allow-released
      m
      (lambda ()

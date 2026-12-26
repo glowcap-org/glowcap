@@ -272,19 +272,19 @@
       (set-ref-released?! capability #t)))
   (void))
 
-;; Release the Host-owned FIFO prefix. The pending box advances in the same
-;; atomic section that commits one FFI release, so a kill cannot repeat it, and a
-;; refusal preserves the exact token and tail in front of capabilities collected
-;; concurrently.
-(define (release-pending! pending release-one)
-  (let loop ()
+;; Release up to `limit` tokens from the front of the Host-owned FIFO. The pending
+;; box advances in the same atomic section that commits one FFI release, so a kill
+;; cannot repeat it, and a refusal preserves the exact token and tail in front of
+;; capabilities collected concurrently.
+(define (release-pending! pending release-one #:limit [limit +inf.0])
+  (let loop ([released 0])
     (define remaining (unbox pending))
-    (unless (null? remaining)
+    (unless (or (null? remaining) (>= released limit))
       (call-as-atomic
        (lambda ()
          (release-one (car remaining))
          (set-box! pending (cdr remaining))))
-      (loop))))
+      (loop (add1 released)))))
 
 ;; Whether a Host owner must make another GC drain pass. The driver loop checks
 ;; this after snapshotting Host progress, so an enqueue immediately before the
@@ -311,32 +311,40 @@
 (define (drain-host-gc! m)
   (define gs (hash-ref gc-states m #f))
   (when (and gs (host-gc-pending? m))
-    (with-host-drain m
-      (lambda ()
-        (define pending (gc-state-pending gs))
-        (collect-queued! gs)
-        (cond
-          [(unbox (host-released? m))
-           ;; Host teardown already retired every retain; settle the surviving
-           ;; binding queue as a successful no-op.
-           (set-box! pending '())
-           no-drain-effects]
-          [(null? (unbox pending)) no-drain-effects]
-          [else
-           (release-pending!
-            pending
-            (lambda (release)
-              (case (car release)
-                [(ref)
-                 (check/host
-                  (glowcap_host_ref_release
-                   (host-ptr m) (make-GlowcapReference (cdr release)) 1))]
-                [(vow)
-                 (check/host (glowcap_host_vow_release (host-ptr m) (cdr release)))
-                 (hash-remove! (host-vows m) (cdr release))]
-                [else (error 'drain-host-gc! "unknown release kind: ~a" (car release))])))
-           (drain-host-actions! m)]))
-      #:allow-released? #t)))
+    (with-host-drain m (lambda () (release-gc-section! m gs))
+                     #:allow-released? #t)))
+
+;; Release up to SECTION-ITEMS tokens in the caller's atomic section, and continue
+;; in another one while tokens remain. A collection may queue thousands at once.
+(define (release-gc-section! m gs)
+  (define pending (gc-state-pending gs))
+  (collect-queued! gs)
+  (cond
+    [(unbox (host-released? m))
+     ;; Host teardown already retired every retain; settle the surviving
+     ;; binding queue as a successful no-op.
+     (set-box! pending '())
+     no-drain-effects]
+    [(null? (unbox pending)) no-drain-effects]
+    [else
+     (release-pending!
+      pending
+      #:limit SECTION-ITEMS
+      (lambda (release)
+        (case (car release)
+          [(ref)
+           (check/host
+            (glowcap_host_ref_release
+             (host-ptr m) (make-GlowcapReference (cdr release)) 1))]
+          [(vow)
+           (check/host (glowcap_host_vow_release (host-ptr m) (cdr release)))
+           (hash-remove! (host-vows m) (cdr release))]
+          [else (error 'drain-host-gc! "unknown release kind: ~a" (car release))])))
+     (merge-drain-effects
+      (drain-host-actions! m)
+      (if (null? (unbox pending))
+          no-drain-effects
+          (continue-drain m (lambda (_prepared) (release-gc-section! m gs)))))]))
 
 (define (drain-gc! c)
   (drain-host-gc! (session-host c)))

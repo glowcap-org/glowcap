@@ -18,6 +18,7 @@
          "finalizer-diagnostics.rkt"
          "value.rkt"
          "abi-value.rkt"
+         (only-in "trampoline.rkt" refuse-wait-in-turn)
          "session/state.rkt")
 
 ;; Session state owns `session-host` / guard; pump owns the read path. The lazy
@@ -169,9 +170,9 @@
      (define ls (session-vow-listeners v))
      (set-session-vow-listeners! v '())
      (for/list ([l (in-list (reverse ls))])
-       (lambda (settle!)
+       (lambda (spend!)
          (define exposed (observed-vow-outcome! v))
-         (settle!)
+         (spend!)
          (l (cdr exposed) (not (eq? (car exposed) 'ok)))))]
     [else
      (hash-remove! (host-vows m) id)
@@ -336,6 +337,7 @@
 ;; `subject` names the operation alone. The name or sturdyref it asked for holds
 ;; a swissnum, which is the authority itself and stays out of error text.
 (define (blocking-fetch c who subject mint! #:track-gc? [track-gc? #f])
+  (refuse-wait-in-turn who)
   (define m (session-host c))
   (define v #f)
   (dynamic-wind void

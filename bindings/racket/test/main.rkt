@@ -26,6 +26,7 @@
          "scenarios/killed-callers.rkt"
          "scenarios/ended-drains.rkt"
          "scenarios/ended-sessions.rkt"
+         "scenarios/behavior-turns.rkt"
          "scenarios/backpressure.rkt"
          "scenarios/unread-close.rkt")
 
