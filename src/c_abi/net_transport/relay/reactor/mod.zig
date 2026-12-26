@@ -117,7 +117,7 @@ pub fn Machine(
             runtime.pollfds.clearRetainingCapacity();
             runtime.subjects.clearRetainingCapacity();
             const listener_count: usize = switch (runtime.listener) {
-                .active => |listener| @intFromBool(!listener.stopped.load(.acquire)),
+                .active => |listener| @intFromBool(listener.polled()),
                 .starting => |setup| @intFromBool(setup.state == .running),
                 .empty => 0,
             };
@@ -142,7 +142,7 @@ pub fn Machine(
                         runtime.subjects.appendAssumeCapacity(.{ .listener_setup = setup });
                     }
                 },
-                .active => |listener| if (!listener.stopped.load(.acquire)) {
+                .active => |listener| if (listener.polled()) {
                     const fd = listener.raw.readinessFd();
                     if (fd >= 0) {
                         runtime.pollfds.appendAssumeCapacity(.{
@@ -157,17 +157,10 @@ pub fn Machine(
             }
             for (runtime.connections.items) |conn| {
                 conn.io_mutex.lock();
-                const releasing = conn.release_requested.load(.acquire);
-                const events = if (releasing)
-                    conn.releasePollEventsLocked()
-                else
-                    std.posix.POLL.IN |
-                        if (!conn.raw_closed and conn.raw.hasPendingWrite())
-                            @as(c_short, std.posix.POLL.OUT)
-                        else
-                            0;
-                const fd = if (conn.raw_closed) -1 else conn.raw.readinessFd();
+                const interest = conn.pollInterestLocked();
+                const fd = if (interest != null) conn.raw.readinessFd() else -1;
                 conn.io_mutex.unlock();
+                const events = interest orelse continue;
                 if (fd < 0) continue;
                 runtime.pollfds.appendAssumeCapacity(.{
                     .fd = fd,
@@ -256,6 +249,7 @@ pub fn Machine(
                 // failure. Treating it as not-ready would strand the listener.
                 listener.noteFailure(listener.raw.takeFailure() orelse .init(err));
                 listener.failed.store(true, .release);
+                listener.accept_armed.store(false, .release);
                 _ = listener.events.fetchOr(ev_accept, .acq_rel);
                 runtime.signalReady();
                 return;
@@ -265,6 +259,7 @@ pub fn Machine(
                 listener.failed.store(true, .release);
             }
             if (!bad and !acceptable) return;
+            listener.accept_armed.store(false, .release);
             _ = listener.events.fetchOr(ev_accept, .acq_rel);
             runtime.signalReady();
         }

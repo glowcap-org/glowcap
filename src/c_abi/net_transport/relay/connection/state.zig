@@ -33,6 +33,9 @@ pub const State = struct {
     release_requested: std.atomic.Value(bool) = .init(false),
     release_complete: std.atomic.Value(bool) = .init(false),
     raw_closed: bool = false,
+    /// False from a published READABLE until the driver's next read. The
+    /// I/O lock guards it.
+    read_armed: bool = true,
     close_deadline_ms: ?i64 = null,
     close_events: c_short = 0,
     failure_mutex: net.sync.SpinLock = .{},
@@ -98,12 +101,15 @@ pub const State = struct {
             self.raw.takeFailure() orelse foundation.FailureChain.init(error.ConnectionLost),
         );
         const pending_after = self.raw.hasPendingWrite();
+        const rearmed = !self.read_armed;
+        self.read_armed = true;
         return .{
             .count = count,
             // A consumed ping or close can stage its bounded response while
             // returning WOULD_BLOCK/EOF. Rebuild the poll set immediately so
-            // POLLOUT, not the recovery timeout, owns that write.
-            .signal_control = !pending_before and pending_after,
+            // POLLOUT, not the recovery timeout, owns that write. A read
+            // that restores read interest owes the same rebuild.
+            .signal_control = rearmed or (!pending_before and pending_after),
             // A control-only turn may exhaust its frame budget too. Buffered
             // work stays readable even when no application byte was returned.
             .signal_ready = (count >= 0 or count == c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK) and
@@ -171,14 +177,23 @@ pub const State = struct {
             // wire. ERR/NVAL remain fault-only terminal edges.
             self.closed.store(true, .release);
         }
+        if (revents & std.posix.POLL.IN != 0) self.read_armed = false;
         const published = pollEvents(revents);
         return self.latchEvents(published) or newly_latched;
     }
 
-    /// Poll interest while an explicit close owns the connection. Zero is
-    /// valid only before the reactor has admitted the first close step.
-    pub fn releasePollEventsLocked(self: *const State) c_short {
-        return self.close_events;
+    /// What the reactor polls this connection for, or null once it has
+    /// nothing left to do here. Read interest is one-shot: a published
+    /// READABLE drops it until the driver's next read, so input the driver
+    /// has not taken cannot wake the reactor again. An explicit close polls
+    /// for its own step, which is zero before the reactor admits the first.
+    pub fn pollInterestLocked(self: *const State) ?c_short {
+        if (self.raw_closed) return null;
+        if (self.release_requested.load(.acquire)) return self.close_events;
+        if (self.closed.load(.acquire)) return null;
+        var interest: c_short = if (self.read_armed) std.posix.POLL.IN else 0;
+        if (self.raw.hasPendingWrite()) interest |= std.posix.POLL.OUT;
+        return interest;
     }
 
     /// Advance WebSocket close, peer acknowledgement, and carrier shutdown

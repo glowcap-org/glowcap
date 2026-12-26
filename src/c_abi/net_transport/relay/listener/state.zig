@@ -20,8 +20,17 @@ pub fn State(comptime Runtime: type) type {
         failed: std.atomic.Value(bool) = .init(false),
         retired: std.atomic.Value(bool) = .init(false),
         events: std.atomic.Value(u32) = .init(0),
+        /// False from a published ACCEPT until the driver's next
+        /// `finish_accept`, so an arrival it has not taken cannot wake the
+        /// reactor again. A failed listener stays disarmed.
+        accept_armed: std.atomic.Value(bool) = .init(true),
         failure_mutex: net.sync.SpinLock = .{},
         failure: ?foundation.FailureChain = null,
+
+        /// Whether the reactor polls this listener's readiness now.
+        pub fn polled(self: *const Self) bool {
+            return !self.stopped.load(.acquire) and self.accept_armed.load(.acquire);
+        }
 
         pub fn noteFailure(self: *Self, later: foundation.FailureChain) void {
             self.failure_mutex.lock();
