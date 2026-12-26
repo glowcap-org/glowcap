@@ -116,12 +116,9 @@ pub fn Machine(
             defer runtime.mutex.unlock();
             runtime.pollfds.clearRetainingCapacity();
             runtime.subjects.clearRetainingCapacity();
-            const listener_count: usize = switch (runtime.listener) {
-                .active => |listener| @intFromBool(listener.polled()),
-                .starting => |setup| @intFromBool(setup.state == .running),
-                .empty => 0,
-            };
-            const wanted = @as(usize, 1) + listener_count + runtime.connections.items.len;
+            // The driver can rearm accept interest without this mutex.
+            // Reserve the control and listener slots, then sample interest once.
+            const wanted = 2 + runtime.connections.items.len;
             try runtime.pollfds.ensureTotalCapacity(runtime.allocator, wanted);
             try runtime.subjects.ensureTotalCapacity(runtime.allocator, wanted);
             runtime.pollfds.appendAssumeCapacity(.{
