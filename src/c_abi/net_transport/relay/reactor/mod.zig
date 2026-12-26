@@ -14,7 +14,6 @@ pub fn Machine(
     comptime DialState: type,
     comptime ListenerSetup: type,
     comptime ListenerState: type,
-    comptime ConnState: type,
     comptime ev_accept: u32,
     comptime ev_closed: u32,
     comptime ev_listen: u32,
@@ -103,7 +102,7 @@ pub fn Machine(
                         },
                         .listener_setup => |setup| listenerSetup(runtime, setup, revents),
                         .listener => |listener| listenerReady(runtime, listener, revents),
-                        .connection => |conn| connectionReady(runtime, conn, revents),
+                        .connection => |id| connectionReady(runtime, id, revents),
                     }
                 }
                 reapReleasedConnections(runtime);
@@ -175,7 +174,7 @@ pub fn Machine(
                     .events = events,
                     .revents = 0,
                 });
-                runtime.subjects.appendAssumeCapacity(.{ .connection = conn });
+                runtime.subjects.appendAssumeCapacity(.{ .connection = conn.id });
             }
         }
 
@@ -270,9 +269,22 @@ pub fn Machine(
             runtime.signalReady();
         }
 
-        fn connectionReady(runtime: *Runtime, conn: *ConnState, revents: c_short) void {
-            if (conn.closed.load(.acquire) or conn.release_requested.load(.acquire)) return;
+        /// The connection may have left the table since the poll set was
+        /// built. Taking its I/O lock before the runtime lock is dropped keeps
+        /// it alive for this call: whoever frees a connection removes it under
+        /// the runtime lock and then waits for its I/O lock.
+        fn connectionReady(runtime: *Runtime, id: u64, revents: c_short) void {
+            runtime.mutex.lock();
+            const conn = runtime.findConnectionLocked(id) orelse {
+                runtime.mutex.unlock();
+                return;
+            };
+            if (conn.closed.load(.acquire) or conn.release_requested.load(.acquire)) {
+                runtime.mutex.unlock();
+                return;
+            }
             conn.io_mutex.lock();
+            runtime.mutex.unlock();
             defer conn.io_mutex.unlock();
             if (conn.reactLocked(revents)) runtime.signalReady();
         }
