@@ -279,6 +279,15 @@ pub fn register(ctx: Context) Registered {
         .optimize = optimize,
     });
     webrtc_harness_mod.addImport("glowcap", lib_mod);
+    // The harness is its own module root, so the handoff fixtures above it
+    // arrive by name.
+    const handoff_fixtures_mod = b.createModule(.{
+        .root_source_file = b.path("test/support/handoff_fixtures.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    handoff_fixtures_mod.addImport("glowcap", lib_mod);
+    webrtc_harness_mod.addImport("handoff_fixtures", handoff_fixtures_mod);
     webrtc_harness_mod.addImport("webrtc", webrtc_resident_mod);
 
     // Each live Zig proof has the same build shape: a cargo-free compile

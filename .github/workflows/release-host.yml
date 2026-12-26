@@ -1,0 +1,182 @@
+# One release host: its C SDK and product archives, and on a Linux host the
+# Rooms image built from them. release.yml calls this once per host, so the
+# digests a host reports are the outputs of its own call and no other host's
+# job can write them. Legs of one matrix job would share a single set of
+# outputs. Any job of a run can store or replace an artifact, so each job
+# reports the digest of what it stores and every reader checks that first.
+name: release-host
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: The GitHub-hosted runner that is this host.
+        type: string
+        required: true
+      target:
+        description: The Zig target this host's archives are built for.
+        type: string
+        required: true
+      version:
+        description: The product version the release contract read.
+        type: string
+        required: true
+      image_arch:
+        description: The Docker platform of the Rooms image a Linux host builds. Empty on a host that builds none.
+        type: string
+        default: ""
+      archive_arch:
+        description: The architecture in the name of the Linux product archive the image is built from.
+        type: string
+        default: ""
+    outputs:
+      archives:
+        description: The digest of the archives this host stored.
+        value: ${{ jobs.archives.outputs.archives }}
+      image:
+        description: The digest of the Rooms image this host saved. Empty on a host that builds none.
+        value: ${{ jobs.image.outputs.image }}
+
+permissions:
+  contents: read
+
+jobs:
+  archives:
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      archives: ${{ steps.stored.outputs.archives }}
+    runs-on: ${{ inputs.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      RELEASE_TARGET: ${{ inputs.target }}
+    steps:
+      # c-sdk-pack needs no conformance submodule, so this job skips the
+      # submodules action. Nothing is restored from a cache: a
+      # release builds from the pinned downloads alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/zig
+
+      - uses: ./.github/actions/pins
+        id: pins
+
+      # The sidecar inspection reads exports with the producing toolchain's llvm-nm.
+      - uses: ./.github/actions/rust
+        with:
+          components: llvm-tools
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+
+      - name: Fetch pinned Zig dependencies
+        run: python3 ci/gates.py fetch
+
+      - name: Check release packaging contracts
+        run: zig build glowcap-package-test --summary all
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ steps.pins.outputs.deno }}
+
+      - name: Install the matching browser compiler
+        run: python3 ci/release_build.py browser-compiler
+
+      - name: Build the release archives
+        run: python3 ci/release_build.py archives "$RELEASE_TARGET"
+
+      - name: Build the browser bundle and WebAssembly libraries
+        if: inputs.runner == 'ubuntu-24.04'
+        run: python3 ci/release_build.py browser-archives
+
+      - name: Report the archives this host stores
+        id: stored
+        run: python3 ci/release_build.py report
+
+      # Upload before the checks below run, so they cannot touch an archive
+      # before it is stored, and a failure among them leaves it stored.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          name: archives-${{ inputs.runner }}
+          path: |
+            zig-out/release/*.tar.gz
+            zig-out/release/SHA256SUMS
+            zig-out/glowcap-release/*.tar.gz
+            zig-out/portable-release/*.tar.gz
+            zig-out/glowcap-release/SHA256SUMS
+            zig-out/portable-release/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Run the Rooms bot unit tests on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        env:
+          GLOWCAP_LIB_DIR: ${{ github.workspace }}/zig-out/lib
+          DYLD_LIBRARY_PATH: ${{ github.workspace }}/zig-out/lib
+        run: >-
+          cargo test --locked --manifest-path apps/rooms/rust/Cargo.toml -p rooms-product
+          --features test-support --bin rooms-bot
+
+      - name: Verify the Zig source package
+        run: zig build consumer-check --summary all
+
+  # A Linux host builds and exercises the Rooms image from the product archive
+  # its own archives job reported.
+  image:
+    if: inputs.image_arch != ''
+    needs: archives
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+    runs-on: ${{ inputs.runner }}
+    env:
+      VERSION: ${{ inputs.version }}
+      ARCHIVE_ARCH: ${{ inputs.archive_arch }}
+      IMAGE_ARCH: ${{ inputs.image_arch }}
+      IMAGE: ghcr.io/glowcap-org/glowcap-rooms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/pins
+        id: pins
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: archives-${{ inputs.runner }}
+          path: archive-artifact
+
+      - name: Require the archives this host reported
+        env:
+          STORED: ${{ toJSON(needs) }}
+        run: python3 ci/release_build.py stored archive-artifact archives
+
+      - name: Extract the verified Linux product
+        run: python3 ci/release_image.py context
+
+      - name: Build the exact Docker image artifact
+        id: build
+        run: python3 ci/release_image.py build
+
+      - name: Load and exercise the exact image artifact
+        run: python3 ci/release_image.py exercise
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          name: rooms-image-${{ inputs.image_arch }}
+          path: image-artifact
+          if-no-files-found: error

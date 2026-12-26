@@ -6,6 +6,7 @@ sources:
   - resource: /.github/workflows/pages.yml
   - resource: /.github/workflows/promote.yml
   - resource: /.github/workflows/release.yml
+  - resource: /.github/workflows/release-host.yml
   - resource: /.github/workflows/publish.yml
   - resource: /.github/workflows/validate-release.yml
   - resource: /.github/workflows/scorecard.yml
@@ -290,11 +291,25 @@ release itself is two commands and two workflows.
    workflow verifies that commit passed validation on `main` and contains the
    version’s changelog section.
 
-   Each host attests the build provenance of its archives and stores them
-   as soon as they are built. A job with no signing permission proves the
+   Each host stores its archives as soon as they are built and reports their
+   digest. A job that builds nothing attests the build provenance of the
+   stored archives, so the signing permission never runs beside a compiler or
+   a dependency's build script. A job with no signing permission proves the
    stored browser archives, and each Linux host proves the Rooms image from
-   its exact product archive. One job then publishes the image by digest with its
-   provenance and software bill of materials, and fills a draft release that
+   its exact product archive.
+
+   Any job of a run can store or replace an artifact, so no job trusts
+   stored bytes by their name. Each host runs as its own call of the
+   [host workflow](../.github/workflows/release-host.yml), so no other
+   host's job can write the digests it reports. Every job that reads an
+   archive or image checks its bytes against that digest first.
+
+   A job with read permission alone runs the scanner that writes the
+   image's software bill of materials, and reports that file's digest. One
+   job then publishes the image by digest with its provenance and that bill
+   of materials, and it runs no action from outside GitHub's own. It signs
+   a record of every prepared file and
+   fills a draft release only from files that record names. The draft
    becomes public only when it holds every asset and its provenance bundle
    ([`github_release.py`](../ci/github_release.py)). The public release
    dispatches the
@@ -314,7 +329,7 @@ finished the same way, or by dispatching the publish workflow again at the
 tag, because every registry step skips a version its registry already holds:
 
 ```sh
-gh workflow run publish.yml --ref v0.1.1 -f tag=v0.1.1
+gh workflow run publish.yml --ref v0.1.1
 ```
 
 The Racket catalog has one entry across releases. The publisher serializes
@@ -334,10 +349,13 @@ each host and installs every published package from its registry.
 
 Every archive, the checksum file, and the image carry a build provenance
 attestation signed by the release workflow. The release page shows the
-verification commands. The one for an archive is:
+verification commands. Each names that workflow at the release's tag,
+because other workflows in the repository can also sign. The one for an
+archive is:
 
 ```sh
-gh attestation verify --repo glowcap-org/glowcap <archive>
+gh attestation verify --repo glowcap-org/glowcap <archive> \
+  --cert-identity https://github.com/glowcap-org/glowcap/.github/workflows/release.yml@refs/tags/<tag>
 ```
 
 ### Registry publishers

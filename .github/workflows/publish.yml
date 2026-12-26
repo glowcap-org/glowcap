@@ -1,8 +1,10 @@
 # Registry publication of the language packages at a released tag. release.yml
 # dispatches this workflow at the tag once the GitHub release is public, and a
 # maintainer dispatches it again to finish a publication an outage interrupted:
-# every registry step skips a version its registry already holds. The contract
-# job checks out the tag, requires the tree to state the tag's version, and
+# every registry step skips a version its registry already holds. The tag is
+# the ref the run was dispatched at, so the scripts that judge a release come
+# from the same tag as this file. The contract job checks out the tag,
+# requires the tree to state the tag's version, and
 # proves the signed commit passed full validation on main with a public and
 # complete release. Each registry job checks out that commit, authenticates
 # with the run's OIDC token through the registry's trusted-publisher binding
@@ -15,11 +17,6 @@ name: publish
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Released tag whose packages to publish, such as v0.1.1"
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -28,11 +25,12 @@ permissions:
 # skips a version its registry holds, so the second waits, then finds the
 # first one's work and finishes what remains.
 concurrency:
-  group: publish-${{ inputs.tag }}
+  group: publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   contract:
+    if: github.ref_type == 'tag'
     timeout-minutes: 5
     runs-on: ubuntu-24.04
     permissions:
@@ -44,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ github.ref }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -56,14 +54,14 @@ jobs:
 
       - name: Require the tag's version
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: python3 ci/github_release.py version "$RELEASE_TAG"
 
       - name: Verify the public release behind the tag
         id: released
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: python3 ci/github_release.py published "$RELEASE_TAG"
 
   pypi:
@@ -226,7 +224,7 @@ jobs:
         # The entry names one archive, so a rerun that finds the release's
         # archive already there writes nothing.
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
           RACKET_CATALOG_EMAIL: ${{ secrets.RACKET_CATALOG_EMAIL }}
           RACKET_CATALOG_PASSWORD: ${{ secrets.RACKET_CATALOG_PASSWORD }}
         run: python3 ci/racket_catalog.py publish "$RELEASE_TAG"
