@@ -22,17 +22,7 @@
 import { makeWebAdapter } from "./adapter.ts";
 import { relayedIrohBudgetMs } from "./relay_budget.ts";
 import { INVALID_ARGUMENT, TRANSPORT_ONION } from "@glowcap/abi";
-import type {
-	CaptpVersion,
-	Codec,
-	Connector,
-	ConnectorRequest,
-	FeatureSet,
-	Host,
-	HostProfile,
-	Locator,
-	Runtime,
-} from "@glowcap/runtime";
+import type { Connector, ConnectorRequest, Host, HostOptions, Locator, Runtime } from "@glowcap/runtime";
 
 /** What `init` accepts as the wasm module source. */
 export type WasmSource =
@@ -43,20 +33,12 @@ export type WasmSource =
 
 /** Options for the browser's managed default Runtime. They choose its wire profile, identity seed, extra byte
  * connectors, and handshake budget. */
-export interface WebRuntimeOptions {
-	/** Core-authored coherent codec/version pair. */
-	profile?: HostProfile;
-	/** Wire codec for this managed Runtime. */
-	codec?: Codec;
-	/** CapTP profile for this managed Runtime. */
-	captpVersion?: CaptpVersion;
-	/** Feature offer for this managed Runtime. */
-	features?: FeatureSet;
+export interface WebRuntimeOptions extends Pick<HostOptions, "profile" | "codec" | "captpVersion" | "features"> {
 	/** Durable identity seed for this managed Runtime. */
 	seed?: Uint8Array;
 	/** Additional browser-owned byte connectors. */
 	connectors?: readonly Connector[];
-	/** Runtime-wide OCapN handshake budget. */
+	/** Omit for the default handshake timeout. Pass `null` or `0` to wait without a limit. */
 	handshakeTimeoutMs?: number | null;
 }
 
@@ -172,24 +154,23 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
 		const { dialWebSocketSession } = await import("@glowcap/runtime/transport");
-		const openRuntime = async (runtimeOptions: WebRuntimeOptions = {}): Promise<Runtime> => {
-			// Only forward identity and protocol choices. Extra properties on a
-			// JS object must never select a provider or transfer an existing Host.
-			const init: WebRuntimeOptions & { connectors: Connector[] } = {
+		// Only forward identity and protocol choices. Extra properties on a
+		// JS object must never select a provider or transfer an existing Host.
+		const openRuntime = async (
+			{ profile, codec, captpVersion, features, seed, handshakeTimeoutMs, connectors }: WebRuntimeOptions = {},
+		): Promise<Runtime> =>
+			await runtimeApi.Runtime.open({
+				profile,
+				codec,
+				captpVersion,
+				features,
+				seed,
+				handshakeTimeoutMs,
 				connectors: [
 					...browserConnectors(runtimeApi, dialWebSocketSession, options),
-					...(runtimeOptions.connectors ?? []),
+					...(connectors ?? []),
 				],
-			};
-			const { profile, codec, captpVersion, features, seed, handshakeTimeoutMs } = runtimeOptions;
-			if (profile !== undefined) init.profile = profile;
-			if (codec !== undefined) init.codec = codec;
-			if (captpVersion !== undefined) init.captpVersion = captpVersion;
-			if (features !== undefined) init.features = features;
-			if (seed !== undefined) init.seed = seed;
-			if (handshakeTimeoutMs !== undefined) init.handshakeTimeoutMs = handshakeTimeoutMs;
-			return await runtimeApi.Runtime.open(init);
-		};
+			});
 		const runtime = await openRuntime(options);
 		return Object.assign({}, runtimeApi, {
 			runtime,

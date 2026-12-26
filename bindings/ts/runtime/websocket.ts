@@ -45,7 +45,7 @@ export interface WebSocketChannelOptions {
 	 * the barrier instead of parking Host retirement forever. A Session over
 	 * this channel also keeps its own close deadline, and the earlier one ends
 	 * the close. */
-	closeTimeoutMs?: number;
+	closeTimeoutMs?: number | undefined;
 }
 
 /** A `Channel` over a browser `WebSocket`. `close` requests a WebSocket close and waits for the browser's close event,

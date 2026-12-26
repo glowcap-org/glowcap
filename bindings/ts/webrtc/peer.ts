@@ -27,7 +27,7 @@ export interface RtcPeerInit {
 	offerer: boolean;
 	/** ICE servers (STUN/TURN). Empty (the default) gathers host candidates only:
 	 * loopback and LAN reach each other with no infrastructure (ADR-0035). */
-	iceServers?: RTCIceServer[];
+	iceServers?: RTCIceServer[] | undefined;
 }
 
 type RemoteDescriptionState = "pending" | "installing" | "installed" | "failed" | "closed";

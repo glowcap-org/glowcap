@@ -531,7 +531,7 @@ export type ListenOptions =
 export class Server extends DriverServer {
 	readonly #book: ExchangeBook;
 
-	constructor(bound: { listener: DriverListener; ownedLoop: DriverLoop | undefined }, book: ExchangeBook) {
+	constructor(bound: ConstructorParameters<typeof DriverServer>[0], book: ExchangeBook) {
 		super(bound);
 		this.#book = book;
 	}
