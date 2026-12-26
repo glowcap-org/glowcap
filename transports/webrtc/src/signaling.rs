@@ -71,7 +71,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				early: CandidateQueue::new(),
 			}),
 		});
-		let handler = Arc::new(PeerEvents { shared: shared.clone() });
+		let handler = Arc::new(PeerEvents {
+			shared: Arc::downgrade(&shared),
+		});
 		let pc = match peer_connection::build(
 			endpoint.runtime(),
 			handler,

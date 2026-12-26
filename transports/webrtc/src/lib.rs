@@ -275,9 +275,8 @@ struct PeerShared {
 	/// connection close and final peer release may arrive, but only the first
 	/// starts work owned by the endpoint barrier.
 	close_started: AtomicBool,
-	/// Weak to avoid the handler cycle: PeerConnection owns its handler, the
-	/// handler owns PeerShared, and failure publication still needs to start the
-	/// endpoint-owned close task.
+	/// Weak because the peer handle and its close task own the connection.
+	/// Failure publication upgrades it to start the endpoint-owned close task.
 	pc: Mutex<Option<Weak<dyn PeerConnection>>>,
 	/// Created immediately for an offerer, installed by the event handler for an
 	/// answerer. Blocking writers clone it for direct `DataChannel::send`.

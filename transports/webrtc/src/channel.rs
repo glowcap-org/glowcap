@@ -5,14 +5,21 @@
 use super::*;
 use std::mem::MaybeUninit;
 
+/// The crate's callbacks for one peer. The peer's data channel owns the
+/// crate's connection, and the connection owns this handler, so a strong
+/// reference here would close a cycle that outlives the peer and pins its
+/// endpoint's runtime. An event for a peer that is gone has no recipient.
 #[derive(Clone)]
 pub(crate) struct PeerEvents {
-	pub(crate) shared: Arc<PeerShared>,
+	pub(crate) shared: Weak<PeerShared>,
 }
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for PeerEvents {
 	async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+		let Some(shared) = self.shared.upgrade() else {
+			return;
+		};
 		let init = match event.candidate.to_json() {
 			Ok(init) => init,
 			Err(_) => return,
@@ -21,17 +28,20 @@ impl PeerConnectionEventHandler for PeerEvents {
 			return;
 		}
 		if let Ok(text) = serde_json::to_string(&init) {
-			let admitted = self.shared.local_candidates.lock().unwrap().admit(text);
+			let admitted = shared.local_candidates.lock().unwrap().admit(text);
 			if admitted {
-				self.shared.endpoint.signal(self.shared.id, EV_CANDIDATE);
+				shared.endpoint.signal(shared.id, EV_CANDIDATE);
 			} else {
-				publish_peer_failed(&self.shared);
+				publish_peer_failed(&shared);
 			}
 		}
 	}
 
 	async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
-		self.shared
+		let Some(shared) = self.shared.upgrade() else {
+			return;
+		};
+		shared
 			.partner_reachable
 			.store(state == RTCPeerConnectionState::Connected, Ordering::Relaxed);
 		// This is the only terminal path for a peer that never opens a channel:
@@ -39,14 +49,16 @@ impl PeerConnectionEventHandler for PeerEvents {
 		// publication path is unit-tested; forcing a real ICE timeout would make
 		// the sidecar suite wait on network retry timers.
 		match state {
-			RTCPeerConnectionState::Failed => publish_peer_failed(&self.shared),
-			RTCPeerConnectionState::Closed => publish_partner_ended(&self.shared),
+			RTCPeerConnectionState::Failed => publish_peer_failed(&shared),
+			RTCPeerConnectionState::Closed => publish_partner_ended(&shared),
 			_ => {}
 		}
 	}
 
 	async fn on_data_channel(&self, dc: Arc<dyn DataChannel>) {
-		spawn_peer_task(&self.shared, install_remote_channel(self.shared.clone(), dc));
+		if let Some(shared) = self.shared.upgrade() {
+			spawn_peer_task(&shared, install_remote_channel(shared.clone(), dc));
+		}
 	}
 }
 
