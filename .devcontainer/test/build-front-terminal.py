@@ -32,6 +32,7 @@ def main():
     (startup / "sitecustomize.py").write_text(
         'import sys\nif "--attach-host" in sys.argv:\n    sys.stdout.write("pending status")\n'
     )
+    terminal: int | None
     child, terminal = pty.fork()
     if child == 0:
         os.environ["PYTHONPATH"] = str(startup)
@@ -45,7 +46,7 @@ def main():
         result = os.waitpid(child, os.WNOHANG)
         return result if result[0] else None
 
-    reaped = False
+    reaped = 0
     try:
         wait_for(client.exists, "service front never reached its container command")
         if lost == "terminal":

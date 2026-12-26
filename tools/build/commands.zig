@@ -7,9 +7,10 @@ const std = @import("std");
 const builtin = @import("builtin");
 const execution = @import("execution.zig");
 
-/// The pinned mypy and the flags every first-party Python type check runs
-/// under, so the published binding is held to what the CI programs are.
-pub const mypy = [_][]const u8{ "mypy", "--ignore-missing-imports", "--check-untyped-defs" };
+/// Apply to our translation units only. Dependencies own their compiler flags.
+pub const c_warnings = [_][]const u8{ "-Wall", "-Wextra", "-Werror", "-Wshadow", "-Wconversion", "-Wstrict-prototypes" };
+
+pub const mypy = [_][]const u8{ "mypy", "--config-file", "mypy.ini" };
 
 /// Run a system command from the repository root.
 pub fn addRootedSystemCommand(

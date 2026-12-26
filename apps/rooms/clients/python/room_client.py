@@ -27,6 +27,7 @@ checks below are this language's own; what they check against is the table.
 from __future__ import annotations
 
 import asyncio
+import builtins
 import dataclasses
 import pathlib
 import sys
@@ -64,7 +65,7 @@ from _protocol_gen import (  # noqa: E402
     WATCH_PUBLICATIONS,
     WATCH_SNAPSHOT_FIELDS,
 )
-from glowcap import Host, Ref, Runtime, Session, designator_host_port, parse_locator, tcp  # noqa: E402
+from glowcap import Argument, Host, Ref, Runtime, Session, designator_host_port, parse_locator, tcp  # noqa: E402
 from glowcap._constants import HINT_DIRECT_ADDRESSES, TRANSPORT_IROH  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability  # noqa: E402
 from glowcap.iroh import provider as iroh_provider  # noqa: E402
@@ -129,7 +130,7 @@ def _fits(fields, values) -> bool:
     return (
         isinstance(values, list)
         and len(values) == len(fields)
-        and all(_admits(field, value) for field, value in zip(fields, values))
+        and all(_admits(field, value) for field, value in zip(fields, values, strict=True))
     )
 
 
@@ -283,12 +284,12 @@ class Directory:
         args = [] if cursor is None else [cursor]
         return _room_page(await self.session.send(self._directory, LIST_PUBLICATIONS, args))
 
-    async def watch(self, on_event) -> list[RoomInfo]:
+    async def watch(self, on_event) -> builtins.list[RoomInfo]:
         """Follow the live room list: hand the directory an inbox it calls back
         with each change, and return the current snapshot as a baseline.
         ``on_event(kind, room)`` then fires with the exact publication record."""
 
-        def observer(verb: str, args: list):
+        def observer(verb: str | None, args: list[Argument]) -> None:
             if verb != NOTIFY:
                 raise ValueError(f"watch inbox has no method {verb!r}")
             kind, room = _watch_room_event(args)
@@ -387,11 +388,13 @@ def _read_presence(sender: str, text: str, args: list) -> Presence | None:
         return None
     tag = args[2]
     tail = ROOM_TAILS.get(tag)
-    if tail is None or tail[4] is None or not _tail_fits(tail, sender, text, args[3:]):
+    if tail is None:
         return None
     trailing, rest, _who, _rule, effect = tail
+    if effect is None or not _tail_fits(tail, sender, text, args[3:]):
+        return None
     fixed, more = args[3 : 3 + len(trailing)], args[3 + len(trailing) :]
-    names = [value for field, value in zip(trailing, fixed) if field[0] == "name"]
+    names = [value for field, value in zip(trailing, fixed, strict=True) if field[0] == "name"]
     if rest is not None:
         names.extend(more)
     return Presence(tag, names, effect)
@@ -496,7 +499,7 @@ class Room:
                 return
             yield message
 
-    def _inbox(self, verb: str, args: list):
+    def _inbox(self, verb: str | None, args: list[Argument]) -> None:
         if verb != NOTIFY:
             raise ValueError(f"inbox has no method {verb!r}")
         sender = args[0] if args and isinstance(args[0], str) else "?"

@@ -12,7 +12,13 @@ extend-exclude = ["conformance/*/upstream", "*_gen.py"]
 # a shebang on a file nothing executes, and a noqa nothing needs. The
 # formatter owns line length, and what it leaves long is a literal that would
 # read worse split.
-select = ["E", "F", "I", "UP", "EXE", "RUF100"]
+select = [
+    "E", "F", "I", "UP", "EXE", "RUF100", "PLE", "PGH",
+    # Mutable defaults, swallowed failures, discarded expressions, invalid
+    # control flow, and iteration that can silently drop data.
+    "B006", "B012", "B015", "B018", "B020", "B024", "B025", "B026",
+    "B030", "B031", "B032", "B033", "B035", "B039", "B905", "B911",
+]
 ignore = ["E501"]
 
 [format]

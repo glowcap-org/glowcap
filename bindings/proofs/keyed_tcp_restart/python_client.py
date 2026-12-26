@@ -17,7 +17,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import DurableProvenance, GlowcapError, Locator, Runtime, tcp  # noqa: E402
+from glowcap import Argument, DurableProvenance, GlowcapError, Locator, Runtime, tcp  # noqa: E402
 
 ignore_port_args("python-keyed-tcp-restart")
 
@@ -28,7 +28,7 @@ SEED_SQUATTER = bytes([0x73]) * 32
 SEED_RESTART = bytes([0x74]) * 32
 
 
-def greeter(verb: str, args: list):
+def greeter(verb: str | None, args: list[Argument]):
     if verb == "greet":
         return GREETING
     return None

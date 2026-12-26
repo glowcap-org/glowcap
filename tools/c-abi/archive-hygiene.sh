@@ -27,7 +27,7 @@ archive_hygiene_check_compressed() {
 	# `--numeric-owner` is half of the defence below. Without it the owner and
 	# group columns are peer-chosen *text*, and text with spaces in it
 	# splits into extra fields, which moves where the member name begins.
-	listing=$(LC_ALL=C TAR_OPTIONS= tar --numeric-owner "-tv${compression}f" "$tarball") || return 2
+	listing=$(LC_ALL=C TAR_OPTIONS="" tar --numeric-owner "-tv${compression}f" "$tarball") || return 2
 	# Parse the complete listing in one awk process. Spawning `cut` plus `awk`
 	# per member would turn a checked upstream source archive into minutes of
 	# process churn.

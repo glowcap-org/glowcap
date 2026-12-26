@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+from unittest.mock import patch
 
 from task_client import TaskBoard
 from watcher_test import watcher_startup
@@ -54,18 +55,16 @@ async def run() -> None:
 
                 return observe()
 
-            board._session.send = delayed_send
-            operation = asyncio.create_task(board.add("python cancelled " + phase))
-            await issued.wait()
-            operation.cancel()
-            try:
-                await operation
-            except asyncio.CancelledError:
-                pass
-            else:
-                raise AssertionError("active caller did not cancel")
-            finally:
-                board._session.send = original_send
+            with patch.object(board._session, "send", delayed_send):
+                operation = asyncio.create_task(board.add("python cancelled " + phase))
+                await issued.wait()
+                operation.cancel()
+                try:
+                    await operation
+                except asyncio.CancelledError:
+                    pass
+                else:
+                    raise AssertionError("active caller did not cancel")
             await board.add("python cancelled " + phase)
         tasks = (await board.lists())[0].tasks
         assert tasks.count("python cancelled mutation-sequence") == 1

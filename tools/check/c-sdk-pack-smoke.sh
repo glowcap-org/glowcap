@@ -52,7 +52,7 @@ fi
 # Extract under the same locale and option set the listing validator saw.
 # An untrusted inherited TAR_OPTIONS must not hide a member from one operation or
 # redirect the other, and archive ownership never crosses this boundary.
-LC_ALL=C TAR_OPTIONS= tar -xzf "$archive_dir/$archive_name" -C "$workdir" --no-same-owner
+LC_ALL=C TAR_OPTIONS="" tar -xzf "$archive_dir/$archive_name" -C "$workdir" --no-same-owner
 
 if [[ ! -f $workdir/PROVENANCE.md ]]; then
 	printf 'c-sdk-pack-smoke: missing project provenance disclosure: PROVENANCE.md\n' >&2

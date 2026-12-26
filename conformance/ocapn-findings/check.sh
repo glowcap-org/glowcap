@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+repo_root=$(CDPATH="" cd -- "$(dirname -- "$0")/../.." && pwd)
 . "$repo_root/.devcontainer/pins.sh"
 spec="$repo_root/conformance/ocapn-spec/upstream/draft-specifications/CapTP Specification.md"
 netlayers="$repo_root/conformance/ocapn-spec/upstream/draft-specifications/Netlayers.md"

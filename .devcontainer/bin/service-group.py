@@ -319,7 +319,7 @@ def host_owned(slot: Path, argv: list[str]) -> int:
     """Own the Docker PTY independently of the client attached to it."""
     if os.getpgrp() != os.getpid():
         fail("the container service supervisor needs its own process group", 1)
-    child = None
+    child: subprocess.Popen[bytes] | None = None
     retired = False
     stop_requested = False
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1)
@@ -351,7 +351,11 @@ def host_owned(slot: Path, argv: list[str]) -> int:
         # only after the new child has joined our process group.
         signal.pthread_sigmask(signal.SIG_BLOCK, signals)
         try:
-            child = spawn(argv, preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous))
+
+            def unblock() -> None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+            child = spawn(argv, preexec_fn=unblock)
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         status = child.wait()
@@ -408,8 +412,8 @@ def attach_host(user: str, container: str, helper: str, slot: str, command: list
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         try:
             if prepared:
-                stopped = subprocess.run([*authority, "--stop-host-owner", slot], timeout=ORDERED_WAIT_S + 10)
-                if stopped.returncode != 0:
+                shutdown_result = subprocess.run([*authority, "--stop-host-owner", slot], timeout=ORDERED_WAIT_S + 10)
+                if shutdown_result.returncode != 0:
                     status = 1
         except (OSError, subprocess.TimeoutExpired) as error:
             say(f"cannot confirm container service shutdown: {error}")

@@ -18,7 +18,7 @@ from client_gate import insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import GlowcapError, Ref, Runtime, Session, parse_locator, tcp  # noqa: E402
+from glowcap import Argument, GlowcapError, Ref, RemotePromise, Runtime, Session, parse_locator, tcp  # noqa: E402
 
 
 def fail(message: str) -> None:
@@ -47,7 +47,7 @@ async def settles(handle) -> bool:
         return False
 
 
-def send_handle(session: Session, target, verb: str, args: list, what: str):
+def send_handle(session: Session, target: Ref, verb: str, args: list[Argument], what: str) -> RemotePromise:
     """Send, and require that the call itself hands back a handle. A binding
     that raises here has put a synchronous failure channel on a
     promise-returning verb, which is the trap this family exists to catch."""
@@ -61,7 +61,7 @@ def send_handle(session: Session, target, verb: str, args: list, what: str):
     return handle
 
 
-def echo_behavior(verb: str, args: list):
+def echo_behavior(verb: str | None, args: list[Argument]):
     if verb != "echo":
         raise LookupError(f"echo has no verb {verb}")
     return args[0] if args and isinstance(args[0], str) else "?"

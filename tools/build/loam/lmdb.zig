@@ -1,6 +1,7 @@
 //! The LMDB engine's module, test step, and offline replacement probe. The
 //! crash probes every engine shares are in `crash.zig`.
 const std = @import("std");
+const commands = @import("../commands.zig");
 const execution = @import("../execution.zig");
 const Gates = @import("../gates.zig").Registered;
 const Engine = @import("crash.zig").Engine;
@@ -93,8 +94,8 @@ fn wire(b: *std.Build, lmdb: *std.Build.Module, core: *std.Build.Module, custody
         .flags = flags,
     });
     if (inject) {
-        lmdb.addCSourceFile(.{ .file = b.path("test/loam/lmdb/commit_fault.c"), .flags = &.{} });
-        lmdb.addCSourceFile(.{ .file = b.path("test/loam/lmdb/borrow_fault.c"), .flags = &.{} });
+        lmdb.addCSourceFile(.{ .file = b.path("test/loam/lmdb/commit_fault.c"), .flags = &commands.c_warnings });
+        lmdb.addCSourceFile(.{ .file = b.path("test/loam/lmdb/borrow_fault.c"), .flags = &commands.c_warnings });
     }
-    lmdb.addCSourceFile(.{ .file = b.path("src/loam/engines/lmdb/replacement.c"), .flags = &.{"-fvisibility=hidden"} });
+    lmdb.addCSourceFile(.{ .file = b.path("src/loam/engines/lmdb/replacement.c"), .flags = &(commands.c_warnings ++ .{"-fvisibility=hidden"}) });
 }

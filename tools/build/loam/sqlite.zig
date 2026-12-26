@@ -1,6 +1,7 @@
 //! The SQLite engine's module, test step, and vacuum crash probe. The crash
 //! probes every engine shares are in `crash.zig`.
 const std = @import("std");
+const commands = @import("../commands.zig");
 const execution = @import("../execution.zig");
 const Gates = @import("../gates.zig").Registered;
 const Engine = @import("crash.zig").Engine;
@@ -71,7 +72,7 @@ fn configured(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
     if (target.result.os.tag == .linux) c_flags.append(b.allocator, "-DHAVE_FDATASYNC=1") catch @panic("out of memory");
     if (inject) c_flags.append(b.allocator, "-Dsqlite3_step=loam_test_real_step") catch @panic("out of memory");
     sqlite.addCSourceFile(.{ .file = source.path(b, "sqlite3.c"), .flags = c_flags.items });
-    if (inject) sqlite.addCSourceFile(.{ .file = b.path("test/loam/sqlite/commit_fault.c"), .flags = &.{} });
+    if (inject) sqlite.addCSourceFile(.{ .file = b.path("test/loam/sqlite/commit_fault.c"), .flags = &commands.c_warnings });
     return sqlite;
 }
 
