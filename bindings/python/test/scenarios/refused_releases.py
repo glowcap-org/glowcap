@@ -25,7 +25,7 @@ async def _a_release_refused_for_good_is_recorded_once_and_dropped() -> None:
         # The refusal is no failure of the verbs that follow it.
         for _ in range(2):
             await asyncio.wait_for(dialed.fetch("echo"), 3)
-        assert host.gc.pending == [], host.gc.pending
+        assert not host.gc.pending, host.gc.pending
         operations = [failure.operation for failure in host.take_failures()]
         assert operations == ["host.release"], operations
         try:
@@ -90,7 +90,7 @@ async def _a_release_refused_for_now_is_made_again() -> None:
                             host.gc._on_capability_dropped(ref.id)
                         await turns()
                         assert [token for token, _ in tried[:2]] == [ref.id for ref in refs], tried
-                        assert host.gc.pending == [refs[0].id], host.gc.pending
+                        assert list(host.gc.pending) == [refs[0].id], host.gc.pending
                         while refused_drains < failed_drains or host.drain_failing:
                             await asyncio.sleep(0.001)
                         await turns()
@@ -103,10 +103,10 @@ async def _a_release_refused_for_now_is_made_again() -> None:
                     with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000):
                         host._retry_waiting()
                         await dialed.fetch("echo")
-                        assert host.gc.pending == [refs[0].id], host.gc.pending
+                        assert list(host.gc.pending) == [refs[0].id], host.gc.pending
                         refusing = False
                         host._retry_waiting()
-                        assert host.gc.pending == [], host.gc.pending
+                        assert not host.gc.pending, host.gc.pending
             observed = [failure.operation for failure in host.take_failures()]
             assert observed == ["host.drain"] * bool(failed_drains), observed
 

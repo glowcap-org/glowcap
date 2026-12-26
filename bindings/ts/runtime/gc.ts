@@ -7,11 +7,11 @@
 
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { INTERNAL, OK, releaseResultCode, WOULD_BLOCK } from "@glowcap/abi";
+import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
 import { hostError, retainSecondaryFailure } from "./errors.ts";
 import { parkedReferenceSlot, refStruct } from "./abi_value.ts";
 import { ab } from "./internal/seam.ts";
-import { type Argument, isReference, PSet, PStruct, Ref, refFromId, Tagged } from "./value.ts";
+import { type Argument, isReference, PSet, PStruct, Ref, refFromId, setRefReleased, Tagged } from "./value.ts";
 
 /** Host callbacks HostGc needs without importing Host. */
 export interface GcHandle {
@@ -152,7 +152,16 @@ export class HostGc {
 		return values;
 	}
 
-	/** Disarm a tracked ref after deterministic release committed. */
+	releaseRef(hostRaw: Ptr, ref: Ref): number {
+		const bytes = ab(refStruct(ref));
+		// A committed release can run a callback before returning.
+		setRefReleased(ref, true);
+		const rc = hostS.glowcap_host_ref_release(hostRaw, bytes, 1n);
+		if (releaseResultConsumed(rc)) this.disarm(ref);
+		else setRefReleased(ref, false);
+		return rc;
+	}
+
 	disarm(ref: Ref): void {
 		this.#registry?.unregister(ref);
 	}
@@ -287,10 +296,4 @@ export class HostGc {
 /** Whether a refused release made nothing and can still succeed. */
 function isKept(rc: number): boolean {
 	return rc === INTERNAL || rc === WOULD_BLOCK;
-}
-
-/** Release one application retain, and return the FFI release result. The Host
- * resolves whether any wire GC is required. */
-export function releaseRef(hostRaw: Ptr, ref: Ref): number {
-	return hostS.glowcap_host_ref_release(hostRaw, ab(refStruct(ref)), 1n);
 }

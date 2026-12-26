@@ -38,6 +38,7 @@ import { traceAttachHost, traceDetachHost } from "../trace.ts";
 import { type BehaviorEntry, insideTurn } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
 import {
+	adoptOwnedRef,
 	type Argument,
 	type CaptpVersion,
 	captpVersionId,
@@ -107,7 +108,7 @@ export abstract class HostState {
 	abstract abandonVow(vow: bigint): void;
 	abstract discardGcArgument(value: Argument): void;
 	abstract send(target: Ref, verb: string | null, args?: Argument[]): Promise<Argument>;
-	abstract adoptOwnedRef(id: bigint): Ref;
+	abstract [adoptOwnedRef](id: bigint): Ref;
 	abstract trackVowOutcome(vow: bigint): void;
 	protected readonly _context: Context;
 	protected readonly _diagnosticId: bigint;

@@ -260,14 +260,14 @@
 (define (session-published-ref c name)
   (define m (session-host c))
   (define nb (string->bytes/utf-8 name))
-  (define-values (rc capability)
-    (call-with-host m
-      (lambda ()
+  (call-with-host m
+    (lambda ()
+      (define-values (rc capability)
         (glowcap_host_session_published_ref
-         (session-ptr c) (pin-immobile nb) (bytes-length nb)))))
-  (cond
-    [(= rc ERR-NOT-FOUND) #f]
-    [else (check/host rc) (make-ref/internal (GlowcapReference-id capability))]))
+         (session-ptr c) (pin-immobile nb) (bytes-length nb)))
+      (cond
+        [(= rc ERR-NOT-FOUND) #f]
+        [else (check/host rc) (adopt-host-reference m (GlowcapReference-id capability))]))))
 
 ;; Wrap `target` in a revocable caretaker (ADR-0016). Returns the proxy capability
 ;; to hand a partner; every call through it forwards to `target` until

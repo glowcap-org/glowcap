@@ -56,7 +56,7 @@ def run() -> None:
     worker.start()
     worker.join(2)
     assert not worker.is_alive(), "a finalizer waited on a lock its own thread holds"
-    assert host_gc.pending == [7] and host_gc.pending_vows == [3], (host_gc.pending, host_gc.pending_vows)
+    assert list(host_gc.pending) == [7] and list(host_gc.pending_vows) == [3], (host_gc.pending, host_gc.pending_vows)
     assert [event.operation for event in journal.claim()] == ["held"]
     # Neither state holds a real handle, so the test takes both in place of their release.
     held: list[object] = []
@@ -140,7 +140,7 @@ def _release_batch() -> None:
     with patch.object(_gc._host, "glowcap_host_ref_release", release):
         assert gc.drain_gc()
         assert tried == [(7, 1), (7, 1), (11, 1)], tried
-        assert gc.pending == [7, 13], gc.pending
+        assert list(gc.pending) == [13, 7], gc.pending
         assert not gc.drain_gc()
-        assert tried[3:] == [(7, 1), (13, 1)], tried
+        assert tried[3:] == [(13, 1), (7, 1)], tried
         assert not gc.pending

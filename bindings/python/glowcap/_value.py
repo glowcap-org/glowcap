@@ -44,9 +44,9 @@ class Ref:
         """True once :meth:`Session.release` has given this capability back."""
         return getattr(self, "_released_flag", False)
 
-    def _mark_released(self) -> None:
-        """Mark this handle spent. Called by :meth:`Session.release`."""
-        object.__setattr__(self, "_released_flag", True)
+    def _set_released(self, released: bool) -> None:
+        """Reserve this occurrence across callbacks and restore it on refusal."""
+        object.__setattr__(self, "_released_flag", released)
 
     def _live(self) -> Ref:
         """Return this capability for ABI marshalling.

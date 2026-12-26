@@ -27,7 +27,7 @@ import { ab, outPointer, outU64 } from "./internal/seam.ts";
 import { MAX_LOCAL_FORWARD_HOPS, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { FORWARD_CYCLE_MESSAGE } from "./internal/constants.ts";
 import { checkHost, GlowcapError, hostLastError, VowBroken } from "./errors.ts";
-import { type Argument, type Behavior, Forward, liveRefId, Ref, refFromId } from "./value.ts";
+import { adoptOwnedRef, type Argument, type Behavior, Forward, liveRefId, Ref } from "./value.ts";
 import { encodeArgs, readArgArray, refStruct } from "./abi_value.ts";
 import { type PromiseFactoryHandle, RemotePromise, sendFar, withFarArgs } from "./promise.ts";
 import { type BehaviorEntry, entryFor, releaseFfiBehavior, type TurnHostOwner } from "./behavior_registry.ts";
@@ -481,7 +481,7 @@ export interface HostingHandle {
 	registerBehavior(entry: BehaviorEntry, ffiOwned?: boolean): bigint;
 	unregisterBehavior(id: bigint): void;
 	/** Own the retain a fresh capability carries. */
-	adoptOwnedRef(id: bigint): Ref;
+	[adoptOwnedRef](id: bigint): Ref;
 	/** Host identity used to select turn-time spawn on whichever Port arrived. */
 	readonly hostOwner: TurnHostOwner;
 }
@@ -525,7 +525,7 @@ export function spawnHosted(h: HostingHandle, behavior: Behavior): Ref {
 	const refId = outU64(out);
 	entry.hostedId = refId;
 	h.hosted.set(refId, ctx);
-	return h.adoptOwnedRef(refId);
+	return h[adoptOwnedRef](refId);
 }
 
 /** Register + publish by swiss name; records the Host identity in `hosted`. */
@@ -556,5 +556,5 @@ export function publishHosted(
 	}
 	const refId = outU64(out);
 	h.hosted.set(refId, ctx);
-	return refFromId(refId);
+	return h[adoptOwnedRef](refId);
 }

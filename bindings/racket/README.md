@@ -274,9 +274,12 @@ be read when its session was released, the Host keeps one `host.release` record 
 Releasing the source leaves that occurrence usable. `session-resolve` returns an
 owned reference for a live object without wire traffic, or waits for a promise's
 settled value. Retained and resolved references receive finalizer cleanup even
-when Session GC is off. Use `host-release-reference!` or `session-release!` for
-deterministic release. If you pass a reference to a different Host, release
-raises `ERR-NOT-FOUND`. The reference remains usable on its original Host.
+when Session GC is off.
+
+Use `host-release-reference!` or `session-release!` for deterministic release.
+If the Host refuses the release, the call raises and you still own the reference.
+For example, a different Host raises `ERR-NOT-FOUND`. You can still release
+the reference on its original Host.
 
 For a deferred reply obtained with `host-defer-turn`, use `resolver-fulfill!`
 or `resolver-break!` once the worker completes. A fulfilled value may contain

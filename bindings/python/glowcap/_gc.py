@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import threading
 import weakref
+from collections import deque
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 
@@ -17,9 +18,8 @@ from . import _constants as _abi
 from ._abi_value import _ref_to_c
 from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
-from ._ffi_ocapn import _Reference, _byte_buf
+from ._ffi_ocapn import _byte_buf, _Reference
 from ._value import Argument, Ref, Struct, Tagged, _ref_from_id
-
 
 _Item = TypeVar("_Item")
 
@@ -122,11 +122,11 @@ class HostGc:
     """
 
     def __init__(self) -> None:
-        self.pending: list[int] = []
-        self.pending_vows: list[int] = []
+        self.pending: deque[int] = deque()
+        self.pending_vows: deque[int] = deque()
         self._pending_vow_ids: set[int] = set()
         # The deferred answers to break, each with its reason.
-        self.pending_answers: list[tuple[int, bytes]] = []
+        self.pending_answers: deque[tuple[int, bytes]] = deque()
         self._h: GcHandle | None = None
         self._lock = threading.RLock()
         self._draining = False
@@ -229,6 +229,20 @@ class HostGc:
             self.track_argument(value)
         return values
 
+    def release_ref(self, host_raw, ref: Ref) -> None:
+        """Reserve the occurrence across callbacks, restoring it on refusal."""
+        c_ref = _ref_to_c(ref)
+        ptr = ctypes.byref(c_ref)
+        ref._set_released(True)
+        rc = _host.glowcap_host_ref_release(host_raw, ptr, 1)
+        if _abi.release_result_consumed(rc):
+            self.disarm(ref)
+        else:
+            ref._set_released(False)
+        failure = _release_failure(rc)
+        if failure is not None:
+            raise failure
+
     def disarm(self, ref: Ref) -> None:
         """Disarm a tracked ref after deterministic release committed."""
         finalizer = getattr(ref, "_gc_finalizer", None)
@@ -287,32 +301,30 @@ class HostGc:
         kept = released = False
 
         def drain(
-            queue: list[_Item], count: int, release: Callable[[GcHandle, _Item], int], ids: set[_Item] | None = None
+            queue: deque[_Item], count: int, release: Callable[[GcHandle, _Item], int], ids: set[_Item] | None = None
         ) -> None:
-            # Only the loop consumes the prefix. A finalizer may append to the
-            # tail, even during a release. Compact refusals in order and leave
-            # an interrupted pass's unattempted suffix intact.
+            # Only the loop consumes heads. A finalizer can append even
+            # during the C call. Remove each committed occurrence immediately:
+            # deleting a list prefix can allocate and fail after commitment.
             nonlocal kept, released
-            read = write = 0
-            try:
-                while read < count:
-                    item = queue[read]
-                    rc = release(h, item)
-                    read += 1
-                    if rc in (_abi.ERR_INTERNAL, _abi.WOULD_BLOCK):
-                        queue[write] = item
-                        write += 1
-                        kept = True
-                        continue
-                    released = True
-                    if ids is not None:
-                        with self._lock:
-                            ids.discard(item)
-                    if rc != _abi.OK:
-                        h.release_dropped(_host_error(_abi.release_result_code(rc)))
-            finally:
-                with self._lock:
-                    del queue[write:read]
+            for _ in range(count):
+                if self._h is not h:
+                    return
+                item = queue[0]
+                rc = release(h, item)
+                if self._h is not h:
+                    return
+                if rc == _abi.ERR_INTERNAL or rc == _abi.WOULD_BLOCK:
+                    queue.rotate(-1)
+                    kept = True
+                    continue
+                queue.popleft()
+                released = True
+                if ids is not None:
+                    with self._lock:
+                        ids.discard(item)
+                if rc != _abi.OK:
+                    h.release_dropped(_host_error(_abi.release_result_code(rc)))
 
         self._draining = True
         try:
@@ -333,7 +345,7 @@ class HostGc:
                 drain(self.pending_answers, answers, _break_answer)
         finally:
             self._draining = False
-            if released:
+            if released and self._h is h:
                 h.kick()
         return kept
 
@@ -347,9 +359,3 @@ def _break_answer(h: GcHandle, answer: tuple[int, bytes]) -> int:
     resolver, data = answer
     _buf, reason = _byte_buf(data)
     return _host.glowcap_host_resolver_abandon(h.host_raw, resolver, reason, len(data))
-
-
-def release_ref(host_raw, ref: Ref) -> GlowcapError | None:
-    """Release one opaque Host capability deterministically."""
-    c_ref = _ref_to_c(ref)
-    return _release_failure(_host.glowcap_host_ref_release(host_raw, ctypes.byref(c_ref), 1))

@@ -20,7 +20,7 @@ def _host_target(target: Ref) -> Ref:
     # verbs address only references, so refuse it before any marshalling.
     if not isinstance(target, Ref):
         raise TypeError(f"a Host verb targets a Ref this Host holds, not {type(target).__name__}")
-    return target._live()
+    return target
 
 
 class _ActorMixin(HostMixinBase):

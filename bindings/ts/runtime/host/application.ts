@@ -41,7 +41,7 @@ import {
 } from "../trampoline.ts";
 import type { Connector } from "../transport.ts";
 import { settled } from "../settled.ts";
-import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
+import { adoptOwnedRef, type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
 const utf8Decoder = new TextDecoder();
@@ -335,7 +335,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			this.unregisterHostedBehavior(ctx);
 			throw err;
 		}
-		return this.adoptOwnedRef(outU64(out));
+		return this[adoptOwnedRef](outU64(out));
 	}
 
 	/** Eventual-send `verb(args)` to `target` at its actual home, local or

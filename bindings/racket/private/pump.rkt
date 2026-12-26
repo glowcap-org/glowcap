@@ -46,7 +46,7 @@
  ["action.rkt"
   (drain-host-actions! retry-later!)]
  ["gc.rkt"
-  (drain-host-gc!)])
+  (drain-host-gc! host-gc-pending?)])
 
 (provide (all-from-out "drain-effects.rkt")
          with-session-drain
@@ -172,7 +172,10 @@
   (define gen (host-progress-evt m #:allow-released? #t))
   (refuse-released-early m ended?)
   (define deadline (current-pump-deadline))
-  (if deadline (choice-evt gen (alarm-evt deadline)) gen))
+  ;; A finalizer may have signalled the previous generation during the drain.
+  (cond [(host-gc-pending? m) always-evt]
+        [deadline (choice-evt gen (alarm-evt deadline))]
+        [else gen]))
 
 (define (pump-deadline-passed?)
   (define deadline (current-pump-deadline))

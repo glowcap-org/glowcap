@@ -39,7 +39,7 @@ from ._errors import GlowcapError, VowBroken, _check_host, _host_last_error
 from ._ffi_host import _host, _HostBehavior, _HostCtxFree, _selector_buf
 from ._ffi_ocapn import _Argument, _byte_buf, _Reference
 from ._promise import PromiseState, RemotePromise, _FarArguments, _send_far
-from ._value import Forward, Ref, _ref_from_id
+from ._value import Forward, Ref
 
 _OK = _abi.OK
 
@@ -524,7 +524,7 @@ def _publish_hosted(session, name: str, behavior) -> Ref:
         raise
     ref_id = out.id
     session.hosted[ref_id] = ctx
-    return _ref_from_id(ref_id)
+    return session.host.gc.adopt_ref(ref_id)
 
 
 class Caretaker:

@@ -327,7 +327,7 @@
          (install!)
          (define id (GlowcapReference-id p))
          (bind-export! v actor id)
-         (make-ref/internal id)))]
+         (adopt-host-reference m id)))]
     [else
      (define turn (current-turn-for c))
      (define bound (box #f))

@@ -17,7 +17,6 @@ import { parkActions, runAction } from "../action.ts";
 import { checkHost, GlowcapError, hostError } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
 import { refStruct } from "../abi_value.ts";
-import { releaseRef } from "../gc.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { ab, outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
@@ -25,7 +24,7 @@ import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { settled } from "../settled.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
-import { type Argument, Ref } from "../value.ts";
+import { adoptOwnedRef, type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
 import { MAX_UNOBSERVED_OUTCOMES } from "./state.ts";
 
@@ -193,26 +192,24 @@ export abstract class HostDrive extends HostApplication {
 	 * Releasing either wrapper leaves the other usable. The returned occurrence
 	 * is collected when unreachable, even when ordinary Session GC is off. */
 	retain(ref: Ref | RemotePromise): Ref {
-		if (ref instanceof RemotePromise) return this.adoptOwnedRef(retainPromiseId(this.raw, this, ref));
+		if (ref instanceof RemotePromise) return this[adoptOwnedRef](retainPromiseId(this.raw, this, ref));
 		const out = new Uint8Array(8);
 		checkHost(hostS.glowcap_host_ref_retain(this.raw, ab(refStruct(ref)), ab(out)));
-		return this.adoptOwnedRef(outU64(out));
+		return this[adoptOwnedRef](outU64(out));
 	}
 
 	/** Give back one occurrence. A successful release spends only this wrapper. */
 	release(ref: Ref): void {
-		const rc = releaseRef(this.raw, ref);
+		const rc = this._gc.releaseRef(this.raw, ref);
 		if (rc !== OK) {
 			const failure = hostError(releaseResultCode(rc));
 			if (!releaseResultConsumed(rc)) throw failure;
 			this.recordCallerlessBindingFailure("host.release", failure);
 		}
-		this._gc.disarm(ref);
-		ref.markReleased();
 	}
 
 	/** Adopt an independently owned C reference. Binding-internal. */
-	adoptOwnedRef(id: bigint): Ref {
+	[adoptOwnedRef](id: bigint): Ref {
 		return this._gc.adoptRef(id);
 	}
 

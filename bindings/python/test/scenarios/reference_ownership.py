@@ -67,6 +67,13 @@ async def run() -> None:
                         pass
                     else:
                         raise AssertionError("released or foreign reference retained")
+                try:
+                    foreign.release(resolved)
+                except GlowcapError as error:
+                    assert error.code == ERR_NOT_FOUND
+                else:
+                    raise AssertionError("foreign release succeeded")
+                assert not resolved.released
                 failure = RuntimeError("finalizer registration refused")
                 with patch.object(owner.gc, "track_ref", side_effect=failure):
                     try:
@@ -75,7 +82,7 @@ async def run() -> None:
                         assert raised is failure
                     else:
                         raise AssertionError("failed adoption returned a reference")
-                assert owner.gc.pending == [resolved.id], "failed adoption lost its retain"
+                assert list(owner.gc.pending) == [resolved.id], "failed adoption lost its retain"
                 owner.gc.drain_gc()
                 assert await session.send(resolved, "ping", []) == "alive"
                 remote = await session.fetch("echo")

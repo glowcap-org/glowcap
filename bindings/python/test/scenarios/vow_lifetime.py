@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from unittest.mock import patch
 
 from glowcap import FetchFailed, GlowcapError, Host
@@ -71,7 +72,7 @@ async def refused_observation_reclaims_a_delivered_result() -> None:
                     pass
                 else:
                     raise AssertionError("fetch accepted a compound result")
-            assert host.gc.pending == [source.id], "an unexposed native retain was lost"
+            assert list(host.gc.pending) == [source.id], "an unexposed native retain was lost"
             host.gc.drain_gc()
         host.release(source)
     finally:
@@ -159,14 +160,14 @@ def retired_gc_ignores_late_finalizers() -> None:
     host_gc.retire()
     host_gc._on_capability_dropped(23)
     host_gc.park_vow(29)
-    assert host_gc.pending == []
-    assert host_gc.pending_vows == []
+    assert not host_gc.pending
+    assert not host_gc.pending_vows
     assert live.scheduled == 0, "late finalizer woke a retired Host"
 
     append_entered = threading.Event()
     finish_append = threading.Event()
 
-    class BlockingPending(list[int]):
+    class BlockingPending(deque[int]):
         def append(self, token: int) -> None:
             append_entered.set()
             finish_append.wait()
@@ -184,7 +185,7 @@ def retired_gc_ignores_late_finalizers() -> None:
     finish_append.set()
     enqueue.join()
     retire.join()
-    assert raced_gc.pending == [], "retirement left a concurrently enqueued token"
+    assert not raced_gc.pending, "retirement left a concurrently enqueued token"
     assert raced.scheduled <= 1, "one finalizer scheduled more than one GC drain"
 
     class RefusingSchedule(LiveHost):
@@ -208,5 +209,5 @@ def retired_gc_ignores_late_finalizers() -> None:
     else:
         raise AssertionError("scheduler refusal disappeared")
     retry_gc.park_vow(37)
-    assert retry_gc.pending_vows == [37], "retry duplicated one FFI vow release"
+    assert list(retry_gc.pending_vows) == [37], "retry duplicated one FFI vow release"
     assert retry_host.scheduled == 1, "retry did not reschedule the retained release"

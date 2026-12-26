@@ -458,7 +458,7 @@ def _listen_far(session, target) -> RemotePromise:
     """``Session.listen``'s wire half: mint the listen vow over a held far
     promise (CapTP ``op:listen``) and hand back the settle handle. The vow is
     plain -- a listen may settle to any value, not only a capability."""
-    ref = _ref_to_c(target._live())
+    ref = _ref_to_c(target)
     out = ctypes.c_uint64()
     _check_host(_host.glowcap_host_session_listen(session.raw, ctypes.byref(ref), ctypes.byref(out)))
     vow = out.value
@@ -520,7 +520,7 @@ def _send_far(session, target, verb: str | None, args: list) -> RemotePromise:
                 _host.glowcap_host_vow_send(session.host.raw, source_vow, vptr, verb_len, arr, count, ctypes.byref(out))
             )
         else:
-            ref = _ref_to_c(target._live())
+            ref = _ref_to_c(target)
             _check_host(
                 _host.glowcap_host_session_send(
                     session.raw, ctypes.byref(ref), vptr, verb_len, arr, count, ctypes.byref(out)

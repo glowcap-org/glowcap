@@ -12,7 +12,6 @@ from .._constants_gen import SESSION_LIMIT_OPTIONS_ABI_VERSION
 from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host, _SessionLimitOptions
 from .._ffi_ocapn import _byte_buf, _Reference
-from .._gc import release_ref
 from .._promise import RemotePromise, _retain_promise_id
 from .._trampoline import _TRAMPOLINE, _BehaviorEntry
 from .._trampoline import _register_behavior as _register_global_behavior
@@ -37,18 +36,14 @@ class _PublicationMixin(HostMixinBase):
         if isinstance(ref, RemotePromise):
             return self._gc.adopt_ref(_retain_promise_id(self, ref))
         raw = self.raw
-        c_ref = _ref_to_c(ref._live())
+        c_ref = _ref_to_c(ref)
         out = _Reference()
         _check_host(_host.glowcap_host_ref_retain(raw, ctypes.byref(c_ref), ctypes.byref(out)))
         return self._gc.adopt_ref(out.id)
 
     def release(self, ref: Ref) -> None:
         """Give back one occurrence, spending this wrapper after success."""
-        failure = release_ref(self.raw, ref._live())
-        self._gc.disarm(ref)
-        ref._mark_released()
-        if failure is not None:
-            raise failure
+        self._gc.release_ref(self.raw, ref)
 
     def register_connector(self, connector: Connector) -> None:
         """Retain an explicit byte-fed connector for future handoff dials.
@@ -239,7 +234,7 @@ class _PublicationMixin(HostMixinBase):
         entropy_bytes = secrets.token_bytes(_abi.HOST_DURABLE_ENTROPY_LEN) if entropy is None else bytes(entropy)
         if len(entropy_bytes) != _abi.HOST_DURABLE_ENTROPY_LEN:
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "invalid durable entropy length")
-        c_ref = _ref_to_c(reference._live())
+        c_ref = _ref_to_c(reference)
         ebuf, eptr = _byte_buf(entropy_bytes)
         out = (ctypes.c_ubyte * _abi.HOST_DURABLE_SWISS_LEN)()
         written = _host.glowcap_host_publish_reference(
@@ -369,7 +364,7 @@ class _PublicationMixin(HostMixinBase):
         prior redeem already dialed -- a cache hit that opens no new session.
         :meth:`Session.send_redeeming` suppresses its own sending session and
         surfaces only a different exporter. Binding-internal."""
-        c_ref = _ref_to_c(ref._live())
+        c_ref = _ref_to_c(ref)
         if self._driver_loop is not None:
             out_value = self._driver_loop.claim_reference_exporter(c_ref)
         else:

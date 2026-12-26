@@ -23,7 +23,7 @@ from .._trampoline import (
     _publish_hosted,
     _spawn_hosted,
 )
-from .._value import Argument, Behavior, Ref, _ref_from_id
+from .._value import Argument, Behavior, Ref
 
 if TYPE_CHECKING:
     from .._host import Host
@@ -172,7 +172,7 @@ class _VerbsMixin:
         """
         self.guard_open()
         self._host.drain_gc()
-        ref = _ref_to_c(target._live())
+        ref = _ref_to_c(target)
         reference = _Reference()
         vow = ctypes.c_uint64()
         _check_host(
@@ -304,7 +304,7 @@ class _VerbsMixin:
         if rc == _abi.ERR_NOT_FOUND:
             return None
         _check_host(rc)
-        ref = _ref_from_id(out.id)
+        ref = self._host.gc.adopt_ref(out.id)
         if ref.id not in self._hosted:
             ctx = self._host._publications.get(name)
             if ctx is not None:

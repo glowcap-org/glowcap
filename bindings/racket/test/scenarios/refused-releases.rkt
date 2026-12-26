@@ -165,36 +165,21 @@
   (completes 5 "a Host close" (lambda () (host-close! m))))
 (printf "racket test OK: an idle Host tries a refused release again\n")
 
-;; Section: an application gives a capability back, and the Host has no memory for it once
-;; or refuses it for good. The verb raises neither, and the capability is spent.
-(for ([refusal (in-list (list ERR-INTERNAL ERR-INVALID-ARGUMENT))]
-      [records (in-list '(() ("host.release")))])
+;; Only a finalizer has no caller. Explicit refusals leave the reference
+;; available for the caller to retry, even under temporary pressure.
+(for ([refusal (in-list (list ERR-INTERNAL WOULD-BLOCK ERR-INVALID-ARGUMENT))])
   (define m (make-fresh-host))
   (define held (host-retain-reference m (host-spawn m void)))
-  (define tries 0)
-  (define taken (make-semaphore 0))
-  (set-box! host-ref-release
-            (lambda arguments
-              (set! tries (add1 tries))
-              (cond
-                [(= tries 1) refusal]
-                [else (begin0 (apply library-release arguments) (semaphore-post taken))])))
-  (define released
-    (parameterize ([current-memory-retry-ms retry-ms])
-      (within 5 "giving a capability back" (lambda () (host-release-reference! m held)))))
-  (expect (void? released)
-          (format "a release refused with ~a raises nothing: ~s" refusal released))
-  (when (= refusal ERR-INTERNAL) (await "the second try of the release" taken))
-  (sync-idle!)
+  (set-box! host-ref-release (lambda _ refusal))
+  (define result (within 5 "giving a capability back" (lambda () (host-release-reference! m held))))
   (set-box! host-ref-release library-release)
-  (expect (= tries (if (= refusal ERR-INTERNAL) 2 1))
-          (format "a release refused with ~a was made ~a times" refusal tries))
-  (define recorded (recorded-operations m))
-  (expect (equal? recorded records)
-          (format "a release refused with ~a leaves ~s on its Host" refusal recorded))
+  (expect (and (exn:fail:glowcap? result) (= refusal (exn:fail:glowcap-code result)))
+          "the release caller receives the original refusal")
+  (host-release-reference! m held)
   (failing #rx"already released" (host-release-reference! m held))
-  (expect (void? (within 5 "a Host close" (lambda () (host-close! m)))) "the Host closes cleanly"))
-(printf "racket test OK: giving a capability back raises no refusal of the library\n")
+  (expect (null? (recorded-operations m)) "a caller-owned refusal is not a Host failure")
+  (completes 5 "a Host close" (lambda () (host-close! m))))
+(printf "racket test OK: a refused explicit release stays with its caller\n")
 
 ;; Section: the Host has no memory for two reports of a failed dial. The report is repeated
 ;; at the retry interval until the Host takes it, and then the waiting call fails.
