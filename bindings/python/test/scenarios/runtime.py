@@ -488,6 +488,29 @@ async def _runtime_open_is_transactional() -> None:
     assert closing_runtime._closed, "cancelled close left its Runtime live"
     assert slow_loop is not None and slow_loop._released, "cancelled close leaked its installed loop"
 
+    # A cancelled entry gets no exit and leaves the caller no handle, so the
+    # entry itself retires whatever its shielded setup goes on to publish.
+    for enter in (lambda runtime: runtime.__aenter__(), lambda runtime: runtime):
+        install_started.clear()
+        finish_install.clear()
+        slow_loop = None
+        entered_runtime = Runtime.open(providers=[Provider(slow_install)])
+        entering = asyncio.ensure_future(enter(entered_runtime))
+        await install_started.wait()
+        # Further cancellations while the entry is retiring change nothing.
+        for _ in range(3):
+            entering.cancel()
+            await asyncio.sleep(0)
+        finish_install.set()
+        try:
+            await entering
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("cancelled Runtime entry hid its cancellation")
+        assert entered_runtime._closed, "cancelled entry left its Runtime live"
+        assert slow_loop is not None and slow_loop._released, "cancelled entry leaked its installed loop"
+
     supplied = Host()
     runtime = Runtime.open(adopt_host=supplied, providers=[Provider(fail_provider)])
     try:
