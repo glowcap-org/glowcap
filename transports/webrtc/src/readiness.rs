@@ -12,7 +12,7 @@ use super::*;
 /// endpoint ever created. An endpoint therefore keeps a channel only for a
 /// consumer that asked, and events published before that are not replayed.
 #[derive(Default)]
-pub(crate) struct Subscription(pub(crate) OnceLock<Arc<Readiness>>);
+pub(crate) struct Subscription(OnceLock<Arc<Readiness>>);
 
 impl Subscription {
 	/// `None` only when the self-pipe could not be created. A later call tries
