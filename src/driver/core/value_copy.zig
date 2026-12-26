@@ -54,43 +54,57 @@ fn copyAt(comptime To: type, allocator: std.mem.Allocator, value: anytype, depth
 
 /// Exact requested bytes of one copied root slice, including descendants and
 /// leaves. Queue admission measures this shape before any payload is copied.
-pub fn measureSlice(values: []const @import("value.zig").Value) !usize {
-    var bytes = try std.math.mul(usize, values.len, @sizeOf(@import("value.zig").Value));
-    for (values) |value| bytes = try std.math.add(usize, bytes, try measureAt(value, 0));
+pub fn measureSlice(values: []const Value) !usize {
+    return measure(values, null, 0);
+}
+
+const Registry = @import("capability.zig").Registry;
+const Validation = struct {
+    registry: *const Registry,
+    unknown: bool = false,
+};
+
+/// Queue admission also checks identities. Finish measuring after a stale
+/// handle so depth and size refusals still take precedence.
+pub fn measureForQueue(values: []const Value, registry: *const Registry) !usize {
+    var check = Validation{ .registry = registry };
+    const bytes = try measure(values, &check, 0);
+    if (check.unknown) return error.UnknownCapability;
     return bytes;
 }
 
-fn measureAt(value: Value, depth: usize) !usize {
-    var bytes: usize = 0;
-    switch (value) {
-        .bytes, .symbol, .string, .keyword => |leaf| bytes = leaf.len,
-        .@"error" => |reason| bytes = reason.message.len,
-        .big_integer => |big| bytes = big.digits.len,
-        .integers => |words| {
-            _ = try itemsDepth(depth);
-            bytes = try std.math.mul(usize, words.len, @sizeOf(i64));
-        },
-        .list, .set => |items| {
-            const items_depth = try itemsDepth(depth);
-            bytes = try std.math.mul(usize, items.len, @sizeOf(@import("value.zig").Value));
-            for (items) |item| bytes = try std.math.add(usize, bytes, try measureAt(item, items_depth));
-        },
-        .tagged => |tag| {
-            const items_depth = try itemsDepth(depth);
-            bytes = try std.math.add(usize, tag.tag.len, try std.math.mul(usize, tag.value.len, @sizeOf(@import("value.zig").Value)));
-            for (tag.value) |item| bytes = try std.math.add(usize, bytes, try measureAt(item, items_depth));
-        },
-        .@"struct" => |items| {
-            const items_depth = try itemsDepth(depth);
-            bytes = try std.math.mul(usize, items.len, @sizeOf(@import("value.zig").Value.StructEntry));
-            for (items) |item| {
-                bytes = try std.math.add(usize, bytes, item.key.len);
-                bytes = try std.math.add(usize, bytes, try measureAt(item.value, items_depth));
-            }
-        },
-        else => {},
-    }
+fn measure(values: []const Value, check: ?*Validation, depth: usize) error{ Overflow, ValueTooDeep }!usize {
+    var bytes = try std.math.mul(usize, values.len, @sizeOf(Value));
+    for (values) |*value| bytes = try std.math.add(usize, bytes, try measureAt(value, check, depth));
     return bytes;
+}
+
+fn measureAt(value: *const Value, check: ?*Validation, depth: usize) error{ Overflow, ValueTooDeep }!usize {
+    return switch (value.*) {
+        .bytes, .symbol, .string, .keyword => |leaf| leaf.len,
+        .@"error" => |reason| reason.message.len,
+        .big_integer => |big| big.digits.len,
+        .integers => |words| blk: {
+            _ = try itemsDepth(depth);
+            break :blk std.math.mul(usize, words.len, @sizeOf(i64));
+        },
+        .list, .set => |items| measure(items, check, try itemsDepth(depth)),
+        .tagged => |tag| std.math.add(usize, tag.tag.len, try measure(tag.value, check, try itemsDepth(depth))),
+        .@"struct" => |items| blk: {
+            const child_depth = try itemsDepth(depth);
+            var bytes = try std.math.mul(usize, items.len, @sizeOf(Value.StructEntry));
+            for (items) |*item| {
+                bytes = try std.math.add(usize, bytes, item.key.len);
+                bytes = try std.math.add(usize, bytes, try measureAt(&item.value, check, child_depth));
+            }
+            break :blk bytes;
+        },
+        .capability => |ref| blk: {
+            if (check) |state| state.unknown = state.unknown or state.registry.resolve(ref) == null;
+            break :blk 0;
+        },
+        .integer, .boolean, .float64, .void => 0,
+    };
 }
 
 /// Copy a list, set, tagged body, or struct entry list. An owned sequence is

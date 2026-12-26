@@ -186,11 +186,10 @@ const Input = struct {
         return result.message();
     }
 
-    fn retainError(err: anyerror) actors.Error {
+    fn retainError(err: error{ UnknownCapability, CapabilityClosed, RetainOverflow, ValueTooDeep }) actors.Error {
         return switch (err) {
-            error.OutOfMemory => error.OutOfMemory,
-            error.RetainOverflow, error.CapabilitySpaceExhausted => error.ResourceExhausted,
-            else => error.MalformedView,
+            error.RetainOverflow => error.ResourceExhausted,
+            error.UnknownCapability, error.CapabilityClosed, error.ValueTooDeep => error.MalformedView,
         };
     }
 
@@ -295,15 +294,9 @@ pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, targe
 }
 
 pub fn inputCharge(host: *host_mod.Host, verb: ?[]const u8, args: []const value_mod.Value) !usize {
-    const bytes = try value_copy.measureSlice(args);
-    // Reject stale identities before admission, including on a full queue.
-    for (args) |*value| try value.forEachCapability(host, validateCapability);
+    const bytes = try value_copy.measureForQueue(args, &host.capabilities);
     const header = try std.math.add(usize, @sizeOf(Input), if (verb) |method| method.len else 0);
     return std.math.add(usize, header, bytes);
-}
-
-fn validateCapability(host: *host_mod.Host, ref: capability.Ref) !void {
-    _ = host.capabilities.resolve(ref) orelse return error.UnknownCapability;
 }
 
 /// Local forwarding retains the original completion owner. Each actual
