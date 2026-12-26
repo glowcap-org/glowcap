@@ -446,6 +446,8 @@ def main() -> int:
     print("python test OK: an empty TCP profile list is refused at install")
     transports._onion_against_a_fake_daemon()
     print("python test OK: the onion transport reached a fake Tor and reported its service")
+    asyncio.run(transports._closing_an_unstarted_loop_leaves_the_event_loop_running())
+    print("python test OK: closing a loop that never started leaves the event loop running")
 
     transports._loop_archive_stepping_parity()
     print(

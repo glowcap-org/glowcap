@@ -90,6 +90,7 @@ class _LifecycleMixin(DriverLoopMixinBase):
         """
         if self._released or self._closing:
             return
+        self._park_on_running_loop()
         _check(_driver.glowcap_driver_retire(self._h))
         # Retire changes what a step can conclude while a close driver may
         # already be parked; wake it so it re-reads progress.
@@ -103,6 +104,8 @@ class _LifecycleMixin(DriverLoopMixinBase):
             return
         if options is None:
             options = _close_options(PendingWork.CANCEL)
+        if not self._closing:
+            self._park_on_running_loop()
         _check(_driver.glowcap_driver_close(self._h, ctypes.byref(options)))
         # The close call escalates pending-work policy and may install a new
         # finite deadline while a close driver is already parked without a
@@ -115,14 +118,27 @@ class _LifecycleMixin(DriverLoopMixinBase):
         if self._close_task is not None:
             return
         if self._aio is None:
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                asyncio.run(self._drive_close())
-                return
-        else:
-            loop = self._aio
-        self._close_task = loop.create_task(self._drive_close())
+            # No event loop runs on this thread, so the close driver may park
+            # inside the FFI step.
+            asyncio.run(self._drive_close())
+            return
+        self._close_task = self._aio.create_task(self._drive_close())
+
+    def _park_on_running_loop(self) -> None:
+        """Arm readiness on the caller's event loop before a close verb.
+
+        A close driver started from a coroutine runs on that event loop. A
+        loop that never called ``start()`` would park it inside the FFI step
+        and hold the event loop for the whole wait. The driver refuses the
+        readiness descriptor once closing begins, so this runs first.
+        """
+        if self._aio is not None:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.start()
 
     def _arm_loop_activity(self) -> None:
         """Arm the shared loop-activity waiter. A close driver arms before it
