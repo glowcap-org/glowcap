@@ -463,12 +463,16 @@ test "core host owning local cancellation retires queued and deferred work witho
         var resolver: u64 = 0;
         const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
         defer host.releaseCapabilityTerminal(ref);
-        const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
-        defer call.deinit();
-        if (deferred) while (try host.nextAction()) |_| {};
+        var calls: [32]?*driver.Host.Call = @splat(null);
+        defer for (calls) |call| if (call) |held| held.deinit();
+        for (&calls) |*call| call.* = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
+        if (deferred) {
+            while (try host.nextAction()) |_| {}
+            try std.testing.expectEqual(calls.len, host.resolver_index.count());
+        }
         host.beginClose(.cancel, 0);
         try host.progressClose(0);
-        try std.testing.expect(call.result() == .failed);
+        for (calls) |call| try std.testing.expect(call.?.result() == .failed);
         try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
         try std.testing.expectEqual(@as(usize, 0), host.resolver_index.count());
         try std.testing.expectEqual(@as(usize, 0), host.vows.count());

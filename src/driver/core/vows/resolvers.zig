@@ -245,16 +245,30 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
 
 fn abortOwnedResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
     const row: *settlement.VowRow = @ptrCast(@alignCast(ctx));
-    const id = row.role.owning_resolver.resolver;
-    terminateOwned(row.host, row.host.resolver_index.get(id) orelse unreachable);
+    terminateOwned(row);
+}
+
+/// Removal invalidates the index iterator. Sessionless resolvers have no
+/// session links, so borrow one for the duration of cancellation. Retirement
+/// unlinks each row before freeing it.
+pub fn cancelOwned(self: *Host) void {
+    var pending: session_rows.Heads = .{};
+    var entries = self.resolver_index.valueIterator();
+    while (entries.next()) |entry| {
+        if (entry.row.role == .owning_resolver)
+            session_rows.link(&pending, entry.row, .held);
+    }
+    while (pending.held) |row| terminateOwned(row);
 }
 
 /// Terminal rollback/cancellation consumes only an exclusively held owning
 /// resolver. The static break reaches its original producer without allocation.
 /// The failed turn's producer participant preserves the actual failure text.
-pub fn terminateOwned(self: *Host, entry: vows.ResolverIndexEntry) void {
-    const owner = entry.row.role.owning_resolver;
+fn terminateOwned(row: *VowRow) void {
+    const self = row.host;
+    const owner = row.role.owning_resolver;
+    const entry = self.resolver_index.get(owner.resolver) orelse unreachable;
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
-    retireSettled(self, entry.row, owner.resolver);
+    retireSettled(self, row, owner.resolver);
     owner.producer.release();
 }

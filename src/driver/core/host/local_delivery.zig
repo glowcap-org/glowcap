@@ -404,11 +404,5 @@ pub fn cancel(host: *host_mod.Host) void {
     // local turns exist only inside a turn or drive. Host close runs before
     // the Vat's `deinit`, so no refusal remains.
     host.vat.cancelLocalIngress("HostClosing") catch unreachable;
-    // Terminal settlement has no application callback and removes only
-    // existing rows: no growth or relocation can invalidate this traversal.
-    var entries = host.resolver_index.valueIterator();
-    while (entries.next()) |entry| {
-        if (entry.row.role == .owning_resolver)
-            @import("../vows/resolvers.zig").terminateOwned(host, entry.*);
-    }
+    @import("../vows/resolvers.zig").cancelOwned(host);
 }
