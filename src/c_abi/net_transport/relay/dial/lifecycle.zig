@@ -111,7 +111,10 @@ pub fn Machine(
                     const failure = job.failure orelse net.netlayer.DialFailure.init(error.ConnectionLost);
                     Reactor.detachJobLocked(runtime, job);
                     runtime.mutex.unlock();
-                    _ = runtime.tasks.reap(&job.operation);
+                    // A runtime failure marks a dial failed while its task is
+                    // still connecting. Waiting for that task would hold the
+                    // one worker until the connect gave up on its own.
+                    _ = runtime.tasks.cancel(&job.operation);
                     return .{ .failed = failure };
                 },
                 .succeeded => {
