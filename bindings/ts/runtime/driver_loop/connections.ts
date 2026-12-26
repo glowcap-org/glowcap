@@ -17,9 +17,8 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
-import { thrownText } from "../thrown.ts";
 import { BUFFER_TOO_SMALL, CLOSED, IO } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { asGlowcapError, GlowcapError } from "../errors.ts";
 import { checkDriver, closeDriverListener } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { type Ptr } from "../internal/ffi/runtime.ts";
@@ -126,10 +125,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			this.start();
 			this.scheduleStep();
 		} catch (error) {
-			this._beginListenerClose(
-				listener,
-				error instanceof GlowcapError ? error : new GlowcapError(IO, thrownText(error)),
-			);
+			this._beginListenerClose(listener, asGlowcapError(error, IO));
 		}
 		return pending;
 	}
@@ -201,9 +197,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		try {
 			this._beginListenerClose(listener, reason);
 		} catch (error) {
-			const failure = error instanceof GlowcapError
-				? error
-				: new GlowcapError(IO, `listener close: ${thrownText(error)}`);
+			const failure = asGlowcapError(error, IO, "listener close");
 			this._listenerCloses.delete(listener);
 			close.reject(failure);
 		}
@@ -239,10 +233,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			failure = error;
 		}
 		try {
-			this._finishListenerClose(
-				listener,
-				failure instanceof GlowcapError ? failure : reason,
-			);
+			this._finishListenerClose(listener, GlowcapError.is(failure) ? failure : reason);
 		} catch (error) {
 			failure ??= error;
 		}
@@ -296,8 +287,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		this._accepts.delete(listener);
 		this._acceptWaiters.delete(listener);
 		if (close != null) {
-			if (failure instanceof GlowcapError) close.reject(failure);
-			else if (failure != null) close.reject(new GlowcapError(IO, `listener close: ${thrownText(failure)}`));
+			if (failure != null) close.reject(asGlowcapError(failure, IO, "listener close"));
 			else if (rejectAccepts && reason != null) close.reject(reason);
 			else close.resolve();
 		}

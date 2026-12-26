@@ -34,7 +34,7 @@ from dataclasses import dataclass
 
 from . import _constants as _abi
 from ._abi_value import _arg_from_c, _arg_to_c, _args_to_c, _ref_to_c
-from ._errors import GlowcapError, VowBroken, _break_reason, _check_host, _host_last_error
+from ._errors import GlowcapError, VowBroken, _break_bytes, _break_reason, _check_host, _host_last_error
 from ._ffi_host import _host, _HostBehavior, _HostCtxFree, _selector_buf
 from ._ffi_ocapn import _Argument, _byte_buf, _Reference
 from ._promise import PromiseState, RemotePromise, _FarArguments, _send_far
@@ -293,7 +293,7 @@ _reply_state = threading.local()
 def _turn_break(turn: int, message: str) -> int:
     # Break this turn's answer with the actor's own diagnostic and return the
     # code the trampoline hands back (OK: the break already settled the answer).
-    data = message.encode()
+    data = _break_bytes(message)
     buf, ptr = _byte_buf(data)
     rc = _host.glowcap_host_turn_break(turn, ptr, len(data))
     return _OK if rc == _OK else rc

@@ -8,7 +8,7 @@ import {
 	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { runAction } from "../action.ts";
-import { FetchFailed, GlowcapError, secondaryFailures } from "../errors.ts";
+import { FetchFailed, GlowcapError, secondaryFailures, VowBroken } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostGc } from "../host/state.ts";
 import { bareLocator, formatSturdyRef, parseSturdyRef } from "../locator.ts";
@@ -395,6 +395,23 @@ class CountedHost extends Host {
 		return super.send(...call);
 	}
 }
+
+Deno.test("local sends break even when inspecting the thrown value would throw", async () => {
+	await withRig(async ({ dialed }) => {
+		const { proxy, revoke } = Proxy.revocable({}, {});
+		revoke();
+		const typed = new GlowcapError(INTERNAL, "typed");
+		const actor = dialed.spawn((verb) => {
+			if (verb === "proxy") throw proxy;
+			if (verb === "typed") throw typed;
+			return 7n;
+		});
+		const failure = await assertRejects(async () => await dialed.send(actor, "proxy"));
+		assert(failure instanceof VowBroken);
+		assertEquals(await assertRejects(async () => await dialed.send(actor, "typed")), typed);
+		assertEquals(await dialed.send(actor, "again"), 7n);
+	});
+});
 
 Deno.test("a tell past the running-behavior cap is refused before its behavior starts", async () => {
 	const host = new CountedHost();

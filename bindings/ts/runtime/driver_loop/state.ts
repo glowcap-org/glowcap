@@ -17,9 +17,8 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
-import { thrownText } from "../thrown.ts";
 import { CLOSED, INTERNAL } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { asGlowcapError, GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { HostFinalizerState } from "../host/finalizer.ts";
 import { driverRelease } from "../internal/driver_failure.ts";
@@ -34,11 +33,6 @@ export const utf8Encoder = new TextEncoder();
 
 export function loopClosedError(): GlowcapError {
 	return new GlowcapError(CLOSED, "the loop is closed");
-}
-
-export function asGlowcapError(error: unknown, operation: string): GlowcapError {
-	if (error instanceof GlowcapError) return error;
-	return new GlowcapError(INTERNAL, `${operation}: ${thrownText(error)}`);
 }
 
 interface DialWaiter {
@@ -159,7 +153,7 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 
 	protected _failBackgroundWithRelease(error: unknown, initialOutcome?: ReturnType<typeof driverRelease>): void {
 		if (this._terminalFailure != null) return;
-		const failure = asGlowcapError(error, "driver loop failed");
+		const failure = asGlowcapError(error, INTERNAL, "driver loop failed");
 		this._terminalFailure = failure;
 		this._parkStop = true;
 		this._progressTimer = clearProgressClock(this._progressTimer);

@@ -146,10 +146,22 @@ _FAILURE_CHAIN_CAP = _abi.BINDING_SECONDARY_FAILURE_CAP
 def _break_reason(error: BaseException) -> str:
     """The text a broken answer carries for a behavior's exception."""
     try:
-        return str(error) or type(error).__name__
+        text = str(error)
+        if text:
+            return str.__str__(text)
     except BaseException:
-        # tolerant: an exception whose text raises still names its type.
-        return type(error).__name__
+        # tolerant: a behavior can raise an exception that refuses conversion.
+        pass
+    try:
+        return str.__str__(type(error).__name__)
+    except BaseException:
+        # tolerant: even the name can be a metaclass property.
+        return "Exception"
+
+
+def _break_bytes(message: str) -> bytes:
+    """Escape lone surrogates from file names without losing the diagnostic."""
+    return str.encode(message, "utf-8", "backslashreplace")
 
 
 def _retain_cleanup_failure(primary: BaseException, cleanup: BaseException) -> BaseException:

@@ -3,7 +3,6 @@
 // binding copies borrowed names and attaches the first counted consequence,
 // but owns no transport or lifecycle policy.
 
-import { thrownText } from "../thrown.ts";
 import {
 	DRIVER_FAILURE_ABI_VERSION,
 	INTERNAL,
@@ -12,7 +11,7 @@ import {
 	releaseResultConsumed,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
-import { GlowcapError, retainSecondaryFailure, vowFailure } from "../errors.ts";
+import { asGlowcapError, GlowcapError, retainSecondaryFailure, vowFailure } from "../errors.ts";
 import { readBreakCause } from "./break_cause.ts";
 import { type CarrierFailure, decodeCarrierFailure } from "../carrier_failure.ts";
 import { loopS } from "./ffi/driver.ts";
@@ -140,9 +139,7 @@ function driverCall(
 		return {
 			code,
 			failure: null,
-			error: error instanceof GlowcapError
-				? error
-				: new GlowcapError(INTERNAL, `${operation} failure projection: ${thrownText(error)}`),
+			error: asGlowcapError(error, INTERNAL, `${operation} failure projection`),
 		};
 	}
 }
