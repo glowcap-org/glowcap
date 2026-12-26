@@ -13,6 +13,7 @@ from contextvars import ContextVar
 import glowcap
 import glowcap._driver.finalizer as _driver_finalizer
 import glowcap._host as _host_module
+import glowcap._host.finalizer as _host_finalizer
 from glowcap import FailureLayer, GlowcapError, Host, Runtime
 from glowcap._action import _answer_gift_id, _Handlers
 from glowcap._archive_contract import require_archive_fingerprint
@@ -557,6 +558,22 @@ def _ffi_finalizer_failure_is_nonfatal_and_observable() -> None:
         assert len(reports) == 2, "a consumed release was tried again"
     finally:
         _driver_finalizer._driver.glowcap_driver_release = original_release
+
+    # A Host wrapper that adopted the driver holds the Context from then on.
+    # A refused release still reports there, with no second record.
+    adopted_state = _driver_finalizer._DriverFinalizerState(789)
+    adopted_state.host_state = _host_finalizer._HostFinalizerState(None, FinalizerContext(), 7)
+    attempts = 0
+    _driver_finalizer._driver.glowcap_driver_release = refuse_once
+    try:
+        glowcap.take_runtime_failures()
+        _driver_finalizer._release_driver_finalizer_state(adopted_state)
+        assert len(reports) == 3, reports
+        assert reports[2]["primary_name"] == "RefusedDriverRelease", reports
+        assert not glowcap.take_runtime_failures(), "an adopted driver's refusal recorded a false diagnostic"
+    finally:
+        _driver_finalizer._driver.glowcap_driver_release = original_release
+        adopted_state.handle = None
 
     glowcap.take_runtime_failures()
     original = RuntimeError("observer failed")
