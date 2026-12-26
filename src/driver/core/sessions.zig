@@ -589,7 +589,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     // sit on the same side of the boundary.
     host_pump.removeDirtySession(self, session);
     host_pump.removeHeldReleases(self, session);
-    host_pump.requeueParkedNodeActions(self, session.peer_handle);
+    _ = host_pump.requeueParkedNodeActions(self, session.peer_handle);
     session.served.deinit(&self.vat);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {

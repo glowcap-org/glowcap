@@ -246,10 +246,10 @@ pub const Host = struct {
     session_close_timing: host_close.SessionTimers = .{},
     /// Node actions whose recipient could not take another outbound frame,
     /// parked per recipient so one partner's flow control holds back only what
-    /// is bound for it (ADR-0017). A row enters when that recipient refuses
-    /// with outbound pressure, on a queue seat reserved before the action
-    /// leaves the queue, and re-enters in its original order when the embedder
-    /// next takes that recipient's outbound bytes or releases its session.
+    /// is bound for it (ADR-0017). A row enters when a send to that recipient
+    /// is refused with outbound pressure, on a queue seat reserved before the
+    /// action leaves the queue, and re-enters in its original order when that
+    /// recipient's outbound comes under its waterline or its session ends.
     /// Out of line, so a session under no pressure pays nothing.
     parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, std.ArrayList(engine.Node.Action)) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.

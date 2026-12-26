@@ -346,7 +346,7 @@ pub fn markSessionTerminating(self: *Host, session: *HostSession, reason: []cons
     session.flow.feed_resume_pending = false;
     // The pump visits this session no more. A parked settle also owes other
     // sessions their projections, so its row returns to the queue here.
-    host_pump.requeueParkedNodeActions(self, session.peer_handle);
+    _ = host_pump.requeueParkedNodeActions(self, session.peer_handle);
     enliven_mod.parking.closeSession(self, session.peer_handle, reason);
     self.node.evictExporterCache(session.peer_handle);
     self.finishSessionOpen(session);

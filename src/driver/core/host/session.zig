@@ -100,7 +100,10 @@ pub const HostSession = struct {
         /// The timeout verdict lives until shell release. ControlWord is
         /// full, so keep it here beside the other one-bit session facts.
         close_timed_out: bool = false,
-        reserved: u3 = 0,
+        /// Parked Node actions went back to the queue and may not have run
+        /// yet. A finishing session owes them, so it waits for the queue.
+        parked_returned: bool = false,
+        reserved: u2 = 0,
     } = .{},
 
     /// Application lifecycle above the peer's negotiating/open/closed protocol
@@ -215,16 +218,15 @@ pub const HostSession = struct {
         };
     }
 
-    /// A taken CapTP frame that leaves the session under its waterline marks
-    /// it for the pump when work waits on that pressure: an enliven, a parked
-    /// Node action, or the events the waterline held
-    /// (`Served.FedProgress.held`). A drain reports no relief of its own
-    /// (`Peer.latchOutboundRelief`), so this is its wake.
+    /// A taken CapTP frame that leaves the session under its waterline
+    /// continues what waited on that pressure (`pressureCleared`) and marks
+    /// the session for the pump when anything did, the events the waterline
+    /// held included (`Served.FedProgress.held`). A drain reports no relief
+    /// of its own (`Peer.latchOutboundRelief`), so this is its wake.
     fn wakePressured(self: *HostSession) void {
         const peer = self.served.port.peer;
         if (peer.outboundSaturated()) return;
-        if (self.flow.enliven == .pressured or peer.hasEvent() or
-            self.host.parked_node_actions.contains(self.peer_handle))
+        if (self.pressureCleared() or peer.hasEvent())
             host_pump.markDirty(self.host, self.peer_handle);
     }
 
@@ -241,15 +243,19 @@ pub const HostSession = struct {
         };
     }
 
-    /// The pump found this session under its waterline, so the work parked on
-    /// its pressure continues: the Node actions return to the queue on the
-    /// seats their parking reserved (ADR-0017), and a pressured enliven is
-    /// ready again. Both wakes end here, a taken frame (`wakePressured`) and
-    /// the relief a saturated session latched for a charge that falls with
-    /// no frame.
-    pub fn pressureCleared(self: *HostSession) void {
-        host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
-        if (self.flow.enliven == .pressured) self.flow.enliven = .ready;
+    /// This session's outbound came under its waterline, so the work parked
+    /// on it continues: the Node actions return to the queue on the seats
+    /// their parking reserved (ADR-0017), and a pressured enliven is ready
+    /// again. True when anything continued. The two edges that report room
+    /// call it, a taken frame (`wakePressured`) and the Node's `.flush`. An
+    /// ordinary pump visit does not, so an action another session's pressure
+    /// refused returns once for each edge and never for each visit.
+    pub fn pressureCleared(self: *HostSession) bool {
+        const returned = host_pump.requeueParkedNodeActions(self.host, self.peer_handle);
+        self.flow.parked_returned = self.flow.parked_returned or returned;
+        const enliven_ready = self.flow.enliven == .pressured;
+        if (enliven_ready) self.flow.enliven = .ready;
+        return returned or enliven_ready;
     }
 
     /// One transport-ready packet: `prefixBytes()` followed by the owned
