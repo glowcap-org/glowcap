@@ -7,8 +7,7 @@ export async function runForeignFetch(managed: Runtime): Promise<void> {
 	const server = await tcp.listen("127.0.0.1", 0);
 	const targetPort = server.port;
 	let plainExport = -1n;
-	let exportReady!: () => void;
-	const exportKnown = new Promise<void>((resolve) => (exportReady = resolve));
+	const { promise: exportKnown, resolve: exportReady } = Promise.withResolvers<void>();
 
 	// Replace the first `desc:export0+` with `desc:export<P>+`. The spliced
 	// integer is whatever position the host allocated, which is not necessarily

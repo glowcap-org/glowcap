@@ -64,8 +64,8 @@ Deno.test("one replacement owns pending registration and synchronous refusal ret
 	const predecessor = ref();
 	f.answer(() => Promise.resolve(["alice", ID, predecessor]));
 	await f.registration.register("alice", "ocapn://alice.id");
-	let refuse!: (error: Error) => void;
-	f.answer(() => new Promise((_, reject) => refuse = reject));
+	const { promise, reject: refuse } = Promise.withResolvers<never>();
+	f.answer(() => promise);
 	const pending = f.registration.register("alice", "ocapn://alice.id");
 	const busy = await f.registration.register("alice", "ocapn://alice.id").catch((error) => error);
 	assert(busy instanceof Error, "a second replacement refuses before sending");

@@ -8,8 +8,7 @@ const denoTcp = Deno as unknown as { connect: TcpConnect };
 Deno.test("denoTcpChannel reports refusal while retiring a timed-out late connection", async () => {
 	takeRuntimeFailures();
 	const originalConnect = denoTcp.connect;
-	let publish!: (value: Deno.TcpConn) => void;
-	const connecting = new Promise<Deno.TcpConn>((resolve) => publish = resolve);
+	const { promise: connecting, resolve: publish } = Promise.withResolvers<Deno.TcpConn>();
 	denoTcp.connect = () => connecting;
 	const closeFailure = new Error("late socket close refused");
 	try {

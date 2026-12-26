@@ -82,10 +82,7 @@ try {
 	const sessionServing = session.serve();
 
 	// 4. Fetch and call, and host an object of our own for the callback leg.
-	let resolveNotify!: (value: string) => void;
-	const notifiedValue = new Promise<string>((r) => {
-		resolveNotify = r;
-	});
+	const { promise: notifiedValue, resolve: resolveNotify } = Promise.withResolvers<string>();
 	const collector = session.spawn((verb, args) => {
 		if (verb === "notify") resolveNotify(args[0] as string);
 		return null;

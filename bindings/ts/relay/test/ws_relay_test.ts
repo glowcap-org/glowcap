@@ -22,12 +22,12 @@ Deno.test("relayBytes rejects with its exact first I/O failure after teardown", 
 	const sink = {
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 	};
-	let finishChannelRead!: (value: Uint8Array | null) => void;
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
 	const channel = {
-		read: () => new Promise<Uint8Array | null>((resolve) => (finishChannelRead = resolve)),
+		read: () => channelRead.promise,
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 		close: () => {
-			finishChannelRead(null);
+			channelRead.resolve(null);
 			return Promise.reject(closeFailure);
 		},
 	};
@@ -52,7 +52,7 @@ Deno.test("relayBytes rejects with its exact first I/O failure after teardown", 
 
 Deno.test("relayBytes does not publish teardown-induced sibling cancellation", async () => {
 	const cancelled = new Error("read cancelled by relay teardown");
-	let cancelRead!: () => void;
+	const pending = Promise.withResolvers<never>();
 	const source = {
 		read: () => Promise.resolve(null),
 	};
@@ -60,10 +60,10 @@ Deno.test("relayBytes does not publish teardown-induced sibling cancellation", a
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 	};
 	const channel = {
-		read: () => new Promise<Uint8Array | null>((_resolve, reject) => (cancelRead = () => reject(cancelled))),
+		read: () => pending.promise,
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 		close: () => {
-			cancelRead();
+			pending.reject(cancelled);
 			return Promise.resolve();
 		},
 	};
@@ -75,16 +75,16 @@ Deno.test("relayBytes does not publish teardown-induced sibling cancellation", a
 
 Deno.test("relayBytes promotes a clean-path close refusal to the result", async () => {
 	const closeFailure = new Error("channel close failed");
-	let finishChannelRead!: (value: Uint8Array | null) => void;
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
 	try {
 		await relayBytes(
 			{ read: () => Promise.resolve(null) },
 			{ write: () => Promise.resolve() },
 			{
-				read: () => new Promise((resolve) => finishChannelRead = resolve),
+				read: () => channelRead.promise,
 				write: () => Promise.resolve(),
 				close: () => {
-					finishChannelRead(null);
+					channelRead.resolve(null);
 					return Promise.reject(closeFailure);
 				},
 			},
@@ -99,19 +99,17 @@ Deno.test("relayBytes promotes a clean-path close refusal to the result", async 
 });
 
 Deno.test("relayBytes joins both close barriers before settling", async () => {
-	let finishChannelRead!: (value: Uint8Array | null) => void;
-	let finishChannelClose!: () => void;
-	let finishSourceClose!: () => void;
-	const channelClosed = new Promise<void>((resolve) => finishChannelClose = resolve);
-	const sourceClosed = new Promise<void>((resolve) => finishSourceClose = resolve);
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
+	const { promise: channelClosed, resolve: finishChannelClose } = Promise.withResolvers<void>();
+	const { promise: sourceClosed, resolve: finishSourceClose } = Promise.withResolvers<void>();
 	const relayed = relayBytes(
 		{ read: () => Promise.resolve(null) },
 		{ write: () => Promise.resolve() },
 		{
-			read: () => new Promise((resolve) => finishChannelRead = resolve),
+			read: () => channelRead.promise,
 			write: () => Promise.resolve(),
 			close: () => {
-				finishChannelRead(null);
+				channelRead.resolve(null);
 				return channelClosed;
 			},
 		},
@@ -148,17 +146,17 @@ Deno.test("webSocketRelay closes without claiming a far channel when already can
 Deno.test("webSocketRelay cancellation joins pair-atomic teardown", async () => {
 	const ws = new FakeWebSocket();
 	const controller = new AbortController();
-	let finishFarRead!: (value: Uint8Array | null) => void;
+	const farRead = Promise.withResolvers<Uint8Array | null>();
 	let farClosed = false;
 	const relayed = webSocketRelay(
 		ws,
 		() =>
 			Promise.resolve({
-				read: () => new Promise<Uint8Array | null>((resolve) => finishFarRead = resolve),
+				read: () => farRead.promise,
 				write: () => Promise.resolve(),
 				close: () => {
 					farClosed = true;
-					finishFarRead(null);
+					farRead.resolve(null);
 					return Promise.resolve();
 				},
 			}),
@@ -520,16 +518,16 @@ Deno.test("webSocketChannel throws on a refused option and leaves the socket unt
 Deno.test("webSocketRelay runs the session on the limits it checked before the dial", async () => {
 	const ws = new FakeWebSocket();
 	const config: RelayConfig = { idleTimeoutMs: 0, maxBytesPerSession: 0 };
-	let finishDial!: (channel: RelayChannel) => void;
+	const dial = Promise.withResolvers<RelayChannel>();
 	let farClosed = 0;
 	const relayed = webSocketRelay(
 		ws,
-		() => new Promise<RelayChannel>((resolve) => finishDial = resolve),
+		() => dial.promise,
 		"dial failed",
 		config,
 	);
 	config.idleTimeoutMs = -1;
-	finishDial({
+	dial.resolve({
 		read: () => Promise.resolve(null),
 		write: () => Promise.resolve(),
 		close: () => (farClosed++, Promise.resolve()),

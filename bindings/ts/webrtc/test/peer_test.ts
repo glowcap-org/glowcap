@@ -8,7 +8,7 @@ import {
 } from "@glowcap/abi";
 import { acceptRemoteCandidate } from "../exchange.ts";
 import { RtcPeer } from "../peer.ts";
-import { assertDeepEquals, deferred } from "../../test/assert.ts";
+import { assertDeepEquals } from "../../test/assert.ts";
 import { fakeChannel, installFakePeerConnection } from "./fake_peer_connection.ts";
 
 async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
@@ -112,7 +112,7 @@ Deno.test("RtcPeer surfaces a queued ICE failure without stranding later candida
 });
 
 Deno.test("RtcPeer bounds the installed remote-candidate chain", async () => {
-	const held = deferred();
+	const held = Promise.withResolvers<void>();
 	const fake = installFakePeerConnection(async () => await held.promise);
 	try {
 		const peer = new RtcPeer({ offerer: false });
@@ -135,8 +135,8 @@ Deno.test("RtcPeer bounds the installed remote-candidate chain", async () => {
 });
 
 Deno.test("closing RtcPeer stops queued candidates before they reach RTCPeerConnection", async () => {
-	const entered = deferred();
-	const held = deferred();
+	const entered = Promise.withResolvers<void>();
+	const held = Promise.withResolvers<void>();
 	const fake = installFakePeerConnection(() => {
 		entered.resolve();
 		return held.promise;
@@ -222,7 +222,7 @@ Deno.test("RtcPeer measures remote-candidate text in UTF-8 bytes", async () => {
 });
 
 Deno.test("RtcPeer bounds pending remote-candidate bytes", async () => {
-	const held = deferred();
+	const held = Promise.withResolvers<void>();
 	const fake = installFakePeerConnection(async () => await held.promise);
 	try {
 		const peer = new RtcPeer({ offerer: false });

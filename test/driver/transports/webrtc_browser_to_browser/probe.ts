@@ -28,11 +28,15 @@ interface Signal {
 	candidate?: RTCIceCandidateInit;
 }
 
+type Verdict = { ok: boolean; reason?: string };
+
+type Ending = { failed: boolean; reason: string };
+
 // Declared as a global rather than on `Window`: this module reaches it through
 // `globalThis`, and only a global `var` is visible on that type.
 declare global {
-	var __verdict: Promise<{ ok: boolean; reason?: string }>;
-	var __ending: Promise<{ failed: boolean; reason: string }>;
+	var __verdict: Promise<Verdict>;
+	var __ending: Promise<Ending>;
 }
 
 const params = new URLSearchParams(location.search);
@@ -43,13 +47,12 @@ const status = (s: string): void => {
 	if (el) el.textContent = s;
 };
 
-let resolveVerdict!: (v: { ok: boolean; reason?: string }) => void;
-globalThis.__verdict = new Promise((res) => (resolveVerdict = res));
-let resolveEnding!: (v: { failed: boolean; reason: string }) => void;
-globalThis.__ending = new Promise((res) => (resolveEnding = res));
+const { promise: verdict, resolve: resolveVerdict } = Promise.withResolvers<Verdict>();
+globalThis.__verdict = verdict;
+const { promise: ending, resolve: resolveEnding } = Promise.withResolvers<Ending>();
+globalThis.__ending = ending;
 
-let resolveRemoteId!: (designator: string) => void;
-const remoteId = new Promise<string>((res) => (resolveRemoteId = res));
+const { promise: remoteId, resolve: resolveRemoteId } = Promise.withResolvers<string>();
 
 async function main(): Promise<void> {
 	const stack = await init({ wasm: fetch("/glowcap_host.wasm") });
@@ -70,8 +73,7 @@ async function main(): Promise<void> {
 		// The WebSocket becomes the connector's signaling authority: the offer rides
 		// out and resolves with the answer, candidates trickle both ways, and the
 		// answerer's identity pins the keyed dial.
-		let resolveAnswer!: (sdp: string) => void;
-		const answerSdp = new Promise<string>((res) => (resolveAnswer = res));
+		const { promise: answerSdp, resolve: resolveAnswer } = Promise.withResolvers<string>();
 		let remoteCandidates: ((ice: string) => void) | null = null;
 		// The Runtime runs its own Host, and the offer names that Host's key.
 		let ownKey = "";

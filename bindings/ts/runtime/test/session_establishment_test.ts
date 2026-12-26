@@ -87,17 +87,15 @@ for (const side of ["dial", "accept"] as const) {
 
 Deno.test("Host.enliven refuses with would-block while the peer's handshake is in flight", async () => {
 	const host = new Host();
-	let reading!: () => void;
-	const started = new Promise<void>((resolve) => reading = resolve);
-	let release!: () => void;
-	const released = new Promise<null>((resolve) => release = () => resolve(null));
+	const { promise: started, resolve: reading } = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<null>();
 	const channel: Channel = {
 		read() {
 			reading();
-			return released;
+			return released.promise;
 		},
 		write: () => Promise.resolve(),
-		close: release,
+		close: () => released.resolve(null),
 	};
 	const dial = Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:1"), channel, 5000, null);
 	const settled = dial.then(() => null, (error: unknown) => error);

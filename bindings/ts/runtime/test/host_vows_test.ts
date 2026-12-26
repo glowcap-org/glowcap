@@ -15,7 +15,7 @@ import { bareLocator, formatSturdyRef, parseSturdyRef } from "../locator.ts";
 import { awaitMinted, finishFetch, type PromiseFactoryHandle, promiseFor, RemotePromise } from "../promise.ts";
 import { type Channel, type LoopChannel, Session } from "../session.ts";
 import { type Argument, Forward, Ref, refFromId } from "../value.ts";
-import { assert, assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
+import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
 import { within } from "../../test/channel_pair.ts";
 import { type Rig, withRig } from "../../test/ending_rig.ts";
 
@@ -228,8 +228,7 @@ for (const mode of ["minted", "remote"] as const) {
 	for (const progress of ["reject", "throw", "late"] as const) {
 		Deno.test(`${mode} vow observation owns settlement after progress ${progress}`, async () => {
 			const failure = new GlowcapError(CLOSED, "session closing");
-			let rejectSettlement!: (failure: unknown) => void;
-			const settled = new Promise<null>((_resolve, reject) => rejectSettlement = reject);
+			const { promise: settled, reject: rejectSettlement } = Promise.withResolvers<null>();
 			const unhandled: Promise<unknown>[] = [];
 			const record = (event: PromiseRejectionEvent) => {
 				event.preventDefault();
@@ -276,12 +275,9 @@ for (const mode of ["minted", "remote"] as const) {
 }
 
 Deno.test("vow observation drives progress before waiting for a successful settlement", async () => {
-	let resolveSettlement!: (value: null) => void;
-	const settled = new Promise<null>((resolve) => resolveSettlement = resolve);
-	let releaseProgress!: () => void;
-	const progress = new Promise<void>((resolve) => releaseProgress = resolve);
-	let kicked!: () => void;
-	const didKick = new Promise<void>((resolve) => kicked = resolve);
+	const { promise: settled, resolve: resolveSettlement } = Promise.withResolvers<null>();
+	const { promise: progress, resolve: releaseProgress } = Promise.withResolvers<void>();
+	const { promise: didKick, resolve: kicked } = Promise.withResolvers<void>();
 	const handle = {
 		ptr: 0n,
 		hostOwner: { discardGcArgument() {} },
@@ -311,10 +307,8 @@ for (const first of ["settlement", "progress"] as const) {
 	Deno.test(`vow observation keeps progress failure authority when ${first} fails first`, async () => {
 		const settlementFailure = new Error("remote settlement failed");
 		const progressFailure = new Error("local progress failed");
-		let rejectSettlement!: (error: unknown) => void;
-		const settled = new Promise<null>((_resolve, reject) => rejectSettlement = reject);
-		let rejectProgress!: (error: unknown) => void;
-		const progress = new Promise<void>((_resolve, reject) => rejectProgress = reject);
+		const { promise: settled, reject: rejectSettlement } = Promise.withResolvers<null>();
+		const { promise: progress, reject: rejectProgress } = Promise.withResolvers<void>();
 		const handle = {
 			ptr: 0n,
 			hostOwner: { discardGcArgument() {} },
@@ -349,8 +343,7 @@ for (const first of ["settlement", "progress"] as const) {
 
 Deno.test("vow rejection waits for successful progress before escaping", async () => {
 	const failure = new Error("remote settlement failed");
-	let releaseProgress!: () => void;
-	const progress = new Promise<void>((resolve) => releaseProgress = resolve);
+	const { promise: progress, resolve: releaseProgress } = Promise.withResolvers<void>();
 	const handle = {
 		ptr: 0n,
 		hostOwner: { discardGcArgument() {} },
@@ -408,7 +401,7 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 	// Stands in for all but one of a cap's worth of told behaviors still running.
 	host.toldRunning = BINDING_BEHAVIOR_TASK_CAP - 1;
 	try {
-		const gate = deferred();
+		const gate = Promise.withResolvers<void>();
 		const started: (string | null)[] = [];
 		const actor = host.spawn(async (verb) => {
 			started.push(verb);

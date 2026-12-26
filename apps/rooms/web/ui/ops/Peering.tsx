@@ -73,10 +73,11 @@ export function PeeringPane(
 			asked.current = as;
 			setPublished("");
 			const why = await session.publishPeeredRoom(chosen.key, as);
-			if (why !== "") return why;
-			setPublished(peeringListedAs(as));
-			setNamed(null);
-			return undefined;
+			if (why === "") {
+				setPublished(peeringListedAs(as));
+				setNamed(null);
+			}
+			return why;
 		},
 		(why) => publishRefused(asked.current, why),
 		state !== null,

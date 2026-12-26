@@ -369,7 +369,7 @@ export function updateSessionEndpoint(
 		// Asking for an attribution on an end attached to nobody is a mistake
 		// worth a message. Carrying one over from before the detach is not: the
 		// author moved the end off its peer, and the evidence went with it.
-		if (patch.attributedBy !== undefined && patch.attributedBy !== null) {
+		if (patch.attributedBy != null) {
 			ctx.emitError(validationError(
 				"Nothing can attribute an end to nobody.",
 				"Attach the end to a peer first, then say what attributed it.",

@@ -91,10 +91,8 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let toolReady!: () => void;
-		const toolPublished = new Promise<void>((r) => (toolReady = r));
-		let proxyReady!: () => void;
-		const proxyPublished = new Promise<void>((r) => (proxyReady = r));
+		const { promise: toolPublished, resolve: toolReady } = Promise.withResolvers<void>();
+		const { promise: proxyPublished, resolve: proxyReady } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -280,8 +278,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let markPublished!: () => void;
-		const published = new Promise<void>((resolve) => (markPublished = resolve));
+		const { promise: published, resolve: markPublished } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -379,10 +376,8 @@ export async function run(managed: Runtime): Promise<void> {
 		const captpHost = new Host();
 		const server = await tcp.listen("127.0.0.1", 0, { host: captpHost });
 		const port = server.port;
-		let acceptedResolve!: () => void;
-		const accepted = new Promise<void>((resolve) => acceptedResolve = resolve);
-		let duringResolve!: (released: boolean) => void;
-		const during = new Promise<boolean>((resolve) => duringResolve = resolve);
+		const { promise: accepted, resolve: acceptedResolve } = Promise.withResolvers<void>();
+		const { promise: during, resolve: duringResolve } = Promise.withResolvers<boolean>();
 		captpHost.publish("svc", (verb) => {
 			if (verb !== "release-host") return null;
 			void captpHost.close();
@@ -435,10 +430,8 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let markServerObserved!: () => void;
-		const serverObserved = new Promise<void>((resolve) => (markServerObserved = resolve));
-		let markClientObserved!: () => void;
-		const clientObserved = new Promise<void>((resolve) => (markClientObserved = resolve));
+		const { promise: serverObserved, resolve: markServerObserved } = Promise.withResolvers<void>();
+		const { promise: clientObserved, resolve: markClientObserved } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {

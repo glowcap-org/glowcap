@@ -345,8 +345,7 @@ const deadline = setTimeout(() => {
 }, TEST_TIMEOUT_MS);
 
 const staticAbort = new AbortController();
-let announceHttp!: (port: number) => void;
-const httpReady = new Promise<number>((resolve) => announceHttp = resolve);
+const { promise: httpReady, resolve: announceHttp } = Promise.withResolvers<number>();
 const served = new Map<string, number>();
 /** Every request the page made outside the directory it is published under. */
 const strays: string[] = [];

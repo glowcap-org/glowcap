@@ -272,8 +272,7 @@ Deno.test("every member's settings stay open in the session's view, and a change
 
 Deno.test("a setting press keeps one posted act and settles on the observed value", async () => {
 	let current = "small";
-	let acknowledge!: () => void;
-	const posted = new Promise<void>((resolve) => acknowledge = resolve);
+	const { promise: posted, resolve: acknowledge } = Promise.withResolvers<void>();
 	const acts: unknown[][] = [];
 	const press = actPress("set", at("bo"), {
 		act: (...asked) => {
