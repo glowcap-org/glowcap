@@ -12,7 +12,7 @@
          "ffi-host.rkt"
          "errors.rkt"
          "value.rkt"
-         (only-in "abi-value.rkt" ref->c)
+         (only-in "abi-value.rkt" ref->c args<-c)
          "vat.rkt"
          "host/state.rkt"
          "action.rkt"
@@ -31,14 +31,12 @@
          host-release-reference!
          release-vow-unit!
          release-retain!
-         track-ref!
          track-vow!
          park-vow-release!
          release-resolver!
+         read-turn-arguments
          track-host-argument!
          discard-host-argument!
-         track-argument!
-         track-arguments!
          drain-gc!
          drain-host-gc!
          host-gc-pending?
@@ -56,17 +54,15 @@
 ;; Fresh releases wake the Host. Refusals wait for a retry tick or another
 ;; drain. All queue mutations occur in atomic sections. A retired state
 ;; discards both queues without walking a backlog held by late finalizers.
-(struct gc-state (queued kept retired?) #:mutable)
-
-(define (make-gc-state)
-  (gc-state (make-queue) (make-queue) #f))
+;; One weak link per queue. A finalizer captures only the queue and its ticket.
+(struct gc-state (owner [queued #:mutable] [kept #:mutable] [retired? #:mutable]))
 
 (define (host-gc-state m)
-  (hash-ref! gc-states m make-gc-state))
+  (hash-ref! gc-states m (lambda () (gc-state (make-weak-box m) (make-queue) (make-queue) #f))))
 
 ;; Finalizers only enqueue and wake the Host owner, in one atomic section. Answers
 ;; whether the queue took the releases.
-(define (enqueue-releases! weak-host gs releases)
+(define (enqueue-releases! gs releases)
   (call-as-atomic
    (lambda ()
      (define queued (gc-state-queued gs))
@@ -75,12 +71,12 @@
           (let ()
             (for ([release (in-list releases)])
               (enqueue! queued release))
-            (define m (weak-box-value weak-host))
+            (define m (weak-box-value (gc-state-owner gs)))
             (when m (host-bump-progress! m))
             #t)))))
 
-(define (queue-release! weak-host gs release)
-  (enqueue-releases! weak-host gs (list release)))
+(define (queue-release! gs release)
+  (enqueue-releases! gs (list release)))
 
 (define (retire-host-gc! m)
   (define gs (hash-ref gc-states m #f))
@@ -113,60 +109,59 @@
 (define (session-gc-enabled? c)
   (and c (hash-ref gc-enabled-connections c #f) #t))
 
-;; Register one projected capability occurrence when GC is on. The finalizer captures
-;; only the integer Host id, never the `ref`, so it cannot resurrect
-;; the handle whose death it waits on.
-(define (track-ref! c capability)
-  (when (session-gc-enabled? c)
-    (track-host-ref! (session-host c) capability))
-  capability)
-
-(define (track-host-ref! m capability)
-  (define gs (host-gc-state m))
+(define (track-host-ref! gs capability)
   (when (ref? capability)
     (define id (ref-id capability))
     (define prior (hash-ref ref-gc-tokens capability #f))
     (when prior (set-box! prior #f))
     (define armed (box #t))
-    (define weak-host (make-weak-box m))
     (hash-set! ref-gc-tokens capability armed)
     (register-finalizer capability
                         (lambda (_)
                           (when (unbox armed)
-                            (queue-release! weak-host gs (cons 'ref id))))))
+                            (queue-release! gs (cons 'ref id))))))
   capability)
 
 ;; Every public far-vow handle owns one FFI Host vow independently of the
 ;; opt-in capability GC policy. Its finalizer parks only the id; the Host loop
 ;; performs the release and publishes op:gc-answers. Spending `armed` and queuing
 ;; the release are one atomic section, so the vow never counts as released unheard.
-(define (queue-vow-release! weak-host gs id armed)
+(define (queue-vow-release! gs id armed)
   (call-as-atomic
    (lambda ()
      (when (and armed (unbox armed))
        (set-box! armed #f)
-       (queue-release! weak-host gs (cons 'vow id))))))
+       (queue-release! gs (cons 'vow id))))))
 
 (define (park-vow-release! m id armed)
-  (queue-vow-release! (make-weak-box m) (host-gc-state m) id armed))
+  (queue-vow-release! (host-gc-state m) id armed))
 
 (define (track-vow! m vow id armed take-unobserved!)
-  (define weak-host (make-weak-box m))
   (define gs (host-gc-state m))
   (register-finalizer vow
                       (lambda (unreachable)
                         (define outcome (take-unobserved! unreachable))
-                        (when outcome (queue-argument! weak-host gs (cdr outcome)))
-                        (queue-vow-release! weak-host gs id armed))))
+                        (when outcome (queue-argument! gs (cdr outcome)))
+                        (queue-vow-release! gs id armed))))
 
-;; Attach one finalizer unit to every capability occurrence in a value the
-;; FFI Host has just projected. Container identity stays unchanged; equal
-;; ids in separate leaves receive separate death rites because
-;; the FFI projection minted one Host retain per occurrence.
-(define (track-argument! c value)
-  (when (session-gc-enabled? c)
-    (track-host-argument! (session-host c) value))
-  value)
+(define (read-turn-arguments arriving ptr count)
+  (cond
+    [(or (zero? count) (not (session-gc-enabled? arriving))) (args<-c ptr count)]
+    [else
+     (define gs (host-gc-state (session-host arriving)))
+     ;; A failed registration still owes the suffix of the transferred tree.
+     (define failure #f)
+     (define (project id)
+       (define ref (make-ref/internal id))
+       (unless failure
+         (with-handlers ([raised-failure? (lambda (e) (set! failure (box e)))])
+           (track-host-ref! gs ref)))
+       ref)
+     (define args (args<-c ptr count project))
+     (when failure
+       (queue-argument! gs args)
+       (raise (unbox failure)))
+     args]))
 
 (define (for-each-ref value visit)
   (let walk ([value value])
@@ -179,27 +174,24 @@
        (for-each (lambda (entry) (walk (cdr entry))) (struct-arg-entries value))])))
 
 (define (track-host-argument! m value)
-  (for-each-ref value (lambda (capability) (track-host-ref! m capability)))
+  (define gs (host-gc-state m))
+  (for-each-ref value (lambda (capability) (track-host-ref! gs capability)))
   value)
 
 ;; The projection belongs to the binding until the first successful return
 ;; or listener handoff. Queue one release for each unexposed occurrence.
 (define (discard-host-argument! m value)
   (define gs (hash-ref gc-states m #f))
-  (when gs (queue-argument! (make-weak-box m) gs value)))
+  (when gs (queue-argument! gs value)))
 
-(define (queue-argument! weak-host gs value)
+(define (queue-argument! gs value)
   (define releases '())
   (for-each-ref value
                 (lambda (capability)
                   (define prior (hash-ref ref-gc-tokens capability #f))
                   (when prior (set-box! prior #f))
                   (set! releases (cons (cons 'ref (ref-id capability)) releases))))
-  (enqueue-releases! weak-host gs (reverse releases)))
-
-(define (track-arguments! c values)
-  (for-each (lambda (value) (track-argument! c value)) values)
-  values)
+  (enqueue-releases! gs (reverse releases)))
 
 ;; Release one vow on the thread that is done with it. It goes through the queue, so one
 ;; the Host has no memory for is tried again, and one released inside a turn waits for
@@ -211,7 +203,7 @@
 ;; Give up a deferred answer, whose caller hears `reason`. It goes through the same queue,
 ;; so the Host owns any later failure.
 (define (release-resolver! m id reason)
-  (queue-release! (make-weak-box m) (host-gc-state m)
+  (queue-release! (host-gc-state m)
                   (list 'resolver id (string->bytes/utf-8 reason)))
   (drain-parked! m))
 
@@ -259,18 +251,17 @@
 ;; Adopt one C retain or transfer it to the Host release queue on failure.
 (define (adopt-host-reference m id [install! void])
   (define gs (host-gc-state m))
-  (define weak-host (make-weak-box m))
   (define projected #f)
   (with-handlers ([(lambda (_) #t)
                    (lambda (failure)
                      (when projected
                        (define token (hash-ref ref-gc-tokens projected #f))
                        (when token (set-box! token #f)))
-                     (queue-release! weak-host gs (cons 'ref id))
+                     (queue-release! gs (cons 'ref id))
                      (raise failure))])
     (install!)
     (set! projected (make-ref/internal id))
-    (track-host-ref! m projected)))
+    (track-host-ref! gs projected)))
 
 ;; An explicit refusal leaves the occurrence with the caller. A failure
 ;; after consumption belongs to the Host, even if the following drain fails.
@@ -424,8 +415,8 @@
   (check-equal? (reverse committed) '((ref . 21) (ref . 22)))
   (check-equal? (queue->list interrupted) '())
 
-  (define retired (make-gc-state))
+  (define retired (host-gc-state #f))
   (set-gc-state-retired?! retired #t)
   (check-false
-   (queue-release! (make-weak-box #f) retired (cons 'ref 21)))
+   (queue-release! retired (cons 'ref 21)))
   (check-equal? (queue->list (gc-state-queued retired)) '()))

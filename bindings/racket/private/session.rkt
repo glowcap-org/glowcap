@@ -68,7 +68,7 @@
                      (void))])
     (handle-transport-loss! c)))
 
-;; Distributed GC (`session-with-gc!` / `track-argument!` / `drain-gc!`) lives in
+;; Distributed GC (`session-with-gc!` / `drain-gc!`) lives in
 ;; `private/gc.rkt`.
 
 ;; ── The action drain ──────────────────────────────────────────────────────────
