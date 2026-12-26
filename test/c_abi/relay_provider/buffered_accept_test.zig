@@ -58,6 +58,14 @@ fn serveBufferedRegistration(
 }
 
 test "relay C accept publishes payload buffered by the registered listener" {
+    try exerciseRegistration(.normal);
+}
+
+test "relay C listener stop settles after the reactor has exited" {
+    try exerciseRegistration(.reactor_failure);
+}
+
+fn exerciseRegistration(ending: enum { normal, reactor_failure }) !void {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
 
@@ -102,9 +110,10 @@ test "relay C accept publishes payload buffered by the registered listener" {
             diagnostic.len,
             &diagnostic_len,
         );
-        if (result != c.GLOWCAP_OK)
+        const expected = c.ReleaseResult.consumed(if (ending == .normal) c.GLOWCAP_OK else c.GLOWCAP_ERR_IO);
+        if (result != expected.raw())
             std.debug.print("relay runtime release: {s}\n", .{diagnostic[0..diagnostic_len]});
-        std.testing.expectEqual(c.GLOWCAP_OK, result) catch unreachable;
+        std.testing.expectEqual(expected.raw(), result) catch unreachable;
     }
 
     var provider: c.GlowcapTransportProvider = undefined;
@@ -178,6 +187,15 @@ test "relay C accept publishes payload buffered by the registered listener" {
     try std.testing.expectEqual(@as(isize, 0), table.try_read.?(table.ctx, conn, &payload, payload.len));
     try wait.untilFlag(io, wait.default_deadline_ms, &close_answered);
     try wait.untilFlag(io, wait.default_deadline_ms, &replacement_ready);
+    if (ending == .reactor_failure) {
+        relay_archive.white_box.failReactor(runtime, error.WakeDrainFailed);
+        _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_IO, table.stop_listen.?(listener, &failure));
+        try std.testing.expectEqualStrings("WakeDrainFailed", failure.primary_name.?[0..failure.primary_name_len]);
+        relay_joined = true;
+        try relay.await(io);
+        return;
+    }
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.stop_listen.?(listener, &failure));
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_LISTEN);
     try std.testing.expectEqual(c.GLOWCAP_OK, table.stop_listen.?(listener, &failure));

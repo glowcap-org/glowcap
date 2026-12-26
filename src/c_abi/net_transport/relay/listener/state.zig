@@ -18,7 +18,8 @@ pub fn State(comptime Runtime: type) type {
         stopped: std.atomic.Value(bool) = .init(false),
         closed: std.atomic.Value(bool) = .init(false),
         failed: std.atomic.Value(bool) = .init(false),
-        retired: std.atomic.Value(bool) = .init(false),
+        /// Under the runtime lock. No reactor poll still borrows this listener.
+        retired: bool = false,
         events: std.atomic.Value(u32) = .init(0),
         failure_mutex: net.sync.SpinLock = .{},
         failure: ?foundation.FailureChain = null,
