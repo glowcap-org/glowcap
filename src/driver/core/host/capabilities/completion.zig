@@ -46,12 +46,14 @@ fn acquireValues(retained: *Retains, values: []const value_mod.Value) !void {
     for (values) |*value| try value.forEachCapability(retained, Retains.acquire);
 }
 
-/// Release exactly the prefix `acquireValues` took. Only that prefix is a
+/// Release exactly the prefix acquired in traversal order. Only that prefix is a
 /// rollback receipt: the suffix may be overdeep or invalid, which is why
 /// acquisition refused in the first place, so the walk stops at the last
 /// released occurrence instead of visiting it.
-fn rollbackValues(retained: *Retains, values: []const value_mod.Value) void {
-    for (values) |*value| value.forEachCapability(retained, Retains.rollback) catch |err| {
+pub fn rollbackValues(self: *Host, values: []const value_mod.Value, count: usize) void {
+    if (count == 0) return;
+    var retained = Retains{ .host = self, .count = count };
+    for (values) |*value| value.forEachCapability(&retained, Retains.rollback) catch |err| {
         std.debug.assert(err == error.RollbackComplete);
         return;
     };
@@ -61,7 +63,7 @@ pub fn projectOwnedValue(self: *Host, value: value_mod.Value, context: anytype, 
     self.assertOwner();
     var retained = Retains{ .host = self };
     const values = (&value)[0..1];
-    errdefer if (retained.count != 0) rollbackValues(&retained, values);
+    errdefer rollbackValues(self, values, retained.count);
     try acquireValues(&retained, values);
     return try project(context, value);
 }
@@ -93,7 +95,7 @@ pub fn ownValue(self: *Host, allocator: std.mem.Allocator, value: value_mod.Valu
 pub fn retainValues(self: *Host, values: []const value_mod.Value) !void {
     self.assertOwner();
     var retained = Retains{ .host = self };
-    errdefer if (retained.count != 0) rollbackValues(&retained, values);
+    errdefer rollbackValues(self, values, retained.count);
     acquireValues(&retained, values) catch |err| return switch (err) {
         error.CapabilityClosed => error.UnknownCapability,
         else => err,

@@ -68,9 +68,9 @@ fn beginDeliverNamedValues(
     const arena = try pending.begin(&session.served, &self.vat, mode, verb, terminal);
     errdefer pending.msg_arena.deinit();
     pending.completion = namedCompletion(session);
-    const snapshot = try promise_values.cloneForSend(self, arena, values);
-    errdefer self.releaseCapabilityRetains(snapshot.retained);
-    pending.held = .{ .ctx = session, .values = snapshot.values, .deliver = deliverHeldValues };
+    const held = try promise_values.cloneForFetch(self, arena, values);
+    errdefer lower.releaseValueCapabilitiesTerminal(self, held);
+    pending.held = .{ .ctx = session, .values = held, .deliver = deliverHeldValues };
     try session.served.armNamedFetch(&self.vat, pending, name);
     namedBegun(self, session);
 }

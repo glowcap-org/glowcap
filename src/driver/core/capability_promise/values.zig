@@ -1,4 +1,4 @@
-//! Owned Passable snapshots queued behind unresolved capability promises.
+//! Values held while a promise settles or a named target is fetched.
 //!
 //! Caller values are borrowed and the eventual destination session is not yet
 //! known. This clone retains every nested Host capability while one arena owns
@@ -7,6 +7,7 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
+const completion = @import("../host/capabilities/completion.zig");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const settled_data = @import("settled_data.zig");
@@ -38,16 +39,31 @@ pub fn cloneForSend(
         .host = self,
         .allocator = allocator,
         .room = settled_data.Room.forSend(self),
+        .receipt = .{ .cursor = .empty },
     };
-    errdefer self.releaseCapabilityRetains(copy.retained.items);
+    errdefer self.releaseCapabilityRetains(copy.receipt.cursor.items);
     const owned = try copy.slice(values, 0);
-    return .{ .values = owned, .retained = copy.retained.items };
+    return .{ .values = owned, .retained = copy.receipt.cursor.items };
+}
+
+/// A fetch releases its entire message at once. On copy failure the source
+/// still names the acquired prefix. Only a queued promise needs a cursor
+/// to resume a partial release after the source has gone away.
+pub fn cloneForFetch(host: *Host, allocator: std.mem.Allocator, values: []const value_mod.Value) CloneError![]const value_mod.Value {
+    var copy = SendCopy{
+        .host = host,
+        .allocator = allocator,
+        .room = settled_data.Room.forSend(host),
+        .receipt = .{ .prefix = 0 },
+    };
+    errdefer completion.rollbackValues(host, values, copy.receipt.prefix);
+    return copy.slice(values, 0);
 }
 
 const SendCopy = struct {
     host: *Host,
     allocator: std.mem.Allocator,
-    retained: std.ArrayList(capability.Ref) = .empty,
+    receipt: union(enum) { cursor: std.ArrayList(capability.Ref), prefix: usize },
     room: settled_data.Room,
 
     fn slice(self: *SendCopy, values: []const value_mod.Value, depth: usize) CloneError![]value_mod.Value {
@@ -67,7 +83,10 @@ const SendCopy = struct {
                 try settled_data.fits(self.host, &self.room, &value, depth);
                 const owned = try self.host.capabilities.retainResolved(ref);
                 errdefer _ = self.host.capabilities.release(self.host.allocator, owned, 1) catch unreachable;
-                try self.retained.append(self.allocator, owned);
+                switch (self.receipt) {
+                    .cursor => |*refs| try refs.append(self.allocator, owned),
+                    .prefix => |*count| count.* += 1,
+                }
                 break :blk .{ .capability = owned };
             },
             .@"error" => |reason| .{ .@"error" = .{

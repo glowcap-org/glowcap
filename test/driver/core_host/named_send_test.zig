@@ -61,14 +61,22 @@ fn namedSend(home: Home, tell: bool) !void {
     const widget = try client.liftCapability(gift_pair.a, try widget_wire.require());
 
     var pending: driver.PendingSend = undefined;
-    defer pending.deinit();
     var outcome = Outcome{};
     const args = [_]driver.core.Value{.{ .capability = widget }};
     const terminal: glowcap.actors.Listener = .{ .ctx = &outcome, .func = Outcome.record };
+    // A failed copy must release exactly the occurrences it reached,
+    // even if the next handle belongs to a different Host.
+    const foreign = try other.retainLocalCapability(try other.vat.spawn(Widget, .{}));
+    defer other.releaseCapabilityTerminal(foreign);
+    const invalid = [_]driver.core.Value{.{ .list = &.{ args[0], args[0], .{ .capability = foreign } } }};
+    const before = client.capabilities.retainCount(widget);
+    try std.testing.expectError(error.UnknownCapability, client.beginSendNamedValues(to_server.a, &pending, "sink", "poke", &invalid, terminal));
+    try std.testing.expectEqual(before, client.capabilities.retainCount(widget));
     if (tell)
         try client.beginTellNamedValues(to_server.a, &pending, "sink", "poke", &args, terminal)
     else
         try client.beginSendNamedValues(to_server.a, &pending, "sink", "poke", &args, terminal);
+    defer pending.deinit();
     try client.releaseCapability(widget, 1);
 
     try pumpToQuiescence(allocator, &hosts, &.{ to_server, to_other }, &dials);
