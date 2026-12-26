@@ -134,33 +134,41 @@ pub(crate) enum Released {
 }
 
 impl Released {
+	// A positive result already consumed the release, even when it encodes
+	// a failure. Decide retry on the original sign before decoding it.
+	fn retryable(rc: i32) -> bool {
+		matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK)
+	}
+
 	pub(crate) fn from_result(rc: i32) -> Self {
 		let result = crate::host::check_host(sys::release_result_code(rc));
 		match result {
-			Err(error) if matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK) => Self::Kept(error),
+			Err(error) if Self::retryable(rc) => Self::Kept(error),
 			result => Self::Done(result),
 		}
 	}
 }
 
 fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: impl Fn(u64) -> i32) -> bool {
-	let mut kept = Vec::new();
+	// Try the starting batch once. A callback may park more work during
+	// release, so let go of the borrow before crossing the ABI.
+	let count = parked.borrow().len();
 	let mut released = false;
-	loop {
+	for _ in 0..count {
 		let Some(id) = parked.borrow_mut().pop_front() else {
 			break;
 		};
-		match Released::from_result(release(id)) {
-			Released::Done(result) => {
-				released = true;
-				if let Err(error) = result {
-					host.report_host_failure("host.release", &error);
-				}
-			}
-			Released::Kept(_) => kept.push(id),
+		let rc = release(id);
+		if Released::retryable(rc) {
+			// Reuse queue space without copying an error nobody will read.
+			parked.borrow_mut().push_back(id);
+			continue;
+		}
+		released = true;
+		if let Err(error) = crate::host::check_host(sys::release_result_code(rc)) {
+			host.report_host_failure("host.release", &error);
 		}
 	}
-	parked.borrow_mut().extend(kept);
 	released
 }
 
@@ -319,6 +327,24 @@ mod tests {
 			assert!(!release_each(&owner.shared(), &queue, release), "none left the queue");
 		}
 		assert!(owner.take_failures().unwrap().is_empty());
+	}
+
+	#[test]
+	fn a_release_pass_leaves_retries_and_callback_work_in_order() {
+		let owner = crate::Host::new_host();
+		let queue = RefCell::new(VecDeque::from([1, 2, 3]));
+		assert!(release_each(&owner.shared(), &queue, |id| match id {
+			1 => sys::ERR_INTERNAL,
+			2 => {
+				queue.borrow_mut().push_back(4);
+				sys::OK
+			}
+			3 => sys::WOULD_BLOCK,
+			_ => panic!("the pass ran a callback's new release"),
+		}));
+		assert_eq!(*queue.borrow(), [1, 4, 3]);
+		assert!(!release_each(&owner.shared(), &queue, |_| sys::WOULD_BLOCK));
+		assert_eq!(*queue.borrow(), [1, 4, 3]);
 	}
 
 	#[test]

@@ -129,16 +129,16 @@ pub fn beginPrepared(owner: *h.Attachment, allocator: std.mem.Allocator, scratch
     errdefer owner.reference_saves -= 1;
     const self = try allocator.create(State);
     errdefer allocator.destroy(self);
-    const retains = try owner.host.retainValueCapabilities(scratch, &.{.{ .capability = capability }});
-    errdefer owner.host.releaseCapabilityRetains(retains);
+    const retained = try owner.retainOccurrence(capability);
+    errdefer owner.host.releaseCapabilityRetains(&.{retained});
     if (owner.capture(target)) |edge| {
-        self.* = .{ .owner = owner, .allocator = allocator, .capability = retains[0], .recipe = .{ .edge = edge }, .state = .ready };
+        self.* = .{ .owner = owner, .allocator = allocator, .capability = retained, .recipe = .{ .edge = edge }, .state = .ready };
         return @ptrCast(self);
     } else |err| if (err != error.NotDurable) return err;
     if (owner.options.reference_scope) |scope| {
         if (scope.capture(owner, target)) |local| {
             const bytes = try allocator.dupe(u8, local.attachment);
-            self.* = .{ .owner = owner, .allocator = allocator, .capability = retains[0], .recipe = .{ .recipe = .{ .local = .{ .attachment = bytes, .target = local.target } } }, .bytes = bytes, .state = .ready };
+            self.* = .{ .owner = owner, .allocator = allocator, .capability = retained, .recipe = .{ .recipe = .{ .local = .{ .attachment = bytes, .target = local.target } } }, .bytes = bytes, .state = .ready };
             return @ptrCast(self);
         } else |err| if (err != error.NotDurable) return err;
     }
@@ -153,7 +153,7 @@ pub fn beginPrepared(owner: *h.Attachment, allocator: std.mem.Allocator, scratch
     const written = try model.uri.writeSturdyrefForProfileBounded(.v1_0, sturdy, bytes);
     std.debug.assert(written.complete and written.len == length);
     const enliven = if (work) |lease| try lease.enliven(owner.host, allocator, sturdy) else try owner.host.enlivenCapability(allocator, sturdy);
-    self.* = .{ .owner = owner, .allocator = allocator, .capability = retains[0], .recipe = .{ .recipe = .{ .foreign = bytes } }, .bytes = bytes, .enliven = enliven, .state = .pending };
+    self.* = .{ .owner = owner, .allocator = allocator, .capability = retained, .recipe = .{ .recipe = .{ .foreign = bytes } }, .bytes = bytes, .enliven = enliven, .state = .pending };
     _ = self.result();
     return @ptrCast(self);
 }

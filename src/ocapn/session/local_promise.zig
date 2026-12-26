@@ -165,7 +165,6 @@ pub fn releaseOwedHostPromise(self: *Session, target: answers.AnswerTarget, prom
 pub const Owed = struct {
     promise: u64,
     export_position: model.ExportPosition,
-    answer_target: answers.AnswerTarget,
 };
 
 /// The projections Host promises still owe on this session, read from the
@@ -175,16 +174,24 @@ pub const OwedIterator = struct {
     owner: *Session,
     index: usize = 0,
 
+    /// Includes projections already told, whose answers the walk skips.
+    pub fn upperBound(self: *const OwedIterator) usize {
+        const registry = self.owner.local_promises orelse return 0;
+        return registry.projections.items.len - self.index;
+    }
+
     pub fn next(self: *OwedIterator) ?Owed {
         const registry = self.owner.local_promises orelse return null;
         while (self.index < registry.projections.items.len) {
             const position = registry.projections.items[self.index];
             self.index += 1;
             const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
-            const target = self.owner.answerTargetNamed(purpose.local_promise_answer.name()) orelse continue;
-            const payload = self.owner.answerPayloadForTarget(target) orelse continue;
+            // The iterator reads the live row and returns no borrowed state.
+            // No answer target needs to survive a callback or a name reuse.
+            const row = self.owner.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse continue;
+            const payload = row.payload orelse continue;
             if (payload.host_link != .owed) continue;
-            return .{ .promise = payload.host_promise, .export_position = position, .answer_target = target };
+            return .{ .promise = payload.host_promise, .export_position = position };
         }
         return null;
     }

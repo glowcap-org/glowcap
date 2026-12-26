@@ -140,3 +140,41 @@ test "a retired actor can queue a promise operation before the next turn resets 
     try f.settle(resolver, f.target);
     try f.expectLog(&.{"retired"});
 }
+
+test "session accounting: a turn wakes a settling target once on commit and never on abort" {
+    const Relay = struct {
+        f: *Fixture,
+        target: core.Capability,
+
+        pub fn handle(self: *@This(), _: *actors.Turn, msg: actors.Delivery) !glowcap.ocapn.model.Argument {
+            const before = self.f.host.node.actions.promise_settlements;
+            for (0..3) |_| try self.f.host.tellValues(self.f.pair.a, self.target, "held", &.{}, self.f.arena.allocator());
+            try std.testing.expectEqual(before + 1, self.f.host.node.actions.promise_settlements);
+            if (msg.is("abort")) return error.TurnFailed;
+            return .{ .void = {} };
+        }
+    };
+    var f: Fixture = undefined;
+    try f.init(0x68, "127.0.0.1:7945");
+    defer f.deinit();
+    var resolver: u64 = 0;
+    const promise = try f.pendingPromise(&resolver);
+    defer f.host.releaseCapabilityTerminal(promise);
+    const relay = try f.host.vat.spawn(Relay, .{ .f = &f, .target = promise });
+    {
+        const quantum = f.host.opts.host_work_quantum;
+        defer f.host.opts.host_work_quantum = quantum;
+        f.host.opts.host_work_quantum = 0;
+        try f.host.resolverFulfillValue(resolver, .{ .capability = f.target }, f.arena.allocator());
+        const before = f.host.node.queuedActions().len;
+        const reserved = f.host.node.actions.promise_settlements;
+        try std.testing.expectError(error.TurnFailed, f.host.vat.near(relay, .{ .verb = "abort" }));
+        try std.testing.expectEqual(before, f.host.node.queuedActions().len);
+        try std.testing.expectEqual(reserved, f.host.node.actions.promise_settlements);
+        _ = try f.host.vat.near(relay, .{ .verb = "commit" });
+        try std.testing.expectEqual(before + 1, f.host.node.queuedActions().len);
+        try std.testing.expectEqual(reserved, f.host.node.actions.promise_settlements);
+    }
+    try f.pump();
+    try f.expectLog(&.{ "held", "held", "held" });
+}

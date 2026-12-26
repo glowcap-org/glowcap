@@ -217,7 +217,7 @@ pub fn neutralPositionsBacking(reader: Reader, loc: StructLoc, i: u16) Error!mod
 /// absent field is a null pointer and reads as empty.
 pub fn borrowedData(reader: Reader, loc: StructLoc, i: u16) Error![]const u8 {
     const list = try followList(reader, loc, i);
-    if (list.elem != .byte) return if (try reader.pointerIsNull(loc, i)) &.{} else Error.MalformedFrame;
+    if ((list.elem orelse return &.{}) != .byte) return Error.MalformedFrame;
     if (list.count == 0) return &.{};
     return reader.byteSlice(list.data_idx, list.count);
 }

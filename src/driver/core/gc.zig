@@ -68,19 +68,9 @@ const GcExportBatch = struct {
     }
 };
 
-/// After an inbound deliver is dispatched, emit `op:gc-exports` for every `far`
-/// reference its application arguments introduced that this stateless host does
-/// not retain. A V1.0 resolver descriptor belongs to the answer until its
-/// callback and is released beside that callback, not by event GC. When the
-/// event carries `introduced_far_imports` (the session's own validate walk,
-/// `session.validate.IntroducedImports`, threaded here by
-/// `engine.inbound.dispatchOwnedFrame`), that record is reused instead
-/// of re-walked. Absent (a deliver surfaced by a path other than the engine's
-/// own inbound dispatch, such as a drained pipelined call redirected locally),
-/// this falls back to the args walk below, which recurses through lists, sets,
-/// tagged values, and structs (the same shape the session's import-install walk
-/// takes), so a nested introduction's refcount is released like a top-level one
-/// and the wire-delta accounting balances either way.
+/// Release the imports admitted with the call, including on pipeline replay.
+/// A resolver belongs to the answer. Only synthetic deliveries without a
+/// record need their arguments walked here.
 fn emitExportsForDeliver(peer: *engine.Peer, event: *engine.Event) !void {
     const body = event.view();
     const deliver = switch (body.*) {

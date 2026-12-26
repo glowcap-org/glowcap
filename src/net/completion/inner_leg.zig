@@ -209,12 +209,14 @@ pub fn Lifecycle(
             }
             const close_failed = Access.prepareFinish(backend, c, inner_failed);
             if (c.external_close_ud) |ud| {
-                const cause: ?anyerror = Access.closeCause(c) orelse
-                    (if (close_failed) error.CloseFailed else null);
                 var borrowed: contract.Borrowed = if (close_failed)
                     Access.borrowFailure(backend, c)
                 else
                     .{};
+                const cause: ?anyerror = if (borrowed.failureChain()) |chain|
+                    chain.cause
+                else
+                    Access.closeCause(c) orelse (if (close_failed) error.CloseFailed else null);
                 if (cause != null and borrowed.carrierPhase() == null)
                     borrowed = borrowed.withPhase(.shutdown);
                 backend.ready.appendAssumeCapacity(.{

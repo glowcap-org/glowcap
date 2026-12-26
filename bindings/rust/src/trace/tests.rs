@@ -37,17 +37,27 @@ fn a_retired_sink_drops_outside_the_registry() {
 }
 
 #[test]
-fn trace_cookies_wrap_without_using_zero() {
+fn trace_cookies_wrap_past_zero_and_live_hosts() {
 	let mut state = TraceState {
 		sink: None,
 		installation: None,
 		self_label: None,
 		t0: Instant::now(),
 		hosts: Vec::new(),
-		next_cookie: usize::MAX,
+		next_cookie: 1,
 	};
-	assert_eq!(allocate_trace_cookie(&mut state), usize::MAX);
-	assert_eq!(allocate_trace_cookie(&mut state), 1);
+	let context = Rc::new(crate::ContextInner::new().unwrap());
+	let register =
+		|state: &mut TraceState, id| state.register(std::ptr::null_mut(), String::new(), Rc::clone(&context), id);
+	assert_eq!(register(&mut state, 10), 1);
+	state.next_cookie = usize::MAX;
+	assert_eq!(register(&mut state, 11), usize::MAX);
+	assert_eq!(register(&mut state, 12), 2);
+	assert_eq!(state.host(1).unwrap().diagnostic_id, 10);
+	assert_eq!(state.host(usize::MAX).unwrap().diagnostic_id, 11);
+	assert_eq!(state.host(2).unwrap().diagnostic_id, 12);
+	assert!(state.host(0).is_none());
+	state.hosts.clear();
 }
 
 #[test]
@@ -55,16 +65,8 @@ fn malformed_ffi_trace_is_contained_and_reported() {
 	let context = Rc::new(crate::ContextInner::new().unwrap());
 	let cookie = STATE.with(|state| {
 		let mut state = state.borrow_mut();
-		let cookie = allocate_trace_cookie(&mut state);
 		state.sink = Some(Rc::new(|_| {}));
-		state.hosts.push(TracedHost {
-			raw: std::ptr::null_mut(),
-			cookie,
-			designator: "test".into(),
-			context: Rc::clone(&context),
-			diagnostic_id: 17,
-		});
-		cookie
+		state.register(std::ptr::null_mut(), "test".into(), Rc::clone(&context), 17)
 	});
 	// SAFETY: `GlowcapTraceEvent` is a plain C struct of integers and null pointers; all-zero is a valid value.
 	let mut event: ffi::GlowcapTraceEvent = unsafe { core::mem::zeroed() };

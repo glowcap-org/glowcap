@@ -97,3 +97,24 @@ test "core host: answer releases ride the next message or leave at the park" {
     try std.testing.expectEqual(baseline_answers, peer.session_state.outbound_answers.len());
     try drainWithoutPark(&client);
 }
+
+test "session accounting: a long suffix of unwritten releases costs no owed frame" {
+    const Fixture = @import("pending_fixture.zig").Fixture;
+    var f: Fixture = undefined;
+    try f.init(0x66, "127.0.0.1:7943");
+    defer f.deinit();
+    const session = f.pair.a;
+    const peer = session.served.port.peer;
+    // Buffer one owed fetch, then releases. The two counts differ only
+    // in whether the writer already flushed the fetch.
+    _ = try f.host.fetch(session, "widget");
+    var fetch = (try session.takeOutbound()) orelse return error.MissingFrame;
+    defer fetch.deinit();
+    for (0..512) |_| {
+        try peer.pushEncodedFromPending(.{ .gc_export = .{ .positions = &.{1}, .deltas = &.{1} } });
+        var frame = (try session.takeOutbound()) orelse return error.MissingFrame;
+        frame.deinit();
+    }
+    try std.testing.expect(session.transportVerdict(.write_failed, 512, &.{}).end == .transport);
+    try std.testing.expect(session.transportVerdict(.write_failed, 513, &.{}).end == .transport_discarded);
+}

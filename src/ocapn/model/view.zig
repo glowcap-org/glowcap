@@ -357,22 +357,6 @@ pub const Argument = union(enum) {
         return self.toTreeDepth(allocator, 0, .copied, .partner);
     }
 
-    /// Whether this tree names an answer position, the borrowed twin of
-    /// `argumentSliceNamesAnswer`. The receive validator bounded the depth.
-    pub fn namesAnswer(self: Argument) ProjectError!bool {
-        switch (self) {
-            .reference => |reference| return reference == .promise,
-            .list, .set => |items| return argsNameAnswer(items),
-            .tagged => |tagged| return argsNameAnswer(tagged.value),
-            .@"struct" => |entries| {
-                var it = entries.iterator();
-                while (try it.next()) |entry| if (try entry.value.namesAnswer()) return true;
-                return false;
-            },
-            else => return false,
-        }
-    }
-
     /// The tree this view reads, built by the one materializing walk. Its
     /// spines come from `allocator`, and `leaves` says whether its byte leaves
     /// are duplicates or the view's own slices (`Leaves`). A reference or a
@@ -413,24 +397,10 @@ pub const Argument = union(enum) {
     }
 };
 
-fn argsNameAnswer(items: Args) ProjectError!bool {
-    var it = items.iterator();
-    while (try it.next()) |item| if (try item.namesAnswer()) return true;
-    return false;
-}
-
 /// Borrowed mirror of `model.Resolution`.
 pub const Resolution = union(enum) {
     fulfill: Argument,
     @"break": BreakReason,
-
-    /// Whether a fulfillment names an answer position anywhere in its tree.
-    pub fn namesAnswer(self: Resolution) ProjectError!bool {
-        return switch (self) {
-            .fulfill => |arg| arg.namesAnswer(),
-            .@"break" => false,
-        };
-    }
 
     pub fn fromOwned(owned: *const model.Resolution) Resolution {
         return switch (owned.*) {

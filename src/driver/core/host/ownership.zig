@@ -141,6 +141,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     // Far rows retired through the break above. Local rows remain after the
     // Vats are gone: never fired, or settled with the completion a public
     // one keeps until its release.
+    self.resolver_index.deinit(self.allocator);
     var vow_it = self.vows.valueIterator();
     while (vow_it.next()) |row| {
         std.debug.assert(row.*.completion == .none or row.*.role == .public_local);
@@ -153,7 +154,6 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
         self.allocator.destroy(row.*);
     }
     self.vows.deinit(self.allocator);
-    self.resolver_index.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);

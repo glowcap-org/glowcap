@@ -154,6 +154,33 @@ test "a resident's timed work bounds the embedder's wait as it bounds the park" 
     try std.testing.expect(runtime.stepWaitMs() != 0);
 }
 
+test "a resident's due timer shares the rotation with held records, readable descriptors and other timers" {
+    var busy = try Debt.init();
+    defer busy.deinit();
+    var timed = try Debt.init();
+    defer timed.deinit();
+    const rig = try buildRig();
+    defer rig.destroy();
+    try join(rig, &busy);
+    try joinAlternate(rig, &timed);
+    timed.timed_work_ms = 0;
+
+    const Source = enum { timer, record, descriptor };
+    for ([_]i32{ 0, 10 }) |timeout_ms| for (std.enums.values(Source)) |source| {
+        const busy_before = busy.drain_calls;
+        const timed_before = timed.drain_calls;
+        // Keep competing work ready for a full rotation.
+        for (0..rig.runtime.residents.items.len) |_| {
+            busy.timed_work_ms = if (source == .timer) 0 else null;
+            busy.held_record = if (source == .record) .{ .subject = 404, .events = net.multiplexed_resident.ev_writable } else null;
+            if (source == .descriptor) _ = try busy.wake.nudge();
+            _ = try rig.runtime.stepAny(timeout_ms);
+        }
+        try std.testing.expect(busy.drain_calls > busy_before);
+        try std.testing.expect(timed.drain_calls > timed_before);
+    };
+}
+
 test "a core drain refused for memory cannot skip a due resident batch" {
     var debt = try Debt.init();
     defer debt.deinit();

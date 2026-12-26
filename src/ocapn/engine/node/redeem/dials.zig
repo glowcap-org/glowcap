@@ -135,9 +135,15 @@ fn dialingRow(self: *const Node, pending: PendingId) ?*Dialing {
     };
 }
 
-fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime issued: bool) ?PendingDialView {
+/// Check the plan before turning an executor-supplied index into a route bit.
+fn activeRoute(self: *const Node, pending: PendingId, route_index: usize) ?*Dialing {
     const entry = dialingRow(self, pending) orelse return null;
     if (entry.cancel_requested or route_index >= entry.plan.paths.len) return null;
+    return entry;
+}
+
+fn dialView(self: *const Node, pending: PendingId, route_index: usize, comptime issued: bool) ?PendingDialView {
+    const entry = activeRoute(self, pending, route_index) orelse return null;
     const eligible = if (issued) entry.attempts.acceptsCompletion(route_index) else entry.attempts.admitsReport(route_index);
     if (!eligible) return null;
     const locator = entry.plan.view(route_index);
@@ -161,9 +167,8 @@ pub fn pendingDialForCompletion(self: *const Node, pending: PendingId, route_ind
 pub const HandshakeAdmission = enum { ready, wait, stale };
 
 fn issuedRoute(self: *const Node, pending: PendingId, route_index: usize) ?*Dialing {
-    const dial = dialingRow(self, pending) orelse return null;
-    if (dial.cancel_requested or route_index >= dial.plan.paths.len or
-        !dial.attempts.acceptsCompletion(route_index)) return null;
+    const dial = activeRoute(self, pending, route_index) orelse return null;
+    if (!dial.attempts.acceptsCompletion(route_index)) return null;
     return dial;
 }
 
@@ -209,17 +214,16 @@ pub fn servesIdentity(self: *const Node, pending: PendingId) bool {
 
 /// Commit delivery of one dial effect to an external executor.
 pub fn beginEffect(self: *Node, pending: PendingId, route_index: usize) bool {
-    if (!effectBeginnable(self, pending, route_index)) return false;
-    std.debug.assert(dialingRow(self, pending).?.attempts.begin(route_index));
-    return true;
+    const entry = activeRoute(self, pending, route_index) orelse return false;
+    return entry.attempts.begin(route_index);
 }
 
 /// Whether `beginEffect` would deliver this dial now, without delivering
 /// it. A queued dial whose pending row retired, was cancelled, or already
 /// began is dead, and the action drain drops it before it is taken.
 pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usize) bool {
-    const entry = dialingRow(self, pending) orelse return false;
-    return !entry.cancel_requested and entry.attempts.beginnable(route_index);
+    const entry = activeRoute(self, pending, route_index) orelse return false;
+    return entry.attempts.beginnable(route_index);
 }
 
 /// Roll back a callback that refused before publishing its external effect.
@@ -228,6 +232,7 @@ pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usiz
 pub fn rollbackEffect(self: *Node, pending: PendingId, route_index: usize) void {
     const entry = dialingRow(self, pending) orelse return;
     if (entry.cancel_requested) return cancellation.cancelled(self, pending, route_index);
+    if (route_index >= entry.plan.paths.len or !entry.attempts.inFlight(route_index)) return;
     _ = entry.attempts.clearFlight(route_index);
 }
 

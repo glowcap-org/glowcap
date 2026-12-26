@@ -44,9 +44,11 @@ pub const HostSession = struct {
     /// the shell. Sturdyref peer equality includes it and never infers it from
     /// a partner's signed claim.
     transport: []const u8,
-    /// Owned with transport. Null on accepted sessions. An empty dial
-    /// target still identifies an outbound session.
-    dialed_designator: ?[]const u8,
+    /// The dial target follows the transport in the same allocation.
+    identity_len: usize,
+    /// The adapter reports a u32 count of unwritten frames. They are the
+    /// newest takes, so only a longer suffix than this includes owed output.
+    unowed_taken: u32 = 0,
     /// Head of the unsettled promises this session must break on release.
     /// Promise ids start at one and remain stable across table growth.
     promise_head: u64 = 0,
@@ -92,7 +94,7 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    flow: packed struct(u16) {
+    flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,
         /// Intrusive membership in Host's held answer release queue.
@@ -105,13 +107,14 @@ pub const HostSession = struct {
         /// The released session's Peer left the Node with it, and is freed
         /// with the shell.
         owns_peer: bool = false,
-        /// How many of the newest frames taken, in an unbroken run, the
-        /// partner was not owed. Frames leave in order, so the ones a writer
-        /// has not finished are the newest, and more of them than this include
-        /// one the partner is owed (`discardsOutput`). A longer run than the
-        /// field counts reads as owed.
-        unowed_taken: u9 = 0,
+        /// A dial target can be empty, so its length cannot tell us the role.
+        dialed: bool = false,
     } = .{},
+
+    pub fn dialedDesignator(self: *const HostSession) ?[]const u8 {
+        if (!self.flow.dialed) return null;
+        return self.transport.ptr[self.transport.len..self.identity_len];
+    }
 
     pub const Ended = @import("session/ended.zig").Ended;
 
@@ -235,7 +238,7 @@ pub const HostSession = struct {
     // frame through one more optional.
     inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
-        self.flow.unowed_taken = if (taken.owed) 0 else self.flow.unowed_taken +| 1;
+        self.unowed_taken = if (taken.owed) 0 else self.unowed_taken +| 1;
         return taken.frame;
     }
 
@@ -506,6 +509,7 @@ pub const HostSession = struct {
     pub const owesDrive = @import("session/transport_close.zig").owesDrive;
     pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
+    pub const TransportVerdict = @import("session/transport_close.zig").Verdict;
     pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
@@ -623,8 +627,8 @@ pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []
 /// more than a hash map header and supports O(1) removal during a cancellable
 /// bulk drain. No completed-answer map is retained. Two vow-row list heads
 /// cost 16 bytes, one per list, so a session's close reads its own vow rows
-/// and no other session's. The promise head uses the word saved by
-/// representing the dial target as an optional slice.
+/// and no other session's. The transport and dial target
+/// share one allocation and one pointer.
 pub const host_session_struct_budget_bytes = 536;
 comptime {
     if (@sizeOf(HostSession) > host_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(

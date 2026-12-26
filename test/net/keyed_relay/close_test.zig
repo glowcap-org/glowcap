@@ -477,6 +477,33 @@ test "keyed-relay shuts the socket down under a close whose close frame cannot b
     // ends it, so the close cannot leave without one.
     try std.testing.expectEqual(@as(usize, 1), backend.platform.close_submits);
     try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
+
+    var completions: [2]net.completion.Completion = undefined;
+    var close: ?net.completion.Completion = null;
+    for (0..4) |_| {
+        for (completions[0..try backend.poll(&completions, 0)]) |comp| {
+            if (comp.user_data == 13) close = comp;
+        }
+    }
+    const result = close orelse return error.MissingCloseCompletion;
+    try std.testing.expectEqual(@as(i32, -1), result.result);
+    try std.testing.expectEqual(error.SubmitFailed, result.failure.?);
+}
+
+test "keyed-relay reports a failed close frame after a successful socket close" {
+    var backend = try admissionBackend(std.testing.allocator);
+    defer deinitAdmissionBackend(&backend);
+    const fd = try openAdmissionRelay(&backend);
+
+    try backend.submitClose(13, fd);
+    const write = backend.platform.pending_send.?;
+    backend.platform.pending_send = .{ .user_data = write.user_data, .result = -1, .failure = error.BrokenPipe };
+    var completions: [1]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+    try std.testing.expectEqual(@as(u64, 13), completions[0].user_data);
+    try std.testing.expectEqual(@as(i32, -1), completions[0].result);
+    try std.testing.expectEqual(error.BrokenPipe, completions[0].failure.?);
 }
 
 test "keyed-relay shuts the socket down under a close its relay will not read" {
@@ -503,11 +530,13 @@ test "keyed-relay shuts the socket down under a close its relay will not read" {
 
     // The shutdown fails the write, and the failure closes the socket.
     backend.platform.pending_send = .{ .user_data = write.user_data, .result = -1, .failure = error.BrokenPipe };
-    var settled = false;
+    var close: ?net.completion.Completion = null;
     for (0..4) |_| {
-        if (try backend.poll(&completions, 0) == 1 and completions[0].user_data == 11) settled = true;
+        if (try backend.poll(&completions, 0) == 1 and completions[0].user_data == 11) close = completions[0];
     }
-    try std.testing.expect(settled);
+    const result = close orelse return error.MissingCloseCompletion;
+    try std.testing.expectEqual(@as(i32, -1), result.result);
+    try std.testing.expectEqual(error.CloseTimedOut, result.failure.?);
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 

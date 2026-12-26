@@ -48,7 +48,7 @@ pub fn matchSturdyrefPeer(
         return error.PeerIdentityUnverified;
     }
 
-    if (session.dialed_designator) |target| {
+    if (session.dialedDesignator()) |target| {
         if (!std.mem.eql(u8, locator.designator, target)) return error.PeerIdentityMismatch;
         return .dial_target;
     }

@@ -171,6 +171,34 @@ fn settleAndReturn(peer: *engine.Peer, projection: anytype) !void {
     peer.session_state.collectLocalPromiseProjectionsNow();
 }
 
+test "waiting events hold each nested promise occurrence until that event leaves" {
+    inline for (.{ model.CodecId.syrup, model.CodecId.capnp }) |codec_id| {
+        var peer = fixture.openPeerWith(std.testing.allocator, .{ .captp_version = .next });
+        defer peer.deinit();
+        const state = &peer.session_state;
+        state.codec = codec_id;
+        const projection = try sharedProjection(&peer);
+        const position = projection.export_position;
+        try state.registerExport(.from(50));
+        const ref: model.Argument = .{ .reference = .{ .far = model.FarRef.promise(position.int()) } };
+        // Cap'n Proto packs the integers. The second occurrence still counts.
+        const mixed = [_]model.Argument{ ref, .{ .list = &.{ .{ .integer = 1 }, .{ .integer = 2 } } }, ref };
+        for ([_][]const model.Argument{ mixed[0..2], &mixed }) |items| try receive(&peer, .{ .deliver = .{
+            .target = .{ .far = model.FarRef.object(50) },
+            .args = &.{.{ .list = items }},
+        } });
+        try settleAndReturn(&peer, projection);
+        try std.testing.expectEqual(3, state.exports.purpose(position).?.local_promise_answer.outside_owners);
+        var single = peer.pollEvent().?;
+        var repeated = peer.pollEvent().?;
+        repeated.deinit();
+        try std.testing.expectEqual(1, state.exports.purpose(position).?.local_promise_answer.outside_owners);
+        single.deinit();
+        state.collectLocalPromiseProjectionsNow();
+        try std.testing.expect(!state.hasExport(position));
+    }
+}
+
 test "a waiting reply holds the local promise its value names" {
     inline for (.{ model.CaptpVersion.next, model.CaptpVersion.v1_0 }) |profile| {
         var peer = fixture.openPeerWith(std.testing.allocator, .{ .captp_version = profile });

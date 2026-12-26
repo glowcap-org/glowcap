@@ -126,7 +126,7 @@ const TransportHandle = struct {
     pub fn close(self: TransportHandle) void {
         self.close_fn(self.ctx);
     }
-    pub fn tryClose(self: TransportHandle) CloseProgress {
+    fn tryClose(self: TransportHandle) CloseProgress {
         const advance = self.try_close_fn orelse return .complete;
         return advance(self.ctx);
     }
@@ -238,12 +238,6 @@ pub const Connection = struct {
     /// A claimed failure cannot reappear.
     pub fn takeFailure(self: *Connection) ?foundation.FailureChain {
         return self.transport.takeFailure();
-    }
-
-    /// Advance, but never park in, the transport-level close transaction.
-    /// The owning runtime uses the returned interest in its aggregate wait.
-    pub fn advanceClose(self: *Connection) CloseProgress {
-        return self.transport.tryClose();
     }
 
     /// Join an optional transport-level close transaction. Ordinary byte

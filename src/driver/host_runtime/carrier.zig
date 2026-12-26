@@ -82,7 +82,7 @@ fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
         failure = held;
         failure.note(error.CloseTimedOut);
     }
-    closeWireAs(self, wire, .write_failed, failure);
+    closeWireAs(self, wire, closeVerdict(wire, .write_failed), failure);
     if (!wire.carrierClosed()) endExpiredCarrier(self, wire);
 }
 
@@ -217,7 +217,7 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
     const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (cause) |err| .fromError(err) else null;
-    closeWireAs(self, wire, if (failure == null) .ended else .write_failed, failure);
+    closeWireAs(self, wire, closeVerdict(wire, if (failure == null) .ended else .write_failed), failure);
 }
 
 /// Close `wire` because a read of its transport failed with `err`. When the
@@ -228,8 +228,9 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 /// is the session's.
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
-    if (wire.session.transportVerdict(.read_failed, unwrittenFrames(wire), wire.link.parked.items).end == .clean) return endWire(self, wire, @errorName(err));
-    closeWireAs(self, wire, .read_failed, takeWireFailure(self, wire) orelse .fromError(err));
+    const verdict = closeVerdict(wire, .read_failed);
+    if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
+    closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(err));
 }
 
 /// Close `wire` because its owner lets it go: the session handle was
@@ -238,15 +239,15 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
 /// A failure the session ended for is reported all the same.
 pub fn abandonWire(self: *HostRuntime, wire: *Wire) void {
     if (wire.closed) return;
-    closeWireAs(self, wire, .abandoned, takeWireFailure(self, wire));
+    const failure = takeWireFailure(self, wire);
+    closeWireAs(self, wire, closeVerdict(wire, .abandoned), failure);
 }
 
 /// Close `wire` with the failure the session's verdict names, and the other
 /// failures of the close as its consequences. `transport` is the transport's
 /// own failure, absent when it ended without one.
-fn closeWireAs(self: *HostRuntime, wire: *Wire, how: driver_core.TransportEnd, transport: ?OperationFailure) void {
+fn closeWireAs(self: *HostRuntime, wire: *Wire, verdict: driver_core.HostSession.TransportVerdict, transport: ?OperationFailure) void {
     const session = wire.session;
-    const verdict = session.transportVerdict(how, unwrittenFrames(wire), wire.link.parked.items);
     var failure: ?OperationFailure = if (session.failed()) .fromAbort(session.lastAbort().?) else null;
     if (transport) |reported| foundation.latchFailure(&failure, reported);
     if (verdict.truncated) foundation.latchFailure(&failure, .fromError(error.TruncatedFrame));
@@ -260,9 +261,9 @@ fn closeWireAs(self: *HostRuntime, wire: *Wire, how: driver_core.TransportEnd, t
     closeWireFailure(self, wire, failure);
 }
 
-/// The frames this wire took from its session and has not finished writing.
-fn unwrittenFrames(wire: *const Wire) u32 {
-    return @intFromBool(wire.link.pending != null);
+fn closeVerdict(wire: *const Wire, how: driver_core.TransportEnd) driver_core.HostSession.TransportVerdict {
+    const unwritten: u32 = @intFromBool(wire.link.pending != null);
+    return wire.session.transportVerdict(how, unwritten, wire.link.parked.items);
 }
 
 fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {

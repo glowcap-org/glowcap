@@ -202,15 +202,20 @@ pub fn Machine(
             }
             if (!c.close.wire.hasSent()) {
                 Access.clearWsOut(backend, c);
-                Access.queueCloseFrame(backend, c) catch return beginPlatformClose(backend, c);
-                Access.driveRelaySend(backend, c) catch return beginPlatformClose(backend, c);
+                Access.queueCloseFrame(backend, c) catch |err| return failClose(backend, c, err);
+                Access.driveRelaySend(backend, c) catch |err| return failClose(backend, c, err);
                 return;
             }
             if (c.ws_out_off != c.ws_out.items.len) {
-                Access.driveRelaySend(backend, c) catch return beginPlatformClose(backend, c);
+                Access.driveRelaySend(backend, c) catch |err| return failClose(backend, c, err);
                 return;
             }
             Access.beginCarrierClose(backend, c);
+        }
+
+        pub fn failClose(backend: *Backend, c: *RelayConn, cause: anyerror) void {
+            Access.noteCloseFailure(backend, c, cause);
+            beginPlatformClose(backend, c);
         }
 
         pub fn beginPlatformClose(backend: *Backend, c: *RelayConn) void {
@@ -230,7 +235,7 @@ pub fn Machine(
                 if (now < c.close.grace_due_ms) return;
                 backend.close_graces.removeQueued(&backend.conns, c);
                 c.close.graceful = false;
-                beginPlatformClose(backend, c);
+                failClose(backend, c, error.CloseTimedOut);
             }
         }
 

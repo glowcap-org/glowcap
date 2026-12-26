@@ -151,7 +151,8 @@ test "a pipelined call queues until its answer resolves, then delivers locally" 
     try std.testing.expectEqual(engine.StepOutcome.progress, try p2.step());
     {
         var event = p2.pollEvent().?;
-        event.deinit();
+        defer event.deinit();
+        try std.testing.expectEqual(@as(usize, 0), event.introduced_far_imports.?.len);
     }
 
     // p1 pipelines a call against the unresolved answer (a promise target).
@@ -183,6 +184,7 @@ test "a pipelined call queues until its answer resolves, then delivers locally" 
 
     var local_event = p2.pollEvent().?;
     defer local_event.deinit();
+    try std.testing.expectEqual(@as(usize, 0), local_event.introduced_far_imports.?.len);
     try std.testing.expectEqual(engine.EventKind.deliver, local_event.kind());
     const view = local_event.view();
     // A local delivery to our export is wire-shaped as `<desc:export>`, which

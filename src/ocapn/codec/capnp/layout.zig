@@ -295,12 +295,13 @@ pub const Reader = struct {
     }
 };
 
-pub const ListLoc = struct { data_idx: usize, count: usize, elem: wire.ElementSize };
+/// Only an absent pointer has no element size. A void list has one, even when empty.
+pub const ListLoc = struct { data_idx: usize, count: usize, elem: ?wire.ElementSize };
 
 /// Follow pointer field `i` to a list. A null pointer reads as an empty list.
 pub fn followList(reader: Reader, loc: StructLoc, i: u16) Error!ListLoc {
     const w = try reader.ptrWordRaw(loc, i);
-    if (w == 0) return .{ .data_idx = 0, .count = 0, .elem = .void };
+    if (w == 0) return .{ .data_idx = 0, .count = 0, .elem = null };
     if (wire.pointerKind(w) != .list) return Error.InvalidPointer;
     const lp = wire.decodeListPointer(w);
     const ptr_idx = loc.data_idx + loc.data_words + i;

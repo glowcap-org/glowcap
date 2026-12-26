@@ -166,7 +166,7 @@ def _run_hosted(entry: _BehaviorEntry, verb: str | None, args: list, turn: tuple
     duration. Local send/tell omit it."""
     if turn is None:
         return _chase_local_forwards(entry, entry.run(verb, args))
-    prev = getattr(_turn_state, "current_turn", None)
+    prev = _turn_state.current_turn
     _turn_state.current_turn = turn
     try:
         return _chase_local_forwards(entry, entry.run(verb, args))
@@ -224,15 +224,17 @@ async def _tell_local(session, ctx: int, verb: str | None, args: list) -> None:
         await session.tell(result.target, result.verb, result.args)
 
 
-# The turn context while a hosted object's trampoline runs: the opaque
-# GlowcapHostTurn* and the Host that owns the turn, or None outside any turn.
-# `Session.spawn` reads it to pick the
-# turn-time spawn over the top-level one (which the host refuses inside a
-# callback); the action drain reads it to defer to the enclosing verb's
-# unwind. Behaviors are synchronous, so no task switch can happen between the
-# set and read; thread-local state keeps distinct Hosts driven on separate
-# threads independent.
-_turn_state = threading.local()
+class _TurnState(threading.local):
+    """Each thread drives its own synchronous callbacks. A turn holds the
+    GlowcapHostTurn pointer and its owning Host for Session.spawn. Both
+    turns and trace observers defer work until the callback unwinds."""
+
+    def __init__(self) -> None:
+        self.current_turn: tuple[int, object] | None = None
+        self.observing = False
+
+
+_turn_state = _TurnState()
 
 
 def _turn_arriving_session(host, turn: int):
@@ -255,7 +257,7 @@ def _current_turn_for(session: object) -> int | None:
 
 def _current_host_turn(host: object) -> int | None:
     """The current turn pointer when it belongs to ``host``."""
-    current_turn = getattr(_turn_state, "current_turn", None)
+    current_turn = _turn_state.current_turn
     if current_turn is not None and host is not None and current_turn[1] is host:
         return current_turn[0]
     return None
@@ -265,13 +267,13 @@ def _inside_turn() -> bool:
     """Whether ANY hosted turn is running: the drain defers while one is (the
     host refuses the driving verbs inside a callback. Everything enqueued pumps
     when the enclosing call unwinds)."""
-    return getattr(_turn_state, "current_turn", None) is not None
+    return _turn_state.current_turn is not None
 
 
 def _observe(observer: Callable[[], None]) -> None:
     """Run a trace observer the host called, which holds the host as a turn
     does."""
-    prev = getattr(_turn_state, "observing", False)
+    prev = _turn_state.observing
     _turn_state.observing = True
     try:
         observer()
@@ -282,7 +284,7 @@ def _observe(observer: Callable[[], None]) -> None:
 def _inside_callback() -> bool:
     """Whether the host is calling out, to a turn or to a trace observer. It
     refuses a session's closed-transport report and its release until then."""
-    return _inside_turn() or getattr(_turn_state, "observing", False)
+    return _inside_turn() or _turn_state.observing
 
 
 # The most recent reply's marshalled argument and its pinned buffers, retained

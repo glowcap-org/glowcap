@@ -31,11 +31,11 @@ pub const CapabilityLoweringReceipt = union(enum) {
         position: u64,
     },
     foreign: engine.Node.ForeignEnrollmentReceipt,
-    deferred_projection: struct {
-        session: *HostSession,
-        promise_id: capability.PromiseId,
-        export_position: model.ExportPosition,
-    },
+    deferred_projection: capability_promise.ProjectionReceipt,
+
+    fn commit(self: CapabilityLoweringReceipt, host: *Host) void {
+        if (self == .deferred_projection) self.deferred_projection.commit(host);
+    }
 };
 const capability_lowering_receipt_budget_bytes = 40;
 comptime {
@@ -83,7 +83,7 @@ pub const PreparedValues = struct {
             self.host.turn_receipts.held.appendSliceAssumeCapacity(receipts);
             self.host.turn_receipts.reserved -= receipts.len;
             self.turn_held = false;
-        }
+        } else for (self.receipts.items()) |receipt| receipt.commit(self.host);
         self.releaseUnclaimedLeases();
         return self.values;
     }
@@ -97,7 +97,8 @@ pub const PreparedValues = struct {
                 if (local.session.served.port.peer.session_state.exportRefcount(.from(local.position)) == 1)
                     local.session.served.port.rollbackExport(&self.host.vat, .{ .local = local.actor_id }, local.position);
             },
-            .foreign, .deferred_projection => {},
+            .foreign => {},
+            .deferred_projection => |projection| projection.commit(self.host),
         };
         self.committed = true;
         self.releaseUnclaimedLeases();
@@ -170,6 +171,7 @@ pub fn holdForTurn(self: *Host, prepared: *PreparedValues) !void {
 fn commitTurnReceipts(ctx: *anyopaque, vat: *actors.Vat) void {
     _ = vat;
     const self: *Host = @ptrCast(@alignCast(ctx));
+    for (self.turn_receipts.held.items) |receipt| receipt.commit(self);
     self.turn_receipts.held.clearRetainingCapacity();
 }
 
@@ -189,7 +191,9 @@ fn abortTurnReceipts(ctx: *anyopaque, _: *actors.Vat, _: engine.Broken) void {
             .local => |local| if (unshared(local.session, local.position))
                 local.session.served.port.rollbackExport(&self.vat, .{ .local = local.actor_id }, local.position),
             .deferred_projection => |projection| if (unshared(projection.session, projection.export_position.int()))
-                capability_promise.rollbackProjection(self, projection.promise_id, projection.session, projection.export_position),
+                projection.rollback(self)
+            else
+                projection.commit(self),
             .foreign => {},
         }
     }
@@ -200,80 +204,39 @@ fn unshared(session: *HostSession, position: u64) bool {
     return session.served.port.peer.session_state.exportRefcount(.from(position)) == 1;
 }
 
-fn countValueCapabilitiesAt(
-    values: []const value_mod.Value,
-    depth: usize,
-) error{ OutOfMemory, ValueTooDeep }!usize {
-    var count: usize = 0;
-    for (values) |*value| {
-        const added: usize = switch (value.*) {
-            .capability => 1,
-            .integers => blk: {
-                _ = try itemsDepth(depth);
-                break :blk 0;
-            },
-            .list, .set => |items| try countValueCapabilitiesAt(items, try itemsDepth(depth)),
-            .tagged => |tagged| try countValueCapabilitiesAt(tagged.value, try itemsDepth(depth)),
-            .@"struct" => |entries| blk: {
-                const items_depth = try itemsDepth(depth);
-                var nested: usize = 0;
-                for (entries) |entry| nested = std.math.add(
-                    usize,
-                    nested,
-                    try countValueCapabilitiesAt(&.{entry.value}, items_depth),
-                ) catch return error.OutOfMemory;
-                break :blk nested;
-            },
-            else => 0,
-        };
-        count = std.math.add(usize, count, added) catch return error.OutOfMemory;
+fn countOccurrence(count: *usize, _: capability.Ref) !void {
+    count.* = std.math.add(usize, count.*, 1) catch return error.OutOfMemory;
+}
+
+const RetainReceipt = struct {
+    host: *Host,
+    refs: []capability.Ref,
+    len: usize = 0,
+
+    fn acquire(self: *RetainReceipt, ref: capability.Ref) !void {
+        self.refs[self.len] = try self.host.capabilities.retainResolved(ref);
+        self.len += 1;
     }
-    return count;
-}
-
-fn countValueCapabilities(values: []const value_mod.Value) error{ OutOfMemory, ValueTooDeep }!usize {
-    return countValueCapabilitiesAt(values, 0);
-}
-
-fn retainValueCapabilitiesInto(
-    self: *Host,
-    values: []const value_mod.Value,
-    out: []capability.Ref,
-    index: *usize,
-    depth: usize,
-) !void {
-    for (values) |*value| switch (value.*) {
-        .capability => |ref| {
-            out[index.*] = try self.capabilities.retainResolved(ref);
-            index.* += 1;
-        },
-        .list, .set => |items| try retainValueCapabilitiesInto(self, items, out, index, try itemsDepth(depth)),
-        .tagged => |tagged| try retainValueCapabilitiesInto(self, tagged.value, out, index, try itemsDepth(depth)),
-        .@"struct" => |entries| {
-            const items_depth = try itemsDepth(depth);
-            for (entries) |entry|
-                try retainValueCapabilitiesInto(self, &.{entry.value}, out, index, items_depth);
-        },
-        else => {},
-    };
-}
+};
 
 /// Take one Host retain on every capability in `values`, in walk order, for
-/// an owner that keeps the values past this call: a queued local message, a
-/// deferred send waiting on its promise, or a Loam call. The retains are
-/// custody only. A far send stages its transferable leases in
-/// `prepareValues` instead.
+/// an owner such as a Loam call that needs a separate receipt. Local delivery
+/// uses its immutable argument tree as the receipt. A far send stages its
+/// transferable leases in `prepareValues` instead.
 pub fn retainValueCapabilities(
     self: *Host,
     arena: std.mem.Allocator,
     values: []const value_mod.Value,
 ) ![]capability.Ref {
-    const retained = try arena.alloc(capability.Ref, try countValueCapabilities(values));
-    var index: usize = 0;
-    errdefer releaseCapabilityRetains(self, retained[0..index]);
-    try retainValueCapabilitiesInto(self, values, retained, &index, 0);
-    std.debug.assert(index == retained.len);
-    return retained;
+    var count: usize = 0;
+    for (values) |*value| try value.forEachCapability(&count, countOccurrence);
+    if (count == 0) return &.{};
+
+    var receipt = RetainReceipt{ .host = self, .refs = try arena.alloc(capability.Ref, count) };
+    errdefer releaseCapabilityRetains(self, receipt.refs[0..receipt.len]);
+    for (values) |*value| try value.forEachCapability(&receipt, RetainReceipt.acquire);
+    std.debug.assert(receipt.len == count);
+    return receipt.refs;
 }
 
 /// Release retains `retainValueCapabilities` took, while their owner still
@@ -325,11 +288,41 @@ pub const PreparedCapability = struct {
     lowered: LoweredCapability,
     committed: bool = false,
 
+    /// A reply may share a projection across many leaves. Keep only the
+    /// receipts for fresh projections until the entire reply has decoded.
+    pub const Batch = struct {
+        host: *Host,
+        session: *HostSession,
+        arena: std.mem.Allocator,
+        receipts: @import("receipt_list.zig").ReceiptList(CapabilityLoweringReceipt, 1) = .{},
+
+        pub fn lower(self: *Batch, ref: capability.Ref) !model.Reference {
+            var prepared = try prepareCapability(self.host, self.session, ref);
+            errdefer prepared.deinit();
+            if (prepared.lowered.receipt) |receipt| {
+                try self.receipts.ensureOne(self.arena);
+                self.receipts.appendAssumeCapacity(receipt);
+            }
+            return prepared.reference();
+        }
+
+        pub fn commit(self: *Batch) void {
+            for (self.receipts.items()) |receipt| receipt.commit(self.host);
+            self.receipts.truncate(0);
+        }
+
+        pub fn deinit(self: *Batch) void {
+            rollbackCapabilityLowerings(self.host, self.receipts.items());
+            self.receipts.deinit(self.arena);
+        }
+    };
+
     pub fn reference(self: *const PreparedCapability) model.Reference {
         return self.lowered.reference;
     }
 
     pub fn commit(self: *PreparedCapability) model.Reference {
+        if (self.lowered.receipt) |receipt| receipt.commit(self.host);
         self.committed = true;
         return self.lowered.reference;
     }
@@ -354,12 +347,7 @@ fn rollbackCapabilityLowerings(self: *Host, receipts: []const CapabilityLowering
                 local.position,
             ),
             .foreign => |foreign| self.node.abandonForeignEnrollment(foreign),
-            .deferred_projection => |projection| capability_promise.rollbackProjection(
-                self,
-                projection.promise_id,
-                projection.session,
-                projection.export_position,
-            ),
+            .deferred_projection => |projection| projection.rollback(self),
         }
     }
 }
@@ -411,7 +399,7 @@ fn lowerTargetTracked(
             break :blk .{ .reference = .{ .far = remote.far }, .receipt = null };
         },
         .deferred => |id| blk: {
-            const row = self.capability_promises.get(id) orelse return error.UnknownCapability;
+            const row = self.capability_promises.getPtr(id) orelse return error.UnknownCapability;
             switch (row.state) {
                 .fulfilled => |resolved| {
                     // A chain past the bound reads as broken (`chainEnd` says
@@ -424,13 +412,14 @@ fn lowerTargetTracked(
                 // in place of the capability.
                 .fulfilled_data => return error.UncallableTarget,
                 .pending, .settling, .settling_data, .breaking, .broken => {
-                    const projection = try capability_promise.prepareProjection(self, id, session);
+                    const projection = try capability_promise.prepareProjection(self, id, row, session);
                     break :blk .{
-                        .reference = projection.reference,
-                        .receipt = if (projection.created) .{ .deferred_projection = .{
+                        .reference = .{ .near = model.NearRef.promise(projection.position.int()) },
+                        .receipt = if (projection.created) |settlement| .{ .deferred_projection = .{
                             .session = session,
                             .promise_id = id,
-                            .export_position = projection.reference.near.export_position,
+                            .export_position = projection.position,
+                            .settlement = settlement,
                         } } else null,
                     };
                 },

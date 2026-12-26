@@ -189,10 +189,7 @@ fn admit(entry: *h.Entry, turn: *actors.Turn, session: ?*driver.HostSession, sel
         op.memory.deinit();
         op.* = .{};
     }
-    if (dependent_target) |target| {
-        const retained = try owner.host.retainValueCapabilities(op.memory.input.allocator(), &.{.{ .capability = target }});
-        op.dependent_target = retained[0];
-    }
+    if (dependent_target) |target| op.dependent_target = try owner.retainOccurrence(target);
     errdefer if (op.dependent_target) |target| owner.host.releaseCapabilityTerminal(target);
     const arena = op.memory.input.allocator();
     op.verb = try arena.dupe(u8, verb);

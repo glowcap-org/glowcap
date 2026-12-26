@@ -63,22 +63,24 @@ const out = await Deno.makeTempDir({ prefix: "rooms-notices-" });
 let browser: Browser | null = null;
 let front: Deno.HttpServer | null = null;
 try {
-	const [script, phoneScript] = await Promise.all(["notices_fixture", "phone_join_fixture"].map(async (name) => {
-		const built = await new Deno.Command(Deno.execPath(), {
-			args: [
-				"bundle",
-				`--config=${ROOT}apps/rooms/deno.json`,
-				"--platform=browser",
-				`--output=${out}/${name}.js`,
-				`${ROOT}apps/rooms/test/page/${name}.tsx`,
-			],
-			stdout: "piped",
-			stderr: "piped",
-		}).output();
-		if (!built.success) fail(new TextDecoder().decode(built.stderr));
-		return await Deno.readFile(`${out}/${name}.js`);
-	}));
-	const tokens = await Deno.readFile(`${ROOT}ui/tokens.css`);
+	const built = await new Deno.Command(Deno.execPath(), {
+		args: [
+			"bundle",
+			`--config=${ROOT}apps/rooms/deno.json`,
+			"--platform=browser",
+			`--outdir=${out}`,
+			`${ROOT}apps/rooms/test/page/notices_fixture.tsx`,
+			`${ROOT}apps/rooms/test/page/phone_join_fixture.tsx`,
+		],
+		stdout: "piped",
+		stderr: "piped",
+	}).output();
+	if (!built.success) fail(new TextDecoder().decode(built.stderr));
+	const [script, phoneScript, tokens] = await Promise.all([
+		Deno.readFile(`${out}/notices_fixture.js`),
+		Deno.readFile(`${out}/phone_join_fixture.js`),
+		Deno.readFile(`${ROOT}ui/tokens.css`),
+	]);
 	front = Deno.serve(
 		{ port: 0, hostname: "127.0.0.1", onListen() {} },
 		async (request) => {

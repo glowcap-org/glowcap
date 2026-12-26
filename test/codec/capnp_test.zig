@@ -596,15 +596,24 @@ test "text and bytes are read only from a byte list" {
     const word = std.mem.readInt(u64, bytes[at * 8 ..][0..8], .little);
     const list = wire.decodeListPointer(word);
 
-    // Both forms point at the same content and stay inside the segment: a
-    // list of two 64-bit elements, and a list of sixteen bits.
+    const view = glowcap.foundation.FrameView{ .bytes = bytes, .shape = .word };
+    const pointer = bytes[at * 8 ..][0..8];
+    for ([_]u64{ 0, wire.encodeListPointer(list.offset, .byte, 0) }) |empty| {
+        std.mem.writeInt(u64, pointer, empty, .little);
+        _ = try capnp.decodeBody(view);
+        const decoded = try capnp.decodeOwned(allocator, view);
+        defer model.freeMessage(allocator, decoded);
+        try std.testing.expectEqualStrings("", decoded.deliver.args[0].string);
+    }
+
+    // Each pointer stays in bounds. Even an empty void list has the wrong type.
     const other_forms = [_]u64{
         wire.encodeListPointer(list.offset, .eight_bytes, 2),
         wire.encodeListPointer(list.offset, .bit, list.count),
+        wire.encodeListPointer(list.offset, .void, 0),
     };
     for (other_forms) |form| {
-        std.mem.writeInt(u64, bytes[at * 8 ..][0..8], form, .little);
-        const view = glowcap.foundation.FrameView{ .bytes = bytes, .shape = .word };
+        std.mem.writeInt(u64, pointer, form, .little);
         try std.testing.expectError(capnp.Error.MalformedFrame, capnp.decodeBody(view));
         try std.testing.expectError(capnp.Error.MalformedFrame, capnp.decodeOwned(allocator, view));
     }

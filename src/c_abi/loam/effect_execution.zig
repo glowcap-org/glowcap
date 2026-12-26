@@ -46,7 +46,7 @@ fn observer(raw: ?*c.GlowcapLoamEffectExecution) !*Observer {
     try owners.EvaluationGuard.check(self.owner.store);
     return self;
 }
-fn capability(host: *driver.Host, reference: shared.GlowcapReference) !driver.Capability {
+fn capability(host: *driver.Host, reference: shared.GlowcapReference) error{}!driver.Capability {
     return host.capabilityFromRaw(reference.id);
 }
 fn execute(control: *continuations.Control, index: usize, verb: []const u8, args: ?[*]const shared.GlowcapArgument, args_len: usize, reply_bytes: usize) !*Observer {
@@ -62,7 +62,7 @@ fn execute(control: *continuations.Control, index: usize, verb: []const u8, args
     // The admitted owning Call copies them into the existing Host queue once.
     var input = std.heap.ArenaAllocator.init(gpa);
     defer input.deinit();
-    const values = try shared.valuesFromCWith(driver.Value, anyerror, owner.host_borrow.core(), capability, input.allocator(), args, args_len, 0, false);
+    const values = try shared.valuesFromCWith(driver.Value, error{}, owner.host_borrow.core(), capability, input.allocator(), args, args_len, 0, false);
     const call = try core.execute(gpa, index, verb, values, reply_bytes);
     self.owner = owner;
     self.value = call;

@@ -141,9 +141,9 @@ pub fn copySaved(call: *h.Call, save: *Save) !Replacement {
 
 pub fn hold(call: *h.Call, capability: driver.Capability) !driver.Capability {
     try call.held.ensureUnusedCapacity(call.arena(), 1);
-    const retains = try call.attachment.host.retainValueCapabilities(call.arena(), &.{.{ .capability = capability }});
-    call.adoptRetain(retains[0]);
-    return retains[0];
+    const retained = try call.attachment.retainOccurrence(capability);
+    call.adoptRetain(retained);
+    return retained;
 }
 
 pub fn edgeAt(view: core.RecordView, index: usize) !core.Edge {
@@ -227,8 +227,7 @@ pub const Set = struct {
         std.mem.sort(usize, self.restores, self, restoreLess);
         for (slots) |*slot| switch (slot.request) {
             .save => |request| {
-                const retained = try call.attachment.host.retainValueCapabilities(call.arena(), &.{.{ .capability = request.capability }});
-                slot.capability = retained[0];
+                slot.capability = try call.attachment.retainOccurrence(request.capability);
             },
             .save_live => |capability| {
                 const scope = call.attachment.options.live_scope orelse return error.LiveScopeRequired;

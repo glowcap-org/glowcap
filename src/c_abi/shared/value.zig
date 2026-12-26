@@ -391,6 +391,19 @@ pub fn argsFromCWith(
 /// Decode the same C value algebra into the Host's opaque-capability
 /// value without first manufacturing wire references. `Value` must carry the
 /// data arms accepted above plus a `capability` arm of the callback's payload.
+pub fn valueFromCWith(
+    comptime Value: type,
+    comptime RefError: type,
+    ref_ctx: anytype,
+    comptime ref_from_c: anytype,
+    arena: std.mem.Allocator,
+    arg: GlowcapArgument,
+    depth: usize,
+    comptime own_bytes: bool,
+) (MarshalError || RefError)!Value {
+    return valueFromCImpl(Value, .capability, RefError, ref_ctx, ref_from_c, arena, arg, depth, own_bytes);
+}
+
 pub fn valuesFromCWith(
     comptime Value: type,
     comptime RefError: type,

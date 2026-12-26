@@ -12,7 +12,8 @@ const host_pump = @import("../host/pump.zig");
 const settlement = @import("settlement.zig");
 const session_rows = @import("session_rows.zig");
 const vows = @import("../vows.zig");
-const lower = @import("../host/capabilities/lower.zig");
+const LocalReply = @import("../host/capabilities/completion.zig").LocalReply;
+const Value = @import("../value.zig").Value;
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -53,7 +54,7 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
     self.vow_ids.commit(row.id);
     self.resolver_ids.commit(resolver_id);
     self.resolver_index.putAssumeCapacity(resolver_id, .{
-        .vow_id = row.id,
+        .row = row,
         .vat_resolver = pair.resolver,
     });
     turn.forwardReservedVow(forward_reservation, pair.vow);
@@ -99,85 +100,92 @@ fn abortSessionResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
 /// a later settle is refused `AlreadySettled`.
 pub fn retireSettled(self: *Host, row: *VowRow, resolver_id: u64) void {
     settlement.markRowSettled(self, row);
-    std.debug.assert(self.resolver_index.remove(resolver_id));
+    const removed = self.resolver_index.fetchRemove(resolver_id) orelse unreachable;
+    std.debug.assert(removed.value.row == row);
     settlement.retireRow(self, row);
 }
 
-/// Settle a resolver vow fulfilled (ADR-0014). Top-level: the settle runs the
-/// deferred answer's listeners and pumps every session it dirtied, so it
-/// refuses from inside a callback. A successful settle consumes the resolver.
-/// Preparation failure leaves it live for retry. `value` must contain no
-/// capability authority.
+/// A never-issued id is a caller defect. An issued id stays spent after
+/// settlement. Copy the entry because listeners can grow the index.
+fn lookup(self: *Host, id: u64) !vows.ResolverIndexEntry {
+    if (!self.resolver_ids.issued(id)) return error.NoSuchResolver;
+    return self.resolver_index.get(id) orelse error.AlreadySettled;
+}
+
+/// Settle a resolver vow with plain data (ADR-0014). A preparation failure
+/// leaves the resolver live for retry.
 pub fn fulfill(self: *Host, resolver_id: u64, value: model.Argument) !void {
     try self.refuseReentry();
     if (!try model.argumentIsPlainData(&value)) return error.ForeignArgument;
-    if (self.resolver_index.get(resolver_id)) |entry| {
-        const row = self.vows.get(entry.vow_id) orelse unreachable;
-        if (row.role == .owning_resolver) {
-            var arena = std.heap.ArenaAllocator.init(self.allocator);
-            defer arena.deinit();
-            const converted = try @import("../value_copy.zig").copy(@import("../value.zig").Value, arena.allocator(), value);
-            return fulfillValue(self, resolver_id, converted, arena.allocator());
-        }
-    }
-    try settle(self, resolver_id, .{ .fulfilled = value }, null);
+    const entry = try lookup(self, resolver_id);
+    if (entry.row.role == .owning_resolver)
+        try fulfillOwned(self, entry, .{ .plain = &value })
+    else
+        try self.vat.fulfillVow(entry.vat_resolver, value);
+    finish(self, entry.row, resolver_id);
 }
 
-/// Settle an owning-thread application value in the deferred caller's session.
-/// Capability projections remain rollback-owned until settlement commits. This
-/// path borrows leaf data and allocates only lowering containers in `arena`.
-/// The existing Vat settlement scope owns the listener lifetime. Wire answers
-/// transfer foreign occurrences through Node's ordinary outbound staging.
-pub fn fulfillValue(self: *Host, resolver_id: u64, value: @import("../value.zig").Value, arena: std.mem.Allocator) !void {
+fn fulfillOwned(self: *Host, entry: vows.ResolverIndexEntry, value: LocalReply) !void {
+    const producer = entry.row.role.owning_resolver.producer;
+    try producer.prepare(value);
+    errdefer producer.cancelPreparation();
+    try self.vat.fulfillVow(entry.vat_resolver, .{ .void = {} });
+}
+
+/// Settle an application value in the deferred caller's session.
+pub fn fulfillValue(self: *Host, resolver_id: u64, value: Value, arena: std.mem.Allocator) !void {
     try self.refuseReentry();
-    if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
-    const entry = self.resolver_index.get(resolver_id) orelse return error.AlreadySettled;
-    const row = self.vows.get(entry.vow_id) orelse unreachable;
-    if (row.role == .owning_resolver) {
-        const producer = row.role.owning_resolver.producer;
-        try producer.prepare(value);
-        errdefer producer.cancelPreparation();
-        try settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
-        return;
-    }
-    const peer = row.role.resolverPeer() orelse return HostError.ForeignArgument;
+    const entry = try lookup(self, resolver_id);
+    if (entry.row.role == .owning_resolver)
+        try fulfillOwned(self, entry, .{ .value = &value })
+    else
+        try fulfillSession(self, entry, value, arena);
+    finish(self, entry.row, resolver_id);
+}
+
+fn fulfillSession(self: *Host, entry: vows.ResolverIndexEntry, value: Value, arena: std.mem.Allocator) !void {
+    const role = entry.row.role;
+    const peer = role.resolverPeer() orelse return HostError.ForeignArgument;
     const session = self.sessions.get(peer) orelse return HostError.ForeignArgument;
-    const local_answer = row.role == .local_resolver;
     // A reply nobody receives gives its capabilities no name on the session.
     if (!self.vat.resolverIsHeard(entry.vat_resolver))
-        return settle(self, resolver_id, .{ .fulfilled = .{ .void = {} } }, null);
+        return self.vat.fulfillVow(entry.vat_resolver, .{ .void = {} });
+
     var prepared = try self.prepareValues(session, arena, &.{value});
     defer prepared.deinit();
-    // Only the served wire answer produces outbound occurrences. Local
-    // listeners may enqueue their own sends, each with its own staging scope.
-    const staging: ?*lower.PreparedValues = if (local_answer) null else &prepared;
-    try settle(self, resolver_id, .{ .fulfilled = prepared.values[0] }, staging);
-    // Local listeners have acquired their own canonical retains synchronously.
-    // Only a wire answer transfers a projection into session-owned authority.
-    if (local_answer) prepared.finishLocalBorrow() else _ = prepared.commit();
+    if (role == .local_resolver) {
+        // Local listeners take their own retains and may stage sends.
+        try self.vat.fulfillVow(entry.vat_resolver, prepared.values[0]);
+        return prepared.finishLocalBorrow();
+    }
+    {
+        prepared.beginStaging();
+        defer prepared.endStaging();
+        try self.vat.fulfillVow(entry.vat_resolver, prepared.values[0]);
+    }
+    _ = prepared.commit();
 }
 
-/// Break a resolver vow. `reason` is borrowed for this call. Ownership and
-/// retry behavior match `fulfill`.
+/// Break a resolver vow. `reason` is borrowed for this call.
 pub fn breakVow(self: *Host, resolver_id: u64, reason: Broken) !void {
     try self.refuseReentry();
-    try settle(self, resolver_id, .{ .broken = reason }, null);
+    const entry = try lookup(self, resolver_id);
+    try self.vat.breakVow(entry.vat_resolver, reason);
+    finish(self, entry.row, resolver_id);
 }
 
-/// Preserve an owning producer's typed failure through deferred settlement.
-/// Wire breaks carry their existing protocol diagnostic. Neither kind proves
-/// whether an external effect applied. Receipt outcome belongs to its owner.
+/// Preserve the producer's typed failure only if the Vat accepts the break.
 pub fn reject(self: *Host, resolver_id: u64, kind: @import("../host/action.zig").VowFailure, reason: Broken) !void {
     try self.refuseReentry();
-    if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
-    const entry = self.resolver_index.get(resolver_id) orelse return error.AlreadySettled;
-    const row = self.vows.get(entry.vow_id) orelse unreachable;
-    if (row.role != .owning_resolver) return settle(self, resolver_id, .{ .broken = reason }, null);
-    const producer = row.role.owning_resolver.producer;
-    const previous = producer.failure_kind;
-    producer.failure_kind = kind;
-    errdefer producer.failure_kind = previous;
-    try settle(self, resolver_id, .{ .broken = reason }, null);
+    const entry = try lookup(self, resolver_id);
+    if (entry.row.role == .owning_resolver) {
+        const producer = entry.row.role.owning_resolver.producer;
+        const previous = producer.failure_kind;
+        producer.failure_kind = kind;
+        errdefer producer.failure_kind = previous;
+        try self.vat.breakVow(entry.vat_resolver, reason);
+    } else try self.vat.breakVow(entry.vat_resolver, reason);
+    finish(self, entry.row, resolver_id);
 }
 
 /// Relinquish a resolver's answer. Session teardown may have consumed the
@@ -190,27 +198,11 @@ pub fn abandon(self: *Host, resolver_id: u64, reason: []const u8) !void {
     };
 }
 
-fn settle(self: *Host, resolver_id: u64, resolution: actors.Resolution, staging: ?*lower.PreparedValues) !void {
-    // An id this Host never minted is a caller defect, distinct from a
-    // consumed settle authority.
-    if (!self.resolver_ids.issued(resolver_id)) return error.NoSuchResolver;
-    const entry = self.resolver_index.get(resolver_id) orelse
-        return error.AlreadySettled;
-    const row = self.vows.get(entry.vow_id) orelse unreachable;
+/// The Vat accepted the answer and the caller committed its projections.
+/// Only now may the pump run their settlement actions.
+fn finish(self: *Host, row: *VowRow, resolver_id: u64) void {
     const role = row.role;
-    switch (resolution) {
-        .fulfilled => |value| {
-            if (staging) |prepared| {
-                prepared.beginStaging();
-                defer prepared.endStaging();
-                try self.vat.fulfillVow(entry.vat_resolver, value);
-            } else try self.vat.fulfillVow(entry.vat_resolver, value);
-        },
-        .broken => |reason| try self.vat.breakVow(entry.vat_resolver, reason),
-        .give => unreachable,
-    }
     retireSettled(self, row, resolver_id);
-
     if (role == .owning_resolver) {
         role.owning_resolver.producer.release();
     } else if (role.resolverPeer()) |peer_handle| {
@@ -245,24 +237,37 @@ fn deferOwned(self: *Host, turn: *actors.Turn) !u64 {
     vows.publishRow(self, row, null);
     self.vow_ids.commit(row.id);
     self.resolver_ids.commit(resolver);
-    self.resolver_index.putAssumeCapacity(resolver, .{ .vow_id = row.id, .vat_resolver = pair.resolver });
+    self.resolver_index.putAssumeCapacity(resolver, .{ .row = row, .vat_resolver = pair.resolver });
     turn.forwardReservedVow(forward, pair.vow);
     return resolver;
 }
 
 fn abortOwnedResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
     const row: *settlement.VowRow = @ptrCast(@alignCast(ctx));
-    terminateOwned(row.host, row.role.owning_resolver.resolver);
+    terminateOwned(row);
+}
+
+/// Removal invalidates the index iterator. Sessionless resolvers have no
+/// session links, so borrow one for the duration of cancellation. Retirement
+/// unlinks each row before freeing it.
+pub fn cancelOwned(self: *Host) void {
+    var pending: session_rows.Heads = .{};
+    var entries = self.resolver_index.valueIterator();
+    while (entries.next()) |entry| {
+        if (entry.row.role == .owning_resolver)
+            session_rows.link(&pending, entry.row, .held);
+    }
+    while (pending.held) |row| terminateOwned(row);
 }
 
 /// Terminal rollback/cancellation consumes only an exclusively held owning
 /// resolver. The static break reaches its original producer without allocation.
 /// The failed turn's producer participant preserves the actual failure text.
-pub fn terminateOwned(self: *Host, resolver: u64) void {
-    const entry = self.resolver_index.get(resolver) orelse unreachable;
-    const row = self.vows.get(entry.vow_id) orelse unreachable;
-    const producer = row.role.owning_resolver.producer;
+fn terminateOwned(row: *VowRow) void {
+    const self = row.host;
+    const owner = row.role.owning_resolver;
+    const entry = self.resolver_index.get(owner.resolver) orelse unreachable;
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
-    retireSettled(self, row, resolver);
-    producer.release();
+    retireSettled(self, row, owner.resolver);
+    owner.producer.release();
 }

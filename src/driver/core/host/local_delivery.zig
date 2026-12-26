@@ -7,6 +7,7 @@ const host_mod = @import("../host.zig");
 const value_mod = @import("../value.zig");
 const value_copy = @import("../value_copy.zig");
 const capability = @import("../capability.zig");
+const completion = @import("capabilities/completion.zig");
 const lower = @import("capabilities/lower.zig");
 const routing = @import("capabilities/routing.zig");
 const vows = @import("../vows.zig");
@@ -54,7 +55,7 @@ pub const Producer = struct {
         }
     }
 
-    pub fn prepare(self: *Producer, value: value_mod.Value) !void {
+    pub fn prepare(self: *Producer, value: completion.LocalReply) !void {
         std.debug.assert(self.outcome == .pending);
         switch (self.destination) {
             .owning => |observer| if (observer) |call| try owned.prepareLocal(call, value),
@@ -146,7 +147,6 @@ const Input = struct {
     target: capability.Ref,
     verb: ?[]const u8,
     args: []const value_mod.Value,
-    retained: []capability.Ref = &.{},
     owned_bytes: usize,
 
     const protocol = "glowcap.host.v01".*;
@@ -171,32 +171,30 @@ const Input = struct {
         const self: *Input = @ptrCast(@alignCast(ctx));
         const result = try arena.create(Input);
         const verb = if (self.verb) |method| try arena.dupe(u8, method) else null;
-        const args = try arena.alloc(value_mod.Value, self.args.len);
-        for (args, self.args) |*out, value| out.* = value_copy.copy(value_mod.Value, arena, value) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return error.MalformedView,
-        };
         const host = self.producer.host;
-        const retained = host.retainValueCapabilities(arena, args) catch |err| return retainError(err);
-        errdefer lower.releaseCapabilityRetains(host, retained);
         const target_ref = host.capabilities.retainRef(self.target) catch |err| return retainError(err);
+        errdefer lower.releaseCapabilityRetains(host, &.{target_ref});
+        // The queue owns this immutable tree until retire, including on cancel.
+        const args = completion.ownArguments(host, arena, self.args) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => |failure| retainError(failure),
+        };
         self.producer.retain();
-        result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .retained = retained, .owned_bytes = self.owned_bytes };
+        result.* = .{ .producer = self.producer, .target = target_ref, .verb = verb, .args = args, .owned_bytes = self.owned_bytes };
         return result.message();
     }
 
-    fn retainError(err: anyerror) actors.Error {
+    fn retainError(err: error{ UnknownCapability, CapabilityClosed, RetainOverflow, ValueTooDeep }) actors.Error {
         return switch (err) {
-            error.OutOfMemory => error.OutOfMemory,
-            error.RetainOverflow, error.CapabilitySpaceExhausted => error.ResourceExhausted,
-            else => error.MalformedView,
+            error.RetainOverflow => error.ResourceExhausted,
+            error.UnknownCapability, error.CapabilityClosed, error.ValueTooDeep => error.MalformedView,
         };
     }
 
     fn retire(ctx: *anyopaque, _: ?[]const u8) void {
         const self: *Input = @ptrCast(@alignCast(ctx));
         const host = self.producer.host;
-        for (self.retained) |item| host.releaseCapabilityTerminalNested(item);
+        lower.releaseValueCapabilitiesTerminal(host, self.args);
         host.releaseCapabilityTerminalNested(self.target);
         self.producer.release();
     }
@@ -218,7 +216,7 @@ pub fn producer(turn: *actors.Turn) !*Producer {
 pub fn arguments(turn: *actors.Turn) !struct { verb: ?[]const u8, args: []const value_mod.Value } {
     const owner = try producer(turn);
     const input: *Input = @ptrCast(@alignCast(turn.opaque_message.?.ctx));
-    _ = try owner.host.retainValueCapabilities(turn.arena, input.args);
+    try completion.retainValues(owner.host, input.args);
     return .{ .verb = input.verb, .args = input.args };
 }
 
@@ -294,23 +292,9 @@ pub fn sendOnAnswer(source: *Producer, answer: actors.Turn.AnswerTransfer, targe
 }
 
 pub fn inputCharge(host: *host_mod.Host, verb: ?[]const u8, args: []const value_mod.Value) !usize {
-    const bytes = try value_copy.measureSlice(args);
-    // Validate identities and count the same occurrence inventory retained by
-    // the queue. No publication or target effect precedes this preflight.
-    var count: usize = 0;
-    const Counter = struct {
-        host: *host_mod.Host,
-        count: *usize,
-        fn visit(self: @This(), ref: capability.Ref) !void {
-            _ = self.host.capabilities.resolve(ref) orelse return error.UnknownCapability;
-            self.count.* = try std.math.add(usize, self.count.*, 1);
-        }
-    };
-    for (args) |*value| try value.forEachCapability(Counter{ .host = host, .count = &count }, Counter.visit);
-    var charge = try std.math.add(usize, @sizeOf(Input), if (verb) |method| method.len else 0);
-    charge = try std.math.add(usize, charge, bytes);
-    charge = try std.math.add(usize, charge, try std.math.mul(usize, count, @sizeOf(capability.Ref)));
-    return charge;
+    const bytes = try value_copy.measureForQueue(args, &host.capabilities);
+    const header = try std.math.add(usize, @sizeOf(Input), if (verb) |method| method.len else 0);
+    return std.math.add(usize, header, bytes);
 }
 
 /// Local forwarding retains the original completion owner. Each actual
@@ -404,15 +388,5 @@ pub fn cancel(host: *host_mod.Host) void {
     // local turns exist only inside a turn or drive. Host close runs before
     // the Vat's `deinit`, so no refusal remains.
     host.vat.cancelLocalIngress("HostClosing") catch unreachable;
-    // Terminal settlement has no application callback and removes only
-    // existing rows: no growth or relocation can invalidate this traversal.
-    // Copy the id before removal and visit each occupied bucket once.
-    var entries = host.resolver_index.iterator();
-    while (entries.next()) |entry| {
-        const row = host.vows.get(entry.value_ptr.vow_id) orelse unreachable;
-        if (row.role == .owning_resolver) {
-            const id = entry.key_ptr.*;
-            @import("../vows/resolvers.zig").terminateOwned(host, id);
-        }
-    }
+    @import("../vows/resolvers.zig").cancelOwned(host);
 }

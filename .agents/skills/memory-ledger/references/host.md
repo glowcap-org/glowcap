@@ -226,14 +226,18 @@ custody costs.
   container in the turn arena, built straight from the wire views with no Host
   value tree. Byte leaves stay lent from the frame. A deliver that carries a
   capability takes the lift instead.
-- **C bridge reply spine**: `HostedBehavior.callAndReply`. A served C reply is
-  one `Argument` array per container in the turn arena with every byte leaf
-  lent from the consumer's reply storage (`marshal.hostArgumentFromCLent`).
-  The answer store makes the one copy of the leaves. The consumer keeps its
-  storage valid and unchanged until the library call that ran the callback
-  returns or a behavior callback is entered again, whichever comes first. A `.local` or `.eventual` turn copies the leaves into the arena
-  (`marshal.hostArgumentFromCOwned`), because its caller keeps the value, and
-  a turn that forwarded reads no reply.
+- **C bridge reply storage**. `HostedBehavior.callAndReply` skips the reply
+  after forwarding or when nobody awaits the answer. Otherwise
+  `marshal.hostReplyFromC` builds one argument array per container in the turn
+  arena. A served reply lends its bytes until the answer store copies them.
+  The consumer keeps the bytes unchanged until the enclosing library call
+  returns or another behavior callback starts, whichever comes first. Local
+  and eventual calls copy the bytes into the arena because the caller keeps
+  the value.
+
+  A fresh capability projection needs a rollback receipt in case a later leaf
+  fails to decode. The first receipt fits on the stack. Further receipts
+  spill into the turn arena. Repeated uses of the same export share its receipt.
 - **Integers copied for a handler**: `driver.Args.integers` (ADR-0010). A
   list of integers the Cap'n Proto codec left on the wire as a word run is
   lent to the handler as a typed slice with no copy. On Syrup, on a lifted or
@@ -252,8 +256,9 @@ custody costs.
     before publication.
   - A drained completion moves to its vow row without another clone
     (`holdDrained`). The Zig Session's drive keeps its retains there, and
-    `takeHeld` clones the reply once into the caller's arena when `settle`
-    reads it, for a reply no listener awaited.
+    `takeHeld` uses `completion.ownValue` when `settle` reads a reply no
+    listener awaited. Only descendants and byte leaves need arena storage.
+    The copied tree records retains for rollback if answer release fails.
   - Actions move through drains and parked tables without another clone. Their
     inline arena state, the diagnostic presence word of a local completion (it
     has no originating peer), and archive-neutral turn failure text add inline

@@ -8,6 +8,7 @@
 //! Refused submissions use allocation-free intrusive retry links.
 
 const std = @import("std");
+const foundation = @import("foundation");
 
 const completion = @import("../../../completion/contract.zig");
 const carrier_failure = @import("../../../carrier_failure.zig");
@@ -397,6 +398,16 @@ pub fn Machine(
             drive(backend, c);
         }
 
+        /// Record a close failure before shutting down. An in-flight send
+        /// can still borrow the engine's ciphertext until the socket retires it.
+        pub fn noteCloseFailure(backend: *Backend, c: *RelayConn, cause: anyerror) void {
+            if (backend.secure.get(c.id)) |secure| {
+                foundation.latchFailure(&secure.failure, carrier_failure.Failure.init(.shutdown, cause));
+            } else if (c.close.failure == null) {
+                c.close.failure = cause;
+            }
+        }
+
         /// Complete secure destruction before the external close result is
         /// published, retaining any engine refusal in stable state until the
         /// borrowed failure completion is recycled.
@@ -405,7 +416,7 @@ pub fn Machine(
             c: *RelayConn,
             platform_failed: bool,
         ) bool {
-            const secure = backend.secure.get(c.id) orelse return platform_failed;
+            const secure = backend.secure.get(c.id) orelse return platform_failed or c.close.failure != null;
             if (secure.lifecycle != .retired) _ = retireState(backend, secure);
             if (platform_failed) {
                 if (secure.failure == null)
@@ -439,7 +450,11 @@ pub fn Machine(
             if (backend.secure.get(c.id)) |secure| {
                 backend.tls_send_retries.removeIfQueued(&backend.secure, secure);
                 const exact = switch (secure.lifecycle) {
-                    .active => secure.fail(phase, fallback),
+                    .active => blk: {
+                        var failure = secure.failure;
+                        foundation.latchFailure(&failure, secure.fail(phase, fallback));
+                        break :blk failure.?;
+                    },
                     .pending => TlsState.fromTlsFailure(engine.Failure.init(phase, fallback)),
                     .retired => secure.failure orelse
                         TlsState.fromTlsFailure(engine.Failure.init(phase, fallback)),

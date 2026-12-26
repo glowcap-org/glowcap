@@ -181,11 +181,11 @@ fn rollbackCapabilityLifts(self: *Host, lifts: []const CapabilityLift) void {
 fn discardUnprojectedArgumentReferences(
     self: *Host,
     session: *HostSession,
-    arg: model.view.Argument,
+    arg: *const model.view.Argument,
     skip: *usize,
     depth: usize,
 ) (DepthError || error{MalformedView})!void {
-    switch (arg) {
+    switch (arg.*) {
         .reference => |reference| {
             if (skip.* != 0)
                 skip.* -= 1
@@ -197,8 +197,8 @@ fn discardUnprojectedArgumentReferences(
         .@"struct" => |entries| {
             const items_depth = try itemsDepth(.partner, depth);
             var it = entries.iterator();
-            while (try it.next()) |entry|
-                try discardUnprojectedArgumentReferences(self, session, entry.value, skip, items_depth);
+            while (try it.nextRef()) |entry|
+                try discardUnprojectedArgumentReferences(self, session, &entry.value, skip, items_depth);
         },
         else => {},
     }
@@ -211,8 +211,9 @@ fn discardUnprojectedSequence(
     skip: *usize,
     depth: usize,
 ) (DepthError || error{MalformedView})!void {
+    if (items.wordRun() != null) return;
     var it = items.iterator();
-    while (try it.next()) |item|
+    while (try it.nextRef()) |item|
         try discardUnprojectedArgumentReferences(self, session, item, skip, depth);
 }
 
@@ -307,7 +308,7 @@ pub fn ownValueAt(
     defer lifts.deinit();
     var value: value_mod.Value = undefined;
     const view = model.view.Argument.fromOwned(&arg);
-    liftValueInner(self, session, arena, view, &lifts, at, .owned, input, &value) catch |err| {
+    liftValueInner(self, session, arena, &view, &lifts, at, .owned, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };
@@ -329,7 +330,8 @@ pub fn ownNested(
     at: Nest,
 ) LiftError!value_mod.Value {
     var value: value_mod.Value = undefined;
-    try liftValueInner(self, session, arena, .fromOwned(&arg), lifts, at, .owned, .borrowed, &value);
+    const view = model.view.Argument.fromOwned(&arg);
+    try liftValueInner(self, session, arena, &view, lifts, at, .owned, .borrowed, &value);
     return value;
 }
 
@@ -379,14 +381,14 @@ fn liftValueInner(
     self: *Host,
     session: *HostSession,
     arena: std.mem.Allocator,
-    arg: model.view.Argument,
+    arg: *const model.view.Argument,
     lifts: *CapabilityLiftReceipts,
     at: Nest,
     comptime bytes: ByteOwnership,
     input: Input,
     out: *value_mod.Value,
 ) LiftError!void {
-    out.* = switch (arg) {
+    out.* = switch (arg.*) {
         .bytes => |v| .{ .bytes = try bytes.materialize(arena, v) },
         .symbol => |v| .{ .symbol = try bytes.materialize(arena, v) },
         .reference => |reference| blk: {
@@ -414,10 +416,10 @@ fn liftValueInner(
             const lifted = try arena.alloc(value_mod.Value.StructEntry, try entries.len());
             var filled: usize = 0;
             var it = entries.iterator();
-            while (try it.next()) |entry| : (filled += 1) {
+            while (try it.nextRef()) |entry| : (filled += 1) {
                 if (filled >= lifted.len) return error.MalformedView;
                 lifted[filled].key = try bytes.materialize(arena, entry.key);
-                try liftValueInner(self, session, arena, entry.value, lifts, items_at, bytes, input, &lifted[filled].value);
+                try liftValueInner(self, session, arena, &entry.value, lifts, items_at, bytes, input, &lifted[filled].value);
             }
             if (filled != lifted.len) return error.MalformedView;
             break :blk .{ .@"struct" = lifted };
@@ -457,9 +459,15 @@ fn liftValuesInner(
     input: Input,
 ) LiftError![]value_mod.Value {
     const out = try arena.alloc(value_mod.Value, try args.len());
+    // Preserve the list shape without lifting each packed integer through
+    // the recursive capability path.
+    if (args.typedRun()) |words| {
+        for (out, words) |*value, word| value.* = .{ .integer = word };
+        return out;
+    }
     var filled: usize = 0;
     var it = args.iterator();
-    while (try it.next()) |arg| : (filled += 1) {
+    while (try it.nextRef()) |arg| : (filled += 1) {
         if (filled >= out.len) return error.MalformedView;
         try liftValueInner(self, session, arena, arg, lifts, at, bytes, input, &out[filled]);
     }
@@ -494,7 +502,7 @@ pub fn liftView(
     var lifts = CapabilityLiftReceipts.init(arena);
     var room = capability_promise.SettledRoom.forLift(self);
     var value: value_mod.Value = undefined;
-    liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
+    liftValueInner(self, session, arena, &view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };
@@ -524,7 +532,7 @@ pub fn projectValue(
     var room = capability_promise.SettledRoom.forLift(self);
     var value: value_mod.Value = undefined;
     const view = model.view.Argument.fromOwned(&arg);
-    liftValueInner(self, session, arena, view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
+    liftValueInner(self, session, arena, &view, &lifts, .{ .room = &room }, .borrowed, input, &value) catch |err| {
         failValueProjection(self, session, view, &lifts, input);
         return err;
     };

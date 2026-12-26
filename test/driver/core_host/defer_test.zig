@@ -245,7 +245,7 @@ test "core host: a behavior defers onto a resolver vow and the settle re-enters 
     try std.testing.expect(reply.len == 0 and !reply.broken);
     // The deferral's own vow row is no handle the application holds. A
     // release that names its id is refused and leaves the deferral whole.
-    const hidden = server.resolver_index.get(minted_resolver).?.vow_id;
+    const hidden = server.resolver_index.get(minted_resolver).?.row.id;
     try std.testing.expectError(error.SessionlessVow, server.vowRelease(hidden));
     server.beginClose(.{ .finish = .unbounded }, 0);
     try std.testing.expectEqual(Host.LifecyclePhase.finishing, server.lifecyclePhase());

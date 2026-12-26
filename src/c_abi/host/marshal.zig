@@ -6,6 +6,7 @@
 const std = @import("std");
 
 const driver_core = @import("driver_core");
+const foundation = @import("foundation");
 const model = @import("model");
 const shared = @import("c_abi_shared");
 
@@ -84,17 +85,15 @@ pub fn valueMessageFromC(
     const verb_slice = try shared.sliceFromC(verb, verb_len);
     // The scratch is Host state: a caller off the owner thread is refused
     // before the reset, not after the operation it feeds notices.
-    try inst.core.claimOwner();
-    if (!inst.core.withinCallback())
-        _ = inst.arg_scratch.reset(.{ .retain_with_limit = instance.steady_scratch_bytes });
+    const arena = try argumentScratch(inst);
     return .{
         .verb = if (verb != null) verb_slice else null,
         .args = try shared.valuesFromCWith(
             driver_core.Value,
-            anyerror,
+            error{},
             inst,
             decodeHostCapability,
-            inst.arg_scratch.allocator(),
+            arena,
             args,
             args_len,
             0,
@@ -103,27 +102,34 @@ pub fn valueMessageFromC(
     };
 }
 
-pub fn decodeHostCapability(inst: *instance.Instance, ref: shared.GlowcapReference) anyerror!driver_core.Capability {
+fn argumentScratch(inst: *instance.Instance) !std.mem.Allocator {
+    try inst.core.claimOwner();
+    if (!inst.core.withinCallback())
+        _ = inst.arg_scratch.reset(.{ .retain_with_limit = instance.steady_scratch_bytes });
+    return inst.arg_scratch.allocator();
+}
+
+pub fn valueFromC(inst: *instance.Instance, arg: shared.GlowcapArgument) !driver_core.Value {
+    return shared.valueFromCWith(driver_core.Value, error{}, inst, decodeHostCapability, try argumentScratch(inst), arg, 0, false);
+}
+
+pub fn decodeHostCapability(inst: *instance.Instance, ref: shared.GlowcapReference) error{}!driver_core.Capability {
     return inst.core.capabilityFromRaw(ref.id);
 }
 
-const HostRefContext = struct {
-    inst: *instance.Instance,
-    session: *driver_core.HostSession,
-};
+const ReplyRefs = driver_core.Host.PreparedCapability.Batch;
+const RefError = foundation.error_sets.Of(ReplyRefs.lower);
 
-fn decodeHostReference(ctx: HostRefContext, ref: shared.GlowcapReference) anyerror!model.Reference {
-    return ctx.inst.core.lowerCapability(ctx.session, ctx.inst.core.capabilityFromRaw(ref.id));
+fn decodeHostReference(refs: *ReplyRefs, ref: shared.GlowcapReference) RefError!model.Reference {
+    return refs.lower(refs.host.capabilityFromRaw(ref.id));
 }
 
 /// The plain-data decode behind a resolver settle (ADR-0014): every
 /// reference arm refuses, because the settle carries no session to home a
 /// capability. An answer that carries authority takes the turn's
 /// forward-to-send path instead.
-fn refusePlainReference(ctx: void, ref: shared.GlowcapReference) anyerror!model.Reference {
-    _ = ctx;
-    _ = ref;
-    return driver_core.HostError.ForeignArgument;
+fn refusePlainReference(_: void, _: shared.GlowcapReference) error{ForeignArgument}!model.Reference {
+    return error.ForeignArgument;
 }
 
 /// Convert one capability-free C argument for a resolver settle, into the
@@ -131,36 +137,24 @@ fn refusePlainReference(ctx: void, ref: shared.GlowcapReference) anyerror!model.
 /// spine clones what a listener may outlive). Resets the scratch exactly as
 /// `valueMessageFromC` does at a top-level call.
 pub fn plainArgumentFromC(inst: *instance.Instance, arg: shared.GlowcapArgument) !model.Argument {
-    try inst.core.claimOwner();
-    if (!inst.core.withinCallback())
-        _ = inst.arg_scratch.reset(.{ .retain_with_limit = instance.steady_scratch_bytes });
-    return shared.argumentFromCWith(anyerror, {}, refusePlainReference, inst.arg_scratch.allocator(), arg, 0, false);
+    return shared.argumentFromCWith(error{ForeignArgument}, {}, refusePlainReference, try argumentScratch(inst), arg, 0, false);
 }
 
-/// A reply whose byte leaves are copied into `arena`, so the result outlives
-/// the consumer's reply storage.
-pub fn hostArgumentFromCOwned(
+/// Decode a whole callback reply before committing any of its new projections.
+/// For a served reply (`own_bytes` is false), the answer store copies the
+/// lent leaves before another behavior or release callback can run.
+pub fn hostReplyFromC(
     inst: *instance.Instance,
     session: *driver_core.HostSession,
     arena: std.mem.Allocator,
     arg: shared.GlowcapArgument,
-    depth: usize,
+    comptime own_bytes: bool,
 ) !model.Argument {
-    return shared.argumentFromCWith(anyerror, HostRefContext{ .inst = inst, .session = session }, decodeHostReference, arena, arg, depth, true);
-}
-
-/// A reply whose byte leaves point into the consumer's reply storage. The
-/// result is valid only until that storage changes, so a caller uses it
-/// only where its next reader copies it before a behavior or release
-/// callback can run.
-pub fn hostArgumentFromCLent(
-    inst: *instance.Instance,
-    session: *driver_core.HostSession,
-    arena: std.mem.Allocator,
-    arg: shared.GlowcapArgument,
-    depth: usize,
-) !model.Argument {
-    return shared.argumentFromCWith(anyerror, HostRefContext{ .inst = inst, .session = session }, decodeHostReference, arena, arg, depth, false);
+    var refs: ReplyRefs = .{ .host = &inst.core, .session = session, .arena = arena };
+    defer refs.deinit();
+    const reply = try shared.argumentFromCWith(RefError, &refs, decodeHostReference, arena, arg, 0, own_bytes);
+    refs.commit();
+    return reply;
 }
 
 /// Argument leaves borrow their owner. Every struct value is already counted

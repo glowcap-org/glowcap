@@ -15,6 +15,13 @@ const Session = @import("mod.zig").Session;
 pub const Custody = struct {
     pub const Change = enum { retain, release };
 
+    /// Slab index of a single validated export in the arguments. A replay
+    /// can rewrite its arguments and must walk the resulting tree instead.
+    pub const ArgumentExport = enum(u32) {
+        walk = @import("position_slab.zig").none,
+        _,
+    };
+
     /// The way back to the Session for a holder that can outlive it. The
     /// Session owns one reference and severs the link at teardown, and each
     /// holder owns another. The last owner frees it.
@@ -75,9 +82,12 @@ pub const Custody = struct {
             .local_promise_answer => |*projection| projection,
             else => return false,
         };
-        // `allocate` mints the answer row with the projection.
-        const answer = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
-        if (answer.row_id > stamp) return false;
+        // Every projection mints a stamped answer. If nothing was minted
+        // since admission, the position cannot have been reused.
+        if (stamp != owner.store_stamp_counter) {
+            const answer = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
+            if (answer.row_id > stamp) return false;
+        }
         // A count that reaches its ceiling stays there: the row is held for
         // the Session's life, which costs one row and can free none early.
         const pinned = std.math.maxInt(@TypeOf(projection.outside_owners));

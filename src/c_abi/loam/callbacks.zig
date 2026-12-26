@@ -155,7 +155,7 @@ fn admitForward(ctx: ?*anyopaque, content_call: *access.hosting.ContentCall, wor
     if (registration.declaration.admit_forward.?(registration.declaration.context, @ptrCast(&call), work.selector.ptr, work.selector.len, work.method.ptr, work.method.len, work.material_bytes) != shared.GLOWCAP_OK or call.refused) return error.ApplicationRefused;
     if (call.reply != null) return error.InvalidForwarding;
 }
-fn decodeCapability(call: *Call, ref: shared.GlowcapReference) !driver.Capability {
+fn decodeCapability(call: *Call, ref: shared.GlowcapReference) error{}!driver.Capability {
     return call.host.capabilityFromRaw(ref.id);
 }
 /// Foreign reply spines and bytes die at callback return. Copy once into the
@@ -165,8 +165,7 @@ pub fn reply(raw: ?*c.GlowcapLoamCall, value: ?*const shared.GlowcapArgument) !v
     const call: *Call = @ptrCast(@alignCast(raw orelse return error.NullPointer));
     if (!call.active or call.reply != null or call.refused) return error.WrongPhase;
     const source = value orelse return error.NullPointer;
-    const values = try shared.valuesFromCWith(driver.Value, anyerror, call, decodeCapability, call.content_call.allocator(), @as([*]const shared.GlowcapArgument, @ptrCast(source)), 1, 0, true);
-    call.reply = values[0];
+    call.reply = try shared.valueFromCWith(driver.Value, error{}, call, decodeCapability, call.content_call.allocator(), source.*, 0, true);
 }
 pub fn replace(raw: ?*c.GlowcapLoamCall, bytes: ?[*]const u8, len: usize) !void {
     const call: *Call = @ptrCast(@alignCast(raw orelse return error.NullPointer));

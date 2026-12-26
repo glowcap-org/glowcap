@@ -240,7 +240,7 @@ test "core host local callback effects preserve public resolver on reply allocat
     reply.producer.destination = .{ .public = &reply };
     defer reply.deinit();
     try host.reserveActions(1);
-    try reply.prepare(result);
+    try reply.prepare(.{ .value = &result });
     const prepared_pointer = reply.result.prepared.list.ptr;
     const before_publish = counted.allocs;
     reply.publish(.{ .fulfilled = .{ .void = {} } }, .broken);

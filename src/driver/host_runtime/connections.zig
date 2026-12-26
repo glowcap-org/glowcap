@@ -80,7 +80,7 @@ fn startWire(self: *HostRuntime, session: *driver_core.HostSession, own: ?*drive
     };
     // The read lists the wire if it leaves input the sweep can move
     // (`readAndFeed`).
-    if (!wire.closed) _ = try Internal.feedReadable(self, wire, own);
+    if (!wire.closed) _ = try Internal.feedReadable(self, wire, if (own) |caller| .{ .fixed = caller.peer_handle } else null);
 }
 
 /// Start the wire of a staged adoption. No caller awaits the session, so a

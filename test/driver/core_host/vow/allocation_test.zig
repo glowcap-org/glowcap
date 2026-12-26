@@ -71,6 +71,15 @@ test "core host: a settle under OOM never strands a vow and never trips the rese
 }
 
 test "core host: fetch allocation failures are pre-commit and a committed vow id is never lost" {
+    try checkFetchAdmission(.ordinary);
+    try checkFetchAdmission(.observed);
+}
+
+fn unexpectedReply(_: *anyopaque, _: ?engine.PeerHandle, _: glowcap.actors.Resolution) void {
+    unreachable;
+}
+
+fn checkFetchAdmission(mode: enum { ordinary, observed }) !void {
     var offset: usize = 0;
     var saw_precommit_oom = false;
     while (true) : (offset += 1) {
@@ -88,9 +97,18 @@ test "core host: fetch allocation failures are pre-commit and a committed vow id
         const held_bootstrap_before = pair.a.served.port.peer.session_state.holdsImport(.from(engine.bootstrap_position));
         failing.fail_index = failing.alloc_index + offset;
 
-        const result = client.fetch(pair.a, "allocation-transaction");
+        const name = "allocation-transaction";
+        const result = switch (mode) {
+            .ordinary => client.fetch(pair.a, name),
+            .observed => client.observeWait(pair.a, .{ .fetch = name }, .{ .ctx = &offset, .func = unexpectedReply }),
+        };
         if (result) |vow_id| {
             try std.testing.expect(client.vows.contains(vow_id));
+            if (mode == .observed) {
+                failing.fail_index = failing.alloc_index;
+                client.cancelObservedVow(vow_id, &offset);
+                try std.testing.expect(!client.vows.contains(vow_id));
+            }
             failing.fail_index = std.math.maxInt(usize);
             break;
         } else |err| {

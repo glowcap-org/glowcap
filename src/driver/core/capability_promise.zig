@@ -40,7 +40,7 @@ const HostSession = host_mod.HostSession;
 const Row = promise_row.Row;
 
 pub const prepareProjection = promise_projection.prepare;
-pub const rollbackProjection = promise_projection.rollback;
+pub const ProjectionReceipt = promise_projection.Receipt;
 pub const liftAnswer = promise_answer.lift;
 pub const liftNearPromise = promise_answer.liftNearPromise;
 pub const vowCapability = promise_vow.vowCapability;
@@ -151,15 +151,28 @@ pub fn finishSettlement(self: *Host, id: capability.PromiseId) !host_pump.Action
     }
 }
 
-/// Queue the settlement of a promise that already began one, for work that
-/// joins its row now. What the row still owes may wait on a full session, and
-/// the new work waits for no session but its own. A pending promise settles
-/// its row when its origin does.
-pub fn settleAgain(self: *Host, id: capability.PromiseId, row: *const Row) error{OutOfMemory}!void {
-    if (row.state == .pending) return;
-    try self.node.reservePromiseSettlement();
-    self.node.publishPromiseSettled(@backingInt(id));
-}
+/// Work joining a pending row waits for its origin. Once settlement has
+/// begun, earlier work may be parked on a different session. Reserve a wake
+/// for the new work and publish it only when its owner commits.
+pub const Settlement = enum {
+    /// The origin or an earlier operation in this turn already owes the wake.
+    covered,
+    reserved,
+
+    pub fn reserve(host: *Host, row: *const Row) error{OutOfMemory}!Settlement {
+        if (row.state == .pending) return .covered;
+        try host.node.reservePromiseSettlement();
+        return .reserved;
+    }
+
+    pub fn cancel(self: Settlement, host: *Host) void {
+        if (self == .reserved) host.node.releasePromiseSettlement();
+    }
+
+    pub fn commit(self: Settlement, host: *Host, id: capability.PromiseId) void {
+        if (self == .reserved) host.node.publishPromiseSettled(@backingInt(id));
+    }
+};
 
 /// A promise row about to exist. Its id is known and the registry has room,
 /// so an origin's own fallible work can name the id before `commit` publishes

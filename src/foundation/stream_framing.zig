@@ -66,36 +66,53 @@ pub fn parsePrefix(bytes: []const u8, max_body_bytes: usize) Prefix {
     };
 }
 
-/// Whether the stream that `parts` hold in order stops inside a frame: in a
-/// length prefix, or short of the body a prefix promised. A stream that stops
-/// on a frame boundary does not, and neither does one whose next prefix is
-/// malformed or over `max_body_bytes`, because that frame is refused, not cut
-/// short.
-pub fn endsMidFrame(parts: []const []const u8, max_body_bytes: usize) bool {
+/// A complete or refused frame can be processed even when the stream
+/// ends partway through a later frame.
+pub const StreamEnd = struct {
+    ready: bool = false,
+    cut: bool = false,
+};
+
+/// Scan the retained tail and any later reads without joining their storage.
+pub fn streamEnd(parts: []const []const u8, max_body_bytes: usize) StreamEnd {
+    return scanFrames(parts, max_body_bytes, .all);
+}
+
+/// A failed transport owes any complete or refused input. Nothing after
+/// the first such frame can change that answer.
+pub fn firstFrameReady(parts: []const []const u8, max_body_bytes: usize) bool {
+    return scanFrames(parts, max_body_bytes, .first).ready;
+}
+
+fn scanFrames(parts: []const []const u8, max_body_bytes: usize, comptime scope: enum { first, all }) StreamEnd {
+    var ready = false;
     var body_left: usize = 0;
     var prefix: PrefixReader = .{};
     for (parts) |part| {
         var rest = part;
         while (rest.len != 0) {
+            if (scope == .first and ready) return .{ .ready = true };
             if (body_left != 0) {
                 const skip = @min(body_left, rest.len);
                 body_left -= skip;
+                if (body_left == 0) ready = true;
                 rest = rest[skip..];
                 continue;
             }
             const before = prefix.used;
             switch (prefix.scan(rest, max_body_bytes)) {
                 .prefix => break,
-                .malformed, .too_large => return false,
+                .malformed, .too_large => return .{ .ready = true },
                 .colon => {
                     rest = rest[prefix.used - before ..];
                     body_left = prefix.length;
+                    if (body_left == 0) ready = true;
                     prefix = .{};
                 },
             }
         }
     }
-    return body_left != 0 or prefix.used != 0;
+    return .{ .ready = ready, .cut = body_left != 0 or prefix.used != 0 };
 }
 
 /// How far a chunk completes the frame a spill holds the front of.

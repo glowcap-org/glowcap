@@ -221,14 +221,12 @@ pub fn createLocal(host: *host_mod.Host, allocator: std.mem.Allocator, reply_byt
 
 /// Preparation failure leaves the observer pending and its fixed buffer
 /// reusable. Acquire reply retains before the actor's state can retire.
-pub fn prepareLocal(observer: *Call, value: value_mod.Value) !void {
+pub fn prepareLocal(observer: *Call, value: @import("capabilities/completion.zig").LocalReply) !void {
     const self: *State = @ptrCast(@alignCast(observer));
     std.debug.assert(self.state == .local and self.state.local.prepared == null);
     errdefer self.fixed.reset();
     var reply: ReplyAllocator = .{ .backing = self.fixed.allocator() };
-    const copied = @import("../value_copy.zig").copy(value_mod.Value, reply.allocator(), value) catch |err| return reply.refusal(err);
-    try @import("capabilities/completion.zig").retainValue(self.host, copied);
-    self.state.local.prepared = copied;
+    self.state.local.prepared = value.own(self.host, reply.allocator()) catch |err| return reply.refusal(err);
 }
 
 /// A foreign forwarding result projects once into the original local reply

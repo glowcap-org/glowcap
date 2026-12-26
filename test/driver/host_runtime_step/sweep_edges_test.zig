@@ -86,7 +86,7 @@ test "the sweep's resume of an incomplete tail under a deferred read queues noth
     defer rig.destroy();
     // The hello and the front of one frame arrive together. The open pauses
     // the read, so the core keeps the front in its tail.
-    const cut = rig.hello[0].len + 5;
+    const cut = rig.hello_len + 5;
     rig.burst = .{rig.opening.items[0..cut]};
     rig.resident.offer(&rig.burst);
     _ = try rig.step();

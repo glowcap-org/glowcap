@@ -1,4 +1,4 @@
-//! Owned Passable snapshots queued behind unresolved capability promises.
+//! Values held while a promise settles or a named target is fetched.
 //!
 //! Caller values are borrowed and the eventual destination session is not yet
 //! known. This clone retains every nested Host capability while one arena owns
@@ -7,30 +7,25 @@
 const std = @import("std");
 
 const foundation = @import("foundation");
-const model = @import("model");
+const completion = @import("../host/capabilities/completion.zig");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const settled_data = @import("settled_data.zig");
 const value_mod = @import("../value.zig");
 
 const Host = host_mod.Host;
+const Copier = @import("../value_copy.zig").Copier(value_mod.Value, value_mod.Value, SendRetains);
 
 /// Everything the clone walk can refuse. The walk is recursive, so its set is
 /// spelled from the non-recursive steps it takes.
-pub const CloneError = error{ ValueTooDeep, ValueTooLarge, UnknownCapability } ||
+const CloneError = settled_data.FitRefusal ||
     std.mem.Allocator.Error ||
     foundation.error_sets.Of(capability.Registry.retainResolved);
 
-/// A structural copy: capabilities keep their identity whatever they settled
-/// to. Held replies and answer data are read through this one.
-pub fn cloneValues(
-    self: *Host,
-    allocator: std.mem.Allocator,
+const Snapshot = struct {
     values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-) CloneError![]value_mod.Value {
-    return cloneSlice(self, allocator, values, retained, null, 0);
-}
+    retained: []const capability.Ref,
+};
 
 /// The copy a send queues. A promise that already settled to data lowers as
 /// that data at the depth it sits, so the copy also refuses data that would not
@@ -40,103 +35,47 @@ pub fn cloneForSend(
     self: *Host,
     allocator: std.mem.Allocator,
     values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-) CloneError![]value_mod.Value {
-    var room = settled_data.Room.forSend(self);
-    return cloneSlice(self, allocator, values, retained, &room, 0);
-}
-
-/// The items of the container at `depth`. `room` is what a send may read
-/// through, and null makes the copy structural (`cloneValues`).
-fn cloneValuesAt(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError![]value_mod.Value {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return cloneSlice(self, allocator, values, retained, room, depth + 1);
-}
-
-/// `values` as elements at `depth`.
-fn cloneSlice(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    values: []const value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError![]value_mod.Value {
-    const out = try allocator.alloc(value_mod.Value, values.len);
-    for (values, 0..) |value, index|
-        out[index] = try cloneValue(self, allocator, value, retained, room, depth);
-    return out;
-}
-
-fn cloneValue(
-    self: *Host,
-    allocator: std.mem.Allocator,
-    value: value_mod.Value,
-    retained: *std.ArrayList(capability.Ref),
-    room: ?*settled_data.Room,
-    depth: usize,
-) CloneError!value_mod.Value {
-    return switch (value) {
-        .bytes => |bytes| .{ .bytes = try allocator.dupe(u8, bytes) },
-        .symbol => |symbol| .{ .symbol = try allocator.dupe(u8, symbol) },
-        .capability => |ref| blk: {
-            // A send lowers a promise that settled to data as that data, at the
-            // depth the capability sits, so the data must fit there.
-            // A reference the Host does not hold reads as nothing here, and
-            // the retain below refuses it.
-            if (room) |send_room| try settled_data.fits(self, send_room, &value, depth);
-            const owned = try self.capabilities.retainResolved(ref);
-            errdefer _ = self.capabilities.release(self.allocator, owned, 1) catch unreachable;
-            try retained.append(allocator, owned);
-            break :blk .{ .capability = owned };
-        },
-        .@"error" => |reason| .{ .@"error" = .{
-            .message = try allocator.dupe(u8, reason.message),
-        } },
-        .string => |string| .{ .string = try allocator.dupe(u8, string) },
-        .integer => |integer| .{ .integer = integer },
-        .integers => |words| blk: {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            break :blk .{ .integers = try allocator.dupe(i64, words) };
-        },
-        .boolean => |boolean| .{ .boolean = boolean },
-        .list => |items| .{ .list = try cloneValuesAt(self, allocator, items, retained, room, depth) },
-        .void => .{ .void = {} },
-        .float64 => |float| .{ .float64 = float },
-        .set => |items| .{ .set = try cloneValuesAt(self, allocator, items, retained, room, depth) },
-        .tagged => |tagged| .{ .tagged = .{
-            .tag = try allocator.dupe(u8, tagged.tag),
-            .value = try cloneValuesAt(self, allocator, tagged.value, retained, room, depth),
-        } },
-        .keyword => |keyword| .{ .keyword = try allocator.dupe(u8, keyword) },
-        .big_integer => |big| .{ .big_integer = .{
-            .negative = big.negative,
-            .digits = try allocator.dupe(u8, big.digits),
-        } },
-        .@"struct" => |entries| blk: {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            const out = try allocator.alloc(value_mod.Value.StructEntry, entries.len);
-            for (entries, 0..) |entry, index| out[index] = .{
-                .key = try allocator.dupe(u8, entry.key),
-                .value = try cloneValue(self, allocator, entry.value, retained, room, depth + 1),
-            };
-            break :blk .{ .@"struct" = out };
-        },
+) CloneError!Snapshot {
+    var retains = SendRetains{
+        .host = self,
+        .allocator = allocator,
+        .room = settled_data.Room.forSend(self),
+        .receipt = .{ .cursor = .empty },
     };
+    errdefer self.releaseCapabilityRetains(retains.receipt.cursor.items);
+    const owned = try (Copier{ .allocator = allocator, .owner = &retains }).values(values);
+    return .{ .values = owned, .retained = retains.receipt.cursor.items };
 }
 
-pub fn rollbackRetains(self: *Host, retained: []const capability.Ref) void {
-    var index = retained.len;
-    while (index != 0) {
-        index -= 1;
-        const retired = self.capabilities.release(self.allocator, retained[index], 1) catch unreachable;
-        std.debug.assert(retired == null);
-    }
+/// A fetch releases its entire message at once. On copy failure the source
+/// still names the acquired prefix. Only a queued promise needs a cursor
+/// to resume a partial release after the source has gone away.
+pub fn cloneForFetch(host: *Host, allocator: std.mem.Allocator, values: []const value_mod.Value) CloneError![]const value_mod.Value {
+    var retains = SendRetains{
+        .host = host,
+        .allocator = allocator,
+        .room = settled_data.Room.forSend(host),
+        .receipt = .{ .prefix = 0 },
+    };
+    errdefer completion.rollbackValues(host, values, retains.receipt.prefix);
+    return (Copier{ .allocator = allocator, .owner = &retains }).values(values);
 }
+
+const SendRetains = struct {
+    host: *Host,
+    allocator: std.mem.Allocator,
+    receipt: union(enum) { cursor: std.ArrayList(capability.Ref), prefix: usize },
+    room: settled_data.Room,
+
+    pub fn retain(self: *SendRetains, value: *const value_mod.Value, depth: usize) CloneError!capability.Ref {
+        // Settled data must fit at the depth where the send will lower it.
+        try settled_data.fits(self.host, &self.room, value, depth);
+        const owned = try self.host.capabilities.retainResolved(value.capability);
+        errdefer _ = self.host.capabilities.release(self.host.allocator, owned, 1) catch unreachable;
+        switch (self.receipt) {
+            .cursor => |*refs| try refs.append(self.allocator, owned),
+            .prefix => |*count| count.* += 1,
+        }
+        return owned;
+    }
+};

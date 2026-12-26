@@ -375,6 +375,30 @@ test "a promise's owed projection moves with its answer to the promise that answ
     try std.testing.expectEqual(.active, other.pair.a.lifecyclePhase());
 }
 
+test "sparse projection reuse preserves the first export after two promises shorten to one" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    const host = &o.f.acceptor;
+    const a = try o.chained();
+    defer host.releaseCapabilityTerminal(a.cap);
+
+    // Create the moving projection first in the session. It joins the
+    // owner's row last, so the two lookup orders disagree.
+    const recipient = try host.openAcceptedAdvertised("tcp");
+    const moved = (try host.lowerCapability(recipient, a.cap)).near.export_position;
+    const original = (try host.lowerCapability(recipient, o.cap)).near.export_position;
+    try std.testing.expect(moved != original);
+    try host.resolverFulfillValue(a.resolver, .{ .capability = o.cap }, o.arena.allocator());
+    try o.f.pump();
+    try std.testing.expectEqual(o.id, try o.f.settledTo(a.id));
+    try std.testing.expectEqual(original, (try host.lowerCapability(recipient, o.cap)).near.export_position);
+
+    // Cross the sparse lookup threshold for a session with two links.
+    for (0..192) |_| _ = try host.lowerCapability(try host.openAcceptedAdvertised("tcp"), o.cap);
+    try std.testing.expectEqual(original, (try host.lowerCapability(recipient, o.cap)).near.export_position);
+}
+
 test "a promise released while it owes a projection keeps the projection to its settlement" {
     var o: Owner = undefined;
     try o.init();

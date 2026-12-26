@@ -27,10 +27,10 @@ fn targetEql(a: answers.AnswerTarget, b: answers.AnswerTarget) bool {
     return a.row_id == b.row_id and std.meta.eql(a.name, b.name);
 }
 
-fn livePayload(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerPayload {
+fn liveCell(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerCell {
     const row = self.inbound_answers.getPtr(target.name) orelse return null;
     if (row.row_id != target.row_id) return null;
-    return row.payload;
+    return row;
 }
 
 fn detachedPayload(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerPayload {
@@ -41,7 +41,14 @@ fn detachedPayload(self: *Session, target: answers.AnswerTarget) ?*answers.Answe
 }
 
 pub fn payload(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerPayload {
-    return livePayload(self, target) orelse detachedPayload(self, target);
+    if (liveCell(self, target)) |row| return row.payload;
+    return detachedPayload(self, target);
+}
+
+/// A live answer needs no payload until it has work. A detached answer
+/// survives only through its payload, even if its name was reused.
+pub fn targetIsLive(self: *Session, target: answers.AnswerTarget) bool {
+    return liveCell(self, target) != null or detachedPayload(self, target) != null;
 }
 
 /// Every inbound answer obligation still owned by the session. Wire-name GC
@@ -153,33 +160,28 @@ pub fn commitFinalGc(self: *Session, name: model.AnswerName) void {
 }
 
 pub fn beginNamed(self: *Session, name: model.AnswerName) !Settlement {
-    const target = answerTargetNamed(self, name) orelse return error.InvalidReference;
-    return begin(self, target);
+    const row = self.inbound_answers.getPtr(name) orelse return error.InvalidReference;
+    return beginAt(self, .{ .name = name, .row_id = row.row_id }, row);
 }
 
 /// Retain the stable payload before an application result enters any delayed
 /// Node projection. Resolver/listener acceptance is then independent of the
 /// partner releasing and reusing the answer name while entropy is pending.
 pub fn begin(self: *Session, target: answers.AnswerTarget) !Settlement {
-    var answer_payload = payload(self, target);
-    if (answer_payload == null) {
-        const row = self.inbound_answers.getPtr(target.name) orelse return error.InvalidReference;
-        if (row.row_id != target.row_id) return error.InvalidReference;
-        answer_payload = try answers.ensureAnswerPayload(self.allocator, row);
-    }
-    const owned = answer_payload.?;
+    return beginAt(self, target, liveCell(self, target));
+}
+
+fn beginAt(self: *Session, target: answers.AnswerTarget, live: ?*answers.AnswerCell) !Settlement {
+    const owned = if (live) |row|
+        try answers.ensureAnswerPayload(self.allocator, row)
+    else
+        detachedPayload(self, target) orelse return error.InvalidReference;
     if (owned.resolution != null) return error.UnexpectedMessage;
     try answers.retainAnswerPayload(owned);
-    if (owned.resolver_import == null) {
-        // A detached target's former wire name may already identify a new
-        // answer. Only the live row with this exact stamp may contribute its
-        // resolver; final GC captured the old resolver before removing its
-        // link.
-        if (self.inbound_answers.getPtr(target.name)) |row| {
-            if (row.row_id == target.row_id)
-                owned.resolver_import = self.resolverForInboundAnswer(target.name);
-        }
-    }
+    // Final GC captured a detached answer's resolver. Its old name may
+    // already identify a different answer.
+    if (live != null and owned.resolver_import == null)
+        owned.resolver_import = self.resolverForInboundAnswer(target.name);
     return .{ .target = target, .payload = owned };
 }
 

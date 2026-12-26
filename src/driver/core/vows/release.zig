@@ -219,7 +219,7 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
         .local_resolver, .wire_resolver => |held| {
             std.debug.assert(held.peer == peer_handle);
             const entry = self.resolver_index.get(held.resolver) orelse unreachable;
-            std.debug.assert(entry.vow_id == row.id);
+            std.debug.assert(entry.row == row);
             self.vat.breakVow(entry.vat_resolver, Broken.unnamed(reason)) catch |err| switch (err) {
                 // The reason could not be copied into the settle arena. The
                 // vow still breaks, under a reason that needs no allocation.

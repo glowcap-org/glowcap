@@ -519,23 +519,26 @@ test "recvBorrowed surfaces inbound deliver as an application event" {
     try std.testing.expectEqual(@as(u64, 11), deliver.answer.?.int());
 }
 
-test "recvBorrowed does not advance session state when event allocation fails" {
-    var failing = FailAfterAllocator{
-        .backing = std.testing.allocator,
-        .fail_after = std.math.maxInt(usize),
-    };
-    var peer = engine.Peer.init(failing.allocator());
+test "recvBorrowed publishes the event, answer and argument imports together" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, receiveWithImport, .{});
+}
+
+fn receiveWithImport(allocator: std.mem.Allocator) !void {
+    var peer = engine.Peer.init(allocator);
     defer peer.deinit();
     try peer.session_state.registerExport(.from(7));
-    failing.fail_after = failing.allocation_count + 1;
-
-    const deliver_bytes = "<10'op:deliver<11'desc:export7+>[]11+f>";
-    try std.testing.expectError(
-        error.OutOfMemory,
-        peer.recvBorrowed(.{ .bytes = deliver_bytes, .shape = .byte }),
-    );
-    try std.testing.expect(peer.session_state.inboundAnswer(.from(11)) == null);
-    try std.testing.expect(peer.pollEvent() == null);
+    const deliver = "<10'op:deliver<11'desc:export7+>[<18'desc:import-object99+>]11+f>";
+    peer.recvBorrowed(.{ .bytes = deliver, .shape = .byte }) catch |err| {
+        try std.testing.expect(peer.pollEvent() == null);
+        try std.testing.expect(peer.session_state.inboundAnswer(.from(11)) == null);
+        try std.testing.expect(!peer.session_state.hasImport(.from(99)));
+        return err;
+    };
+    var event = peer.pollEvent().?;
+    defer event.deinit();
+    try std.testing.expect(peer.session_state.inboundAnswer(.from(11)) != null);
+    try std.testing.expect(peer.session_state.hasImport(.from(99)));
+    try std.testing.expectEqualSlices(model.ImportPosition, &.{.from(99)}, event.introduced_far_imports.?);
 }
 
 test "feedOwned step does not advance session state when event allocation fails" {

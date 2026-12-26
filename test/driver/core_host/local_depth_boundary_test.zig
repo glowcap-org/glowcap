@@ -69,6 +69,24 @@ test "a call to a local capability and the reply it returns follow the session's
     };
 }
 
+test "local admission checks shape before stale capabilities and both before queue pressure" {
+    var host = support.init(allocator, @splat(0x91), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var calls: usize = 0;
+    const target = try spawn(&host, Echo, .{ .calls = &calls });
+    defer host.releaseCapabilityTerminal(target);
+    const stale = try spawn(&host, Echo, .{ .calls = &calls });
+    host.releaseCapabilityTerminal(stale);
+    host.vat.queue_limits.max_pending_turns = 0;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const deep = try shapes.valueArgs(arena.allocator(), model.max_value_depth + 1, .leaf);
+    const args = [_]driver.Value{ .{ .set = &.{.{ .capability = stale }} }, deep[0] };
+    try std.testing.expectError(error.ValueTooDeep, host.callLocalCapability(allocator, target, "echo", &args, 512));
+    try std.testing.expectError(error.UnknownCapability, host.callLocalCapability(allocator, target, "echo", args[0..1], 512));
+    try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
+}
+
 test "a resolver settling a deferred local answer follows the session's count and stays unconsumed on refusal" {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();

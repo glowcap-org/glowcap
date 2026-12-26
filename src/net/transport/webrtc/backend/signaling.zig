@@ -401,8 +401,6 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// edges are applied, so a channel that opened in time is kept.
         pub fn expireAdopts(self: *Self) !void {
             if (self.adopting.count() == 0) return;
-            // One accept waits at a time, so one completion can publish here.
-            try self.ready.ensureUnusedCapacity(self.allocator, 1);
             const now_ms = net.clock.nowMonotonicMs();
             var overdue: [max_inbound_exchanges]Fd = undefined;
             var count: usize = 0;
@@ -411,6 +409,10 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
                 overdue[count] = row.key_ptr.*;
                 count += 1;
             };
+            // Future deadlines and stashed outcomes need no publication room.
+            // One waiting accept can publish, so reserve only for that case.
+            if (count != 0 and self.accept_ud != null)
+                try self.ready.ensureUnusedCapacity(self.allocator, 1);
             for (overdue[0..count]) |fd| failAdopt(self, fd, error.TimedOut);
         }
 

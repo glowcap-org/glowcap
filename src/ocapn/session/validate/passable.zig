@@ -73,6 +73,11 @@ pub const IntroducedImports = struct {
     /// every depth. A deliver event carries it out so a Host handler whose
     /// delivery holds none reads the frame's views without a lift.
     reference_slots: u32,
+    /// A promise reference names a question on this connection. A forwarded
+    /// fulfillment cannot carry that name onto another connection.
+    names_answer: bool,
+    /// Usable only while reference_slots is one.
+    argument_export: Session.LocalCustody.ArgumentExport,
 
     /// Fill `self` in place: one record per turn, whose inline rows stay
     /// unwritten until a mention lands.
@@ -84,6 +89,8 @@ pub const IntroducedImports = struct {
         self.promise_mentions.init();
         self.compare_budget = .init(s.limits.max_compare_visits);
         self.reference_slots = 0;
+        self.names_answer = false;
+        self.argument_export = .walk;
     }
 
     pub fn deinit(self: *IntroducedImports) void {
@@ -112,9 +119,9 @@ pub const IntroducedImports = struct {
     pub fn dupeArgumentMentions(
         self: *const IntroducedImports,
         allocator: std.mem.Allocator,
-    ) !?[]model.ImportPosition {
+    ) ![]model.ImportPosition {
         const count = self.mentions.count() - @intFromBool(self.resolver_mention_index != null);
-        if (count == 0) return null;
+        if (count == 0) return &.{};
         const result = try allocator.alloc(model.ImportPosition, count);
         var out: usize = 0;
         for (self.mentions.items(), 0..) |position, index| {
@@ -389,13 +396,20 @@ pub inline fn validateInboundArgument(
     switch (arg.*) {
         .reference => |reference| {
             switch (reference) {
-                .near => |near| try validateNearValue(self, near),
+                .near => |near| {
+                    try validateNearValue(self, near);
+                    if (introduced.reference_slots == 0 and near.export_position.int() != bootstrap_position)
+                        introduced.argument_export = @fromBackingInt(self.exports.slabIndex(near.export_position));
+                },
                 .far => |far| {
                     try validateReference(self, reference, .received, .introduction, carrier);
                     try refuseBootstrapPromise(far);
                     try introduced.noteFar(self, far);
                 },
-                else => try validateReference(self, reference, .received, .introduction, carrier),
+                else => {
+                    try validateReference(self, reference, .received, .introduction, carrier);
+                    if (reference == .promise) introduced.names_answer = true;
+                },
             }
             introduced.reference_slots += 1;
         },

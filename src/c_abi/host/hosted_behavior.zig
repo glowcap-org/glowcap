@@ -112,8 +112,8 @@ pub const HostedBehavior = struct {
         // in it gains no name on the session.
         if (!turn.answerIsHeard()) return .{ .void = {} };
         return switch (turn.origin) {
-            .served => try marshal.hostArgumentFromCLent(inst, session, turn.arena, reply, 0),
-            .local, .eventual => try marshal.hostArgumentFromCOwned(inst, session, turn.arena, reply, 0),
+            .served => try marshal.hostReplyFromC(inst, session, turn.arena, reply, false),
+            .local, .eventual => try marshal.hostReplyFromC(inst, session, turn.arena, reply, true),
         };
     }
 
@@ -145,9 +145,8 @@ pub const HostedBehavior = struct {
             return error.ForeignBehaviorBroke;
         }
         if (turn.forwarded) return;
-        const replies = [_]shared.GlowcapArgument{reply};
-        const values = try shared.valuesFromCWith(driver_core.Value, anyerror, inst, marshal.decodeHostCapability, turn.arena, &replies, 1, 0, false);
-        try host_turn.prepareLocalReply(values[0]);
+        const value = try shared.valueFromCWith(driver_core.Value, error{}, inst, marshal.decodeHostCapability, turn.arena, reply, 0, false);
+        try host_turn.prepareLocalReply(value);
     }
 
     /// The actor's box `free`: run the consumer's `free` on the foreign `ctx`,

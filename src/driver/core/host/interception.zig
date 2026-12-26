@@ -121,7 +121,7 @@ pub fn hostBeforeServe(ctx: ?*anyopaque, served: *Served, event: *engine.Event) 
     host.traceNoteOpen(session);
     traceInboundDeliver(host, session, event);
     if (body.* == .start_session) {
-        if (session.dialed_designator == null)
+        if (session.dialedDesignator() == null)
             try crossed_hellos.tiebreakInbound(host, session, body.start_session);
         try sessions.refuseDuplicatePartnerKey(host, session, body.start_session);
         // A duplicate/tiebreak loser must not learn the partner key or open on
@@ -129,7 +129,7 @@ pub fn hostBeforeServe(ctx: ?*anyopaque, served: *Served, event: *engine.Event) 
         if (session.isTerminating()) return true;
         // Onion accepts defer their hello until the initiator's profile arrives
         // (ADR-0042); other transports have already sent theirs.
-        if (session.dialed_designator == null and
+        if (session.dialedDesignator() == null and
             !session.served.port.peer.session_state.handshake_local_sent)
         {
             const advertised = host.node.acceptableLocator() orelse

@@ -4,6 +4,7 @@
 const std = @import("std");
 const BreakCause = @import("foundation").break_cause.BreakCause;
 const host_mod = @import("../../host.zig");
+const value_copy = @import("../../value_copy.zig");
 const value_mod = @import("../../value.zig");
 const action_mod = @import("../action.zig");
 const Host = host_mod.Host;
@@ -19,6 +20,8 @@ pub fn ProjectedCompletion(comptime T: type) type {
     };
 }
 
+const Copier = value_copy.Copier(value_mod.Value, value_mod.Value, Retains);
+
 const Retains = struct {
     host: *Host,
     count: usize = 0,
@@ -28,10 +31,16 @@ const Retains = struct {
         self.count += 1;
     }
 
+    pub fn retain(self: *Retains, value: *const value_mod.Value, _: usize) !value_mod.Capability {
+        const ref = try self.host.capabilities.retainResolved(value.capability);
+        self.count += 1;
+        return ref;
+    }
+
     fn rollback(self: *Retains, ref: value_mod.Capability) !void {
         std.debug.assert(self.count != 0);
         self.count -= 1;
-        // The action still owns its occurrence, so undoing this application
+        // The source still owns its occurrence, so undoing this extra
         // retain cannot retire authority or send wire GC.
         const retired = self.host.capabilities.release(self.host.allocator, ref, 1) catch unreachable;
         std.debug.assert(retired == null);
@@ -45,12 +54,14 @@ fn acquireValues(retained: *Retains, values: []const value_mod.Value) !void {
     for (values) |*value| try value.forEachCapability(retained, Retains.acquire);
 }
 
-/// Release exactly the prefix `acquireValues` took. Only that prefix is a
+/// Release exactly the prefix acquired in traversal order. Only that prefix is a
 /// rollback receipt: the suffix may be overdeep or invalid, which is why
 /// acquisition refused in the first place, so the walk stops at the last
 /// released occurrence instead of visiting it.
-fn rollbackValues(retained: *Retains, values: []const value_mod.Value) void {
-    for (values) |*value| value.forEachCapability(retained, Retains.rollback) catch |err| {
+pub fn rollbackValues(self: *Host, values: []const value_mod.Value, count: usize) void {
+    if (count == 0) return;
+    var retained = Retains{ .host = self, .count = count };
+    for (values) |*value| value.forEachCapability(&retained, Retains.rollback) catch |err| {
         std.debug.assert(err == error.RollbackComplete);
         return;
     };
@@ -60,36 +71,55 @@ pub fn projectOwnedValue(self: *Host, value: value_mod.Value, context: anytype, 
     self.assertOwner();
     var retained = Retains{ .host = self };
     const values = (&value)[0..1];
-    errdefer if (retained.count != 0) rollbackValues(&retained, values);
+    errdefer rollbackValues(self, values, retained.count);
     try acquireValues(&retained, values);
     return try project(context, value);
 }
 
-/// Acquire independent occurrences without retaining a parallel receipt array.
-/// The stable Value tree holds the exact rollback inventory until return.
-pub fn retainValue(self: *Host, value: value_mod.Value) !void {
-    _ = projectOwnedValue(self, value, {}, keepValue) catch |err| return switch (err) {
-        // Reply preparation uses the same stale-identity refusal as lowering.
-        // Consumer projection separately classifies a retired home as closed.
-        error.CapabilityClosed => error.UnknownCapability,
-        else => err,
-    };
+/// Borrowed through preparation only. The resolver validates plain data even
+/// if its observer is gone. Only a Host Value can carry capabilities.
+pub const LocalReply = union(enum) {
+    plain: *const @import("model").Argument,
+    value: *const value_mod.Value,
+
+    pub fn own(self: LocalReply, host: *Host, allocator: std.mem.Allocator) !value_mod.Value {
+        return switch (self) {
+            .plain => |arg| value_copy.copy(value_mod.Value, allocator, arg.*),
+            .value => |value| ownValue(host, allocator, value.*),
+        };
+    }
+};
+
+/// Copy one reply directly into its destination. The root travels by value
+/// and the copy itself records every retain, including repeated references.
+pub fn ownValue(self: *Host, allocator: std.mem.Allocator, value: value_mod.Value) !value_mod.Value {
+    self.assertOwner();
+    var retained = Retains{ .host = self };
+    errdefer rollbackValues(self, &.{value}, retained.count);
+    const copier = Copier{ .allocator = allocator, .owner = &retained };
+    return copier.item(value, 0);
 }
 
-/// `retainValue` for a delivery's arguments: each value counts from depth 0, as
-/// the session counted it, and a refusal releases what the call acquired.
+/// Queue admission already checked every handle. Keep the source alive
+/// until the copy has acquired every occurrence or rolled back its prefix.
+pub fn ownArguments(self: *Host, allocator: std.mem.Allocator, values: []const value_mod.Value) ![]const value_mod.Value {
+    self.assertOwner();
+    var retained = Retains{ .host = self };
+    errdefer rollbackValues(self, values, retained.count);
+    const copier = Copier{ .allocator = allocator, .owner = &retained };
+    return copier.values(values);
+}
+
+/// Acquire each occurrence independently. The stable tree is the rollback
+/// receipt if a later capability has already retired.
 pub fn retainValues(self: *Host, values: []const value_mod.Value) !void {
     self.assertOwner();
     var retained = Retains{ .host = self };
-    errdefer if (retained.count != 0) rollbackValues(&retained, values);
+    errdefer rollbackValues(self, values, retained.count);
     acquireValues(&retained, values) catch |err| return switch (err) {
         error.CapabilityClosed => error.UnknownCapability,
         else => err,
     };
-}
-
-fn keepValue(_: void, value: value_mod.Value) !value_mod.Value {
-    return value;
 }
 
 /// The callback projects representation only. Its successful result owns one

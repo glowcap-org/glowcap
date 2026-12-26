@@ -198,12 +198,17 @@ test "a stream stops inside a frame only in a prefix or short of a promised body
         .{ .parts = &.{ "3:abc", "9x" }, .cut = false },
     };
     for (cases) |case| {
-        try std.testing.expectEqual(case.cut, stream_framing.endsMidFrame(case.parts, max));
         const wire = try std.mem.concat(std.testing.allocator, u8, case.parts);
         defer std.testing.allocator.free(wire);
+        const expected: stream_framing.StreamEnd = .{
+            .ready = stream_framing.parsePrefix(wire, max) != .incomplete,
+            .cut = case.cut,
+        };
+        try std.testing.expectEqual(expected, stream_framing.streamEnd(case.parts, max));
         for (0..wire.len + 1) |split| {
             const parts = [_][]const u8{ wire[0..split], "", wire[split..] };
-            try std.testing.expectEqual(case.cut, stream_framing.endsMidFrame(&parts, max));
+            try std.testing.expectEqual(expected, stream_framing.streamEnd(&parts, max));
+            try std.testing.expectEqual(expected.ready, stream_framing.firstFrameReady(&parts, max));
         }
     }
 }

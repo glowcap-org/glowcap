@@ -48,6 +48,28 @@ test "core host owning local call preserves nested repeated capability identitie
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
 }
 
+test "core host local queue charges the same space for inline capabilities and integers" {
+    var host = support.init(a, @splat(0x61), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var calls: usize = 0;
+    const ref = try spawn(&host, Echo, .{ .calls = &calls });
+    defer host.releaseCapabilityTerminal(ref);
+
+    const plain = try host.callLocalCapability(a, ref, "echo", &.{ .{ .integer = 1 }, .{ .integer = 2 } }, 512);
+    defer plain.deinit();
+    const charge = host.vat.local_ingress.pending_bytes;
+    const held = try host.callLocalCapability(a, ref, "echo", &.{ .{ .capability = ref }, .{ .capability = ref } }, 512);
+    defer held.deinit();
+    try std.testing.expectEqual(charge, host.vat.local_ingress.pending_bytes - charge);
+    // Original handle, two queued targets, two argument occurrences.
+    try std.testing.expectEqual(@as(?u64, 5), host.capabilities.retainCount(ref));
+    host.beginClose(.cancel, 0);
+    try host.progressClose(0);
+    try std.testing.expectEqual(@as(usize, 0), calls);
+    try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(ref));
+    try std.testing.expectEqual(@as(u32, 0), host.vat.local_ingress.pending_bytes);
+}
+
 test "core host owning local observer cancellation frees caller input before the effect runs" {
     var host = support.init(a, @splat(0x62), driver.Host.Options.init(.unchecked, 4096));
     defer host.deinit();
@@ -147,6 +169,19 @@ test "core host owning local refusal keeps effect and capability custody atomic"
     try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
     try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(ref));
     host.vat.queue_limits.max_pending_turns = 4096;
+    {
+        // Let the queued target and first argument retain succeed. Refusing
+        // the second occurrence must unwind both without running the actor.
+        const index = host.capabilities.by_id.get(ref.id).?;
+        const almost_full = std.math.maxInt(u64) - 2;
+        host.capabilities.slots.items[index].retains = almost_full;
+        defer host.capabilities.slots.items[index].retains = 1;
+        const repeated: driver.Value = .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref } } };
+        try std.testing.expectError(error.ResourceExhausted, host.callLocalCapability(a, ref, "echo", &.{repeated}, 512));
+        try std.testing.expectEqual(@as(?u64, almost_full), host.capabilities.retainCount(ref));
+        try std.testing.expectEqual(@as(u32, 0), host.vat.local_ingress.pending_bytes);
+        try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
+    }
     const plain = try host.vat.spawn(Plain, .{});
     const cap = try host.retainLocalCapability(plain);
     defer host.releaseCapabilityTerminal(cap);
@@ -260,7 +295,11 @@ test "core host owning local deferred reply refuses preparation and retries the 
     const large: [1024]u8 = @splat('x');
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
-    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfillValue(resolver, .{ .string = &large }, arena.allocator()));
+    // A later leaf can exhaust the buffer after two retains have succeeded.
+    const before = host.capabilities.retainCount(ref);
+    const oversized: driver.Value = .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref }, .{ .string = &large } } };
+    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfillValue(resolver, oversized, arena.allocator()));
+    try std.testing.expectEqual(before, host.capabilities.retainCount(ref));
     try std.testing.expect(call.result() == .pending);
     try std.testing.expectEqual(@as(usize, 1), host.resolver_index.count());
     try host.resolverFulfillValue(resolver, .{ .list = &.{ .{ .capability = ref }, .{ .capability = ref } } }, arena.allocator());
@@ -270,6 +309,27 @@ test "core host owning local deferred reply refuses preparation and retries the 
     try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
     try std.testing.expectEqual(@as(usize, 0), host.resolver_index.count());
+}
+
+test "core host plain deferred reply uses only the caller buffer across refusal and retry" {
+    var count: metrics.CountingAllocator = .{ .backing = a };
+    var host = support.init(count.allocator(), @splat(0x64), driver.Host.Options.init(.unchecked, 4096));
+    defer host.deinit();
+    var resolver: u64 = 0;
+    const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
+    defer host.releaseCapabilityTerminal(ref);
+    const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
+    defer call.deinit();
+    try host.vat.drive();
+
+    var bytes: [1024]u8 = @splat('x');
+    count.allocs = 0;
+    try std.testing.expectError(error.ReplyCapacity, host.resolverFulfill(resolver, .{ .string = &bytes }));
+    try std.testing.expect(call.result() == .pending);
+    try host.resolverFulfill(resolver, .{ .list = &.{.{ .string = bytes[0..4] }} });
+    bytes[0] = 'y';
+    try std.testing.expectEqualStrings("xxxx", call.result().ready.list[0].string);
+    try std.testing.expectEqual(@as(usize, 0), count.allocs);
 }
 
 test "core host owning local canceled deferred observer leaves physical work until settlement" {
@@ -282,6 +342,9 @@ test "core host owning local canceled deferred observer leaves physical work unt
     try host.vat.drive();
     call.deinit();
     try std.testing.expectEqual(@as(usize, 1), host.pending_operations);
+    // With no destination, skipping the copy must still reject wire authority.
+    const foreign: glowcap.ocapn.model.Argument = .{ .reference = .{ .far = glowcap.ocapn.model.FarRef.object(7) } };
+    try std.testing.expectError(error.ForeignArgument, host.resolverFulfill(resolver, .{ .list = &.{foreign} }));
     try host.resolverFulfill(resolver, .{ .integer = 91 });
     try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
     try std.testing.expectEqual(@as(usize, 0), host.vows.count());
@@ -463,12 +526,16 @@ test "core host owning local cancellation retires queued and deferred work witho
         var resolver: u64 = 0;
         const ref = try spawn(&host, Deferred, .{ .resolver = &resolver });
         defer host.releaseCapabilityTerminal(ref);
-        const call = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
-        defer call.deinit();
-        if (deferred) while (try host.nextAction()) |_| {};
+        var calls: [32]?*driver.Host.Call = @splat(null);
+        defer for (calls) |call| if (call) |held| held.deinit();
+        for (&calls) |*call| call.* = try host.callLocalCapability(a, ref, "wait", &.{}, 512);
+        if (deferred) {
+            while (try host.nextAction()) |_| {}
+            try std.testing.expectEqual(calls.len, host.resolver_index.count());
+        }
         host.beginClose(.cancel, 0);
         try host.progressClose(0);
-        try std.testing.expect(call.result() == .failed);
+        for (calls) |call| try std.testing.expect(call.?.result() == .failed);
         try std.testing.expectEqual(@as(usize, 0), host.pending_operations);
         try std.testing.expectEqual(@as(usize, 0), host.resolver_index.count());
         try std.testing.expectEqual(@as(usize, 0), host.vows.count());
@@ -559,27 +626,4 @@ test "core host owning local reply uses its value tree as the capability receipt
     try std.testing.expectEqual(ref, call.result().ready.list[0].capability);
     try std.testing.expectEqual(ref, call.result().ready.list[1].capability);
     try std.testing.expectEqual(@as(?u64, 3), host.capabilities.retainCount(ref));
-}
-
-const RequestedBytes = struct {
-    bytes: usize = 0,
-    pub fn include(self: *@This(), len: usize, _: usize, count: usize) !void {
-        self.bytes = try std.math.add(usize, self.bytes, try std.math.mul(usize, len, count));
-    }
-};
-
-test "core host owning local value copy demand includes every heterogeneous leaf and spine" {
-    var arena = std.heap.ArenaAllocator.init(a);
-    defer arena.deinit();
-    var traffic: metrics.AllocationTraffic(RequestedBytes) = .{ .backing = arena.allocator() };
-    const input = [_]driver.Value{.{ .@"struct" = &.{
-        .{ .key = "label", .value = .{ .tagged = .{ .tag = "tag", .value = &.{ .{ .bytes = "bytes" }, .{ .string = "text" }, .{ .set = &.{.{ .symbol = "symbol" }} } } } } },
-        .{ .key = "number", .value = .{ .big_integer = .{ .negative = true, .digits = "12345678901234567890" } } },
-        .{ .key = "failure", .value = .{ .@"error" = .{ .message = "diagnostic" } } },
-    } }};
-    const copy = try traffic.allocator().alloc(driver.Value, input.len);
-    for (copy, input) |*out, value| out.* = try driver.copyValue(driver.Value, traffic.allocator(), value);
-    try std.testing.expectEqual(try driver.valueCopyBytes(&input), traffic.demand.bytes);
-    try std.testing.expectEqualDeep(input[0], copy[0]);
-    try std.testing.expect(copy[0].@"struct"[0].key.ptr != input[0].@"struct"[0].key.ptr);
 }

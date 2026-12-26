@@ -189,7 +189,7 @@ pub const Host = struct {
     vows: foundation.identity_hash.Map(u64, *VowRow) = .empty,
     vow_ids: foundation.id_issuer.IdIssuer = .{},
     /// Host resolver id → its session-less vow row and the vat resolver it
-    /// settles (ADR-0014). A row is consumed by the first settle attempt, so
+    /// settles (ADR-0014). A row is consumed by the first successful settlement, so
     /// the map holds exactly the live settle authorities. Freed with the
     /// host. Ids are host-scoped, from their own counter, and never reused.
     resolver_index: foundation.identity_hash.Map(u64, ResolverIndexEntry) = .empty,
@@ -413,6 +413,9 @@ pub const Host = struct {
     const VowRow = vow_settlement.VowRow;
     const ResolverIndexEntry = vows_mod.ResolverIndexEntry;
     pub const vowOn = vows_mod.vowOn;
+    pub const Wait = host_observation.Wait;
+    pub const observeWait = host_observation.observeWait;
+    pub const cancelObservedVow = vow_release.cancelObserved;
     pub const vowTakeHeld = vow_completion.takeHeld;
     pub const vowSession = vows_mod.vowSession;
     pub const pendingVowCount = vows_mod.pendingVowCount;

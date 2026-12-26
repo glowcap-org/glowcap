@@ -22,7 +22,7 @@ fn requirePhysicalRoute(
     const locator = view.locator;
     if (!std.mem.eql(u8, session.transport, locator.transport))
         return error.PeerIdentityMismatch;
-    const target = session.dialed_designator orelse return error.PeerIdentityMismatch;
+    const target = session.dialedDesignator() orelse return error.PeerIdentityMismatch;
     if (!std.mem.eql(u8, target, locator.designator)) return error.PeerIdentityMismatch;
 }
 
