@@ -119,8 +119,10 @@ pub fn Machine(
                         return .{ .failed = .init(error.ConnectionLost) };
                     };
                     const id = conn.id;
+                    const owes_wake = conn.claimLocked();
                     Reactor.detachJobLocked(runtime, job);
                     runtime.mutex.unlock();
+                    if (owes_wake) runtime.signalReady();
                     _ = runtime.tasks.reap(&job.operation);
                     return .{ .connected = id };
                 },

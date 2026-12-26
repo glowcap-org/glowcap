@@ -160,7 +160,7 @@ typedef intptr_t (*GlowcapMultiplexedTryReadFn)(void *ctx, uint64_t conn, uint8_
 typedef intptr_t (*GlowcapMultiplexedTryWriteFn)(void *ctx, uint64_t conn, const uint8_t *bytes, size_t len);
 typedef int32_t (*GlowcapMultiplexedConnRemoteKeyFn)(void *ctx, uint64_t conn, uint8_t *out_key);
 typedef struct GlowcapMultiplexedReadyEvent {
-    /* Connection, connect request, or listener route id. */
+    /* Connection, connect request, or listener route id. A connection id appears only after finish_connect, finish_accept, or claim_external returned it. */
     uint64_t subject;
     /* GLOWCAP_MULTIPLEXED_EV_* bits. */
     uint32_t events;
