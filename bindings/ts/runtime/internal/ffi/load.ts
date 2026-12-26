@@ -21,7 +21,7 @@
 // a `library-resolution` event in `takeRuntimeFailures()`, and the cause a
 // failed load of the resolved path names.
 
-import { ffi, injectedAdapter } from "./runtime.ts";
+import { injectedAdapter, libcLoader } from "./runtime.ts";
 import { noteResolution, resolveNoting } from "./resolution_notes.ts";
 import { archiveListingViolation } from "./archive_hygiene.ts";
 import { libFile } from "./surface.ts";
@@ -346,6 +346,8 @@ export function safeExtractPrefix(
 	return true;
 }
 
+const libc = libcLoader({ flock: { parameters: ["i32", "i32"], result: "i32" } });
+
 // Never unlink the lock. All waiters must contend on the same inode.
 // Deno file handles are not OS descriptors. Bun exposes a POSIX descriptor.
 function cacheLock(path: string) {
@@ -354,9 +356,7 @@ function cacheLock(path: string) {
 		return { acquire: () => file.tryLockSync(true), close: () => file.close() };
 	}
 	const fs = host?.fs ?? hostOnly();
-	const { flock } = ffi.dlopen(ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6", {
-		flock: { parameters: ["i32", "i32"], result: "i32" },
-	});
+	const { flock } = libc();
 	const fd = fs.openSync(path, "a", 0o600);
 	return { acquire: () => flock(fd, 2 | 4) === 0, close: () => fs.closeSync(fd) }; // LOCK_EX | LOCK_NB
 }

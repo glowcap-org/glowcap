@@ -6,8 +6,7 @@ import { assertEquals } from "../../test/assert.ts";
 Deno.test("abortable reports an asynchronous late-owner refusal exactly once", async () => {
 	const controller = new AbortController();
 	controller.abort();
-	let publish!: (value: object) => void;
-	const pending = new Promise<object>((resolve) => publish = resolve);
+	const { promise: pending, resolve: publish } = Promise.withResolvers<object>();
 	const cleanupFailure = new Error("late close refused");
 	const observed: unknown[] = [];
 
@@ -32,8 +31,7 @@ Deno.test("abortable preserves cleanup and diagnostic-observer failures in the p
 	takeRuntimeFailures();
 	const controller = new AbortController();
 	controller.abort();
-	let publish!: (value: object) => void;
-	const pending = new Promise<object>((resolve) => publish = resolve);
+	const { promise: pending, resolve: publish } = Promise.withResolvers<object>();
 	const cleanupFailure = new Error("late close refused");
 	const observerFailure = new Error("observer refused");
 
@@ -61,8 +59,7 @@ Deno.test("abortable preserves cleanup and diagnostic-observer failures in the p
 Deno.test("abortable reports an uncancellable operation's late rejection", async () => {
 	const controller = new AbortController();
 	controller.abort();
-	let refuse!: (error: unknown) => void;
-	const pending = new Promise<never>((_resolve, reject) => refuse = reject);
+	const { promise: pending, reject: refuse } = Promise.withResolvers<never>();
 	const lateFailure = new Error("late dial refusal");
 	const observed: unknown[] = [];
 

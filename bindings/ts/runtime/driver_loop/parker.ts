@@ -1,7 +1,6 @@
 import { IO } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
-import { ffi, type Symbols } from "../internal/ffi/runtime.ts";
-import { ab } from "../internal/seam.ts";
+import { libcLoader } from "../internal/ffi/runtime.ts";
 
 /** How long one off-thread park waits before stepping anyway. A wake (or any
  * readiness) returns early. A loop that fails sets its exit flag without a
@@ -33,16 +32,16 @@ interface ParkedRow {
  * `calls` answers `dup(2)`, `close(2)` and `poll(2)`. It runs on each use, so
  * libc opens at the first park. */
 export class Parker {
-	readonly #calls: () => Symbols;
+	readonly #calls: typeof parkerLibc;
 	readonly #rows: ParkedRow[] = [];
 	#running = false;
 
-	constructor(calls: () => Symbols) {
+	constructor(calls: typeof parkerLibc) {
 		this.#calls = calls;
 	}
 
 	duplicate(fd: number): number {
-		const dup = Number(this.#calls().dup(fd));
+		const dup = this.#calls().dup(fd);
 		if (dup < 0) {
 			throw new GlowcapError(IO, "dup of the loop readiness descriptor failed");
 		}
@@ -103,7 +102,7 @@ export class Parker {
 				view.setInt16(8 * i + 4, 1, true); // POLLIN
 				view.setInt16(8 * i + 6, 0, true);
 			});
-			const n = Number(await this.#calls().poll(ab(set), BigInt(rows.length), PARK_MS));
+			const n = await this.#calls().poll(set, BigInt(rows.length), PARK_MS);
 			if (n >= 0) pollFailures = 0;
 			else if (++pollFailures > POLL_FAILURES_MAX) {
 				throw new GlowcapError(IO, "poll of loop readiness descriptors failed");
@@ -120,16 +119,8 @@ export class Parker {
 	}
 }
 
-let libc: Symbols | null = null;
-
-export function parkerLibc(): Symbols {
-	if (libc === null) {
-		const name = ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6";
-		libc = ffi.dlopen(name, {
-			dup: { parameters: ["i32"], result: "i32" },
-			close: { parameters: ["i32"], result: "i32" },
-			poll: { parameters: ["buffer", "usize", "i32"], result: "i32", nonblocking: true },
-		});
-	}
-	return libc;
-}
+export const parkerLibc = libcLoader({
+	dup: { parameters: ["i32"], result: "i32" },
+	close: { parameters: ["i32"], result: "i32" },
+	poll: { parameters: ["buffer", "usize", "i32"], result: "i32", nonblocking: true },
+});

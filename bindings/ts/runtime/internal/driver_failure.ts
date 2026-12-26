@@ -17,7 +17,7 @@ import { type CarrierFailure, decodeCarrierFailure } from "../carrier_failure.ts
 import { loopS } from "./ffi/driver.ts";
 import { ffi, NULL, type Ptr } from "./ffi/runtime.ts";
 import { L } from "./layout.ts";
-import { ab, readBytes, readErrorSlot } from "./seam.ts";
+import { readBytes, readErrorSlot } from "./seam.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -132,7 +132,7 @@ function driverCall(
 	const view = new DataView(bytes.buffer);
 	view.setUint32(L.DRIVER_FAILURE_ABI_VERSION_OFF, DRIVER_FAILURE_ABI_VERSION, true);
 	L.setUsize(view, L.DRIVER_FAILURE_STRUCT_SIZE_OFF, L.DRIVER_FAILURE_SIZE);
-	const code = call(ab(bytes));
+	const code = call(bytes);
 	try {
 		return decodeRecord(code, bytes, operation);
 	} catch (error) {

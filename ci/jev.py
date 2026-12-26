@@ -39,11 +39,17 @@ class Score(TypedDict):
     criteria: list[str]
 
 
+class Payload(TypedDict):
+    model: str
+    state: dict[str, list[str]]
+    questions: dict[str, Score]
+
+
 def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
-def _payload(domains: Sequence[str], descriptions: Mapping[str, str]) -> dict:
+def _payload(domains: Sequence[str], descriptions: Mapping[str, str]) -> Payload:
     if isinstance(domains, (str, bytes)) or not 1 <= len(domains) <= 64 or not 1 <= len(descriptions) <= 128:
         raise ValueError("bounded labels and descriptions required")
     if any(not isinstance(label, str) or not LABEL.fullmatch(label) for label in domains):

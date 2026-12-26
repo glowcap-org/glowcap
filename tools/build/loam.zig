@@ -1,5 +1,6 @@
 //! Loam benches, the profile, and the portable Wasm check, over the engines registered under loam/.
 const std = @import("std");
+const commands = @import("commands.zig");
 const execution = @import("execution.zig");
 const Gates = @import("gates.zig").Registered;
 const profile_build = @import("profile.zig");
@@ -61,7 +62,7 @@ fn benchExecutable(b: *std.Build, name: []const u8, options: std.Build.Module.Cr
     var bench_options = options;
     bench_options.link_libc = true;
     const bench_mod = b.createModule(bench_options);
-    bench_mod.addCSourceFile(.{ .file = b.path("bench/loam/process_memory.c"), .flags = &.{"-fvisibility=hidden"} });
+    bench_mod.addCSourceFile(.{ .file = b.path("bench/loam/process_memory.c"), .flags = &(commands.c_warnings ++ .{"-fvisibility=hidden"}) });
     bench_mod.addImport("glowcap", glowcap);
     bench_mod.addImport("loam_lmdb", engines.lmdb);
     bench_mod.addImport("loam_sqlite", engines.sqlite);

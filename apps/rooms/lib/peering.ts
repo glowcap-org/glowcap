@@ -110,8 +110,7 @@ export class DirectoryPeering {
 
 	/** Pin `room` at its source before transferring it to the destination. */
 	async publish(name: string, room: DurableRoom, source: Directory): Promise<RoomPublication> {
-		let finish!: () => void;
-		const settled = new Promise<void>((resolve) => (finish = resolve));
+		const { promise: settled, resolve: finish } = Promise.withResolvers<void>();
 		this.#inFlight.add(settled);
 		try {
 			return await this.#publish(name, room, source);

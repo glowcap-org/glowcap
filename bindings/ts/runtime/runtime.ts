@@ -1,6 +1,6 @@
 import { dialWithConnector } from "./dial.ts";
 import { DriverLoop } from "./driver_loop.ts";
-import { GlowcapError } from "./errors.ts";
+import { GlowcapError, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
 import type { HostOptions } from "./host.ts";
 import { throwIfCancelled } from "./internal/cancellation.ts";
@@ -21,12 +21,12 @@ type RuntimeHostOptions =
 	| ({
 		readonly adoptHost?: never;
 		/** Durable 32-byte identity seed for the newly minted Host. */
-		readonly seed?: Uint8Array;
+		readonly seed?: Uint8Array | undefined;
 	} & Readonly<HostOptions>);
 
 type CommonRuntimeOptions = RuntimeHostOptions & {
 	/** Runtime-wide OCapN handshake budget. `null` or `0` waits without a bound. */
-	readonly handshakeTimeoutMs?: number | null;
+	readonly handshakeTimeoutMs?: number | null | undefined;
 };
 
 /** Choose providers for the C driver or connectors for application-owned
@@ -77,38 +77,28 @@ export class Runtime {
 	 * becomes owned by this Runtime and closes with it. */
 	static async open(options: RuntimeOptions): Promise<Runtime> {
 		await ensureRuntimeReady();
-		const handshakeTimeoutMs = handshakeBudgetMs(
-			options.handshakeTimeoutMs === undefined ? HANDSHAKE_TIMEOUT_MS : options.handshakeTimeoutMs,
-		);
-		if (options.providers != null) {
-			const createdHost = options.adoptHost == null;
-			const host = options.adoptHost ?? new Host(options.seed, options);
-			const loop = DriverLoop.of(host, { handshakeMs: handshakeTimeoutMs ?? 0 });
-			try {
+		const { adoptHost, providers, handshakeTimeoutMs: budget = HANDSHAKE_TIMEOUT_MS } = options;
+		const handshakeTimeoutMs = handshakeBudgetMs(budget);
+		const host = adoptHost ?? new Host(options.seed, options);
+		try {
+			if (providers != null) {
+				const loop = DriverLoop.of(host, { handshakeMs: handshakeTimeoutMs ?? 0 });
 				// Adoption is durable for caller-owned Hosts. Starting before provider
 				// setup ensures a failed setup still leaves a usable loop for retry.
 				loop.start();
-				for (const provider of options.providers) await provider.install(loop);
+				for (const provider of providers) await provider.install(loop);
 				return new Runtime(host, { tag: "driver", loop }, handshakeTimeoutMs);
-			} catch (error) {
-				if (createdHost) await loop.close();
-				throw error;
 			}
-		}
-
-		const connectors = options.connectors;
-		const host = options.adoptHost ?? new Host(options.seed, options);
-		if (host.driverLoop != null) {
-			throw new GlowcapError(
-				INVALID_ARGUMENT,
-				"a driver-loop Host cannot be transferred to a byte-fed Runtime",
-			);
-		}
-		try {
-			host.installConnectors(connectors);
+			if (host.driverLoop != null) {
+				throw new GlowcapError(
+					INVALID_ARGUMENT,
+					"a driver-loop Host cannot be transferred to a byte-fed Runtime",
+				);
+			}
+			host.installConnectors(options.connectors);
 			return new Runtime(host, { tag: "byte-fed" }, handshakeTimeoutMs);
 		} catch (error) {
-			if (options.adoptHost == null) await host.close();
+			if (adoptHost == null) await retainCleanupFailures(error, [() => host.close()]);
 			throw error;
 		}
 	}

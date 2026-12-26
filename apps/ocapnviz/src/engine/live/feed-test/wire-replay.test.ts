@@ -245,7 +245,7 @@ Deno.test("a producer's later sessions hang off the node its end attached to", (
 		opened(1, "p1/s1", "tab1-key", "rooms-key", roomWire, true),
 	);
 	assertEquals(
-		spoke.filter((e) => e.kind === "peer-joined").map((e) => expectKind(e, "peer-joined").peerId),
+		spoke.filter((e) => e.kind === "peer-joined").map((e) => e.peerId),
 		["tab1-key"],
 	);
 	const attached = expectKind(
@@ -355,14 +355,7 @@ Deno.test("a peer named by a designator records it as its identifier", () => {
 	const joins = convert(
 		opened(0, "p0/s1", "rooms-key", "tab1-key", wire, true),
 	);
-	const byId = new Map(
-		joins.filter((e) => e.kind === "peer-joined").map((
-			e,
-		) => [
-			expectKind(e, "peer-joined").label,
-			expectKind(e, "peer-joined"),
-		]),
-	);
+	const byId = new Map(joins.filter((event) => event.kind === "peer-joined").map((event) => [event.label, event]));
 	for (const name of ["rooms-key", "tab1-key"]) {
 		const joined = byId.get(name);
 		assert(joined !== undefined, `${name} did not join`);
@@ -377,18 +370,15 @@ Deno.test("a peer named by a designator records it as its identifier", () => {
 	// not move. That is the whole point of keeping the two apart.
 	const renamed = convert({
 		v: 1,
-		kind: "rooms.member-named",
+		kind: "ocapn.session-meta",
 		session: "p0/s1",
-		nick: "nick1",
-		t: 5,
-	} as unknown as BaseTimelineEvent);
-	for (const ev of renamed) {
-		assertEquals(
-			(ev as { designator?: string }).designator,
-			undefined,
-			"a rename restated an identifier",
-		);
-	}
+		meta: { label: "nick1" },
+		sim_t_ns: 5_000_000,
+	});
+	assertEquals(renamed.length, 1);
+	const update = expectKind(renamed[0], "peer-updated");
+	assertEquals(update.label, "nick1");
+	assert(!("designator" in update), "a nickname restated an identifier");
 });
 
 Deno.test("an unproven claim never becomes anyone's identifier", () => {
@@ -407,7 +397,7 @@ Deno.test("an unproven claim never becomes anyone's identifier", () => {
 	);
 	assertEquals(loose.b, sessionEndpoint({ designator: "127.0.0.1:0" }));
 	assertEquals(
-		first.filter((e) => e.kind === "peer-joined").map((e) => expectKind(e, "peer-joined").peerId),
+		first.filter((e) => e.kind === "peer-joined").map((e) => e.peerId),
 		["rooms-key"],
 		"the claim drew a peer",
 	);
@@ -419,7 +409,7 @@ Deno.test("an unproven claim never becomes anyone's identifier", () => {
 	const spoke = convert(
 		opened(1, "p1/s1", "tab1-key", "rooms-key", wire, true),
 	);
-	const named = spoke.filter((e) => (e as { designator?: string }).designator !== undefined);
+	const named = spoke.filter((e) => "designator" in e && e.designator !== undefined);
 	assertEquals(
 		named.length,
 		1,
@@ -432,28 +422,26 @@ Deno.test("an unproven claim never becomes anyone's identifier", () => {
 	// erase. The whole reason the two are kept apart.
 	const renamed = convert({
 		v: 1,
-		kind: "rooms.member-named",
+		kind: "ocapn.session-meta",
 		session: "p1/s1",
-		nick: "nick1",
-		t: 9,
-	} as unknown as BaseTimelineEvent);
-	for (const ev of renamed) {
-		assertEquals(
-			(ev as { designator?: string }).designator,
-			undefined,
-			"a nickname restated an identifier",
-		);
-	}
+		meta: { label: "nick1" },
+		sim_t_ns: 9_000_000,
+	});
+	assertEquals(renamed.length, 1);
+	const update = expectKind(renamed[0], "peer-updated");
+	assertEquals(update.label, "nick1");
+	assert(!("designator" in update), "a nickname restated an identifier");
 
 	// Over the whole run: the claim reached no peer at all, by any route. It is
 	// neither anyone's identifier nor anyone's stage id nor anyone's name.
 	for (const ev of [...first, ...spoke, ...renamed]) {
-		const row = ev as {
-			designator?: string;
-			peerId?: string;
-			label?: string;
-		};
-		for (const field of [row.designator, row.peerId, row.label]) {
+		for (
+			const field of [
+				"designator" in ev ? ev.designator : undefined,
+				"peerId" in ev ? ev.peerId : undefined,
+				"label" in ev ? ev.label : undefined,
+			]
+		) {
 			assert(
 				field !== "127.0.0.1:0",
 				`${ev.kind} carried the unproven claim as a peer fact`,

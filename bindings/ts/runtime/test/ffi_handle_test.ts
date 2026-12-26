@@ -32,8 +32,7 @@ class TestChild {
 }
 
 Deno.test("SingleFlight refuses concurrent FFI operations without retaining them", async () => {
-	let finish!: () => void;
-	const blocked = new Promise<void>((resolve) => finish = resolve);
+	const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
 	const gate = new SingleFlight("test read");
 	const first = gate.run(() => blocked);
 	assertDeepEquals(
@@ -46,10 +45,7 @@ Deno.test("SingleFlight refuses concurrent FFI operations without retaining them
 });
 
 Deno.test("FfiHandle waits for leases before releasing", async () => {
-	let finishUse!: () => void;
-	const useFinished = new Promise<void>((resolve) => {
-		finishUse = resolve;
-	});
+	const { promise: useFinished, resolve: finishUse } = Promise.withResolvers<void>();
 	const events: string[] = [];
 	const handle = new FfiHandle(
 		"test",
@@ -71,10 +67,7 @@ Deno.test("FfiHandle waits for leases before releasing", async () => {
 });
 
 Deno.test("FfiHandle exposes asynchronous release completion", async () => {
-	let finishRelease!: () => void;
-	const releaseFinished = new Promise<void>((resolve) => {
-		finishRelease = resolve;
-	});
+	const { promise: releaseFinished, resolve: finishRelease } = Promise.withResolvers<void>();
 	const events: string[] = [];
 	const handle = new FfiHandle(
 		"test",
@@ -180,14 +173,8 @@ Deno.test("FfiParent joins siblings and pins the backend if a child throws befor
 });
 
 Deno.test("FfiParent retains a rejected late child through release", async () => {
-	let constructChild!: () => void;
-	const construct = new Promise<void>((resolve) => {
-		constructChild = resolve;
-	});
-	let finishChildRelease!: () => void;
-	const childRelease = new Promise<void>((resolve) => {
-		finishChildRelease = resolve;
-	});
+	const { promise: construct, resolve: constructChild } = Promise.withResolvers<void>();
+	const { promise: childRelease, resolve: finishChildRelease } = Promise.withResolvers<void>();
 	const events: string[] = [];
 	const parent = new FfiParent<TestChild>(
 		"parent",

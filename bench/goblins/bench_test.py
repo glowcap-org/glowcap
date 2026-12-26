@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -12,7 +11,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RACKET = shutil.which("racket")
 CHILD = r"""
 import json, os, signal, sys
 from pathlib import Path
@@ -109,7 +107,7 @@ class BenchmarkFailureTest(unittest.TestCase):
             f"{expression})"
         )
         return subprocess.run(
-            [RACKET, "-y", "-e", program], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=8
+            ["racket", "-y", "-e", program], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=8
         )
 
     def test_failed_measurement_stops_without_retry_or_report(self):
@@ -118,7 +116,7 @@ class BenchmarkFailureTest(unittest.TestCase):
                 with self.subTest(mode=mode, metric=emit), self.children() as (calls, environment):
                     environment.update(FAIL_MODE=mode, EMIT_METRIC=emit)
                     result = subprocess.run(
-                        [RACKET, "-y", "bench/goblins/bench.rkt", "--smoke", "--suite=echo"],
+                        ["racket", "-y", "bench/goblins/bench.rkt", "--smoke", "--suite=echo"],
                         cwd=ROOT,
                         env=environment,
                         capture_output=True,

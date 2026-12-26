@@ -81,12 +81,7 @@ class _ProgressMixin(DriverLoopMixinBase):
             steps = 0
             while self._step_ffi(wait_ms):
                 progressed = True
-                self._dispatch_events()
-                self._advance_closing_listeners()
-                if self._wrapper is not None:
-                    self._wrapper.drain_parked_releases()
-                    self._wrapper.drain_gc()
-                if self._released:
+                if not self._finish_step():
                     return
                 steps += 1
                 if steps == _c.BINDING_LOOP_STEP_BURST:
@@ -98,6 +93,15 @@ class _ProgressMixin(DriverLoopMixinBase):
             if progressed:
                 self._signal_loop_activity()
         self._rearm_progress_timer()
+
+    def _finish_step(self) -> bool:
+        """Callbacks can release the driver. Only a live driver may step again."""
+        self._dispatch_events()
+        self._advance_closing_listeners()
+        if self._wrapper is not None:
+            self._wrapper.drain_parked_releases()
+            self._wrapper.drain_gc()
+        return not self._released
 
     def _step_ffi(self, timeout_ms: int) -> bool:
         """One FFI step, inside which behaviors run. ``False`` is successful

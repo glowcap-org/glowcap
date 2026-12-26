@@ -10,7 +10,7 @@
 import { selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outU64 } from "./internal/seam.ts";
+import { outU64 } from "./internal/seam.ts";
 import { INVALID_ARGUMENT, UNSUPPORTED_VALUE } from "@glowcap/abi";
 import { checkHost, FetchFailed, GlowcapError, retainSecondaryFailure } from "./errors.ts";
 import { encodeArgs, forEachPromise, refStruct } from "./abi_value.ts";
@@ -82,7 +82,7 @@ function projectVow(
 			hostRaw,
 			source,
 			key,
-			ab(out),
+			out,
 		));
 	} else {
 		const bytes = utf8Encoder.encode(key);
@@ -90,9 +90,9 @@ function projectVow(
 		checkHost(fn(
 			hostRaw,
 			source,
-			ab(bytes),
+			bytes,
 			BigInt(bytes.length),
-			ab(out),
+			out,
 		));
 	}
 	return outU64(out);
@@ -177,16 +177,16 @@ export async function fetchLike(
 	operation: FetchFailed["operation"],
 	mint: (
 		session: Ptr,
-		swiss: BufferSource,
+		swiss: Uint8Array,
 		len: bigint,
-		out: BufferSource,
+		out: Uint8Array,
 	) => number,
 	trackGc: boolean,
 ): Promise<Ref> {
 	h.guardOpen();
 	h.drainGc();
 	const out = new Uint8Array(8);
-	checkHost(mint(h.ptr, ab(swiss), BigInt(swiss.length), ab(out)));
+	checkHost(mint(h.ptr, swiss, BigInt(swiss.length), out));
 	const vow = outU64(out);
 	const result = await awaitMinted(h, vow, trackGc);
 	return finishFetch(result, operation, h.hostOwner);
@@ -233,7 +233,7 @@ export function promiseFor(
  * to any value, not only a capability. */
 export function listenFar(h: PromiseFactoryHandle, target: Ref): RemotePromise {
 	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_session_listen(h.ptr, ab(refStruct(target)), ab(out)));
+	checkHost(hostS.glowcap_host_session_listen(h.ptr, refStruct(target), out));
 	const vow = outU64(out);
 	return promiseFor(h, vow, false);
 }
@@ -242,7 +242,7 @@ export function listenFar(h: PromiseFactoryHandle, target: Ref): RemotePromise {
 export function retainPromiseId(hostRaw: Ptr, hostOwner: object, promise: RemotePromise): bigint {
 	const vow = promise.farVow(hostOwner);
 	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_vow_capability(hostRaw, vow, ab(out)));
+	checkHost(hostS.glowcap_host_vow_capability(hostRaw, vow, out));
 	return outU64(out);
 }
 
@@ -320,19 +320,19 @@ export function sendFar(
 				sourceVow,
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
-				ab(out),
+				out,
 			));
 		} else {
 			checkHost(hostS.glowcap_host_session_send(
 				h.ptr,
-				ab(refStruct(target)),
+				refStruct(target),
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
-				ab(out),
+				out,
 			));
 		}
 	});
@@ -342,7 +342,12 @@ export function sendFar(
 
 /** The state of a `RemotePromise`: `far`, `observer`, `local`, or `failed`. */
 export type PromiseState =
-	| { readonly tag: "far"; readonly vow: bigint; readonly hostOwner: VowOutcomeOwner }
+	| {
+		readonly tag: "far";
+		readonly vow: bigint;
+		readonly hostOwner: VowOutcomeOwner;
+		readonly project: (...projection: Projection) => RemotePromise;
+	}
 	| { readonly tag: "observer"; readonly vow: bigint; readonly hostOwner: VowOutcomeOwner }
 	// A local result borrows its wrappers. This bit carries selection only to
 	// a fresh native operation reached through Forward, without a new adapter.
@@ -392,15 +397,10 @@ export class RemotePromise extends Promise<Argument> {
 	#started = false;
 	readonly #resolve: (value: Argument | PromiseLike<Argument>) => void;
 	readonly #reject: (reason?: unknown) => void;
-	// Issues a projection op (index/untag/get) at this vow; set only for far.
-	readonly #project:
-		| ((...projection: Projection) => RemotePromise)
-		| undefined;
 
 	private constructor(
 		state: PromiseState,
 		begin: (trackGc: boolean) => Promise<Argument>,
-		project?: (...projection: Projection) => RemotePromise,
 	) {
 		// The executor only captures settlement functions. The factory schedules
 		// progress after construction; observation controls only result delivery.
@@ -414,7 +414,6 @@ export class RemotePromise extends Promise<Argument> {
 		this.#begin = begin;
 		this.#resolve = resolve;
 		this.#reject = reject;
-		this.#project = project;
 	}
 
 	/** A far answer that settles a host vow (pipelinable). */
@@ -424,7 +423,7 @@ export class RemotePromise extends Promise<Argument> {
 		begin: () => Promise<Argument>,
 		project: (...projection: Projection) => RemotePromise,
 	): RemotePromise {
-		return new RemotePromise({ tag: "far", vow, hostOwner }, begin, project);
+		return new RemotePromise({ tag: "far", vow, hostOwner, project }, begin);
 	}
 
 	/** A local-send handle (not pipelinable). */
@@ -495,13 +494,14 @@ export class RemotePromise extends Promise<Argument> {
 		// where it is awaited rather than throwing at the link that was
 		// written, which is the difference between one `.catch` and none.
 		if (this.#state.tag === "failed") return RemotePromise.failed(this.#state.error);
-		if (this.#state.tag !== "far" || this.#project === undefined) {
+		if (this.#state.tag !== "far") {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
 				"this promise is await-only and cannot be projected",
 			);
 		}
-		return this.#project(...projection);
+		const { project } = this.#state;
+		return project(...projection);
 	}
 
 	/** Pipeline an `op:index` for `i` at this answer (ADR-0004): a new

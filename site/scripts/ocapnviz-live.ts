@@ -4,8 +4,14 @@
  * recording, ready to film. The two films that show ocapnviz
  * (`film-ocapnviz.ts` and `film-rooms-traced.ts`) both start here.
  */
+import type { ViewerInspection, ViewerViewport } from "../../apps/ocapnviz/src/inspection-view.ts";
 import type { Browser, Page } from "playwright";
 import { isLoopback, serveDirectory, type Theme, themedContext } from "./reel.ts";
+
+declare global {
+	var __ocv: ViewerInspection | undefined;
+	var __ocvViewport: ViewerViewport | undefined;
+}
 
 /** The site's own ocapnviz, built before the films by `site-ocapnviz-page`,
  * so the video shows the bytes the site serves. */
@@ -57,9 +63,13 @@ export async function openLiveRecording(
 			waitUntil: "load",
 		});
 		await page.waitForSelector("canvas#ocv-pixi", { timeout: 30_000 });
-		await page.waitForFunction(() => "__ocv" in globalThis && "__ocvViewport" in globalThis, undefined, {
-			timeout: 30_000,
-		});
+		await page.waitForFunction(
+			() => globalThis.__ocv?.engine != null && globalThis.__ocvViewport != null,
+			undefined,
+			{
+				timeout: 30_000,
+			},
+		);
 		await page.getByTitle(/^The live feed is connected/).waitFor({ timeout: 30_000 });
 	};
 	await open();
@@ -107,34 +117,20 @@ export async function stageBox(page: Page): Promise<{ x: number; y: number; widt
 	return { x: left.x + left.width, y: left.y, width: right.x - left.x - left.width, height: left.height };
 }
 
-/** What the helpers here read from the app's test handle. */
-export type OcvPage = {
-	__ocv: {
-		engine: {
-			clock: { snapshot(): { t: number; duration: number } };
-			seekTo(t: number): void;
-			orderedPeers(): readonly { peer: { label: string }; position: { x: number; y: number } }[];
-			orderedMessages(): readonly {
-				messageInFlight: { sessionId: string; sentT: number; arrivalT: number };
-				position: { x: number; y: number };
-			}[];
-		};
-	};
-	__ocvViewport: { toScreen(x: number, y: number): { x: number; y: number } };
-};
-
 type Point = { x: number; y: number };
 
 /** Each peer on the stage, by label: where it stands in the stage's own
  * coordinates, and where that is on the page. */
 export async function peerPlaces(page: Page): Promise<{ label: string; world: Point; page: Point }[]> {
 	return await page.evaluate(() => {
-		const scope = globalThis as unknown as OcvPage;
+		const engine = globalThis.__ocv?.engine;
+		const viewport = globalThis.__ocvViewport;
+		if (!engine || !viewport) return [];
 		const canvas = document.querySelector("canvas#ocv-pixi");
 		if (canvas == null) return [];
 		const origin = canvas.getBoundingClientRect();
-		return scope.__ocv.engine.orderedPeers().map(({ peer, position }) => {
-			const at = scope.__ocvViewport.toScreen(position.x, position.y);
+		return engine.orderedPeers().map(({ peer, position }) => {
+			const at = viewport.toScreen(position.x, position.y);
 			return {
 				label: peer.label,
 				world: { x: position.x, y: position.y },
@@ -158,10 +154,7 @@ export async function pointBetween(page: Page, from: string, to: string, along =
 /** The kind of entity ocapnviz's selection follows, or null with nothing
  * selected. */
 export async function selectedKind(page: Page): Promise<string | null> {
-	return await page.evaluate(() =>
-		(globalThis as unknown as { __ocv: { selection: { anchor: { kind: string } | null } } }).__ocv.selection.anchor
-			?.kind ?? null
-	);
+	return await page.evaluate(() => globalThis.__ocv?.selection?.anchor?.kind ?? null);
 }
 
 /** Where each peer stands, by label, once the stage has stopped moving: two

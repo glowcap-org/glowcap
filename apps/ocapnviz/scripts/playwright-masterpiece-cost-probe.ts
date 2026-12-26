@@ -33,6 +33,7 @@
  * measurement you are taking now and not a line a build check can hold.
  */
 import { chromium } from "playwright";
+import { measureFrames } from "./frame-profile.ts";
 
 const url = Deno.args[0] ?? "http://127.0.0.1:5173/";
 const docPath = Deno.args[1] ?? "test-data/the-kids-masterpiece.json";
@@ -67,8 +68,7 @@ await page.setInputFiles('input[type="file"]', docPath);
 await page.waitForTimeout(1500);
 
 const loaded = await page.evaluate(() => {
-	// deno-lint-ignore no-explicit-any
-	const doc = (globalThis as any).__ocv?.engine?.doc;
+	const doc = globalThis.__ocv?.engine?.doc;
 	return {
 		peers: Object.keys(doc?.entities?.peers ?? {}).length,
 		sessions: Object.keys(doc?.entities?.sessions ?? {}).length,
@@ -106,8 +106,8 @@ type Pass = {
 
 async function measure(label: string, hideAll: boolean): Promise<Pass> {
 	await page.evaluate((hide: boolean) => {
-		// deno-lint-ignore no-explicit-any
-		const eng = (globalThis as any).__ocv?.engine;
+		const eng = globalThis.__ocv?.engine;
+		if (!eng) throw new Error("No visualization engine on this page");
 		eng.setAllVisMode(hide ? "both" : "visible");
 		// Restart rather than resume, so both passes measure the same stretch of
 		// the document. A second pass beginning where the first stopped would be
@@ -126,81 +126,12 @@ async function measure(label: string, hideAll: boolean): Promise<Pass> {
 	// had run off the end, and report the cost of a stopped picture as the cost
 	// of playback.
 	//
-	// Nothing here is called through `?.`. An optional call on a wrong method
-	// name does nothing silently, and the probe would measure a stopped clock
-	// and report it as playback. A name this probe gets wrong throws, in view,
-	// on the first frame.
-	await page.evaluate(() => {
-		// deno-lint-ignore no-explicit-any
-		const g = globalThis as any;
-		const eng = g.__ocv.engine;
-		const span = eng.doc.duration as number;
-		g.__samples = [];
-		g.__loops = 0;
-		let last = performance.now();
-		const tick = () => {
-			const now = performance.now();
-			const t = eng.clock.t as number;
-			g.__samples.push({ dt: now - last, t });
-			last = now;
-			if (eng.clock.isAtEnd || t >= span) {
-				eng.restart();
-				eng.clock.play();
-				g.__loops++;
-			}
-			g.__rafId = requestAnimationFrame(tick);
-		};
-		g.__rafId = requestAnimationFrame(tick);
-	});
-
-	await cdp.send("Profiler.start");
-	await page.waitForTimeout(seconds * 1000);
-	// deno-lint-ignore no-explicit-any
-	const { profile } = await cdp.send("Profiler.stop") as { profile: any };
-
-	const { samples, loops } = await page.evaluate(() => {
-		// deno-lint-ignore no-explicit-any
-		const g = globalThis as any;
-		cancelAnimationFrame(g.__rafId);
-		return {
-			samples: g.__samples as { dt: number; t: number }[],
-			loops: g.__loops as number,
-		};
-	});
-
+	const { samples, loops, nodes, windowMs, inclusive } = await measureFrames(page, cdp, seconds, true);
 	const frames = samples.map((s) => s.dt);
 	const advance: number[] = [];
 	for (let i = 1; i < samples.length; i++) {
 		advance.push(samples[i]!.t - samples[i - 1]!.t);
 	}
-
-	// Inclusive cost: each call carries what it spent plus everything it
-	// called. Self time ranks leaves; this ranks the decisions that reach them,
-	// which is the question "what is this frame spending on" is asking.
-	// deno-lint-ignore no-explicit-any
-	const nodes: any[] = profile.nodes;
-	const selfTicks = new Map<number, number>();
-	for (const s of profile.samples as number[]) {
-		selfTicks.set(s, (selfTicks.get(s) ?? 0) + 1);
-	}
-	const windowMs = (profile.endTime - profile.startTime) / 1000;
-	const msPerTick = windowMs /
-		Math.max(1, (profile.samples as number[]).length);
-	const childrenOf = new Map<number, number[]>();
-	for (const n of nodes) childrenOf.set(n.id, n.children ?? []);
-	const inclusive = (id: number): number => {
-		let ticks = 0;
-		const stack = [id];
-		const seen = new Set<number>();
-		while (stack.length > 0) {
-			const cur = stack.pop()!;
-			if (seen.has(cur)) continue;
-			seen.add(cur);
-			ticks += selfTicks.get(cur) ?? 0;
-			for (const c of childrenOf.get(cur) ?? []) stack.push(c);
-		}
-		return ticks * msPerTick;
-	};
 
 	// Fold by function name: one function reached down several call paths is
 	// one cost, and its per-path split is not what this probe is asking.
@@ -214,8 +145,8 @@ async function measure(label: string, hideAll: boolean): Promise<Pass> {
 	const rank = (keep: (url: string) => boolean) => {
 		const byName = new Map<string, number>();
 		for (const n of nodes) {
-			const fn = n.callFrame?.functionName as string | undefined;
-			const src = (n.callFrame?.url as string | undefined) ?? "";
+			const fn = n.callFrame.functionName;
+			const src = n.callFrame.url;
 			if (!keep(src)) continue;
 			const name = fn && fn.length > 0 ? fn : "(anonymous)";
 			const label = src.includes("/src/") ? name : `${name}  [${shortSource(src)}]`;

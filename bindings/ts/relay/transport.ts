@@ -51,7 +51,7 @@ export interface RelayOptions {
 	/** Registration URL used by listeners; omit for a dial-only provider. */
 	readonly registerUrl?: string;
 	/** Immutable trust snapshot used by WSS opens. */
-	readonly trust?: TlsTrust;
+	readonly trust?: TlsTrust | undefined;
 }
 
 /** Which certificate authorities a WSS open trusts. `system` uses the platform trust store, and `copied-pem` trusts the

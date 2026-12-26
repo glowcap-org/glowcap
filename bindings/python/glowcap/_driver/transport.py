@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from .._errors import GlowcapError
 
 if TYPE_CHECKING:
-    from .._loop import DriverLoop
+    from .._loop.state import DriverLoopState
 
 
 class _LoopTransport:
@@ -17,7 +17,7 @@ class _LoopTransport:
     ``wait_closed`` share, and the back-reference `Session`'s branched arms
     dispatch on. Constructed on the asyncio thread that drives the loop."""
 
-    def __init__(self, driver_loop: DriverLoop) -> None:
+    def __init__(self, driver_loop: DriverLoopState) -> None:
         self._driver_loop = driver_loop
         self._closed = asyncio.Event()
         self._failure: GlowcapError | None = None

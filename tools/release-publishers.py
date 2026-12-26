@@ -91,8 +91,8 @@ ERRORS = (
 @dataclass
 class Verdict:
     state: str
-    notes: list
-    items: tuple = ()
+    notes: list[str]
+    items: tuple[str, ...] | tuple[tuple[str, str], ...] = ()
 
 
 def fetch(url, slug):
@@ -521,7 +521,7 @@ def store_racket_secrets(slug):
     ):
         say("racket", "nothing was written")
         return False
-    for name, value in zip(RACKET_SECRETS, (email, password)):
+    for name, value in zip(RACKET_SECRETS, (email, password), strict=True):
         gh("secret", "set", name, "--env", "racket", "-R", slug, input=value)
     return True
 

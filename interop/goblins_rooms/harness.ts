@@ -33,7 +33,7 @@
 
 import { readAnnouncedLocator } from "../../apps/rooms/test/support/announce.ts";
 import { readAnnouncement, runChild, stopSpawnedServer } from "../../apps/_demo/orchestrator.ts";
-import { CAPTP_VERSION_WIRE, type TraceEvent } from "@glowcap/runtime";
+import { CAPTP_VERSION_WIRE } from "@glowcap/runtime";
 import { connectTraceViewer, vatTraceEnv } from "../../apps/rooms/test/trace/viewer.ts";
 import { fail } from "../../apps/rooms/test/support/fail.ts";
 
@@ -117,19 +117,27 @@ async function watchTrace(
 	sturdyref: string,
 ): Promise<{ rows: Map<string, SessionRow>; close: () => Promise<void> }> {
 	const rows = new Map<string, SessionRow>();
-	const viewer = await connectTraceViewer(sturdyref, (record) => {
-		const ev = record as unknown as TraceEvent;
+	const viewer = await connectTraceViewer(sturdyref, (ev) => {
+		if (ev.kind !== "ocapn.session-opened" && ev.kind !== "ocapn.session-meta") return;
+		if (typeof ev.session !== "string" || !ev.session) throw new Error("Trace is missing a session");
 		const row = rows.get(ev.session) ?? {};
 		if (ev.kind === "ocapn.session-opened") {
-			row.codec = ev.codec;
-			row.captpVersion = ev.captp_version;
-			row.transport = ev.transport;
-			row.provenance = ev.provenance;
-			row.selfProfile = ev.a_profile;
-			row.sessionId = ev.session_id;
-		} else if (ev.kind === "ocapn.session-meta" && ev.meta?.label) {
-			row.label = ev.meta.label;
-		} else return;
+			const text = (field: string) => {
+				const value = ev[field];
+				if (value === undefined || typeof value === "string") return value;
+				throw new Error("Expected text in trace field " + field);
+			};
+			row.codec = text("codec");
+			row.captpVersion = text("captp_version");
+			row.transport = text("transport");
+			row.provenance = text("provenance");
+			row.selfProfile = text("a_profile");
+			row.sessionId = text("session_id");
+		} else {
+			const meta = ev.meta;
+			if (!meta || typeof meta !== "object" || !("label" in meta) || typeof meta.label !== "string") return;
+			row.label = meta.label;
+		}
 		rows.set(ev.session, row);
 	});
 	return { rows, close: () => viewer.close() };

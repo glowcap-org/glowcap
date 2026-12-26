@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, cast
+from typing import TYPE_CHECKING, Self
 
 from . import _constants as _c
 from ._errors import GlowcapError, _retain_cleanup_failure
@@ -126,8 +126,9 @@ def prepare_driver_loop(host: Host | None, codec: str, *, seed: bytes | None = N
     if host is not None:
         if codec != host.codec:
             raise GlowcapError(_c.ERR_INVALID_ARGUMENT, f'codec "{codec}" conflicts with the host\'s "{host.codec}"')
-        if host.driver_loop is not None:
-            return _PreparedDriverLoop(cast("DriverLoop", host._driver_loop), False)
+        driver = host.driver_loop
+        if driver is not None:
+            return _PreparedDriverLoop(driver, False)
         return _PreparedDriverLoop(DriverLoop.take_host(host), False)
     loop = DriverLoop.open(seed=seed, codec=codec, handshake_ms=_c.HANDSHAKE_TIMEOUT_MS)
     return _PreparedDriverLoop(loop, True)

@@ -13,12 +13,12 @@ import { ensureRuntimeReady } from "./ffi/runtime.ts";
 /** Shared lifecycle for a driver-owned CapTP server. */
 export class DriverServer {
 	readonly #listener: DriverListener;
-	readonly #ownedLoop: DriverLoop | null;
+	readonly #ownedLoop: DriverLoop | undefined;
 	#closePromise: Promise<void> | null = null;
 
-	constructor(bound: { listener: DriverListener; ownedLoop?: DriverLoop }) {
+	constructor(bound: { listener: DriverListener; ownedLoop?: DriverLoop | undefined }) {
 		this.#listener = bound.listener;
-		this.#ownedLoop = bound.ownedLoop ?? null;
+		this.#ownedLoop = bound.ownedLoop;
 	}
 
 	protected get driverListener(): DriverListener {

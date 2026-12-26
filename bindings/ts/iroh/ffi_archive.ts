@@ -4,7 +4,6 @@ import { releaseResultCode } from "@glowcap/abi";
 import { GlowcapError, HINT_DIRECT_ADDRESSES, type Locator, Reachability, TRANSPORT_IROH } from "@glowcap/runtime";
 import type { DriverLoop } from "@glowcap/runtime/transport";
 import {
-	ab,
 	BUFFER_TOO_SMALL,
 	CLOSED,
 	ffi,
@@ -164,9 +163,9 @@ export class IrohNetlayer {
 			"open endpoint",
 			(error, cap, errorLen) =>
 				irohS().glowcap_iroh_netlayer_new(
-					ab(seed),
+					seed,
 					BigInt(seed.length),
-					ab(raw),
+					raw,
 					out,
 					error,
 					cap,
@@ -255,9 +254,9 @@ export class IrohNetlayer {
 	drainReady(buf: Uint8Array, cap: number): number {
 		const rc = irohS().glowcap_iroh_netlayer_drain_ready(
 			this.#raw,
-			ab(buf),
+			buf,
 			BigInt(cap),
-			ab(this.#countOut),
+			this.#countOut,
 		);
 		if (rc !== OK) {
 			throw new GlowcapError(rc, irohLastError() ?? `iroh drain_ready failed (code ${rc})`);
@@ -268,7 +267,7 @@ export class IrohNetlayer {
 	/** Borrow this endpoint's archive-owned provider package. */
 	#transportProvider(): Uint8Array {
 		const packageBytes = new Uint8Array(TRANSPORT_PROVIDER_SIZE);
-		irohCheck(irohS().glowcap_iroh_transport_provider(this.#raw, ab(packageBytes)));
+		irohCheck(irohS().glowcap_iroh_transport_provider(this.#raw, packageBytes));
 		return packageBytes;
 	}
 
@@ -313,9 +312,9 @@ export class IrohNetlayer {
 			irohS().glowcap_iroh_netlayer_start_connect(
 				this.#raw,
 				requestId,
-				ab(id),
+				id,
 				BigInt(id.length),
-				ab(hints),
+				hints,
 				BigInt(hints.length),
 			),
 		);
@@ -420,9 +419,9 @@ export class IrohConnection {
 		const len = new Uint8Array(8);
 		const rc = irohS().glowcap_iroh_conn_remote_node_id(
 			this.#raw,
-			ab(out),
+			out,
 			BigInt(cap),
-			ab(len),
+			len,
 		);
 		if (rc !== OK) return null;
 		return new TextDecoder().decode(out.subarray(0, readUsize(len)));
@@ -434,9 +433,9 @@ export class IrohConnection {
 	tryReadInto(buf: Uint8Array): number {
 		const rc = irohS().glowcap_iroh_conn_try_read(
 			this.#raw,
-			ab(buf),
+			buf,
 			BigInt(buf.length),
-			ab(this.#countOut),
+			this.#countOut,
 		);
 		if (rc === WOULD_BLOCK || rc === CLOSED) return rc;
 		if (rc !== OK) {
@@ -454,9 +453,9 @@ export class IrohConnection {
 	tryWrite(buf: Uint8Array): number {
 		const rc = irohS().glowcap_iroh_conn_try_write(
 			this.#raw,
-			ab(buf),
+			buf,
 			BigInt(buf.length),
-			ab(this.#countOut),
+			this.#countOut,
 		);
 		if (rc === WOULD_BLOCK) return rc;
 		if (rc !== OK) {

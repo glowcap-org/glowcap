@@ -67,15 +67,6 @@ export function rejects(fn: () => unknown, includes: string): unknown {
 	throw new Error(`expected refusal containing ${includes}`);
 }
 
-/** A promise and the hand that settles it. */
-export function deferred(): { promise: Promise<void>; resolve: () => void } {
-	let resolve!: () => void;
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 export function assertIncludes(actual: string, expected: string): void {
 	if (!actual.includes(expected)) {
 		throw new Error(`expected "${actual}" to include "${expected}"`);

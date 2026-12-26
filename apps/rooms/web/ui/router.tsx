@@ -311,9 +311,10 @@ function DmRoute() {
 		// grant rather than an identity: two introductions are two
 		// conversations, and the address can only name the person as granted
 		// now.
-		const open = [...state.convs.values()]
-			.filter((conv): conv is DmConv => conv.type === "dm" && sameName(conv.id, nick))
-			.at(-1);
+		let open: DmConv | undefined;
+		for (const conv of state.convs.values()) {
+			if (conv.type === "dm" && sameName(conv.id, nick)) open = conv;
+		}
 		if (open !== undefined) {
 			store.showConv(routing().projection, open.key);
 			arrival.mark();

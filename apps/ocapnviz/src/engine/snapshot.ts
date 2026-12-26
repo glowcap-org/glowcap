@@ -108,7 +108,11 @@ export function resetDocumentTo(
 	doc: TimelineDocument,
 	source: TimelineDocument,
 ): void {
-	const target = doc as unknown as Record<string, unknown>;
-	for (const key of Object.keys(target)) delete target[key];
-	Object.assign(target, structuredClone(source));
+	const replacement = structuredClone(source);
+	for (const key of Object.keys(doc)) {
+		if (!Reflect.deleteProperty(doc, key)) {
+			throw new TypeError("Cannot reset document field " + key);
+		}
+	}
+	Object.assign(doc, replacement);
 }

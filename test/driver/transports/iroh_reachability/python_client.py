@@ -31,7 +31,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import TRANSPORT_IROH, Runtime, format_peer_uri  # noqa: E402
+from glowcap import TRANSPORT_IROH, Argument, Runtime, format_peer_uri  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability, listen, provider  # noqa: E402
 
 NAME = "python-iroh-world"
@@ -39,10 +39,12 @@ NAME = "python-iroh-world"
 ignore_port_args("python-iroh-reachability")
 
 
-def greeter(verb: str, args: list):
+def greeter(verb: str | None, args: list[Argument]):
     """The published actor: answer ``greet`` by echoing the caller's name."""
     if verb == "greet":
         name = args[0] if args else ""
+        if not isinstance(name, str):
+            raise ValueError("greet expects a text name")
         return f"hello {name} over iroh discovery"
     return None
 

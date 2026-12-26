@@ -154,8 +154,7 @@ try {
 	// the terminal lines.
 	// Assigned by the executor below, which runs synchronously; the definite
 	// assignment says so, since the compiler cannot see through the closure.
-	let probeDone!: () => void;
-	const probeSettled = new Promise<void>((res) => (probeDone = res));
+	const { promise: probeSettled, resolve: probeDone } = Promise.withResolvers<void>();
 	(async () => {
 		const dec = new TextDecoder();
 		let buf = "";

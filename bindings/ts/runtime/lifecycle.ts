@@ -61,7 +61,7 @@ function pendingId(pending: CloseOptions["pending"]): number {
 export function encodeCloseOptions(options: CloseOptions = {}): Uint8Array {
 	const graceMs = options.graceMs;
 	if (
-		graceMs !== undefined && graceMs !== null &&
+		graceMs != null &&
 		(!Number.isInteger(graceMs) || graceMs < 0 || graceMs > CLOSE_MAX_GRACE_MS)
 	) {
 		throw new GlowcapError(INVALID_ARGUMENT, `graceMs must be an integer from 0 through ${CLOSE_MAX_GRACE_MS}`);

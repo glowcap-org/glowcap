@@ -61,12 +61,12 @@ type WebPeer = { nick: string; context: BrowserContext; page: Page };
 type TimelineRecord = Record<string, unknown>;
 
 function observedWireIds(records: TimelineRecord[]): Set<string> {
-	return new Set(
-		records
-			.filter((record) => record.kind === "ocapn.session-opened")
-			.map((record) => record.session_id)
-			.filter((id): id is string => typeof id === "string" && id.length > 0),
-	);
+	const ids = new Set<string>();
+	for (const record of records) {
+		const id = record.session_id;
+		if (record.kind === "ocapn.session-opened" && typeof id === "string" && id.length > 0) ids.add(id);
+	}
+	return ids;
 }
 
 function liveWireIds(records: TimelineRecord[]): Set<string> {

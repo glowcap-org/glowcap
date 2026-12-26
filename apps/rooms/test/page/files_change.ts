@@ -308,7 +308,7 @@ export async function runChange(
 			);
 		const first = byName("notes.txt")?.closest(".bubble");
 		const second = byName("ledger.csv")?.closest(".bubble");
-		return first !== null && first !== undefined && first === second &&
+		return first != null && first === second &&
 			first.querySelectorAll(".attach-file").length === 2;
 	});
 	if (!groupedFiles) fail("one send of two files did not render as one bubble containing both files");

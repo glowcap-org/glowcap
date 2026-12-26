@@ -40,12 +40,9 @@ export async function run(managed: Runtime): Promise<void> {
 		let toClientTail = new Uint8Array();
 		let toServerGc = 0;
 		let toClientGc = 0;
-		let resolveServerOne!: () => void;
-		let resolveServerTwo!: () => void;
-		let resolveClientOne!: () => void;
-		const serverOneSeen = new Promise<void>((resolve) => resolveServerOne = resolve);
-		const serverTwoSeen = new Promise<void>((resolve) => resolveServerTwo = resolve);
-		const clientOneSeen = new Promise<void>((resolve) => resolveClientOne = resolve);
+		const { promise: serverOneSeen, resolve: resolveServerOne } = Promise.withResolvers<void>();
+		const { promise: serverTwoSeen, resolve: resolveServerTwo } = Promise.withResolvers<void>();
+		const { promise: clientOneSeen, resolve: resolveClientOne } = Promise.withResolvers<void>();
 		const relay = await startRelay(targetPort, (c) => c, (chunk, toServer) => {
 			const prior = toServer ? toServerTail : toClientTail;
 			const combined = new Uint8Array(prior.length + chunk.length);
@@ -72,8 +69,7 @@ export async function run(managed: Runtime): Promise<void> {
 			for await (const session of server) {
 				session.withGc();
 				const delegated = session.spawn(() => null);
-				let releaseInbound!: (ref: Ref) => void;
-				const inbound = new Promise<Ref>((resolve) => releaseInbound = resolve);
+				const { promise: inbound, resolve: releaseInbound } = Promise.withResolvers<Ref>();
 				session.publish("factory", (verb, args) => {
 					if (verb === "reply") return new PStruct([["nested", [delegated]]]);
 					assert(verb === "accept", `unexpected GC test verb ${verb}`);
@@ -136,8 +132,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let markPublished!: () => void;
-		const published = new Promise<void>((resolve) => (markPublished = resolve));
+		const { promise: published, resolve: markPublished } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -191,8 +186,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let markPublished!: () => void;
-		const published = new Promise<void>((resolve) => (markPublished = resolve));
+		const { promise: published, resolve: markPublished } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -265,12 +259,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let firstReady!: () => void;
-		let secondReady!: () => void;
-		const ready = [
-			new Promise<void>((resolve) => firstReady = resolve),
-			new Promise<void>((resolve) => secondReady = resolve),
-		];
+		const ready = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
 
 		async function host(): Promise<void> {
 			const serving: Promise<void>[] = [];
@@ -285,7 +274,7 @@ export async function run(managed: Runtime): Promise<void> {
 					});
 				});
 				serving.push(session.serve().catch(() => {}));
-				(accepted++ === 0 ? firstReady : secondReady)();
+				ready[accepted++].resolve();
 				if (accepted === 2) break;
 			}
 			await Promise.all(serving);
@@ -296,12 +285,12 @@ export async function run(managed: Runtime): Promise<void> {
 		await using secondRuntime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
 		const first = await firstRuntime.connect(tcp.locator("127.0.0.1", port));
 		first.serve().catch(() => {});
-		await ready[0];
+		await ready[0].promise;
 		const firstRoot = await first.fetch("root");
 		const firstTask = first.send(firstRoot, "create", ["first"]);
 		const second = await secondRuntime.connect(tcp.locator("127.0.0.1", port));
 		second.serve().catch(() => {});
-		await ready[1];
+		await ready[1].promise;
 		const secondRoot = await second.fetch("root");
 		const secondTask = second.send(secondRoot, "create", ["second"]);
 		assert(firstTask.vow === secondTask.vow, "the scenario needs colliding Host vow ids");
@@ -327,8 +316,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let readyResolve!: () => void;
-		const ready = new Promise<void>((resolve) => readyResolve = resolve);
+		const { promise: ready, resolve: readyResolve } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			let origin: Session | null = null;
@@ -400,8 +388,7 @@ export async function run(managed: Runtime): Promise<void> {
 		await using clientHost = projectionHost();
 		let makePending = false;
 		let releaseMake: (() => void) | undefined;
-		let pipelineSentResolve!: () => void;
-		const pipelineSent = new Promise<void>((resolve) => pipelineSentResolve = resolve);
+		const { promise: pipelineSent, resolve: pipelineSentResolve } = Promise.withResolvers<void>();
 		const uninstallTrace = enableTrace((event) => {
 			if (
 				event.kind === "ocapn.message-decoded" && event.outbound &&
@@ -485,8 +472,7 @@ export async function run(managed: Runtime): Promise<void> {
 	// lets a pipelining anchor go unawaited safely.
 	{
 		let unhandled = 0;
-		let markBoomSeen!: () => void;
-		const boomSeen = new Promise<void>((resolve) => markBoomSeen = resolve);
+		const { promise: boomSeen, resolve: markBoomSeen } = Promise.withResolvers<void>();
 		const onUnhandled = (e: PromiseRejectionEvent) => {
 			unhandled++;
 			e.preventDefault();

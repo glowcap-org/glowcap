@@ -31,9 +31,11 @@ function releaseDriverLoopFinalizerState(state: DriverLoopFinalizerState): void 
 					(consumed ? "DriverLoopReleaseFailed" : "DriverLoopReleaseRefused"),
 				primaryResult: outcome.error.code,
 				primaryMessage: outcome.error.detail ?? `driver release failed (code ${rc})`,
-				secondaryName: outcome.failure?.secondaryName,
-				secondaryResult: outcome.failure?.secondaryResult,
-				secondaryCount: outcome.failure?.secondaryCount,
+				...(outcome.failure && {
+					secondaryName: outcome.failure.secondaryName,
+					secondaryResult: outcome.failure.secondaryResult,
+					secondaryCount: outcome.failure.secondaryCount,
+				}),
 			});
 		}
 		if (!consumed) {

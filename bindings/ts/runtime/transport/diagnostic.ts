@@ -9,7 +9,7 @@ type DiagnosedCall = (
 	outError: Uint8Array,
 	errorCap: bigint,
 	outErrorLen: Uint8Array,
-) => Promise<number>;
+) => number | Promise<number>;
 
 /** Caller-owned storage that brings one worker thread's FFI diagnostic back
  * with the status it describes. Reuse one slot only behind `SingleFlight`;

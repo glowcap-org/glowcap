@@ -29,7 +29,7 @@
 import captureAssets from "./capture-assets.json" with { type: "json" };
 import { type Browser, chromium, type Page } from "playwright";
 import { outDirArg, replaceFile } from "./capture.ts";
-import { isLoopback, type ReelIndex, reelsDirArg, serveDirectory, themeArg } from "./reel.ts";
+import { isLoopback, type ReelIndex, reelIndex, reelsDirArg, serveDirectory, themeArg } from "./reel.ts";
 
 const NAME = "glowcap-explainer";
 const theme = themeArg();
@@ -162,11 +162,11 @@ async function placeReels(page: Page): Promise<Placed[]> {
 		throw new Error("the scene shows one reel in two images");
 	}
 	return await Promise.all(images.map(async ({ name, at, len, from, speed }) => {
-		if (name === "" || !(at >= 0 && len > 0 && speed > 0)) {
+		if (!/^[a-zA-Z0-9_-]+$/.test(name) || !(at >= 0 && len > 0 && speed > 0)) {
 			throw new Error(`a reel image lacks its data-reel, data-at, data-len, or data-speed: ${name}`);
 		}
 		if (speed > MAX_SPEED) throw new Error(`the ${name} reel plays at ${speed}x, past ${MAX_SPEED}x`);
-		const index: ReelIndex = JSON.parse(await Deno.readTextFile(`${reelsDir}/${name}/reel.json`));
+		const index = reelIndex.parse(JSON.parse(await Deno.readTextFile(`${reelsDir}/${name}/reel.json`)));
 		// The screencast can stamp two frames out of order, and the frames
 		// are looked up by time.
 		index.frames.sort((a, b) => a.at - b.at);

@@ -209,25 +209,47 @@ fn renderLetters(gpa: std.mem.Allocator, out: *std.ArrayList(u8), used: UsedClas
     try out.appendSlice(gpa, ";\n\n");
 }
 
-const ArchiveFingerprintSpec = struct {
-    stem: []const u8,
-    constant: []const u8,
-};
-
-fn renderDlopenFile(gpa: std.mem.Allocator, comptime M: type, comptime preamble: []const u8, comptime lib: []const u8, comptime table: []const u8, comptime fingerprint: ?ArchiveFingerprintSpec) ![]u8 {
+fn renderDlopenFile(gpa: std.mem.Allocator, comptime M: type, comptime preamble: []const u8) ![]u8 {
+    const spec = comptime @import("ts_abi_constants.zig").archiveFor(M);
+    const optional_transport = M == ci or M == cw;
     var used = UsedClasses{};
     const rows = try renderRows(gpa, M, &used);
     defer gpa.free(rows);
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.appendSlice(gpa, preamble);
+    try out.print(gpa, "import {{ {s} }} from \"@glowcap/abi\";\n\n", .{spec.ts});
     try renderLetters(gpa, &out, used);
-    try out.print(gpa, "export const {s} = lazySymbols(() => libPath(\"{s}\"), {{\n", .{ table, lib });
+    if (optional_transport) {
+        try out.print(gpa, "const {s}SymbolDefs = {{\n", .{spec.stem});
+    } else {
+        const name = if (M == cdr) "loop" else spec.stem;
+        try out.print(gpa, "export const {s}S = lazySymbols(() => libPath(\"{s}\"), {{\n", .{ name, spec.lib });
+    }
     try out.appendSlice(gpa, rows);
-    if (fingerprint) |spec| {
-        try out.print(gpa, "}}, {{\n\tsymbol: \"glowcap_{s}_archive_fingerprint\",\n\texpected: {s},\n\tarchive: \"{s}\",\n}});\n", .{ spec.stem, spec.constant, lib });
-    } else try out.appendSlice(gpa, "});\n");
+    if (optional_transport) {
+        try out.print(gpa, "}} as const;\n\nconst open = archiveLoader(() => libPath(\"{s}\"), {s}SymbolDefs, {{\n", .{ spec.lib, spec.stem });
+    } else try out.appendSlice(gpa, "}, {\n");
+    try out.print(gpa, "\tsymbol: \"glowcap_{s}_archive_fingerprint\",\n\texpected: {s},\n\tarchive: \"{s}\",\n}});\n", .{ spec.stem, spec.ts, spec.lib });
+    if (optional_transport) try out.appendSlice(gpa, optionalLoader(spec.stem, spec.lib));
     return out.toOwnedSlice(gpa);
+}
+
+fn optionalLoader(comptime stem: []const u8, comptime lib: []const u8) []const u8 {
+    return "\n" ++
+        "export function " ++ stem ++ "S() {\n" ++
+        "\ttry {\n" ++
+        "\t\treturn open();\n" ++
+        "\t} catch (e) {\n" ++
+        "\t\tthrow new Error(\n" ++
+        "\t\t\t`" ++ stem ++ " transport unavailable: could not load ${\n" ++
+        "\t\t\t\tlibFile(\"" ++ lib ++ "\")\n" ++
+        "\t\t\t} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +\n" ++
+        "\t\t\t\t\"Build it with `zig build " ++ stem ++ "-abi` (needs cargo). \" +\n" ++
+        "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
+        "\t\t);\n" ++
+        "\t}\n" ++
+        "}\n";
 }
 
 const host_ffi_preamble =
@@ -265,8 +287,6 @@ const host_ffi_preamble =
     \\// registry, so there is nothing for the library to free.
     \\
     \\import { lazySymbols, libPath } from "../../ffi.ts";
-    \\import { HOST_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
@@ -293,13 +313,11 @@ const ocapn_ffi_preamble =
     \\// mirrors. Every `internal/ffi` loader opens with the same header.
     \\
     \\import { lazySymbols, libPath } from "../../ffi.ts";
-    \\import { OCAPN_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
 pub fn generateHostFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, cd, host_ffi_preamble, "glowcap_host", "hostS", .{ .stem = "host", .constant = "HOST_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, cd, host_ffi_preamble);
 }
 
 const loop_ffi_preamble =
@@ -318,17 +336,15 @@ const loop_ffi_preamble =
     \\// in a popped event die at the next `glowcap_driver_next_event`.
     \\
     \\import { lazySymbols, libPath } from "../../ffi.ts";
-    \\import { DRIVER_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
 pub fn generateLoopFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, cdr, loop_ffi_preamble, "glowcap_driver", "loopS", .{ .stem = "driver", .constant = "DRIVER_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, cdr, loop_ffi_preamble);
 }
 
 pub fn generateOcapnFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, c, ocapn_ffi_preamble, "glowcap_ocapn", "ocapnS", .{ .stem = "ocapn", .constant = "OCAPN_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, c, ocapn_ffi_preamble);
 }
 
 const tcp_ffi_preamble =
@@ -347,13 +363,11 @@ const tcp_ffi_preamble =
     \\// through `glowcap_tcp_last_error`.
     \\
     \\import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
-    \\import { TCP_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
 pub fn generateTcpFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, ct, tcp_ffi_preamble, "glowcap_net_transport_tcp", "tcpS", .{ .stem = "tcp", .constant = "TCP_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, ct, tcp_ffi_preamble);
 }
 
 const inproc_ffi_preamble =
@@ -372,13 +386,11 @@ const inproc_ffi_preamble =
     \\// through `glowcap_inproc_last_error`.
     \\
     \\import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
-    \\import { INPROC_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
 pub fn generateInprocFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, cin, inproc_ffi_preamble, "glowcap_net_transport_inproc", "inprocS", .{ .stem = "inproc", .constant = "INPROC_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, cin, inproc_ffi_preamble);
 }
 
 const onion_ffi_preamble =
@@ -398,13 +410,11 @@ const onion_ffi_preamble =
     \\// `glowcap_onion_last_error`.
     \\
     \\import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
-    \\import { ONION_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
     \\
 ;
 
 pub fn generateOnionFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, con, onion_ffi_preamble, "glowcap_net_transport_onion", "onionS", .{ .stem = "onion", .constant = "ONION_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, con, onion_ffi_preamble);
 }
 
 const relay_ffi_preamble =
@@ -421,12 +431,11 @@ const relay_ffi_preamble =
     \\// Nothing here is public; `relay/relay.ts` is the ergonomic surface.
     \\
     \\import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
-    \\import { RELAY_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
     \\
 ;
 
 pub fn generateRelayFfi(gpa: std.mem.Allocator) ![]u8 {
-    return renderDlopenFile(gpa, cr, relay_ffi_preamble, "glowcap_net_transport_relay", "relayS", .{ .stem = "relay", .constant = "RELAY_ARCHIVE_FINGERPRINT" });
+    return renderDlopenFile(gpa, cr, relay_ffi_preamble);
 }
 
 const iroh_ffi_preamble =
@@ -445,54 +454,12 @@ const iroh_ffi_preamble =
     \\// shared FFI runtime (`@glowcap/runtime/ffi`). Nothing here is public; `mod.ts` is
     \\// the ergonomic surface over it.
     \\
-    \\import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
-    \\import { IROH_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
+    \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
     \\
 ;
 
-const iroh_ffi_postamble =
-    "} as const;\n\n" ++
-    "let irohSyms: Symbols | null = null;\n\n" ++
-    "// Open the iroh ABI library on first use. It is optional — absent unless built\n" ++
-    "// with cargo — so a clear error names how to produce it rather than a raw\n" ++
-    "// dlopen failure.\n" ++
-    "export function irohS(): Symbols {\n" ++
-    "\tif (irohSyms !== null) return irohSyms;\n" ++
-    "\ttry {\n" ++
-    "\t\tirohSyms = ffi.dlopen(\n" ++
-    "\t\t\tlibPath(\"glowcap_net_transport_iroh\"),\n" ++
-    "\t\t\tirohSymbolDefs,\n" ++
-    "\t\t);\n" ++
-    "\t\trequireArchiveFingerprint(irohSyms, {\n" ++
-    "\t\t\tsymbol: \"glowcap_iroh_archive_fingerprint\",\n" ++
-    "\t\t\texpected: IROH_ARCHIVE_FINGERPRINT,\n" ++
-    "\t\t\tarchive: \"glowcap_net_transport_iroh\",\n" ++
-    "\t\t});\n" ++
-    "\t} catch (e) {\n" ++
-    "\t\tthrow new Error(\n" ++
-    "\t\t\t`iroh transport unavailable: could not load ${\n" ++
-    "\t\t\t\tlibFile(\"glowcap_net_transport_iroh\")\n" ++
-    "\t\t\t} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +\n" ++
-    "\t\t\t\t\"Build it with `zig build iroh-abi` (needs cargo). \" +\n" ++
-    "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
-    "\t\t);\n" ++
-    "\t}\n" ++
-    "\treturn irohSyms;\n" ++
-    "}\n";
-
 pub fn generateIrohFfi(gpa: std.mem.Allocator) ![]u8 {
-    var used = UsedClasses{};
-    const rows = try renderRows(gpa, ci, &used);
-    defer gpa.free(rows);
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    try out.appendSlice(gpa, iroh_ffi_preamble);
-    try renderLetters(gpa, &out, used);
-    try out.appendSlice(gpa, "const irohSymbolDefs = {\n");
-    try out.appendSlice(gpa, rows);
-    try out.appendSlice(gpa, iroh_ffi_postamble);
-    return out.toOwnedSlice(gpa);
+    return renderDlopenFile(gpa, ci, iroh_ffi_preamble);
 }
 
 const webrtc_ffi_preamble =
@@ -512,52 +479,10 @@ const webrtc_ffi_preamble =
     \\// This loader opens *only* the WebRTC archive, through the core's shared FFI
     \\// runtime (`@glowcap/runtime/ffi`). Nothing here is public.
     \\
-    \\import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
-    \\import { WEBRTC_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
-    \\
+    \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
     \\
 ;
 
-const webrtc_ffi_postamble =
-    "} as const;\n\n" ++
-    "let webrtcSyms: Symbols | null = null;\n\n" ++
-    "// Open the WebRTC ABI library on first use. It is optional — absent unless built\n" ++
-    "// with cargo — so a clear error names how to produce it rather than a raw\n" ++
-    "// dlopen failure.\n" ++
-    "export function webrtcS(): Symbols {\n" ++
-    "\tif (webrtcSyms !== null) return webrtcSyms;\n" ++
-    "\ttry {\n" ++
-    "\t\twebrtcSyms = ffi.dlopen(\n" ++
-    "\t\t\tlibPath(\"glowcap_net_transport_webrtc\"),\n" ++
-    "\t\t\twebrtcSymbolDefs,\n" ++
-    "\t\t);\n" ++
-    "\t\trequireArchiveFingerprint(webrtcSyms, {\n" ++
-    "\t\t\tsymbol: \"glowcap_webrtc_archive_fingerprint\",\n" ++
-    "\t\t\texpected: WEBRTC_ARCHIVE_FINGERPRINT,\n" ++
-    "\t\t\tarchive: \"glowcap_net_transport_webrtc\",\n" ++
-    "\t\t});\n" ++
-    "\t} catch (e) {\n" ++
-    "\t\tthrow new Error(\n" ++
-    "\t\t\t`webrtc transport unavailable: could not load ${\n" ++
-    "\t\t\t\tlibFile(\"glowcap_net_transport_webrtc\")\n" ++
-    "\t\t\t} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +\n" ++
-    "\t\t\t\t\"Build it with `zig build webrtc-abi` (needs cargo). \" +\n" ++
-    "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
-    "\t\t);\n" ++
-    "\t}\n" ++
-    "\treturn webrtcSyms;\n" ++
-    "}\n";
-
 pub fn generateWebrtcFfi(gpa: std.mem.Allocator) ![]u8 {
-    var used = UsedClasses{};
-    const rows = try renderRows(gpa, cw, &used);
-    defer gpa.free(rows);
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    try out.appendSlice(gpa, webrtc_ffi_preamble);
-    try renderLetters(gpa, &out, used);
-    try out.appendSlice(gpa, "const webrtcSymbolDefs = {\n");
-    try out.appendSlice(gpa, rows);
-    try out.appendSlice(gpa, webrtc_ffi_postamble);
-    return out.toOwnedSlice(gpa);
+    return renderDlopenFile(gpa, cw, webrtc_ffi_preamble);
 }

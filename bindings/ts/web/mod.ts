@@ -22,17 +22,7 @@
 import { makeWebAdapter } from "./adapter.ts";
 import { relayedIrohBudgetMs } from "./relay_budget.ts";
 import { INVALID_ARGUMENT, TRANSPORT_ONION } from "@glowcap/abi";
-import type {
-	CaptpVersion,
-	Codec,
-	Connector,
-	ConnectorRequest,
-	FeatureSet,
-	Host,
-	HostProfile,
-	Locator,
-	Runtime,
-} from "@glowcap/runtime";
+import type { Connector, ConnectorRequest, Host, HostOptions, Locator, Runtime } from "@glowcap/runtime";
 
 /** What `init` accepts as the wasm module source. */
 export type WasmSource =
@@ -43,20 +33,12 @@ export type WasmSource =
 
 /** Options for the browser's managed default Runtime. They choose its wire profile, identity seed, extra byte
  * connectors, and handshake budget. */
-export interface WebRuntimeOptions {
-	/** Core-authored coherent codec/version pair. */
-	profile?: HostProfile;
-	/** Wire codec for this managed Runtime. */
-	codec?: Codec;
-	/** CapTP profile for this managed Runtime. */
-	captpVersion?: CaptpVersion;
-	/** Feature offer for this managed Runtime. */
-	features?: FeatureSet;
+export interface WebRuntimeOptions extends Pick<HostOptions, "profile" | "codec" | "captpVersion" | "features"> {
 	/** Durable identity seed for this managed Runtime. */
 	seed?: Uint8Array;
 	/** Additional browser-owned byte connectors. */
 	connectors?: readonly Connector[];
-	/** Runtime-wide OCapN handshake budget. */
+	/** Omit for the default handshake timeout. Pass `null` or `0` to wait without a limit. */
 	handshakeTimeoutMs?: number | null;
 }
 
@@ -160,27 +142,7 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 	};
 
 	const instance = await instantiate(options.wasm, imports);
-	// The wasm runtime types `exports` as an untyped record, and the module's own
-	// ABI (checked against the struct layout below) is the real shape.
-	const exports = instance.exports as unknown as Parameters<typeof makeWebAdapter>[0];
-
-	// Read the module's self-described wasm32 struct layout (probe the word
-	// count, then fill).
-	const count = exports.glowcap_wasm_abi_layout(0, 0) >>> 0;
-	const byteLen = count * 4;
-	const ptr = exports.glowcap_wasm_alloc(byteLen) >>> 0;
-	if (ptr === 0) throw new Error("glowcap web: descriptor allocation failed");
-	let words: Uint32Array;
-	try {
-		if ((exports.glowcap_wasm_abi_layout(ptr, count) >>> 0) !== count) {
-			throw new Error("glowcap web: layout descriptor returned a short blob");
-		}
-		words = new Uint32Array(exports.memory.buffer.slice(ptr, ptr + byteLen));
-	} finally {
-		exports.glowcap_wasm_free(ptr, byteLen);
-	}
-
-	const web = makeWebAdapter(exports, words);
+	const web = makeWebAdapter(instance.exports);
 	// Route the module's trampoline import through the adapter: it converts
 	// the raw i32s to the runtime's bigint vocabulary and forwards to whatever
 	// callback the runtime registered through `makeCallback`.
@@ -192,29 +154,24 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
 		const { dialWebSocketSession } = await import("@glowcap/runtime/transport");
-		const openRuntime = async (runtimeOptions: WebRuntimeOptions = {}): Promise<Runtime> => {
-			return await runtimeApi.Runtime.open({
+		// Only forward identity and protocol choices. Extra properties on a
+		// JS object must never select a provider or transfer an existing Host.
+		const openRuntime = async (
+			{ profile, codec, captpVersion, features, seed, handshakeTimeoutMs, connectors }: WebRuntimeOptions = {},
+		): Promise<Runtime> =>
+			await runtimeApi.Runtime.open({
+				profile,
+				codec,
+				captpVersion,
+				features,
+				seed,
+				handshakeTimeoutMs,
 				connectors: [
 					...browserConnectors(runtimeApi, dialWebSocketSession, options),
-					...(runtimeOptions.connectors ?? []),
+					...(connectors ?? []),
 				],
-				profile: runtimeOptions.profile,
-				codec: runtimeOptions.codec,
-				captpVersion: runtimeOptions.captpVersion,
-				features: runtimeOptions.features,
-				seed: runtimeOptions.seed,
-				handshakeTimeoutMs: runtimeOptions.handshakeTimeoutMs,
 			});
-		};
-		const runtime = await openRuntime({
-			profile: options.profile,
-			codec: options.codec,
-			captpVersion: options.captpVersion,
-			features: options.features,
-			seed: options.seed,
-			handshakeTimeoutMs: options.handshakeTimeoutMs,
-			connectors: options.connectors,
-		});
+		const runtime = await openRuntime(options);
 		return Object.assign({}, runtimeApi, {
 			runtime,
 			host: runtime.host,
@@ -303,6 +260,9 @@ async function instantiate(
 	if (resolved instanceof WebAssembly.Module) {
 		return new WebAssembly.Instance(resolved, imports);
 	}
+	if (resolved instanceof ArrayBuffer || ArrayBuffer.isView(resolved)) {
+		return (await WebAssembly.instantiate(resolved, imports)).instance;
+	}
 	if (typeof Response !== "undefined" && resolved instanceof Response) {
 		if (!resolved.ok) {
 			throw new Error(
@@ -317,5 +277,5 @@ async function instantiate(
 		const bytes = await resolved.arrayBuffer();
 		return (await WebAssembly.instantiate(bytes, imports)).instance;
 	}
-	return (await WebAssembly.instantiate(resolved as BufferSource, imports)).instance;
+	throw new TypeError("glowcap web: expected a Wasm module, response, or bytes");
 }

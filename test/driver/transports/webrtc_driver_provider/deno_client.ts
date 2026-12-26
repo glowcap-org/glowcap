@@ -196,8 +196,7 @@ async function dialProof(): Promise<void> {
 	try {
 		const designator = await peer.identity("answerer");
 		const candidates = new Candidates();
-		let answered!: (sdp: string) => void;
-		const answer = new Promise<string>((resolve) => (answered = resolve));
+		const { promise: answer, resolve: answered } = Promise.withResolvers<string>();
 		pump = peer.pump((line) => {
 			if (line.type === "answer") answered(line.sdp!);
 			else if (line.type === "candidate") candidates.feed(line.candidate);

@@ -1,3 +1,4 @@
+import { FakeWebSocket } from "../../test/fake_websocket.ts";
 import {
 	MAX_RELAY_WEBSOCKET_MESSAGE_BYTES,
 	RelayDialFailed,
@@ -10,56 +11,6 @@ import { relayBytes, type RelayChannel, type RelayConfig } from "../relay.ts";
 import { isKeyDesignator, secondaryFailures } from "@glowcap/runtime";
 import { assertEquals, assertIncludes, assertRejects } from "../../test/assert.ts";
 
-class FakeWebSocket {
-	binaryType: BinaryType = "blob";
-	readyState: number = WebSocket.OPEN;
-	bufferedAmount: number = 0;
-	onmessage: ((event: MessageEvent) => void) | null = null;
-	onclose: ((event: CloseEvent) => void) | null = null;
-	onerror: (() => void) | null = null;
-	closeCode: number | undefined;
-	closeReason: string | undefined;
-	sendBufferedAmount = 0;
-	sentLengths: number[] = [];
-	#listeners: Record<string, Array<() => void>> = {};
-
-	addEventListener(type: string, listener: () => void): void {
-		(this.#listeners[type] ??= []).push(listener);
-	}
-
-	removeEventListener(type: string, listener: () => void): void {
-		const listeners = this.#listeners[type];
-		if (listeners == null) return;
-		this.#listeners[type] = listeners.filter((item) => item !== listener);
-	}
-
-	#emit(type: string): void {
-		for (const listener of this.#listeners[type] ?? []) listener();
-	}
-
-	send(data: Uint8Array): void {
-		this.sentLengths.push(data.byteLength);
-		this.bufferedAmount = this.sendBufferedAmount;
-	}
-
-	close(code?: number, reason?: string): void {
-		this.closeCode = code;
-		this.closeReason = reason;
-		this.readyState = WebSocket.CLOSED;
-		this.onclose?.({ wasClean: true, code: code ?? 1000, reason: reason ?? "" } as CloseEvent);
-		this.#emit("close");
-	}
-
-	error(): void {
-		this.onerror?.();
-		this.#emit("error");
-	}
-
-	message(bytes: number): void {
-		this.onmessage?.({ data: new ArrayBuffer(bytes) } as MessageEvent);
-	}
-}
-
 Deno.test("relayBytes rejects with its exact first I/O failure after teardown", async () => {
 	const ioFailure = new Error("far read failed");
 	const closeFailure = new Error("channel close failed");
@@ -71,12 +22,12 @@ Deno.test("relayBytes rejects with its exact first I/O failure after teardown", 
 	const sink = {
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 	};
-	let finishChannelRead!: (value: Uint8Array | null) => void;
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
 	const channel = {
-		read: () => new Promise<Uint8Array | null>((resolve) => (finishChannelRead = resolve)),
+		read: () => channelRead.promise,
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 		close: () => {
-			finishChannelRead(null);
+			channelRead.resolve(null);
 			return Promise.reject(closeFailure);
 		},
 	};
@@ -101,7 +52,7 @@ Deno.test("relayBytes rejects with its exact first I/O failure after teardown", 
 
 Deno.test("relayBytes does not publish teardown-induced sibling cancellation", async () => {
 	const cancelled = new Error("read cancelled by relay teardown");
-	let cancelRead!: () => void;
+	const pending = Promise.withResolvers<never>();
 	const source = {
 		read: () => Promise.resolve(null),
 	};
@@ -109,10 +60,10 @@ Deno.test("relayBytes does not publish teardown-induced sibling cancellation", a
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 	};
 	const channel = {
-		read: () => new Promise<Uint8Array | null>((_resolve, reject) => (cancelRead = () => reject(cancelled))),
+		read: () => pending.promise,
 		write: (_chunk: Uint8Array) => Promise.resolve(),
 		close: () => {
-			cancelRead();
+			pending.reject(cancelled);
 			return Promise.resolve();
 		},
 	};
@@ -124,16 +75,16 @@ Deno.test("relayBytes does not publish teardown-induced sibling cancellation", a
 
 Deno.test("relayBytes promotes a clean-path close refusal to the result", async () => {
 	const closeFailure = new Error("channel close failed");
-	let finishChannelRead!: (value: Uint8Array | null) => void;
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
 	try {
 		await relayBytes(
 			{ read: () => Promise.resolve(null) },
 			{ write: () => Promise.resolve() },
 			{
-				read: () => new Promise((resolve) => finishChannelRead = resolve),
+				read: () => channelRead.promise,
 				write: () => Promise.resolve(),
 				close: () => {
-					finishChannelRead(null);
+					channelRead.resolve(null);
 					return Promise.reject(closeFailure);
 				},
 			},
@@ -148,19 +99,17 @@ Deno.test("relayBytes promotes a clean-path close refusal to the result", async 
 });
 
 Deno.test("relayBytes joins both close barriers before settling", async () => {
-	let finishChannelRead!: (value: Uint8Array | null) => void;
-	let finishChannelClose!: () => void;
-	let finishSourceClose!: () => void;
-	const channelClosed = new Promise<void>((resolve) => finishChannelClose = resolve);
-	const sourceClosed = new Promise<void>((resolve) => finishSourceClose = resolve);
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
+	const { promise: channelClosed, resolve: finishChannelClose } = Promise.withResolvers<void>();
+	const { promise: sourceClosed, resolve: finishSourceClose } = Promise.withResolvers<void>();
 	const relayed = relayBytes(
 		{ read: () => Promise.resolve(null) },
 		{ write: () => Promise.resolve() },
 		{
-			read: () => new Promise((resolve) => finishChannelRead = resolve),
+			read: () => channelRead.promise,
 			write: () => Promise.resolve(),
 			close: () => {
-				finishChannelRead(null);
+				channelRead.resolve(null);
 				return channelClosed;
 			},
 		},
@@ -182,7 +131,7 @@ Deno.test("relayBytes joins both close barriers before settling", async () => {
 Deno.test("webSocketRelay closes without claiming a far channel when already cancelled", async () => {
 	const ws = new FakeWebSocket();
 	await webSocketRelay(
-		ws as unknown as WebSocket,
+		ws,
 		() => {
 			throw new Error("cancelled relay tried to dial");
 		},
@@ -197,17 +146,17 @@ Deno.test("webSocketRelay closes without claiming a far channel when already can
 Deno.test("webSocketRelay cancellation joins pair-atomic teardown", async () => {
 	const ws = new FakeWebSocket();
 	const controller = new AbortController();
-	let finishFarRead!: (value: Uint8Array | null) => void;
+	const farRead = Promise.withResolvers<Uint8Array | null>();
 	let farClosed = false;
 	const relayed = webSocketRelay(
-		ws as unknown as WebSocket,
+		ws,
 		() =>
 			Promise.resolve({
-				read: () => new Promise<Uint8Array | null>((resolve) => finishFarRead = resolve),
+				read: () => farRead.promise,
 				write: () => Promise.resolve(),
 				close: () => {
 					farClosed = true;
-					finishFarRead(null);
+					farRead.resolve(null);
 					return Promise.resolve();
 				},
 			}),
@@ -225,7 +174,7 @@ Deno.test("webSocketRelay cancellation joins pair-atomic teardown", async () => 
 
 Deno.test("relay webSocketChannel bounds early inbound queue", async () => {
 	const ws = new FakeWebSocket();
-	const channel = webSocketChannel(ws as unknown as WebSocket, { inboundHighWaterBytes: 10 });
+	const channel = webSocketChannel(ws, { inboundHighWaterBytes: 10 });
 
 	ws.message(11);
 	try {
@@ -241,7 +190,7 @@ Deno.test("relay webSocketChannel bounds early inbound queue", async () => {
 
 Deno.test("relay webSocketChannel debits inbound queue after reads", async () => {
 	const ws = new FakeWebSocket();
-	const channel = webSocketChannel(ws as unknown as WebSocket, { inboundHighWaterBytes: 10 });
+	const channel = webSocketChannel(ws, { inboundHighWaterBytes: 10 });
 
 	ws.message(6);
 	const first = await channel.read();
@@ -255,11 +204,11 @@ Deno.test("relay webSocketChannel debits inbound queue after reads", async () =>
 
 Deno.test("relay webSocketChannel accepts binary and rejects text", async () => {
 	const ws = new FakeWebSocket();
-	const channel = webSocketChannel(ws as unknown as WebSocket);
+	const channel = webSocketChannel(ws);
 
 	ws.message(3);
 	assertEquals((await channel.read())?.byteLength, 3);
-	ws.onmessage?.({ data: "text is not a byte channel" } as MessageEvent);
+	ws.message("text is not a byte channel");
 	try {
 		await channel.read();
 	} catch (err) {
@@ -273,7 +222,7 @@ Deno.test("relay webSocketChannel accepts binary and rejects text", async () => 
 Deno.test("relay webSocketChannel enforces the named message bound", () => {
 	const ws = new FakeWebSocket();
 	try {
-		webSocketChannel(ws as unknown as WebSocket, {
+		webSocketChannel(ws, {
 			inboundHighWaterBytes: MAX_RELAY_WEBSOCKET_MESSAGE_BYTES + 1,
 		});
 	} catch (err) {
@@ -285,18 +234,18 @@ Deno.test("relay webSocketChannel enforces the named message bound", () => {
 
 Deno.test("relay webSocketChannel splits oversized outbound chunks", async () => {
 	const ws = new FakeWebSocket();
-	const channel = webSocketChannel(ws as unknown as WebSocket);
+	const channel = webSocketChannel(ws);
 
 	await channel.write(new Uint8Array(MAX_RELAY_WEBSOCKET_MESSAGE_BYTES + 1));
-	assertEquals(ws.sentLengths.length, 2);
-	assertEquals(ws.sentLengths[0], MAX_RELAY_WEBSOCKET_MESSAGE_BYTES);
-	assertEquals(ws.sentLengths[1], 1);
+	assertEquals(ws.sent.length, 2);
+	assertEquals(ws.sent[0].byteLength, MAX_RELAY_WEBSOCKET_MESSAGE_BYTES);
+	assertEquals(ws.sent[1].byteLength, 1);
 });
 
 Deno.test("relay webSocketChannel rejects throttled write on close", async () => {
 	const ws = new FakeWebSocket();
 	ws.sendBufferedAmount = 1 << 21;
-	const channel = webSocketChannel(ws as unknown as WebSocket);
+	const channel = webSocketChannel(ws);
 
 	const write = channel.write(new Uint8Array([1]));
 	ws.close();
@@ -317,13 +266,13 @@ Deno.test("rendezvous accounts insert, error, take, and close exactly once", asy
 	const second = new FakeWebSocket();
 	const third = new FakeWebSocket();
 
-	if (!rendezvous.register(alice, first as unknown as WebSocket)) {
+	if (!rendezvous.register(alice, first)) {
 		throw new Error("first registration should be admitted");
 	}
-	if (!rendezvous.register(alice, second as unknown as WebSocket)) {
+	if (!rendezvous.register(alice, second)) {
 		throw new Error("second registration should be admitted");
 	}
-	if (!rendezvous.register(bob, third as unknown as WebSocket)) {
+	if (!rendezvous.register(bob, third)) {
 		throw new Error("third registration should be admitted");
 	}
 	assertEquals(rendezvous.heldCount(), 3);
@@ -349,26 +298,18 @@ Deno.test("rendezvous accounts insert, error, take, and close exactly once", asy
 	assertEquals(rendezvous.heldCount(), 0);
 	const alreadyClosed = new FakeWebSocket();
 	alreadyClosed.close();
-	if (rendezvous.register("c".repeat(64), alreadyClosed as unknown as WebSocket)) {
+	if (rendezvous.register("c".repeat(64), alreadyClosed)) {
 		throw new Error("a closed socket must not become a held registration");
 	}
 	assertEquals(rendezvous.heldCount(), 0);
-	if (rendezvous.register("d".repeat(64), new FakeWebSocket() as unknown as WebSocket)) {
+	if (rendezvous.register("d".repeat(64), new FakeWebSocket())) {
 		throw new Error("a closed rendezvous must refuse new registrations");
 	}
 	taken.close();
 });
 
 class DelayedCloseWebSocket extends FakeWebSocket {
-	override close(code?: number, reason?: string): void {
-		this.closeCode = code;
-		this.closeReason = reason;
-		this.readyState = WebSocket.CLOSING;
-	}
-
-	finishClose(): void {
-		super.close(this.closeCode, this.closeReason);
-	}
+	override autoClose = false;
 }
 
 Deno.test("rendezvous skips a closing socket but owns it until release", async () => {
@@ -377,7 +318,7 @@ Deno.test("rendezvous skips a closing socket but owns it until release", async (
 	const closing = new DelayedCloseWebSocket();
 	const live = new FakeWebSocket();
 	for (const socket of [closing, live]) {
-		assertEquals(registry.register(id, socket as unknown as WebSocket), true);
+		assertEquals(registry.register(id, socket), true);
 	}
 	closing.close();
 	const taken = registry.take(id);
@@ -388,7 +329,7 @@ Deno.test("rendezvous skips a closing socket but owns it until release", async (
 		assertEquals(registry.take(id), undefined);
 		assertEquals(registry.heldFor(id), 1);
 		await taken.write(new Uint8Array([1]));
-		assertEquals(live.sentLengths[0], 1);
+		assertEquals(live.sent[0].byteLength, 1);
 	} finally {
 		closing.finishClose();
 		await taken.close();
@@ -400,7 +341,7 @@ Deno.test("rendezvous accounts for a failed socket until shutdown joins its clos
 	const registry = new Rendezvous();
 	const id = "b".repeat(64);
 	const socket = new DelayedCloseWebSocket();
-	assertEquals(registry.register(id, socket as unknown as WebSocket), true);
+	assertEquals(registry.register(id, socket), true);
 	socket.error();
 	assertEquals(registry.heldCount(), 1);
 	assertEquals(registry.take(id), undefined);
@@ -413,7 +354,7 @@ Deno.test("rendezvous accounts for a failed socket until shutdown joins its clos
 Deno.test("rendezvous close is one physical-release barrier", async () => {
 	const socket = new DelayedCloseWebSocket();
 	const rendezvous = new Rendezvous();
-	if (!rendezvous.register("a".repeat(64), socket as unknown as WebSocket)) {
+	if (!rendezvous.register("a".repeat(64), socket)) {
 		throw new Error("registration should be admitted");
 	}
 	let nested: Promise<void> | undefined;
@@ -442,7 +383,7 @@ Deno.test("rendezvous close reports a falsy close refusal exactly", async () => 
 			}
 		}
 		const rendezvous = new Rendezvous();
-		if (!rendezvous.register("a".repeat(64), new RefusingWebSocket() as unknown as WebSocket)) {
+		if (!rendezvous.register("a".repeat(64), new RefusingWebSocket())) {
 			throw new Error("registration should be admitted");
 		}
 		let refused = false;
@@ -464,7 +405,7 @@ Deno.test("rendezvous accepts only canonical fixed-size key designators", () => 
 	}
 	const rendezvous = new Rendezvous();
 	assertEquals(
-		rendezvous.register("unbounded map key", new FakeWebSocket() as unknown as WebSocket),
+		rendezvous.register("unbounded map key", new FakeWebSocket()),
 		false,
 	);
 	assertEquals(rendezvous.heldCount(), 0);
@@ -485,7 +426,7 @@ Deno.test("a failed far-side dial closes the browser socket honestly and rejects
 	) {
 		const ws = new FakeWebSocket();
 		const rejection = await webSocketRelay(
-			ws as unknown as WebSocket,
+			ws,
 			() => Promise.reject(cause),
 			"iroh relay dial failed",
 			{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
@@ -532,7 +473,7 @@ Deno.test("webSocketRelay closes the socket with 1011 and never dials on a refus
 	const ws = new FakeWebSocket();
 	let dialed = false;
 	const rejection = await webSocketRelay(
-		ws as unknown as WebSocket,
+		ws,
 		() => (dialed = true, Promise.reject(new Error("must not dial"))),
 		"dial failed",
 		{ idleTimeoutMs: -1, maxBytesPerSession: 0 },
@@ -547,7 +488,7 @@ Deno.test("webSocketRelay closes the socket with 1011 and never dials on a refus
 	const ws = new FakeWebSocket();
 	let dialed = false;
 	const rejection = await webSocketRelay(
-		ws as unknown as WebSocket,
+		ws,
 		() => (dialed = true, Promise.reject(new Error("must not dial"))),
 		"dial failed",
 		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },
@@ -563,7 +504,7 @@ Deno.test("webSocketChannel throws on a refused option and leaves the socket unt
 	const ws = new FakeWebSocket();
 	let thrown: unknown = null;
 	try {
-		webSocketChannel(ws as unknown as WebSocket, { inboundHighWaterBytes: 0 });
+		webSocketChannel(ws, { inboundHighWaterBytes: 0 });
 	} catch (error) {
 		thrown = error;
 	}
@@ -577,16 +518,16 @@ Deno.test("webSocketChannel throws on a refused option and leaves the socket unt
 Deno.test("webSocketRelay runs the session on the limits it checked before the dial", async () => {
 	const ws = new FakeWebSocket();
 	const config: RelayConfig = { idleTimeoutMs: 0, maxBytesPerSession: 0 };
-	let finishDial!: (channel: RelayChannel) => void;
+	const dial = Promise.withResolvers<RelayChannel>();
 	let farClosed = 0;
 	const relayed = webSocketRelay(
-		ws as unknown as WebSocket,
-		() => new Promise<RelayChannel>((resolve) => finishDial = resolve),
+		ws,
+		() => dial.promise,
 		"dial failed",
 		config,
 	);
 	config.idleTimeoutMs = -1;
-	finishDial({
+	dial.resolve({
 		read: () => Promise.resolve(null),
 		write: () => Promise.resolve(),
 		close: () => (farClosed++, Promise.resolve()),
@@ -604,7 +545,7 @@ Deno.test("webSocketRelay keeps a failed close behind the option refusal", async
 	}
 	let dialed = false;
 	const rejection = await webSocketRelay(
-		new RefusingClose() as unknown as WebSocket,
+		new RefusingClose(),
 		() => (dialed = true, Promise.reject(new Error("never dialed"))),
 		"dial failed",
 		{ idleTimeoutMs: 0, maxBytesPerSession: 0 },

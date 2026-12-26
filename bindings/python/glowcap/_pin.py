@@ -63,7 +63,7 @@ def pin_struct(cls: type, stem: str, *, aliases: Mapping[str, str] | None = None
                 f"glowcap FFI layout drift: {cls.__name__} aliases "
                 f"{abi_name!r}, which {stem} no longer has; re-mirror the struct"
             )
-    for (abi_name, want_off, want_width), declared_field in zip(want_fields, declared):
+    for (abi_name, want_off, want_width), declared_field in zip(want_fields, declared, strict=True):
         got_name = declared_field[0]
         want_name = (aliases or {}).get(abi_name, abi_name)
         if got_name != want_name:

@@ -57,8 +57,8 @@ export function Field(
 			<span style={keyStyle}>{label}</span>
 			<div style={fieldValueStyle}>
 				<div style={fieldLineStyle}>{children}</div>
-				{below !== undefined && below !== null && below}
-				{note !== undefined && note !== null && <div style={fieldNoteStyle}>{note}</div>}
+				{below}
+				{note != null && <div style={fieldNoteStyle}>{note}</div>}
 			</div>
 		</div>
 	);

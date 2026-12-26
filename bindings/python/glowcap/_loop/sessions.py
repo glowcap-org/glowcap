@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .._host import Host
-    from . import DriverLoop
+    from .._session import Session
 
 from .. import _constants as _c
 from .._driver.transport import _LoopTransport
@@ -22,9 +21,7 @@ from .state import DriverLoopMixinBase
 
 
 class _SessionsMixin(DriverLoopMixinBase):
-    _wrapper: Host | None
-
-    async def connect_session(self, locator: Locator | str):
+    async def connect_session(self, locator: Locator | str) -> Session:
         """Dial through the loop and wrap the opened session as the public
         :class:`glowcap.Session`, over the adopted wrapper Host: every session
         verb, promise, and trampoline works on it, with the driver loop as
@@ -32,7 +29,7 @@ class _SessionsMixin(DriverLoopMixinBase):
         ptr = await self.dial(locator)
         return self.adopt_session(ptr)
 
-    def adopt_session(self, ptr: int):
+    def adopt_session(self, ptr: int) -> Session:
         """Transfer one event-delivered or claimed FFI handle into a Session
         wrapper, or return the wrapper that already owns it.
 
@@ -49,7 +46,7 @@ class _SessionsMixin(DriverLoopMixinBase):
         if ptr not in self._unclaimed_sessions:
             raise GlowcapError(_c.ERR_CLOSED, "the session handle was already released")
         closed, failure = self._unclaimed_sessions[ptr]
-        transport = _LoopTransport(cast("DriverLoop", self))
+        transport = _LoopTransport(self)
         session = Session(ctypes.c_void_p(ptr), host, transport)
         self._unclaimed_sessions.pop(ptr, None)
         if closed:
@@ -59,25 +56,6 @@ class _SessionsMixin(DriverLoopMixinBase):
                 transport.mark_failed(failure)
             session.close_transport()
         return session
-
-    def wrapper_host(self) -> Host:
-        """The public :class:`glowcap.Host` wrapper adopted over this loop's
-        FFI host (ADR-0024): application verbs, publish trampolines, and
-        ``RemotePromise`` settles all work on it, while the loop stays the one
-        action drain and the one release authority. Built on first call. Call
-        it on the driving thread."""
-        if self._wrapper is None:
-            from .._host import Host
-
-            assert self._identity is not None
-            self._wrapper = Host(
-                seed=self._identity,
-                codec=self._codec,
-                _adopt_raw=self.host.value,
-                _driver_loop=cast("DriverLoop", self),
-                context=self._release_owner.context,
-            )
-        return self._wrapper
 
     def session_release(self, session: int) -> None:
         """Release one loop-owned session handle: the loop spelling of

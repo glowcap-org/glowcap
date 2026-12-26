@@ -2,7 +2,7 @@
 import { checkHost } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
-import { ab, outPointer } from "../internal/seam.ts";
+import { outPointer } from "../internal/seam.ts";
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import type { AcceptedTransport } from "./channel.ts";
 import type { ConnectorRequest } from "../transport.ts";
@@ -14,11 +14,11 @@ export function openDialed(host: Ptr, locator: Locator, pendingDial?: ConnectorR
 	if (pendingDial == null) {
 		withOwnedLocator(
 			locator,
-			(owned) => checkHost(hostS.glowcap_host_session_open_dialed_locator(host, owned.borrowView(), ab(out))),
+			(owned) => checkHost(hostS.glowcap_host_session_open_dialed_locator(host, owned.borrowView(), out)),
 		);
 	} else {
 		checkHost(
-			hostS.glowcap_host_session_open_pending_dial(host, pendingDial.ticket, pendingDial.routeIndex, ab(out)),
+			hostS.glowcap_host_session_open_pending_dial(host, pendingDial.ticket, pendingDial.routeIndex, out),
 		);
 	}
 	return outPointer(out);
@@ -37,14 +37,14 @@ export function openAccepted(host: Ptr, accepted: AcceptedTransport): Ptr {
 	const out = new Uint8Array(8);
 	const openCode = hostS.glowcap_host_session_open_accepted(
 		host,
-		ab(t),
+		t,
 		BigInt(t.length),
 		designatorScheme,
-		ab(server),
+		server,
 		BigInt(server.length),
-		ab(local),
+		local,
 		BigInt(local.length),
-		ab(out),
+		out,
 	);
 	checkHost(openCode);
 	return outPointer(out);

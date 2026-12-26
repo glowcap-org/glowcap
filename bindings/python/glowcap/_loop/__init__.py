@@ -89,6 +89,25 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         self._session_close_tasks: set[asyncio.Task[None]] = set()
         self._release_owner = _DriverReleaseOwner(self, handle, context)
 
+    def wrapper_host(self) -> Host:
+        """The public :class:`glowcap.Host` wrapper adopted over this loop's
+        FFI host (ADR-0024): application verbs, publish trampolines, and
+        ``RemotePromise`` settles all work on it, while the loop stays the one
+        action drain and the one release authority. Built on first call. Call
+        it on the driving thread."""
+        if self._wrapper is None:
+            from .._host import Host
+
+            assert self._identity is not None
+            self._wrapper = Host(
+                seed=self._identity,
+                codec=self._codec,
+                _adopt_raw=self.host.value,
+                _driver_loop=self,
+                context=self._release_owner.context,
+            )
+        return self._wrapper
+
     def _adopt_host_finalizer_state(self, state) -> None:
         """Transfer detached Host bookkeeping to this loop's raw finalizer."""
         try:

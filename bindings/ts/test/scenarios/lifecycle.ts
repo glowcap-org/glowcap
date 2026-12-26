@@ -97,10 +97,7 @@ export async function run(managed: Runtime): Promise<void> {
 			advertisedHost: "127.0.0.1",
 		});
 		const port = server.port;
-		let published!: () => void;
-		const ready = new Promise<void>((resolve) => {
-			published = resolve;
-		});
+		const { promise: ready, resolve: published } = Promise.withResolvers<void>();
 		const served = (async () => {
 			for await (const session of server) {
 				session.publish("svc", () => new Sym("alive"));
@@ -250,10 +247,8 @@ export async function run(managed: Runtime): Promise<void> {
 				channel: await listener.accept(),
 				verifiedChannelKey: null,
 			}, HANDSHAKE_TIMEOUT_MS))();
-		let enteredFlush!: () => void;
-		const flushEntered = new Promise<void>((resolve) => enteredFlush = resolve);
-		let finishFlush!: () => void;
-		const flushGate = new Promise<void>((resolve) => finishFlush = resolve);
+		const { promise: flushEntered, resolve: enteredFlush } = Promise.withResolvers<void>();
+		const { promise: flushGate, resolve: finishFlush } = Promise.withResolvers<void>();
 		let pauseWrites = false;
 		const channel = await connectTcp("127.0.0.1", listener.port);
 		const dialing = Session.establishDialedLocator(
@@ -319,8 +314,7 @@ export async function run(managed: Runtime): Promise<void> {
 		const host = new Host();
 		const firstFailure = new Error("injected exact FLUSH failure");
 		let failClientWrites = false;
-		let closeBarrierRelease!: () => void;
-		const closeBarrier = new Promise<void>((resolve) => closeBarrierRelease = resolve);
+		const { promise: closeBarrier, resolve: closeBarrierRelease } = Promise.withResolvers<void>();
 		const accepting = (async () =>
 			Session.establishAccepted(serverHost, {
 				transport: "tcp",
@@ -474,8 +468,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const host = new Host();
 		let aborted = false;
-		let markStarted!: () => void;
-		const started = new Promise<void>((resolve) => markStarted = resolve);
+		const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
 		host.startDialTask(1n, 0n, (signal) =>
 			new Promise<void>((resolve) => {
 				markStarted();

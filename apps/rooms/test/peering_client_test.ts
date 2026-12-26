@@ -6,20 +6,6 @@ import { DirectoryPeering, type DurableRoom, RoomPublication } from "../lib/peer
 import { PUBLISH_DURABLE_ROOM, REVOKE } from "../lib/protocol.ts";
 import { assert } from "./assert.ts";
 
-function deferred<T>(): {
-	promise: Promise<T>;
-	resolve: (value: T) => void;
-	reject: (reason: unknown) => void;
-} {
-	let resolve!: (value: T) => void;
-	let reject!: (reason: unknown) => void;
-	const promise = new Promise<T>((yes, no) => {
-		resolve = yes;
-		reject = no;
-	});
-	return { promise, resolve, reject };
-}
-
 Deno.test("a publication keeps its lease when deterministic release refuses", () => {
 	const lease = refFromId(1n);
 	let attempts = 0;
@@ -45,7 +31,7 @@ Deno.test("a publication keeps its lease when deterministic release refuses", ()
 
 Deno.test("release requested during revoke runs exactly once after success", async () => {
 	const lease = refFromId(2n);
-	const answer = deferred<Argument>();
+	const answer = Promise.withResolvers<Argument>();
 	let releases = 0;
 	const session = {
 		send(): Promise<Argument> {
@@ -69,7 +55,7 @@ Deno.test("release requested during revoke runs exactly once after success", asy
 
 Deno.test("release requested during a refused revoke still retires the local lease", async () => {
 	const lease = refFromId(3n);
-	const answer = deferred<Argument>();
+	const answer = Promise.withResolvers<Argument>();
 	let releases = 0;
 	const session = {
 		send(): Promise<Argument> {
@@ -98,8 +84,8 @@ Deno.test("closing peering revokes a publication lease that answers late", async
 	const authority = refFromId(10n);
 	const durable = refFromId(11n);
 	const lease = refFromId(12n);
-	const answer = deferred<Argument>();
-	const admitted = deferred<void>();
+	const answer = Promise.withResolvers<Argument>();
+	const admitted = Promise.withResolvers<void>();
 	const released: bigint[] = [];
 	let sourceReleases = 0;
 	let revokes = 0;

@@ -48,8 +48,13 @@ export interface UnifiedCanvasContextValue {
 	setCursor: (cursor: string) => void;
 }
 
-/** `null` until `app.init()` resolves. Callers bail their effect
- * on null. The effect reruns when context populates. */
+const applications = new WeakMap<HTMLCanvasElement, {
+	app: Application;
+	regions: RegionRegistry;
+	ready: Promise<boolean>;
+}>();
+
+/** The provider publishes the context once Pixi finishes initialization. */
 const Ctx = createContext<UnifiedCanvasContextValue | null>(null);
 
 export function useUnifiedCanvas(): UnifiedCanvasContextValue | null {
@@ -88,19 +93,7 @@ export function UnifiedCanvas(
 		// `app.init`. Browsers only ever give a canvas ONE WebGL
 		// context, so destroying-and-recreating the Application on the
 		// first mount's disposed branch would brick the second mount.
-		// Stash the Application + RegionRegistry + the init promise on
-		// the canvas DOM element so every remount finds the same one.
-		// The app outlives React mounts; the browser page-unload tears
-		// it down.
-		type Stash = {
-			app: Application;
-			regions: RegionRegistry;
-			ready: Promise<boolean>;
-		};
-		const stashKey = "__ocvPixi";
-		const stashed = canvas as unknown as Record<string, Stash | undefined>;
-		let stash = stashed[stashKey];
-
+		let stash = applications.get(canvas);
 		if (!stash) {
 			const app = new Application();
 			const regions = new RegionRegistry();
@@ -133,7 +126,7 @@ export function UnifiedCanvas(
 				return false;
 			});
 			stash = { app, regions, ready };
-			stashed[stashKey] = stash;
+			applications.set(canvas, stash);
 			globalThis.addEventListener(
 				"resize",
 				safeListener(() => {

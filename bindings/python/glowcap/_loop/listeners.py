@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from .. import _constants as _c
 from .._driver_failure import _close_listener
@@ -16,7 +16,7 @@ from .errors import _check
 from .state import DriverLoopMixinBase
 
 if TYPE_CHECKING:
-    from . import DriverLoop
+    from .._session import Session
 
 
 # Wakes every parked accept when its listener or the whole loop closes.
@@ -81,7 +81,7 @@ class _ListenersMixin(DriverLoopMixinBase):
                 self._h, transport_b, len(transport_b), designator_b, len(designator_b), None, ctypes.byref(listener)
             )
         )
-        owner = ListenerOwner(cast("DriverLoop", self), listener.value)
+        owner = ListenerOwner(self, listener.value)
         self._listeners[listener.value] = owner
         self._accepts[listener.value] = asyncio.Queue()
         return owner
@@ -236,9 +236,7 @@ class _ListenersMixin(DriverLoopMixinBase):
         owner = listener if isinstance(listener, ListenerOwner) else self._listeners.get(listener)
         if owner is None:
             raise GlowcapError(_c.ERR_CLOSED, "the listener is closed")
-        if owner.failure is not None:
-            raise owner.failure
-        if owner.ready:
+        if owner._ready_or_raise():
             return owner
         if owner._closed:
             raise GlowcapError(_c.ERR_CLOSED, "the listener is closed")
@@ -253,9 +251,7 @@ class _ListenersMixin(DriverLoopMixinBase):
         except asyncio.CancelledError:
             self.close_listener(owner)
             raise
-        if owner.failure is not None:
-            raise owner.failure
-        if not owner.ready:
+        if not owner._ready_or_raise():
             raise GlowcapError(_c.ERR_INTERNAL, "listener became ready without a READY event")
         return owner
 
@@ -282,7 +278,7 @@ class _ListenersMixin(DriverLoopMixinBase):
         self._completions[vow] = future
         return future
 
-    async def accept_session(self, listener: ListenerLike):
+    async def accept_session(self, listener: ListenerLike) -> Session:
         """Await the next accepted session, wrapped as the public
         :class:`glowcap.Session` over the adopted wrapper Host: the
         accept-side twin of :meth:`connect_session`. The handshake already

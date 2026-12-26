@@ -19,7 +19,7 @@
  */
 import { chromium } from "playwright";
 import { filmArgs, glide, glideClick, placePointer, press, reelsDirArg, startReel, themeArg } from "./reel.ts";
-import { type OcvPage, openLiveRecording, peersBox, serveOcapnviz, stageBox } from "./ocapnviz-live.ts";
+import { openLiveRecording, peersBox, serveOcapnviz, stageBox } from "./ocapnviz-live.ts";
 import { spawnOwned, stopOwned } from "../../apps/rooms/test/support/children.ts";
 
 /** The endpoint the trace host announces on its first line of output. */
@@ -170,15 +170,17 @@ async function streamMessages(send: Send): Promise<void> {
 /** Where a message on the picked session is, in page pixels, while it is
  * between `least` and `most` of the way along its line. Runs in the page. */
 const caught = ({ picked, least, most }: { picked: string; least: number; most: number }) => {
-	const scope = globalThis as unknown as OcvPage;
-	const { t } = scope.__ocv.engine.clock.snapshot();
-	const flying = scope.__ocv.engine.orderedMessages().find(({ messageInFlight: m }) => {
+	const engine = globalThis.__ocv?.engine;
+	const viewport = globalThis.__ocvViewport;
+	if (!engine || !viewport) return null;
+	const { t } = engine.clock.snapshot();
+	const flying = engine.orderedMessages().find(({ messageInFlight: m }) => {
 		const along = (t - m.sentT) / Math.max(1, m.arrivalT - m.sentT);
 		return m.sessionId.endsWith(picked) && along >= least && along <= most;
 	});
 	const canvas = document.querySelector("canvas#ocv-pixi");
 	if (flying == null || canvas == null) return null;
-	const at = scope.__ocvViewport.toScreen(flying.position.x, flying.position.y);
+	const at = viewport.toScreen(flying.position.x, flying.position.y);
 	const box = canvas.getBoundingClientRect();
 	return { x: box.left + at.x, y: box.top + at.y };
 };
@@ -245,7 +247,7 @@ const fitClearOfControls = async () => {
 // traffic flows on camera.
 openSessions(send);
 await page.waitForFunction(
-	(count) => (globalThis as unknown as OcvPage).__ocv.engine.orderedPeers().length === count,
+	(count) => globalThis.__ocv?.engine?.orderedPeers().length === count,
 	SESSIONS.length,
 	{ timeout: 15_000 },
 );
@@ -273,7 +275,8 @@ const play = page.getByRole("button", { name: "Play", exact: true }).last();
 await reel.offCamera(async () => {
 	await play.waitFor();
 	const settled = await page.evaluate((count) => {
-		const engine = (globalThis as unknown as OcvPage).__ocv.engine;
+		const engine = globalThis.__ocv?.engine;
+		if (!engine) throw new Error("The recorded page has no visualization engine");
 		const { duration } = engine.clock.snapshot();
 		const at = (t: number) => {
 			engine.seekTo(t);

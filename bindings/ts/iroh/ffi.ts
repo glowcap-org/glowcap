@@ -13,7 +13,7 @@
 // shared FFI runtime (`@glowcap/runtime/ffi`). Nothing here is public; `mod.ts` is
 // the ergonomic surface over it.
 
-import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
+import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
 import { IROH_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
 
 const P = "pointer",
@@ -60,23 +60,15 @@ const irohSymbolDefs = {
 	},
 } as const;
 
-let irohSyms: Symbols | null = null;
+const open = archiveLoader(() => libPath("glowcap_net_transport_iroh"), irohSymbolDefs, {
+	symbol: "glowcap_iroh_archive_fingerprint",
+	expected: IROH_ARCHIVE_FINGERPRINT,
+	archive: "glowcap_net_transport_iroh",
+});
 
-// Open the iroh ABI library on first use. It is optional — absent unless built
-// with cargo — so a clear error names how to produce it rather than a raw
-// dlopen failure.
-export function irohS(): Symbols {
-	if (irohSyms !== null) return irohSyms;
+export function irohS() {
 	try {
-		irohSyms = ffi.dlopen(
-			libPath("glowcap_net_transport_iroh"),
-			irohSymbolDefs,
-		);
-		requireArchiveFingerprint(irohSyms, {
-			symbol: "glowcap_iroh_archive_fingerprint",
-			expected: IROH_ARCHIVE_FINGERPRINT,
-			archive: "glowcap_net_transport_iroh",
-		});
+		return open();
 	} catch (e) {
 		throw new Error(
 			`iroh transport unavailable: could not load ${
@@ -86,5 +78,4 @@ export function irohS(): Symbols {
 				(e instanceof Error ? e.message : String(e)),
 		);
 	}
-	return irohSyms;
 }
