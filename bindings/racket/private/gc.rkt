@@ -229,10 +229,14 @@
 
 ;; Give back one retain, which nothing owns afterwards. One the Host has no memory for is
 ;; kept for its retry timer. The caller holds the Host lock.
-(define (release-retain! m id)
+(define (release-retain! m id #:explicit? [explicit? #f])
   (call-as-atomic
    (lambda ()
-     (unless (host-release-done? m (release-reference m id))
+     (define rc (release-reference m id))
+     ;; The caller can still give a foreign reference back to its real Host.
+     ;; A queued release has no caller, so its failure goes on the Host.
+     (when (and explicit? (= rc ERR-NOT-FOUND)) (check/host rc))
+     (unless (host-release-done? m rc)
        (define gs (host-gc-state m))
        (define kept (gc-state-kept gs))
        (set-box! kept (cons (cons 'ref id) (unbox kept)))
@@ -279,9 +283,9 @@
 
 ;; Give a capability back to the partner, now, because this application is
 ;; done holding it. The Host owns whether that retain corresponds to a local
-;; object, a remote import, or a routed handoff. `capability` is spent afterwards,
-;; whatever the library answers, so a refused release and a failure of the drain that
-;; follows are the Host's and raise nothing. A break is the
+;; object, a remote import, or a routed handoff. A Host that does not know the
+;; capability cannot spend it. Once accepted, retries and failures of the
+;; following drain belong to the Host. A break is the
 ;; operator interrupting the program, and it escapes after the release as well.
 (define (session-release! c capability)
   (host-release-reference! (session-host c) capability))
@@ -303,11 +307,11 @@
         (drain-host-actions! m))))
   (void))
 
-;; Release the occurrence `capability` owns. A refusal is the Host's, like any release's.
+;; Release the occurrence `capability` owns.
 ;; The release and the token it spends share the caller's atomic section, so neither a
 ;; break nor a kill separates them.
 (define (spend-reference! m capability)
-  (release-retain! m (ref-id capability))
+  (release-retain! m (ref-id capability) #:explicit? #t)
   (define token (hash-ref ref-gc-tokens capability #f))
   (when token (set-box! token #f))
   (set-ref-released?! capability #t))
@@ -338,15 +342,26 @@
   (define gs (hash-ref gc-states m #f))
   (and gs (pair? (unbox (gc-state-queued gs)))))
 
-;; Move every queued token into the Host-owned FIFO.
-(define (collect-queued! gs)
+(define (has-work? gs)
+  (or (pair? (unbox (gc-state-queued gs)))
+      (pair? (unbox (gc-state-pending gs)))
+      (pair? (unbox (gc-state-kept gs)))))
+
+;; Take one batch per drain. Later arrivals wake the next drain instead of
+;; copying the entire unfinished prefix at each section boundary.
+(define (begin-batch! gs)
   (call-as-atomic
    (lambda ()
      (define queued (gc-state-queued gs))
      (define pending (gc-state-pending gs))
-     (unless (null? (unbox queued))
-       (set-box! pending (append (unbox pending) (reverse (unbox queued))))
-       (set-box! queued '())))))
+     (define kept (gc-state-kept gs))
+     (define tail
+       (if (null? (unbox queued))
+           (unbox pending)
+           (append (unbox pending) (reverse (unbox queued)))))
+     (set-box! pending (for/fold ([rest tail]) ([item (in-list (unbox kept))]) (cons item rest)))
+     (set-box! kept '())
+     (set-box! queued '()))))
 
 ;; Drain the parked releases on the calling Host-owner thread: one release delta per
 ;; reclaimed token, then flush. Called at every session verb head and by every pump
@@ -355,10 +370,7 @@
 ;; release a vow, so there they all wait for the drain that follows it.
 (define (drain-host-gc! m)
   (define gs (hash-ref gc-states m #f))
-  (when (and gs
-             (not (inside-turn?))
-             (ormap (lambda (tokens) (pair? (unbox tokens)))
-                    (list (gc-state-queued gs) (gc-state-pending gs) (gc-state-kept gs))))
+  (when (and gs (not (inside-turn?)) (has-work? gs))
     ;; A pass that releases nothing changes nothing, so it wakes nobody.
     (with-host-drain m #:allow-released? #t #:idle-silent? #t
       (lambda () (release-kept-and-queued! m gs)))))
@@ -366,9 +378,7 @@
 ;; Try the kept releases again, ahead of the ones queued since. The caller is in the
 ;; locked half of a drain.
 (define (release-kept-and-queued! m gs)
-  (define kept (unbox (gc-state-kept gs)))
-  (set-box! (gc-state-kept gs) '())
-  (set-box! (gc-state-pending gs) (append (reverse kept) (unbox (gc-state-pending gs))))
+  (begin-batch! gs)
   (release-gc-section! m gs))
 
 ;; Try the releases the Host has kept, if any, for its retry timer. The caller is in the
@@ -383,7 +393,6 @@
 ;; in another one while tokens remain. A collection may queue thousands at once.
 (define (release-gc-section! m gs)
   (define pending (gc-state-pending gs))
-  (collect-queued! gs)
   (cond
     [(unbox (host-released? m))
      ;; Host teardown already retired every retain; settle the surviving
@@ -423,6 +432,18 @@
 
 (module+ test
   (require rackunit)
+  ;; A partial pass leaves its suffix behind retries and ahead of later arrivals.
+  (define batch (make-gc-state))
+  (check-false (has-work? batch))
+  (set-box! (gc-state-kept batch) '(2 1))
+  (set-box! (gc-state-pending batch) '(3))
+  (set-box! (gc-state-queued batch) '(5 4))
+  (begin-batch! batch)
+  (set-box! (gc-state-queued batch) '(6))
+  (check-equal? (unbox (gc-state-pending batch)) '(1 2 3 4 5))
+  (check-equal? (unbox (gc-state-kept batch)) '())
+  (check-equal? (unbox (gc-state-queued batch)) '(6))
+
   ;; A release the Host has no memory for is kept, and the ones behind it still run.
   (define pending (box '((ref . 11) (ref . 12) (ref . 13))))
   (define kept (box '()))
