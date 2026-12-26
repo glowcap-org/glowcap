@@ -235,17 +235,15 @@ class _TurnState(threading.local):
 _turn_state = _TurnState()
 
 
-def _turn_arriving_session(host, turn: int):
-    """Resolve the core-owned turn to its Session wrapper, or to ``host``.
-
-    The turn is authoritative for ingress. A local turn and an internal
-    redeemed session have no public wrapper, in which case Host identity still
-    supports turn verbs and async settlement while per-session policy remains
-    absent.
-    """
+def _turn_arguments(host, turn: int, ptr, count: int):
+    if not count:
+        return []
     out = ctypes.c_void_p()
     _check_host(_host.glowcap_host_turn_session(turn, ctypes.byref(out)))
-    return host.get_session(out.value) or host
+    session = host.get_session(out.value) if out.value else None
+    if session is None or not session.gc_enabled:
+        return [_arg_from_c(ptr[i]) for i in range(count)]
+    return host.gc.read_turn_arguments(ptr, count)
 
 
 def _current_turn_for(session: object) -> int | None:
@@ -372,17 +370,16 @@ def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> i
     if host is None:
         return _turn_break(turn, "the hosted object's Host is gone")
     try:
-        arriving = _turn_arriving_session(host, turn)
         verb = ctypes.string_at(verb_ptr, verb_len).decode(errors="replace") if verb_ptr else None
-        args = [_arg_from_c(args_ptr[i]) for i in range(args_len)]
-        refusal = host._refuse_tell_at_cap(turn, args)
+        refusal = host._refuse_tell_at_cap(turn)
         if refusal is not None:
+            if args_len:
+                host.gc.discard_after_failure([_arg_from_c(args_ptr[i]) for i in range(args_len)], refusal)
             # The Host records the returned code with the break's text. A
             # non-OK return drops what the turn sent, and no behavior ran.
             broke = _turn_break(turn, str(refusal))
             return _abi.WOULD_BLOCK if broke == _OK else broke
-        if getattr(arriving, "gc_enabled", False):
-            getattr(arriving, "gc").track_arguments(args)
+        args = _turn_arguments(host, turn, args_ptr, args_len)
         return _settle_reply(host, turn, _run_hosted(entry, verb, args, turn=(turn, host)), out_reply)
     except BaseException as error:
         return _turn_break(turn, _break_reason(error))

@@ -16,7 +16,7 @@ from functools import partial
 from typing import Protocol, TypeVar
 
 from . import _constants as _abi
-from ._abi_value import _ref_to_c
+from ._abi_value import _arg_from_c, _ref_to_c
 from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
 from ._ffi_ocapn import _byte_buf, _Reference
@@ -179,23 +179,38 @@ class HostGc:
             raise
 
     def track_ref(self, ref: Ref) -> Ref:
-        # Register one projected capability occurrence for GC. The id is an
-        # opaque Host-scoped identity (ADR-0026), the application projection
-        # seam scopes tracking, never an id-range branch, and the host
-        # resolves it to its home connection and real wire import when the
-        # release fires. The finalizer captures only the bare id integer,
-        # never the `Ref`, so it cannot resurrect the handle whose death it
-        # waits on.
-        with self._lock:
-            h = self._h
-        if h is None:
+        """Register a fresh occurrence on the owner thread. Only the finalizer
+        crosses threads. It checks retirement under the queue lock."""
+        if self._h is None or ref._release is not None:
             return ref
-        prior = getattr(ref, "_gc_finalizer", None)
-        if prior is not None:
-            prior.detach()
-        finalizer = weakref.finalize(ref, self._on_capability_dropped, ref.id)
-        object.__setattr__(ref, "_gc_finalizer", finalizer)
+        finalizer = weakref.finalize(ref, HostGc._on_capability_dropped, self, ref.id)
+        try:
+            object.__setattr__(ref, "_release", finalizer)
+        except BaseException:
+            finalizer.detach()
+            raise
         return ref
+
+    def read_turn_arguments(self, ptr, count: int) -> list[Argument]:
+        """C transfers every leaf at once. Finish reading after a registration
+        failure so discard can disarm the prefix and return the entire batch."""
+        failure: BaseException | None = None
+
+        def project(token: int) -> Ref:
+            nonlocal failure
+            ref = _ref_from_id(token)
+            if failure is None:
+                try:
+                    self.track_ref(ref)
+                except BaseException as error:
+                    failure = error
+            return ref
+
+        args = [_arg_from_c(ptr[i], project) for i in range(count)]
+        if failure is not None:
+            self.discard_after_failure(args, failure)
+            raise failure
+        return args
 
     def track_argument(self, value: Argument) -> Argument:
         """Track every capability occurrence in an FFI-projected value.
@@ -242,21 +257,17 @@ class HostGc:
             for _, item in value.entries:
                 self._visit_refs(item, visit)
 
-    def track_arguments(self, values: list[Argument]) -> list[Argument]:
-        for value in values:
-            self.track_argument(value)
-        return values
-
     def release_ref(self, host_raw, ref: Ref) -> None:
         """Reserve the occurrence across callbacks, restoring it on refusal."""
         c_ref = _ref_to_c(ref)
         ptr = ctypes.byref(c_ref)
-        ref._set_released(True)
+        prior = ref._reserve_release()
         rc = _host.glowcap_host_ref_release(host_raw, ptr, 1)
         if not _abi.release_result_consumed(rc):
-            ref._set_released(False)
+            object.__setattr__(ref, "_release", prior)
             raise _host_error(_abi.release_result_code(rc))
-        self.disarm(ref)
+        if prior is not None:
+            prior.detach()
         failure = _release_failure(rc)
         if self._h is not None:
             self._h.kick()
@@ -264,10 +275,10 @@ class HostGc:
             raise failure
 
     def disarm(self, ref: Ref) -> None:
-        """Disarm a tracked ref after deterministic release committed."""
-        finalizer = getattr(ref, "_gc_finalizer", None)
-        if finalizer is not None:
-            finalizer.detach()
+        """Transfer cleanup of a discarded projection to the Host queue."""
+        if not ref.released and ref._release is not None:
+            ref._release.detach()
+            object.__setattr__(ref, "_release", None)
 
     def _on_capability_dropped(self, token: int) -> None:
         # Runs when the last `Ref` is collected, possibly off the loop thread:

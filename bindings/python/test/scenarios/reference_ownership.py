@@ -6,13 +6,57 @@ import weakref
 from unittest.mock import patch
 
 from glowcap import Forward, GlowcapError, Host, Ref, Tagged, tcp
+from glowcap._abi_value import _args_to_c
 from glowcap._constants import BINDING_UNOBSERVED_OUTCOME_CAP, ERR_INVALID_ARGUMENT, ERR_NOT_FOUND
+from glowcap._gc import HostGc
+from glowcap._host.vows import VowTable
 from glowcap._value import _ref_from_id
 
+from scenarios.finalizer_reentry import _QuietGcHandle
 from scenarios.runtime import tcp_connect
 
 
+def _failed_adoption() -> None:
+    queue = HostGc()
+    queue.bind(_QuietGcHandle())
+    failure = RuntimeError("registration refused")
+    track = queue.track_ref
+
+    def register(ref):
+        track(ref)
+        if ref.id == 19:
+            raise failure
+
+    def batch():
+        return [_ref_from_id(17), [_ref_from_id(19), _ref_from_id(17)]]
+
+    keep = []
+    args, count = _args_to_c(batch(), keep)
+    with patch.object(queue, "track_ref", side_effect=register):
+        try:
+            queue.read_turn_arguments(args, count)
+        except RuntimeError as error:
+            assert error is failure
+        else:
+            raise AssertionError("failed projection reached the behavior")
+        assert list(queue.pending) == [17, 19, 17]
+
+        table = VowTable(queue)
+        for late in (False, True):
+            queue.pending.clear()
+            table.minted(11, track_gc=True)
+            if late:
+                table.settle(11, True, batch())
+                assert not queue.pending
+            waiter = table.await_vow(11)
+            if not late:
+                table.settle(11, True, batch())
+            assert waiter.done() and waiter.exception() is failure
+            assert list(queue.pending) == [17, 19, 17]
+
+
 async def run() -> None:
+    _failed_adoption()
     host = Host()
     child = host.spawn(lambda _verb, _args: "child")
     completion = None

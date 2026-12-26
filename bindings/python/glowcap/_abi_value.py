@@ -3,8 +3,7 @@
 Marshals the value vocabulary to and from the C ABI ``_Argument`` / ``_Reference``
 structs: ``_arg_to_c`` / ``_args_to_c`` / ``_ref_to_c`` on the way out
 (retaining each borrowed byte owner on a caller-supplied ``keepalive`` list for
-the duration of the synchronous C call), ``_arg_from_c`` / ``_ref_from_c`` on
-the way back.
+the duration of the synchronous C call), ``_arg_from_c`` on the way back.
 This module does not encode or decode CapTP frames. Zig owns both wire codecs
 and every protocol decision. Re-exported value types come from :mod:`glowcap`.
 """
@@ -292,17 +291,13 @@ def _struct_entries_to_c(entries: list[tuple[str, Argument]], keepalive: list, l
     return (arr, n)
 
 
-def _ref_from_c(r: _Reference) -> Ref:
-    return _ref_from_id(r.id)
-
-
 def _bytes_from_c(a: _Argument) -> bytes:
     if not a.bytes or a.bytes_len == 0:
         return b""
     return ctypes.string_at(a.bytes, a.bytes_len)
 
 
-def _arg_from_c(a: _Argument) -> Argument:
+def _arg_from_c(a: _Argument, project_ref: Callable[[int], Ref] = _ref_from_id) -> Argument:
     if a.kind == _ARG_INTEGER:
         return a.integer
     if a.kind == _ARG_FLOAT64:
@@ -322,13 +317,16 @@ def _arg_from_c(a: _Argument) -> Argument:
     if a.kind == _ARG_ERROR:
         return ErrorValue(_bytes_from_c(a).decode(errors="replace"))
     if a.kind == _ARG_REFERENCE:
-        return _ref_from_c(a.reference)
+        return project_ref(a.reference.id)
     if a.kind == _ARG_LIST:
-        return [_arg_from_c(a.items[i]) for i in range(a.items_len)]
+        return [_arg_from_c(a.items[i], project_ref) for i in range(a.items_len)]
     if a.kind == _ARG_SET:
-        return Set(_arg_from_c(a.items[i]) for i in range(a.items_len))
+        return Set(_arg_from_c(a.items[i], project_ref) for i in range(a.items_len))
     if a.kind == _ARG_TAGGED:
-        return Tagged(_bytes_from_c(a).decode(errors="replace"), [_arg_from_c(a.items[i]) for i in range(a.items_len)])
+        return Tagged(
+            _bytes_from_c(a).decode(errors="replace"),
+            [_arg_from_c(a.items[i], project_ref) for i in range(a.items_len)],
+        )
     if a.kind == _ARG_KEYWORD:
         return Keyword(_bytes_from_c(a).decode(errors="replace"))
     if a.kind == _ARG_VOID:
@@ -351,6 +349,6 @@ def _arg_from_c(a: _Argument) -> Argument:
             if key_arg.kind != _ARG_STRING:
                 raise GlowcapError(_ERR_INTERNAL, "glowcap ABI returned a non-String Struct key")
             key = _bytes_from_c(key_arg).decode(errors="replace")
-            entries.append((key, _arg_from_c(a.items[i + 1])))
+            entries.append((key, _arg_from_c(a.items[i + 1], project_ref)))
         return Struct(entries)
     raise GlowcapError(_ERR_INTERNAL, f"glowcap ABI returned unknown argument kind {a.kind}")
