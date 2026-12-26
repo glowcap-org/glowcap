@@ -98,15 +98,7 @@ pub fn liftCapabilityTracked(self: *Host, session: *HostSession, reference: mode
             if (!home.served.port.peer.session_state.holdsImport(far.import_position)) return error.ForeignArgument;
             if (home.served.port.peer.session_state.hostImportIdentity(far.import_position)) |identity| {
                 const existing = self.capabilities.refFromRaw(identity.ref);
-                const existing_target = self.capabilities.resolve(existing) orelse return error.UnknownCapability;
-                switch (existing_target) {
-                    .remote => |remote| {
-                        if (remote.peer_handle != routed.peer_handle or remote.far.import_position != far.import_position or remote.far.kind != far.kind)
-                            return error.ImportKindConflict;
-                    },
-                    .local, .deferred => return error.ForeignArgument,
-                }
-                const retained = try self.capabilities.retainResolved(existing);
+                const retained = try self.capabilities.retainImport(existing, routed.peer_handle, far);
                 // A fresh wire occurrence contributes another import retain;
                 // claim it under the canonical Host row. A Host-internal
                 // re-observation (notably a sturdyref cache hit) contributes
@@ -521,7 +513,9 @@ fn releaseRetains(self: *Host, ref: capability.Ref, delta: u64) !Owed {
         const deltas = [_]u64{wire_delta};
         try session.served.port.peer.sendBorrowed(.{ .gc_export = .{ .positions = &positions, .deltas = &deltas } });
         if (identity.route_id) |route_id| self.node.retireReleasedRoute(route_id);
-        session.served.port.peer.session_state.releaseHostCapabilityRetains(position, ref.raw(), wire_delta);
+        // Final retirement forgets the whole memo below, including its count.
+        if (pending.remaining != 0)
+            session.served.port.peer.session_state.releaseHostCapabilityRetains(position, ref.raw(), wire_delta);
         flush_peer = remote.peer_handle;
     }
     // No registry pointer survives publication. Only now commit the release.

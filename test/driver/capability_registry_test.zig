@@ -300,6 +300,8 @@ test "repeated lift is canonical and partial then final release tracks wire reta
     const first = try host.liftCapability(session, .{ .far = model.FarRef.object(7) });
     const repeated = try host.liftCapability(session, .{ .far = model.FarRef.object(7) });
     try std.testing.expectEqual(first, repeated);
+    try std.testing.expectError(error.ImportKindConflict, host.liftCapability(session, .{ .far = model.FarRef.promise(7) }));
+    try std.testing.expectEqual(@as(?u64, 2), host.capabilities.retainCount(first));
     try host.releaseCapability(first, 1);
     try std.testing.expect(session.served.port.peer.session_state.hasImport(.from(7)));
     try std.testing.expectEqual(model.Reference{ .far = model.FarRef.object(7) }, try host.lowerCapability(session, first));
