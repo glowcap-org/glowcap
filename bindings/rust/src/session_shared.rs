@@ -118,7 +118,7 @@ pub(crate) struct ChannelWire {
 /// drain share. Fields the [`crate::pump`] path reads are `pub(crate)`.
 pub(crate) struct SessionShared {
 	pub(crate) ptr: Cell<*mut ffi::GlowcapHostSession>,
-	key: usize,
+	key: *mut ffi::GlowcapHostSession,
 	pub(crate) host: Rc<HostShared>,
 	wire: Wire,
 	// Set the moment teardown begins (an application close, or the transport
@@ -208,7 +208,7 @@ impl SessionShared {
 	fn register(ptr: *mut ffi::GlowcapHostSession, host: Rc<HostShared>, wire: Wire) -> Rc<Self> {
 		let shared = Rc::new(SessionShared {
 			ptr: Cell::new(ptr),
-			key: ptr as usize,
+			key: ptr,
 			host,
 			wire,
 			closing: Cell::new(false),

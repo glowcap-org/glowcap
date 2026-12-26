@@ -101,7 +101,7 @@ pub(crate) struct LoopShared {
 	/// Event-delivered handles not yet wrapped by the binding. A terminal event
 	/// that follows OPENED/ACCEPTED in the same drain retains its exact failure.
 	/// The handle stays valid until adoption or explicit release.
-	unclaimed_sessions: RefCell<HashMap<usize, UnclaimedSession>>,
+	unclaimed_sessions: RefCell<HashMap<*mut ffi_host::GlowcapHostSession, UnclaimedSession>>,
 	listeners: RefCell<HashSet<u64>>,
 	closing_listeners: RefCell<HashSet<u64>>,
 	listener_failures: RefCell<HashMap<u64, Error>>,

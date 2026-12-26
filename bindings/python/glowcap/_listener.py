@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ._errors import GlowcapError
 
 if TYPE_CHECKING:
-    from ._loop import DriverLoop
+    from ._loop.state import DriverLoopState
 
 
 class ListenerOwner:
@@ -20,7 +20,7 @@ class ListenerOwner:
 
     __slots__ = ("_loop", "listener", "_closed", "_ready", "_failure")
 
-    def __init__(self, loop: DriverLoop, listener: int) -> None:
+    def __init__(self, loop: DriverLoopState, listener: int) -> None:
         self._loop = loop
         self.listener = listener
         self._closed = False
@@ -36,6 +36,11 @@ class ListenerOwner:
     def failure(self) -> GlowcapError | None:
         """The terminal setup failure, if construction was rejected."""
         return self._failure
+
+    def _ready_or_raise(self) -> bool:
+        if self._failure is not None:
+            raise self._failure
+        return self._ready
 
     def _mark_ready(self) -> None:
         self._ready = True

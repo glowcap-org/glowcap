@@ -14,7 +14,7 @@ import asyncio
 import ctypes
 import weakref
 from dataclasses import dataclass
-from typing import Union
+from typing import TYPE_CHECKING, Union
 
 from . import _constants as _abi
 from ._abi_value import _args_to_c, _ref_to_c
@@ -23,6 +23,9 @@ from ._ffi_host import _host, _selector_buf
 from ._ffi_ocapn import _byte_buf, _Reference
 from ._gc import VowRelease
 from ._value import Ref, _ref_from_id
+
+if TYPE_CHECKING:
+    from ._host import Host
 
 _ERR_UNSUPPORTED_VALUE = _abi.ERR_UNSUPPORTED_VALUE
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
@@ -113,9 +116,10 @@ def _promise_for(session, vow: int, *, pipelineable: bool = True) -> RemotePromi
     try:
         session.host.vow_minted(vow, track_gc=session.gc_enabled)
         promise = (
-            RemotePromise.far(vow, session.host, begin, project) if pipelineable else RemotePromise.observer(vow, begin)
+            RemotePromise.far(vow, session.host, begin, project)
+            if pipelineable
+            else RemotePromise.observer(vow, session.host, begin)
         )
-        promise._vow_host = session.host
         session.serve()
         session.host.schedule_kick()
         # Last fallible adoption step: after this succeeds, returning the
@@ -138,7 +142,7 @@ class PromiseState:
     @dataclass(frozen=True, slots=True)
     class Far:
         vow: int
-        host_owner: object
+        host_owner: Host
         tag: str = "far"
 
     @dataclass(frozen=True, slots=True)
@@ -148,6 +152,7 @@ class PromiseState:
     @dataclass(frozen=True, slots=True)
     class Observer:
         vow: int
+        host_owner: Host
         tag: str = "observer"
 
     @dataclass(frozen=True, slots=True)
@@ -166,7 +171,7 @@ class PromiseState:
     Kind = Union["PromiseState.Far", "PromiseState.Local", "PromiseState.Observer", "PromiseState.Failed"]
 
     @staticmethod
-    def far(vow: int, host_owner: object) -> PromiseState.Far:
+    def far(vow: int, host_owner: Host) -> PromiseState.Far:
         return PromiseState.Far(vow, host_owner)
 
     @staticmethod
@@ -174,8 +179,8 @@ class PromiseState:
         return PromiseState.Local()
 
     @staticmethod
-    def observer(vow: int) -> PromiseState.Observer:
-        return PromiseState.Observer(vow)
+    def observer(vow: int, host_owner: Host) -> PromiseState.Observer:
+        return PromiseState.Observer(vow, host_owner)
 
     @staticmethod
     def failed(error: BaseException) -> PromiseState.Failed:
@@ -269,7 +274,6 @@ class RemotePromise(asyncio.Future):
         # Issues a projection op (index/untag/get) at this vow; set only for far.
         self._project = project
         self._started = False
-        self._vow_host = None
         self._release: VowRelease | None = None
         self._delivery: _ReplyDelivery | None = None
         self._ready: asyncio.Future | None = None
@@ -279,7 +283,7 @@ class RemotePromise(asyncio.Future):
         self._begin_task: asyncio.Future | None = None
 
     @classmethod
-    def far(cls, vow: int, host_owner: object, begin, project) -> RemotePromise:
+    def far(cls, vow: int, host_owner: Host, begin, project) -> RemotePromise:
         return cls(PromiseState.far(vow, host_owner), begin, project)
 
     @classmethod
@@ -287,8 +291,8 @@ class RemotePromise(asyncio.Future):
         return cls(PromiseState.local(), lambda _delivery: begin(), None)
 
     @classmethod
-    def observer(cls, vow: int, begin) -> RemotePromise:
-        return cls(PromiseState.observer(vow), begin, None)
+    def observer(cls, vow: int, host_owner: Host, begin) -> RemotePromise:
+        return cls(PromiseState.observer(vow, host_owner), begin, None)
 
     @classmethod
     def failed(cls, error: BaseException) -> RemotePromise:
@@ -309,7 +313,7 @@ class RemotePromise(asyncio.Future):
             return self._kind.vow
         return None
 
-    def far_vow(self, host_owner: object) -> int:
+    def far_vow(self, host_owner: Host) -> int:
         """The host vow for pipelining, or a typed refusal when this is local."""
         # A failed handle keeps its own reason rather than reporting the
         # generic local-send refusal, so a caller sees why the send never left.
@@ -422,10 +426,10 @@ class RemotePromise(asyncio.Future):
             self._delivery.interested = None
         if self._forwarded is not None:
             self._forwarded.cancel()
-        if self._vow_host is not None:
+        if isinstance(self._kind, (PromiseState.Far, PromiseState.Observer)):
             # Stop waiting for an answer that may never settle. The wrapper
             # still owns its pipeline target until its normal finalizer runs.
-            self._vow_host.abandon_vow(self.vow)
+            self._kind.host_owner.abandon_vow(self._kind.vow)
         return True
 
     def _wake_awaiters(self):

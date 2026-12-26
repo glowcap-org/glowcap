@@ -150,8 +150,8 @@ impl HostActionHandlers for Handlers<'_> {
 		})
 	}
 
-	async fn flush(&self, session: usize) -> Result<()> {
-		let target = self.host.sessions.borrow().get(&session).cloned();
+	async fn flush(&self, session: *mut ffi::GlowcapHostSession) -> Result<()> {
+		let target = self.host.session_for_ptr(session);
 		match target {
 			Some(session) => {
 				// The session's writer task owns the write, so this drain, and the
@@ -168,8 +168,8 @@ impl HostActionHandlers for Handlers<'_> {
 		}
 	}
 
-	async fn close(&self, session: usize, result: i32) -> Result<()> {
-		let target = self.host.sessions.borrow().get(&session).cloned();
+	async fn close(&self, session: *mut ffi::GlowcapHostSession, result: i32) -> Result<()> {
+		let target = self.host.session_for_ptr(session);
 		if let Some(session) = target {
 			session.record_close_result(result);
 			if let Err(error) = crate::pump::writer::close_after_flush(&session) {

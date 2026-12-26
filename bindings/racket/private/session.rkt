@@ -25,7 +25,7 @@
 ;; progress event. No reader waits on its own write, so a partner slow to read
 ;; never stops this side reading.
 
-(require ffi/unsafe
+(require (only-in ffi/unsafe void/reference-sink)
          ffi/unsafe/atomic
          "constants.rkt"
          "abi-value.rkt"
@@ -602,15 +602,9 @@
   (with-host-drain m
     (lambda ()
       (define keep (box '()))
-      (define-values (aptr acnt) (args->c (list value) keep))
-      (void acnt)
-      ;; args->c hands back a raw block; the generated signature wants the
-      ;; tagged single-struct pointer.
-      (check/host (glowcap_host_resolver_fulfill_value
-                   (host-ptr m) (resolver-id r)
-                   (cast aptr _pointer _GlowcapArgument-pointer)))
-      ;; Buffers nested inside `aptr` are reachable only through `keep`, whose
-      ;; raw addresses the collector cannot see; keep them live past the call.
+      (define argument (arg->c value keep))
+      (check/host (glowcap_host_resolver_fulfill_value (host-ptr m) (resolver-id r) argument))
+      ;; Keep nested argument buffers alive through the native call.
       (void/reference-sink keep)
       (drain-host-actions! m))))
 

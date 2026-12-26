@@ -103,14 +103,14 @@ impl LoopShared {
 				if let Some(waiter) = self.pending_dials.borrow_mut().remove(&operation_id) {
 					self.unclaimed_sessions
 						.borrow_mut()
-						.insert(session as usize, UnclaimedSession::Open);
+						.insert(session, UnclaimedSession::Open);
 					if waiter.send(Ok(session)).is_err() {
 						self.release_unclaimed_session(session);
 					}
 				} else {
 					self.unclaimed_sessions
 						.borrow_mut()
-						.insert(session as usize, UnclaimedSession::Open);
+						.insert(session, UnclaimedSession::Open);
 					self.release_unclaimed_session(session);
 				}
 			}
@@ -152,7 +152,7 @@ impl LoopShared {
 				if !self.listeners.borrow().contains(&listener) {
 					self.unclaimed_sessions
 						.borrow_mut()
-						.insert(session as usize, UnclaimedSession::Open);
+						.insert(session, UnclaimedSession::Open);
 					self.release_unclaimed_session(session);
 					self.fail_background(Error::with_detail(
 						sys::ERR_INTERNAL,
@@ -162,7 +162,7 @@ impl LoopShared {
 				}
 				self.unclaimed_sessions
 					.borrow_mut()
-					.insert(session as usize, UnclaimedSession::Open);
+					.insert(session, UnclaimedSession::Open);
 				self.accepts.borrow_mut().push_back((listener, session));
 				self.accept_wake.notify_waiters();
 			}
@@ -171,9 +171,7 @@ impl LoopShared {
 				// teardown, then retire the shell so a later verb refuses
 				// ERR_CLOSED. The FFI side already broke the far vows
 				// and classified their FAIL completions.
-				let shell = host
-					.as_ref()
-					.and_then(|host| host.sessions.borrow().get(&(session as usize)).cloned());
+				let shell = host.as_ref().and_then(|host| host.session_for_ptr(session));
 				if let Some(shell) = shell {
 					let close_result = self
 						.driver
@@ -188,11 +186,11 @@ impl LoopShared {
 					shell.close_transport();
 				} else {
 					let mut sessions = self.unclaimed_sessions.borrow_mut();
-					if let Some(state) = sessions.get_mut(&(session as usize)) {
+					if let Some(state) = sessions.get_mut(&session) {
 						*state =
 							UnclaimedSession::Closed(failure.map(|failure| driver_event_failure(failure, "session")));
 					} else {
-						sessions.insert(session as usize, UnclaimedSession::Closed(None));
+						sessions.insert(session, UnclaimedSession::Closed(None));
 						drop(sessions);
 						self.release_unclaimed_session(session);
 					}

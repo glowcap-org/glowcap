@@ -5,12 +5,16 @@ from __future__ import annotations
 import atexit
 import ctypes
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from .. import _constants as _c
 from .._deferred_releases import _DeferredReleases
 from .._driver_failure import _release, _report_fields
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_driver import _driver
+
+if TYPE_CHECKING:
+    from .._host.finalizer import _HostFinalizerState
 
 
 class _DriverFinalizerState:
@@ -20,7 +24,7 @@ class _DriverFinalizerState:
 
     def __init__(self, handle: int, context=None) -> None:
         self.handle: ctypes.c_void_p | None = ctypes.c_void_p(handle)
-        self.host_state = None
+        self.host_state: _HostFinalizerState | None = None
         self.context = context
         self.release_failure_reported = False
         self.operation = "driver-loop.finalize.release"

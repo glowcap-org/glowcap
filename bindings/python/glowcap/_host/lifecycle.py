@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self
 
 from .. import _constants as _abi
 from .. import _trace
@@ -19,8 +19,7 @@ from .state import HostMixinBase
 
 if TYPE_CHECKING:
     from .._loop import DriverLoop
-    from .._session import Session
-    from . import Host
+    from .state import RetiringSession
 
 
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
@@ -86,7 +85,7 @@ class _LifecycleMixin(HostMixinBase):
         self._vows.clear()
         self._behavior_entries.clear()
 
-    def _track_session_retirement_failure(self, session: Session, error: BaseException) -> None:
+    def _track_session_retirement_failure(self, session: RetiringSession, error: BaseException) -> None:
         """Retain a session cleanup consequence once Host/loop close owns it. The
         failure of a session the Host dialed for itself is never the Host's."""
         if self._release_started and not session.host_dialed:
@@ -339,8 +338,8 @@ class _LifecycleMixin(HostMixinBase):
         if task is not None:
             await asyncio.shield(task)
 
-    async def __aenter__(self) -> Host:
-        return cast("Host", self)
+    async def __aenter__(self) -> Self:
+        return self
 
     async def __aexit__(self, *exc) -> None:
         await self.close()
