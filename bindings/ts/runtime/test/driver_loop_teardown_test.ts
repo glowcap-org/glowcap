@@ -69,6 +69,27 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	await inner._parkExited;
 });
 
+Deno.test("a session the loop opened is not wrapped after the loop released it", async () => {
+	for (const end of ["failure", "close"] as const) {
+		const loop = DriverLoop.takeHost(new Host());
+		const inner = loop as unknown as { _failBackground(error: unknown): void };
+		const failure = new GlowcapError(INTERNAL, "driver loop failed");
+		if (end === "failure") inner._failBackground(failure);
+		else await loop.close();
+		// The loop freed every session with itself, so a handle a dial resolved
+		// with just before is no longer memory to wrap.
+		let observed: unknown;
+		try {
+			loop.adoptSession(0x1000n);
+		} catch (error) {
+			observed = error;
+		}
+		assert(observed instanceof GlowcapError, `a released loop wrapped a session after its ${end}`);
+		if (end === "failure") assert(observed === failure, "the refusal lost the loop's failure");
+		await loop.close().catch(() => {});
+	}
+});
+
 Deno.test("Host retirement invalidates the consumed handle before notifying session wrappers", async () => {
 	for (const loopOwned of [false, true]) {
 		const host = new Host();

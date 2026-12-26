@@ -309,11 +309,14 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	/** Wrap a loop-minted session handle as the public `Session`, over the
 	 * adopted wrapper Host: every session verb, promise, and trampoline works
 	 * on it, with the driver loop as the transport and the drain. Idempotent
-	 * per handle: a handle already wrapped returns its wrapper. */
+	 * per handle: a handle already wrapped returns its wrapper. A released
+	 * loop freed its sessions with itself, so it wraps none: a dial or accept
+	 * that resolved just before the release throws the loop's ending here. */
 	adoptSession(ptr: Ptr): Session {
 		const host = this.wrapperHost();
 		const existing = host.getSession(ptr);
 		if (existing != null) return existing;
+		this._guardHandle();
 		const state = this._unclaimedSessions.get(ptr) ?? { kind: "open" as const };
 		const session = Session.adoptLoopSession(ptr, host, new LoopTransport(this));
 		this._unclaimedSessions.delete(ptr);
