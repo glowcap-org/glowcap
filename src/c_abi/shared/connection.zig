@@ -44,13 +44,23 @@ pub const ForeignCallBarrier = struct {
         }
     }
 
+    /// Leave the barrier. The call that drains a sealed barrier counts down
+    /// while holding the gate, so the closer cannot observe zero, return from
+    /// `wait`, and free this barrier while that call still has the wake to
+    /// send. Every other release is one compare-and-swap and touches nothing
+    /// afterward.
     pub fn release(self: *ForeignCallBarrier, io: std.Io) void {
-        const previous = self.state.fetchSub(1, .release);
-        std.debug.assert(previous & active_mask != 0);
-        if (previous & active_mask != 1) return;
+        var state = self.state.load(.acquire);
+        while (state != (closing_bit | 1)) {
+            std.debug.assert(state & active_mask != 0);
+            state = self.state.cmpxchgWeak(state, state - 1, .release, .acquire) orelse return;
+        }
+        // Admission is sealed and this is the only active call, so the state
+        // cannot change before the store below.
         self.gate.lockUncancelable(io);
+        defer self.gate.unlock(io);
+        self.state.store(closing_bit, .release);
         self.drained.signal(io);
-        self.gate.unlock(io);
     }
 
     /// Seal admission. True exactly once, so the caller that wins performs the

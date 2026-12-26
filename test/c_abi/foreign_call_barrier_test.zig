@@ -205,3 +205,29 @@ test "connection direction gates serialize peers and preserve full duplex" {
     second_leave.post(io);
     second_read.await(io);
 }
+
+test "the call that drains a sealed barrier counts down under the gate" {
+    const Leaver = struct {
+        fn run(barrier: *c.ForeignCallBarrier, io: std.Io) void {
+            barrier.release(io);
+        }
+    };
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var barrier: c.ForeignCallBarrier = .{};
+    try std.testing.expect(barrier.acquire(io));
+    try std.testing.expect(barrier.beginShutdown(io));
+
+    // A closer in `wait` holds the gate whenever it reads the count. While
+    // this test holds it instead, the last call must still be counted, or a
+    // closer could see zero and free the barrier under that call's wake.
+    barrier.gate.lockUncancelable(io);
+    var leaver = try io.concurrent(Leaver.run, .{ &barrier, io });
+    try std.Io.sleep(io, .fromMilliseconds(20), .real);
+    const counted = barrier.state.load(.acquire) & 1;
+    barrier.gate.unlock(io);
+    leaver.await(io);
+    try std.testing.expectEqual(@as(usize, 1), counted);
+    barrier.wait(io);
+}
