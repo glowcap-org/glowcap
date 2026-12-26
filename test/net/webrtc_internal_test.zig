@@ -14,7 +14,7 @@ const stub = @import("webrtc_sidecar_stub.zig");
 const webrtc_connection_state_bytes: usize = 104;
 
 test "supported WebRTC type surfaces and footprints stay exact" {
-    const root_names = .{ "transport_name", "max_packet_bytes", "max_signal_bytes", "max_ice_candidate_bytes", "max_ice_servers", "max_ice_urls_per_server", "max_ice_url_bytes", "max_ice_credential_bytes", "max_pending_ice_candidates", "max_accepts_in_flight", "pending_ice_candidate_queue_bytes", "data_channel_queue_bytes", "sctp_receive_buffer_bytes", "designator_scheme", "designator_len", "locator", "ev", "result", "ReadyEvent", "PeerId", "StringView", "IceServerConfig", "SignalError", "Peer", "Resident", "DialResolver", "SignalingAuthority", "Backend", "ResidentPolicy", "transport_profile", "CompletionResident" };
+    const root_names = .{ "transport_name", "max_packet_bytes", "max_signal_bytes", "max_ice_candidate_bytes", "max_ice_servers", "max_ice_urls_per_server", "max_ice_url_bytes", "max_ice_credential_bytes", "max_pending_ice_candidates", "max_accepts_in_flight", "accept_establish_ms", "pending_ice_candidate_queue_bytes", "data_channel_queue_bytes", "sctp_receive_buffer_bytes", "designator_scheme", "designator_len", "locator", "ev", "result", "ReadyEvent", "PeerId", "StringView", "IceServerConfig", "SignalError", "Peer", "Resident", "DialResolver", "SignalingAuthority", "Backend", "ResidentPolicy", "transport_profile", "CompletionResident" };
     try std.testing.expectEqual(root_names.len, @typeInfo(webrtc).@"struct".decl_names.len);
     inline for (root_names) |name| try std.testing.expect(@hasDecl(webrtc, name));
 
@@ -31,6 +31,7 @@ test "supported WebRTC type surfaces and footprints stay exact" {
     try std.testing.expectEqual(@as(usize, 4 * 1024), webrtc.max_ice_credential_bytes);
     try std.testing.expectEqual(@as(usize, 256), webrtc.max_pending_ice_candidates);
     try std.testing.expectEqual(@as(usize, 64), webrtc.max_accepts_in_flight);
+    try std.testing.expectEqual(@as(usize, 30_000), webrtc.accept_establish_ms);
     try std.testing.expectEqual(@as(usize, 64 * 1024), webrtc.pending_ice_candidate_queue_bytes);
     try std.testing.expectEqual(@as(usize, 1 * 1024 * 1024), webrtc.data_channel_queue_bytes);
     try std.testing.expectEqual(webrtc.data_channel_queue_bytes, webrtc.sctp_receive_buffer_bytes);

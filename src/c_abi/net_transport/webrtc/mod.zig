@@ -97,6 +97,7 @@ pub const GLOWCAP_WEBRTC_MAX_ICE_URL_BYTES: usize = webrtc.max_ice_url_bytes;
 pub const GLOWCAP_WEBRTC_MAX_ICE_CREDENTIAL_BYTES: usize = webrtc.max_ice_credential_bytes;
 pub const GLOWCAP_WEBRTC_MAX_PENDING_ICE_CANDIDATES: usize = webrtc.max_pending_ice_candidates;
 pub const GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT: usize = webrtc.max_accepts_in_flight;
+pub const GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS: usize = webrtc.accept_establish_ms;
 pub const GLOWCAP_WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES: usize = webrtc.pending_ice_candidate_queue_bytes;
 pub const GLOWCAP_WEBRTC_DATA_CHANNEL_QUEUE_BYTES: usize = webrtc.data_channel_queue_bytes;
 pub const GlowcapWebrtcStringView = webrtc.StringView;

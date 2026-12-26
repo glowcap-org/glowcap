@@ -350,6 +350,8 @@ export const WEBRTC_MAX_ICE_CREDENTIAL_BYTES = 4096;
 export const WEBRTC_MAX_PENDING_ICE_CANDIDATES = 256;
 /** A WebRTC signaling, ICE, or queue bound (libglowcap_net_transport_webrtc). Mirrors `GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT`. */
 export const WEBRTC_MAX_ACCEPTS_IN_FLIGHT = 64;
+/** A WebRTC signaling, ICE, or queue bound (libglowcap_net_transport_webrtc). Mirrors `GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS`. */
+export const WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS = 30000;
 /** A WebRTC signaling, ICE, or queue bound (libglowcap_net_transport_webrtc). Mirrors `GLOWCAP_WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES`. */
 export const WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES = 65536;
 /** A WebRTC signaling, ICE, or queue bound (libglowcap_net_transport_webrtc). Mirrors `GLOWCAP_WEBRTC_DATA_CHANNEL_QUEUE_BYTES`. */
@@ -497,7 +499,7 @@ export const IROH_ARCHIVE_FINGERPRINT = 11819558371760912167n;
 /** The C contract fingerprint of `libglowcap_net_transport_relay`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const RELAY_ARCHIVE_FINGERPRINT = 17111991329511390567n;
 /** The C contract fingerprint of `libglowcap_net_transport_webrtc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const WEBRTC_ARCHIVE_FINGERPRINT = 3124050976029887242n;
+export const WEBRTC_ARCHIVE_FINGERPRINT = 14938560610579082559n;
 /** Locator hint name carrying dial addresses for a transport whose designator is a key. */
 export const HINT_DIRECT_ADDRESSES = "direct-addresses";
 /** Locator hint name carrying a pipe-separated list of complete peer URIs to try after this locator. The value is routing advice, and the exporter's locator stays the signed authority for a redeem. */
